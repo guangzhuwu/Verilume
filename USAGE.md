@@ -65,7 +65,7 @@ bigtext-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] [
 bigtext-cli parquet FILE [--json]                              a Parquet / Arrow file's columns, statistics, row groups
 bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
-bigtext-cli repair TARGET --patches PATCH [--key id] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--ledger FILE] [--revert LEDGER]
+bigtext-cli repair TARGET --patches PATCH [--key id] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
@@ -116,7 +116,10 @@ appends every change with the value that was there before it, which is what `--r
 writes back; the line goes into the ledger before the file is swapped, so a change that cannot be
 recorded does not happen. A campaign goes and comes again
 record for record; a ledger is a patch file too, so `--patches` is not needed with it. `--dry-run`
-reports and writes nothing. Without `-o`, `--in-place` or `--dry-run` the repaired records are all
+reports and writes nothing. `--verify` asks the question a merged campaign asks afterwards: does the
+file say what the corrections say? It writes nothing, names the keys that still disagree, the ones
+the file never held, and the ones whose record has gone since the ledger wrote them; `--json` gives
+the same as one record. Without `-o`, `--in-place` or `--dry-run` the repaired records are all
 stdout carries, so the report of the run goes to stderr.
 `case CASE add` creates the case file when it is missing (`--title TEXT` names it) and adds `N`
 lines from `LINE` on; `check` reads only each file's start and the evidence's bytes, and
@@ -128,7 +131,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
 | 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched) |
-| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `case check` (a line not in place or not checked) |
+| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `repair --verify` (a correction the file does not hold), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
 The commands that write a converted or reordered file (`convert`, `sort`, `uniq`, `transform`,

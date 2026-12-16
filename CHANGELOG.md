@@ -40,6 +40,12 @@ All notable changes to BigText. Each release on
   values from before the first one. `--dry-run` reports without writing; `--json` gives the counts
   and every change as one record. Where a run has no `-o`, `--in-place` or `--dry-run`, its stdout
   is the repaired records alone, so the report of what changed goes to stderr.
+  **`repair --verify`** answers the question a campaign asks once its rounds are merged: does the
+  file say what the corrections say? It writes nothing, names the keys that still disagree, the
+  ones no record holds and the ones whose record went away after the ledger wrote them, and exits
+  1 when any is left, so a script decides on an exit code instead of on a diff of its own. A
+  ledger is a correction file too: `repair --revert LEDGER --verify` audits the values the ledger
+  put back.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and

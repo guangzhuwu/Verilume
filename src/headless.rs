@@ -267,7 +267,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         --header / --no-header, --skip N and --quote ' override that (also
         for validate).
   repair TARGET --patches PATCH [-o OUT | --in-place [--bak] [--force]]
-          [--key F[,F...]] [--dry-run] [--ledger FILE] [--revert LEDGER]
+          [--key F[,F...]] [--dry-run] [--verify]
+          [--ledger FILE] [--revert LEDGER]
         Corrects records in a JSON Lines file by key (id, or a comma list for
         a composite key): PATCH holds the records as they should be, and each
         line of the target replaces only the fields its patch names, leaving
@@ -278,10 +279,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         is not written at all (--force anyway). --ledger FILE records each
         change so --revert LEDGER puts the old values back; a ledger also
         carries the corrections, so --patches can be dropped with it. Running
-        it again changes nothing. --dry-run reports and writes nothing; --json
+        it again changes nothing. --dry-run reports and writes nothing;
+        --verify asks the other question, whether the file says what the
+        corrections say, and names the keys that disagree or are gone. --json
         gives one record with the counts and every change. Without -o,
         --in-place or --dry-run the repaired records are the stdout, so the
-        report goes to stderr. Exit code 1 when no key matched.
+        report goes to stderr. Exit code 1 when no key matched, or when
+        --verify finds a correction the file does not hold.
 
   ask FILE QUESTION... [--plan] [--json] [--provider ID] [--model M]
           [--url URL] [--workspace ID] [--steps N] [--settings FILE]
@@ -2312,7 +2316,7 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
 fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--in-place", "--bak", "--force", "--dry-run"],
+        &["--in-place", "--bak", "--force", "--dry-run", "--verify"],
         &[
             "-o",
             "--output",
@@ -2369,6 +2373,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
     }
     let dry = a.flag(&["--dry-run"]);
     let in_place = a.flag(&["--in-place"]);
+    let check_only = a.flag(&["--verify"]);
     let to = a.opt(&["-o", "--output"]).map(PathBuf::from);
     if dry && (in_place || to.is_some()) {
         return fail("--dry-run writes nothing: drop --in-place or -o");
@@ -2377,10 +2382,13 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
         return fail("--in-place writes the file it read: drop -o");
     }
     let ledger = a.opt(&["--ledger"]).map(PathBuf::from);
+    if check_only && (in_place || to.is_some() || dry || ledger.is_some()) {
+        return fail("--verify writes nothing: drop --in-place, -o, --dry-run or --ledger");
+    }
     if ledger.is_some() && !in_place && to.is_none() {
         return fail("--ledger needs --in-place or -o: it records what a file now holds");
     }
-    if json() && !in_place && to.is_none() && !dry {
+    if json() && !in_place && to.is_none() && !dry && !check_only {
         return fail(
             "--json needs -o OUT or --in-place: the repaired records would mix with the report",
         );
@@ -2389,6 +2397,65 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
         if let Some(m) = read_only_guard(&target, a.flag(&["--force"])) {
             return fail(m);
         }
+    }
+    if check_only {
+        let check = crate::repair::verify(&target, &fixes, &key).map_err(Fail)?;
+        if json() {
+            writeln!(
+                out,
+                "{}",
+                serde_json::json!({
+                    "file": target.display().to_string(),
+                    "key": key,
+                    "verify": true,
+                    "checked": fixes.len(),
+                    "ok": check.is_ok(),
+                    "wrong": check.wrong,
+                    "absent": check.absent.iter().map(|f| serde_json::json!({
+                        "key": serde_json::from_str(&f.key_json)
+                            .unwrap_or_else(|_| serde_json::Value::String(f.key_json.clone())),
+                        "patch_line": f.line,
+                        "was_there": f.present,
+                    })).collect::<Vec<_>>(),
+                })
+            )?;
+        } else {
+            writeln!(
+                out,
+                "{} correction{} checked against {}",
+                fixes.len(),
+                if fixes.len() == 1 { "" } else { "s" },
+                display_path(&target)
+            )?;
+            let mut list = |v: &[String], what: &str| -> Res<()> {
+                for k in v.iter().take(20) {
+                    writeln!(out, "  {what}: {k}")?;
+                }
+                if v.len() > 20 {
+                    writeln!(out, "  … and {} more", v.len() - 20)?;
+                }
+                Ok(())
+            };
+            list(&check.wrong, "still disagrees")?;
+            let gone: Vec<String> = check
+                .absent
+                .iter()
+                .filter(|f| !f.present)
+                .map(|f| f.key_json.clone())
+                .collect();
+            list(&gone, "not in the file")?;
+            let lost: Vec<String> = check
+                .absent
+                .iter()
+                .filter(|f| f.present)
+                .map(|f| f.key_json.clone())
+                .collect();
+            list(&lost, "the record its ledger says was there is gone")?;
+            if check.is_ok() {
+                writeln!(out, "the file says what every correction says")?;
+            }
+        }
+        return Ok(if check.is_ok() { 0 } else { 1 });
     }
     // What the file was before any of this, so the write at the end can be refused if another
     // program changed it while the merge was running (see `replace --in-place`).
@@ -5483,6 +5550,116 @@ mod tests {
             "restored 1 record of 2 (0 already said so, 0 not found, 0 of several records, verified)\n  2 q: \"y\" -> \"x\", -z\n"
         );
         assert_eq!(read("rec.jsonl"), original, "the ledger undoes the repair");
+    }
+
+    /// What a campaign asks once its rounds are merged: does the file still say what the
+    /// corrections say? The audit reads the file and writes nothing anywhere, and the exit code
+    /// answers for a script.
+    #[test]
+    fn repair_verify_audits_a_file_without_writing_it() {
+        let d = tempfile::tempdir().unwrap();
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let original = "{\"id\": 1, \"q\": \"a\"}\n{\"id\": 2, \"q\": \"b\"}\n";
+        let rec = file(&d, "rec.jsonl", original.as_bytes());
+        let patch = file(
+            &d,
+            "p.jsonl",
+            b"{\"id\": 1, \"q\": \"z\"}\n{\"id\": 9, \"q\": \"c\"}\n",
+        );
+        // Before the repair: one record disagrees and one key is nowhere in the file.
+        assert_eq!(
+            run_args(&["repair", &rec, "--patches", &patch, "--verify"]),
+            (
+                1,
+                format!(
+                    "2 corrections checked against {rec}\n  still disagrees: {{\"id\":1}}\n  not in the file: {{\"id\":9}}\n"
+                ),
+                String::new(),
+            )
+        );
+        assert_eq!(read("rec.jsonl"), original, "--verify writes nothing");
+        // After it, only the key the file never held is left to report.
+        let led = format!("{}/led.jsonl", d.path().display());
+        assert_eq!(
+            run_args(&[
+                "repair",
+                &rec,
+                "--patches",
+                &patch,
+                "--in-place",
+                "--ledger",
+                &led
+            ])
+            .0,
+            0
+        );
+        assert_eq!(
+            run_args(&["repair", &rec, "--patches", &patch, "--verify"]),
+            (
+                1,
+                format!("2 corrections checked against {rec}\n  not in the file: {{\"id\":9}}\n"),
+                String::new(),
+            )
+        );
+        let v: serde_json::Value = serde_json::from_str(
+            run_args(&["repair", &rec, "--patches", &patch, "--verify", "--json"])
+                .1
+                .trim(),
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                v["ok"].as_bool(),
+                v["checked"].as_u64(),
+                v["wrong"].as_array().map(|w| w.len()),
+                v["absent"][0]["key"]["id"].as_u64(),
+                v["absent"][0]["was_there"].as_bool(),
+            ),
+            (Some(false), Some(2), Some(0), Some(9), Some(false)),
+            "{v}"
+        );
+        // A file that holds every correction is what exit code 0 means.
+        let held = file(&d, "held.jsonl", b"{\"id\": 1, \"q\": \"z\"}\n");
+        let one = file(&d, "one.jsonl", b"{\"id\": 1, \"q\": \"z\"}\n");
+        assert_eq!(
+            run_args(&["repair", &held, "--patches", &one, "--verify"]),
+            (
+                0,
+                format!("1 correction checked against {held}\nthe file says what every correction says\n"),
+                String::new(),
+            )
+        );
+        // The ledger is a correction file too: which is how an audit finds a record that went away
+        // after the repair that wrote it.
+        let cut = file(&d, "cut.jsonl", b"{\"id\": 2, \"q\": \"b\"}\n");
+        assert_eq!(
+            run_args(&["repair", &cut, "--revert", &led, "--verify"]),
+            (
+                1,
+                format!(
+                    "1 correction checked against {cut}\n  the record its ledger says was there is gone: {{\"id\":1}}\n"
+                ),
+                String::new(),
+            )
+        );
+        // A check answers no question about a file it is also writing.
+        // A check answers no question about a file it is also writing.
+        let out = format!("{}/out.jsonl", d.path().display());
+        for extra in [
+            &["--in-place"][..],
+            &["--dry-run"][..],
+            &["-o", &out][..],
+            &["--ledger", &led][..],
+        ] {
+            let mut args = vec!["repair", &rec, "--patches", &patch, "--verify"];
+            args.extend_from_slice(extra);
+            let (code, _, err) = run_args(&args);
+            assert_eq!(
+                (code, err.contains("--verify writes nothing")),
+                (2, true),
+                "{extra:?}: {err}"
+            );
+        }
     }
 
     /// What a repair will not guess about: a key it cannot find and a key two records share.

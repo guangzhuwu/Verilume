@@ -569,6 +569,11 @@ keyboard shortcuts.
   the system marks read-only is not swapped at all unless `--force` says so,
   `--ledger FILE` records every change so `--revert LEDGER` puts the old values back, `--dry-run`
   reports without writing, and running a repair again changes nothing.
+  **`--verify`** asks the question after the rounds are merged: does the file say what the
+  corrections say? It writes nothing and names the keys that still disagree, the ones no record
+  holds, and the ones whose record went away after the ledger wrote them (`--json` for one record
+  of it all), exiting 1 when any is left — which is what a script, a CI step or a campaign ledger
+  decides on.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,
   before and after) and writes nothing until asked, then repairs through a temp file with a ledger
