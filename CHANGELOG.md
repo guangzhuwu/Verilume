@@ -40,6 +40,16 @@ All notable changes to BigText. Each release on
   values from before the first one. `--dry-run` reports without writing; `--json` gives the counts
   and every change as one record. Where a run has no `-o`, `--in-place` or `--dry-run`, its stdout
   is the repaired records alone, so the report of what changed goes to stderr.
+- **File → Repair records from a patch file…** brings that engine to the window: it repairs the
+  open document's own file from a patch the user picks, and the window asks what would change
+  before it writes a byte — the records by line number, the fields with their values before and
+  after, and the counts of what is already right, missing, ambiguous or not a record. Applying
+  runs on a worker with the progress and the Cancel of the status bar, goes through a temp file,
+  reads the result back and checks it, keeps its undo record in a ledger beside the records, and
+  reads the file again into the window when it lands, so the text on screen and the bytes on disk
+  never disagree. **Undo this repair** writes the values from before back from that ledger. A
+  document whose edits never reached the file, and a packed file, are refused with the reason,
+  because a repair on disk would step over one and lose the other.
 - **The system's own icons in the side bar** (macOS): every folder and every file kind shows the
   icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand

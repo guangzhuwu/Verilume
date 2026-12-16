@@ -47,6 +47,7 @@ pub enum Cmd {
     CompareSaved,
     CompareBackup,
     ApplyPatch,
+    RepairRecords,
     ColumnEditor,
     PasteHistory,
     CopyMarkdown,
@@ -224,7 +225,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 150] = [
+    pub const ALL: [Cmd; 151] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -255,6 +256,7 @@ impl Cmd {
         Cmd::CompareSaved,
         Cmd::CompareBackup,
         Cmd::ApplyPatch,
+        Cmd::RepairRecords,
         Cmd::ColumnEditor,
         Cmd::PasteHistory,
         Cmd::CopyMarkdown,
@@ -450,6 +452,7 @@ impl Cmd {
             Cmd::CompareSaved => "Compare with the saved file",
             Cmd::CompareBackup => "Compare with the backup (.bak)",
             Cmd::ApplyPatch => "Apply patch…",
+            Cmd::RepairRecords => "Repair records from a patch file…",
             Cmd::ColumnEditor => "Column editor…",
             Cmd::PasteHistory => "Paste from history…",
             Cmd::CopyMarkdown => "Copy as Markdown",
@@ -610,6 +613,7 @@ impl Cmd {
             | Cmd::CompareSaved
             | Cmd::CompareBackup
             | Cmd::ApplyPatch
+            | Cmd::RepairRecords
             | Cmd::Properties
             | Cmd::ColumnarInfo
             | Cmd::RevealFile
@@ -978,6 +982,7 @@ impl BigTextApp {
             Cmd::CompareBytes => self.compare_bytes_dialog(),
             Cmd::CompareSaved => self.start_diff_with(super::extras::DiffOther::Saved),
             Cmd::ApplyPatch => self.apply_patch_dialog(),
+            Cmd::RepairRecords => self.repair_records(),
             Cmd::ColumnEditor => self.open_column_editor(),
             Cmd::PasteHistory => self.open_paste_history(),
             Cmd::CopyMarkdown => self.copy_as(ctx, super::copy_as::CopyAs::Markdown),
@@ -1425,6 +1430,9 @@ impl BigTextApp {
                 .and_then(|d| d.path.as_deref())
                 .is_some_and(|p| bigtext::save::backup_path_for(p).exists()),
             Cmd::ApplyPatch => d.is_some_and(|d| d.is_ready() && d.editable()),
+            Cmd::RepairRecords => {
+                d.is_some_and(|d| d.is_ready() && d.path.is_some() && !d.temporary)
+            }
             Cmd::ColumnEditor => d.is_some_and(|d| d.is_ready() && d.editable() && !d.view.wrap),
             Cmd::RevealFile | Cmd::OpenTerminal | Cmd::OpenWithDefault => {
                 d.is_some_and(|d| d.path.is_some())
@@ -1619,7 +1627,7 @@ impl BigTextApp {
                         }
                     });
                 });
-                for c in [Cmd::CompareSaved, Cmd::CompareBackup, Cmd::ApplyPatch, Cmd::Properties, Cmd::ColumnarInfo] {
+                for c in [Cmd::CompareSaved, Cmd::CompareBackup, Cmd::ApplyPatch, Cmd::RepairRecords, Cmd::Properties, Cmd::ColumnarInfo] {
                     run = run.or(self.item(ui, c));
                 }
                 ui.separator();

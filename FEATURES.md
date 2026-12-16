@@ -569,6 +569,12 @@ keyboard shortcuts.
   the system marks read-only is not swapped at all unless `--force` says so,
   `--ledger FILE` records every change so `--revert LEDGER` puts the old values back, `--dry-run`
   reports without writing, and running a repair again changes nothing.
+  The window agrees: **File → Repair records from a patch file…** runs the same engine on the
+  open document's own file, shows first what the patch would change (which records, which fields,
+  before and after) and writes nothing until asked, then repairs through a temp file with a ledger
+  beside the records and reads the file back. **Undo this repair** puts the values from before
+  back, record for record. A document with changes that are not in the file, and a packed file,
+  are refused with the reason.
 - **JSON fields…** (View): every key path of JSON records with types, counts, nulls, number
   ranges and examples; copy as a JSON Schema sketch (`bigtext-cli stats --fields`).
 - **Compare JSON with…** (File): two JSON files compared by structure, key order and formatting

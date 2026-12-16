@@ -219,7 +219,7 @@ fn stale_write(d: &super::document::Document, target: &Path) -> Option<Stale> {
 /// What writing over `stale` costs, in the words of the question. The two that a length and a
 /// change time could tell apart say so, because a log that grew is not the hazard a rewritten file
 /// is, and the answer people want to hear with it is the one that keeps what grew.
-fn stale_words(stale: Stale, file: &str) -> String {
+pub(crate) fn stale_words(stale: Stale, file: &str) -> String {
     match stale {
         Stale::Replaced => trf("{file} is not the file that was opened here: something replaced it since. Writing this window's text there loses the file that is there now.", &[("file", file)]),
         Stale::Appended { by } => trf("{file} grew by {size} after it was opened, as a program writing to it does. Saving drops what it wrote; Reload reads it first.", &[("file", file), ("size", &human_bytes(by))]),

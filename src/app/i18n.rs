@@ -210,6 +210,7 @@ mod tests {
         "app" / "folder_tree.rs",
         "app" / "quick_open.rs",
         "app" / "remote.rs",
+        "app" / "repair_window.rs",
         "app" / "symbols.rs",
         "app" / "fold.rs",
         "app" / "follow_id.rs",

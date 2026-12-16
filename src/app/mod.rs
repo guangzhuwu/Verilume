@@ -77,6 +77,7 @@ pub mod quick_open;
 pub mod raise;
 pub mod recovery;
 pub mod remote;
+pub mod repair_window;
 pub mod run_command;
 pub mod saved_searches;
 pub mod search_panel;
@@ -529,6 +530,7 @@ pub struct BigTextApp {
     pub chart: column_chart::ChartUi,
     pub json_check: json_validate::JsonCheckUi,
     pub json_fields: json_fields_window::JsonFieldsUi,
+    pub repair: repair_window::RepairUi,
     pub json_diff: json_diff_panel::JsonDiffUi,
     /// A comparison to start once its document is ready: (document, other file).
     pub diff_pending: Option<(u64, PathBuf)>,
@@ -1077,6 +1079,7 @@ impl BigTextApp {
             chart: column_chart::ChartUi::default(),
             json_check: json_validate::JsonCheckUi::default(),
             json_fields: json_fields_window::JsonFieldsUi::default(),
+            repair: repair_window::RepairUi::default(),
             json_diff: json_diff_panel::JsonDiffUi::default(),
             diff_pending: None,
             diff_switches: extras::DiffSwitches::default(),
@@ -3551,6 +3554,7 @@ impl eframe::App for BigTextApp {
         self.pivot_window(&ctx);
         self.derive_window(&ctx);
         self.json_fields_window(&ctx);
+        self.repair_window(&ctx);
         self.palette_window(&ctx);
         self.quick_open_window(&ctx);
         self.file_ops_window(&ctx);

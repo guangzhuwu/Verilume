@@ -13767,6 +13767,120 @@ r-2
             }),
         );
         s(
+            "repair records: preview the patch, write the file, undo from the ledger",
+            Box::new(|app, c| {
+                const RECORDS: &str = concat!(
+                    "{\"id\": 1, \"q\": \"old\", \"n\": 7}\n",
+                    "# note, not a record\n",
+                    "{\"id\": 2, \"q\": \"old\"}\n",
+                    "{\"id\": 3, \"q\": \"same\"}\n",
+                    "{\"id\": 4, \"q\": \"old\"}\n",
+                );
+                const PATCH: &str = concat!(
+                    "{\"id\": 1, \"q\": \"new\"}\n",
+                    "{\"id\": 2, \"q\": \"old\"}\n",
+                    "{\"id\": 3, \"q\": \"same\"}\n",
+                    "{\"id\": 9, \"q\": \"gone\"}\n",
+                    "{\"id\": 4, \"q\": \"x\"}\n",
+                );
+                const REPAIRED: &str = concat!(
+                    "{\"id\": 1, \"q\": \"new\", \"n\": 7}\n",
+                    "# note, not a record\n",
+                    "{\"id\": 2, \"q\": \"old\"}\n",
+                    "{\"id\": 3, \"q\": \"same\"}\n",
+                    "{\"id\": 4, \"q\": \"x\"}\n",
+                );
+                use crate::app::repair_window::Kind;
+                let (rec, pat) = (c.file("repair-records.jsonl"), c.file("repair-patch.jsonl"));
+                let led = c.file("repair-records.bigtext-ledger.jsonl");
+                if c.first() {
+                    let _ = std::fs::remove_file(&rec);
+                    let _ = std::fs::remove_file(&pat);
+                    let _ = std::fs::remove_file(&led);
+                    if let Err(e) =
+                        std::fs::write(&rec, RECORDS).and_then(|()| std::fs::write(&pat, PATCH))
+                    {
+                        return Step::Fail(format!("writing the fixtures: {e}"));
+                    }
+                    app.open_path(rec.clone());
+                    return Step::Wait;
+                }
+                if doc(app).title != "repair-records.jsonl" || !wait_ready(app) {
+                    return if c.waited() > Duration::from_secs(10) {
+                        Step::Fail("repair-records.jsonl did not open".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                if app.repair.busy.is_some() {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        app.open_repair(rec.clone(), pat.clone());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let Some(p) = app.repair.preview.clone() else {
+                            return Step::Fail(format!("no preview: {}", app.repair.note));
+                        };
+                        let got = (
+                            p.records,
+                            p.applied.iter().map(|a| a.line).collect::<Vec<_>>(),
+                            p.already,
+                            p.missing.clone(),
+                            p.untouched,
+                        );
+                        app.repair_run(Kind::Applied);
+                        c.mark = 2;
+                        check(
+                            got == (4, vec![1u64, 5], 2, vec![r#"{"id":9}"#.to_string()], 1),
+                            format!("preview {got:?}"),
+                        )
+                    }
+                    2 => {
+                        let Some(l) = app.repair.landed.clone() else {
+                            return Step::Fail(format!("no ledger: {}", app.repair.note));
+                        };
+                        let (file, ledger) = (
+                            std::fs::read_to_string(&rec).unwrap_or_default(),
+                            std::fs::read_to_string(&led).unwrap_or_default(),
+                        );
+                        let changed = file == REPAIRED;
+                        let on_screen = text(app).contains("\"q\": \"new\"");
+                        app.repair_undo();
+                        c.mark = 3;
+                        check(
+                            changed && l == led && ledger.matches("\"before\"").count() == 2,
+                            format!(
+                                "{changed} bytes on disk, {} ledger lines, shown {on_screen}",
+                                ledger.matches("\"before\"").count()
+                            ),
+                        )
+                    }
+                    _ => {
+                        let back = std::fs::read_to_string(&rec).unwrap_or_default();
+                        // The undo took its values from the ledger and wrote none of its own.
+                        let kept = std::fs::read_to_string(&led)
+                            .unwrap_or_default()
+                            .matches("\"before\"")
+                            .count();
+                        let id = doc(app).id;
+                        app.close_tab(id, true);
+                        app.repair.open = false;
+                        check(
+                            back == RECORDS && app.repair.landed.is_none() && kept == 2,
+                            format!(
+                                "restored, {kept} ledger lines, landed {:?}",
+                                app.repair.landed
+                            ),
+                        )
+                    }
+                }
+            }),
+        );
+        s(
             "light theme off",
             Box::new(|_app, c| {
                 c.theme = Some(crate::app::theme::Theme::Dark);

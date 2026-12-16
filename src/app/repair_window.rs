@@ -1,0 +1,523 @@
+//! File → Repair records from a patch file…: the batch repair of the command line, run on the file
+//! this document shows. The patch file holds the records as they should be; the window first says
+//! what would change and writes nothing, then repairs through a temp file with a ledger beside the
+//! records, so the run can be undone record for record.
+
+use std::path::PathBuf;
+
+use bigtext::jobs::{CancelToken, Progress};
+use bigtext::repair::{self, Outcome};
+use bigtext::witness::Witness;
+
+use super::filter_panel::{file_name, fmt_count};
+use super::i18n::{tr, trf};
+use super::native_dialog;
+use super::ops::stale_words;
+use super::tasks::TaskOutcome;
+use super::{same_path, BigTextApp};
+
+/// Which question a finished run answered.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// What would the patch change, writing nothing.
+    Preview,
+    /// The repair, moved into place.
+    Applied,
+    /// The values from before, put back from the ledger.
+    Restored,
+}
+
+/// A run, as its worker hands it back.
+pub struct Run {
+    pub kind: Kind,
+    /// The counts, or the words that say why there are none.
+    pub result: Result<Outcome, String>,
+    /// Where the undo record of this run went.
+    pub ledger: Option<PathBuf>,
+    pub target: PathBuf,
+}
+
+/// What the window holds between frames: the two files, the key, the ledger, and what the runs said.
+#[derive(Default)]
+pub struct RepairUi {
+    pub open: bool,
+    /// The records file — the document's own, so the window cannot be pointed elsewhere.
+    pub target: PathBuf,
+    pub patch: PathBuf,
+    /// Key fields, comma separated, as `--key` takes them.
+    pub key: String,
+    /// Where the undo record goes.
+    pub ledger: PathBuf,
+    /// A run in flight: the buttons wait, and the window says what it is waiting for.
+    pub busy: Option<Kind>,
+    /// What the last preview found.
+    pub preview: Option<Outcome>,
+    /// The ledger of a run that landed, which is all an undo needs.
+    pub landed: Option<PathBuf>,
+    /// What the last run said, kept on screen while the window is open.
+    pub note: String,
+}
+
+impl RepairUi {
+    /// The key fields as the engine wants them, which is the command line's way: a comma list, with
+    /// blanks and a field named twice counting once.
+    fn key_fields(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for f in self.key.split(',') {
+            let f = f.trim();
+            if !f.is_empty() && !out.iter().any(|k| k == f) {
+                out.push(f.to_string());
+            }
+        }
+        if out.is_empty() {
+            out.push(repair::DEFAULT_KEY.to_string());
+        }
+        out
+    }
+}
+
+impl BigTextApp {
+    pub(crate) fn repair_records(&mut self) {
+        let Some(d) = self.docs.get(self.active) else {
+            return;
+        };
+        if !d.is_ready() || d.temporary {
+            return;
+        }
+        let Some(target) = d.path.clone() else {
+            return;
+        };
+        // The repair writes the file on disk, so edits that never reached it would be stepped over —
+        // or, once the file is read back, lost.
+        if d.is_modified() {
+            self.error = Some(tr(
+                "This window has changes that are not in the file. Save it (Ctrl+S) first, then repair the file.",
+            )
+            .into());
+            return;
+        }
+        if bigtext::decompress::detect(&target).is_some() {
+            self.error = Some(
+                tr("A packed file is repaired by unpacking it, running the repair on that, and packing it again.")
+                    .into(),
+            );
+            return;
+        }
+        let Some(patch) = native_dialog::file()
+            .set_title(tr("Choose the patch file"))
+            .add_filter("JSON Lines, JSON", &["jsonl", "json", "ndjson"])
+            .add_filter("*", &["*"])
+            .pick_file()
+        else {
+            return;
+        };
+        self.open_repair(target, patch);
+    }
+
+    /// Opens the window on a pair of files and asks what the patch would change. Split from the file
+    /// picker so a drag, a saved search or a test can reach the same place.
+    pub(crate) fn open_repair(&mut self, target: PathBuf, patch: PathBuf) {
+        let stem = target
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "records".into());
+        let ledger = target
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .join(format!("{stem}.bigtext-ledger.jsonl"));
+        let ui = &mut self.repair;
+        ui.open = true;
+        ui.target = target;
+        ui.patch = patch;
+        ui.key = repair::DEFAULT_KEY.into();
+        ui.ledger = ledger;
+        ui.preview = None;
+        ui.landed = None;
+        ui.note = String::new();
+        self.repair_run(Kind::Preview);
+    }
+
+    /// Runs one of the three questions the window asks, on a worker with the status bar's Cancel.
+    pub(crate) fn repair_run(&mut self, kind: Kind) {
+        let ui = &self.repair;
+        // An undo takes its corrections from the ledger of the run it undoes, not from the patch,
+        // so the file the window names stays the one the user chose.
+        let source = match kind {
+            Kind::Restored => ui.landed.clone().unwrap_or_default(),
+            _ => ui.patch.clone(),
+        };
+        let (target, patch, key, ledger) = (
+            ui.target.clone(),
+            source,
+            ui.key_fields(),
+            ui.ledger.clone(),
+        );
+        if kind != Kind::Preview && patch.as_os_str().is_empty() {
+            self.error = Some(tr("Choose the patch file first.").into());
+            return;
+        }
+        // Without a place for the undo record, a repair is a change no one can take back.
+        if kind == Kind::Applied && ledger.as_os_str().is_empty() {
+            self.error = Some(tr("Say where the undo record goes before repairing.").into());
+            return;
+        }
+        self.repair.busy = Some(kind);
+        self.repair.preview = if kind == Kind::Preview {
+            None
+        } else {
+            self.repair.preview.clone()
+        };
+        let label = match kind {
+            Kind::Preview => tr("Checking what would change"),
+            Kind::Applied => tr("Repairing"),
+            Kind::Restored => tr("Restoring"),
+        }
+        .into();
+        let run = move |progress: &Progress, cancel: &CancelToken| -> TaskOutcome {
+            let failed = |e: String| {
+                TaskOutcome::Repair(Box::new(Run {
+                    kind,
+                    result: Err(e),
+                    ledger: None,
+                    target: target.clone(),
+                }))
+            };
+            let (fixes, key) = match kind {
+                // A ledger carries its own key: what it says a field held is what goes back, and
+                // guessing it from the window would undo the wrong records.
+                Kind::Restored => match repair::from_ledger(&patch) {
+                    Ok(u) => (u.fixes, u.key),
+                    Err(e) => return failed(e),
+                },
+                _ => match repair::load(&patch, &key) {
+                    Ok(f) => (f, key.clone()),
+                    Err(e) => return failed(e),
+                },
+            };
+            if kind == Kind::Preview {
+                let watch = repair::Watch {
+                    progress: Some(progress),
+                    cancel: Some(cancel),
+                };
+                if let Ok(m) = std::fs::metadata(&target) {
+                    progress.set_total(m.len());
+                }
+                let sink = repair::watched(std::io::sink(), &watch);
+                return match repair::merge(
+                    &target,
+                    &fixes,
+                    &key,
+                    &mut std::io::BufWriter::new(sink),
+                ) {
+                    Ok(o) => TaskOutcome::Repair(Box::new(Run {
+                        kind,
+                        result: Ok(o),
+                        ledger: None,
+                        target,
+                    })),
+                    Err(_) if cancel.is_cancelled() => TaskOutcome::Cancelled,
+                    Err(e) => failed(e),
+                };
+            }
+            // What the file was before any of this, so the swap can be refused if another program
+            // wrote it while the merge ran.
+            let was = Witness::at(&target);
+            let name = file_name(&target);
+            let watch = repair::Watch {
+                progress: Some(progress),
+                cancel: Some(cancel),
+            };
+            // Only a repair needs an undo record; an undo is where the loop ends, and writing one
+            // into the ledger it reads would grow a file that stands for the start.
+            let record = if kind == Kind::Applied {
+                Some(ledger.as_path())
+            } else {
+                None
+            };
+            let r = repair::in_place(&target, &fixes, &key, record, false, &watch, || {
+                was.as_ref()
+                    .and_then(|w| w.stale(&target))
+                    .map(|s| stale_words(s, &name))
+            });
+            match r {
+                Ok(o) => TaskOutcome::Repair(Box::new(Run {
+                    kind,
+                    result: Ok(o),
+                    // The file the run speaks of: where its undo went, or where its values came from.
+                    ledger: Some(if kind == Kind::Applied { ledger } else { patch }),
+                    target,
+                })),
+                Err(_) if cancel.is_cancelled() => TaskOutcome::Cancelled,
+                Err(e) => failed(e),
+            }
+        };
+        self.spawn_task(label, run);
+    }
+
+    /// Puts the values from before the landed run back, which is all its ledger holds.
+    pub(crate) fn repair_undo(&mut self) {
+        if self.repair.landed.is_some() {
+            self.repair_run(Kind::Restored);
+        }
+    }
+
+    pub(super) fn on_repair_done(&mut self, run: Run) {
+        self.repair.busy = None;
+        let target = run.target.clone();
+        let run_preview;
+        match run.result {
+            Err(e) => {
+                self.repair.note = e.clone();
+                self.error = Some(e);
+                return;
+            }
+            Ok(outcome) => match run.kind {
+                Kind::Preview => {
+                    self.repair.preview = Some(outcome);
+                    return;
+                }
+                Kind::Applied | Kind::Restored => {
+                    let n = outcome.applied.len();
+                    // The counts on screen are the ones from before the file moved: ask again.
+                    run_preview = self.repair.open && n > 0;
+                    let ledger = run.ledger.clone();
+                    self.repair.landed = match (&ledger, n, run.kind) {
+                        // Undoing is not something to undo: only a repair leaves one behind.
+                        (Some(l), n, Kind::Applied) if n > 0 => Some(l.clone()),
+                        _ => None,
+                    };
+                    self.repair.note = match (&ledger, n) {
+                        (Some(_), 0) => tr("Nothing needed changing.").into(),
+                        (Some(l), n) if run.kind == Kind::Applied => trf(
+                            "Repaired {n} records; the undo record went to {file}.",
+                            &[("n", &n.to_string()), ("file", &file_name(l))],
+                        ),
+                        (_, n) => trf(
+                            "Restored {n} records from {file}.",
+                            &[
+                                ("n", &n.to_string()),
+                                ("file", &file_name(run.ledger.as_ref().unwrap_or(&target))),
+                            ],
+                        ),
+                    };
+                    if n == 0 {
+                        self.notify(self.repair.note.clone(), None);
+                        return;
+                    }
+                }
+            },
+        }
+        // The document shows the file, and the file moved: read it again so the window and the file
+        // agree, and so a later Save is not writing over the repair.
+        if let Some(i) = self
+            .docs
+            .iter()
+            .position(|d| d.path.as_deref().is_some_and(|p| same_path(p, &target)))
+        {
+            let (tx, waker) = (self.tx.clone(), self.waker.clone());
+            super::reload(&mut self.docs[i], &tx, &waker, false);
+        }
+        if let Some(l) = &run.ledger {
+            self.notify(self.repair.note.clone(), Some(l.clone()));
+        }
+        if run_preview {
+            self.repair_run(Kind::Preview);
+        }
+    }
+
+    pub(super) fn repair_window(&mut self, ctx: &egui::Context) {
+        if !self.repair.open {
+            return;
+        }
+        let mut open = true;
+        let mut pick = false;
+        let mut check = false;
+        let mut apply = false;
+        let mut undo = false;
+        let mut ledger_browse = false;
+        let ui = &mut self.repair;
+        egui::Window::new(tr("Repair records"))
+            .open(&mut open)
+            .default_size([620.0, 460.0])
+            .resizable(true)
+            .show(ctx, |w| {
+                w.label(trf(
+                    "Records file: {file}",
+                    &[("file", &file_name(&ui.target))],
+                ));
+                w.horizontal(|w| {
+                    w.label(trf(
+                        "Patch file: {file}",
+                        &[("file", &file_name(&ui.patch))],
+                    ));
+                    if w.button(tr("Browse…")).clicked() {
+                        pick = true;
+                    }
+                });
+                w.horizontal(|w| {
+                    w.label(tr("Key fields"));
+                    w.add(
+                        egui::TextEdit::singleline(&mut ui.key)
+                            .desired_width(160.0)
+                            .hint_text(repair::DEFAULT_KEY),
+                    );
+                });
+                w.horizontal(|w| {
+                    w.label(tr("Undo record (ledger)"));
+                    let mut text = ui.ledger.to_string_lossy().into_owned();
+                    let edited = w
+                        .add(egui::TextEdit::singleline(&mut text).desired_width(280.0))
+                        .changed();
+                    if edited {
+                        ui.ledger = PathBuf::from(text);
+                    }
+                    if w.button(tr("Browse…")).clicked() {
+                        ledger_browse = true;
+                    }
+                });
+                w.separator();
+                let busy = ui.busy.is_some();
+                w.horizontal(|w| {
+                    w.add_enabled_ui(!busy, |w| {
+                        if w.button(tr("Check again")).clicked() {
+                            check = true;
+                        }
+                        let n = ui.preview.as_ref().map_or(0, |p| p.applied.len());
+                        let label = if n == 0 {
+                            tr("Repair records").to_string()
+                        } else {
+                            trf("Repair {n} records", &[("n", &fmt_count(n as u64))])
+                        };
+                        if w.add_enabled_ui(ui.preview.is_some(), |w| w.button(&label).clicked())
+                            .inner
+                        {
+                            apply = true;
+                        }
+                        if w.add_enabled_ui(ui.landed.is_some(), |w| {
+                            w.button(tr("Undo this repair"))
+                        })
+                        .inner
+                        .clicked()
+                        {
+                            undo = true;
+                        }
+                    });
+                    if let Some(kind) = ui.busy {
+                        w.spinner();
+                        w.label(match kind {
+                            Kind::Preview => tr("Checking what would change"),
+                            Kind::Applied => tr("Repairing"),
+                            Kind::Restored => tr("Restoring"),
+                        });
+                    }
+                });
+                if let Some(p) = &ui.preview {
+                    w.strong(trf(
+                        "{n} of {total} records will change, {done} already say so.",
+                        &[
+                            ("n", &fmt_count(p.applied.len() as u64)),
+                            ("total", &fmt_count(p.records)),
+                            ("done", &fmt_count(p.already)),
+                        ],
+                    ));
+                    let mut extra: Vec<String> = Vec::new();
+                    if !p.missing.is_empty() {
+                        extra.push(trf(
+                            "{n} corrections the file does not have",
+                            &[("n", &fmt_count(p.missing.len() as u64))],
+                        ));
+                    }
+                    if !p.ambiguous.is_empty() {
+                        extra.push(trf(
+                            "{n} keys the file holds more than once",
+                            &[("n", &fmt_count(p.ambiguous.len() as u64))],
+                        ));
+                    }
+                    if p.untouched > 0 {
+                        extra.push(trf(
+                            "{n} lines that are not records",
+                            &[("n", &fmt_count(p.untouched))],
+                        ));
+                    }
+                    if !extra.is_empty() {
+                        w.weak(extra.join(", "));
+                    }
+                    if !p.applied.is_empty() {
+                        w.separator();
+                        egui::ScrollArea::vertical()
+                            .max_height(220.0)
+                            .auto_shrink([false, true])
+                            .show(w, |w| {
+                                for x in p.applied.iter().take(200) {
+                                    let fields: Vec<String> = x
+                                        .edits
+                                        .iter()
+                                        .map(|e| {
+                                            let before = e
+                                                .before
+                                                .as_ref()
+                                                .map(|v| String::from_utf8_lossy(v).into_owned())
+                                                .unwrap_or_else(|| "—".into());
+                                            format!(
+                                                "{}: {before} → {}",
+                                                e.field,
+                                                String::from_utf8_lossy(&e.after)
+                                            )
+                                        })
+                                        .collect();
+                                    w.monospace(format!(
+                                        "{} {} {}",
+                                        x.line,
+                                        x.key_json,
+                                        fields.join(", ")
+                                    ));
+                                }
+                                if p.applied.len() > 200 {
+                                    w.weak(trf(
+                                        "… and {n} more.",
+                                        &[("n", &fmt_count((p.applied.len() - 200) as u64))],
+                                    ));
+                                }
+                            });
+                    }
+                }
+                if !ui.note.is_empty() {
+                    w.separator();
+                    w.label(&ui.note);
+                }
+            });
+        self.repair.open = open;
+        if pick {
+            if let Some(p) = native_dialog::file()
+                .set_title(tr("Choose the patch file"))
+                .add_filter("JSON Lines, JSON", &["jsonl", "json", "ndjson"])
+                .add_filter("*", &["*"])
+                .pick_file()
+            {
+                self.repair.patch = p;
+                self.repair.preview = None;
+                self.repair_run(Kind::Preview);
+            }
+        }
+        if ledger_browse {
+            let name = self
+                .repair
+                .ledger
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "bigtext-ledger.jsonl".into());
+            if let Some(p) = self.pick_output_file(tr("Undo record (ledger)"), &name) {
+                self.repair.ledger = p;
+            }
+        }
+        if check {
+            self.repair_run(Kind::Preview);
+        }
+        if apply {
+            self.repair_run(Kind::Applied);
+        }
+        if undo {
+            self.repair_undo();
+        }
+    }
+}

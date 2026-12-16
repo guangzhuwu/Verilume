@@ -903,6 +903,13 @@ impl<W: Write> Write for Watched<'_, W> {
     }
 }
 
+/// A sink that counts what passes through it and refuses the rest once asked to stop, so a run that
+/// writes nothing anywhere — the dry run of a preview — still fills a progress bar and still answers
+/// the Cancel button.
+pub fn watched<'a, W: Write + 'a>(sink: W, watch: &'a Watch<'a>) -> impl Write + 'a {
+    Watched { w: sink, watch }
+}
+
 /// Appends the run's changes to the ledger — the file an undo reads back — and says how long it was
 /// beforehand, which is where a repair whose write never landed has to take it back to. A caller
 /// writing a new file rather than replacing one records the changes the same way, after the fact.

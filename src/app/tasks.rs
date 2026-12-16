@@ -45,6 +45,8 @@ pub enum TaskOutcome {
     Remote(Box<super::remote::RemoteDone>),
     /// A command run on the text (Edit → Run command).
     Command(Box<super::run_command::CommandOutput>),
+    /// A batch repair of the document's file: what it changed, and where its undo went.
+    Repair(Box<super::repair_window::Run>),
 }
 
 pub struct TempTable {
@@ -164,6 +166,7 @@ impl BigTextApp {
             TaskOutcome::JsonFields(f) => self.json_fields.result = Some(*f),
             TaskOutcome::Patch(p) => self.on_patch_done(*p),
             TaskOutcome::Remote(r) => self.open_remote_done(*r),
+            TaskOutcome::Repair(r) => self.on_repair_done(*r),
         }
     }
 

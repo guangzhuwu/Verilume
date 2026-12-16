@@ -218,5 +218,6 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 View → Hex view (File → Open in hex view… opens a file in it; there Shift+arrows or a drag
 select bytes and Ctrl+C copies them as hex), View → Follow (tail), View → Syntax highlighting,
 View → Right-to-left text in reading order, File → Open recent,
-File → Compare with…, File → Reopen with encoding, File → Line endings on save,
+File → Compare with…, File → Repair records from a patch file…,
+File → Reopen with encoding, File → Line endings on save,
 File → Keep backup (.bak) on save, Edit → Read-only, Help → About.
