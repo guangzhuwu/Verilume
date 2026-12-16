@@ -1402,6 +1402,7 @@ pub static TR: &[(&str, &str)] = &[
     ("{file} is not the file that was opened here: something replaced it since. Writing this window's text there loses the file that is there now.", "{file} burada açılan dosya değil: aradan geçen zamanda bir şey onu değiştirdi. Bu pencerenin metnini oraya yazmak, şu anda orada olan dosyayı yitirir."),
     ("{file} grew by {size} after it was opened, as a program writing to it does. Saving drops what it wrote; Reload reads it first.", "{file} açıldıktan sonra {size} büyüdü; bunu ona yazan bir program yapar. Kaydetmek onun yazdıklarını atar; Yeniden yükle önce onu okur."),
     ("{file} lost {size} after it was opened (another program cut it). Saving replaces it with the text shown here.", "{file} açıldıktan sonra {size} yitirdi (başka bir program onu kısalttı). Kaydetmek onu burada gösterilen metinle değiştirir."),
+    ("{file} is read-only on disk, so nothing was written. Clear its read-only mark first, or save it under another name.", "{file} diskte salt okunur olarak işaretli, bu yüzden hiçbir şey yazılmadı. Önce bu işareti kaldırın ya da başka bir adla kaydedin."),
     ("Save anyway", "Yine de kaydet"),
     ("Write anyway", "Yine de yaz"),
     ("Unsaved edits from an earlier session could not be moved and stay in {dir}.", "Önceki bir oturumdaki kaydedilmemiş düzenlemeler taşınamadı, {dir} içinde kalıyor."),

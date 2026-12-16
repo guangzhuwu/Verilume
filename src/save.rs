@@ -230,6 +230,14 @@ impl std::fmt::Display for SaveError {
     }
 }
 
+/// Whether the file at `path` carries the mark that says its owner may not write it. A save that
+/// writes a new file and renames it never asks the mark: the rename needs the folder's permission
+/// only, so a caller that means to respect it reads it here. A path with no file behind it answers
+/// false, because writing a new file replaces nothing.
+pub fn read_only(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.permissions().readonly())
+}
+
 /// Temp file next to `target` (same volume, so the final rename is atomic).
 pub fn temp_path_for(target: &Path) -> PathBuf {
     let dir = target
@@ -779,6 +787,27 @@ mod tests {
         let mut t = TextBuf::new(src, idx, codec);
         t.blocking = true;
         t
+    }
+
+    /// A save renames a new file over the target, which the target's own read-only mark does not
+    /// stop, so the mark is something the caller has to read for itself.
+    #[test]
+    fn a_read_only_file_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("nope.txt");
+        assert!(
+            !read_only(&gone),
+            "a file that is not there is not protected"
+        );
+        let open = dir.path().join("open.txt");
+        fs::write(&open, "x\n").unwrap();
+        assert!(!read_only(&open));
+        let locked = dir.path().join("locked.txt");
+        fs::write(&locked, "x\n").unwrap();
+        let mut p = fs::metadata(&locked).unwrap().permissions();
+        p.set_readonly(true);
+        fs::set_permissions(&locked, p).unwrap();
+        assert!(read_only(&locked), "the mark a rename would step over");
     }
 
     #[test]

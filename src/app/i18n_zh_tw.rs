@@ -1399,6 +1399,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("{file} is not the file that was opened here: something replaced it since. Writing this window's text there loses the file that is there now.", "{file} 不是此處開啟的那個檔案：之後它已被取代。將此視窗的文字寫入該處，會失去現在那裡的檔案。"),
     ("{file} grew by {size} after it was opened, as a program writing to it does. Saving drops what it wrote; Reload reads it first.", "{file} 在開啟後增長了 {size}，就像有一個程式在寫入它。儲存會捨棄它寫入的內容；重新載入會先讀取。"),
     ("{file} lost {size} after it was opened (another program cut it). Saving replaces it with the text shown here.", "{file} 在開啟後減少了 {size}（另一個程式截斷了它）。儲存會以此處顯示的文字取代它。"),
+    ("{file} is read-only on disk, so nothing was written. Clear its read-only mark first, or save it under another name.", "{file} 在磁碟上是唯讀的，因此沒有寫入任何內容。請先清除它的唯讀標記，或以其他名稱儲存。"),
     ("Save anyway", "仍要儲存"),
     ("Write anyway", "仍要寫入"),
     ("Unsaved edits from an earlier session could not be moved and stay in {dir}.", "先前工作階段中未儲存的編輯無法移動，仍保留在 {dir} 中。"),

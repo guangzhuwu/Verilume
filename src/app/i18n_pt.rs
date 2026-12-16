@@ -1402,6 +1402,7 @@ pub static PT: &[(&str, &str)] = &[
     ("{file} is not the file that was opened here: something replaced it since. Writing this window's text there loses the file that is there now.", "{file} não é o arquivo que foi aberto aqui: algo o substituiu desde então. Gravar nele o texto desta janela perde o arquivo que está lá agora."),
     ("{file} grew by {size} after it was opened, as a program writing to it does. Saving drops what it wrote; Reload reads it first.", "{file} cresceu {size} depois de aberto, como faz um programa que escreve nele. Salvar descarta o que ele escreveu; Recarregar o lê primeiro."),
     ("{file} lost {size} after it was opened (another program cut it). Saving replaces it with the text shown here.", "{file} perdeu {size} depois de aberto (outro programa o cortou). Salvar o substitui pelo texto mostrado aqui."),
+    ("{file} is read-only on disk, so nothing was written. Clear its read-only mark first, or save it under another name.", "{file} é somente leitura no disco, então nada foi escrito. Remova primeiro a marca de somente leitura ou salve com outro nome."),
     ("Save anyway", "Salvar mesmo assim"),
     ("Write anyway", "Gravar mesmo assim"),
     ("Unsaved edits from an earlier session could not be moved and stay in {dir}.", "As edições não salvas de uma sessão anterior não puderam ser movidas e continuam em {dir}."),

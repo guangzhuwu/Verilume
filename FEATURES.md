@@ -47,7 +47,8 @@ keyboard shortcuts.
   characters become line breaks too** (shown for a Mixed file) makes the conversion to LF or
   CRLF turn them into line breaks as well, when saved in the same encoding.
 - **Status bar you can click**: Ln/Col goes to a line, the offset to a byte offset, the encoding
-  reopens in another one, the line ending picks the one to save with, READ-ONLY turns it off;
+  reopens in another one, the line ending picks the one to save with, READ-ONLY turns it off (a file
+  the system itself marks read-only is still left alone when writing, until the mark is cleared);
   right-click the bar (or …) to choose its fields, kept with the settings.
 - **Huge lines**: a single 2 GB line, minified JSON, base64 — lines longer than 64 KB are
   soft-broken (`↪` in the gutter) so every row computation is bounded; horizontal

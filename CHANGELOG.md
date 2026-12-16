@@ -45,6 +45,14 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **Saving wrote over a file marked read-only**: the mark is what makes a document read-only, and
+  the status bar's READ-ONLY switch turns that off, but nothing asked the file again when the write
+  came — and an atomic save would not: it writes a new file and renames that over the target, which
+  needs the folder's permission only. The result was a file still marked read-only holding different
+  bytes, which is neither of the two things anyone meant. Every write (Save, Replace on disk, a
+  sort, a column fill, a CSV rewrite) now says what it found and writes nothing: the edits stay in
+  the window, and clearing the mark or File → Save As is the way on.
+
 - **Chinese in file names was thin and blurred**: when the interface needed a system font for
   characters its built-in fonts lack, the Mac's list began with a font that is no longer there
   and fell through to its thinnest face, which reads as a smudge at interface sizes, and to

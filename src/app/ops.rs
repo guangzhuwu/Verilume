@@ -293,6 +293,20 @@ impl BigTextApp {
         backup: bool,
         space: bool,
     ) {
+        // A file marked read-only is left alone. Nothing else would ask: an atomic save writes a
+        // new file and renames it, which the mark does not stop, and the new file comes out with
+        // the same mark and different bytes.
+        if save::read_only(&target) {
+            let name = target
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| target.display().to_string());
+            self.error = Some(trf(
+                "{file} is read-only on disk, so nothing was written. Clear its read-only mark first, or save it under another name.",
+                &[("file", &name)],
+            ));
+            return;
+        }
         let changed = self
             .docs
             .iter()
