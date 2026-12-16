@@ -2,7 +2,7 @@
 //! path to depth 3 (`user.address.city`, array items as `tags[]`), with its types, how often it
 //! appears, nulls, numbers' minimum, maximum and mean, and some distinct values and examples.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, Write};
 use std::ops::Range;
 
@@ -510,11 +510,35 @@ impl Drift {
     }
 }
 
-/// The parent a path sits under: `user.name` belongs to `user.`, and a field of the record itself
-/// to the empty parent.
+/// The records of a corpus that held a path, out of how many the corpus has.
+pub type Share = (u64, u64);
+
+/// What two corpora of records disagree about their shape being, read as `before` against `after`.
+#[derive(Clone, Debug, Default)]
+pub struct ShapeDiff {
+    /// Paths only the first corpus holds: the path and the records that held it there.
+    pub dropped: Vec<(String, Share)>,
+    /// Paths only the second corpus holds, in the same shape.
+    pub added: Vec<(String, Share)>,
+    /// Paths both hold whose kinds differ: the path, its kinds before and its kinds after.
+    pub kinds: Vec<(String, String, String)>,
+    /// Paths both hold where every record held it on one side only: the path and each side's share.
+    pub optional: Vec<(String, Share, Share)>,
+}
+
+impl ShapeDiff {
+    /// The findings of every kind, which is what a check reports and a script counts.
+    pub fn findings(&self) -> usize {
+        self.dropped.len() + self.added.len() + self.kinds.len() + self.optional.len()
+    }
+}
+
+/// The parent a path sits under: `user.name` belongs to `user`, and a field of the record itself to
+/// the empty parent. A path is missing with its parent rather than twice for one reason, which is
+/// what makes the parent worth naming.
 fn parent(path: &str) -> &str {
     match path.rfind('.') {
-        Some(i) => &path[..i + 1],
+        Some(i) => &path[..i],
         None => "",
     }
 }
@@ -524,6 +548,19 @@ fn parent(path: &str) -> &str {
 fn name(path: &str) -> &str {
     let n = &path[path.rfind('.').map_or(0, |i| i + 1)..];
     n.strip_suffix("[]").unwrap_or(n)
+}
+
+/// Drops the paths a listed path already accounts for, given the list in path order so a parent
+/// comes before its children: a record that lost the object lost every field inside it, and naming
+/// the parent names the one reason.
+fn keep_whose_parent_is_unnamed<T>(list: &mut Vec<T>, path: impl Fn(&T) -> &str) {
+    let mut named: BTreeSet<String> = BTreeSet::new();
+    list.retain(|item| {
+        let p = path(item);
+        let keep = !named.contains(parent(p));
+        named.insert(p.to_string());
+        keep
+    });
 }
 
 impl Fields {
@@ -568,6 +605,54 @@ impl Fields {
         d.missing.sort_by_key(|(_, seen)| *seen);
         d.clashes.sort_by_key(|(_, _, edits)| *edits);
         d
+    }
+
+    /// How the shape of this corpus differs from the shape of `after`, which is the question a
+    /// repaired file answers for: a field it no longer has was lost, one it grew was invented, a
+    /// kind that moved broke whatever reads the file, and a field every record used to hold but now
+    /// only some does turned the record optional without anyone saying so. Array items are paths of
+    /// their own, so a field that stopped being a list shows as the item path disappearing.
+    pub fn shape_diff(&self, after: &Fields) -> ShapeDiff {
+        let (before, later) = (self.by_path(), after.by_path());
+        let mut d = ShapeDiff::default();
+        let paths: BTreeSet<&str> = before.keys().chain(later.keys()).copied().collect();
+        for path in paths {
+            match (before.get(path), later.get(path)) {
+                (Some(a), None) => d.dropped.push((path.to_string(), (a.seen, self.records))),
+                (None, Some(b)) => d.added.push((path.to_string(), (b.seen, after.records))),
+                (Some(a), Some(b)) => {
+                    let (was, now) = (a.type_names(), b.type_names());
+                    if was != now {
+                        d.kinds.push((path.to_string(), was, now));
+                    }
+                    // Every record held it, or did not: the share itself moving is not a finding,
+                    // because two corpora of different sizes are not expected to fill alike.
+                    let (all_a, all_b) = (a.seen == self.records, b.seen == after.records);
+                    if all_a != all_b {
+                        d.optional.push((
+                            path.to_string(),
+                            (a.seen, self.records),
+                            (b.seen, after.records),
+                        ));
+                    }
+                }
+                (None, None) => {}
+            }
+        }
+        for list in [&mut d.dropped, &mut d.added] {
+            list.sort();
+        }
+        d.kinds.sort();
+        d.optional.sort_by_key(|(p, _, _)| p.clone());
+        keep_whose_parent_is_unnamed(&mut d.dropped, |(p, _)| p);
+        keep_whose_parent_is_unnamed(&mut d.added, |(p, _)| p);
+        keep_whose_parent_is_unnamed(&mut d.optional, |(p, _, _)| p);
+        d
+    }
+
+    /// The paths of this census by name, which is how two of them are matched.
+    fn by_path(&self) -> BTreeMap<&str, &FieldStat> {
+        self.stats.iter().map(|s| (s.path.as_str(), s)).collect()
     }
 }
 
@@ -704,5 +789,131 @@ mod tests {
         assert_eq!(f.drift().findings(), 0);
         let empty = stats("not json at all\n");
         assert_eq!((empty.records, empty.drift().findings()), (0, 0));
+    }
+
+    /// The four things a round can do to a corpus: lose a field, invent one, change a kind, and
+    /// leave a field some records no longer hold while it held them all before.
+    #[test]
+    fn two_corpora_differ_in_four_ways() {
+        let before = stats(
+            "{\"id\":1,\"answer\":\"a\",\"score\":1,\"tags\":[\"x\"],\"user\":{\"name\":\"n\"}}\n\
+             {\"id\":2,\"answer\":\"b\",\"score\":2,\"tags\":[],\"user\":{\"name\":\"m\"}}\n\
+             {\"id\":3,\"answer\":\"c\",\"score\":3,\"tags\":[\"y\"],\"user\":{\"name\":\"k\"}}\n",
+        );
+        let after = stats(
+            "{\"id\":1,\"score\":\"1\",\"tags\":[\"x\"],\"user\":{\"name\":\"n\"}}\n\
+             {\"id\":2,\"score\":2,\"user\":{\"name\":\"m\"}}\n\
+             {\"id\":3,\"score\":3,\"tags\":[\"y\"],\"user\":{\"name\":\"k\"},\"explaintion\":\"z\"}\n",
+        );
+        let d = before.shape_diff(&after);
+        assert_eq!(
+            d.dropped,
+            [(String::from("answer"), (3, 3))],
+            "{:?}",
+            d.dropped
+        );
+        assert_eq!(d.added, [(String::from("explaintion"), (1, 3))]);
+        assert_eq!(
+            d.kinds,
+            [(
+                String::from("score"),
+                String::from("number"),
+                String::from("string | number")
+            )],
+            "{:?}",
+            d.kinds
+        );
+        assert_eq!(
+            d.optional,
+            [(String::from("tags"), (3, 3), (2, 3))],
+            "{:?}",
+            d.optional
+        );
+        assert_eq!(d.findings(), 4);
+    }
+
+    /// A corpus matched with its own shape says nothing, the same findings come back read the other
+    /// way, and a file with no records at all is measured against the other one rather than skipped.
+    #[test]
+    fn a_shape_matched_with_itself_changes_nothing() {
+        let f = stats("{\"id\":1,\"a\":1}\n{\"id\":2,\"a\":2}\n");
+        assert_eq!(f.shape_diff(&f).findings(), 0);
+        let g = stats("{\"id\":1,\"a\":\"x\"}\n{\"id\":2}\n");
+        let d = f.shape_diff(&g);
+        assert_eq!(
+            (d.kinds.as_slice(), d.optional.as_slice()),
+            (
+                &[(
+                    String::from("a"),
+                    String::from("number"),
+                    String::from("string")
+                )][..],
+                &[(String::from("a"), (2, 2), (1, 2))][..],
+            ),
+            "{:?} {:?}",
+            d.kinds,
+            d.optional
+        );
+        assert_eq!(g.shape_diff(&f).findings(), d.findings());
+        let empty = stats("nothing here\n");
+        assert_eq!(empty.shape_diff(&f).added.len(), 2);
+        assert_eq!(empty.shape_diff(&f).findings(), 2);
+        assert_eq!(empty.shape_diff(&empty).findings(), 0);
+    }
+
+    /// A field inside an object every record holds is missing in its own right; inside one some
+    /// records lack, the object is the finding, and naming the field too would say it twice.
+    #[test]
+    fn a_nested_field_is_missing_only_when_its_parent_is_not() {
+        let f = stats(
+            "{\"id\":1,\"user\":{\"name\":\"a\",\"age\":3},\"o\":{\"x\":1}}\n\
+             {\"id\":2,\"user\":{\"name\":\"b\"}}\n\
+             {\"id\":3,\"user\":{\"name\":\"c\",\"age\":9},\"o\":{\"x\":2}}\n",
+        );
+        let d = f.drift();
+        assert_eq!(
+            d.missing,
+            [(String::from("user.age"), 2), (String::from("o"), 2)],
+            "{:?}",
+            d.missing
+        );
+    }
+
+    /// One record that lost its object lost the fields inside it as one finding, and the same field
+    /// stopping being universal is named once rather than once per path under it.
+    #[test]
+    fn a_parent_names_the_fields_under_it() {
+        let before = stats(
+            "{\"id\":1,\"user\":{\"name\":\"a\",\"age\":3},\"meta\":{\"k\":1,\"v\":2}}\n\
+             {\"id\":2,\"user\":{\"name\":\"b\",\"age\":4},\"meta\":{\"k\":3,\"v\":4}}\n",
+        );
+        let after = stats(
+            "{\"id\":1,\"user\":{\"name\":\"a\",\"age\":3}}\n\
+             {\"id\":2,\"user\":{\"name\":\"b\",\"age\":4}}\n",
+        );
+        let d = before.shape_diff(&after);
+        assert_eq!(
+            d.dropped,
+            [(String::from("meta"), (2, 2))],
+            "{:?}",
+            d.dropped
+        );
+        assert_eq!(d.optional, [], "{:?}", d.optional);
+        assert_eq!(d.findings(), 1);
+        let sparse = stats("{\"id\":1}\n{\"id\":2,\"user\":{\"name\":\"b\",\"age\":4}}\n");
+        let d = before.shape_diff(&sparse);
+        assert_eq!(
+            d.optional,
+            [(String::from("user"), (2, 2), (1, 2))],
+            "{:?}",
+            d.optional
+        );
+        assert_eq!(
+            d.dropped,
+            [(String::from("meta"), (2, 2))],
+            "{:?}",
+            d.dropped
+        );
+        assert_eq!(d.findings(), 2);
     }
 }

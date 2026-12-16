@@ -623,7 +623,7 @@ keyboard shortcuts.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold
   it, nulls, number ranges and examples; a line saying how many fields the records do not agree on
   with **Show only those** to list just them, plus the same shape check as `bigtext-cli schema`
-  (above); copy as a JSON Schema sketch (`bigtext-cli stats --fields`) or export the table as CSV.
+  (below); copy as a JSON Schema sketch (`bigtext-cli stats --fields`) or export the table as CSV.
 - **`bigtext-cli schema FILE…`** asks the same census the question a campaign needs: where the
   records stop agreeing about their shape. It names the fields not every record has (rarest first,
   with how many held them), the fields seen as more than one kind of value, and the fields of one
@@ -632,6 +632,13 @@ keyboard shortcuts.
   items of an array are not missing when the array is empty, and a field under a field some records
   lack is named once, with its parent. Exit code 1 when anything is named, `--json` for one record
   per file, and `--top N` for how many of each kind.
+- **`bigtext-cli shapediff BEFORE AFTER`** compares two corpora of records instead of two documents,
+  which is the check a repaired file passes after a round: the fields the second no longer has, the
+  fields it grew, the fields whose kinds changed, and the field every record used to hold that only
+  some hold now — each named with the records that held it, so losing a field from all 3 records
+  reads differently from losing one that was already rare. A share that only moves is not a finding;
+  the move between *every record* and *not every* is, because that alone breaks what reads the file.
+  Exit code 0 when the shapes agree, `--json` for one record for the pair, `--top N` for each list.
 - **Compare JSON with…** (File): two JSON files compared by structure, key order and formatting
   ignored (`bigtext-cli jsondiff`).
 - **Tables find their header**: Excel's `sep=;` line, comment and title lines before the table

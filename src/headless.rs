@@ -228,6 +228,15 @@ COMMAND --help (or -h) prints only that command's part of this help;
         any file has a finding, and 2 for a file with no JSON records.
         `stats --fields` writes the same census as CSV, every field and its
         counts, without judging it.
+  shapediff BEFORE AFTER [--top N] [-o OUT]
+        How the shape of one JSON Lines file differs from another, which is
+        what a repaired file is checked against after a round: the fields the
+        second no longer has, the fields it grew, the fields whose kinds
+        changed, and the field every record used to hold that only some of
+        them hold now. Two documents compared path by path is `jsondiff`;
+        this compares the corpus. --top N is how many of each are listed
+        (10). Exit code 0 when the shapes agree, 1 when they do not, and 2 for
+        a file with no JSON records or fewer than two files given.
   report FILE [--urls | --minutes | --slow] [--top N] [-o OUT]
         Reports of a web server log (nginx / Apache, AWS ALB or Classic ELB,
         IIS): requests by status, the top URLs, the minutes with the most 5xx
@@ -351,7 +360,7 @@ Exit codes: 0 done, 1 nothing found (for diff, diff-bytes, only-in, jsondiff,
 diff-table and validate: the files differ, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 44] = [
+const COMMANDS: [&str; 45] = [
     "filter",
     "levels",
     "count",
@@ -372,6 +381,7 @@ const COMMANDS: [&str; 44] = [
     "extract",
     "validate",
     "schema",
+    "shapediff",
     "repair",
     "ledger",
     "join",
@@ -3921,6 +3931,107 @@ fn cmd_schema(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(if found == 0 { 0 } else { 1 })
 }
 
+/// How the shape of one JSON file differs from the shape of another: the fields the second one no
+/// longer has, the ones it grew, the kinds that moved and the field that stopped being held by every
+/// record. It is the check a repaired file passes after a round, where `jsondiff` compares two
+/// documents rather than two corpora and has nothing to say about a corpus of records.
+fn cmd_shapediff(args: &[String], out: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &[], &["-o", "--output", "--top"])?;
+    let [first, second] = &a.rest[..] else {
+        return fail("needs two files: BEFORE AFTER");
+    };
+    let top = match a.opt(&["--top"]) {
+        Some(n) => n
+            .parse::<usize>()
+            .map_err(|_| Fail(format!("not a count: {n}")))?,
+        None => 10,
+    };
+    let census = |file: &str| -> Res<(PathBuf, crate::json_fields::Fields)> {
+        let path = Path::new(file);
+        let (buf, _) = open(path)?;
+        let f = crate::json_fields::field_stats(&buf, &CancelToken::new(), None)
+            .map_err(Fail)?
+            .unwrap_or_default();
+        if f.records == 0 {
+            return fail(format!("{}: no JSON records", display_path(path)));
+        }
+        Ok((path.to_path_buf(), f))
+    };
+    let (pa, before) = census(first)?;
+    let (pb, after) = census(second)?;
+    let d = before.shape_diff(&after);
+    let as_json = json();
+    with_output(a.opt(&["-o", "--output"]), out, |w| {
+        if as_json {
+            let rec = serde_json::json!({
+                "first": display_path(&pa), "second": display_path(&pb),
+                "records": {"first": before.records, "second": after.records},
+                "fields": {"first": before.stats.len(), "second": after.stats.len()},
+                "dropped": d.dropped.iter().take(top).map(|(p, (s, r))| serde_json::json!({
+                    "path": p, "seen": s, "records": r })).collect::<Vec<_>>(),
+                "added": d.added.iter().take(top).map(|(p, (s, r))| serde_json::json!({
+                    "path": p, "seen": s, "records": r })).collect::<Vec<_>>(),
+                "kinds": d.kinds.iter().take(top).map(|(p, x, y)| serde_json::json!({
+                    "path": p, "from": x, "to": y })).collect::<Vec<_>>(),
+                "optional": d.optional.iter().take(top).map(|(p, x, y)| serde_json::json!({
+                    "path": p, "from": [x.0, x.1], "to": [y.0, y.1] })).collect::<Vec<_>>(),
+                "findings": d.findings(),
+            });
+            writeln!(w, "{rec}")?;
+            return Ok(());
+        }
+        writeln!(w, "records: {} -> {}", before.records, after.records)?;
+        writeln!(w, "fields: {} -> {}", before.stats.len(), after.stats.len())?;
+        let list = |w: &mut dyn WriteSeek, what: &str, items: &[String]| -> Res<()> {
+            let shown: Vec<&str> = items.iter().map(String::as_str).take(top).collect();
+            let more = items.len() - shown.len();
+            write!(w, "  {what}: {}", shown.join(", "))?;
+            if more > 0 {
+                write!(w, " (+{more} more)")?;
+            }
+            writeln!(w)?;
+            Ok(())
+        };
+        let items: Vec<String> = d
+            .dropped
+            .iter()
+            .map(|(p, (s, r))| format!("{p} ({s} of {r})"))
+            .collect();
+        if !items.is_empty() {
+            list(w, "only in the first file", &items)?;
+        }
+        let items: Vec<String> = d
+            .added
+            .iter()
+            .map(|(p, (s, r))| format!("{p} ({s} of {r})"))
+            .collect();
+        if !items.is_empty() {
+            list(w, "only in the second file", &items)?;
+        }
+        let items: Vec<String> = d
+            .kinds
+            .iter()
+            .map(|(p, x, y)| format!("{p}: {x} -> {y}"))
+            .collect();
+        if !items.is_empty() {
+            list(w, "kinds that changed", &items)?;
+        }
+        let items: Vec<String> = d
+            .optional
+            .iter()
+            .map(|(p, x, y)| format!("{p}: {} of {}, {} of {}", x.0, x.1, y.0, y.1))
+            .collect();
+        if !items.is_empty() {
+            list(w, "held by every record in one file only", &items)?;
+        }
+        if d.findings() == 0 {
+            writeln!(w, "shapes agree: the same fields, kinds and coverage.")?;
+        }
+        Ok(())
+    })?;
+    Ok(if d.findings() == 0 { 0 } else { 1 })
+}
+
 fn cmd_extract(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
@@ -4798,6 +4909,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             | "levels"
             | "stats"
             | "schema"
+            | "shapediff"
             | "replace"
             | "repair"
             | "ledger"
@@ -4848,6 +4960,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "extract" => cmd_extract(rest, out),
         "validate" => cmd_validate(rest, out),
         "schema" => cmd_schema(rest, out),
+        "shapediff" => cmd_shapediff(rest, out),
         "repair" => cmd_repair(rest, out, err),
         "ledger" => cmd_ledger(rest, out),
         "join" => cmd_join(rest, out),
@@ -6401,6 +6514,70 @@ mod tests {
         );
         assert_eq!(run_args(&["schema"]).0, 2);
         assert_eq!(run_args(&["schema", &rec, "--top", "x"]).0, 2);
+    }
+
+    /// The check a round passes: the field it lost and the one it invented are named with the records
+    /// that held them, a kind that moved and a field that stopped being universal are named too, and
+    /// a file compared with itself says the shapes agree.
+    #[test]
+    fn shapediff_compares_the_shape_of_two_corpora() {
+        let d = tempfile::tempdir().unwrap();
+        let before = file(
+            &d,
+            "before.jsonl",
+            b"{\"id\":1,\"answer\":\"a\",\"score\":1,\"tags\":[\"x\"],\"user\":{\"name\":\"n\",\"age\":3}}\n{\"id\":2,\"answer\":\"b\",\"score\":2,\"tags\":[],\"user\":{\"name\":\"m\"}}\n{\"id\":3,\"answer\":\"c\",\"score\":3,\"tags\":[\"y\"],\"user\":{\"name\":\"k\"}}\n",
+        );
+        let after = file(
+            &d,
+            "after.jsonl",
+            b"{\"id\":1,\"score\":\"1\",\"tags\":[\"x\"],\"user\":{\"name\":\"n\"}}\n{\"id\":2,\"score\":2,\"user\":{\"name\":\"m\"}}\n{\"id\":3,\"score\":3,\"tags\":[\"y\"],\"user\":{\"name\":\"k\"},\"explaintion\":\"z\"}\n",
+        );
+        let (code, out, _) = run_args(&["shapediff", &before, &after]);
+        assert_eq!(code, 1, "{out}");
+        assert_eq!(
+            out,
+            "records: 3 -> 3\nfields: 8 -> 7\n  only in the first file: answer (3 of 3), user.age (1 of 3)\n  only in the second file: explaintion (1 of 3)\n  kinds that changed: score: number -> string | number\n  held by every record in one file only: tags: 3 of 3, 2 of 3\n"
+        );
+        let (code, out, _) = run_args(&["shapediff", &before, &after, "--top", "1"]);
+        assert_eq!(code, 1);
+        assert_eq!(
+            out,
+            "records: 3 -> 3\nfields: 8 -> 7\n  only in the first file: answer (3 of 3) (+1 more)\n  only in the second file: explaintion (1 of 3)\n  kinds that changed: score: number -> string | number\n  held by every record in one file only: tags: 3 of 3, 2 of 3\n"
+        );
+        let v = json_of(&["shapediff", &before, &after, "--json"]);
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "first": before, "second": after,
+                "records": {"first": 3, "second": 3},
+                "fields": {"first": 8, "second": 7},
+                "dropped": [
+                    {"path": "answer", "seen": 3, "records": 3},
+                    {"path": "user.age", "seen": 1, "records": 3},
+                ],
+                "added": [{"path": "explaintion", "seen": 1, "records": 3}],
+                "kinds": [{"path": "score", "from": "number", "to": "string | number"}],
+                "optional": [{"path": "tags", "from": [3, 3], "to": [2, 3]}],
+                "findings": 5,
+            }),
+            "{v}"
+        );
+        // The same file against itself is the pass a script wants.
+        let (code, out, _) = run_args(&["shapediff", &before, &before]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(
+            out,
+            "records: 3 -> 3\nfields: 8 -> 8\nshapes agree: the same fields, kinds and coverage.\n"
+        );
+        // Two files are needed, and a file with no records is an error, not an empty comparison.
+        let (code, _, err) = run_args(&["shapediff", &before]);
+        assert_eq!(code, 2);
+        assert!(err.contains("two files"), "{err}");
+        let log = file(&d, "app.log", b"2024-05-01 10:00:00 INFO start\n");
+        let (code, _, err) = run_args(&["shapediff", &before, &log]);
+        assert_eq!(code, 2);
+        assert!(err.contains("no JSON records"), "{err}");
+        assert_eq!(run_args(&["shapediff", &before, &after, "--top", "x"]).0, 2);
     }
 
     #[test]

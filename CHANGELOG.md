@@ -77,6 +77,13 @@ All notable changes to BigText. Each release on
   how many fields the records do not agree on and shows the few fields held by the fewest records,
   **Show only those** narrows the list to exactly the paths it named, and the new **Records** column
   tells a field some records omit from one a record holds twice.
+- **`bigtext-cli shapediff BEFORE AFTER`** compares two corpora of records rather than two
+  documents, which is the question a round leaves: did the repaired file lose a field, grow one,
+  change a kind, or turn a field every record held into one only some hold? Each finding carries the
+  records that held the path, so a field lost from all of them reads apart from one that was already
+  rare, and a share that merely moves is not reported, since two corpora of different sizes are not
+  expected to fill alike. Exit code 0 when the shapes agree means the check belongs in a pipeline;
+  `jsondiff` stays the tool for two files that are meant to be the same document.
 - **`bigtext-cli ledger` reads a campaign's undo records back** without opening the records file:
   for each ledger it names the file the round repaired and says whether that file is still there,
   the key its records were found by, how many records and which fields an undo can put back, when
@@ -128,6 +135,13 @@ All notable changes to BigText. Each release on
   the window, and clearing the mark or File → Save As is the way on. The command line agrees:
   `replace --in-place` and `repair --in-place` name the mark and write nothing, and `--force`,
   which already answers a file another program changed, is how a script answers it.
+
+- **`schema` named no field inside an object**: a path was compared against its parent with the dot
+  still on it, so `user.age` was measured against a field called `user.`, none exists, and the rule
+  meant to skip a field whose parent some records lack skipped every nested field instead. A record
+  whose every object lacks `age` now says so, while `meta` missing outright is still named once as
+  `meta` rather than as its three paths — the same suppression `shapediff` applies to the fields it
+  names as added, dropped and turned optional.
 
 - **Chinese in file names was thin and blurred**: when the interface needed a system font for
   characters its built-in fonts lack, the Mac's list began with a font that is no longer there
