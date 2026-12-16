@@ -34,8 +34,9 @@ All notable changes to BigText. Each release on
   share, a patch that contradicts itself and a record that names a field twice are left alone and
   counted, and running the same patch again changes nothing. `--in-place` writes through a temp
   file, reads it back, checks that every correction holds, and only then swaps it; the file is
-  checked once more where it stands. `--ledger FILE` appends each change with the value that was
-  there before it, so `--revert LEDGER` puts the old records back — after two campaigns, the
+  checked once more where it stands. `--ledger FILE` records each change with the value that was
+  there before it, and the record goes in *before* the swap, so a change that cannot be recorded
+  does not happen at all; `--revert LEDGER` then puts the old records back — after two campaigns, the
   values from before the first one. `--dry-run` reports without writing; `--json` gives the counts
   and every change as one record. Where a run has no `-o`, `--in-place` or `--dry-run`, its stdout
   is the repaired records alone, so the report of what changed goes to stderr.

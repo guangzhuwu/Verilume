@@ -112,8 +112,9 @@ one field and a record that names a field twice are left as they are and counted
 reads the new bytes back and checks them against the corrections before it swaps the file, and
 refuses a file another program changed while it ran or one the system marks read-only
 (`--force` anyway, `--bak` keeps the old one); `-o OUT` leaves the target alone. `--ledger FILE`
-appends every change with the value that was
-there before it, which is what `--revert LEDGER` writes back, so a campaign goes and comes again
+appends every change with the value that was there before it, which is what `--revert LEDGER`
+writes back; the line goes into the ledger before the file is swapped, so a change that cannot be
+recorded does not happen. A campaign goes and comes again
 record for record; a ledger is a patch file too, so `--patches` is not needed with it. `--dry-run`
 reports and writes nothing. Without `-o`, `--in-place` or `--dry-run` the repaired records are all
 stdout carries, so the report of the run goes to stderr.

@@ -2316,6 +2316,51 @@ fn check_words(check: &crate::repair::Check) -> String {
     )
 }
 
+/// Appends the run's changes to the ledger and says how long the file was beforehand, which is where
+/// a repair that never landed has to take it back to. The record goes in *before* the file it
+/// describes is swapped: a correction that is in place with nothing saying what stood there before
+/// is the one thing a ledger exists to prevent, and a write that cannot be recorded must not happen.
+fn ledger_append(path: &Path, repaired: &Path, outcome: &crate::repair::Outcome) -> Res<u64> {
+    let body: String = outcome
+        .applied
+        .iter()
+        .map(|x| {
+            format!(
+                "{}\n",
+                crate::repair::ledger_line(
+                    repaired,
+                    x,
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0)
+                )
+            )
+        })
+        .collect();
+    if body.is_empty() {
+        return Ok(0);
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)
+        .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?;
+    let had = f.metadata().map(|m| m.len()).unwrap_or(0);
+    f.write_all(body.as_bytes())
+        .and_then(|()| f.flush())
+        .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?;
+    Ok(had)
+}
+
+/// Takes back the lines a repair appended for a write that did not happen. A record of a change no
+/// file holds would make the next `--revert` answer to a campaign that never ran.
+fn ledger_rollback(path: &Path, had: u64) {
+    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) {
+        let _ = f.set_len(had);
+    }
+}
+
 /// Merges corrected records into a records file by key, or undoes a repair from its ledger.
 fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
@@ -2427,7 +2472,16 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
             if let Some(stale) = in_place_stale(was.as_ref(), &target, a.flag(&["--force"])) {
                 return fail(in_place_words(stale, &target));
             }
-            crate::save::finalize(&temp, &target, a.flag(&["--bak"])).map_err(Fail)?;
+            let had = match &ledger {
+                Some(l) => Some(ledger_append(l, &target, &outcome)?),
+                None => None,
+            };
+            if let Err(e) = crate::save::finalize(&temp, &target, a.flag(&["--bak"])) {
+                if let (Some(l), Some(had)) = (&ledger, had) {
+                    ledger_rollback(l, had);
+                }
+                return Err(Fail(e));
+            }
             Ok(true)
         })();
         let written = match wrote {
@@ -2459,32 +2513,17 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
             verified = true;
         }
     }
-    if let Some(l) = &ledger {
-        let body: String = outcome
-            .applied
-            .iter()
-            .map(|x| {
-                format!(
-                    "{}\n",
-                    crate::repair::ledger_line(
-                        to.as_ref().unwrap_or(&target),
-                        x,
-                        std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_secs())
-                            .unwrap_or(0)
-                    )
-                )
-            })
-            .collect();
-        if !body.is_empty() {
-            let mut f = std::fs::OpenOptions::new()
-                .append(true)
-                .create(true)
-                .open(l)
-                .map_err(|e| Fail(format!("{}: {e}", display_path(l))))?;
-            f.write_all(body.as_bytes())
-                .map_err(|e| Fail(format!("{}: {e}", display_path(l))))?;
+    if !in_place {
+        if let Some(l) = &ledger {
+            let wrote_to = to.as_ref().unwrap_or(&target);
+            if let Err(Fail(e)) = ledger_append(l, wrote_to, &outcome) {
+                // The records are whole where they were meant to go, so only the record of them
+                // failed. The message says which, because the silence is what a revert would read.
+                return fail(format!(
+                    "{e}: {} holds the corrections, but nothing says what stood there before, so --revert cannot undo them",
+                    display_path(wrote_to)
+                ));
+            }
         }
     }
     for k in &outcome.ambiguous {
@@ -5684,6 +5723,65 @@ mod tests {
             std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
             "{\"id\":1,\"q\":\"b\"}\n",
             "--force is the answer a script gives"
+        );
+    }
+
+    /// The record goes in before the file it describes is swapped, so a ledger that cannot be
+    /// written stops the repair instead of leaving it unrecorded and there is no way back.
+    #[test]
+    fn a_ledger_that_cannot_be_written_stops_the_repair() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(&d, "rec.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let patch = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"b\"}\n");
+        let led = file(&d, "led.jsonl", b"");
+        let mut p = std::fs::metadata(&led).unwrap().permissions();
+        p.set_readonly(true);
+        std::fs::set_permissions(&led, p).unwrap();
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--in-place",
+            "--ledger",
+            &led,
+        ]);
+        assert!(code == 2 && err.contains("led.jsonl"), "{code} {err}");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
+            "{\"id\":1,\"q\":\"a\"}\n",
+            "a repair with nowhere to record itself does not happen"
+        );
+        assert_eq!(
+            std::fs::read_dir(d.path())
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
+                .count(),
+            0,
+            "the temp file goes with the attempt"
+        );
+        // With -o the target was never at risk, so the records are written and only the undo record
+        // is missing — which is what the message says.
+        let out = d.path().join("out.jsonl");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "-o",
+            &out.display().to_string(),
+            "--ledger",
+            &led,
+        ]);
+        assert!(
+            code == 2 && err.contains("holds the corrections"),
+            "{code} {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            "{\"id\":1,\"q\":\"b\"}\n",
+            "the output file is what was asked for"
         );
     }
 
