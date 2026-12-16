@@ -807,12 +807,28 @@ pub fn file_id(path: &Path) -> Option<(u64, u64)> {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::io::AsRawHandle;
         // Opened sharing read, write and delete, so the writer is never in the way.
         let f = File::open(path).ok()?;
+        file_id_of(&f)
+    }
+}
+
+/// Which file `file` has open, as [`file_id`] says, without naming the path again: the answer of a
+/// handle that is already open and already being read, so the two cannot disagree about which file
+/// they looked at.
+pub fn file_id_of(file: &File) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = file.metadata().ok()?;
+        Some((m.dev(), m.ino()))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
         let mut info = FileInformation::default();
         // SAFETY: the handle is open for the call and `info` is a BY_HANDLE_FILE_INFORMATION.
-        let ok = unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) };
+        let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
         (ok != 0).then_some((
             info.volume_serial as u64,
             ((info.index_high as u64) << 32) | info.index_low as u64,

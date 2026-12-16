@@ -11,6 +11,7 @@ use bigtext::index::{self, LineIndex};
 use bigtext::jobs::{CancelToken, Waker};
 use bigtext::text::rows;
 use bigtext::text::{Swap, TextBuf};
+use bigtext::witness::{Stale, Witness};
 
 /// Line commands (duplicate/delete line) scan at most this far on the UI thread; longer lines
 /// can still be selected and edited.
@@ -190,6 +191,9 @@ pub struct Document {
     pub path: Option<PathBuf>,
     pub title: String,
     pub buf: TextBuf,
+    /// What the file was when this text was read from it: the unedited pieces are offsets into
+    /// those bytes, so a write over the file is checked against this (see [`FileStamp`]).
+    pub opened: FileStamp,
     pub line_ending: LineEnding,
     pub eol_on_save: Option<LineEnding>,
     /// With a conversion to LF or CRLF, a CR without LF after it becomes a line break too.
@@ -333,26 +337,36 @@ pub struct Restore {
     pub filter: Option<super::sessions::SavedFilter>,
 }
 
-/// A file's length and change time when it was opened: a file with others is not the one a
-/// document's unedited text points into.
+/// What a document's file was when its text was read from it: a file with other bytes there is not
+/// the one the unedited pieces are offsets into, so both a write and a re-attach are checked
+/// against this. Length and change time alone miss an edit that kept them, which is what
+/// [`bigtext::witness`] is for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FileStamp {
-    len: u64,
-    modified: Option<std::time::SystemTime>,
+    witness: Witness,
 }
 
 impl FileStamp {
     pub fn of(source: &Source) -> FileStamp {
         FileStamp {
-            len: source.len(),
-            modified: source.modified(),
+            witness: Witness::of(source),
         }
     }
 
-    /// Whether `source` is the file as it was (only the length is compared when the change
-    /// time was not known).
+    /// Whether `source` is the file as it was when this stamp was taken.
     pub fn matches(&self, source: &Source) -> bool {
-        source.len() == self.len && (self.modified.is_none() || source.modified() == self.modified)
+        self.witness == Witness::of(source)
+    }
+
+    /// How the file `path` names is no longer the stamped file, or `None` when it is, when it is
+    /// gone, or when the stamp came from a source with no file behind it.
+    pub fn stale(&self, path: &std::path::Path) -> Option<Stale> {
+        self.witness.stale(path)
+    }
+
+    /// Whether the file `path` names still holds the bytes this stamp was taken of.
+    pub fn intact(&self, path: &std::path::Path) -> bool {
+        self.witness.intact(path)
     }
 }
 
@@ -433,7 +447,8 @@ impl Document {
             id,
             path: Some(path),
             title,
-            buf: TextBuf::new(src, idx, bigtext::encoding::Codec::utf8()),
+            buf: TextBuf::new(src.clone(), idx, bigtext::encoding::Codec::utf8()),
+            opened: FileStamp::of(&src),
             line_ending: LineEnding::Unknown,
             eol_on_save: None,
             eol_lone_cr: false,
@@ -561,6 +576,7 @@ impl Document {
             );
         }
         self.buf = TextBuf::new(source, index, det.codec);
+        self.opened = FileStamp::of(&self.buf.source);
         self.line_ending = det.line_ending;
         self.looks_binary = det.looks_binary;
         if det.looks_binary && self.banner.is_none() {
@@ -699,6 +715,7 @@ impl Document {
             );
         }
         self.buf = self.buf.with_source(source, index);
+        self.opened = FileStamp::of(&self.buf.source);
         self.last_indexed = 0;
         self.state = DocState::Ready;
         true
@@ -1539,6 +1556,33 @@ mod tests {
         assert!(!stamp.matches(&open()));
         std::fs::write(&path, "hello world!").unwrap();
         assert!(!stamp.matches(&open()));
+    }
+
+    /// The case a length and a change time cannot see, which is what the stamp holds a witness for:
+    /// the same number of bytes written over the file with its time put back. A re-attach here would
+    /// point the unedited text at another program's bytes.
+    #[test]
+    fn a_file_stamp_sees_an_edit_that_kept_the_length_and_the_time() {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fixed.txt");
+        std::fs::write(&path, "hello world").unwrap();
+        let open = || Source::open(&path, bigtext::file::OpenMode::Auto).unwrap();
+        let stamp = FileStamp::of(&open());
+        let then = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let mut f = std::fs::File::options().write(true).open(&path).unwrap();
+        f.seek(SeekFrom::Start(6)).unwrap();
+        f.write_all(b"WORLD").unwrap();
+        f.sync_all().unwrap();
+        drop(f);
+        let f = std::fs::File::options().write(true).open(&path).unwrap();
+        f.set_modified(then).unwrap();
+        drop(f);
+        let m = std::fs::metadata(&path).unwrap();
+        assert_eq!((m.len(), m.modified().unwrap()), (11, then));
+        assert!(!stamp.matches(&open()), "only the windows noticed");
+        assert_eq!(stamp.stale(&path), Some(Stale::Rewritten));
+        assert!(!stamp.intact(&path));
     }
 
     fn doc(bytes: &[u8]) -> (tempfile::TempDir, Document) {

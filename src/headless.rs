@@ -23,6 +23,7 @@ use crate::split::{self, SplitBy};
 use crate::table_export::{self, Format};
 use crate::text::TextBuf;
 use crate::timestamp;
+use crate::witness::{Stale, Witness};
 
 pub const USAGE: &str = "\
 bigtext-cli: BigText's tools for scripts (bigtext --COMMAND works too)
@@ -156,10 +157,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         col empty, col nonempty — quote > and < for cmd.exe), a column's
         statistics, or rows per value. Columns are header names or 1-based
         numbers; --delimiter , ; | or tab.
-  replace [-i] [-w] [-E] PATTERN REPLACEMENT FILE [-o OUT | --in-place [--bak]]
+  replace [-i] [-w] [-E] PATTERN REPLACEMENT FILE [-o OUT | --in-place [--bak] [--force]]
         Every match replaced by REPLACEMENT as written (with -E: $1, ${name},
         \\n and \\t in it), streamed, keeping the encoding and line breaks;
-        --in-place swaps the file atomically (--bak keeps the old one).
+        --in-place swaps the file atomically (--bak keeps the old one) and
+        refuses a file another program changed while it ran (--force anyway).
         Exit code 1 when nothing matched.
   saved [--settings FILE]
         The searches saved in BigText (the search bar's star menu);
@@ -2145,6 +2147,39 @@ fn cmd_saved(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(if all.is_empty() { 1 } else { 0 })
 }
 
+/// How the file is no longer the one `was` was taken of, unless `--force` answered the question in
+/// advance. A script has no one to ask, so a refusal is the only safe default, and it says in the
+/// message how to get past it.
+fn in_place_stale(was: Option<&Witness>, path: &Path, force: bool) -> Option<Stale> {
+    if force {
+        return None;
+    }
+    was?.stale(path)
+}
+
+/// Why writing over `path` now would throw away work this command never saw, in the words of the
+/// error. The output was built from the bytes read at the start, so anything written since is
+/// simply gone — which a script has to be told, because it is not here to be asked.
+fn in_place_words(stale: Stale, path: &Path) -> String {
+    let file = display_path(path);
+    match stale {
+        Stale::Replaced => format!(
+            "{file} is not the file this command read: something replaced it since. --in-place would put this output where that file is; write it with -o OUT, or use --force"
+        ),
+        Stale::Appended { by } => format!(
+            "{file} grew by {} while this command worked, as a log being written does. --in-place would drop what was appended; read it again, or use --force",
+            human_bytes(by)
+        ),
+        Stale::Truncated { by } => format!(
+            "{file} lost {} while this command worked (something cut it). --in-place would write the whole old text back over that; use --force",
+            human_bytes(by)
+        ),
+        Stale::Rewritten => format!(
+            "{file} changed while this command worked (another program wrote to it). --in-place would replace it with output built from the older bytes; use --force"
+        ),
+    }
+}
+
 fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
@@ -2157,6 +2192,7 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
             "--regex",
             "--in-place",
             "--bak",
+            "--force",
         ],
         &["-o", "--output"],
     )?;
@@ -2173,6 +2209,10 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
         );
     }
     let (buf, _) = open(path)?;
+    // What the file was before anything was built from it, so that a write later on can be checked
+    // against it: --in-place replaces bytes this command never saw if a program wrote the file
+    // while it ran.
+    let was = Witness::at(path);
     let q = query(&a, pattern);
     let m = Matcher::new(&q, buf.codec).map_err(Fail)?;
     let tpl = if q.regex {
@@ -2195,8 +2235,12 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
             };
         // The file is still mapped until the buffer goes.
         drop(buf);
+        let stale = in_place_stale(was.as_ref(), path, a.flag(&["--force"]));
         if stats.count == 0 {
             let _ = std::fs::remove_file(&temp);
+        } else if let Some(stale) = stale {
+            let _ = std::fs::remove_file(&temp);
+            return fail(in_place_words(stale, path));
         } else {
             crate::save::finalize(&temp, path, a.flag(&["--bak"])).map_err(Fail)?;
         }
@@ -4755,6 +4799,37 @@ mod tests {
             run_args(&["filter", "--saved", "Not ok", "--settings", &settings, &log]).1,
             "Error one\nError two\n"
         );
+    }
+
+    /// The seam behind `replace --in-place`: the file must still be the one the command read, and
+    /// a script that means to write anyway says so with `--force`.
+    #[test]
+    fn in_place_checks_the_file_it_read_first() {
+        let d = tempfile::tempdir().unwrap();
+        let log = file(&d, "app.log", b"ERROR one\nERROR two\n");
+        let path = std::path::PathBuf::from(&log);
+        let was = Witness::at(&path).unwrap();
+        std::fs::write(&path, b"ERROR one\nERROR two\n").unwrap();
+        assert_eq!(
+            in_place_stale(Some(&was), &path, false),
+            None,
+            "the same bytes are no hazard"
+        );
+        std::fs::write(&path, b"ERROR one\nERROR two\nERROR three\n").unwrap();
+        assert_eq!(
+            in_place_stale(Some(&was), &path, false),
+            Some(Stale::Appended { by: 12 }),
+            "the log grew while the command worked"
+        );
+        assert_eq!(
+            in_place_stale(Some(&was), &path, true),
+            None,
+            "--force answers the question"
+        );
+        for stale in [Stale::Replaced, Stale::Rewritten] {
+            let words = in_place_words(stale, &path);
+            assert!(words.contains("--force"), "{stale:?}: {words}");
+        }
     }
 
     #[test]

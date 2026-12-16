@@ -45,7 +45,7 @@ bigtext-cli split (--size 100MB | --lines N) FILE [--out-dir DIR] [--csv] [--rep
                                                                 parts; a CSV between records
 bigtext-cli grep [-i] [-w] [-E] PATTERN FILES... | -r DIR      find in files (file:line:text)
 bigtext-cli head [-n N] FILE / tail [-n N] FILE                the first / last N lines
-bigtext-cli replace [-E] PATTERN REPLACEMENT FILE [--in-place [--bak]]   Replace All, streamed
+bigtext-cli replace [-E] PATTERN REPLACEMENT FILE [--in-place [--bak] [--force]]   Replace All, streamed
 bigtext-cli saved / filter --saved NAME [--settings FILE]     searches saved in the app
 bigtext-cli slice FILE --lines A-B | --bytes A-B | --from T --to T [--with-header]   a part, by binary search
 bigtext-cli diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q]    a unified diff

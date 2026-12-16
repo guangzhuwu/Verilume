@@ -367,9 +367,10 @@ struct Confirm {
 enum ConfirmAction {
     CloseTab(u64),
     Exit,
-    /// Save over a file another program changed since it was opened.
-    SaveOverChanged {
-        doc: u64,
+    /// Write over a file another program changed since it was opened. The write itself travels with
+    /// the question so that answering it repeats the request rather than rebuilding it.
+    WriteOverChanged {
+        write: Box<ops::PendingWrite>,
     },
     CopyLarge {
         doc: u64,
@@ -2407,9 +2408,9 @@ impl BigTextApp {
                     if is_close && ui.button(i18n::tr("Save")).clicked() {
                         decision = Some(2);
                     }
-                    let primary = match c.action {
+                    let primary = match &c.action {
                         ConfirmAction::CloseTab(_) | ConfirmAction::Exit => "Discard",
-                        ConfirmAction::SaveOverChanged { .. } => "Save anyway",
+                        ConfirmAction::WriteOverChanged { write } => write.kind().anyway(),
                         ConfirmAction::ReplaceOnDisk { .. } => "Replace on disk",
                         ConfirmAction::CopyLarge { .. } => "Copy",
                         ConfirmAction::DeleteColumns { .. } => "Delete",
@@ -2519,7 +2520,7 @@ impl BigTextApp {
                 }
             }
             (1, ConfirmAction::CloseTab(id)) => self.close_tab(id, true),
-            (1, ConfirmAction::SaveOverChanged { doc }) => self.save_unchecked(doc),
+            (1, ConfirmAction::WriteOverChanged { write }) => self.write_now(*write),
             (1, ConfirmAction::Exit) => {
                 // The edits are discarded: so are their journals.
                 self.end_recovery();
@@ -2734,7 +2735,8 @@ pub(super) fn watch(d: &mut Document, tx: Sender<Msg>, waker: Waker) {
     let cancel = CancelToken::new();
     d.watch_cancel = cancel.clone();
     let Some(path) = d.path.clone() else { return };
-    let (len0, mtime0) = (d.buf.source.len(), d.buf.source.modified());
+    let (len0, mut mtime0) = (d.buf.source.len(), d.buf.source.modified());
+    let stamp = d.opened;
     let id = d.id;
     jobs::spawn("watch", move || {
         let id0 = bigtext::file::file_id(&path);
@@ -2770,6 +2772,14 @@ pub(super) fn watch(d: &mut Document, tx: Sender<Msg>, waker: Waker) {
             };
             let rotated = matches!((id0, file), (Some(a), Some(b)) if a != b);
             let shrunk = !deleted && len < len0;
+            // The banner is about the bytes, and a change time that moved over a file of the same
+            // length is a `touch`, a restore or a copy of the same bytes until the witnessed
+            // windows say otherwise — so it waits for those, and takes the new time as its own so
+            // the same untouched file is not asked about again every second.
+            if !deleted && !rotated && len == len0 && mtime != mtime0 && stamp.intact(&path) {
+                mtime0 = mtime;
+                continue;
+            }
             let changed = deleted || rotated || len != len0 || mtime != mtime0;
             let state = (deleted, rotated, len, mtime);
             if changed && last != Some(state) {

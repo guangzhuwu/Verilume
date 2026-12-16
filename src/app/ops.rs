@@ -5,7 +5,7 @@
 //! source is gone, atomically replaces the target, and reopens it. If anything fails the
 //! original is reopened unchanged and the user's edits are re-attached to it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,7 @@ use bigtext::replace::{self, Collected, ReplaceStats, Template};
 use bigtext::save::{self, SaveError, Transform};
 use bigtext::search::Matcher;
 use bigtext::text::Batch;
+use bigtext::witness::Stale;
 
 use super::document::{Banner, DocState, FileStamp};
 use super::i18n::{tr, trf};
@@ -108,6 +109,65 @@ pub enum WriteKind {
     Sort,
 }
 
+impl WriteKind {
+    /// What writing `spec` does, for its progress label, its notice and its question.
+    fn of(spec: &WriteSpec) -> WriteKind {
+        match spec {
+            WriteSpec::Replace { .. } => WriteKind::Replace,
+            WriteSpec::DeleteColumns { cols, .. } => WriteKind::DeleteColumns(cols.clone()),
+            WriteSpec::Transcode { enc, .. } => WriteKind::Transcode(*enc),
+            WriteSpec::Csv { rewrite, .. } => WriteKind::Csv(rewrite.clone()),
+            WriteSpec::Lines { .. } => WriteKind::Lines,
+            WriteSpec::TextOp { op, .. } => WriteKind::TextOp(*op),
+            WriteSpec::ColumnEdit { .. } => WriteKind::ColumnEdit,
+            WriteSpec::Sort { .. } => WriteKind::Sort,
+            WriteSpec::Identity | WriteSpec::Eol(..) => WriteKind::Save,
+        }
+    }
+
+    /// The word for it in the progress bar and in the notice when it is done.
+    pub fn label(&self) -> &'static str {
+        match self {
+            WriteKind::Save | WriteKind::Transcode(_) => "Saving",
+            WriteKind::Replace => "Replacing",
+            WriteKind::DeleteColumns(_) => "Deleting columns",
+            WriteKind::Csv(_) => "Rewriting",
+            WriteKind::Lines => "Deleting lines",
+            WriteKind::TextOp(op) => op.name(),
+            WriteKind::ColumnEdit => "Column editor",
+            WriteKind::Sort => "Sorting",
+        }
+    }
+
+    /// The button that writes anyway: a save is named for saving, and everything else for writing,
+    /// which is what it is about to do to the file.
+    pub fn anyway(&self) -> &'static str {
+        match self {
+            WriteKind::Save | WriteKind::Transcode(_) => "Save anyway",
+            _ => "Write anyway",
+        }
+    }
+}
+
+/// A write waiting behind a question: everything the funnel needs to begin it, so that an answer
+/// repeats the request instead of rebuilding one from a document that may have moved since.
+#[derive(Clone)]
+pub struct PendingWrite {
+    pub doc: u64,
+    pub target: PathBuf,
+    pub spec: WriteSpec,
+    pub backup: bool,
+    /// Whether the free-space question still applies to it.
+    pub space: bool,
+}
+
+impl PendingWrite {
+    /// What the write does, which is what the button answering its question promises.
+    pub(crate) fn kind(&self) -> WriteKind {
+        WriteKind::of(&self.spec)
+    }
+}
+
 pub struct TempWritten {
     pub doc: u64,
     pub temp: PathBuf,
@@ -143,15 +203,29 @@ fn save_spec(d: &super::document::Document, encoding: Option<(Encoding, bool)>) 
     }
 }
 
-/// Whether the document's file is no longer the one it was opened from (another length or
-/// change time). A file that is gone is not "changed": saving brings it back.
-fn changed_on_disk(d: &super::document::Document) -> bool {
-    let Some(p) = &d.path else { return false };
-    let Ok(m) = std::fs::metadata(p) else {
-        return false;
-    };
-    let src = &d.buf.source;
-    m.len() != src.len() || src.modified().is_some_and(|t| m.modified().ok() != Some(t))
+/// How the file at `target` is no longer the one this document's text points into, or `None` when
+/// it is that file — or when it is a file of its own, because writing over someone else's unrelated
+/// file is the save dialog's question to ask, and a file that is gone is one saving brings back.
+///
+/// An unedited piece of the buffer is an offset into the opened file rather than a copy of it, so a
+/// write here replaces bytes this process never read: see [`bigtext::witness`].
+fn stale_write(d: &super::document::Document, target: &Path) -> Option<Stale> {
+    if !d.path.as_deref().is_some_and(|p| same_path(p, target)) {
+        return None;
+    }
+    d.opened.stale(target)
+}
+
+/// What writing over `stale` costs, in the words of the question. The two that a length and a
+/// change time could tell apart say so, because a log that grew is not the hazard a rewritten file
+/// is, and the answer people want to hear with it is the one that keeps what grew.
+fn stale_words(stale: Stale, file: &str) -> String {
+    match stale {
+        Stale::Replaced => trf("{file} is not the file that was opened here: something replaced it since. Writing this window's text there loses the file that is there now.", &[("file", file)]),
+        Stale::Appended { by } => trf("{file} grew by {size} after it was opened, as a program writing to it does. Saving drops what it wrote; Reload reads it first.", &[("file", file), ("size", &human_bytes(by))]),
+        Stale::Truncated { by } => trf("{file} lost {size} after it was opened (another program cut it). Saving replaces it with the text shown here.", &[("file", file), ("size", &human_bytes(by))]),
+        Stale::Rewritten => trf("{file} changed on disk after it was opened (another program wrote to it). Saving replaces it with the text shown here, and what the other program wrote is lost.", &[("file", file)]),
+    }
 }
 
 impl BigTextApp {
@@ -196,33 +270,7 @@ impl BigTextApp {
             }
         };
         let id = d.id;
-        let same = d.path.as_deref().is_some_and(|p| same_path(p, &target));
-        // Another program wrote to the file (a log that grew): saving would drop what it wrote,
-        // so that is asked first.
-        if same && changed_on_disk(d) {
-            let file = d.title.clone();
-            self.confirm = Some(super::Confirm {
-                title: tr("File changed on disk").into(),
-                message: trf("{file} changed on disk after it was opened (another program wrote to it). Saving replaces it with the text shown here, and what the other program wrote is lost.", &[("file", &file)]),
-                action: super::ConfirmAction::SaveOverChanged { doc: id },
-                checkbox: None,
-            });
-            return;
-        }
         let spec = save_spec(d, encoding);
-        let backup = self.settings.backup_on_save;
-        self.start_write(id, target, spec, backup);
-    }
-
-    /// Saves the document to its file without asking whether the file changed on disk.
-    pub(super) fn save_unchecked(&mut self, id: u64) {
-        let Some(d) = self.docs.iter().find(|d| d.id == id) else {
-            return;
-        };
-        let (Some(target), true) = (d.path.clone(), d.is_ready() && !d.temporary) else {
-            return;
-        };
-        let spec = save_spec(d, None);
         let backup = self.settings.backup_on_save;
         self.start_write(id, target, spec, backup);
     }
@@ -231,16 +279,60 @@ impl BigTextApp {
         self.start_write_checked(id, target, spec, backup, true);
     }
 
-    /// [`Self::start_write`]; with `check`, a document that would not fit on the target's drive
+    /// [`Self::start_write`]; with `space`, a document that would not fit on the target's drive
     /// asks first.
+    ///
+    /// This is where every write asks whether the file is still the one the text points into — not
+    /// only Save, because a replace on disk, a sort, a column fill and a CSV rewrite stream over the
+    /// same file the buffer holds offsets in.
     pub(crate) fn start_write_checked(
         &mut self,
         id: u64,
         target: PathBuf,
         spec: WriteSpec,
         backup: bool,
-        check: bool,
+        space: bool,
     ) {
+        let changed = self
+            .docs
+            .iter()
+            .find(|d| d.id == id)
+            .and_then(|d| Some((stale_write(d, &target)?, d.title.clone())));
+        if let Some((stale, file)) = changed {
+            self.confirm = Some(super::Confirm {
+                title: tr("File changed on disk").into(),
+                message: stale_words(stale, &file),
+                action: super::ConfirmAction::WriteOverChanged {
+                    write: Box::new(PendingWrite {
+                        doc: id,
+                        target,
+                        spec,
+                        backup,
+                        space,
+                    }),
+                },
+                checkbox: None,
+            });
+            return;
+        }
+        self.write_now(PendingWrite {
+            doc: id,
+            target,
+            spec,
+            backup,
+            space,
+        });
+    }
+
+    /// The write, for a request whose questions have been answered.
+    pub(super) fn write_now(&mut self, p: PendingWrite) {
+        let PendingWrite {
+            doc: id,
+            target,
+            spec,
+            backup,
+            space: check,
+        } = p;
         // A comparison holding the file (or its backup) open would hold up replacing it.
         let holds = self.diff.as_ref().is_some_and(|r| {
             let running = !r.data.lock().unwrap().done;
@@ -279,29 +371,10 @@ impl BigTextApp {
             }
             _ => None,
         };
-        let kind = match &spec {
-            WriteSpec::Replace { .. } => WriteKind::Replace,
-            WriteSpec::DeleteColumns { cols, .. } => WriteKind::DeleteColumns(cols.clone()),
-            WriteSpec::Transcode { enc, .. } => WriteKind::Transcode(*enc),
-            WriteSpec::Csv { rewrite, .. } => WriteKind::Csv(rewrite.clone()),
-            WriteSpec::Lines { .. } => WriteKind::Lines,
-            WriteSpec::TextOp { op, .. } => WriteKind::TextOp(*op),
-            WriteSpec::ColumnEdit { .. } => WriteKind::ColumnEdit,
-            WriteSpec::Sort { .. } => WriteKind::Sort,
-            WriteSpec::Identity | WriteSpec::Eol(..) => WriteKind::Save,
-        };
+        let kind = WriteKind::of(&spec);
         let cancel = CancelToken::new();
         let progress = Progress::new(d.buf.len());
-        let label = match kind {
-            WriteKind::Save | WriteKind::Transcode(_) => "Saving",
-            WriteKind::Replace => "Replacing",
-            WriteKind::DeleteColumns(_) => "Deleting columns",
-            WriteKind::Csv(_) => "Rewriting",
-            WriteKind::Lines => "Deleting lines",
-            WriteKind::TextOp(op) => op.name(),
-            WriteKind::ColumnEdit => "Column editor",
-            WriteKind::Sort => "Sorting",
-        };
+        let label = kind.label();
         d.save_job = Some(SaveJob {
             cancel: cancel.clone(),
             progress: progress.clone(),
@@ -416,7 +489,9 @@ impl BigTextApp {
         // Release everything that maps the old file, keeping the edits for a failure rollback.
         d.cancel_jobs();
         d.watch_cancel.cancel();
-        let opened = FileStamp::of(&d.buf.source);
+        // What the unedited pieces point into, taken when the text was read rather than now: an
+        // edit made in place since then is exactly what the rollback must not step on.
+        let opened = d.opened;
         let weak: Weak<Source> = Arc::downgrade(&d.buf.source);
         d.buf = d
             .buf
@@ -985,6 +1060,110 @@ mod tests {
         assert!(matches!(state, DocState::Failed(_)), "{state:?} {text:?}");
         // The typed text is still there, for the journal.
         assert_eq!(typed, b"HELLO");
+    }
+
+    /// A document on `path` with `edit` typed over it, in an app of its own.
+    fn typed_doc(
+        path: &std::path::Path,
+        range: std::ops::Range<usize>,
+        edit: &str,
+    ) -> (u64, BigTextApp) {
+        let mut app = crate::app::test_app();
+        let o = open_worker(path, None, file::OpenMode::Auto).unwrap();
+        let mut d = Document::loading(5, o.path.clone());
+        d.install(o.source, o.detected, None, app.waker.clone());
+        d.edit(
+            range.start as u64..range.end as u64,
+            edit.as_bytes(),
+            EditKind::Other,
+        );
+        let id = d.id;
+        app.docs.push(d);
+        (id, app)
+    }
+
+    /// Writes over the file at `path` in place, keeping both its length and its change time, which
+    /// is how an edit hides from everything but the witnessed bytes: a record corrected in place, a
+    /// copy of the same size, a `touch -r`.
+    fn rewrite_in_place(path: &std::path::Path, off: u64, body: &[u8]) {
+        use std::io::{Seek, SeekFrom, Write};
+        let then = std::fs::metadata(path).unwrap().modified().unwrap();
+        let mut f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        f.seek(SeekFrom::Start(off)).unwrap();
+        f.write_all(body).unwrap();
+        f.sync_all().unwrap();
+        drop(f);
+        let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        f.set_modified(then).unwrap();
+        drop(f);
+        let m = std::fs::metadata(path).unwrap();
+        assert_eq!(
+            m.modified().unwrap(),
+            then,
+            "the edit left no trace in the time"
+        );
+    }
+
+    /// Waits for the document's write to end.
+    fn finish_write(app: &mut BigTextApp, id: u64) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            app.poll_messages();
+            let d = app.docs.iter().find(|d| d.id == id).unwrap();
+            if d.save_job.is_none() && d.is_ready() {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the save did not end");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The gate in front of every write, on the case nothing else could see: the file was changed
+    /// in place while both its length and its change time stayed. Cancelling leaves the other
+    /// program's bytes; answering writes the window's text, which is the whole point of asking.
+    #[test]
+    fn a_write_over_a_quietly_rewritten_file_asks_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("quiet.txt");
+        std::fs::write(&path, "hello world\n").unwrap();
+        let (id, mut app) = typed_doc(&path, 0..5, "HELLO");
+        rewrite_in_place(&path, 6, b"WORLD");
+        // The document's own spelling of the file (an opened path is canonicalised, which on macOS
+        // is not the string a temporary directory hands out).
+        let target = app
+            .docs
+            .iter()
+            .find(|d| d.id == id)
+            .unwrap()
+            .path
+            .clone()
+            .unwrap();
+        app.start_write(id, target.clone(), WriteSpec::Identity, false);
+        let c = app
+            .confirm
+            .take()
+            .expect("a file changed in place is asked about, not written over");
+        assert_eq!(c.title, tr("File changed on disk"));
+        assert!(
+            c.message.contains("changed on disk after it was opened"),
+            "{}",
+            c.message
+        );
+        assert!(
+            matches!(c.action, super::ConfirmAction::WriteOverChanged { .. }),
+            "the question carries its own write"
+        );
+        app.apply_confirm(&egui::Context::default(), 0, c);
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "hello WORLD\n",
+            "refusing touches nothing"
+        );
+        app.start_write(id, target.clone(), WriteSpec::Identity, false);
+        let c = app.confirm.take().expect("asking again, the file is same");
+        app.apply_confirm(&egui::Context::default(), 1, c);
+        finish_write(&mut app, id);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "HELLO WORLD\n");
     }
 
     /// An app whose document is "one two one" with Replace "one" → `with` filled in.

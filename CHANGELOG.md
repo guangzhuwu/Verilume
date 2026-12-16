@@ -12,6 +12,20 @@ All notable changes to BigText. Each release on
   natural order inside a group (`2.txt` before `10.txt`), and the choice is kept with the session.
   A folder listed once is ordered again in the same frame when it is small and re-read in the
   background when it is not, so the rows never disappear while the order changes.
+- **A write asks about a file that changed in silence**: an unedited piece of an open file is an
+  offset into that file, so saving, Replace on disk, a sort, a column fill or a CSV rewrite all
+  replace bytes another program may have written since. Every one of them now checks the file
+  first, and the check reads the bytes rather than the metadata: the length misses an edit that
+  kept it, and the change time misses one made within the second it counts and is set by a copy,
+  a restore or `touch -r` besides. Three windows (the start, the middle and the end) are digested
+  when a file is opened and re-read where they were taken, which costs a few kilobytes whatever the
+  file is — a 50 GB log is checked as cheaply as a 50 KB one, and a 50 GB file is never hashed.
+  The question says which hazard it is: *replaced* (another file behind the same name), *rewritten*
+  (bytes moved under the text), *appended* (a log grew at the end — Reload keeps what was written)
+  or *truncated*. Refusing writes nothing.
+- **`bigtext-cli replace --in-place` refuses a file it no longer owns**, for the same reason: the
+  output was built from the bytes read at the start, so anything written meanwhile would be swapped
+  out without a word. The message says so and names `-o OUT`; `--force` is how a script answers.
 - **The system's own icons in the side bar** (macOS): every folder and every file kind shows the
   icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand

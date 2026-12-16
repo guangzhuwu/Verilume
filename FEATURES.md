@@ -172,7 +172,8 @@ keyboard shortcuts.
   the Header menu.
 - **Other**: line numbers, zoom (Ctrl+wheel), word wrap (off by default; View → Wrap at the window
   width or a column, View → Ruler at column), light/dark theme,
-  read-only toggle (auto for read-only files), external change detection with Reload, and a
+  read-only toggle (auto for read-only files), external change detection with Reload (the bytes are
+  witnessed, not just the size and date, so an edit that kept both is still noticed), and a
   **File → Properties…** (Ctrl+I): size, backing, encoding, origin, and from one background pass
   the exact line count, line breaks by kind, the longest line, NUL and non-UTF-8 bytes (with Go
   to), the first and last time, and on request the SHA-256 (`bigtext-cli stats` prints them too).
