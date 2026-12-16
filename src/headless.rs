@@ -2308,59 +2308,6 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(if count > 0 { 0 } else { 1 })
 }
 
-/// Why a file that should hold the corrections does not, naming the records that disagree.
-fn check_words(check: &crate::repair::Check) -> String {
-    format!(
-        "the file still does not say what the corrections said: {}",
-        check.wrong.join(", ")
-    )
-}
-
-/// Appends the run's changes to the ledger and says how long the file was beforehand, which is where
-/// a repair that never landed has to take it back to. The record goes in *before* the file it
-/// describes is swapped: a correction that is in place with nothing saying what stood there before
-/// is the one thing a ledger exists to prevent, and a write that cannot be recorded must not happen.
-fn ledger_append(path: &Path, repaired: &Path, outcome: &crate::repair::Outcome) -> Res<u64> {
-    let body: String = outcome
-        .applied
-        .iter()
-        .map(|x| {
-            format!(
-                "{}\n",
-                crate::repair::ledger_line(
-                    repaired,
-                    x,
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0)
-                )
-            )
-        })
-        .collect();
-    if body.is_empty() {
-        return Ok(0);
-    }
-    let mut f = std::fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(path)
-        .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?;
-    let had = f.metadata().map(|m| m.len()).unwrap_or(0);
-    f.write_all(body.as_bytes())
-        .and_then(|()| f.flush())
-        .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?;
-    Ok(had)
-}
-
-/// Takes back the lines a repair appended for a write that did not happen. A record of a change no
-/// file holds would make the next `--revert` answer to a campaign that never ran.
-fn ledger_rollback(path: &Path, had: u64) {
-    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) {
-        let _ = f.set_len(had);
-    }
-}
-
 /// Merges corrected records into a records file by key, or undoes a repair from its ledger.
 fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
@@ -2451,54 +2398,19 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
     if dry {
         outcome = crate::repair::merge(&target, &fixes, &key, &mut io::sink()).map_err(Fail)?;
     } else if in_place {
-        let temp = crate::save::temp_path_for(&target);
-        let wrote = (|| -> Res<bool> {
-            let file = crate::save::create_temp(&temp, &target)
-                .map_err(|e| Fail(format!("{}: {e}", display_path(&temp))))?;
-            let mut w = std::io::BufWriter::new(file);
-            outcome = crate::repair::merge(&target, &fixes, &key, &mut w).map_err(Fail)?;
-            w.flush()
-                .map_err(|e| Fail(format!("{}: {e}", display_path(&temp))))?;
-            drop(w);
-            if outcome.applied.is_empty() {
-                return Ok(false);
-            }
-            // Read the new file back before it replaces anything: a correction that did not land
-            // must never be allowed to become the user's data.
-            let check = crate::repair::verify(&temp, &fixes, &key).map_err(Fail)?;
-            if !check.wrong.is_empty() {
-                return fail(check_words(&check));
-            }
-            if let Some(stale) = in_place_stale(was.as_ref(), &target, a.flag(&["--force"])) {
-                return fail(in_place_words(stale, &target));
-            }
-            let had = match &ledger {
-                Some(l) => Some(ledger_append(l, &target, &outcome)?),
-                None => None,
-            };
-            if let Err(e) = crate::save::finalize(&temp, &target, a.flag(&["--bak"])) {
-                if let (Some(l), Some(had)) = (&ledger, had) {
-                    ledger_rollback(l, had);
-                }
-                return Err(Fail(e));
-            }
-            Ok(true)
-        })();
-        let written = match wrote {
-            Ok(w) => w,
-            Err(e) => {
-                let _ = std::fs::remove_file(&temp);
-                return Err(e);
-            }
-        };
-        if !written {
-            let _ = std::fs::remove_file(&temp);
-        }
-        // Check the file the reader actually has now, not the bytes that were meant to be there.
-        let check = crate::repair::verify(&target, &fixes, &key).map_err(Fail)?;
-        if !check.wrong.is_empty() {
-            return fail(check_words(&check));
-        }
+        outcome = crate::repair::in_place(
+            &target,
+            &fixes,
+            &key,
+            ledger.as_deref(),
+            a.flag(&["--bak"]),
+            &crate::repair::Watch::default(),
+            || {
+                in_place_stale(was.as_ref(), &target, a.flag(&["--force"]))
+                    .map(|stale| in_place_words(stale, &target))
+            },
+        )
+        .map_err(Fail)?;
         verified = true;
     } else {
         with_output(to.as_deref().and_then(|p| p.to_str()), out, |w| {
@@ -2508,7 +2420,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
         if let Some(p) = &to {
             let check = crate::repair::verify(p, &fixes, &key).map_err(Fail)?;
             if !check.wrong.is_empty() {
-                return fail(check_words(&check));
+                return fail(check.words());
             }
             verified = true;
         }
@@ -2516,7 +2428,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
     if !in_place {
         if let Some(l) = &ledger {
             let wrote_to = to.as_ref().unwrap_or(&target);
-            if let Err(Fail(e)) = ledger_append(l, wrote_to, &outcome) {
+            if let Err(e) = crate::repair::record(l, wrote_to, &outcome) {
                 // The records are whole where they were meant to go, so only the record of them
                 // failed. The message says which, because the silence is what a revert would read.
                 return fail(format!(

@@ -17,6 +17,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::codec::json_escape;
+use crate::jobs::{CancelToken, Progress};
 use crate::json::{object_fields, unescape};
 
 /// The field records are matched on when nothing says otherwise.
@@ -751,6 +752,15 @@ impl Check {
     pub fn is_ok(&self) -> bool {
         self.wrong.is_empty() && self.absent.is_empty()
     }
+
+    /// The refusal, in the words a campaign reads: the keys that still disagree, because a file of
+    /// a hundred thousand records is checked by eye and the values would bury the list.
+    pub fn words(&self) -> String {
+        format!(
+            "the file still does not say what the corrections said: {}",
+            self.wrong.join(", ")
+        )
+    }
 }
 
 /// The corrections a file is still missing, which is how a repair proves itself: on the temp file
@@ -837,6 +847,176 @@ pub fn ledger_line(repaired: &Path, a: &Applied, at: u64) -> String {
     )
 }
 
+/// How an in-place repair is watched from outside: a progress bar and a way to stop. Both are
+/// `None` for a script that waits for nothing, which is how the command line runs it.
+#[derive(Default)]
+pub struct Watch<'a> {
+    pub progress: Option<&'a Progress>,
+    pub cancel: Option<&'a CancelToken>,
+}
+
+/// The temp file with the watching done on the way through: every byte written counts, and a write
+/// that finds the flag set refuses the rest of the file. Nothing has moved when that happens, so
+/// stopping costs the old file nothing.
+struct Watched<'a, W> {
+    w: W,
+    watch: &'a Watch<'a>,
+}
+
+impl<W: Write> Watched<'_, W> {
+    fn stopped(&self) -> bool {
+        self.watch.cancel.is_some_and(|c| c.is_cancelled())
+    }
+}
+
+impl<W: Write> Write for Watched<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.stopped() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "cancelled",
+            ));
+        }
+        let n = self.w.write(buf)?;
+        if let Some(p) = self.watch.progress {
+            p.add(n as u64);
+        }
+        Ok(n)
+    }
+
+    fn write_all(&mut self, buf: &[u8]) -> std::io::Result<()> {
+        if self.stopped() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "cancelled",
+            ));
+        }
+        self.w.write_all(buf)?;
+        if let Some(p) = self.watch.progress {
+            p.add(buf.len() as u64);
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.w.flush()
+    }
+}
+
+/// Appends the run's changes to the ledger — the file an undo reads back — and says how long it was
+/// beforehand, which is where a repair whose write never landed has to take it back to. A caller
+/// writing a new file rather than replacing one records the changes the same way, after the fact.
+pub fn record(path: &Path, repaired: &Path, outcome: &Outcome) -> Result<u64, String> {
+    let body: String = outcome
+        .applied
+        .iter()
+        .map(|x| {
+            format!(
+                "{}\n",
+                ledger_line(
+                    repaired,
+                    x,
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0)
+                )
+            )
+        })
+        .collect();
+    if body.is_empty() {
+        return Ok(0);
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)
+        .map_err(|e| format!("opening “{}”: {e}", path.display()))?;
+    let had = f.metadata().map(|m| m.len()).unwrap_or(0);
+    f.write_all(body.as_bytes())
+        .and_then(|()| f.flush())
+        .map_err(|e| format!("writing “{}”: {e}", path.display()))?;
+    Ok(had)
+}
+
+/// Takes back the lines written for a change that did not happen: a record of values that are still
+/// in the file would make the next undo answer to a repair nobody ran.
+fn ledger_rollback(path: &Path, had: u64) {
+    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) {
+        let _ = f.set_len(had);
+    }
+}
+
+/// Repairs a file where it stands, in the order that keeps a campaign recoverable: merge into a temp
+/// file beside it, read that back and prove every correction landed, ask `refused` whether the file
+/// may still be replaced, write the changes into the ledger, move the new file in, then prove the
+/// corrections again where the next reader will look. A run that finds nothing to change leaves the
+/// file untouched. Failure at any step leaves the old file where it is, and a swap that fails after
+/// the ledger was written takes its lines back out.
+///
+/// A stop through [`Watch::cancel`] arrives as an error naming it, which is what a caller wants to
+/// report as cancelled rather than failed.
+pub fn in_place(
+    target: &Path,
+    fixes: &[Fix],
+    key: &[String],
+    ledger: Option<&Path>,
+    backup: bool,
+    watch: &Watch,
+    mut refused: impl FnMut() -> Option<String>,
+) -> Result<Outcome, String> {
+    if let Some(p) = watch.progress {
+        p.set_total(std::fs::metadata(target).map(|m| m.len()).unwrap_or(0));
+    }
+    let temp = crate::save::temp_path_for(target);
+    let done = (|| -> Result<Outcome, String> {
+        let file = crate::save::create_temp(&temp, target)
+            .map_err(|e| format!("creating “{}”: {e}", temp.display()))?;
+        let mut w = Watched {
+            w: std::io::BufWriter::new(file),
+            watch,
+        };
+        let outcome = merge(target, fixes, key, &mut w)?;
+        w.flush()
+            .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+        drop(w);
+        if outcome.applied.is_empty() {
+            return Ok(outcome);
+        }
+        // Read the new file back before anything moves: a correction that did not land must never be
+        // allowed to become the user's data.
+        let check = verify(&temp, fixes, key)?;
+        if !check.wrong.is_empty() {
+            return Err(check.words());
+        }
+        if let Some(why) = refused() {
+            return Err(why);
+        }
+        let had = match ledger {
+            Some(l) => Some((l.to_path_buf(), record(l, target, &outcome)?)),
+            None => None,
+        };
+        match crate::save::finalize(&temp, target, backup) {
+            Ok(()) => Ok(outcome),
+            Err(e) => {
+                if let Some((l, had)) = &had {
+                    ledger_rollback(l, *had);
+                }
+                Err(e)
+            }
+        }
+    })();
+    // After a swap the name is gone, so this only clears the temp file of an attempt that stopped
+    // short of one.
+    let _ = std::fs::remove_file(&temp);
+    let outcome = done?;
+    let check = verify(target, fixes, key)?;
+    if !check.wrong.is_empty() {
+        return Err(check.words());
+    }
+    Ok(outcome)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -857,6 +1037,129 @@ mod tests {
         let mut out = Vec::new();
         let o = merge(target, &fixes(patches), &[DEFAULT_KEY.into()], &mut out).unwrap();
         (String::from_utf8(out).unwrap(), o)
+    }
+
+    /// The whole loop as a program with a user runs it: the file moves into place, the ledger holds
+    /// what was there, and undoing from the ledger gives the first bytes back exactly.
+    #[test]
+    fn an_in_place_repair_swaps_the_file_and_can_be_undone() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        let ledger = d.path().join("l.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\r\n{\"id\":2,\"q\":\"y\"}");
+        put(&patches, "{\"id\":1,\"q\":\"b\"}\n");
+        let original = std::fs::read(&target).unwrap();
+        let o = in_place(
+            &target,
+            &fixes(&patches),
+            &[DEFAULT_KEY.into()],
+            Some(&ledger),
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!(o.applied.len(), 1);
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            b"{\"id\":1,\"q\":\"b\"}\r\n{\"id\":2,\"q\":\"y\"}",
+            "the break of the line survives the swap"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&ledger).unwrap().lines().count(),
+            1,
+            "one record changed, one line recorded"
+        );
+        let undo = from_ledger(&ledger).unwrap();
+        in_place(
+            &target,
+            &undo.fixes,
+            &undo.key,
+            Some(&ledger),
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            original,
+            "undoing a repair gives the bytes back, not an approximation"
+        );
+    }
+
+    /// The question the caller asks is the one about the file having changed underneath: a refusal
+    /// arrives with the new file written and checked, so refusing must cost the old file nothing.
+    #[test]
+    fn a_refused_swap_changes_nothing() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        let ledger = d.path().join("l.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n");
+        put(&patches, "{\"id\":1,\"q\":\"b\"}\n");
+        let e = in_place(
+            &target,
+            &fixes(&patches),
+            &[DEFAULT_KEY.into()],
+            Some(&ledger),
+            false,
+            &Watch::default(),
+            || Some("another program wrote the file".into()),
+        )
+        .unwrap_err();
+        assert!(e.contains("another program"), "{e}");
+        assert_eq!(std::fs::read(&target).unwrap(), b"{\"id\":1,\"q\":\"a\"}\n");
+        assert!(
+            !ledger.exists(),
+            "a change that did not happen has no record"
+        );
+        assert_eq!(
+            std::fs::read_dir(d.path()).unwrap().count(),
+            2,
+            "the temp file goes with the attempt"
+        );
+    }
+
+    /// A repair the user stopped is not one that failed: the file stands where it was, nothing is
+    /// recorded, and the error says so in a word the caller can look for.
+    #[test]
+    fn a_stopped_repair_leaves_the_file_alone() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        let mut body = String::new();
+        for i in 0..2000 {
+            body.push_str(&format!("{{\"id\":{i},\"q\":\"a\"}}\n"));
+        }
+        put(&target, &body);
+        put(&patches, "{\"id\":1999,\"q\":\"c\"}\n");
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let progress = Progress::default();
+        let watch = Watch {
+            progress: Some(&progress),
+            cancel: Some(&cancel),
+        };
+        let e = in_place(
+            &target,
+            &fixes(&patches),
+            &[DEFAULT_KEY.into()],
+            None,
+            false,
+            &watch,
+            || None,
+        )
+        .unwrap_err();
+        assert!(e.contains("cancelled"), "{e}");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), body);
+        assert_eq!(progress.total(), body.len() as u64);
+        assert_eq!(
+            std::fs::read_dir(d.path()).unwrap().count(),
+            2,
+            "a stopped run leaves no file behind"
+        );
     }
 
     #[test]
