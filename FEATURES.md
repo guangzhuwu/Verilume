@@ -565,7 +565,8 @@ keyboard shortcuts.
   only the fields it names in the record it names, so key order, escapes, numbers, the other
   fields, the lines that are not records and the file's own line breaks stay byte for byte. A key
   two records share, a patch that disagrees with itself and a record that names a field twice are
-  left alone and counted. The result is read back and checked before the file is swapped,
+  left alone and counted. The result is read back and checked before the file is swapped, a file
+  the system marks read-only is not swapped at all unless `--force` says so,
   `--ledger FILE` records every change so `--revert LEDGER` puts the old values back, `--dry-run`
   reports without writing, and running a repair again changes nothing.
 - **JSON fields…** (View): every key path of JSON records with types, counts, nulls, number

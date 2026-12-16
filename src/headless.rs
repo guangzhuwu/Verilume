@@ -161,7 +161,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Every match replaced by REPLACEMENT as written (with -E: $1, ${name},
         \\n and \\t in it), streamed, keeping the encoding and line breaks;
         --in-place swaps the file atomically (--bak keeps the old one) and
-        refuses a file another program changed while it ran (--force anyway).
+        refuses a file another program changed while it ran or one marked
+        read-only (--force anyway).
         Exit code 1 when nothing matched.
   saved [--settings FILE]
         The searches saved in BigText (the search bar's star menu);
@@ -273,12 +274,14 @@ COMMAND --help (or -h) prints only that command's part of this help;
         the rest of the file byte for byte as written. A key that two records
         share, a patch that disagrees with itself, or a record that names a
         field twice is left alone and named on stderr. The result is read back
-        and checked before it replaces anything, and --ledger FILE records each
+        and checked before it replaces anything, and a file marked read-only
+        is not written at all (--force anyway). --ledger FILE records each
         change so --revert LEDGER puts the old values back; a ledger also
         carries the corrections, so --patches can be dropped with it. Running
         it again changes nothing. --dry-run reports and writes nothing; --json
-        gives one record with the counts and every change. Exit code 1 when no
-        key matched.
+        gives one record with the counts and every change. Without -o,
+        --in-place or --dry-run the repaired records are the stdout, so the
+        report goes to stderr. Exit code 1 when no key matched.
 
   ask FILE QUESTION... [--plan] [--json] [--provider ID] [--model M]
           [--url URL] [--workspace ID] [--steps N] [--settings FILE]
@@ -2162,6 +2165,18 @@ fn cmd_saved(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(if all.is_empty() { 1 } else { 0 })
 }
 
+/// The refusal a file's own read-only mark brings, which `--force` answers. Nothing else would ask
+/// it: an atomic write renames a new file over the target, which needs the folder's permission
+/// only, so the mark would survive with different bytes under it.
+fn read_only_guard(path: &Path, force: bool) -> Option<String> {
+    (!force && crate::save::read_only(path)).then(|| {
+        format!(
+            "{} is marked read-only: --in-place would replace what the mark protects; clear the mark, or use --force",
+            display_path(path)
+        )
+    })
+}
+
 /// How the file is no longer the one `was` was taken of, unless `--force` answered the question in
 /// advance. A script has no one to ask, so a refusal is the only safe default, and it says in the
 /// message how to get past it.
@@ -2237,6 +2252,9 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
     };
     let cancel = CancelToken::new();
     let count = if a.flag(&["--in-place"]) {
+        if let Some(m) = read_only_guard(path, a.flag(&["--force"])) {
+            return fail(m);
+        }
         let t = crate::save::Transform::Replace {
             matcher: &m,
             template: &tpl,
@@ -2374,6 +2392,11 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
         return fail(
             "--json needs -o OUT or --in-place: the repaired records would mix with the report",
         );
+    }
+    if in_place {
+        if let Some(m) = read_only_guard(&target, a.flag(&["--force"])) {
+            return fail(m);
+        }
     }
     // What the file was before any of this, so the write at the end can be refused if another
     // program changed it while the merge was running (see `replace --in-place`).
@@ -2514,6 +2537,14 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
             })
         )?;
     } else {
+        // Without -o, --in-place or --dry-run the repaired records *are* the stdout, so the report
+        // goes where it cannot spoil them.
+        let mut term = io::stderr();
+        let w: &mut dyn Write = if in_place || to.is_some() || dry {
+            out
+        } else {
+            &mut term
+        };
         let did = match (dry, undo.is_some()) {
             (true, true) => "would restore",
             (true, false) => "would repair",
@@ -2526,7 +2557,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
             "records"
         };
         writeln!(
-            out,
+            w,
             "{did} {} {word} of {} ({} already said so, {} not found, {} of several records{})",
             outcome.applied.len(),
             outcome.records,
@@ -2548,10 +2579,10 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
                     }
                 })
                 .collect();
-            writeln!(out, "  {} {}", x.line, fields.join(", "))?;
+            writeln!(w, "  {} {}", x.line, fields.join(", "))?;
         }
         if outcome.applied.len() > 20 {
-            writeln!(out, "  … and {} more", outcome.applied.len() - 20)?;
+            writeln!(w, "  … and {} more", outcome.applied.len() - 20)?;
         }
     }
     Ok(if outcome.applied.is_empty() && outcome.already == 0 {
@@ -5607,6 +5638,53 @@ mod tests {
             "a refused run writes nothing"
         );
         assert!(!d.path().join("out.jsonl").exists());
+    }
+
+    /// The mark a rename would step over: `--in-place` asks the file itself, and `--force` is the
+    /// answer a script gives.
+    #[test]
+    fn in_place_leaves_a_read_only_file_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(&d, "rec.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let patch = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"b\"}\n");
+        let mut p = std::fs::metadata(&rec).unwrap().permissions();
+        p.set_readonly(true);
+        std::fs::set_permissions(&rec, p).unwrap();
+        for args in [
+            vec!["repair", &rec, "--patches", &patch, "--in-place"],
+            vec!["replace", "a", "b", &rec, "--in-place"],
+        ] {
+            let (code, _, err) = run_args(&args);
+            let wants = code == 2 && err.contains("read-only");
+            assert!(wants, "{args:?}: {code} {err}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
+            "{\"id\":1,\"q\":\"a\"}\n",
+            "a refused write leaves the file alone"
+        );
+        // Reading the file is not writing it: without --in-place the mark is nobody's business, and
+        // the report keeps out of the records on stdout.
+        let (code, out, _) = run_args(&["repair", &rec, "--patches", &patch]);
+        assert_eq!(
+            (code, out.as_str()),
+            (0, "{\"id\":1,\"q\":\"b\"}\n"),
+            "the repaired record, and nothing else, on stdout"
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
+            "{\"id\":1,\"q\":\"a\"}\n",
+            "stdout does not write the file"
+        );
+        assert_eq!(
+            run_args(&["repair", &rec, "--patches", &patch, "--in-place", "--force"]).0,
+            0
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
+            "{\"id\":1,\"q\":\"b\"}\n",
+            "--force is the answer a script gives"
+        );
     }
 
     #[test]

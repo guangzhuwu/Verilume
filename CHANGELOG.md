@@ -37,7 +37,8 @@ All notable changes to BigText. Each release on
   checked once more where it stands. `--ledger FILE` appends each change with the value that was
   there before it, so `--revert LEDGER` puts the old records back — after two campaigns, the
   values from before the first one. `--dry-run` reports without writing; `--json` gives the counts
-  and every change as one record.
+  and every change as one record. Where a run has no `-o`, `--in-place` or `--dry-run`, its stdout
+  is the repaired records alone, so the report of what changed goes to stderr.
 - **The system's own icons in the side bar** (macOS): every folder and every file kind shows the
   icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand
@@ -51,7 +52,9 @@ All notable changes to BigText. Each release on
   needs the folder's permission only. The result was a file still marked read-only holding different
   bytes, which is neither of the two things anyone meant. Every write (Save, Replace on disk, a
   sort, a column fill, a CSV rewrite) now says what it found and writes nothing: the edits stay in
-  the window, and clearing the mark or File → Save As is the way on.
+  the window, and clearing the mark or File → Save As is the way on. The command line agrees:
+  `replace --in-place` and `repair --in-place` name the mark and write nothing, and `--force`,
+  which already answers a file another program changed, is how a script answers it.
 
 - **Chinese in file names was thin and blurred**: when the interface needed a system font for
   characters its built-in fonts lack, the Mac's list began with a font that is no longer there
