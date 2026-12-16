@@ -917,6 +917,13 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Max", "Макс", "Maks"],
     ["Distinct", "Разных", "Turlicha"],
     ["Examples", "Примеры", "Misollar"],
+    ["Records", "Записей", "Yozuvlar"],
+    [
+        "{n} fields the records do not agree on",
+        "Полей, в которых записи не согласуются: {n}",
+        "Yozuvlar kelishmaydigan {n} ta maydon",
+    ],
+    ["Show only those", "Показать только их", "Faqat shularni ko'rsatish"],
     ["Copied the JSON Schema sketch.", "Набросок JSON Schema скопирован.", "JSON Schema eskizi nusxalandi."],
     ["Saved {n} fields to {file}.", "Сохранено полей: {n} в {file}.", "{n} ta maydon {file} ga saqlandi."],
     ["Fields…", "Поля…", "Maydonlar…"],

@@ -10129,30 +10129,40 @@ r-2
             "JSON fields: every key with its counts",
             Box::new(|app, c| {
                 if c.first() {
-                    app.json_fields.result = None;
+                    app.json_fields.read = None;
                     app.start_json_fields();
                     return Step::Wait;
                 }
-                let Some((_, f)) = app.json_fields.result.as_ref() else {
+                let Some(r) = app.json_fields.read.as_ref() else {
                     return if c.waited() > Duration::from_secs(5) {
                         Step::Fail("no fields".into())
                     } else {
                         Step::Wait
                     };
                 };
-                let got: Vec<(String, u64)> =
-                    f.stats.iter().map(|s| (s.path.clone(), s.count)).collect();
-                let records = f.records;
-                app.json_fields.result = None;
+                let got: Vec<(String, u64, u64)> = r
+                    .fields
+                    .stats
+                    .iter()
+                    .map(|s| (s.path.clone(), s.count, s.seen))
+                    .collect();
+                let (records, missing, findings) = (
+                    r.fields.records,
+                    r.drift.missing.clone(),
+                    r.drift.findings(),
+                );
+                app.json_fields.read = None;
                 check(
                     records == 2
+                        && missing == [("user".to_string(), 1)]
+                        && findings == 1
                         && got
                             == [
-                                ("id".to_string(), 2),
-                                ("msg".to_string(), 2),
-                                ("user".to_string(), 1),
+                                ("id".to_string(), 2, 2),
+                                ("msg".to_string(), 2, 2),
+                                ("user".to_string(), 1, 1),
                             ],
-                    format!("{records} records, {got:?}"),
+                    format!("{records} records, {findings} findings, {got:?}, {missing:?}"),
                 )
             }),
         );

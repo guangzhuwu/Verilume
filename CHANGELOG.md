@@ -73,7 +73,10 @@ All notable changes to BigText. Each release on
   gives one record per file, and the exit code is 1 when anything was named, so a campaign checks its
   corpus in a CI step instead of by eye. The census behind it counts the records holding each path,
   which `stats --fields` now writes as its own CSV column and the JSON Schema sketch uses for
-  `required`.
+  `required`. **View → JSON fields…** answers the same question over the open document: a line names
+  how many fields the records do not agree on and shows the few fields held by the fewest records,
+  **Show only those** narrows the list to exactly the paths it named, and the new **Records** column
+  tells a field some records omit from one a record holds twice.
 - **`bigtext-cli ledger` reads a campaign's undo records back** without opening the records file:
   for each ledger it names the file the round repaired and says whether that file is still there,
   the key its records were found by, how many records and which fields an undo can put back, when

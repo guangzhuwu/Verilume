@@ -489,6 +489,25 @@ impl Drift {
     pub fn findings(&self) -> usize {
         self.missing.len() + self.mixed.len() + self.clashes.len()
     }
+
+    /// Every path the check named, in order, which is what a view filters its rows against. A clash
+    /// names both of its paths, since the reader is looking for one of them misspelled.
+    pub fn named(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .missing
+            .iter()
+            .map(|(p, _)| p.clone())
+            .chain(self.mixed.iter().map(|(p, _)| p.clone()))
+            .chain(
+                self.clashes
+                    .iter()
+                    .flat_map(|(a, b, _)| [a.clone(), b.clone()]),
+            )
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    }
 }
 
 /// The parent a path sits under: `user.name` belongs to `user.`, and a field of the record itself

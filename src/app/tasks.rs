@@ -163,7 +163,7 @@ impl BigTextApp {
             TaskOutcome::TempText(t) => self.open_temp_text(*t),
             TaskOutcome::Command(o) => self.on_command_output(*o),
             TaskOutcome::Groups(g) => self.csv.groups = Some(*g),
-            TaskOutcome::JsonFields(f) => self.json_fields.result = Some(*f),
+            TaskOutcome::JsonFields(f) => self.on_json_fields(*f),
             TaskOutcome::Patch(p) => self.on_patch_done(*p),
             TaskOutcome::Remote(r) => self.open_remote_done(*r),
             TaskOutcome::Repair(r) => self.on_repair_done(*r),
