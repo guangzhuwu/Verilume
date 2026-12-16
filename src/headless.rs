@@ -268,7 +268,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         for validate).
   repair TARGET --patches PATCH [--patches PATCH...]
           [-o OUT | --in-place [--bak] [--force]]
-          [--key F[,F...]] [--dry-run] [--verify]
+          [--key F[,F...]] [--dry-run] [--verify] [--no-add]
           [--ledger FILE] [--revert LEDGER [--revert LEDGER...]]
         Corrects records in a JSON Lines file by key (id, or a comma list
         for a composite key): PATCH holds the records as they should be, and
@@ -292,11 +292,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         read at once; one a pattern and its own name both match is read
         once. --dry-run reports and writes nothing; --verify asks the other
         question, whether the file says what the corrections say, and names
-        the keys that disagree or are gone. --json gives one record with the
-        counts and every change. Without -o, --in-place or --dry-run the
-        repaired records are the stdout, so the report goes to stderr. Exit
-        code 1 when no key matched, or when --verify finds a correction the
-        file does not hold.
+        the keys that disagree or are gone. --no-add keeps a patch from
+        giving a record a field it never had, which is how a misspelling in
+        a patch quietly grows the schema of a campaign: the field is named on
+        stderr with the patch file and line that asked for it, and the fields
+        the record has are repaired as they were. --verify under the same rule
+        does not blame the file for what the run refused. An undo takes no
+        --no-add: a ledger records values the file really did hold. --json
+        gives one record with the counts, every change and every refusal.
+        Without -o, --in-place or --dry-run the repaired records are the
+        stdout, so the report goes to stderr. Exit code 1 when no key matched,
+        or when --verify finds a correction the file does not hold.
 
   ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force]
         Reads what --ledger FILE recorded, without opening the records
@@ -2339,11 +2345,20 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(if count > 0 { 0 } else { 1 })
 }
 
-/// Merges corrected records into a records file by key, or undoes a repair from its ledger.
-fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
+/// Merges corrected records into a records file by key, or undoes a repair from its ledger. The
+/// report of a run goes to `out`, except when stdout is the repaired records themselves, and then
+/// to `err`, so a script reading records never has the counts of the run mixed into them.
+fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--in-place", "--bak", "--force", "--dry-run", "--verify"],
+        &[
+            "--in-place",
+            "--bak",
+            "--force",
+            "--dry-run",
+            "--verify",
+            "--no-add",
+        ],
         &[
             "-o",
             "--output",
@@ -2361,6 +2376,15 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
         None,
         None,
     )?;
+    // A patch file cannot prove that a field the record lacks was meant as a new one, which is how a
+    // misspelling quietly grows the schema of a campaign. Refusing to add is the run's rule, not
+    // anything the patch can say about itself.
+    let rule = crate::repair::Rule {
+        no_add: a.flag(&["--no-add"]),
+    };
+    if rule.no_add && !ledgers.is_empty() {
+        return fail("--no-add speaks of a patch: an undo writes back what its ledger found there");
+    }
     if !ledgers.is_empty() {
         if a.opt(&["--patches"]).is_some() {
             return fail("--revert takes the corrections from the ledger; drop --patches");
@@ -2451,7 +2475,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
         }
     }
     if check_only {
-        let check = crate::repair::verify(&target, &fixes, &key).map_err(Fail)?;
+        let check = crate::repair::verify(&target, &fixes, &key, rule).map_err(Fail)?;
         if json() {
             writeln!(
                 out,
@@ -2525,12 +2549,14 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let mut outcome = crate::repair::Outcome::default();
     let mut verified = false;
     if dry {
-        outcome = crate::repair::merge(&target, &fixes, &key, &mut io::sink()).map_err(Fail)?;
+        outcome =
+            crate::repair::merge(&target, &fixes, &key, rule, &mut io::sink()).map_err(Fail)?;
     } else if in_place {
         outcome = crate::repair::in_place(
             &target,
             &fixes,
             &key,
+            rule,
             ledger.as_deref(),
             a.flag(&["--bak"]),
             &crate::repair::Watch::default(),
@@ -2543,11 +2569,12 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
         verified = true;
     } else {
         with_output(to.as_deref().and_then(|p| p.to_str()), out, |w| {
-            outcome = crate::repair::merge(&target, &fixes, &key, &mut &mut *w).map_err(Fail)?;
+            outcome =
+                crate::repair::merge(&target, &fixes, &key, rule, &mut &mut *w).map_err(Fail)?;
             Ok(())
         })?;
         if let Some(p) = &to {
-            let check = crate::repair::verify(p, &fixes, &key).map_err(Fail)?;
+            let check = crate::repair::verify(p, &fixes, &key, rule).map_err(Fail)?;
             if !check.wrong.is_empty() {
                 return fail(check.words());
             }
@@ -2568,10 +2595,23 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
         }
     }
     for k in &outcome.ambiguous {
-        eprintln!("left alone: {k} is the key of more than one record");
+        writeln!(err, "left alone: {k} is the key of more than one record")?;
     }
     for k in &outcome.missing {
-        eprintln!("not found: {k}");
+        writeln!(err, "not found: {k}")?;
+    }
+    for n in &outcome.novel {
+        // The rounds of a campaign are read together, so a line number needs the file it counts in.
+        let where_ = match &n.patch {
+            Some(p) => format!("line {} of {}", n.line, display_path(p)),
+            None => format!("patch line {}", n.line),
+        };
+        writeln!(
+            err,
+            "refused: {} has no field {f} ({where_})",
+            n.key_json,
+            f = n.field
+        )?;
     }
     if json() {
         let changes: Vec<serde_json::Value> = outcome
@@ -2611,6 +2651,19 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 "repeated": outcome.repeated,
                 "missing": outcome.missing,
                 "ambiguous": outcome.ambiguous,
+                "refused": outcome
+                    .novel
+                    .iter()
+                    .map(|n| {
+                        serde_json::json!({
+                            "key": serde_json::from_str::<serde_json::Value>(&n.key_json)
+                                .unwrap_or_else(|_| serde_json::Value::String(n.key_json.clone())),
+                            "field": n.field,
+                            "patch_line": n.line,
+                            "patch": n.patch.as_ref().map(|p| p.display().to_string()),
+                        })
+                    })
+                    .collect::<Vec<_>>(),
                 "dry_run": dry,
                 "verified": verified,
                 "ledger": ledger.as_ref().map(|l| l.display().to_string()),
@@ -2620,11 +2673,10 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
     } else {
         // Without -o, --in-place or --dry-run the repaired records *are* the stdout, so the report
         // goes where it cannot spoil them.
-        let mut term = io::stderr();
         let w: &mut dyn Write = if in_place || to.is_some() || dry {
             out
         } else {
-            &mut term
+            err
         };
         let did = match (dry, undo.is_some()) {
             (true, true) => "would restore",
@@ -4679,7 +4731,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "case" => cmd_case(rest, out),
         "extract" => cmd_extract(rest, out),
         "validate" => cmd_validate(rest, out),
-        "repair" => cmd_repair(rest, out),
+        "repair" => cmd_repair(rest, out, err),
         "ledger" => cmd_ledger(rest, out),
         "join" => cmd_join(rest, out),
         "pivot" => cmd_pivot(rest, out),
@@ -6156,6 +6208,117 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(d.path().join("two.jsonl")).unwrap(),
             "{\"a\":1,\"b\":1,\"q\":\"x\"}\n\nnot a record\n{\"a\":1,\"b\":2,\"q\":\"Y\"}\n"
+        );
+    }
+
+    /// `--no-add` is how a run answers a misspelling in its own patch: the field is refused and named
+    /// with the line that made it, the fields the record has are still repaired, and the verification
+    /// afterwards is asked under the same rule so a run cannot fail its own file.
+    #[test]
+    fn repair_can_refuse_a_field_a_record_does_not_have() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            b"{\"id\":1,\"q\":\"old\"}\n{\"id\":2,\"q\":\"keep\"}\n",
+        );
+        let patch = file(
+            &d,
+            "p.jsonl",
+            b"{\"id\":1,\"q\":\"new\",\"explaintion\":\"oops\"}\n{\"id\":2,\"answer\":\"none\"}\n",
+        );
+        let led = file(&d, "led.jsonl", b"");
+        // Without the rule the patch decides the schema of the records file, which is the damage.
+        let grew = format!("{}/grew.jsonl", d.path().display());
+        let (code, _, err) = run_args(&["repair", &rec, "--patches", &patch, "-o", &grew]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            std::fs::read_to_string(&grew).unwrap(),
+            "{\"id\":1,\"q\":\"new\",\"explaintion\":\"oops\"}\n{\"id\":2,\"q\":\"keep\",\"answer\":\"none\"}\n"
+        );
+        let (code, out, err) =
+            run_args(&["repair", &rec, "--patches", &patch, "--no-add", "--dry-run"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out,
+            "would repair 1 record of 2 (0 already said so, 0 not found, 0 of several records)\n  1 q: \"old\" -> \"new\"\n"
+        );
+        // Each refusal is named with the patch file and line that asked for it, on the channel that
+        // never spoils the records, and the same pairs are in the JSON record of the run.
+        assert_eq!(
+            err,
+            format!(
+                "refused: {{\"id\":1}} has no field explaintion (line 1 of {patch})\nrefused: {{\"id\":2}} has no field answer (line 2 of {patch})\n"
+            )
+        );
+        let v = json_of(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--no-add",
+            "--dry-run",
+            "--json",
+        ]);
+        assert_eq!(
+            v["refused"],
+            serde_json::json!([
+                {"key": {"id": 1}, "field": "explaintion", "patch_line": 1, "patch": patch},
+                {"key": {"id": 2}, "field": "answer", "patch_line": 2, "patch": patch},
+            ]),
+            "{v}"
+        );
+        assert_eq!(
+            v["changes"],
+            serde_json::json!([{"line": 1, "key": {"id": 1}, "fields": [
+                {"field": "q", "before": "old", "after": "new", "removed": false}
+            ]}]),
+            "{v}"
+        );
+        let (code, out, _) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--no-add",
+            "--in-place",
+        ]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
+            "{\"id\":1,\"q\":\"new\"}\n{\"id\":2,\"q\":\"keep\"}\n",
+            "the record keeps the fields it has and gains none"
+        );
+        let (code, _, err) =
+            run_args(&["repair", &rec, "--patches", &patch, "--no-add", "--verify"]);
+        assert_eq!(code, 0, "{err}");
+        // Asked without the rule, the same file disagrees about both fields, which is what makes the
+        // pairing worth having: the rule of the run is the rule of the check after it.
+        let (code, out, _) = run_args(&["repair", &rec, "--patches", &patch, "--verify"]);
+        assert_eq!(code, 1, "{out}");
+        assert_eq!(
+            out,
+            format!(
+                "2 corrections checked against {rec}\n  still disagrees: {{\"id\":1}}\n  still disagrees: {{\"id\":2}}\n"
+            )
+        );
+        // An undo writes back values the file really did hold, so the rule about patches says
+        // nothing about it, and a run given both cannot say what the caller meant.
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--no-add",
+            "--revert",
+            &led,
+        ]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("--no-add speaks of a patch"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
+            "{\"id\":1,\"q\":\"new\"}\n{\"id\":2,\"q\":\"keep\"}\n",
+            "a refused run writes nothing"
         );
     }
 

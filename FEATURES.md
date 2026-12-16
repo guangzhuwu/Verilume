@@ -581,6 +581,13 @@ keyboard shortcuts.
   holds, and the ones whose record went away after the ledger wrote them (`--json` for one record
   of it all), exiting 1 when any is left — which is what a script, a CI step or a campaign ledger
   decides on.
+  **`--no-add`** is the rule that keeps a misspelling in a patch from becoming a field of its own: a
+  patch field the record never had is refused and named on stderr with the patch file and line that
+  asked for it,
+  while the fields the record does have are repaired as they were. `--verify` given the same option
+  asks whether the file says what the run was allowed to write, so a campaign does not fail over a
+  refusal it chose itself; an undo takes no `--no-add`, because a ledger records values the file
+  really did hold.
   **`bigtext-cli ledger LEDGER…`** reads those records back without opening the records file:
   which file a round repaired and whether it is still there, the key its records were found by,
   how many records and which fields an undo can put back, when it was written, which records a
@@ -606,6 +613,9 @@ keyboard shortcuts.
   file is refused with that file named. **Verify the file** asks the question a campaign asks
   afterwards, the one `--verify` answers: it reads the records against the corrections and writes
   nothing, naming the records that still disagree and the corrections whose key the file never held.
+  **Never add a field the record does not have** is `--no-add`, and it is one rule for the three
+  questions: the look, the write and the check afterwards are all asked under it, and each field it
+  refused is named with the record it was meant for and the round and line that asked for it.
   **Undo this repair** puts the values from before back, record for record. A document with changes
   that are not in the file, and a packed file, are refused with the reason.
 - **JSON fields…** (View): every key path of JSON records with types, counts, nulls, number

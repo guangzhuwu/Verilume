@@ -65,7 +65,7 @@ bigtext-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] [
 bigtext-cli parquet FILE [--json]                              a Parquet / Arrow file's columns, statistics, row groups
 bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
-bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]]
+bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
@@ -125,12 +125,19 @@ than resolved by the order they were read in. `--revert` is repeated the same wa
 round back with a single write, oldest recorded value first — ledgers written with a different key,
 or about a different file, are refused, because one write cannot answer for both. A name of either
 option can carry `*` and `?`, which is how the files of a campaign are given at once; a pattern that
-matches the records file among the patches is refused with that file named. `--dry-run`
-reports and writes nothing. `--verify` asks the question a merged campaign asks afterwards: does the
-file say what the corrections say? It writes nothing, names the keys that still disagree, the ones
-the file never held, and the ones whose record has gone since the ledger wrote them; `--json` gives
-the same as one record. Without `-o`, `--in-place` or `--dry-run` the repaired records are all
-stdout carries, so the report of the run goes to stderr.
+matches the records file among the patches is refused with that file named. `--dry-run` reports and
+writes nothing. `--no-add` keeps a patch from giving a record a field it never had, which is the
+shape a misspelling in a patch has: the record is repaired in the fields it does have and each
+refusal is named on stderr with the patch file and line that asked for it. A record the rule leaves
+exactly as it stood is not counted as already said, because the patch did say more than the file
+does; a run whose every line was refused this way repairs nothing. `--verify` asks the question a
+merged campaign asks afterwards: does the file say what the corrections say? It writes nothing, names
+the keys that still disagree, the ones the file never held, and the ones whose record has gone since
+the ledger wrote them; `--json` gives the same as one record. Given `--no-add` too, it does not blame
+the file for what the run refused, which is why the two options are asked together — without it the
+refused fields are corrections the file does not hold. An undo takes no `--no-add`: a ledger records
+values the file really did have. Without `-o`, `--in-place` or `--dry-run` the repaired records are
+all stdout carries, so the report of the run goes to stderr.
 `ledger` reads those records back without opening the records file: the file a round repaired and
 whether it is still there, the key its records were found by, how many records and which fields it
 can put back, when it was written, which records a later entry changed again, and the lines an undo
@@ -153,7 +160,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | Code | Meaning | Commands |
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
-| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched), `ledger` (no record to undo) |
+| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`), `ledger` (no record to undo) |
 | 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `repair --verify` (a correction the file does not hold), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
@@ -252,4 +259,7 @@ File → Repair records from a patch file… opens the window that answers befor
 [FEATURES.md](FEATURES.md)); its dialog picks several patch files, and **Add files…** joins more
 rounds to the list, which merge into one set of corrections as `--patches` does. **Verify the file**
 is the same question as `repair --verify`: what the records still fail to say, and which corrections
-the file has no record for.
+the file has no record for. **Never add a field the record does not have** is `--no-add`: a patch
+field the record never had is refused and named with the round and line that asked for it, and the
+look, the write and the check afterwards are all asked under the rule, so the window does not
+disagree with itself about what it wrote.

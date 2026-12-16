@@ -71,6 +71,21 @@ pub struct Applied {
     pub edits: Vec<Edit>,
 }
 
+/// A field a correction named that the record does not have, which a run that will not grow the
+/// records refuses to write. The misspelling of a field name looks exactly like a new field, and a
+/// records file quietly gaining `explaintion` beside `explanation` is the one damage a patch can do
+/// that no later read points out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Novel {
+    pub key_json: String,
+    pub field: String,
+    /// The line of the patch file that named it.
+    pub line: u64,
+    /// Which patch file, since the rounds of a campaign are read together and a line number means
+    /// nothing on its own.
+    pub patch: Option<PathBuf>,
+}
+
 /// What a merge did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
@@ -88,6 +103,8 @@ pub struct Outcome {
     pub untouched: u64,
     /// Matched lines left alone because they named one of the corrected fields twice.
     pub repeated: u64,
+    /// Fields refused because the record has no such field, which is what [`Rule::no_add`] is for.
+    pub novel: Vec<Novel>,
 }
 
 /// What a ledger holds: the corrections that put a file back, and the key they were made with.
@@ -445,7 +462,9 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
 /// round found there and what the newest round left there, which is the pair an undo of the whole
 /// campaign writes back and a verify of its last round expects; the result is an ordinary ledger, so
 /// `--revert` and [`audit`] read it without knowing it was merged. Nothing is decided by the order
-/// the files were named in, and the rounds themselves are left alone.
+/// the files were named in, and the rounds themselves are left alone. Like a repair, the file is
+/// built beside its name and moved onto it at the end: a merge that cannot finish leaves whatever
+/// `out` held standing, because a ledger cut short would answer for only part of a campaign.
 pub fn merge_ledgers(ledgers: &[PathBuf], out: &Path, force: bool) -> Result<Merged, String> {
     // The same file by another name is still the same file: a campaign that merges `*.jsonl` into
     // one of the files the pattern matched would lose the rounds that file holds.
@@ -501,14 +520,23 @@ pub fn merge_ledgers(ledgers: &[PathBuf], out: &Path, force: bool) -> Result<Mer
         .unwrap_or_default();
     let first_at = rounds.iter().filter_map(|r| r.rows.first_at).min();
     let last_at = rounds.iter().filter_map(|r| r.rows.last_at).max();
-    let mut file =
-        std::fs::File::create(out).map_err(|e| format!("creating “{}”: {e}", out.display()))?;
-    for cell in &cells {
-        let line = merged_line(target.as_deref(), cell);
-        writeln!(file, "{line}").map_err(|e| format!("writing “{}”: {e}", out.display()))?;
-    }
-    file.flush()
-        .map_err(|e| format!("writing “{}”: {e}", out.display()))?;
+    let temp = crate::save::temp_path_for(out);
+    let mut file = std::io::BufWriter::new(
+        crate::save::create_temp(&temp, out)
+            .map_err(|e| format!("creating “{}”: {e}", temp.display()))?,
+    );
+    let wrote = (|| -> Result<(), String> {
+        for cell in &cells {
+            writeln!(file, "{}", merged_line(target.as_deref(), cell))
+                .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+        }
+        file.flush()
+            .map_err(|e| format!("writing “{}”: {e}", temp.display()))
+    })();
+    let moved = wrote.and_then(|()| crate::save::finalize(&temp, out, false));
+    // A merge that stopped has no business leaving a half-written file behind it.
+    let _ = std::fs::remove_file(&temp);
+    moved.map_err(|e| format!("writing “{}”: {e}", out.display()))?;
     Ok(Merged {
         records: cells.len() as u64,
         changes: cells.iter().map(|c| c.changes.len() as u64).sum(),
@@ -1037,15 +1065,19 @@ enum Rewritten {
     /// The record cannot be corrected without risk: a field named twice, or an entry whose
     /// bounds cannot be found. Left as it is.
     Refused,
-    /// The new bytes of the record and the fields that moved.
-    Wrote(Vec<u8>, Vec<Edit>),
+    /// Nothing was written because the only fields the patch named are ones the record does not
+    /// have, which the rule will not add.
+    Grew(Vec<String>),
+    /// The new bytes of the record, the fields that moved, and the fields the rule refused.
+    Wrote(Vec<u8>, Vec<Edit>, Vec<String>),
 }
 
 /// Applies a patch to one record, keeping the bytes it does not mention as they stand.
-fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix) -> Rewritten {
+fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule) -> Rewritten {
     let mut cuts: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
     let mut edits: Vec<Edit> = Vec::new();
     let mut adds: Vec<u8> = Vec::new();
+    let mut novel: Vec<String> = Vec::new();
     for (field, want) in &fix.fields {
         let hits: Vec<&Range<usize>> = fields
             .iter()
@@ -1058,6 +1090,12 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix) -> Rewritt
         match want {
             Value::Set(raw) => match hits.first() {
                 None => {
+                    // A field the record does not have is the one thing a patch cannot prove it
+                    // meant: a new field and a misspelling of an old one are the same bytes here.
+                    if rule.no_add {
+                        novel.push(field.clone());
+                        continue;
+                    }
                     if !adds.is_empty() || !fields.is_empty() {
                         adds.push(b',');
                     }
@@ -1115,7 +1153,10 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix) -> Rewritt
         }
     }
     if edits.is_empty() {
-        return Rewritten::Same;
+        return match novel.is_empty() {
+            true => Rewritten::Same,
+            false => Rewritten::Grew(novel),
+        };
     }
     if !adds.is_empty() {
         // After the last entry that survived, which is where a new field still fits.
@@ -1144,16 +1185,18 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix) -> Rewritt
         done = r.end;
     }
     out.extend_from_slice(&body[done..]);
-    Rewritten::Wrote(out, edits)
+    Rewritten::Wrote(out, edits, novel)
 }
 
 /// Merges `fixes` into the records of `target`, writing the whole file to `sink`. Nothing is
-/// moved into place and nothing is checked afterwards: the caller owns the temp file, the
-/// witness and the ledger, so a dry run is this function with a sink that goes nowhere.
+/// moved into place and nothing is checked afterwards: the caller owns the temp file, the witness
+/// and the ledger, so a dry run is this function with a sink that goes nowhere. `rule` decides what
+/// a correction may do to a record's shape; a field it refuses to add is reported, not written.
 pub fn merge<W: Write>(
     target: &Path,
     fixes: &[Fix],
     key: &[String],
+    rule: Rule,
     sink: &mut W,
 ) -> Result<Outcome, String> {
     let want: BTreeMap<Vec<String>, ()> = fixes.iter().map(|f| (f.key.clone(), ())).collect();
@@ -1199,7 +1242,8 @@ pub fn merge<W: Write>(
             }
             _ => {
                 let fix = held.get(&token).expect("counted from the same keys");
-                match rewrite(text, &fields, fix) {
+                let shown = key_json(&fields, text, key);
+                match rewrite(text, &fields, fix, rule) {
                     Rewritten::Same => {
                         out.already += 1;
                         emit(sink, mark, text, term)?;
@@ -1208,10 +1252,31 @@ pub fn merge<W: Write>(
                         out.repeated += 1;
                         emit(sink, mark, text, term)?;
                     }
-                    Rewritten::Wrote(body, edits) => {
+                    // The record goes back as it stood; only the fields the rule would not add are
+                    // said, and said with the patch line and file that named them.
+                    Rewritten::Grew(refused) => {
+                        for field in refused {
+                            out.novel.push(Novel {
+                                key_json: shown.clone(),
+                                field,
+                                line: fix.line,
+                                patch: fix.from.clone(),
+                            });
+                        }
+                        emit(sink, mark, text, term)?;
+                    }
+                    Rewritten::Wrote(body, edits, refused) => {
+                        for field in refused {
+                            out.novel.push(Novel {
+                                key_json: shown.clone(),
+                                field,
+                                line: fix.line,
+                                patch: fix.from.clone(),
+                            });
+                        }
                         out.applied.push(Applied {
                             line: at,
-                            key_json: key_json(&fields, text, key),
+                            key_json: shown,
                             edits,
                         });
                         emit(sink, mark, &body, term)?;
@@ -1295,8 +1360,9 @@ impl Check {
 }
 
 /// The corrections a file is still missing, which is how a repair proves itself: on the temp file
-/// before it replaces anything, and on the file again once it is in place.
-pub fn verify(target: &Path, fixes: &[Fix], key: &[String]) -> Result<Check, String> {
+/// before it replaces anything, and on the file again once it is in place. The same `rule` it was
+/// repaired under, or a field the run was told not to add is held against the file forever.
+pub fn verify(target: &Path, fixes: &[Fix], key: &[String], rule: Rule) -> Result<Check, String> {
     let mut want: BTreeMap<Vec<String>, &Fix> = fixes.iter().map(|f| (f.key.clone(), f)).collect();
     let mut file = lines(target)?;
     let mut line = Vec::new();
@@ -1326,6 +1392,9 @@ pub fn verify(target: &Path, fixes: &[Fix], key: &[String]) -> Result<Check, Str
                 .map(|(_, r)| r)
                 .collect();
             let ok = match value {
+                // A field the record never had is what a run that will not add one leaves out, so
+                // the file says everything it was allowed to say about this correction.
+                Value::Set(_) if rule.no_add && hits.is_empty() => true,
                 Value::Set(raw) => {
                     hits.len() == 1 && text[hits[0].clone()].trim_ascii() == raw.trim_ascii()
                 }
@@ -1380,6 +1449,17 @@ pub fn ledger_line(repaired: &Path, a: &Applied, at: u64) -> String {
         a.line,
         a.key_json
     )
+}
+
+/// What a run may do to the shape of a record. A patch file says what a field should say, and a
+/// field the record does not have is the one thing it cannot mean safely: that field is either new
+/// or a misspelling of one the record already had, and only the records file knows which.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rule {
+    /// Write only the fields the record already has. A correction of any other is refused, counted
+    /// in [`Outcome::novel`] and said by name, so a campaign finds a typo in its patch instead of
+    /// carrying two fields of one truth.
+    pub no_add: bool,
 }
 
 /// How an in-place repair is watched from outside: a progress bar and a way to stop. Both are
@@ -1497,11 +1577,14 @@ fn ledger_rollback(path: &Path, had: u64) {
 /// the ledger was written takes its lines back out.
 ///
 /// A stop through [`Watch::cancel`] arrives as an error naming it, which is what a caller wants to
-/// report as cancelled rather than failed.
+/// report as cancelled rather than failed. Both proofs run under `rule` too, so a correction the run
+/// refused to add is not later held against the file it left alone.
+#[allow(clippy::too_many_arguments)]
 pub fn in_place(
     target: &Path,
     fixes: &[Fix],
     key: &[String],
+    rule: Rule,
     ledger: Option<&Path>,
     backup: bool,
     watch: &Watch,
@@ -1518,7 +1601,7 @@ pub fn in_place(
             w: std::io::BufWriter::new(file),
             watch,
         };
-        let outcome = merge(target, fixes, key, &mut w)?;
+        let outcome = merge(target, fixes, key, rule, &mut w)?;
         w.flush()
             .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
         drop(w);
@@ -1527,7 +1610,7 @@ pub fn in_place(
         }
         // Read the new file back before anything moves: a correction that did not land must never be
         // allowed to become the user's data.
-        let check = verify(&temp, fixes, key)?;
+        let check = verify(&temp, fixes, key, rule)?;
         if !check.wrong.is_empty() {
             return Err(check.words());
         }
@@ -1552,7 +1635,7 @@ pub fn in_place(
     // short of one.
     let _ = std::fs::remove_file(&temp);
     let outcome = done?;
-    let check = verify(target, fixes, key)?;
+    let check = verify(target, fixes, key, rule)?;
     if !check.wrong.is_empty() {
         return Err(check.words());
     }
@@ -1577,7 +1660,14 @@ mod tests {
 
     fn merged(target: &Path, patches: &Path) -> (String, Outcome) {
         let mut out = Vec::new();
-        let o = merge(target, &fixes(patches), &[DEFAULT_KEY.into()], &mut out).unwrap();
+        let o = merge(
+            target,
+            &fixes(patches),
+            &[DEFAULT_KEY.into()],
+            Rule::default(),
+            &mut out,
+        )
+        .unwrap();
         (String::from_utf8(out).unwrap(), o)
     }
 
@@ -1596,6 +1686,7 @@ mod tests {
             &target,
             &fixes(&patches),
             &[DEFAULT_KEY.into()],
+            Rule::default(),
             Some(&ledger),
             false,
             &Watch::default(),
@@ -1624,6 +1715,7 @@ mod tests {
             &target,
             &undo.fixes,
             &undo.key,
+            Rule::default(),
             Some(&ledger),
             false,
             &Watch::default(),
@@ -1651,6 +1743,7 @@ mod tests {
             &target,
             &fixes(&patches),
             &[DEFAULT_KEY.into()],
+            Rule::default(),
             Some(&ledger),
             false,
             &Watch::default(),
@@ -1694,6 +1787,7 @@ mod tests {
             &target,
             &fixes(&patches),
             &[DEFAULT_KEY.into()],
+            Rule::default(),
             None,
             false,
             &watch,
@@ -1733,16 +1827,112 @@ mod tests {
         );
         assert_eq!(o.missing, Vec::<String>::new());
         // The merge wrote to a sink, not to the file, so the record is still there unrepaired.
-        let check = verify(&target, &fixes(&patches), &[DEFAULT_KEY.into()]).unwrap();
+        let check = verify(
+            &target,
+            &fixes(&patches),
+            &[DEFAULT_KEY.into()],
+            Rule::default(),
+        )
+        .unwrap();
         assert_eq!(check.wrong, vec![String::from("{\"id\":1}")]);
         assert!(check.absent.is_empty());
         // A key the file never had is reported as absent; a patch record cannot claim it was there.
         let gone = d.path().join("g.jsonl");
         put(&gone, "{\"id\":\"other\"}\n");
-        let check = verify(&gone, &fixes(&patches), &[DEFAULT_KEY.into()]).unwrap();
+        let check = verify(
+            &gone,
+            &fixes(&patches),
+            &[DEFAULT_KEY.into()],
+            Rule::default(),
+        )
+        .unwrap();
         assert_eq!(check.absent.len(), 1);
         assert_eq!(check.absent[0].key_json, "{\"id\":1}");
         assert!(!check.absent[0].present);
+    }
+
+    /// A run that will not add a field is how a campaign finds a misspelling in its own patch: the
+    /// correction is refused and named with the patch line that made it, the fields the record does
+    /// have are still repaired, and the proof of the file is asked under the same rule.
+    #[test]
+    fn a_run_that_will_not_add_a_field_names_what_it_refused() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        let ledger = d.path().join("l.jsonl");
+        put(
+            &target,
+            "{\"id\":1,\"q\":\"old\"}\n{\"id\":2,\"q\":\"keep\"}\n",
+        );
+        put(
+            &patches,
+            "{\"id\":1,\"q\":\"new\",\"explaintion\":\"oops\"}\n{\"id\":2,\"answer\":\"none\"}\n",
+        );
+        let want = Rule { no_add: true };
+        let key = &[DEFAULT_KEY.to_string()];
+        let fix = fixes(&patches);
+        let mut out = Vec::new();
+        let o = merge(&target, &fix, key, want, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(
+            text, "{\"id\":1,\"q\":\"new\"}\n{\"id\":2,\"q\":\"keep\"}\n",
+            "the record keeps the fields it has and gains none"
+        );
+        assert_eq!(
+            (o.applied.len(), o.already, o.untouched),
+            (1, 0, 0),
+            "{o:?}"
+        );
+        assert_eq!(
+            o.novel,
+            vec![
+                Novel {
+                    key_json: String::from("{\"id\":1}"),
+                    field: String::from("explaintion"),
+                    line: 1,
+                    patch: Some(patches.clone()),
+                },
+                Novel {
+                    key_json: String::from("{\"id\":2}"),
+                    field: String::from("answer"),
+                    line: 2,
+                    patch: Some(patches.clone()),
+                },
+            ],
+            "{:?}",
+            o.novel
+        );
+        // Without the rule the patch decides the schema on its own, which is the damage being kept.
+        let plain = merge(&target, &fix, key, Rule::default(), &mut Vec::new()).unwrap();
+        assert!(
+            plain.novel.is_empty() && plain.applied[0].edits.len() == 2,
+            "{plain:?}"
+        );
+        // Where it lands, the refusal leaves no undo behind: nothing was written about it.
+        let o2 = in_place(
+            &target,
+            &fix,
+            key,
+            want,
+            Some(&ledger),
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!((o2.applied.len(), o2.novel.len()), (1, 2), "{o2:?}");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), text);
+        let wrote = std::fs::read_to_string(&ledger).unwrap();
+        assert!(!wrote.contains("explaintion"), "{wrote}");
+        assert_eq!(wrote.matches("\"field\"").count(), 1, "{wrote}");
+        // The two halves answer with the same rule, or the run would refuse its own file.
+        assert!(verify(&target, &fix, key, want).unwrap().is_ok());
+        let strict = verify(&target, &fix, key, Rule::default()).unwrap();
+        assert_eq!(
+            strict.wrong,
+            vec![String::from("{\"id\":1}"), String::from("{\"id\":2}")],
+            "{strict:?}"
+        );
     }
 
     #[test]
@@ -1755,9 +1945,14 @@ mod tests {
         let (text, o) = merged(&target, &patches);
         std::fs::write(&target, &text).unwrap();
         assert_eq!((o.applied.len(), o.already), (2, 0));
-        assert!(verify(&target, &fixes(&patches), &[DEFAULT_KEY.into()])
-            .unwrap()
-            .is_ok());
+        assert!(verify(
+            &target,
+            &fixes(&patches),
+            &[DEFAULT_KEY.into()],
+            Rule::default()
+        )
+        .unwrap()
+        .is_ok());
         // Running it again changes nothing, which is what makes a repair safe to repeat.
         let (again, o2) = merged(&target, &patches);
         assert_eq!(again, text);
@@ -1863,7 +2058,14 @@ mod tests {
         assert_eq!(f.len(), 2, "one correction per record, not per patch line");
         assert_eq!(f[0].fields.len(), 2);
         let mut out = Vec::new();
-        let o = merge(&target, &f, &[DEFAULT_KEY.into()], &mut out).unwrap();
+        let o = merge(
+            &target,
+            &f,
+            &[DEFAULT_KEY.into()],
+            Rule::default(),
+            &mut out,
+        )
+        .unwrap();
         assert_eq!(o.applied.len(), 2);
         assert_eq!(
             String::from_utf8(out).unwrap(),
@@ -1907,6 +2109,7 @@ mod tests {
             &target,
             &undo.fixes,
             &undo.key,
+            Rule::default(),
             None,
             false,
             &Watch::default(),
@@ -2020,7 +2223,7 @@ mod tests {
         assert_eq!(undo.key, vec![String::from("id")]);
         assert_eq!(undo.target.as_deref(), Some(target.as_path()));
         let mut out = Vec::new();
-        let back = merge(&target, &undo.fixes, &undo.key, &mut out).unwrap();
+        let back = merge(&target, &undo.fixes, &undo.key, Rule::default(), &mut out).unwrap();
         assert_eq!(back.applied.len(), 1);
         assert_eq!(
             String::from_utf8(out).unwrap(),
@@ -2035,7 +2238,7 @@ mod tests {
         // A ledger entry knows the record was in the file, and an undo says so when it is gone.
         let other = d.path().join("o.jsonl");
         put(&other, "{\"id\":9}\n");
-        let check = verify(&other, &undo.fixes, &undo.key).unwrap();
+        let check = verify(&other, &undo.fixes, &undo.key, Rule::default()).unwrap();
         assert_eq!(check.absent.len(), 1);
         assert_eq!(check.absent[0].key_json, "{\"id\":1}");
         assert!(check.absent[0].present);
@@ -2121,6 +2324,7 @@ mod tests {
             &target,
             &want,
             &key,
+            Rule::default(),
             Some(&ledger),
             false,
             &Watch::default(),
@@ -2235,6 +2439,7 @@ mod tests {
                     &target,
                     &want,
                     &key,
+                    Rule::default(),
                     Some(&ledger),
                     false,
                     &Watch::default(),
@@ -2268,6 +2473,7 @@ mod tests {
             &target,
             &one.fixes,
             &one.key,
+            Rule::default(),
             None,
             false,
             &Watch::default(),
@@ -2311,6 +2517,52 @@ mod tests {
         put(&four, &entry(9, "s.jsonl", "b"));
         let e = merge_ledgers(&[one, four], &d.path().join("m.jsonl"), false).unwrap_err();
         assert!(e.contains("one write"), "{e}");
+    }
+
+    /// A merge that replaces a file builds its ledger beside the name first: what stands there
+    /// afterwards is a whole round, and the campaign's folder keeps no file of the attempt, which is
+    /// what an archive of the rounds would otherwise collect.
+    #[cfg(unix)]
+    #[test]
+    fn a_merge_moves_a_whole_ledger_onto_the_name_it_replaces() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir();
+        let entry = |at: u64, before: &str| {
+            format!(
+                "{{\"at\":{at},\"file\":\"r.jsonl\",\"line\":1,\"key\":{{\"id\":1}},\"changes\":[{{\"field\":\"q\",\"before\":\"{before}\",\"after\":\"z\",\"added\":false}}]}}\n"
+            )
+        };
+        let (one, two, file) = (
+            d.path().join("l1.jsonl"),
+            d.path().join("l2.jsonl"),
+            d.path().join("all.jsonl"),
+        );
+        put(&one, &entry(3, "a"));
+        put(&two, &entry(4, "z"));
+        std::fs::write(&file, "a ledger of an earlier campaign\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let got = merge_ledgers(&[one, two], &file, true).unwrap();
+        assert_eq!((got.records, got.changes, got.folded), (1, 1, 1), "{got:?}");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("earlier campaign"), "{text}");
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600,
+            "the merged ledger opened the file it replaced"
+        );
+        let residue: Vec<String> = std::fs::read_dir(d.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with('.'))
+            .collect();
+        assert!(residue.is_empty(), "temp files left behind: {residue:?}");
+        // What it wrote is the campaign: an undo of the one file returns the oldest value.
+        let undo = from_ledger(&file).unwrap();
+        assert_eq!(
+            undo.fixes[0].fields,
+            vec![(String::from("q"), Value::Set(b"\"a\"".to_vec()))]
+        );
     }
 
     /// A campaign whose rounds carried no time still merges, and the ledger it writes is dated by
@@ -2400,7 +2652,14 @@ mod tests {
         );
         put(&patches, "{\"exam\":\"2025\",\"qid\":7,\"a\":2}\n");
         let mut out = Vec::new();
-        let o = merge(&target, &load(&patches, &key).unwrap(), &key, &mut out).unwrap();
+        let o = merge(
+            &target,
+            &load(&patches, &key).unwrap(),
+            &key,
+            Rule::default(),
+            &mut out,
+        )
+        .unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "{\"exam\":\"2024\",\"qid\":7,\"a\":1}\n{\"exam\":\"2025\",\"qid\":7,\"a\":2}\n"
@@ -2420,7 +2679,7 @@ mod tests {
             present: true,
             fields: vec![(String::from("b"), Value::Remove)],
         };
-        let Rewritten::Wrote(new, edits) = rewrite(body, &fields, &fix) else {
+        let Rewritten::Wrote(new, edits, _) = rewrite(body, &fields, &fix, Rule::default()) else {
             panic!("the field is there to take out");
         };
         assert_eq!(new, br#"{"id":1,"a":1,"c":3}"#.to_vec());
@@ -2430,7 +2689,7 @@ mod tests {
                 fields: vec![(only.into(), Value::Remove)],
                 ..fix.clone()
             };
-            let Rewritten::Wrote(new, _) = rewrite(body, &fields, &f) else {
+            let Rewritten::Wrote(new, _, _) = rewrite(body, &fields, &f, Rule::default()) else {
                 panic!("{only}")
             };
             assert!(

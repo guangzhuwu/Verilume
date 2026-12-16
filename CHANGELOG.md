@@ -55,6 +55,12 @@ All notable changes to BigText. Each release on
   1 when any is left, so a script decides on an exit code instead of on a diff of its own. An
   undo reads its corrections from the ledger itself, so `repair --revert LEDGER --verify` audits
   the values the ledger put back.
+  **`repair --no-add`** is the rule for a campaign whose patches were written by hand: a patch field
+  the record never had cannot prove it was meant as a new one, so it is refused and named on stderr
+  with the patch file and line that asked for it, while the fields the record does have are repaired as they
+  were. `--verify` given the same option checks the file against what the run was allowed to write,
+  which is how the two are asked together; `--revert` refuses it, because a ledger records values the
+  file really did hold.
 - **`bigtext-cli ledger` reads a campaign's undo records back** without opening the records file:
   for each ledger it names the file the round repaired and says whether that file is still there,
   the key its records were found by, how many records and which fields an undo can put back, when

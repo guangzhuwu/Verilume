@@ -13772,7 +13772,7 @@ r-2
             }),
         );
         s(
-            "repair records: merge the patches, refuse the records as a patch, write, verify, undo",
+            "repair records: merge the patches, refuse the records as a patch, write, verify, undo, refuse to add",
             Box::new(|app, c| {
                 const RECORDS: &str = concat!(
                     "{\"id\": 1, \"q\": \"old\", \"n\": 7}\n",
@@ -13916,18 +13916,40 @@ r-2
                             format!("restored, {kept} ledger lines"),
                         )
                     }
-                    _ => {
+                    6 => {
                         let Some(k) = app.repair.checked.clone() else {
                             return Step::Fail(format!("no second verdict: {}", app.repair.note));
                         };
+                        // The rule about what a patch may add is the window's, not the patches', and
+                        // it is asked of the same files: adding nothing means refusing the field that
+                        // no record has, which is a misspelling's shape.
+                        let restored = k.wrong.len() == 3
+                            && k.absent.len() == 2
+                            && app.repair.landed.is_none();
+                        app.repair.no_add = true;
+                        app.repair_run(Kind::Preview);
+                        c.mark = 7;
+                        check(restored, format!("verdict after the undo {:?}", k.wrong))
+                    }
+                    _ => {
+                        let Some(p) = app.repair.preview.clone() else {
+                            return Step::Fail(format!("no ruled preview: {}", app.repair.note));
+                        };
+                        let got = (
+                            p.applied.iter().map(|a| a.line).collect::<Vec<_>>(),
+                            p.already,
+                            p.novel
+                                .iter()
+                                .map(|n| format!("{}.{}:{}", n.key_json, n.field, n.line))
+                                .collect::<Vec<_>>(),
+                        );
+                        app.repair.no_add = false;
                         let id = doc(app).id;
                         app.close_tab(id, true);
                         app.repair.open = false;
                         check(
-                            k.wrong.len() == 3
-                                && k.absent.len() == 2
-                                && app.repair.landed.is_none(),
-                            format!("verdict after the undo {:?}", k.wrong),
+                            got == (vec![1u64, 5], 1, vec![r#"{"id":2}.n:1"#.to_string()]),
+                            format!("ruled preview {got:?}"),
                         )
                     }
                 }

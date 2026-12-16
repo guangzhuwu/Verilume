@@ -54,6 +54,9 @@ pub struct RepairUi {
     pub patches: Vec<PathBuf>,
     /// Key fields, comma separated, as `--key` takes them.
     pub key: String,
+    /// Write only the fields a record already has, so a misspelling in a patch is named instead of
+    /// becoming a field of its own.
+    pub no_add: bool,
     /// Where the undo record goes.
     pub ledger: PathBuf,
     /// A run in flight: the buttons wait, and the window says what it is waiting for.
@@ -141,6 +144,7 @@ impl BigTextApp {
         ui.target = target;
         ui.patches = patches;
         ui.key = repair::DEFAULT_KEY.into();
+        ui.no_add = false;
         ui.ledger = ledger;
         ui.preview = None;
         ui.landed = None;
@@ -161,6 +165,9 @@ impl BigTextApp {
             ui.key_fields(),
             ui.ledger.clone(),
         );
+        // Whether a patch may give a record a field it never had: the same rule for the look, the
+        // write and the check afterwards, or the window would disagree with itself.
+        let rule = repair::Rule { no_add: ui.no_add };
         if kind != Kind::Restored {
             if patches.is_empty() {
                 self.repair_refused(tr("Choose the patch file first."));
@@ -222,10 +229,18 @@ impl BigTextApp {
                     Err(e) => return failed(e),
                 },
             };
+            // A ledger holds values the file once did have, which is not a patch inventing a field,
+            // so the window's rule — a rule about patches — says nothing about an undo. The command
+            // line refuses the two together, and the window leaves the rule out instead.
+            let rule = if kind == Kind::Restored {
+                repair::Rule::default()
+            } else {
+                rule
+            };
             // A check reads the file the patches speak of and writes nothing: it answers whether
             // the file says what they say, which is the question a campaign asks after a round.
             if kind == Kind::Checked {
-                return match repair::verify(&target, &fixes, &key) {
+                return match repair::verify(&target, &fixes, &key, rule) {
                     Ok(c) => TaskOutcome::Repair(Box::new(Run {
                         kind,
                         result: Ok(Outcome::default()),
@@ -249,6 +264,7 @@ impl BigTextApp {
                     &target,
                     &fixes,
                     &key,
+                    rule,
                     &mut std::io::BufWriter::new(sink),
                 ) {
                     Ok(o) => TaskOutcome::Repair(Box::new(Run {
@@ -277,7 +293,7 @@ impl BigTextApp {
             } else {
                 None
             };
-            let r = repair::in_place(&target, &fixes, &key, record, false, &watch, || {
+            let r = repair::in_place(&target, &fixes, &key, rule, record, false, &watch, || {
                 was.as_ref()
                     .and_then(|w| w.stale(&target))
                     .map(|s| stale_words(s, &name))
@@ -348,6 +364,11 @@ impl BigTextApp {
                         _ => None,
                     };
                     self.repair.note = match (&ledger, n) {
+                        // A run that repaired nothing because the rule refused everything is not a run
+                        // whose work was already done, and telling them apart is the point of the rule.
+                        (Some(_), 0) if !outcome.novel.is_empty() => {
+                            tr("Nothing was repaired: the patches spoke only of fields the records do not have.").into()
+                        }
                         (Some(_), 0) => tr("Nothing needed changing.").into(),
                         (Some(l), n) if run.kind == Kind::Applied => trf(
                             "Repaired {n} records; the undo record went to {file}.",
@@ -395,6 +416,7 @@ impl BigTextApp {
         let mut clear = false;
         let mut dropped: Option<usize> = None;
         let mut check = false;
+        let mut recheck = false;
         let mut verify = false;
         let mut apply = false;
         let mut undo = false;
@@ -455,6 +477,17 @@ impl BigTextApp {
                             .hint_text(repair::DEFAULT_KEY),
                     );
                 });
+                // A rule about the patches, so it is asked beside them: a field the record never had
+                // is either new or a misspelling, and only the records file can tell which. Ticking it
+                // asks the question again, because the answer moves.
+                if w.checkbox(
+                    &mut ui.no_add,
+                    tr("Never add a field the record does not have"),
+                )
+                .changed()
+                {
+                    recheck = true;
+                }
                 w.horizontal(|w| {
                     w.label(tr("Undo record (ledger)"));
                     let mut text = ui.ledger.to_string_lossy().into_owned();
@@ -542,6 +575,39 @@ impl BigTextApp {
                     }
                     if !extra.is_empty() {
                         w.weak(extra.join(", "));
+                    }
+                    // A refused field is the part of the answer a campaign reads by name: it is the
+                    // part that says a patch has a misspelling in it. With rounds merged, the name of
+                    // the one that asked is what makes the line number mean anything.
+                    if !p.novel.is_empty() {
+                        let shown: Vec<String> = p
+                            .novel
+                            .iter()
+                            .take(12)
+                            .map(|n| match &n.patch {
+                                Some(f) => format!(
+                                    "{}.{} ({}:{})",
+                                    n.key_json,
+                                    n.field,
+                                    file_name(f),
+                                    n.line
+                                ),
+                                None => format!("{}.{}:{}", n.key_json, n.field, n.line),
+                            })
+                            .collect();
+                        w.weak(trf(
+                            "{n} fields refused: the record does not have them ({list})",
+                            &[
+                                ("n", &fmt_count(p.novel.len() as u64)),
+                                ("list", &shown.join(", ")),
+                            ],
+                        ));
+                        if p.novel.len() > 12 {
+                            w.weak(trf(
+                                "… and {n} more.",
+                                &[("n", &fmt_count((p.novel.len() - 12) as u64))],
+                            ));
+                        }
                     }
                     if !p.applied.is_empty() {
                         w.separator();
@@ -658,6 +724,11 @@ impl BigTextApp {
             if let Some(p) = self.pick_output_file(tr("Undo record (ledger)"), &name) {
                 self.repair.ledger = p;
             }
+        }
+        // The rule changed with a patch list in hand, so the numbers on screen answer the rule that
+        // no longer holds. With nothing to preview, ticking the box is not a question.
+        if recheck && self.repair.busy.is_none() && !self.repair.patches.is_empty() {
+            self.repair_run(Kind::Preview);
         }
         if check {
             self.repair_run(Kind::Preview);
