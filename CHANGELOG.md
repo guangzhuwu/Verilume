@@ -38,10 +38,12 @@ All notable changes to BigText. Each release on
   there before it, and the record goes in *before* the swap, so a change that cannot be recorded
   does not happen at all; `--revert LEDGER` then puts the old records back — after two campaigns, the
   values from before the first one. The rounds can be named at once: `--patches` repeated for each
-  patch file merges them into one set of corrections before the records file is read, so five
-  rounds cost one pass over a large file instead of five, and two patches that say different things
-  about one field of one record are refused with both files and lines named rather than settled by
-  the order they were read in. `--revert` repeated for each ledger undoes those rounds with one
+  patch file, or one name carrying `*` or `?`, merges the files into one set of corrections before
+  the records file is read, so five rounds cost one pass over a large file instead of five, and two
+  patches that say different things about one field of one record are refused with both files and
+  lines named rather than settled by the order they were read in. A pattern that reads the records
+  file among the patches is refused with that file named, because it cannot correct itself.
+  `--revert` repeated for each ledger undoes those rounds with one
   write, oldest recorded value first, and refuses ledgers written with another key or about another
   file; entries are stamped in milliseconds, so two rounds written in the same second still know
   which came first. `--dry-run` reports without writing; `--json` gives the counts
@@ -57,8 +59,11 @@ All notable changes to BigText. Each release on
   for each ledger it names the file the round repaired and says whether that file is still there,
   the key its records were found by, how many records and which fields an undo can put back, when
   the round was written, which records a later entry changed again, and which lines an undo would
-  refuse — the report a cleanup needs before anything is deleted. It writes nothing, takes several
-  ledgers, gives one JSON record each with `--json`, and exits 1 when none of them holds a record.
+  refuse — the report a cleanup needs before anything is deleted. It writes nothing, and the
+  rounds are named the way a search names its files: a ledger carrying `*` or `?` and
+  `-r DIR --names 'l*.jsonl'` read a folder of rounds as one argument, with a file two names match
+  read once, and `--patches` and `--revert` of `repair` take the same form.
+  It gives one JSON record each with `--json`, and exits 1 when none of them holds a record.
   A ledger line now also says which fields the repair took out (`"gone":true`), which the marker
   in `after` could not tell apart from a field whose value is the single character `!`; a ledger
   written without the flag is read as it was.

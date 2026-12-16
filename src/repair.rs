@@ -431,6 +431,15 @@ pub struct Merged {
     pub from: Vec<PathBuf>,
 }
 
+/// Whether two names reach one file, which is how a pattern and the plain name of the same file
+/// differ. A file that cannot be looked up is compared by its name.
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
 /// Folds a campaign's ledgers into one ledger written to `out`, so the round files can be archived
 /// once a single file puts the records back. The merged entry for a record holds what the oldest
 /// round found there and what the newest round left there, which is the pair an undo of the whole
@@ -438,7 +447,9 @@ pub struct Merged {
 /// `--revert` and [`audit`] read it without knowing it was merged. Nothing is decided by the order
 /// the files were named in, and the rounds themselves are left alone.
 pub fn merge_ledgers(ledgers: &[PathBuf], out: &Path, force: bool) -> Result<Merged, String> {
-    if ledgers.iter().any(|one| one == out) {
+    // The same file by another name is still the same file: a campaign that merges `*.jsonl` into
+    // one of the files the pattern matched would lose the rounds that file holds.
+    if ledgers.iter().any(|one| same_file(one, out)) {
         return Err(format!(
             "“{}” is one of the ledgers being merged, which would lose the rounds it has already recorded",
             out.display()

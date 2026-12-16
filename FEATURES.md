@@ -585,11 +585,17 @@ keyboard shortcuts.
   which file a round repaired and whether it is still there, the key its records were found by,
   how many records and which fields an undo can put back, when it was written, which records a
   later entry changed again, and which lines an undo would refuse — which is how a campaign
-  decides what it may clean up before it deletes anything.
+  decides what it may clean up before it deletes anything. The rounds are named the way a search
+  names its files: **a name carrying `*` or `?`** and **`-r DIR --names 'l*.jsonl'`** read a folder
+  of rounds as one argument, and a ledger two of those names match is read once, so a round is never
+  counted twice. `repair`'s `--patches` and `--revert` accept the same `*` and `?` names, and a
+  pattern that reads the records file among the patches names that file instead of reporting a
+  patch that disagrees with it.
   **`ledger LEDGER… --merge -o OUT`** then folds the rounds into one ledger, keeping for each
   record what the oldest round found and what the newest left, so a single `--revert OUT` ends the
-  campaign and one file is what gets archived. The rounds themselves are left as they are, and a
-  file that already holds a ledger is written over only with `--force`.
+  campaign and one file is what gets archived. The rounds themselves are left as they are; an OUT
+  that is one of them, even under the other name a pattern gave it, is refused, and a file that
+  already holds a ledger is written over only with `--force`.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,
   before and after) and writes nothing until asked, then repairs through a temp file with a ledger
