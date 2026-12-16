@@ -5029,6 +5029,11 @@ impl SelfTest {
                     app.active = i;
                     let d = doc(app);
                     let line = d.buf.line_of(d.view.caret).0;
+                    // The handoff's `FILE:2` go-to can start as an estimate of the offset and take
+                    // its exact position when the index catches up, so the caret settles later.
+                    if line != 1 && c.waited() <= Duration::from_secs(5) {
+                        return Step::Wait;
+                    }
                     check(
                         exited.is_some_and(|s| s.success()) && line == 1,
                         format!("exit {exited:?}, caret line {line}"),
