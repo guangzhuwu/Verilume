@@ -38,6 +38,13 @@ All notable changes to BigText. Each release on
   that was pressed. BigText now builds with a copy of winit 0.30.13 that takes such text from
   the input method (`vendor/README.md`). Plain typing and keyboard layouts such as Russian
   still arrive as keys.
+- **macOS: "Open With" BigText said it cannot open the file**: a double-click in Finder, "Open
+  With" and a drag onto the Dock icon answered that BigText cannot open files of the Text format.
+  macOS does not pass such a file in the command line: it sends an event that the application's
+  delegate answers, and the window library BigText builds with (winit 0.30) has no answer for it,
+  so the file reached nothing and the launch looked like a refusal. The vendored winit takes the
+  files from that event now, and they open in the window — including the file of a cold launch,
+  which arrives before the window exists (`vendor/README.md`).
 - **Zip files from Chinese, Japanese, Korean and Russian Windows** (#38): their file names
   were garbled in the list of files (`╨┬╜¿╬─╝■╝╨` for `新建文件夹`). Zip tools there write
   names in the system's code page (GBK, Big5, Shift_JIS, EUC-KR, CP866) without marking it.

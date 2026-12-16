@@ -2932,6 +2932,29 @@ impl BigTextApp {
         );
     }
 
+    /// Takes the files macOS hands this process when one of its documents is opened in Finder: the
+    /// same hand-over as a second launch, from winit's delegate instead of a socket (see
+    /// `open_docs`). Those that came before the window existed are opened now.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn take_opened(&self) {
+        let deliver = crate::instance::deliverer(
+            self.tx.clone(),
+            self.waker.clone(),
+            self.to_front.clone(),
+            self.raiser.clone(),
+        );
+        crate::open_docs::deliver_to(move |files| {
+            deliver(StartOptions {
+                files: files.into_iter().map(|f| (f, None)).collect(),
+                find: None,
+                follow: false,
+                hex: false,
+                stdin: None,
+                activation: None,
+            })
+        });
+    }
+
     pub(crate) fn test_ctx(&self) -> Option<egui::Context> {
         self.ctx_clone()
     }

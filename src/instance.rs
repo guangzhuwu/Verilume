@@ -268,17 +268,16 @@ pub fn serve(
     Ok(Server { lock, token })
 }
 
-/// The channel side of [`serve`] for the app: requests become messages, and `to_front` asks
-/// the window to come back (the app reads its messages only while the window is shown). On
-/// Wayland a minimized window does not even see `to_front`, so `raiser` acts from here.
-pub fn serve_app(
-    lock: PathBuf,
+/// The way a request reaches the app: a message on its channel, and the window asked to come
+/// back (the app reads its messages only while the window is shown). On Wayland a minimized
+/// window does not even see `to_front`, so `raiser` acts from here.
+pub fn deliverer(
     tx: Sender<crate::app::Msg>,
     waker: bigtext::jobs::Waker,
     to_front: Arc<AtomicBool>,
     raiser: Raiser,
-) -> Option<Server> {
-    serve(lock, move |mut start| {
+) -> impl Fn(StartOptions) + Send + 'static {
+    move |mut start| {
         let activation = start.activation.take();
         let _ = tx.send(crate::app::Msg::OpenRequest(Box::new(start)));
         if let Some(token) = activation {
@@ -286,8 +285,18 @@ pub fn serve_app(
         }
         to_front.store(true, Ordering::Release);
         waker();
-    })
-    .ok()
+    }
+}
+
+/// The channel side of [`serve`] for the app.
+pub fn serve_app(
+    lock: PathBuf,
+    tx: Sender<crate::app::Msg>,
+    waker: bigtext::jobs::Waker,
+    to_front: Arc<AtomicBool>,
+    raiser: Raiser,
+) -> Option<Server> {
+    serve(lock, deliverer(tx, waker, to_front, raiser)).ok()
 }
 
 #[cfg(test)]

@@ -99,6 +99,9 @@ parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema", "dep:arrow-cast
 windows-sys = { version = "0.59", features = ["Win32_UI_Shell", "Win32_Foundation", "Win32_Globalization", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Diagnostics_Debug", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_Security_Credentials", "Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The files macOS asks the application to open (see `open_docs`): the hook they arrive through is
+# the one the vendored winit below adds to its application delegate.
+winit = "0.30"
 # The icons of file kinds in the side bar (NSWorkspace, already built for the open dialog).
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = [
@@ -148,10 +151,12 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 2
 
-# winit 0.30.13 with one macOS fix: text that a Chinese or Japanese input method inserts without
-# composing first (Sogou's or WeChat's 。，！ for . , !) reached BigText as the plain key (#37).
-# Only src/platform_impl/macos/view.rs differs from the published crate; vendor/README.md says
-# what changed and when to drop this. [patch] applies to this repository's builds only, not to
-# `cargo install bigtext`.
+# winit 0.30.13 with two macOS fixes: text that a Chinese or Japanese input method inserts without
+# composing first (Sogou's or WeChat's 。，！ for . , !) reached BigText as the plain key (#37),
+# and the files the system asks the application to open (Finder, "Open With", a drag onto the Dock
+# icon) reached nothing, because winit's application delegate has no answer for them.
+# src/platform_impl/macos/view.rs, app_state.rs and platform/macos.rs differ from the published
+# crate; vendor/README.md says what changed and when to drop this. [patch] applies to this
+# repository's builds only, not to `cargo install bigtext`.
 [patch.crates-io]
 winit = { path = "vendor/winit" }

@@ -5,6 +5,8 @@ mod app;
 mod bench_ui;
 mod cli;
 mod instance;
+#[cfg(target_os = "macos")]
+mod open_docs;
 mod self_test;
 #[cfg(target_os = "linux")]
 mod startup_notify;
@@ -275,6 +277,12 @@ fn main() -> eframe::Result {
         let new_window = user.new_window;
         options.window_builder = Some(Box::new(move |b| app::window_place::restore(b, new_window)));
     }
+    // Finder does not put the file it opens an application with into the arguments; it sends an
+    // event to the running process, and to a new one while it is starting (see `open_docs`).
+    #[cfg(target_os = "macos")]
+    if !tools {
+        open_docs::start();
+    }
     let result = eframe::run_native(
         "BigText",
         options,
@@ -286,6 +294,8 @@ fn main() -> eframe::Result {
                 if let Some(lock) = instance::lock_path() {
                     app.start_instance_server(lock);
                 }
+                #[cfg(target_os = "macos")]
+                app.take_opened();
             }
             if let Some((file, report)) = bench {
                 let mut b = bench_ui::BenchUi::new(file, report);

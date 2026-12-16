@@ -529,3 +529,22 @@ pub enum OptionAsAlt {
     #[default]
     None,
 }
+
+/// Sends the documents the system asks this application to open to `handler`.
+///
+/// A double-click in Finder, "Open With", and a drag onto the Dock icon arrive as an Apple Event
+/// that AppKit hands to the application's delegate as `application:openURLs:`. Winit has no
+/// answer of its own for those, so an application that sets no handler here is reported by the
+/// system as one that cannot open the file.
+///
+/// `handler` runs on the application's event loop thread, and only while the event loop runs;
+/// the event of a launch reaches it as soon as the application has finished launching. Pass
+/// `None` to take the handler away again.
+pub fn set_open_documents_handler(handler: Option<fn(Vec<std::path::PathBuf>)>) {
+    // This module is compiled for documentation builds on other systems as well, where there is no
+    // AppKit delegate to read the files from.
+    #[cfg(macos_platform)]
+    crate::platform_impl::set_open_documents_handler(handler);
+    #[cfg(not(macos_platform))]
+    let _ = handler;
+}

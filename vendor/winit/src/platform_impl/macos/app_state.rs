@@ -1,6 +1,8 @@
 use std::cell::{Cell, RefCell};
 use std::mem;
+use std::path::PathBuf;
 use std::rc::Weak;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use objc2::rc::Retained;
@@ -8,7 +10,9 @@ use objc2::{declare_class, msg_send_id, mutability, ClassType, DeclaredClass};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSRunningApplication,
 };
-use objc2_foundation::{MainThreadMarker, NSNotification, NSObject, NSObjectProtocol};
+use objc2_foundation::{
+    MainThreadMarker, NSArray, NSNotification, NSURL, NSObject, NSObjectProtocol,
+};
 
 use super::event_handler::EventHandler;
 use super::event_loop::{notify_windows_of_exit, stop_app_immediately, ActiveEventLoop, PanicInfo};
@@ -70,8 +74,37 @@ declare_class!(
         fn app_will_terminate(&self, notification: &NSNotification) {
             self.will_terminate(notification)
         }
+
+        /// `-(void)application:(NSApplication *)sender openURLs:(NSArray<NSURL *> *)urls`, which
+        /// AppKit sends for the documents the system asks the application to open. Winit has no
+        /// notion of those itself, so they go to whoever [`set_open_documents_handler`] installed.
+        #[method(application:openURLs:)]
+        fn app_open_urls(&self, _sender: &NSApplication, urls: &NSArray<NSURL>) {
+            let handler = *OPEN_DOCUMENTS.lock().unwrap();
+            let Some(handler) = handler else {
+                return;
+            };
+            let paths: Vec<PathBuf> = urls
+                .iter()
+                // SAFETY: `path` reads the file system representation of the URL, and is nil for
+                // one that stands for something other than a file.
+                .filter_map(|url| unsafe { url.path() })
+                .map(|path| PathBuf::from(path.to_string()))
+                .collect();
+            if !paths.is_empty() {
+                handler(paths);
+            }
+        }
     }
 );
+
+/// The documents the system asked this application to open, see
+/// [`set_open_documents_handler`][crate::platform::macos::set_open_documents_handler].
+static OPEN_DOCUMENTS: Mutex<Option<fn(Vec<PathBuf>)>> = Mutex::new(None);
+
+pub(crate) fn set_open_documents_handler(handler: Option<fn(Vec<PathBuf>)>) {
+    *OPEN_DOCUMENTS.lock().unwrap() = handler;
+}
 
 impl ApplicationDelegate {
     pub(super) fn new(
