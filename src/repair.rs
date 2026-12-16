@@ -314,8 +314,8 @@ fn add(
 }
 
 /// The corrections that put a file back, read from the ledger of an earlier repair. A change
-/// whose field had no value before (`"before":null,"added":true`) or was taken out
-/// (`"after":"!"`) is undone by removing the field; anything else is written back as it was.
+/// whose field had no value before (`"added":true`) is undone by taking it out again; every
+/// other change writes back what `before` recorded, including a field the repair took out.
 pub fn from_ledger(ledger: &Path) -> Result<Undo, String> {
     Ok(read_ledger(ledger)?.undo)
 }
@@ -391,6 +391,191 @@ pub fn from_ledgers(ledgers: &[PathBuf]) -> Result<Undo, String> {
         }
     }
     Ok(undo)
+}
+
+/// One field a ledger recorded, with how often it was written and how it came about.
+#[derive(Debug)]
+pub struct FieldStat {
+    pub name: String,
+    /// The entries that named this field, a record twice when two rounds changed it again.
+    pub changes: u64,
+    /// Changes that put the field in a record that did not hold it.
+    pub added: u64,
+    /// Changes that took the field out again.
+    pub removed: u64,
+}
+
+/// What a ledger says about the round it recorded: which file was repaired, what key its records
+/// were found by, which fields were changed, and which lines an undo would not trust.
+#[derive(Debug)]
+pub struct Audit {
+    pub path: PathBuf,
+    /// The lines that hold an entry, empty lines aside.
+    pub entries: u64,
+    /// The records an undo would write back, each counted once.
+    pub records: u64,
+    /// The field changes recorded, counting a field again when a later entry changed it.
+    pub changes: u64,
+    pub fields: Vec<FieldStat>,
+    /// The key's field names, from the entries that hold one.
+    pub key: Vec<String>,
+    pub target: Option<PathBuf>,
+    /// The times of the earliest and latest entry, or the ledger's own date when none was stamped.
+    pub first_at: Option<u64>,
+    pub last_at: Option<u64>,
+    /// Whether those times came from the file rather than from its entries.
+    pub dated_from_file: bool,
+    /// Records another entry changed after it, so an undo chooses the oldest value.
+    pub repeated: u64,
+    /// The lines an undo would refuse, with what each one lacks.
+    pub refused: Vec<String>,
+}
+
+/// Reads a ledger for what it holds, which is a different question from the one [`from_ledger`]
+/// asks: a campaign inspects its rounds before it merges, audits or cleans them up, so the lines
+/// that cannot be applied are reported instead of ending the read. Only the ledger is opened, and
+/// nothing is written.
+pub fn audit(ledger: &Path) -> Result<Audit, String> {
+    let mut file = lines(ledger)?;
+    let mut out = Audit {
+        path: ledger.to_path_buf(),
+        entries: 0,
+        records: 0,
+        changes: 0,
+        fields: Vec::new(),
+        key: Vec::new(),
+        target: None,
+        first_at: None,
+        last_at: None,
+        dated_from_file: false,
+        repeated: 0,
+        refused: Vec::new(),
+    };
+    let mut counts: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
+    let mut seen: BTreeMap<Vec<String>, u64> = BTreeMap::new();
+    let mut line = Vec::new();
+    let mut at = 0u64;
+    loop {
+        line.clear();
+        if read_line(&mut file, ledger, &mut line)? == 0 {
+            break;
+        }
+        at += 1;
+        let body = strip_break(&line);
+        if body.trim_ascii().is_empty() {
+            continue;
+        }
+        out.entries += 1;
+        let oops = |what: &str| format!("line {at} {what}");
+        let Some(fields) = object_fields(body) else {
+            out.refused.push(oops("is not a JSON object"));
+            continue;
+        };
+        let field = |want: &str| -> Option<&[u8]> {
+            fields
+                .iter()
+                .find(|(k, _)| k == want)
+                .map(|(_, r)| &body[r.clone()])
+        };
+        if let Some(ms) =
+            field("at").and_then(|v| String::from_utf8_lossy(v).trim_ascii().parse::<u64>().ok())
+        {
+            out.first_at = Some(out.first_at.map_or(ms, |f| f.min(ms)));
+            out.last_at = Some(out.last_at.map_or(ms, |l| l.max(ms)));
+        }
+        if out.target.is_none() {
+            out.target = field("file")
+                .filter(|v| !v.trim_ascii().is_empty())
+                .map(|v| PathBuf::from(unescape(v)));
+        }
+        let Some(raw_key) = field("key") else {
+            out.refused.push(oops("holds no key"));
+            continue;
+        };
+        let Some(key_fields) = object_fields(raw_key) else {
+            out.refused.push(oops("holds a key that is not an object"));
+            continue;
+        };
+        let names: Vec<String> = key_fields.iter().map(|(k, _)| k.clone()).collect();
+        if out.key.is_empty() {
+            out.key.clone_from(&names);
+        } else if out.key != names {
+            out.refused.push(oops("was written with another key"));
+            continue;
+        }
+        let Some(changes) = field("changes") else {
+            out.refused.push(oops("holds no changes"));
+            continue;
+        };
+        let mut cells = 0u64;
+        for cell in object_entries(changes) {
+            let Some(entry) = object_fields(cell) else {
+                out.refused
+                    .push(oops("holds a change entry that is not an object"));
+                cells = 0;
+                break;
+            };
+            let value = |want: &str| -> Option<&[u8]> {
+                entry
+                    .iter()
+                    .find(|(k, _)| k == want)
+                    .map(|(_, r)| &cell[r.clone()][..])
+            };
+            let Some(raw) = value("field") else { continue };
+            let added = value("added") == Some(&b"true"[..]);
+            let gone = match value("gone") {
+                Some(v) => v.trim_ascii() == b"true",
+                // A ledger written before the flag carried it marked a removal with the text "!"
+                // in the new value, which a field set to that one character cannot tell apart.
+                None => value("after") == Some(&b"\"!\""[..]),
+            };
+            let count = counts.entry(unescape(raw)).or_default();
+            count.0 += 1;
+            if added {
+                count.1 += 1;
+            } else if gone {
+                count.2 += 1;
+            }
+            cells += 1;
+        }
+        if cells == 0 {
+            out.refused.push(oops("holds no changes"));
+            continue;
+        }
+        let tokens: Vec<String> = names
+            .iter()
+            .map(|n| {
+                let (_, r) = key_fields.iter().find(|(k, _)| k == n).expect("just read");
+                token(&raw_key[r.clone()])
+            })
+            .collect();
+        let times = seen.entry(tokens).or_insert(0);
+        *times += 1;
+        if *times > 1 {
+            out.repeated += 1;
+        }
+        out.changes += cells;
+    }
+    out.records = seen.len() as u64;
+    let mut fields: Vec<FieldStat> = counts
+        .into_iter()
+        .map(|(name, (changes, added, removed))| FieldStat {
+            name,
+            changes,
+            added,
+            removed,
+        })
+        .collect();
+    fields.sort_by(|a, b| b.changes.cmp(&a.changes).then_with(|| a.name.cmp(&b.name)));
+    out.fields = fields;
+    if out.first_at.is_none() {
+        if let Some(ms) = file_time(ledger) {
+            out.first_at = Some(ms);
+            out.last_at = Some(ms);
+            out.dated_from_file = true;
+        }
+    }
+    Ok(out)
 }
 
 /// When a file was last written, in the same unit the ledger stamps use, or None when the file
@@ -486,9 +671,10 @@ fn read_ledger(ledger: &Path) -> Result<Round, String> {
             };
             let Some(raw) = value("field") else { continue };
             let added = value("added") == Some(&b"true"[..]);
-            let gone = value("after") == Some(&b"!"[..]);
+            // A field the repair took out still has its old value recorded in `before`, which is
+            // what an undo writes back; only one that was not there before has nothing to return.
             let back_value = match value("before") {
-                Some(before) if !added && !gone => Value::Set(before.to_vec()),
+                Some(before) if !added => Value::Set(before.to_vec()),
                 _ => Value::Remove,
             };
             back.push((unescape(raw), back_value));
@@ -965,10 +1151,11 @@ pub fn verify(target: &Path, fixes: &[Fix], key: &[String]) -> Result<Check, Str
 }
 
 /// One ledger line: what was written, where, and the values that were there before it. `added`
-/// is what tells an undo to take a field out rather than write a null into it, and `"!"` in
-/// `after` says the same for a field this repair removed. `at` counts milliseconds since the epoch
-/// because a campaign's rounds land inside one second, and undoing them together needs to know
-/// which of two ledgers was written first.
+/// is what tells an undo to take a field out rather than write a null back into it, and `gone`
+/// marks the fields the repair took out, whose old value `before` still holds — a marker in
+/// `after` alone cannot tell that off against a field set to the single character `!`. `at`
+/// counts milliseconds since the epoch because a campaign's rounds land inside one second, and
+/// undoing them together needs to know which of two ledgers was written first.
 pub fn ledger_line(repaired: &Path, a: &Applied, at: u64) -> String {
     let mut changes = String::new();
     for (i, e) in a.edits.iter().enumerate() {
@@ -976,17 +1163,18 @@ pub fn ledger_line(repaired: &Path, a: &Applied, at: u64) -> String {
             changes.push(',');
         }
         let added = e.before.is_none();
+        let gone = e.after.is_empty();
         let before = match &e.before {
             Some(v) => String::from_utf8_lossy(v).into_owned(),
             None => "null".into(),
         };
-        let after = if e.after.is_empty() {
+        let after = if gone {
             "\"!\"".into()
         } else {
             String::from_utf8_lossy(&e.after).into_owned()
         };
         changes.push_str(&format!(
-            "{{\"field\":{},\"before\":{before},\"after\":{after},\"added\":{added}}}",
+            "{{\"field\":{},\"before\":{before},\"after\":{after},\"added\":{added},\"gone\":{gone}}}",
             name(&e.field)
         ));
     }
@@ -1643,7 +1831,9 @@ mod tests {
             "{\"id\":1,\"q\":\"old\"}\n{\"id\":2,\"q\":\"x\"}\n"
         );
         assert!(
-            body.contains("{\"field\":\"added\",\"before\":null,\"after\":\"y\",\"added\":true}"),
+            body.contains(
+                "{\"field\":\"added\",\"before\":null,\"after\":\"y\",\"added\":true,\"gone\":false}"
+            ),
             "{body}"
         );
         // A ledger entry knows the record was in the file, and an undo says so when it is gone.
@@ -1706,7 +1896,7 @@ mod tests {
         let line = ledger_line(Path::new("r.jsonl"), &a, 17);
         assert_eq!(
             line,
-            "{\"at\":17,\"file\":\"r.jsonl\",\"line\":4,\"key\":{\"id\":1},\"changes\":[{\"field\":\"tmp\",\"before\":\"y\",\"after\":\"!\",\"added\":false}]}"
+            "{\"at\":17,\"file\":\"r.jsonl\",\"line\":4,\"key\":{\"id\":1},\"changes\":[{\"field\":\"tmp\",\"before\":\"y\",\"after\":\"!\",\"added\":false,\"gone\":true}]}"
         );
         let d = dir();
         let ledger = d.path().join("l.jsonl");
@@ -1716,6 +1906,108 @@ mod tests {
             undo.fixes[0].fields,
             vec![(String::from("tmp"), Value::Set(b"\"y\"".to_vec()))]
         );
+    }
+
+    #[test]
+    fn a_ledger_audit_says_what_it_can_put_back() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n");
+        let patches = d.path().join("p.jsonl");
+        put(
+            &patches,
+            "{\"id\":1,\"q\":\"A\",\"note\":\"new\"}\n{\"id\":2,\"q\":\"b\"}\n",
+        );
+        let ledger = d.path().join("l.jsonl");
+        let key = vec![String::from("id")];
+        let want = load(&patches, &key).unwrap();
+        in_place(
+            &target,
+            &want,
+            &key,
+            Some(&ledger),
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        let got = audit(&ledger).unwrap();
+        assert_eq!(
+            (got.entries, got.records, got.changes, got.repeated),
+            (1, 1, 2, 0),
+            "{got:?}"
+        );
+        assert_eq!(got.key, key);
+        assert_eq!(got.target.as_deref(), Some(target.as_path()));
+        assert_eq!(
+            got.fields
+                .iter()
+                .map(|f| (f.name.as_str(), f.changes, f.added, f.removed))
+                .collect::<Vec<_>>(),
+            vec![("note", 1, 1, 0), ("q", 1, 0, 0)]
+        );
+        assert!(got.first_at.is_some() && !got.dated_from_file, "{got:?}");
+        assert!(got.refused.is_empty(), "{:?}", got.refused);
+    }
+
+    #[test]
+    fn a_ledger_audit_reads_the_lines_an_undo_would_refuse() {
+        let d = dir();
+        let ledger = d.path().join("l.jsonl");
+        put(
+            &ledger,
+            "{\"at\":5,\"file\":\"r.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"A\",\"added\":false,\"gone\":false}]}\n\
+             not json at all\n\
+             {\"at\":9,\"file\":\"r.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"n\",\"before\":1,\"after\":2,\"added\":false,\"gone\":false}]}\n\
+             {\"at\":9,\"file\":\"r.jsonl\",\"line\":2,\"changes\":[{\"field\":\"q\",\"before\":\"b\",\"after\":\"B\",\"added\":false,\"gone\":false}]}\n",
+        );
+        let got = audit(&ledger).unwrap();
+        // Two rounds touched one record, and the record whose key was left out is a report, not a
+        // reason to stop reading the file: its change counts nowhere, because nothing can be
+        // written back for a record no key was stated for.
+        assert_eq!(
+            (got.entries, got.records, got.changes, got.repeated),
+            (4, 1, 2, 1),
+            "{got:?}"
+        );
+        assert_eq!(
+            got.refused,
+            vec!["line 2 is not a JSON object", "line 4 holds no key"]
+        );
+        assert_eq!((got.first_at, got.last_at), (Some(5), Some(9)));
+        assert_eq!(
+            got.fields
+                .iter()
+                .map(|f| (f.name.as_str(), f.changes))
+                .collect::<Vec<_>>(),
+            vec![("n", 1), ("q", 1)]
+        );
+        // The undo of the same file reads only what it can apply and names every line it had to leave
+        // out, with the file in front of it.
+        let refused = from_ledger(&ledger).unwrap_err();
+        for want in ["line 2 is not a JSON object", "line 4 holds no key"] {
+            assert!(refused.contains(want), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_ledger_audit_tells_a_taken_out_field_from_an_exclamation_mark() {
+        let d = dir();
+        let entry = |gone: &str| {
+            format!(
+                "{{\"at\":3,\"file\":\"r.jsonl\",\"line\":1,\"key\":{{\"id\":1}},\"changes\":[{{\"field\":\"mark\",\"before\":\"x\",\"after\":\"!\",\"added\":false{gone}}}]}}\n"
+            )
+        };
+        let now = d.path().join("l.jsonl");
+        put(&now, &entry(",\"gone\":false"));
+        let set = audit(&now).unwrap();
+        assert_eq!((set.fields[0].changes, set.fields[0].removed), (1, 0));
+        // A ledger written before the flag carried it said the same thing with the text alone.
+        let before = d.path().join("old.jsonl");
+        put(&before, &entry(""));
+        assert_eq!(audit(&before).unwrap().fields[0].removed, 1);
+        put(&now, &entry(",\"gone\":true"));
+        assert_eq!(audit(&now).unwrap().fields[0].removed, 1);
     }
 
     #[test]

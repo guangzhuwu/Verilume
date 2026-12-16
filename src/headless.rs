@@ -169,8 +169,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         filter, count and grep --saved NAME run one. Exit code 1 when there
         are none, 2 when FILE is not a BigText settings file.
   --json on filter, levels, grep, count, stats, replace (with -o or
-    --in-place), saved and csv stats gives one JSON record per line ({file,
-    line, offset, text, context}; errors as {\"error\": …}).
+    --in-place), repair, ledger, saved and csv stats gives one JSON record
+    per line ({file, line, offset, text, context}; errors as {\"error\": …}).
   -- ends the options: a pattern after it may start with a dash.
 
   grep [-i] [-w] [-E] PATTERN FILES... | -r DIR [--names '*.log;*.gz']
@@ -282,8 +282,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         field twice is left alone and named on stderr. The result is read back
         and checked before it replaces anything, and a file marked read-only
         is not written at all (--force anyway). --ledger FILE records each
-        change so --revert LEDGER puts the old values back; a ledger also
-        carries the corrections, so --patches can be dropped with it. --revert
+        change so --revert LEDGER puts the old values back, reading what to
+        write from the ledger itself rather than from a patch file. --revert
         too can be given more than once, which undoes several rounds with one
         write, oldest recorded value first; ledgers that repaired different
         files, or were written with a different key, are refused. Running
@@ -294,6 +294,15 @@ COMMAND --help (or -h) prints only that command's part of this help;
         --in-place or --dry-run the repaired records are the stdout, so the
         report goes to stderr. Exit code 1 when no key matched, or when
         --verify finds a correction the file does not hold.
+
+  ledger LEDGER [LEDGER...]
+        Reads what --ledger FILE recorded, without opening the records
+        file: the file each round repaired (and whether it is there now), the
+        key its records were found by, how many records and which fields it
+        can put back, when the round was written, which records a later entry
+        changed again, and which lines an undo would refuse. It writes
+        nothing; --json gives one record per ledger. Exit code 1 when none of
+        them holds a record.
 
   ask FILE QUESTION... [--plan] [--json] [--provider ID] [--model M]
           [--url URL] [--workspace ID] [--steps N] [--settings FILE]
@@ -316,7 +325,7 @@ Exit codes: 0 done, 1 nothing found (for diff, diff-bytes, only-in, jsondiff,
 diff-table and validate: the files differ, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 42] = [
+const COMMANDS: [&str; 43] = [
     "filter",
     "levels",
     "count",
@@ -337,6 +346,7 @@ const COMMANDS: [&str; 42] = [
     "extract",
     "validate",
     "repair",
+    "ledger",
     "join",
     "pivot",
     "derive",
@@ -2638,6 +2648,137 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
         0
     })
 }
+/// Reads the ledgers a repair campaign wrote and says what each one holds, without opening the
+/// records file: a round is judged by what was recorded, not by what the file says now.
+fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &[], &[])?;
+    if a.rest.is_empty() {
+        return fail("needs LEDGER, the file --ledger wrote");
+    }
+    let word = |k: u64, one: &str, many: &str| {
+        if k == 1 {
+            one.to_string()
+        } else {
+            many.to_string()
+        }
+    };
+    // Ledger stamps count milliseconds since the epoch, the clock's keys since 0000-03-01.
+    let at = |ms: u64| {
+        timestamp::format_key(
+            ms as i64 + timestamp::days_from_civil(1970, 1, 1) * 86_400_000,
+            true,
+            true,
+        )
+    };
+    let mut records = 0u64;
+    for (n, name) in a.rest.iter().enumerate() {
+        let path = Path::new(name);
+        let got = crate::repair::audit(path).map_err(Fail)?;
+        records += got.records;
+        if json() {
+            let rec = serde_json::json!({
+                "ledger": display_path(path),
+                "entries": got.entries,
+                "records": got.records,
+                "changes": got.changes,
+                "key": got.key,
+                "file": got.target.as_ref().map(|t| display_path(t)),
+                "there": got.target.as_ref().is_some_and(|t| t.exists()),
+                "first_at": got.first_at,
+                "last_at": got.last_at,
+                "from_file_date": got.dated_from_file,
+                "repeated": got.repeated,
+                "fields": got
+                    .fields
+                    .iter()
+                    .map(|f| {
+                        serde_json::json!({ "field": f.name, "changes": f.changes,
+                                            "added": f.added, "removed": f.removed })
+                    })
+                    .collect::<Vec<_>>(),
+                "refused": got.refused.iter().take(20).collect::<Vec<_>>(),
+                "refused_more": got.refused.len().saturating_sub(20),
+            });
+            writeln!(out, "{rec}")?;
+            continue;
+        }
+        writeln!(
+            out,
+            "“{}”: {} {}, {} {}, {} {}",
+            display_path(path),
+            got.entries,
+            word(got.entries, "entry", "entries"),
+            got.records,
+            word(got.records, "record", "records"),
+            got.changes,
+            word(got.changes, "change", "changes")
+        )?;
+        match &got.target {
+            None => writeln!(out, "  repaired: the ledger does not say")?,
+            Some(t) => {
+                let where_ = display_path(t);
+                match std::fs::metadata(t) {
+                    Ok(m) => writeln!(
+                        out,
+                        "  repaired: {where_} (there, {})",
+                        human_bytes(m.len())
+                    )?,
+                    Err(_) => writeln!(out, "  repaired: {where_} (not found here)")?,
+                }
+            }
+        }
+        if got.key.is_empty() {
+            writeln!(out, "  key: not recorded")?;
+        } else {
+            writeln!(out, "  key: {}", got.key.join(", "))?;
+        }
+        match (got.first_at, got.last_at) {
+            (None, _) => writeln!(out, "  written: the entries carry no time")?,
+            (Some(f), Some(l)) if !got.dated_from_file && l != f => {
+                writeln!(out, "  written: {} to {} UTC", at(f), at(l))?
+            }
+            (Some(f), _) => writeln!(out, "  written: {} UTC", at(f))?,
+        }
+        if got.fields.is_empty() {
+            writeln!(out, "  fields: none")?;
+        } else {
+            let fields: Vec<String> = got
+                .fields
+                .iter()
+                .map(|f| {
+                    let how = match (f.added, f.removed) {
+                        (0, 0) => String::new(),
+                        (a, 0) => format!(" ({a} added)"),
+                        (0, r) => format!(" ({r} removed)"),
+                        (a, r) => format!(" ({a} added, {r} removed)"),
+                    };
+                    format!("{} {}{}", f.name, f.changes, how)
+                })
+                .collect();
+            writeln!(out, "  fields: {}", fields.join(", "))?;
+        }
+        if got.repeated > 0 {
+            writeln!(
+                out,
+                "  {} {} changed again by a later entry, which an undo takes from the oldest one",
+                got.repeated,
+                word(got.repeated, "record is", "records are")
+            )?;
+        }
+        if !got.refused.is_empty() {
+            for line in got.refused.iter().take(20) {
+                writeln!(out, "  unreadable: {line}")?;
+            }
+            if got.refused.len() > 20 {
+                writeln!(out, "  … and {} more", got.refused.len() - 20)?;
+            }
+        }
+        if a.rest.len() > 1 && n + 1 < a.rest.len() {
+            writeln!(out)?;
+        }
+    }
+    Ok(if records == 0 { 1 } else { 0 })
+}
 
 /// Writes `range` of `buf` (with line 1 first when `header` and the range starts later): as it
 /// is to a file, decoded to UTF-8 on the console.
@@ -4361,7 +4502,16 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
     // passed on, and a command without it says so.
     let json = matches!(
         cmd.as_str(),
-        "filter" | "grep" | "count" | "levels" | "stats" | "replace" | "repair" | "saved" | "csv"
+        "filter"
+            | "grep"
+            | "count"
+            | "levels"
+            | "stats"
+            | "replace"
+            | "repair"
+            | "ledger"
+            | "saved"
+            | "csv"
     ) && args.iter().any(|a| a == "--json");
     JSON.with(|j| j.set(json));
     let mut rest: Vec<String> = args[1..]
@@ -4407,6 +4557,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "extract" => cmd_extract(rest, out),
         "validate" => cmd_validate(rest, out),
         "repair" => cmd_repair(rest, out),
+        "ledger" => cmd_ledger(rest, out),
         "join" => cmd_join(rest, out),
         "pivot" => cmd_pivot(rest, out),
         "derive" => cmd_derive(rest, out),
@@ -5916,6 +6067,122 @@ mod tests {
             "a refused run writes nothing"
         );
         assert!(!d.path().join("out.jsonl").exists());
+    }
+
+    /// A campaign's ledgers are read back on their own, so its rounds are judged by what they
+    /// recorded rather than by what the person running it remembers naming.
+    #[test]
+    fn ledger_audits_the_rounds_a_campaign_wrote() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\",\"x\":9}\n",
+        );
+        let p1 = file(&d, "p1.jsonl", b"{\"id\":1,\"q\":\"A\"}\n");
+        let p2 = file(
+            &d,
+            "p2.jsonl",
+            b"{\"id\":1,\"q\":\"AA\",\"n\":1}\n{\"id\":2,\"x\":\"!\"}\n",
+        );
+        let l1 = file(&d, "l1.jsonl", b"");
+        let l2 = file(&d, "l2.jsonl", b"");
+        for (p, l) in [(&p1, &l1), (&p2, &l2)] {
+            let (code, _, err) =
+                run_args(&["repair", &rec, "--patches", p, "--ledger", l, "--in-place"]);
+            assert_eq!(code, 0, "{err}");
+        }
+        let (code, out, err) = run_args(&["ledger", &l1, &l2]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out.lines()
+                .filter(|l| l.starts_with('“') && l.contains("record"))
+                .count(),
+            2,
+            "{out}"
+        );
+        for want in [
+            "key: id",
+            "fields: q 1",
+            "fields: n 1 (1 added), q 1, x 1",
+            "(there,",
+        ] {
+            assert!(out.contains(want), "{out}");
+        }
+        let v = json_of(&["ledger", &l2, "--json"]);
+        assert_eq!(
+            (
+                v["entries"].as_u64(),
+                v["records"].as_u64(),
+                v["changes"].as_u64()
+            ),
+            (Some(2), Some(2), Some(3)),
+            "{v}"
+        );
+        assert_eq!(v["repeated"], 0);
+        assert_eq!(v["key"], serde_json::json!(["id"]));
+        assert!(
+            v["file"].as_str().is_some_and(|f| f.ends_with("rec.jsonl")),
+            "{v}"
+        );
+        assert_eq!(v["there"], true);
+        assert_eq!(v["refused"], serde_json::json!([]));
+        let fields = v["fields"].as_array().unwrap().clone();
+        // A field whose value is the single character ! is a change of text, not a removal, which
+        // is what the flag in the ledger says and the marker alone could not.
+        assert_eq!(
+            fields
+                .iter()
+                .map(|f| (
+                    f["field"].as_str().unwrap(),
+                    f["added"].as_u64(),
+                    f["removed"].as_u64()
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                ("n", Some(1), Some(0)),
+                ("q", Some(0), Some(0)),
+                ("x", Some(0), Some(0))
+            ]
+        );
+        // An undo that takes a field out marks it, so the round that follows can be checked.
+        let l3 = format!("{}/l3.jsonl", d.path().display());
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--revert",
+            &l2,
+            "--ledger",
+            &l3,
+            "--in-place",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let back = json_of(&["ledger", &l3, "--json"]);
+        assert_eq!(back["fields"][0]["field"], "n");
+        assert_eq!(back["fields"][0]["removed"], 1, "{out}");
+        // A ledger with nothing in it says so and exits 1; a file that is not there exits 2.
+        let empty = file(&d, "empty.jsonl", b"");
+        let (code, out, _) = run_args(&["ledger", &empty]);
+        assert_eq!(code, 1);
+        assert!(out.contains("0 entries, 0 records, 0 changes"), "{out}");
+        assert!(out.contains("the ledger does not say"), "{out}");
+        let (code, _, err) = run_args(&["ledger", &format!("{}/nosuch.jsonl", d.path().display())]);
+        assert_eq!((code, err.contains("nosuch.jsonl")), (2, true), "{err}");
+        // The lines a repair refuses to apply are reported here, which is what a cleanup needs.
+        let rough = file(
+            &d,
+            "rough.jsonl",
+            b"{\"at\":5,\"file\":\"rec.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"A\",\"added\":false,\"gone\":false}]}\n\
+              not a record\n",
+        );
+        let (code, out, _) = run_args(&["ledger", &rough]);
+        assert_eq!(code, 0);
+        assert!(
+            out.contains("unreadable: line 2 is not a JSON object"),
+            "{out}"
+        );
+        let (code, _, _) = run_args(&["repair", &rec, "--revert", &rough]);
+        assert_eq!(code, 2, "the same line stops an undo");
     }
 
     /// The mark a rename would step over: `--in-place` asks the file itself, and `--force` is the

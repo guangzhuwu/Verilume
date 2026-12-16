@@ -581,6 +581,11 @@ keyboard shortcuts.
   holds, and the ones whose record went away after the ledger wrote them (`--json` for one record
   of it all), exiting 1 when any is left — which is what a script, a CI step or a campaign ledger
   decides on.
+  **`bigtext-cli ledger LEDGER…`** reads those records back without opening the records file:
+  which file a round repaired and whether it is still there, the key its records were found by,
+  how many records and which fields an undo can put back, when it was written, which records a
+  later entry changed again, and which lines an undo would refuse — which is how a campaign
+  decides what it may clean up before it deletes anything.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,
   before and after) and writes nothing until asked, then repairs through a temp file with a ledger

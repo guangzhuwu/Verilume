@@ -69,6 +69,7 @@ bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--in
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
+bigtext-cli ledger LEDGER [LEDGER...]                          what a repair's undo records hold, read without the file
 bigtext-cli gaps FILE [--min 30s]                              time gaps, with line numbers
 bigtext-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
 bigtext-cli compare-logs BEFORE AFTER [--top N]                 before / after a deploy, as Markdown
@@ -114,10 +115,10 @@ refuses a file another program changed while it ran or one the system marks read
 (`--force` anyway, `--bak` keeps the old one); `-o OUT` leaves the target alone. `--ledger FILE`
 appends every change with the value that was there before it, which is what `--revert LEDGER`
 writes back; the line goes into the ledger before the file is swapped, so a change that cannot be
-recorded does not happen. A campaign goes and comes again
-record for record; a ledger is a patch file too, so `--patches` is not needed with it. Rounds can
-also come at once: `--patches` given for each patch file merges them into one set of corrections
-before the records file is read, so a campaign of five rounds is one pass over a big file instead
+recorded does not happen. A campaign goes and comes again record for record, and an undo reads what
+to write back from the ledger itself, so `--revert` needs no `--patches`. Rounds can also come at
+once: `--patches` given for each patch file merges them into one set of corrections before the
+records file is read, so a campaign of five rounds is one pass over a big file instead
 of five, and two patches about one field of one record are refused with both files named rather
 than resolved by the order they were read in. `--revert` is repeated the same way, which puts every
 round back with a single write, oldest recorded value first — ledgers written with a different key,
@@ -127,6 +128,10 @@ file say what the corrections say? It writes nothing, names the keys that still 
 the file never held, and the ones whose record has gone since the ledger wrote them; `--json` gives
 the same as one record. Without `-o`, `--in-place` or `--dry-run` the repaired records are all
 stdout carries, so the report of the run goes to stderr.
+`ledger` reads those records back without opening the records file: the file a round repaired and
+whether it is still there, the key its records were found by, how many records and which fields it
+can put back, when it was written, which records a later entry changed again, and the lines an undo
+would refuse. It writes nothing, and exits 1 when none of the ledgers named holds a record.
 `case CASE add` creates the case file when it is missing (`--title TEXT` names it) and adds `N`
 lines from `LINE` on; `check` reads only each file's start and the evidence's bytes, and
 `--relocate` moves the lines it finds again to where they are now and saves the case.
@@ -136,7 +141,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | Code | Meaning | Commands |
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
-| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched) |
+| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched), `ledger` (no record to undo) |
 | 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `repair --verify` (a correction the file does not hold), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 

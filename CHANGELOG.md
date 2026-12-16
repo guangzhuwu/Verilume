@@ -50,9 +50,18 @@ All notable changes to BigText. Each release on
   **`repair --verify`** answers the question a campaign asks once its rounds are merged: does the
   file say what the corrections say? It writes nothing, names the keys that still disagree, the
   ones no record holds and the ones whose record went away after the ledger wrote them, and exits
-  1 when any is left, so a script decides on an exit code instead of on a diff of its own. A
-  ledger is a correction file too: `repair --revert LEDGER --verify` audits the values the ledger
-  put back.
+  1 when any is left, so a script decides on an exit code instead of on a diff of its own. An
+  undo reads its corrections from the ledger itself, so `repair --revert LEDGER --verify` audits
+  the values the ledger put back.
+- **`bigtext-cli ledger` reads a campaign's undo records back** without opening the records file:
+  for each ledger it names the file the round repaired and says whether that file is still there,
+  the key its records were found by, how many records and which fields an undo can put back, when
+  the round was written, which records a later entry changed again, and which lines an undo would
+  refuse — the report a cleanup needs before anything is deleted. It writes nothing, takes several
+  ledgers, gives one JSON record each with `--json`, and exits 1 when none of them holds a record.
+  A ledger line now also says which fields the repair took out (`"gone":true`), which the marker
+  in `after` could not tell apart from a field whose value is the single character `!`; a ledger
+  written without the flag is read as it was.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and
