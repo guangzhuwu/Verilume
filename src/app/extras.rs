@@ -9,6 +9,7 @@ use bigtext::file::{self, OpenMode, Source};
 use bigtext::jobs::{self, CancelToken, Progress};
 
 use super::document::{Document, Restore};
+use super::folder_tree::Sort;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
 use super::BigTextApp;
@@ -135,6 +136,10 @@ pub struct Persisted {
     pub folder_open: Option<bool>,
     /// The side bar's expanded folders.
     pub folder_expanded: Vec<PathBuf>,
+    /// How the side bar orders a folder's files; none means the order it starts with.
+    pub folder_sort: Option<Sort>,
+    /// That order turned around; none means the way it starts.
+    pub folder_desc: Option<bool>,
     /// AI → AI settings: the `ai_*` lines as they are (see `ai_settings::AiConfig`).
     pub ai: Vec<String>,
     /// The window's place when BigText closed.
@@ -536,6 +541,8 @@ pub(super) fn parse(text: &str) -> Persisted {
             "folder" => p.folder = Some(PathBuf::from(v)).filter(|f| !f.as_os_str().is_empty()),
             "folder_open" => p.folder_open = Some(v == "1"),
             "folder_expand" => p.folder_expanded.push(PathBuf::from(v)),
+            "folder_sort" => p.folder_sort = super::folder_tree::Sort::from_id(v),
+            "folder_desc" => p.folder_desc = Some(v == "1"),
             k if k.starts_with("ai_") => p.ai.push(format!("{k}={v}")),
             _ => {}
         }
@@ -662,6 +669,14 @@ pub(super) fn serialize(p: &Persisted) -> String {
         ));
         for x in &p.folder_expanded {
             s.push_str(&format!("folder_expand={}\n", x.display()));
+        }
+        // Only what differs from the order a side bar starts with, so that a file written before
+        // the sort menu existed comes back as it did then.
+        if let Some(so) = p.folder_sort.filter(|s| *s != Sort::default()) {
+            s.push_str(&format!("folder_sort={}\n", so.id()));
+        }
+        if p.folder_desc == Some(true) {
+            s.push_str(&format!("folder_desc={}\n", b(true)));
         }
     }
     for l in p.ai.iter().filter(|l| !l.contains(['\n', '\r'])) {
@@ -1291,6 +1306,9 @@ impl BigTextApp {
                 .iter()
                 .map(|p| PathBuf::from(file::display_path(p)))
                 .collect(),
+            folder_sort: (self.folder.order.sort != Sort::default())
+                .then_some(self.folder.order.sort),
+            folder_desc: self.folder.order.desc.then_some(true),
             saved: self.settings.saved.clone(),
             log_formats: self.settings.log_formats.clone(),
             ai: self.ai.cfg.to_lines(),
@@ -2395,6 +2413,8 @@ mod tests {
                 PathBuf::from(r"D:\projects\app\src"),
                 PathBuf::from(r"D:\projects\app\logs|old"),
             ],
+            folder_sort: Some(Sort::Size),
+            folder_desc: Some(true),
             ai: vec![
                 "ai_provider=ollama".into(),
                 "ai_conf=ollama|0|qwen3:8b|http://localhost:11434/v1".into(),
@@ -2523,8 +2543,20 @@ mod tests {
             )
         );
         assert_eq!(
-            (&q0.folder, q0.folder_open, &q0.folder_expanded),
-            (&p.folder, Some(false), &p.folder_expanded)
+            (
+                &q0.folder,
+                q0.folder_open,
+                &q0.folder_expanded,
+                q0.folder_sort,
+                q0.folder_desc
+            ),
+            (
+                &p.folder,
+                Some(false),
+                &p.folder_expanded,
+                p.folder_sort,
+                p.folder_desc
+            )
         );
         assert_eq!(parse(&serialize(&p)).filter_ctx, Some((3, true)));
         assert_eq!(parse(&serialize(&p)).id_keys, p.id_keys);

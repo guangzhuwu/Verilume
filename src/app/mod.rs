@@ -26,6 +26,7 @@ pub mod document;
 pub mod export;
 pub mod extras;
 pub mod fields_panel;
+pub mod file_icons;
 pub mod file_ops;
 pub mod filter_panel;
 pub mod find_in_files;
@@ -555,6 +556,8 @@ pub struct BigTextApp {
     pub files: find_in_files::FilesUi,
     /// File → Open folder: the side bar's tree.
     pub folder: folder_tree::FolderUi,
+    /// The side bar's icons of the file kinds, read from the system.
+    pub icons: file_icons::Icons,
     /// Search → Go to file and the folder's files it chooses from.
     pub quick_open: Option<quick_open::QuickOpen>,
     pub file_index: quick_open::FileIndex,
@@ -1098,6 +1101,7 @@ impl BigTextApp {
             clips: clipboard::ClipHistory::default(),
             files: find_in_files::FilesUi::default(),
             folder: folder_tree::FolderUi::default(),
+            icons: file_icons::Icons::default(),
             quick_open: None,
             file_index: Default::default(),
             file_ops: Default::default(),
@@ -1193,6 +1197,10 @@ impl BigTextApp {
                     root,
                     state.folder_open.unwrap_or(true),
                     std::mem::take(&mut state.folder_expanded),
+                    folder_tree::Order {
+                        sort: state.folder_sort.unwrap_or_default(),
+                        desc: state.folder_desc.unwrap_or(false),
+                    },
                 );
             }
             app.recovery.enabled = state.recovery.unwrap_or(true);
@@ -2906,6 +2914,10 @@ impl BigTextApp {
     pub(crate) fn test_state_round_trip(&self) -> extras::Persisted {
         extras::parse(&extras::serialize(&self.persisted()))
     }
+    /// Orders the side bar the way its header menu does, and says whether that meant work.
+    pub(crate) fn test_set_order(&mut self, order: folder_tree::Order) -> bool {
+        self.folder.set_order(order, &self.waker)
+    }
     pub(crate) fn test_reopen_with(&mut self, enc: Option<Encoding>) {
         self.reopen_with(enc);
     }
@@ -2976,6 +2988,7 @@ impl eframe::App for BigTextApp {
         self.sync_side_doc();
         self.handle_close_request(&ctx);
         fonts::refresh(&ctx, self.settings.font_path.as_deref());
+        self.note_names(&ctx);
 
         // Dropped files.
         let dropped: Vec<PathBuf> = ctx.input(|i| {

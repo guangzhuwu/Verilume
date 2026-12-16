@@ -5,8 +5,33 @@ All notable changes to BigText. Each release on
 
 ## Unreleased
 
+### Added
+
+- **Sorting of the side bar's file tree** (the arrows button above it, next to the collapse one):
+  by name, kind, size or date, with reverse order. Folders stay above files, names keep their
+  natural order inside a group (`2.txt` before `10.txt`), and the choice is kept with the session.
+  A folder listed once is ordered again in the same frame when it is small and re-read in the
+  background when it is not, so the rows never disappear while the order changes.
+- **The system's own icons in the side bar** (macOS): every folder and every file kind shows the
+  icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
+  per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand
+  files costs a handful of lookups and no frame waits for one.
+
 ### Fixed
 
+- **Chinese in file names was thin and blurred**: when the interface needed a system font for
+  characters its built-in fonts lack, the Mac's list began with a font that is no longer there
+  and fell through to its thinnest face, which reads as a smudge at interface sizes, and to
+  Arial Unicode, which is wide and soft. The screen fonts of a script come first now (Hiragino
+  Sans GB, then STHeiti Medium), and the thin and wide faces last.
+
+- **File names in Chinese, Japanese, Korean and other scripts showed as boxes** (`季□□□.txt` in
+  a tab): the interface looked for a system font only for the characters of a file's *text*, so
+  a name in a script the built-in fonts lack stayed boxes until some text in some open file
+  happened to ask for exactly those characters. The names the window is built around are asked
+  for now — the tabs, the path, the recent list — and the long listings (the folder tree, quick
+  open, search results, the members of an archive) a screenful at a time as they are drawn. With
+  a Chinese interface nothing changed: it already loaded a font with its characters.
 - **macOS: Chinese punctuation from Sogou, WeChat and other input methods** (#37): `。`, `，`,
   `！` and the rest came out as `.`, `,`, `!`. These input methods insert punctuation without
   composing it first, and the window library BigText uses (winit 0.30) passed on only the key

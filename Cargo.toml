@@ -98,6 +98,23 @@ parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema", "dep:arrow-cast
 # (RegGetValueW); AI provider keys in the Credential Manager (CredWriteW).
 windows-sys = { version = "0.59", features = ["Win32_UI_Shell", "Win32_Foundation", "Win32_Globalization", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Diagnostics_Debug", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_Security_Credentials", "Win32_Storage_FileSystem"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The icons of file kinds in the side bar (NSWorkspace, already built for the open dialog).
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = [
+    "NSBitmapImageRep",
+    "NSGraphics",
+    "NSGraphicsContext",
+    "NSImage",
+    "NSImageRep",
+    "NSWorkspace",
+] }
+objc2-foundation = { version = "0.3", features = [
+    "NSData",
+    "NSGeometry",
+    "NSString",
+] }
+
 [target.'cfg(unix)'.dependencies]
 # Free disk space (statvfs).
 libc = "0.2"

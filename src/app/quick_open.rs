@@ -388,6 +388,7 @@ impl BigTextApp {
                     .show(ui, |ui| {
                         for (k, (i, pos)) in found.iter().enumerate() {
                             let path = &candidates[*i];
+                            super::fonts::note_ui(ui, path);
                             let name_at = path.rfind(['/', '\\']).map_or(0, |n| n + 1);
                             let mut job = LayoutJob::default();
                             let char_at: Vec<usize> = path.char_indices().map(|(b, _)| b).collect();

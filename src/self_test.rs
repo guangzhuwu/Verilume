@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, TouchPhase};
 
 use crate::app::document::{Banner, Document};
+use crate::app::folder_tree::{Order, Sort};
 use crate::app::match_values::{SendTo, ValuesTo};
 use crate::app::BigTextApp;
 
@@ -1605,6 +1606,46 @@ impl SelfTest {
                     return Step::Wait;
                 }
                 check(text(app) == ORIGINAL, "second undo failed")
+            }),
+        );
+        // Ahead of the input-method step, which types Chinese into the text: a font found for the
+        // text of a file serves the interface too, so the name would draw after all the fix was gone.
+        s(
+            "a Chinese file name gets its font from the interface, not from the text: the file is ASCII, only the name needs a font with Chinese",
+            Box::new(|app, c| {
+                if c.first() {
+                    std::fs::write(c.file("季度报告.txt"), "hello\n").unwrap();
+                    app.open_path(c.file("季度报告.txt"));
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                // Tabs, the path and the menus draw with the body font, which is the name's font.
+                let font = egui::FontId::proportional(14.0);
+                let got =
+                    wait_ready(app) && ctx.fonts_mut(|f| f.glyph_width(&font, '季')) > 0.0;
+                if !got {
+                    let t = c.waited();
+                    if t < Duration::from_secs(8) {
+                        return Step::Wait;
+                    }
+                }
+                // One tab again for the steps that follow.
+                let id = app
+                    .docs
+                    .iter()
+                    .find(|d| d.title.starts_with('季'))
+                    .map(|d| d.id);
+                if let Some(id) = id {
+                    app.close_tab(id, true);
+                }
+                if got {
+                    Step::Next
+                } else if cfg!(windows) {
+                    Step::Fail("no font for the name after 8 s".into())
+                } else {
+                    Step::Skip("no system font with Chinese".into())
+                }
             }),
         );
         s(
@@ -7934,6 +7975,73 @@ r-2
                             order == ["sub", "sub/b.log", "a.log", "c.txt"]
                                 && app.folder.expanded.contains(&tree.join("sub")),
                             format!("rows {order:?}"),
+                        )
+                    }
+                }
+            }),
+        );
+        s(
+            "the side bar can be ordered by size, and the order is kept with the session",
+            Box::new(|app, c| {
+                let tree = c.file("tree");
+                let late = c.waited() > Duration::from_secs(5);
+                // The folder's own rows: its sub-folder's row stays above the files in every
+                // order, so only the two files move.
+                let top = |app: &BigTextApp| -> Vec<String> {
+                    app.folder
+                        .drawn
+                        .iter()
+                        .filter(|(p, _)| p.parent() == Some(tree.as_path()))
+                        .map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned())
+                        .collect()
+                };
+                match c.mark {
+                    0 => {
+                        app.open_folder(tree.clone());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    // By name, a.log comes before the longer c.txt.
+                    1 => {
+                        let rows = top(app);
+                        if rows != ["sub", "a.log", "c.txt"] {
+                            return if late {
+                                Step::Fail(format!("rows {rows:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        app.test_set_order(Order {
+                            sort: Sort::Size,
+                            desc: true,
+                        });
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    // c.txt has the more bytes of the two.
+                    2 => {
+                        let rows = top(app);
+                        if rows != ["sub", "c.txt", "a.log"] {
+                            return if late {
+                                Step::Fail(format!("by size {rows:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let st = app.test_state_round_trip();
+                        c.mark = 3;
+                        check(
+                            st.folder_sort == Some(Sort::Size) && st.folder_desc == Some(true),
+                            format!("saved {:?} {:?}", st.folder_sort, st.folder_desc),
+                        )
+                    }
+                    _ => {
+                        app.test_set_order(Order::default());
+                        let st = app.test_state_round_trip();
+                        app.close_folder();
+                        check(
+                            st.folder_sort.is_none() && st.folder_desc.is_none(),
+                            format!("saved {:?} {:?}", st.folder_sort, st.folder_desc),
                         )
                     }
                 }

@@ -503,7 +503,9 @@ impl BigTextApp {
                         .strip_prefix(&dir)
                         .map(Path::to_path_buf)
                         .unwrap_or_else(|_| g.files[*f].clone());
-                    let job = hit_job(&bigtext::file::display_path(&name), h, &font, ui.visuals());
+                    let shown = bigtext::file::display_path(&name);
+                    super::fonts::note_missing(ui.ctx(), &font, &shown);
+                    let job = hit_job(&shown, h, &font, ui.visuals());
                     if ui.selectable_label(cur == Some(i), job).clicked() {
                         jump = Some(i);
                     }

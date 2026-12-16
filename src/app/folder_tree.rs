@@ -15,6 +15,7 @@ use bigtext::jobs::{self, human_bytes, Waker};
 
 use super::i18n::{tr, trf};
 use super::shell::ShellAction;
+use super::toolbar::icons::regular as icon;
 use super::BigTextApp;
 
 /// Names never shown: version control and system clutter, as Sublime Text hides them.
@@ -31,6 +32,9 @@ const HIDDEN: &[&str] = &[
 pub const EXPANDED_MAX: usize = 200;
 /// Indent of each level of the tree, in points.
 const INDENT: f32 = 14.0;
+/// A folder with more files than this is ordered again on a worker when the sort changes, not in
+/// the frame that changes it.
+const RESORT_MAX: usize = 20_000;
 
 /// A file or folder in a listed folder.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,10 +43,14 @@ pub struct Entry {
     pub path: PathBuf,
     pub dir: bool,
     pub size: u64,
+    /// When it changed last; the epoch for an entry whose data could not be read.
+    pub modified: std::time::SystemTime,
 }
 
+/// A folder read, with the order its entries are in — a listing read under another order is not
+/// the listing the side bar shows, and [`FolderUi::reorder`] is what makes it so.
 enum Listing {
-    Ready(Vec<Entry>),
+    Ready(Vec<Entry>, Order),
     Failed(String),
 }
 
@@ -61,7 +69,8 @@ pub enum Row {
     Empty(u16),
 }
 
-type Listed = (PathBuf, Result<Vec<Entry>, String>);
+/// What a listing job brings back: the folder, its entries, and the order they were read in.
+type Listed = (PathBuf, Result<Vec<Entry>, String>, Order);
 
 pub struct FolderUi {
     pub root: Option<PathBuf>,
@@ -71,6 +80,8 @@ pub struct FolderUi {
     pub expanded: HashSet<PathBuf>,
     /// Shows only names with this text (in the folders read so far).
     pub filter: String,
+    /// How the files of a folder are ordered.
+    pub order: Order,
     listings: HashMap<PathBuf, Listing>,
     /// Folders being read.
     pending: HashSet<PathBuf>,
@@ -92,6 +103,7 @@ impl Default for FolderUi {
             visible: false,
             expanded: HashSet::new(),
             filter: String::new(),
+            order: Order::default(),
             listings: HashMap::new(),
             pending: HashSet::new(),
             rows: Vec::new(),
@@ -140,8 +152,90 @@ pub fn natural(a: &str, b: &str) -> Ordering {
     }
 }
 
-/// The files and folders in `dir`, folders first.
-pub fn list_dir(dir: &Path) -> Result<Vec<Entry>, String> {
+/// How the side bar orders the files of a folder, as Finder's sort menu does. Folders always come
+/// first, so the order of the tree's branches does not change with the key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Sort {
+    #[default]
+    Name,
+    /// By extension, so the same kind of file groups together.
+    Kind,
+    Size,
+    /// When it changed last.
+    Date,
+}
+
+impl Sort {
+    pub const ALL: [Sort; 4] = [Sort::Name, Sort::Kind, Sort::Size, Sort::Date];
+
+    /// The menu label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Sort::Name => tr("Name"),
+            Sort::Kind => tr("Kind"),
+            Sort::Size => tr("Size"),
+            Sort::Date => tr("Date"),
+        }
+    }
+
+    /// The id in the saved session.
+    pub fn id(self) -> &'static str {
+        match self {
+            Sort::Name => "name",
+            Sort::Kind => "kind",
+            Sort::Size => "size",
+            Sort::Date => "date",
+        }
+    }
+
+    pub fn from_id(s: &str) -> Option<Sort> {
+        Sort::ALL.into_iter().find(|k| k.id() == s)
+    }
+}
+
+/// The extension that is a file's kind, without the dot (a name that has none is one kind of its own).
+pub(crate) fn ext(name: &str) -> &str {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+}
+
+/// Kinds in order, lower-cased one letter at a time as `natural` does, so that sorting a folder of
+/// a hundred thousand files allocates nothing.
+fn cmp_ext(a: &str, b: &str) -> Ordering {
+    a.chars()
+        .flat_map(char::to_lowercase)
+        .cmp(b.chars().flat_map(char::to_lowercase))
+}
+
+/// A key and its direction, the way the side bar's menu states it: one value, so that a folder
+/// read can say the order its entries came back in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Order {
+    pub sort: Sort,
+    pub desc: bool,
+}
+
+/// Orders a folder's entries by `order`, names breaking ties so that entries of one value
+/// (folders, files of one size) keep their place.
+pub fn sort_entries(v: &mut [Entry], order: Order) {
+    let Order { sort, desc } = order;
+    v.sort_by(|a, b| {
+        let order = match sort {
+            Sort::Name => Ordering::Equal,
+            Sort::Kind => cmp_ext(ext(&a.name), ext(&b.name)),
+            Sort::Size => a.size.cmp(&b.size),
+            Sort::Date => a.modified.cmp(&b.modified),
+        }
+        .then_with(|| natural(&a.name, &b.name));
+        let order = if desc { order.reverse() } else { order };
+        b.dir.cmp(&a.dir).then(order)
+    });
+}
+
+/// The files and folders in `dir`, in `order`.
+pub fn list_dir(dir: &Path, order: Order) -> Result<Vec<Entry>, String> {
     let rd = std::fs::read_dir(dir).map_err(|e| super::friendly_io(&e, dir))?;
     let mut v = Vec::new();
     for e in rd.flatten() {
@@ -155,17 +249,24 @@ pub fn list_dir(dir: &Path) -> Result<Vec<Entry>, String> {
             Ok(t) if t.is_symlink() => std::fs::metadata(&path).or_else(|_| e.metadata()),
             _ => e.metadata(),
         };
-        let (dir, size) = meta
-            .map(|m| (m.is_dir(), if m.is_dir() { 0 } else { m.len() }))
-            .unwrap_or((false, 0));
+        let (dir, size, modified) = meta
+            .map(|m| {
+                (
+                    m.is_dir(),
+                    if m.is_dir() { 0 } else { m.len() },
+                    m.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH),
+                )
+            })
+            .unwrap_or((false, 0, std::time::SystemTime::UNIX_EPOCH));
         v.push(Entry {
             name,
             path,
             dir,
             size,
+            modified,
         });
     }
-    v.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| natural(&a.name, &b.name)));
+    sort_entries(&mut v, order);
     Ok(v)
 }
 
@@ -177,20 +278,65 @@ impl FolderUi {
         }
         self.dirty = true;
         let (tx, waker) = (self.tx.clone(), waker.clone());
+        let order = self.order;
         jobs::spawn("list-folder", move || {
-            let r = list_dir(&dir);
-            let _ = tx.send((dir, r));
+            let r = list_dir(&dir, order);
+            let _ = tx.send((dir, r, order));
             waker();
         });
     }
 
-    /// Takes the folders the workers have read.
-    fn poll(&mut self) {
-        while let Ok((dir, r)) = self.rx.try_recv() {
+    /// Brings `dir`'s entries into the order the side bar is in. Ordering them is cheap enough to
+    /// do in the frame for the sizes a side bar holds; a folder of more than RESORT_MAX files is
+    /// listed again on a worker instead, so that a million-file folder cannot stall the frame —
+    /// its old rows stay shown until the new order comes.
+    fn reorder(&mut self, dir: &Path, waker: &Waker) {
+        let order = self.order;
+        // The listing is rewritten here rather than in the caller, which is what keeps its order
+        // and its entries from parting ways; the borrow ends before a worker is handed the folder.
+        let again = match self.listings.get_mut(dir) {
+            Some(Listing::Ready(v, at)) if *at != order => {
+                if v.len() > RESORT_MAX {
+                    true
+                } else {
+                    sort_entries(v, order);
+                    *at = order;
+                    self.dirty = true;
+                    false
+                }
+            }
+            _ => false,
+        };
+        if again {
+            self.request(dir.to_path_buf(), waker);
+        }
+    }
+
+    /// Sets the order of the files and says whether it changed: every folder read so far is
+    /// brought into it, and one too big to order in a frame is listed again.
+    pub fn set_order(&mut self, order: Order, waker: &Waker) -> bool {
+        if order == self.order {
+            return false;
+        }
+        self.order = order;
+        let dirs: Vec<PathBuf> = self.listings.keys().cloned().collect();
+        for dir in dirs {
+            self.reorder(&dir, waker);
+        }
+        true
+    }
+
+    /// Takes the folders the workers have read, which were read in the order wanted when their
+    /// job started — the side bar's order may have changed since.
+    fn poll(&mut self, waker: &Waker) {
+        while let Ok((dir, r, at)) = self.rx.try_recv() {
             self.pending.remove(&dir);
-            self.listings
-                .insert(dir, r.map_or_else(Listing::Failed, Listing::Ready));
             self.dirty = true;
+            self.listings.insert(
+                dir.clone(),
+                r.map_or_else(Listing::Failed, |v| Listing::Ready(v, at)),
+            );
+            self.reorder(&dir, waker);
         }
     }
 
@@ -257,7 +403,7 @@ fn add_children(
             out.push(Row::Failed(depth, e.clone()));
             return false;
         }
-        Some(Listing::Ready(v)) => v,
+        Some(Listing::Ready(v, _)) => v,
     };
     if entries.is_empty() && filter.is_empty() {
         out.push(Row::Empty(depth));
@@ -310,6 +456,8 @@ enum Act {
     FindIn(PathBuf),
     Refresh,
     CollapseAll,
+    /// Orders the files.
+    Order(Order),
     Hide,
     Close,
     NewFile(PathBuf),
@@ -353,11 +501,18 @@ impl BigTextApp {
         self.persist_state();
     }
 
-    /// Puts back the folder of the last session.
-    pub(crate) fn restore_folder(&mut self, root: PathBuf, visible: bool, expanded: Vec<PathBuf>) {
+    /// Puts back the folder of the last session, in the order it was left in.
+    pub(crate) fn restore_folder(
+        &mut self,
+        root: PathBuf,
+        visible: bool,
+        expanded: Vec<PathBuf>,
+        order: Order,
+    ) {
         let f = &mut self.folder;
         f.root = Some(root.clone());
         f.visible = visible;
+        f.order = order;
         f.expanded = expanded
             .into_iter()
             .filter(|p| p.starts_with(&root))
@@ -405,7 +560,7 @@ impl BigTextApp {
 
     /// Takes finished listings; reads the folders again when the window comes back to the front.
     pub(super) fn folder_tick(&mut self, ctx: &egui::Context) {
-        self.folder.poll();
+        self.folder.poll(&self.waker);
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         if focused && !self.folder.was_focused && self.folder.root.is_some() {
             self.refresh_folder();
@@ -422,6 +577,7 @@ impl BigTextApp {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| display_path(&root));
+        super::fonts::note_ui(ui, &name);
         ui.horizontal(|ui| {
             let head = ui
                 .add(
@@ -453,6 +609,32 @@ impl BigTextApp {
                 {
                     act = Some(Act::CollapseAll);
                 }
+                let glyph = if self.folder.order.desc {
+                    icon::SORT_DESCENDING
+                } else {
+                    icon::SORT_ASCENDING
+                };
+                ui.menu_button(glyph, |ui| {
+                    for s in Sort::ALL {
+                        if ui.radio(self.folder.order.sort == s, s.label()).clicked() {
+                            act = Some(Act::Order(Order {
+                                sort: s,
+                                ..self.folder.order
+                            }));
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    let mut rev = self.folder.order.desc;
+                    if ui.checkbox(&mut rev, tr("Reverse order")).changed() {
+                        act = Some(Act::Order(Order {
+                            desc: rev,
+                            ..self.folder.order
+                        }));
+                    }
+                })
+                .response
+                .on_hover_text(tr("Sort the files"));
                 if self.folder.busy() {
                     ui.spinner();
                 }
@@ -472,9 +654,14 @@ impl BigTextApp {
             .get(self.active)
             .and_then(|d| d.unpacked_from.clone().or_else(|| d.path.clone()));
         let row_h = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
+        // The icons asked for until now get their turn in the frame, read for the square they are
+        // drawn in.
+        let side = (super::file_icons::BOX * ui.ctx().pixels_per_point()).round() as u32;
+        self.icons.pump(ui.ctx(), side);
         // Borrowed out for the frame (a folder may have hundreds of thousands of rows).
         self.folder.rows();
         let rows = std::mem::take(&mut self.folder.rows);
+        let icons = &mut self.icons;
         if rows.is_empty() && !self.folder.filter.trim().is_empty() {
             ui.weak(tr("No names match the filter in the folders read so far."));
         }
@@ -494,6 +681,7 @@ impl BigTextApp {
                         ui.add_space(depth as f32 * INDENT);
                         match row {
                             Row::Entry { entry, open, .. } => {
+                                super::fonts::note_ui(ui, &entry.name);
                                 // A folder's triangle (drawn: the fonts lack ▾), pointing down when open.
                                 let (icon, icon_r) = ui.allocate_exact_size(
                                     egui::vec2(INDENT, row_h),
@@ -523,6 +711,28 @@ impl BigTextApp {
                                     if icon_r.clicked() {
                                         act = Some(Act::Toggle(entry.path.clone()));
                                     }
+                                }
+                                // The system's icon of the file's kind, where the platform has them.
+                                let slot = ui.allocate_exact_size(
+                                    egui::vec2(super::file_icons::BOX, row_h),
+                                    egui::Sense::hover(),
+                                );
+                                if let Some(t) = icons.row(ui, entry.dir, &entry.name, &entry.path)
+                                {
+                                    let edge = super::file_icons::BOX.min(row_h - 2.0);
+                                    let r = egui::Rect::from_center_size(
+                                        slot.0.center(),
+                                        egui::vec2(edge, edge),
+                                    );
+                                    ui.painter().image(
+                                        t.id(),
+                                        r,
+                                        egui::Rect::from_min_max(
+                                            egui::pos2(0.0, 0.0),
+                                            egui::pos2(1.0, 1.0),
+                                        ),
+                                        egui::Color32::WHITE,
+                                    );
                                 }
                                 let width = ui.available_width();
                                 let selected = !entry.dir
@@ -556,7 +766,7 @@ impl BigTextApp {
                                 drawn.push((entry.path.clone(), r.rect));
                             }
                             Row::Loading(_) | Row::Empty(_) | Row::Failed(..) => {
-                                ui.add_space(INDENT);
+                                ui.add_space(INDENT + super::file_icons::BOX);
                                 let (text, color) = match row {
                                     Row::Loading(_) => {
                                         (tr("Reading…").to_string(), ui.visuals().weak_text_color())
@@ -615,6 +825,11 @@ impl BigTextApp {
                 f.expanded.retain(|p| Some(p) == f.root.as_ref());
                 f.dirty = true;
                 self.persist_state();
+            }
+            Some(Act::Order(order)) => {
+                if self.folder.set_order(order, &self.waker) {
+                    self.persist_state();
+                }
             }
             Some(Act::Hide) => {
                 self.folder.visible = false;
@@ -728,6 +943,84 @@ mod tests {
     }
 
     #[test]
+    fn sort_keys() {
+        let e = |name: &str, dir: bool, size: u64, days: u64| Entry {
+            name: name.into(),
+            path: PathBuf::from(name),
+            dir,
+            size,
+            modified: std::time::UNIX_EPOCH + std::time::Duration::from_secs(days * 86_400),
+        };
+        fn names(v: &[Entry]) -> Vec<&str> {
+            v.iter().map(|e| e.name.as_str()).collect()
+        }
+        let mut v = vec![
+            e("notes.txt", false, 30, 5),
+            e("src", true, 0, 1),
+            e("a.log", false, 100, 9),
+            e("big.tar.gz", false, 7, 2),
+            e("LICENSE", false, 1_000, 3),
+        ];
+        // Folders stay on top of every order, and names order the entries of one value.
+        sort_entries(
+            &mut v,
+            Order {
+                sort: Sort::Name,
+                desc: false,
+            },
+        );
+        assert_eq!(
+            names(&v),
+            ["src", "a.log", "big.tar.gz", "LICENSE", "notes.txt"]
+        );
+        sort_entries(
+            &mut v,
+            Order {
+                sort: Sort::Name,
+                desc: true,
+            },
+        );
+        assert_eq!(
+            names(&v),
+            ["src", "notes.txt", "LICENSE", "big.tar.gz", "a.log"]
+        );
+        // The kind is what comes after the last dot; a name without one is a kind of its own.
+        sort_entries(
+            &mut v,
+            Order {
+                sort: Sort::Kind,
+                desc: false,
+            },
+        );
+        assert_eq!(
+            names(&v),
+            ["src", "LICENSE", "big.tar.gz", "a.log", "notes.txt"]
+        );
+        sort_entries(
+            &mut v,
+            Order {
+                sort: Sort::Size,
+                desc: false,
+            },
+        );
+        assert_eq!(
+            names(&v),
+            ["src", "big.tar.gz", "notes.txt", "a.log", "LICENSE"]
+        );
+        sort_entries(
+            &mut v,
+            Order {
+                sort: Sort::Date,
+                desc: true,
+            },
+        );
+        assert_eq!(
+            names(&v),
+            ["src", "a.log", "notes.txt", "LICENSE", "big.tar.gz"]
+        );
+    }
+
+    #[test]
     fn listing_and_rows() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path();
@@ -737,11 +1030,11 @@ mod tests {
         std::fs::write(p.join("a10.txt"), "").unwrap();
         std::fs::write(p.join("a9.txt"), "").unwrap();
         std::fs::write(p.join("sub").join("x.log"), "x").unwrap();
-        let top = list_dir(p).unwrap();
+        let top = list_dir(p, Order::default()).unwrap();
         let names: Vec<&str> = top.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["sub", "a9.txt", "a10.txt", "b.log"]);
         assert_eq!((top[0].dir, top[3].size), (true, 5));
-        assert!(list_dir(&p.join("missing")).is_err());
+        assert!(list_dir(&p.join("missing"), Order::default()).is_err());
 
         let mut f = FolderUi {
             root: Some(p.to_path_buf()),
@@ -749,7 +1042,8 @@ mod tests {
         };
         f.expanded.insert(p.to_path_buf());
         assert_eq!(f.rows(), [Row::Loading(0)]);
-        f.listings.insert(p.to_path_buf(), Listing::Ready(top));
+        f.listings
+            .insert(p.to_path_buf(), Listing::Ready(top, Order::default()));
         f.dirty = true;
         assert_eq!(f.rows().len(), 4);
         // Expanding a folder shows "Reading…" under it until it is read.
@@ -758,7 +1052,10 @@ mod tests {
         assert_eq!(f.rows()[1], Row::Loading(1));
         f.listings.insert(
             p.join("sub"),
-            Listing::Ready(list_dir(&p.join("sub")).unwrap()),
+            Listing::Ready(
+                list_dir(&p.join("sub"), Order::default()).unwrap(),
+                Order::default(),
+            ),
         );
         f.dirty = true;
         let rows = f.rows().to_vec();
@@ -792,5 +1089,38 @@ mod tests {
         assert!(matches!(&rows[0], Row::Entry { entry, open: true, .. } if entry.name == "sub"));
         assert!(matches!(&rows[1], Row::Entry { depth: 1, entry, .. } if entry.name == "x.log"));
         assert_eq!(f.expanded_to_keep(), Vec::<PathBuf>::new());
+    }
+
+    /// A folder that was already being read when the order changed answers in the old one, and
+    /// arriving late must not put the side bar back: the listing is brought into the order wanted.
+    #[test]
+    fn a_listing_that_arrives_late_takes_the_current_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        std::fs::write(p.join("a.log"), "12345").unwrap();
+        std::fs::write(p.join("z.txt"), "1").unwrap();
+        let mut f = FolderUi {
+            root: Some(p.to_path_buf()),
+            order: Order {
+                sort: Sort::Size,
+                desc: false,
+            },
+            ..Default::default()
+        };
+        let _ = f.tx.send((
+            p.to_path_buf(),
+            list_dir(p, Order::default()),
+            Order::default(),
+        ));
+        f.poll(&jobs::noop_waker());
+        let rows = f.rows().to_vec();
+        let names: Vec<&str> = rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Entry { entry, .. } => Some(entry.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, ["z.txt", "a.log"], "the smaller file first");
     }
 }

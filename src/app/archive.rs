@@ -207,6 +207,7 @@ impl BigTextApp {
                     for &i in &shown[range] {
                         let m = &p.members[i];
                         ui.horizontal(|ui| {
+                            super::fonts::note_ui(ui, &m.name);
                             let r = ui.selectable_label(p.selected == Some(i), &m.name);
                             if r.clicked() {
                                 p.selected = Some(i);

@@ -2,14 +2,14 @@
 //! or any font file. The built-in font stays as the fallback for characters the chosen font
 //! lacks.
 //!
-//! The built-in fonts have no Arabic, Hindi, Thai, Korean… When the text shows a character no
-//! loaded font has, a system font that has it is looked for on a worker and added behind the
-//! others, so the startup reads no big font files.
+//! The built-in fonts have no Arabic, Hindi, Thai, Korean… When the text, or a file name the
+//! interface shows, has a character no loaded font has, a system font that has it is looked for
+//! on a worker and added behind the others, so the startup reads no big font files.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use skrifa::instance::{LocationRef, Size};
 use skrifa::MetadataProvider;
@@ -161,7 +161,8 @@ pub fn check_font(bytes: &[u8]) -> Result<bool, String> {
     Ok(metrics.advance_width(i) == metrics.advance_width(m))
 }
 
-/// Fonts with Chinese characters that come with the system, best first.
+/// Fonts with Chinese characters that come with the system, best first. The thin one of a system
+/// is last: at interface sizes it reads as a smudge.
 const CJK_FONTS: &[&str] = &[
     "msyh.ttc",
     "msyh.ttf",
@@ -169,8 +170,9 @@ const CJK_FONTS: &[&str] = &[
     "simhei.ttf",
     "simsun.ttc",
     "/System/Library/Fonts/PingFang.ttc",
-    "/System/Library/Fonts/STHeiti Light.ttc",
     "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/System/Library/Fonts/STHeiti Medium.ttc",
+    "/System/Library/Fonts/STHeiti Light.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
@@ -214,9 +216,14 @@ const FALLBACK_FONTS: &[&str] = &[
     "javatext.ttf",
     "arial.ttf",
     "sylfaen.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
     "/System/Library/Fonts/PingFang.ttc",
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/System/Library/Fonts/STHeiti Medium.ttc",
+    "/System/Library/Fonts/STHeiti Light.ttc",
     "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+    // Wide and soft at interface sizes, so after the screen fonts of the same scripts; still the
+    // one with the widest coverage on a Mac that has nothing else.
+    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
@@ -277,6 +284,85 @@ fn fallbacks_have(ch: char) -> bool {
     })
 }
 
+/// How tall the ink of a Chinese, Japanese or Korean character is set against the capitals of the
+/// interface font. A square script fills its em, so at the point size Latin is set at it draws
+/// beside caps as a step larger: Hiragino Sans GB's 中 is 0.91 em of ink against Ubuntu Light's
+/// 0.69 em capitals. A little over one cap height is where the two read as the same size.
+const SQUARE_INK_VS_CAP: f32 = 1.1;
+
+/// The vertical shape of a face, in ems, which is what a fallback is matched to the interface
+/// font by. Read from the font file itself, so every font on every system gets its own numbers.
+#[derive(Clone, Copy)]
+struct Vertical {
+    /// The line box the face asks for: ascent, descent and line gap.
+    row: f32,
+    /// The baseline below the top of that box.
+    ascent: f32,
+    /// The height of a capital's ink.
+    cap: f32,
+    /// The height of an ideograph's ink; 0.0 when the face has no ideographs.
+    square: f32,
+}
+
+impl Vertical {
+    /// Measures the face at `index` of a font file. None when it cannot be read as one.
+    fn read(bytes: &[u8], index: u32) -> Option<Self> {
+        let face = skrifa::FontRef::from_index(bytes, index).ok()?;
+        let metrics = face.metrics(Size::unscaled(), LocationRef::default());
+        let upem = metrics.units_per_em.max(1) as f32;
+        let glyphs = face.glyph_metrics(Size::unscaled(), LocationRef::default());
+        let charmap = face.charmap();
+        // What a character really draws, as opposed to what the box claims for it.
+        let ink = |c: char| {
+            let id = charmap.map(c)?;
+            glyphs.bounds(id).map(|b| (b.y_max - b.y_min) / upem)
+        };
+        // Faces without a cap height (Arial Unicode leaves it at zero) are measured by a capital.
+        let cap = metrics
+            .cap_height
+            .filter(|c| *c > 0.0)
+            .map(|c| c / upem)
+            .or_else(|| ink('H'))
+            .unwrap_or(0.7);
+        Some(Self {
+            row: (metrics.ascent - metrics.descent + metrics.leading) / upem,
+            ascent: metrics.ascent / upem,
+            cap: cap.max(0.1),
+            square: ['中', '日', '文', '한']
+                .iter()
+                .filter_map(|c| ink(*c))
+                .fold(0.0, f32::max),
+        })
+    }
+
+    /// The face the interface is set in, which every fallback is matched to. Read once.
+    fn interface() -> Option<Self> {
+        static MEASURED: OnceLock<Option<Vertical>> = OnceLock::new();
+        *MEASURED.get_or_init(|| {
+            let builtin = egui::FontDefinitions::default();
+            let data = builtin.font_data.get("Ubuntu-Light")?;
+            Vertical::read(&data.font, data.index)
+        })
+    }
+}
+
+/// The tweak that sets a fallback face on the same line as the interface font and gives its
+/// ideographs the same size: egui centres each face's own line box in the row
+/// (`epaint`'s `galley_from_rows`), so a face asking for more room than its ink needs — Hiragino
+/// Sans GB wants 1.5 em, half of it line gap — lifts its characters above the Latin beside them.
+/// Shrinking the box cannot answer that (the baseline is near its middle), so the offset does,
+/// with the scale taking care of the size.
+fn mix(face: Vertical, reference: Vertical) -> egui::FontTweak {
+    let mut tweak = egui::FontTweak::default();
+    if face.square > 0.0 {
+        tweak.scale = (reference.cap * SQUARE_INK_VS_CAP / face.square).clamp(0.6, 1.0);
+    }
+    let shift =
+        reference.ascent - tweak.scale * (face.ascent - 0.5 * face.row) - 0.5 * reference.row;
+    tweak.y_offset_factor = shift / tweak.scale;
+    tweak
+}
+
 /// Adds the font at `path` as a fallback (first: before the others) if it has `ch`.
 fn add_fallback(path: &Path, ch: char, first: bool) -> bool {
     let Some(bytes) = read_font_with(path, ch) else {
@@ -284,10 +370,15 @@ fn add_fallback(path: &Path, ch: char, first: bool) -> bool {
     };
     let mut v = FALLBACKS.lock().unwrap();
     if !v.iter().any(|(p, _)| p == path) {
-        let entry = (
-            path.to_path_buf(),
-            Arc::new(egui::FontData::from_owned(bytes)),
-        );
+        let data = egui::FontData::from_owned(bytes);
+        let mixed = match (
+            Vertical::interface(),
+            Vertical::read(&data.font, data.index),
+        ) {
+            (Some(reference), Some(face)) => data.tweak(mix(face, reference)),
+            _ => data,
+        };
+        let entry = (path.to_path_buf(), Arc::new(mixed));
         if first {
             v.insert(0, entry);
         } else {
@@ -340,6 +431,15 @@ pub fn note_missing(ctx: &egui::Context, font: &egui::FontId, text: &str) {
         let ctx = ctx.clone();
         std::thread::spawn(move || find_fallbacks(&ctx));
     }
+}
+
+/// Interface text: file names in the tabs, paths, listings of files and archive members, which
+/// are drawn with the body font and, unlike the text of a file, are not scanned by the view
+/// that shows them. A name in a script the built-in fonts lack was a row of boxes until some
+/// text in the file happened to ask for those characters.
+pub fn note_ui(ui: &egui::Ui, text: &str) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    note_missing(ui.ctx(), &font, text);
 }
 
 /// The worker of [`note_missing`]: for each character asked for, the first font that has it,
@@ -515,6 +615,26 @@ pub fn apply_font(ctx: &egui::Context, path: Option<&Path>) -> Result<bool, Stri
 }
 
 impl BigTextApp {
+    /// Looks for system fonts for the characters of the names the window is built around: the
+    /// tabs and the path take theirs from the documents, the recent menu from the recent list.
+    /// The long listings (folder tree, quick open, search results, archive members) are scanned
+    /// where they are drawn, a screenful at a time, through [`note_ui`].
+    pub(crate) fn note_names(&self, ctx: &egui::Context) {
+        let font = egui::TextStyle::Body.resolve(&ctx.style_of(ctx.theme()));
+        for d in &self.docs {
+            note_missing(ctx, &font, &d.title);
+            for p in [d.path.as_deref(), d.unpacked_from.as_deref()]
+                .into_iter()
+                .flatten()
+            {
+                note_missing(ctx, &font, &bigtext::file::display_path(p));
+            }
+        }
+        for p in &self.recent {
+            note_missing(ctx, &font, &bigtext::file::display_path(p));
+        }
+    }
+
     /// Uses `path` for the text, or the built-in font; keeps the choice on success.
     pub(crate) fn set_font(&mut self, ctx: &egui::Context, path: Option<PathBuf>) {
         match apply_font(ctx, path.as_deref()) {
@@ -628,6 +748,29 @@ mod tests {
         assert!(is_kana('こ') && is_kana('ｶ') && !is_kana('中'));
     }
 
+    /// The screen fonts of a script come first: at interface sizes a wide one (Arial Unicode)
+    /// reads soft and a thin one (STHeiti Light) reads as a smudge.
+    #[test]
+    fn cjk_fonts_are_ordered_for_the_screen() {
+        let order = |list: &[&str]| {
+            [
+                "Hiragino Sans GB",
+                "STHeiti Medium",
+                "STHeiti Light",
+                "Arial Unicode",
+            ]
+            .iter()
+            .filter_map(|n| list.iter().position(|f| f.contains(n)))
+            .collect::<Vec<usize>>()
+        };
+        for list in [CJK_FONTS, FALLBACK_FONTS] {
+            let got = order(list);
+            let mut want = got.clone();
+            want.sort_unstable();
+            assert_eq!(got, want, "screen font first, thin face last: {list:?}");
+        }
+    }
+
     #[test]
     fn checks_fonts() {
         assert!(check_font(b"definitely not a font").is_err());
@@ -655,5 +798,133 @@ mod tests {
         );
         apply_font(&ctx, None).unwrap();
         assert!(width(&ctx) > 0.0);
+    }
+
+    /// The tabs, the path and the recent menu draw names with the body font, and only the text of
+    /// a file used to ask for a system font: `季度报告.txt` around ASCII content stayed boxes.
+    #[test]
+    fn a_file_name_in_another_script_gets_a_font() {
+        let ctx = egui::Context::default();
+        apply_font(&ctx, None).unwrap();
+        let drawn = |ctx: &egui::Context| {
+            ctx.run_ui(Default::default(), |_| {})
+                .textures_delta
+                .clear();
+            ctx.fonts_mut(|f| f.glyph_width(&egui::FontId::proportional(14.0), '季'))
+        };
+        if !FALLBACKS.lock().unwrap().is_empty() {
+            // Some other test already had a system font looked for; the list is one per process.
+            return;
+        }
+        assert_eq!(drawn(&ctx), 0.0, "the built-in fonts have no Chinese");
+        note_missing(&ctx, &egui::FontId::proportional(14.0), "季度报告.txt");
+        let asked = LOOKUP.lock().unwrap().asked.clone().unwrap_or_default();
+        assert!(
+            asked.contains(&'季') && asked.contains(&'度'),
+            "the characters of the name were not looked for"
+        );
+        for _ in 0..400 {
+            refresh(&ctx, None);
+            if drawn(&ctx) > 0.0 {
+                // And a screen face at that: a thin one (STHeiti Light) reads as a smudge and a
+                // wide one (Arial Unicode) as a blur at interface sizes.
+                let face = FALLBACKS
+                    .lock()
+                    .unwrap()
+                    .first()
+                    .map(|(p, _)| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                assert!(
+                    !face.contains("Light") && !face.contains("Arial Unicode"),
+                    "the font chosen for the name is {face}"
+                );
+                return;
+            }
+            let idle = {
+                let l = LOOKUP.lock().unwrap();
+                !l.running && l.queue.is_empty()
+            };
+            if idle {
+                // Nothing to hand over when the machine has no font with these characters.
+                eprintln!("no system font with Chinese on this machine");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("the worker did not finish");
+    }
+
+    /// The Chinese of a file name used to draw a step larger than the Latin next to it, and above
+    /// its line: a tab bar and a folder tree with both read as set on a slant.
+    #[test]
+    fn square_script_lands_on_the_line_of_the_latin() {
+        let ctx = egui::Context::default();
+        // Finding a face for Chinese normally follows a name that needs one; it is asked for here
+        // so that the measuring is the same whatever the interface language of the test run is.
+        if !CJK_FONTS
+            .iter()
+            .filter_map(|f| font_path(f))
+            .any(|p| add_fallback(&p, '中', true))
+        {
+            // Nothing to line up on a machine without a font holding these characters.
+            eprintln!("no system font with Chinese on this machine");
+            return;
+        }
+        apply_font(&ctx, None).unwrap();
+        let mixed = FALLBACKS
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, d)| {
+                skrifa::FontRef::from_index(&d.font[..], d.index)
+                    .is_ok_and(|f| f.charmap().map('中').is_some())
+            })
+            .map(|(p, d)| (p.clone(), d.clone()));
+        let (file, data) = mixed.expect("a face with 中 was added above");
+        let reference = Vertical::interface().expect("egui ships an interface font");
+        let face = Vertical::read(&data.font, data.index).unwrap();
+        assert!(
+            face.square > 0.0,
+            "{file:?} has 中 but its ink could not be measured"
+        );
+        let size = 13.0;
+        assert!(
+            data.tweak.scale < 1.0,
+            "the ideographs are still set at their full em: {}",
+            data.tweak.scale
+        );
+        assert!(
+            (face.square * data.tweak.scale - reference.cap * SQUARE_INK_VS_CAP).abs() < 0.02,
+            "the ideograph ink is {} em, the capitals {}",
+            face.square * data.tweak.scale,
+            reference.cap
+        );
+        // Set together in one line, as a tab title has them: what is drawn sits on the Latin line,
+        // measured on the quad the tessellator paints (which carries the ink and its bleed).
+        ctx.run_ui(Default::default(), |_| {})
+            .textures_delta
+            .clear();
+        let centre = |c: char| {
+            ctx.fonts_mut(|f| {
+                let galley = f.layout(
+                    "中H".into(),
+                    egui::FontId::proportional(size),
+                    egui::Color32::WHITE,
+                    1e9,
+                );
+                galley
+                    .rows
+                    .iter()
+                    .flat_map(|r| r.glyphs.iter())
+                    .find(|g| g.chr == c)
+                    .map(|g| g.pos.y + g.uv_rect.offset.y + g.uv_rect.size.y / 2.0)
+            })
+        };
+        let (ideograph, capital) = (centre('中').unwrap(), centre('H').unwrap());
+        assert!(
+            (ideograph - capital).abs() <= 1.0,
+            "{file:?} draws 中 centred {} px off the Latin it stands next to",
+            ideograph - capital
+        );
     }
 }
