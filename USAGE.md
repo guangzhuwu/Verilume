@@ -128,8 +128,9 @@ option can carry `*` and `?`, which is how the files of a campaign are given at 
 matches the records file among the patches is refused with that file named. `--dry-run` reports and
 writes nothing. `--no-add` keeps a patch from giving a record a field it never had, which is the
 shape a misspelling in a patch has: the record is repaired in the fields it does have and each
-refusal is named on stderr with the patch file and line that asked for it. A record the rule leaves
-exactly as it stood is not counted as already said, because the patch did say more than the file
+refusal is named on stderr with the patch file and line that asked for it and, when one of the
+record's own fields is close in spelling, that name too. A record the rule leaves exactly as it
+stood is not counted as already said, because the patch did say more than the file
 does; a run whose every line was refused this way repairs nothing. `--verify` asks the question a
 merged campaign asks afterwards: does the file say what the corrections say? It writes nothing, names
 the keys that still disagree, the ones the file never held, and the ones whose record has gone since
@@ -260,6 +261,6 @@ File → Repair records from a patch file… opens the window that answers befor
 rounds to the list, which merge into one set of corrections as `--patches` does. **Verify the file**
 is the same question as `repair --verify`: what the records still fail to say, and which corrections
 the file has no record for. **Never add a field the record does not have** is `--no-add`: a patch
-field the record never had is refused and named with the round and line that asked for it, and the
-look, the write and the check afterwards are all asked under the rule, so the window does not
-disagree with itself about what it wrote.
+field the record never had is refused and named with the round and line that asked for it and the
+field of the record it reads as a misspelling of, and the look, the write and the check afterwards
+are all asked under the rule, so the window does not disagree with itself about what it wrote.

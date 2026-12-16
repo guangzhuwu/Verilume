@@ -295,8 +295,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         the keys that disagree or are gone. --no-add keeps a patch from
         giving a record a field it never had, which is how a misspelling in
         a patch quietly grows the schema of a campaign: the field is named on
-        stderr with the patch file and line that asked for it, and the fields
-        the record has are repaired as they were. --verify under the same rule
+        stderr with the patch file and line that asked for it and the field of
+        the record it is closest to, and the fields the record has are repaired
+        as they were. --verify under the same rule
         does not blame the file for what the run refused. An undo takes no
         --no-add: a ledger records values the file really did hold. --json
         gives one record with the counts, every change and every refusal.
@@ -2601,14 +2602,19 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
         writeln!(err, "not found: {k}")?;
     }
     for n in &outcome.novel {
-        // The rounds of a campaign are read together, so a line number needs the file it counts in.
+        // The rounds of a campaign are read together, so a line number needs the file it counts in,
+        // and a name that is close to one the record has is worth saying out loud.
         let where_ = match &n.patch {
             Some(p) => format!("line {} of {}", n.line, display_path(p)),
             None => format!("patch line {}", n.line),
         };
+        let near = match &n.near {
+            Some(s) => format!(", and the record has {s}"),
+            None => String::new(),
+        };
         writeln!(
             err,
-            "refused: {} has no field {f} ({where_})",
+            "refused: {} has no field {f} ({where_}){near}",
             n.key_json,
             f = n.field
         )?;
@@ -2661,6 +2667,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                             "field": n.field,
                             "patch_line": n.line,
                             "patch": n.patch.as_ref().map(|p| p.display().to_string()),
+                            "near": n.near,
                         })
                     })
                     .collect::<Vec<_>>(),
@@ -6212,15 +6219,16 @@ mod tests {
     }
 
     /// `--no-add` is how a run answers a misspelling in its own patch: the field is refused and named
-    /// with the line that made it, the fields the record has are still repaired, and the verification
-    /// afterwards is asked under the same rule so a run cannot fail its own file.
+    /// with the file and line that made it and the field the record does have beside it, the fields
+    /// the record has are still repaired, and the verification afterwards is asked under the same
+    /// rule so a run cannot fail its own file.
     #[test]
     fn repair_can_refuse_a_field_a_record_does_not_have() {
         let d = tempfile::tempdir().unwrap();
         let rec = file(
             &d,
             "rec.jsonl",
-            b"{\"id\":1,\"q\":\"old\"}\n{\"id\":2,\"q\":\"keep\"}\n",
+            b"{\"id\":1,\"q\":\"old\",\"explanation\":\"e\"}\n{\"id\":2,\"q\":\"keep\"}\n",
         );
         let patch = file(
             &d,
@@ -6234,7 +6242,7 @@ mod tests {
         assert_eq!(code, 0, "{err}");
         assert_eq!(
             std::fs::read_to_string(&grew).unwrap(),
-            "{\"id\":1,\"q\":\"new\",\"explaintion\":\"oops\"}\n{\"id\":2,\"q\":\"keep\",\"answer\":\"none\"}\n"
+            "{\"id\":1,\"q\":\"new\",\"explanation\":\"e\",\"explaintion\":\"oops\"}\n{\"id\":2,\"q\":\"keep\",\"answer\":\"none\"}\n"
         );
         let (code, out, err) =
             run_args(&["repair", &rec, "--patches", &patch, "--no-add", "--dry-run"]);
@@ -6243,12 +6251,12 @@ mod tests {
             out,
             "would repair 1 record of 2 (0 already said so, 0 not found, 0 of several records)\n  1 q: \"old\" -> \"new\"\n"
         );
-        // Each refusal is named with the patch file and line that asked for it, on the channel that
-        // never spoils the records, and the same pairs are in the JSON record of the run.
+        // Each refusal is named with the patch file and line that asked for it and the field the
+        // record has that it is close to, on the channel that never spoils the records.
         assert_eq!(
             err,
             format!(
-                "refused: {{\"id\":1}} has no field explaintion (line 1 of {patch})\nrefused: {{\"id\":2}} has no field answer (line 2 of {patch})\n"
+                "refused: {{\"id\":1}} has no field explaintion (line 1 of {patch}), and the record has explanation\nrefused: {{\"id\":2}} has no field answer (line 2 of {patch})\n"
             )
         );
         let v = json_of(&[
@@ -6263,8 +6271,14 @@ mod tests {
         assert_eq!(
             v["refused"],
             serde_json::json!([
-                {"key": {"id": 1}, "field": "explaintion", "patch_line": 1, "patch": patch},
-                {"key": {"id": 2}, "field": "answer", "patch_line": 2, "patch": patch},
+                {
+                    "key": {"id": 1}, "field": "explaintion", "patch_line": 1,
+                    "patch": patch, "near": "explanation"
+                },
+                {
+                    "key": {"id": 2}, "field": "answer", "patch_line": 2,
+                    "patch": patch, "near": null
+                },
             ]),
             "{v}"
         );
@@ -6286,7 +6300,7 @@ mod tests {
         assert_eq!(code, 0, "{out}");
         assert_eq!(
             std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
-            "{\"id\":1,\"q\":\"new\"}\n{\"id\":2,\"q\":\"keep\"}\n",
+            "{\"id\":1,\"q\":\"new\",\"explanation\":\"e\"}\n{\"id\":2,\"q\":\"keep\"}\n",
             "the record keeps the fields it has and gains none"
         );
         let (code, _, err) =
@@ -6317,7 +6331,7 @@ mod tests {
         assert!(err.contains("--no-add speaks of a patch"), "{err}");
         assert_eq!(
             std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
-            "{\"id\":1,\"q\":\"new\"}\n{\"id\":2,\"q\":\"keep\"}\n",
+            "{\"id\":1,\"q\":\"new\",\"explanation\":\"e\"}\n{\"id\":2,\"q\":\"keep\"}\n",
             "a refused run writes nothing"
         );
     }

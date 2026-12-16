@@ -84,6 +84,9 @@ pub struct Novel {
     /// Which patch file, since the rounds of a campaign are read together and a line number means
     /// nothing on its own.
     pub patch: Option<PathBuf>,
+    /// The field of the record this one is closest to, which is how a refusal says "this looks like
+    /// that, spelled differently" instead of leaving the reader to compare the two by eye.
+    pub near: Option<String>,
 }
 
 /// What a merge did.
@@ -1066,10 +1069,43 @@ enum Rewritten {
     /// bounds cannot be found. Left as it is.
     Refused,
     /// Nothing was written because the only fields the patch named are ones the record does not
-    /// have, which the rule will not add.
-    Grew(Vec<String>),
+    /// have, which the rule will not add: each name with the record's nearest one beside it.
+    Grew(Vec<(String, Option<String>)>),
     /// The new bytes of the record, the fields that moved, and the fields the rule refused.
-    Wrote(Vec<u8>, Vec<Edit>, Vec<String>),
+    Wrote(Vec<u8>, Vec<Edit>, Vec<(String, Option<String>)>),
+}
+
+/// The number of single-character edits between two short names, which is what a field name is.
+fn distance(a: &str, b: &str) -> usize {
+    let (an, bn): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut row: Vec<usize> = (0..=bn.len()).collect();
+    for (i, ca) in an.iter().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        for (j, cb) in bn.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (diag + usize::from(ca != cb))
+                .min(row[j] + 1)
+                .min(above + 1);
+            diag = above;
+        }
+    }
+    row[bn.len()]
+}
+
+/// The record's own field name a refused one reads as a misspelling of. `explaintion` beside
+/// `explanation` is the mistake worth naming, and a field like no other in the record is the new
+/// field the patch really did mean: two edits, and no more than a quarter of the name.
+fn near(field: &str, have: &[(String, Range<usize>)]) -> Option<String> {
+    let long = field.chars().count().max(2);
+    let mut best: Option<(usize, &String)> = None;
+    for (name, _) in have {
+        let d = distance(field, name);
+        if d > 0 && d <= 2 && d * 4 <= long && !best.is_some_and(|(was, _)| d >= was) {
+            best = Some((d, name));
+        }
+    }
+    best.map(|(_, name)| name.clone())
 }
 
 /// Applies a patch to one record, keeping the bytes it does not mention as they stand.
@@ -1077,7 +1113,7 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
     let mut cuts: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
     let mut edits: Vec<Edit> = Vec::new();
     let mut adds: Vec<u8> = Vec::new();
-    let mut novel: Vec<String> = Vec::new();
+    let mut novel: Vec<(String, Option<String>)> = Vec::new();
     for (field, want) in &fix.fields {
         let hits: Vec<&Range<usize>> = fields
             .iter()
@@ -1093,7 +1129,7 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
                     // A field the record does not have is the one thing a patch cannot prove it
                     // meant: a new field and a misspelling of an old one are the same bytes here.
                     if rule.no_add {
-                        novel.push(field.clone());
+                        novel.push((field.clone(), near(field, fields)));
                         continue;
                     }
                     if !adds.is_empty() || !fields.is_empty() {
@@ -1253,25 +1289,28 @@ pub fn merge<W: Write>(
                         emit(sink, mark, text, term)?;
                     }
                     // The record goes back as it stood; only the fields the rule would not add are
-                    // said, and said with the patch line and file that named them.
+                    // said, with the patch file and line that named them and the nearest name the
+                    // record does have.
                     Rewritten::Grew(refused) => {
-                        for field in refused {
+                        for (field, near) in refused {
                             out.novel.push(Novel {
                                 key_json: shown.clone(),
                                 field,
                                 line: fix.line,
                                 patch: fix.from.clone(),
+                                near,
                             });
                         }
                         emit(sink, mark, text, term)?;
                     }
                     Rewritten::Wrote(body, edits, refused) => {
-                        for field in refused {
+                        for (field, near) in refused {
                             out.novel.push(Novel {
                                 key_json: shown.clone(),
                                 field,
                                 line: fix.line,
                                 patch: fix.from.clone(),
+                                near,
                             });
                         }
                         out.applied.push(Applied {
@@ -1852,8 +1891,9 @@ mod tests {
     }
 
     /// A run that will not add a field is how a campaign finds a misspelling in its own patch: the
-    /// correction is refused and named with the patch line that made it, the fields the record does
-    /// have are still repaired, and the proof of the file is asked under the same rule.
+    /// correction is refused, named with the patch line that made it and the record's nearest field
+    /// name, the fields the record does have are still repaired, and the proof of the file is asked
+    /// under the same rule.
     #[test]
     fn a_run_that_will_not_add_a_field_names_what_it_refused() {
         let d = dir();
@@ -1862,7 +1902,7 @@ mod tests {
         let ledger = d.path().join("l.jsonl");
         put(
             &target,
-            "{\"id\":1,\"q\":\"old\"}\n{\"id\":2,\"q\":\"keep\"}\n",
+            "{\"id\":1,\"q\":\"old\",\"explanation\":\"e\"}\n{\"id\":2,\"q\":\"keep\"}\n",
         );
         put(
             &patches,
@@ -1875,7 +1915,7 @@ mod tests {
         let o = merge(&target, &fix, key, want, &mut out).unwrap();
         let text = String::from_utf8(out).unwrap();
         assert_eq!(
-            text, "{\"id\":1,\"q\":\"new\"}\n{\"id\":2,\"q\":\"keep\"}\n",
+            text, "{\"id\":1,\"q\":\"new\",\"explanation\":\"e\"}\n{\"id\":2,\"q\":\"keep\"}\n",
             "the record keeps the fields it has and gains none"
         );
         assert_eq!(
@@ -1891,12 +1931,14 @@ mod tests {
                     field: String::from("explaintion"),
                     line: 1,
                     patch: Some(patches.clone()),
+                    near: Some(String::from("explanation")),
                 },
                 Novel {
                     key_json: String::from("{\"id\":2}"),
                     field: String::from("answer"),
                     line: 2,
                     patch: Some(patches.clone()),
+                    near: None,
                 },
             ],
             "{:?}",

@@ -584,15 +584,22 @@ impl BigTextApp {
                             .novel
                             .iter()
                             .take(12)
-                            .map(|n| match &n.patch {
-                                Some(f) => format!(
-                                    "{}.{} ({}:{})",
-                                    n.key_json,
-                                    n.field,
-                                    file_name(f),
-                                    n.line
-                                ),
-                                None => format!("{}.{}:{}", n.key_json, n.field, n.line),
+                            .map(|n| {
+                                // Where the name came from and what the record calls the same
+                                // thing: a symbol, so the sentence around it stays in any language.
+                                let mut from = Vec::new();
+                                if let Some(f) = &n.patch {
+                                    from.push(format!("{}:{}", file_name(f), n.line));
+                                }
+                                if let Some(ne) = &n.near {
+                                    from.push(format!("→ {ne}"));
+                                }
+                                match from.is_empty() {
+                                    true => format!("{}.{}", n.key_json, n.field),
+                                    false => {
+                                        format!("{}.{} ({})", n.key_json, n.field, from.join(", "))
+                                    }
+                                }
                             })
                             .collect();
                         w.weak(trf(

@@ -57,8 +57,11 @@ All notable changes to BigText. Each release on
   the values the ledger put back.
   **`repair --no-add`** is the rule for a campaign whose patches were written by hand: a patch field
   the record never had cannot prove it was meant as a new one, so it is refused and named on stderr
-  with the patch file and line that asked for it, while the fields the record does have are repaired as they
-  were. `--verify` given the same option checks the file against what the run was allowed to write,
+  with the patch file and line that asked for it and, when one of the record's own fields is that
+  name misspelled, the field it was meant to be; the report of a round is then a list of
+  misspellings with their corrections rather than words a person matches by eye. The fields the
+  record does have are repaired as they were. `--verify` given the same option checks the file
+  against what the run was allowed to write,
   which is how the two are asked together; `--revert` refuses it, because a ledger records values the
   file really did hold.
 - **`bigtext-cli ledger` reads a campaign's undo records back** without opening the records file:
