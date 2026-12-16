@@ -544,6 +544,10 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
         dir.join("events.jsonl"),
         "{\"id\": 1, \"msg\": \"start\"}\n{\"id\": 2, \"msg\": \"a, b\", \"user\": \"ann\"}\n",
     )?;
+    std::fs::write(
+        dir.join("shapes.jsonl"),
+        "{\"id\": 1, \"msg\": \"start\"}\n{\"id\": 2, \"msg\": \"done\", \"level\": \"info\"}\n",
+    )?;
     std::fs::write(dir.join("ws.txt"), "a b\tc\r\nnext\r\n")?;
     std::fs::write(dir.join("brackets.json"), BRACKETS_JSON)?;
     std::fs::write(dir.join("multi.txt"), "foo x foo y foo\nfirst\nsecond\n")?;
@@ -10163,6 +10167,54 @@ r-2
                                 ("user".to_string(), 1, 1),
                             ],
                     format!("{records} records, {findings} findings, {got:?}, {missing:?}"),
+                )
+            }),
+        );
+        s(
+            "compare the shape with another JSON file",
+            Box::new(|app, c| {
+                if c.first() {
+                    app.json_fields.read = None;
+                    app.json_fields.compare = None;
+                    app.start_json_fields();
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let slow = c.waited() > Duration::from_secs(8);
+                if c.mark == 1 {
+                    if app.json_fields.read.is_none() {
+                        return if slow {
+                            Step::Fail("no fields".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let other = c.file("shapes.jsonl");
+                    app.shape_compare_with(other);
+                    c.mark = 2;
+                    return Step::Wait;
+                }
+                let Some(cmp) = app.json_fields.compare.as_ref() else {
+                    return if slow {
+                        Step::Fail("no comparison".into())
+                    } else {
+                        Step::Wait
+                    };
+                };
+                let got = (
+                    cmp.diff.dropped.clone(),
+                    cmp.diff.added.clone(),
+                    cmp.diff.findings(),
+                    cmp.other.clone(),
+                );
+                app.json_fields.read = None;
+                app.json_fields.compare = None;
+                check(
+                    got.3 == "shapes.jsonl"
+                        && got.2 == 2
+                        && got.0 == [("user".to_string(), (1, 2))]
+                        && got.1 == [("level".to_string(), (1, 2))],
+                    format!("{got:?}"),
                 )
             }),
         );
