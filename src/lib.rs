@@ -53,6 +53,7 @@ pub mod patterns;
 pub mod pipe;
 pub mod redact;
 pub mod remote;
+pub mod repair;
 pub mod replace;
 #[cfg(test)]
 mod robustness;

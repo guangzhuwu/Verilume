@@ -265,6 +265,20 @@ COMMAND --help (or -h) prints only that command's part of this help;
         The header and lines before the table (sep=;, comments) are detected;
         --header / --no-header, --skip N and --quote ' override that (also
         for validate).
+  repair TARGET --patches PATCH [-o OUT | --in-place [--bak] [--force]]
+          [--key F[,F...]] [--dry-run] [--ledger FILE] [--revert LEDGER]
+        Corrects records in a JSON Lines file by key (id, or a comma list for
+        a composite key): PATCH holds the records as they should be, and each
+        line of the target replaces only the fields its patch names, leaving
+        the rest of the file byte for byte as written. A key that two records
+        share, a patch that disagrees with itself, or a record that names a
+        field twice is left alone and named on stderr. The result is read back
+        and checked before it replaces anything, and --ledger FILE records each
+        change so --revert LEDGER puts the old values back; a ledger also
+        carries the corrections, so --patches can be dropped with it. Running
+        it again changes nothing. --dry-run reports and writes nothing; --json
+        gives one record with the counts and every change. Exit code 1 when no
+        key matched.
 
   ask FILE QUESTION... [--plan] [--json] [--provider ID] [--model M]
           [--url URL] [--workspace ID] [--steps N] [--settings FILE]
@@ -287,7 +301,7 @@ Exit codes: 0 done, 1 nothing found (for diff, diff-bytes, only-in, jsondiff,
 diff-table and validate: the files differ, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 41] = [
+const COMMANDS: [&str; 42] = [
     "filter",
     "levels",
     "count",
@@ -307,6 +321,7 @@ const COMMANDS: [&str; 41] = [
     "parquet",
     "extract",
     "validate",
+    "repair",
     "join",
     "pivot",
     "derive",
@@ -2275,6 +2290,277 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(if count > 0 { 0 } else { 1 })
 }
 
+/// Why a file that should hold the corrections does not, naming the records that disagree.
+fn check_words(check: &crate::repair::Check) -> String {
+    format!(
+        "the file still does not say what the corrections said: {}",
+        check.wrong.join(", ")
+    )
+}
+
+/// Merges corrected records into a records file by key, or undoes a repair from its ledger.
+fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &["--in-place", "--bak", "--force", "--dry-run"],
+        &[
+            "-o",
+            "--output",
+            "--patches",
+            "--key",
+            "--ledger",
+            "--revert",
+        ],
+    )?;
+    let undo = match a.opt(&["--revert"]) {
+        Some(l) => {
+            if a.opt(&["--patches"]).is_some() {
+                return fail("--revert takes the corrections from the ledger; drop --patches");
+            }
+            if a.opt(&["--key"]).is_some() {
+                return fail("--revert takes the key from the ledger; drop --key");
+            }
+            Some(crate::repair::from_ledger(Path::new(l)).map_err(Fail)?)
+        }
+        None => None,
+    };
+    let key = match &undo {
+        Some(u) => u.key.clone(),
+        None => a
+            .opt(&["--key"])
+            .unwrap_or(crate::repair::DEFAULT_KEY)
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect(),
+    };
+    if key.is_empty() {
+        return fail("--key names no field");
+    }
+    let patches = a.opt(&["--patches"]).map(PathBuf::from);
+    let fixes = match (&undo, &patches) {
+        (Some(u), _) => u.fixes.clone(),
+        (None, Some(p)) => crate::repair::load(p, &key).map_err(Fail)?,
+        (None, None) => return fail("needs --patches PATCH, or --revert LEDGER"),
+    };
+    let target = match a.rest.first() {
+        Some(t) => PathBuf::from(t),
+        None => match undo.as_ref().and_then(|u| u.target.clone()) {
+            Some(t) => t,
+            None => return fail("needs TARGET: the records file to repair"),
+        },
+    };
+    if a.rest.len() > 1 {
+        return fail("takes one records file");
+    }
+    if crate::decompress::detect(&target).is_some() {
+        return fail("repair reads an uncompressed JSON Lines file; unpack it first");
+    }
+    let dry = a.flag(&["--dry-run"]);
+    let in_place = a.flag(&["--in-place"]);
+    let to = a.opt(&["-o", "--output"]).map(PathBuf::from);
+    if dry && (in_place || to.is_some()) {
+        return fail("--dry-run writes nothing: drop --in-place or -o");
+    }
+    if in_place && to.is_some() {
+        return fail("--in-place writes the file it read: drop -o");
+    }
+    let ledger = a.opt(&["--ledger"]).map(PathBuf::from);
+    if ledger.is_some() && !in_place && to.is_none() {
+        return fail("--ledger needs --in-place or -o: it records what a file now holds");
+    }
+    if json() && !in_place && to.is_none() && !dry {
+        return fail(
+            "--json needs -o OUT or --in-place: the repaired records would mix with the report",
+        );
+    }
+    // What the file was before any of this, so the write at the end can be refused if another
+    // program changed it while the merge was running (see `replace --in-place`).
+    let was = Witness::at(&target);
+    let mut outcome = crate::repair::Outcome::default();
+    let mut verified = false;
+    if dry {
+        outcome = crate::repair::merge(&target, &fixes, &key, &mut io::sink()).map_err(Fail)?;
+    } else if in_place {
+        let temp = crate::save::temp_path_for(&target);
+        let wrote = (|| -> Res<bool> {
+            let file = crate::save::create_temp(&temp, &target)
+                .map_err(|e| Fail(format!("{}: {e}", display_path(&temp))))?;
+            let mut w = std::io::BufWriter::new(file);
+            outcome = crate::repair::merge(&target, &fixes, &key, &mut w).map_err(Fail)?;
+            w.flush()
+                .map_err(|e| Fail(format!("{}: {e}", display_path(&temp))))?;
+            drop(w);
+            if outcome.applied.is_empty() {
+                return Ok(false);
+            }
+            // Read the new file back before it replaces anything: a correction that did not land
+            // must never be allowed to become the user's data.
+            let check = crate::repair::verify(&temp, &fixes, &key).map_err(Fail)?;
+            if !check.wrong.is_empty() {
+                return fail(check_words(&check));
+            }
+            if let Some(stale) = in_place_stale(was.as_ref(), &target, a.flag(&["--force"])) {
+                return fail(in_place_words(stale, &target));
+            }
+            crate::save::finalize(&temp, &target, a.flag(&["--bak"])).map_err(Fail)?;
+            Ok(true)
+        })();
+        let written = match wrote {
+            Ok(w) => w,
+            Err(e) => {
+                let _ = std::fs::remove_file(&temp);
+                return Err(e);
+            }
+        };
+        if !written {
+            let _ = std::fs::remove_file(&temp);
+        }
+        // Check the file the reader actually has now, not the bytes that were meant to be there.
+        let check = crate::repair::verify(&target, &fixes, &key).map_err(Fail)?;
+        if !check.wrong.is_empty() {
+            return fail(check_words(&check));
+        }
+        verified = true;
+    } else {
+        with_output(to.as_deref().and_then(|p| p.to_str()), out, |w| {
+            outcome = crate::repair::merge(&target, &fixes, &key, &mut &mut *w).map_err(Fail)?;
+            Ok(())
+        })?;
+        if let Some(p) = &to {
+            let check = crate::repair::verify(p, &fixes, &key).map_err(Fail)?;
+            if !check.wrong.is_empty() {
+                return fail(check_words(&check));
+            }
+            verified = true;
+        }
+    }
+    if let Some(l) = &ledger {
+        let body: String = outcome
+            .applied
+            .iter()
+            .map(|x| {
+                format!(
+                    "{}\n",
+                    crate::repair::ledger_line(
+                        to.as_ref().unwrap_or(&target),
+                        x,
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0)
+                    )
+                )
+            })
+            .collect();
+        if !body.is_empty() {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(l)
+                .map_err(|e| Fail(format!("{}: {e}", display_path(l))))?;
+            f.write_all(body.as_bytes())
+                .map_err(|e| Fail(format!("{}: {e}", display_path(l))))?;
+        }
+    }
+    for k in &outcome.ambiguous {
+        eprintln!("left alone: {k} is the key of more than one record");
+    }
+    for k in &outcome.missing {
+        eprintln!("not found: {k}");
+    }
+    if json() {
+        let changes: Vec<serde_json::Value> = outcome
+            .applied
+            .iter()
+            .map(|x| {
+                let key = serde_json::from_str(&x.key_json)
+                    .unwrap_or_else(|_| serde_json::Value::String(x.key_json.clone()));
+                serde_json::json!({
+                    "line": x.line,
+                    "key": key,
+                    "fields": x.edits.iter().map(|e| {
+                        let value = |raw: &[u8]| serde_json::from_slice::<serde_json::Value>(raw)
+                            .unwrap_or_else(|_| serde_json::Value::String(String::from_utf8_lossy(raw).into_owned()));
+                        serde_json::json!({
+                            "field": e.field,
+                            "before": e.before.as_ref().map(|v| value(v)),
+                            "after": if e.after.is_empty() { serde_json::Value::Null } else { value(&e.after) },
+                            "removed": e.after.is_empty(),
+                        })
+                    }).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        writeln!(
+            out,
+            "{}",
+            serde_json::json!({
+                "file": target.display().to_string(),
+                "key": key,
+                "patches": patches.as_ref().map(|p| p.display().to_string()),
+                "records": outcome.records,
+                "repaired": outcome.applied.len(),
+                "already": outcome.already,
+                "untouched": outcome.untouched,
+                "repeated": outcome.repeated,
+                "missing": outcome.missing,
+                "ambiguous": outcome.ambiguous,
+                "dry_run": dry,
+                "verified": verified,
+                "ledger": ledger.as_ref().map(|l| l.display().to_string()),
+                "changes": changes,
+            })
+        )?;
+    } else {
+        let did = match (dry, undo.is_some()) {
+            (true, true) => "would restore",
+            (true, false) => "would repair",
+            (false, true) => "restored",
+            (false, false) => "repaired",
+        };
+        let word = if outcome.applied.len() == 1 {
+            "record"
+        } else {
+            "records"
+        };
+        writeln!(
+            out,
+            "{did} {} {word} of {} ({} already said so, {} not found, {} of several records{})",
+            outcome.applied.len(),
+            outcome.records,
+            outcome.already,
+            outcome.missing.len(),
+            outcome.ambiguous.len(),
+            if verified { ", verified" } else { "" }
+        )?;
+        for x in outcome.applied.iter().take(20) {
+            let fields: Vec<String> = x
+                .edits
+                .iter()
+                .map(|e| {
+                    let text = |raw: &[u8]| String::from_utf8_lossy(raw).into_owned();
+                    match &e.before {
+                        None => format!("+{}={}", e.field, text(&e.after)),
+                        _ if e.after.is_empty() => format!("-{}", e.field),
+                        Some(old) => format!("{}: {} -> {}", e.field, text(old), text(&e.after)),
+                    }
+                })
+                .collect();
+            writeln!(out, "  {} {}", x.line, fields.join(", "))?;
+        }
+        if outcome.applied.len() > 20 {
+            writeln!(out, "  … and {} more", outcome.applied.len() - 20)?;
+        }
+    }
+    Ok(if outcome.applied.is_empty() && outcome.already == 0 {
+        1
+    } else {
+        0
+    })
+}
+
 /// Writes `range` of `buf` (with line 1 first when `header` and the range starts later): as it
 /// is to a file, decoded to UTF-8 on the console.
 fn write_slice(
@@ -3997,7 +4283,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
     // passed on, and a command without it says so.
     let json = matches!(
         cmd.as_str(),
-        "filter" | "grep" | "count" | "levels" | "stats" | "replace" | "saved" | "csv"
+        "filter" | "grep" | "count" | "levels" | "stats" | "replace" | "repair" | "saved" | "csv"
     ) && args.iter().any(|a| a == "--json");
     JSON.with(|j| j.set(json));
     let mut rest: Vec<String> = args[1..]
@@ -4042,6 +4328,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "case" => cmd_case(rest, out),
         "extract" => cmd_extract(rest, out),
         "validate" => cmd_validate(rest, out),
+        "repair" => cmd_repair(rest, out),
         "join" => cmd_join(rest, out),
         "pivot" => cmd_pivot(rest, out),
         "derive" => cmd_derive(rest, out),
@@ -4105,6 +4392,12 @@ mod tests {
         let p = dir.path().join(name);
         std::fs::write(&p, text).unwrap();
         p.to_string_lossy().into_owned()
+    }
+
+    /// The one JSON record a command with --json printed.
+    fn json_of(args: &[&str]) -> serde_json::Value {
+        let (_, out, _) = run_args(args);
+        serde_json::from_str(out.trim()).unwrap_or_else(|e| panic!("{}: {e}", out.trim()))
     }
 
     #[test]
@@ -5140,6 +5433,180 @@ mod tests {
         );
         let ok = file(&d, "ok.csv", b"a,b\n1,2\n");
         assert_eq!(run_args(&["validate", &ok]).0, 0);
+    }
+
+    /// The whole loop from the command side: a patch by key, the ledger that makes the repair
+    /// undoable, and the counts a reader decides on.
+    #[test]
+    fn repair_records_by_key() {
+        let d = tempfile::tempdir().unwrap();
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let original = "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"x\"}\n";
+        let repaired = "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"y\",\"z\":[1]}\n";
+        let rec = file(&d, "rec.jsonl", original.as_bytes());
+        let patch = file(&d, "p.jsonl", b"{\"id\": 2, \"q\": \"y\", \"z\": [1]}\n");
+        // A dry run says what it would do and leaves the file as it was.
+        assert_eq!(
+            run_args(&["repair", &rec, "--patches", &patch, "--dry-run"]),
+            (
+                0,
+                "would repair 1 record of 2 (0 already said so, 0 not found, 0 of several records)\n  2 q: \"x\" -> \"y\", +z=[1]\n".into(),
+                String::new()
+            )
+        );
+        assert_eq!(read("rec.jsonl"), original);
+        // -o writes the repaired file next to it and --json says the change as one record.
+        let out = format!("{}/out.jsonl", d.path().display());
+        let (code, report, err) =
+            run_args(&["repair", &rec, "--patches", &patch, "-o", &out, "--json"]);
+        assert_eq!(code, 0, "{err}");
+        let v: serde_json::Value = serde_json::from_str(report.trim()).unwrap();
+        assert_eq!(
+            (
+                v["records"].as_u64(),
+                v["repaired"].as_u64(),
+                v["verified"].as_bool()
+            ),
+            (Some(2), Some(1), Some(true)),
+            "{v}"
+        );
+        assert_eq!(v["changes"][0]["line"], 2);
+        assert_eq!(v["changes"][0]["fields"][1]["field"], "z");
+        assert_eq!(read("rec.jsonl"), original, "-o does not write the target");
+        assert_eq!(read("out.jsonl"), repaired);
+        // --in-place swaps the file and keeps the change in a ledger, which is the way back.
+        let led = format!("{}/led.jsonl", d.path().display());
+        assert_eq!(
+            run_args(&[
+                "repair",
+                &rec,
+                "--patches",
+                &patch,
+                "--in-place",
+                "--ledger",
+                &led
+            ])
+            .0,
+            0
+        );
+        assert_eq!(read("rec.jsonl"), repaired);
+        // Asking again finds the correction already there, so nothing new is written or logged.
+        assert_eq!(
+            run_args(&["repair", &rec, "--patches", &patch, "--in-place"]).1,
+            "repaired 0 records of 2 (1 already said so, 0 not found, 0 of several records, verified)\n"
+        );
+        assert_eq!(read("led.jsonl").lines().count(), 1);
+        assert_eq!(
+            run_args(&["repair", "--revert", &led, "--in-place"]).1,
+            "restored 1 record of 2 (0 already said so, 0 not found, 0 of several records, verified)\n  2 q: \"y\" -> \"x\", -z\n"
+        );
+        assert_eq!(read("rec.jsonl"), original, "the ledger undoes the repair");
+    }
+
+    /// What a repair will not guess about: a key it cannot find and a key two records share.
+    #[test]
+    fn repair_says_what_it_left_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            b"{\"id\": 1, \"q\": \"a\"}\n{\"id\": 2, \"q\": \"b\"}\n",
+        );
+        let gone = file(&d, "gone.jsonl", b"{\"id\": 9, \"q\": \"c\"}\n");
+        // A key the file does not hold is counted in the report and named in --json.
+        let (code, out, _) = run_args(&["repair", &rec, "--patches", &gone, "--dry-run"]);
+        assert_eq!(
+            (code, out.as_str()),
+            (
+                1,
+                "would repair 0 records of 2 (0 already said so, 1 not found, 0 of several records)\n"
+            )
+        );
+        let v = json_of(&["repair", &rec, "--patches", &gone, "--dry-run", "--json"]);
+        assert_eq!(v["missing"], serde_json::json!(["{\"id\":9}"]), "{v}");
+        let dup = file(
+            &d,
+            "dup.jsonl",
+            b"{\"id\": 1, \"q\": \"a\"}\n{\"id\": 1, \"q\": \"b\"}\n",
+        );
+        let one = file(&d, "one.jsonl", b"{\"id\": 1, \"q\": \"c\"}\n");
+        let (code, out, _) = run_args(&["repair", &dup, "--patches", &one, "--dry-run"]);
+        assert_eq!(
+            (code, out.as_str()),
+            (
+                1,
+                "would repair 0 records of 2 (0 already said so, 0 not found, 1 of several records)\n"
+            )
+        );
+        let v = json_of(&["repair", &dup, "--patches", &one, "--dry-run", "--json"]);
+        assert_eq!(v["ambiguous"], serde_json::json!(["{\"id\":1}"]), "{v}");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("dup.jsonl")).unwrap(),
+            "{\"id\": 1, \"q\": \"a\"}\n{\"id\": 1, \"q\": \"b\"}\n"
+        );
+        // A composite key is every field named by --key, and the lines that are not records, or
+        // empty, are copied and counted apart.
+        let two = file(
+            &d,
+            "two.jsonl",
+            b"{\"a\":1,\"b\":1,\"q\":\"x\"}\n\nnot a record\n{\"a\":1,\"b\":2,\"q\":\"y\"}\n",
+        );
+        let p = file(
+            &d,
+            "p.jsonl",
+            b"{\"a\":1,\"b\":2,\"q\":\"Y\"}\n{\"a\":2,\"b\":1,\"q\":\"Z\"}\n",
+        );
+        let (code, out, err) = run_args(&[
+            "repair",
+            &two,
+            "--patches",
+            &p,
+            "--key",
+            "a,b",
+            "--in-place",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out,
+            "repaired 1 record of 2 (0 already said so, 1 not found, 0 of several records, verified)\n  4 q: \"y\" -> \"Y\"\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("two.jsonl")).unwrap(),
+            "{\"a\":1,\"b\":1,\"q\":\"x\"}\n\nnot a record\n{\"a\":1,\"b\":2,\"q\":\"Y\"}\n"
+        );
+    }
+
+    /// Requests that cannot be what the caller meant are refused before anything is written.
+    #[test]
+    fn repair_refuses_a_request_it_cannot_answer() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(&d, "rec.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let patch = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"b\"}\n");
+        let out = format!("{}/out.jsonl", d.path().display());
+        let led = file(
+            &d,
+            "led.jsonl",
+            b"{\"at\":1,\"file\":\"rec.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"b\",\"added\":false}]}\n",
+        );
+        for args in [
+            vec!["repair", &rec],
+            vec!["repair", &rec, "--patches", &patch, "--dry-run", "-o", &out],
+            vec!["repair", &rec, "--patches", &patch, "--ledger", &led],
+            vec!["repair", &rec, "--patches", &patch, &rec],
+            vec!["repair", &rec, "--patches", &patch, "--key", ","],
+            vec!["repair", &rec, "--patches", &patch, "--revert", &led],
+            vec!["repair", &rec, "--revert", &led, "--key", "id"],
+            vec!["repair", &rec, "--patches", &patch, "--json"],
+        ] {
+            let (code, _, err) = run_args(&args);
+            assert_eq!(code, 2, "{args:?}: {err}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
+            "{\"id\":1,\"q\":\"a\"}\n",
+            "a refused run writes nothing"
+        );
+        assert!(!d.path().join("out.jsonl").exists());
     }
 
     #[test]

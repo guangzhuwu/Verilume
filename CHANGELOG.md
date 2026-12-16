@@ -26,6 +26,18 @@ All notable changes to BigText. Each release on
 - **`bigtext-cli replace --in-place` refuses a file it no longer owns**, for the same reason: the
   output was built from the bytes read at the start, so anything written meanwhile would be swapped
   out without a word. The message says so and names `-o OUT`; `--force` is how a script answers.
+- **`bigtext-cli repair` corrects records in bulk and can be undone**: a patch file of corrected
+  records is merged into a JSON Lines file by key (a single field or a composite one), byte for
+  byte — only the value ranges a patch names are written, so key order, escapes, numbers, the
+  fields nobody mentioned, the lines that are not records and the file's own line breaks (CRLF, a
+  missing final break, a BOM) come out as they went in. It refuses to guess: a key two records
+  share, a patch that contradicts itself and a record that names a field twice are left alone and
+  counted, and running the same patch again changes nothing. `--in-place` writes through a temp
+  file, reads it back, checks that every correction holds, and only then swaps it; the file is
+  checked once more where it stands. `--ledger FILE` appends each change with the value that was
+  there before it, so `--revert LEDGER` puts the old records back — after two campaigns, the
+  values from before the first one. `--dry-run` reports without writing; `--json` gives the counts
+  and every change as one record.
 - **The system's own icons in the side bar** (macOS): every folder and every file kind shows the
   icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand

@@ -65,6 +65,8 @@ bigtext-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] [
 bigtext-cli parquet FILE [--json]                              a Parquet / Arrow file's columns, statistics, row groups
 bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
+bigtext-cli repair TARGET --patches PATCH [--key id] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--ledger FILE] [--revert LEDGER]
+                                                                JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
 bigtext-cli gaps FILE [--min 30s]                              time gaps, with line numbers
@@ -80,7 +82,8 @@ bigtext-cli ask FILE QUESTION... [--plan] [--json]            the AI assistant (
 `bigtext-cli --help` lists every command; `bigtext-cli COMMAND --help` (or `-h`) prints only that
 command's part.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
-(`{file, line, offset, text}`, errors as `{"error": …}`).
+(`{file, line, offset, text}`, errors as `{"error": …}`); on `repair` it is the one record of the
+run, with its counts and every change.
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
@@ -100,6 +103,18 @@ without `--rows` it prints the footer's information (`--json` for the same as JS
 writes CSV (nested values as text), `--jsonl` JSON Lines (nested values as JSON), `--columns`
 only those top-level columns in that order, `--head N` the first N rows. A damaged file, an
 unknown column or a build without the `parquet` feature is exit code 2 with a message.
+`repair` writes corrected records back into a JSON Lines file by key (`--key a,b`, or `id` when
+nothing says otherwise): the patch file has the same shape as the records file, and each of its
+lines rewrites only the fields it names in the record it matches, adding one at the end when the
+record lacks it. A patch says what a field should say, never that it should be gone — only an undo
+takes a field out. Nothing is guessed: a key two records share, a patch that says two things about
+one field and a record that names a field twice are left as they are and counted. `--in-place`
+reads the new bytes back and checks them against the corrections before it swaps the file, and
+refuses a file another program changed while it ran (`--force` anyway, `--bak` keeps the old one);
+`-o OUT` leaves the target alone. `--ledger FILE` appends every change with the value that was
+there before it, which is what `--revert LEDGER` writes back, so a campaign goes and comes again
+record for record; a ledger is a patch file too, so `--patches` is not needed with it. `--dry-run`
+reports and writes nothing.
 `case CASE add` creates the case file when it is missing (`--title TEXT` names it) and adds `N`
 lines from `LINE` on; `check` reads only each file's start and the evidence's bytes, and
 `--relocate` moves the lines it finds again to where they are now and saves the case.
@@ -109,7 +124,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | Code | Meaning | Commands |
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
-| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file) |
+| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched) |
 | 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 

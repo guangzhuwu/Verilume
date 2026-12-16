@@ -559,6 +559,14 @@ keyboard shortcuts.
   (File → Open log as table, `bigtext-cli convert`).
 - **Check JSON** (Search): strict checking of a JSON document or of JSON Lines line by line, with
   the problems listed and clickable (`bigtext-cli validate`).
+- **Repair records in bulk**: `bigtext-cli repair TARGET --patches PATCH --in-place --key id`
+  writes corrected records back into a JSON Lines file by key. Each line of the patch replaces
+  only the fields it names in the record it names, so key order, escapes, numbers, the other
+  fields, the lines that are not records and the file's own line breaks stay byte for byte. A key
+  two records share, a patch that disagrees with itself and a record that names a field twice are
+  left alone and counted. The result is read back and checked before the file is swapped,
+  `--ledger FILE` records every change so `--revert LEDGER` puts the old values back, `--dry-run`
+  reports without writing, and running a repair again changes nothing.
 - **JSON fields…** (View): every key path of JSON records with types, counts, nulls, number
   ranges and examples; copy as a JSON Schema sketch (`bigtext-cli stats --fields`).
 - **Compare JSON with…** (File): two JSON files compared by structure, key order and formatting
