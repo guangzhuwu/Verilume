@@ -64,6 +64,16 @@ All notable changes to BigText. Each release on
   against what the run was allowed to write,
   which is how the two are asked together; `--revert` refuses it, because a ledger records values the
   file really did hold.
+- **`bigtext-cli schema FILE...` says where the records disagree about their shape**: the fields not
+  every record has, listed rarest first with how many records held them; the fields seen as more than
+  one kind of value; and the fields of one record whose names read as each other misspelled, which is
+  what a hand-written patch leaves behind and what the next round is meant to fix. The items of an
+  array are not counted missing when the array is empty, and a field under a field some records lack
+  is named once with its parent rather than twice for one reason. `--top N` bounds each list, `--json`
+  gives one record per file, and the exit code is 1 when anything was named, so a campaign checks its
+  corpus in a CI step instead of by eye. The census behind it counts the records holding each path,
+  which `stats --fields` now writes as its own CSV column and the JSON Schema sketch uses for
+  `required`.
 - **`bigtext-cli ledger` reads a campaign's undo records back** without opening the records file:
   for each ledger it names the file the round repaired and says whether that file is still there,
   the key its records were found by, how many records and which fields an undo can put back, when

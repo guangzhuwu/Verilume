@@ -218,6 +218,16 @@ COMMAND --help (or -h) prints only that command's part of this help;
         columns (1-based). A JSON file is checked strictly as one value, a
         JSON Lines file line by line; --as gives the kind when the file does
         not look like it. Prints line: problem; exit code 1 when any.
+  schema FILE... [--top N] [-o OUT]
+        What the records of a JSON Lines file, or of a JSON array, disagree
+        about their shape being: the fields not every record has, the fields
+        that hold more than one kind of value, and the fields of one record
+        whose names read as each other misspelled — which is what a campaign
+        looks at before it writes patches, and after a run that refused to add
+        a field. --top N is how many of each are listed (10). Exit code 1 when
+        any file has a finding, and 2 for a file with no JSON records.
+        `stats --fields` writes the same census as CSV, every field and its
+        counts, without judging it.
   report FILE [--urls | --minutes | --slow] [--top N] [-o OUT]
         Reports of a web server log (nginx / Apache, AWS ALB or Classic ELB,
         IIS): requests by status, the top URLs, the minutes with the most 5xx
@@ -341,7 +351,7 @@ Exit codes: 0 done, 1 nothing found (for diff, diff-bytes, only-in, jsondiff,
 diff-table and validate: the files differ, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 43] = [
+const COMMANDS: [&str; 44] = [
     "filter",
     "levels",
     "count",
@@ -361,6 +371,7 @@ const COMMANDS: [&str; 43] = [
     "parquet",
     "extract",
     "validate",
+    "schema",
     "repair",
     "ledger",
     "join",
@@ -3813,6 +3824,103 @@ fn cmd_validate(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(if c.problems.is_empty() { 0 } else { 1 })
 }
 
+/// What the records of a JSON file disagree about their shape being: the fields not every record
+/// has, the ones that hold more than one kind of value, and the names that read as each other
+/// misspelled. It is the question a campaign asks before it writes patches, and the one it asks
+/// afterwards to see that its own field names did not grow.
+fn cmd_schema(args: &[String], out: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &[], &["-o", "--output", "--top"])?;
+    if a.rest.is_empty() {
+        return fail("needs FILE");
+    }
+    let top = match a.opt(&["--top"]) {
+        Some(n) => n
+            .parse::<usize>()
+            .map_err(|_| Fail(format!("not a count: {n}")))?,
+        None => 10,
+    };
+    let many = a.rest.len() > 1;
+    let as_json = json();
+    let mut found = 0usize;
+    let list = |w: &mut dyn WriteSeek, what: &str, items: &[String]| -> Res<()> {
+        let shown: Vec<&str> = items.iter().map(String::as_str).take(top).collect();
+        let more = items.len() - shown.len();
+        write!(w, "  {what}: {}", shown.join(", "))?;
+        if more > 0 {
+            write!(w, " (+{more} more)")?;
+        }
+        writeln!(w)?;
+        Ok(())
+    };
+    with_output(a.opt(&["-o", "--output"]), out, |w| {
+        for file in &a.rest {
+            let path = Path::new(file);
+            let (buf, _) = open(path)?;
+            let f = crate::json_fields::field_stats(&buf, &CancelToken::new(), None)
+                .map_err(Fail)?
+                .unwrap_or_default();
+            if f.records == 0 {
+                return fail(format!("{}: no JSON records", display_path(path)));
+            }
+            let d = f.drift();
+            found += d.findings();
+            if as_json {
+                let rec = serde_json::json!({
+                    "file": display_path(path), "records": f.records, "fields": f.stats.len(),
+                    "skipped": f.skipped, "capped": f.capped,
+                    "missing": d.missing.iter().take(top).map(|(p, seen)| serde_json::json!({
+                        "path": p, "records": seen })).collect::<Vec<_>>(),
+                    "mixed": d.mixed.iter().take(top).map(|(p, t)| serde_json::json!({
+                        "path": p, "types": t })).collect::<Vec<_>>(),
+                    "clashes": d.clashes.iter().take(top).map(|(a, b, e)| serde_json::json!({
+                        "a": a, "b": b, "edits": e })).collect::<Vec<_>>(),
+                    "findings": d.findings(),
+                });
+                writeln!(w, "{rec}")?;
+                continue;
+            }
+            if many {
+                writeln!(w, "file: {}", display_path(path))?;
+            }
+            writeln!(w, "records: {}", f.records)?;
+            if f.skipped > 0 {
+                writeln!(w, "lines that were not records: {}", f.skipped)?;
+            }
+            writeln!(w, "fields: {}", f.stats.len())?;
+            if f.capped {
+                writeln!(
+                    w,
+                    "fields: more than {} were counted",
+                    crate::json_fields::PATHS_MAX
+                )?;
+            }
+            if !d.missing.is_empty() {
+                let items: Vec<String> = d
+                    .missing
+                    .iter()
+                    .map(|(p, seen)| format!("{p} ({seen} of {})", f.records))
+                    .collect();
+                list(w, "not in every record", &items)?;
+            }
+            if !d.mixed.is_empty() {
+                let items: Vec<String> =
+                    d.mixed.iter().map(|(p, t)| format!("{p} ({t})")).collect();
+                list(w, "more than one kind of value", &items)?;
+            }
+            if !d.clashes.is_empty() {
+                let items: Vec<String> = d
+                    .clashes
+                    .iter()
+                    .map(|(a, b, e)| format!("{a}, {b} ({e} edits)"))
+                    .collect();
+                list(w, "names that read as each other misspelled", &items)?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(if found == 0 { 0 } else { 1 })
+}
+
 fn cmd_extract(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
@@ -4689,6 +4797,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             | "count"
             | "levels"
             | "stats"
+            | "schema"
             | "replace"
             | "repair"
             | "ledger"
@@ -4738,6 +4847,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "case" => cmd_case(rest, out),
         "extract" => cmd_extract(rest, out),
         "validate" => cmd_validate(rest, out),
+        "schema" => cmd_schema(rest, out),
         "repair" => cmd_repair(rest, out, err),
         "ledger" => cmd_ledger(rest, out),
         "join" => cmd_join(rest, out),
@@ -6222,6 +6332,77 @@ mod tests {
     /// with the file and line that made it and the field the record does have beside it, the fields
     /// the record has are still repaired, and the verification afterwards is asked under the same
     /// rule so a run cannot fail its own file.
+    /// The shape check reads a file the way a campaign has to: the field that appears once, which is
+    /// the misspelling, comes first; the field that changed kind and the pair of names are named
+    /// beside it; `--top` keeps the list short; and a file with no JSON records is an error rather
+    /// than a clean bill of health.
+    #[test]
+    fn schema_names_where_the_records_disagree() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            b"{\"id\":1,\"answer\":\"a\",\"explanation\":\"e\",\"score\":1,\"user\":{\"name\":\"n\"}}\n{\"id\":2,\"answer\":\"b\",\"explaintion\":\"f\",\"score\":\"high\",\"user\":{\"name\":\"m\"}}\n{\"id\":3,\"answer\":\"c\",\"explanation\":\"g\",\"score\":3}\n",
+        );
+        let (code, out, _) = run_args(&["schema", &rec]);
+        assert_eq!(code, 1, "{out}");
+        assert_eq!(
+            out,
+            "records: 3\nfields: 7\n  not in every record: explaintion (1 of 3), explanation (2 of 3), user (2 of 3)\n  more than one kind of value: score (string | number)\n  names that read as each other misspelled: explanation, explaintion (2 edits)\n"
+        );
+        let (code, out, _) = run_args(&["schema", &rec, "--top", "1"]);
+        assert_eq!(code, 1);
+        assert_eq!(
+            out,
+            "records: 3\nfields: 7\n  not in every record: explaintion (1 of 3) (+2 more)\n  more than one kind of value: score (string | number)\n  names that read as each other misspelled: explanation, explaintion (2 edits)\n"
+        );
+        let v = json_of(&["schema", &rec, "--json"]);
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "file": rec, "records": 3, "fields": 7, "skipped": 0, "capped": false,
+                "missing": [
+                    {"path": "explaintion", "records": 1},
+                    {"path": "explanation", "records": 2},
+                    {"path": "user", "records": 2},
+                ],
+                "mixed": [{"path": "score", "types": "string | number"}],
+                "clashes": [{"a": "explanation", "b": "explaintion", "edits": 2}],
+                "findings": 5,
+            }),
+            "{v}"
+        );
+        // Records that agree say nothing beyond their counts.
+        let same = file(
+            &d,
+            "same.jsonl",
+            b"{\"id\":1,\"a\":1}\n{\"id\":2,\"a\":2}\n",
+        );
+        let (code, out, _) = run_args(&["schema", &same]);
+        assert_eq!((code, out.as_str()), (0, "records: 2\nfields: 2\n"));
+        // A file the census cannot read records from is the run's error, not an empty report.
+        let log = file(&d, "app.log", b"2024-05-01 10:00:00 INFO start\n");
+        let (code, _, err) = run_args(&["schema", &log]);
+        assert_eq!(code, 2);
+        assert!(err.contains("no JSON records"), "{err}");
+        // Several files keep their own names in front of their own counts.
+        let (code, out, _) = run_args(&["schema", &same, &rec]);
+        assert_eq!(code, 1);
+        assert_eq!(
+            out,
+            format!("file: {same}\nrecords: 2\nfields: 2\nfile: {rec}\nrecords: 3\nfields: 7\n  not in every record: explaintion (1 of 3), explanation (2 of 3), user (2 of 3)\n  more than one kind of value: score (string | number)\n  names that read as each other misspelled: explanation, explaintion (2 edits)\n")
+        );
+        let both = run_args(&["schema", &same, &rec, "--json"]).1;
+        let lines: Vec<&str> = both.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(lines[1].trim_end()).unwrap()["findings"],
+            serde_json::json!(5)
+        );
+        assert_eq!(run_args(&["schema"]).0, 2);
+        assert_eq!(run_args(&["schema", &rec, "--top", "x"]).0, 2);
+    }
+
     #[test]
     fn repair_can_refuse_a_field_a_record_does_not_have() {
         let d = tempfile::tempdir().unwrap();

@@ -28,6 +28,11 @@ pub struct FieldStat {
     pub path: String,
     /// Values seen (several per record for paths under arrays).
     pub count: u64,
+    /// Records the path appeared in, which is what a shape check weighs against
+    /// [`Fields::records`].
+    pub seen: u64,
+    /// The record `seen` last counted, so a path a record holds twice is counted once.
+    last_record: u64,
     /// Values of each kind of [`TYPES`].
     pub types: [u64; 6],
     pub numbers: u64,
@@ -176,7 +181,13 @@ impl Collector {
             Some(b'n') => 5,
             _ => 3,
         };
+        let at = self.out.records;
         let Some(s) = self.stat(path) else { return };
+        // The record is numbered before its fields are looked at, so one number marks one record.
+        if s.last_record != at {
+            s.last_record = at;
+            s.seen += 1;
+        }
         s.count += 1;
         s.types[kind] += 1;
         if kind >= 2 && kind != 5 {
@@ -337,7 +348,8 @@ fn show(x: f64) -> String {
     }
 }
 
-/// The fields as CSV: path, types, count, nulls, min, max, mean, distinct, examples.
+/// The fields as CSV: path, types, values, the records that hold the path, nulls, min, max, mean,
+/// distinct, examples.
 pub fn fields_to_csv<W: Write>(f: &Fields, out: &mut W) -> io::Result<()> {
     let q = |s: &str| {
         if s.contains([',', '"', '\n', '\r']) {
@@ -346,7 +358,10 @@ pub fn fields_to_csv<W: Write>(f: &Fields, out: &mut W) -> io::Result<()> {
             s.to_string()
         }
     };
-    writeln!(out, "path,types,count,nulls,min,max,mean,distinct,examples")?;
+    writeln!(
+        out,
+        "path,types,count,records,nulls,min,max,mean,distinct,examples"
+    )?;
     for s in &f.stats {
         let distinct = if s.many {
             format!("{}+", s.distinct.len())
@@ -355,10 +370,11 @@ pub fn fields_to_csv<W: Write>(f: &Fields, out: &mut W) -> io::Result<()> {
         };
         writeln!(
             out,
-            "{},{},{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{},{},{}",
             q(&s.path),
             q(&s.type_names()),
             s.count,
+            s.seen,
             s.types[5],
             s.min.map(show).unwrap_or_default(),
             s.max.map(show).unwrap_or_default(),
@@ -442,7 +458,7 @@ pub fn fields_to_schema(f: &Fields) -> String {
         if top {
             let req: Vec<String> = kids
                 .iter()
-                .filter(|s| s.count == f.records && f.records > 0)
+                .filter(|s| s.seen == f.records && f.records > 0)
                 .map(|s| format!("\"{}\"", esc(&s.path)))
                 .collect();
             if !req.is_empty() {
@@ -455,6 +471,85 @@ pub fn fields_to_schema(f: &Fields) -> String {
         "{{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n{}\n}}\n",
         node(f, "", 2, true)
     )
+}
+
+/// What the records of a file disagree about their shape being.
+#[derive(Clone, Debug, Default)]
+pub struct Drift {
+    /// Fields some records do not hold: the path and how many records held it, rarest first.
+    pub missing: Vec<(String, u64)>,
+    /// Fields seen as more than one kind of value: the path and its kinds.
+    pub mixed: Vec<(String, String)>,
+    /// Fields of one parent whose names read as each other misspelled: both paths and the edits.
+    pub clashes: Vec<(String, String, usize)>,
+}
+
+impl Drift {
+    /// The findings of every kind, which is what a check reports and a script counts.
+    pub fn findings(&self) -> usize {
+        self.missing.len() + self.mixed.len() + self.clashes.len()
+    }
+}
+
+/// The parent a path sits under: `user.name` belongs to `user.`, and a field of the record itself
+/// to the empty parent.
+fn parent(path: &str) -> &str {
+    match path.rfind('.') {
+        Some(i) => &path[..i + 1],
+        None => "",
+    }
+}
+
+/// The name a path ends with, without the `[]` that marks the items of an array: an array and its
+/// items are one field written twice, not two names a person spelled differently.
+fn name(path: &str) -> &str {
+    let n = &path[path.rfind('.').map_or(0, |i| i + 1)..];
+    n.strip_suffix("[]").unwrap_or(n)
+}
+
+impl Fields {
+    /// Where the records stop agreeing: the fields not every record has, the ones that hold more
+    /// than one kind of value, and the names that read as each other misspelled — which is what a
+    /// campaign looks at before it writes patches, and after it wrote them to see that its own
+    /// names did not grow. A field under a field some records lack is missing with it, so it is not
+    /// named twice for the same reason.
+    pub fn drift(&self) -> Drift {
+        let mut d = Drift::default();
+        let held = |path: &str| {
+            self.stats
+                .iter()
+                .find(|s| s.path == path)
+                .is_some_and(|s| s.seen == self.records)
+        };
+        for s in &self.stats {
+            if !s.path.ends_with("[]")
+                && s.seen < self.records
+                && (parent(&s.path).is_empty() || held(parent(&s.path)))
+            {
+                d.missing.push((s.path.clone(), s.seen));
+            }
+            if s.types[..5].iter().filter(|n| **n > 0).count() > 1 {
+                d.mixed.push((s.path.clone(), s.type_names()));
+            }
+        }
+        let mut under: BTreeMap<&str, Vec<&FieldStat>> = BTreeMap::new();
+        for s in &self.stats {
+            under.entry(parent(&s.path)).or_default().push(s);
+        }
+        for kids in under.values() {
+            for (i, a) in kids.iter().enumerate() {
+                for b in &kids[i + 1..] {
+                    if let Some(edits) = crate::similarity::looks_like(name(&a.path), name(&b.path))
+                    {
+                        d.clashes.push((a.path.clone(), b.path.clone(), edits));
+                    }
+                }
+            }
+        }
+        d.missing.sort_by_key(|(_, seen)| *seen);
+        d.clashes.sort_by_key(|(_, _, edits)| *edits);
+        d
+    }
 }
 
 #[cfg(test)]
@@ -505,7 +600,21 @@ mod tests {
         fields_to_csv(&f, &mut csv).unwrap();
         assert!(String::from_utf8(csv)
             .unwrap()
-            .contains("\nuser.age,number | null,2,1,30,30,30,1,30\n"));
+            .contains("\nuser.age,number | null,2,2,1,30,30,30,1,30\n"));
+        let seen: Vec<(&str, u64)> = f.stats.iter().map(|s| (s.path.as_str(), s.seen)).collect();
+        assert_eq!(
+            seen,
+            [
+                ("id", 3),
+                ("user", 2),
+                ("user.name", 2),
+                ("user.age", 2),
+                ("tags", 2),
+                ("tags[]", 1),
+                ("extra", 1)
+            ],
+            "{seen:?}"
+        );
         let schema = fields_to_schema(&f);
         assert!(
             schema.contains("\"required\": [\"id\"]")
@@ -526,5 +635,55 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("a", 2), ("b", 1)]
         );
+    }
+
+    /// The shape check names what the records do not agree on: the field one record is missing, the
+    /// field that changed kind, and the name that reads as another one misspelled — while leaving
+    /// alone the array items (which no empty array can hold) and the field under a field that is
+    /// itself the reason (which is one finding, not two).
+    #[test]
+    fn the_records_that_disagree_about_their_shape() {
+        let f = stats(
+            "{\"id\":1,\"answer\":\"a\",\"explanation\":\"e\",\"score\":1,\"tags\":[\"x\"],\"user\":{\"name\":\"n\",\"age\":3}}\n\
+             {\"id\":2,\"answer\":\"b\",\"explanation\":\"f\",\"score\":2,\"tags\":[],\"user\":{\"name\":\"m\",\"age\":null}}\n\
+             {\"id\":3,\"answer\":\"c\",\"explanation\":\"g\",\"score\":\"high\",\"user\":{\"name\":\"k\"}}\n\
+             {\"id\":4,\"explaintion\":\"h\",\"score\":4}\n\
+             {\"id\":5,\"answer\":\"i\",\"explanation\":\"j\",\"score\":5,\"user\":{\"name\":\"p\",\"age\":9}}\n",
+        );
+        assert_eq!(f.records, 5);
+        let d = f.drift();
+        assert_eq!(
+            d.missing,
+            [
+                (String::from("explaintion"), 1),
+                (String::from("tags"), 2),
+                (String::from("answer"), 4),
+                (String::from("explanation"), 4),
+                (String::from("user"), 4),
+            ],
+            "{:?}",
+            d.missing
+        );
+        assert_eq!(
+            d.mixed,
+            [(String::from("score"), String::from("string | number"))]
+        );
+        assert_eq!(
+            d.clashes,
+            [(String::from("explanation"), String::from("explaintion"), 2)],
+            "{:?}",
+            d.clashes
+        );
+        assert_eq!(d.findings(), 7);
+    }
+
+    /// A file whose records all agree has nothing to say, and one that holds no records at all is
+    /// not a shape a check complains about.
+    #[test]
+    fn records_that_agree_drift_nowhere() {
+        let f = stats("{\"id\":1,\"a\":[1,2]}\n{\"id\":2,\"a\":[3]}\n");
+        assert_eq!(f.drift().findings(), 0);
+        let empty = stats("not json at all\n");
+        assert_eq!((empty.records, empty.drift().findings()), (0, 0));
     }
 }

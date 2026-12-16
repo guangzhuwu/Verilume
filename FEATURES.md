@@ -622,6 +622,14 @@ keyboard shortcuts.
   that are not in the file, and a packed file, are refused with the reason.
 - **JSON fields…** (View): every key path of JSON records with types, counts, nulls, number
   ranges and examples; copy as a JSON Schema sketch (`bigtext-cli stats --fields`).
+- **`bigtext-cli schema FILE…`** asks the same census the question a campaign needs: where the
+  records stop agreeing about their shape. It names the fields not every record has (rarest first,
+  with how many held them), the fields seen as more than one kind of value, and the fields of one
+  record whose names read as each other misspelled — `explaintion` beside `explanation` is what a
+  hand-written patch leaves behind, and naming the pair is what makes the next round correct. The
+  items of an array are not missing when the array is empty, and a field under a field some records
+  lack is named once, with its parent. Exit code 1 when anything is named, `--json` for one record
+  per file, and `--top N` for how many of each kind.
 - **Compare JSON with…** (File): two JSON files compared by structure, key order and formatting
   ignored (`bigtext-cli jsondiff`).
 - **Tables find their header**: Excel's `sep=;` line, comment and title lines before the table

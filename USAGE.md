@@ -65,6 +65,7 @@ bigtext-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] [
 bigtext-cli parquet FILE [--json]                              a Parquet / Arrow file's columns, statistics, row groups
 bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
+bigtext-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
@@ -85,7 +86,7 @@ bigtext-cli ask FILE QUESTION... [--plan] [--json]            the AI assistant (
 command's part.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
 (`{file, line, offset, text}`, errors as `{"error": …}`); on `repair` it is the one record of the
-run, with its counts and every change.
+run, with its counts and every change; on `schema` it is one record per file.
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
@@ -105,6 +106,13 @@ without `--rows` it prints the footer's information (`--json` for the same as JS
 writes CSV (nested values as text), `--jsonl` JSON Lines (nested values as JSON), `--columns`
 only those top-level columns in that order, `--head N` the first N rows. A damaged file, an
 unknown column or a build without the `parquet` feature is exit code 2 with a message.
+`schema` reads the same fields a JSON file's records actually have and names where they stop agreeing:
+the fields not every record has (rarest first, with how many records held them), the fields seen as
+more than one kind of value, and the fields of one record whose names read as each other misspelled —
+`explaintion` beside `explanation`, which is the shape a hand-written patch takes before it is applied.
+Array items are never called missing for an empty array, and a field under a field some records lack is
+named once, with its parent. `--top N` lists N of each kind (10); `--json` gives one record per file,
+and `stats --fields` writes the whole census as CSV without judging it.
 `repair` writes corrected records back into a JSON Lines file by key (`--key a,b`, or `id` when
 nothing says otherwise): the patch file has the same shape as the records file, and each of its
 lines rewrites only the fields it names in the record it matches, adding one at the end when the
@@ -162,7 +170,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
 | 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`), `ledger` (no record to undo) |
-| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `repair --verify` (a correction the file does not hold), `case check` (a line not in place or not checked) |
+| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `repair --verify` (a correction the file does not hold), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
 The commands that write a converted or reordered file (`convert`, `sort`, `uniq`, `transform`,

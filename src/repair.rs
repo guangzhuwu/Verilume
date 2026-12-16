@@ -1075,34 +1075,16 @@ enum Rewritten {
     Wrote(Vec<u8>, Vec<Edit>, Vec<(String, Option<String>)>),
 }
 
-/// The number of single-character edits between two short names, which is what a field name is.
-fn distance(a: &str, b: &str) -> usize {
-    let (an, bn): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    let mut row: Vec<usize> = (0..=bn.len()).collect();
-    for (i, ca) in an.iter().enumerate() {
-        let mut diag = row[0];
-        row[0] = i + 1;
-        for (j, cb) in bn.iter().enumerate() {
-            let above = row[j + 1];
-            row[j + 1] = (diag + usize::from(ca != cb))
-                .min(row[j] + 1)
-                .min(above + 1);
-            diag = above;
-        }
-    }
-    row[bn.len()]
-}
-
-/// The record's own field name a refused one reads as a misspelling of. `explaintion` beside
+/// The record's own field name a refused one reads as a misspelling of: `explaintion` beside
 /// `explanation` is the mistake worth naming, and a field like no other in the record is the new
-/// field the patch really did mean: two edits, and no more than a quarter of the name.
+/// field the patch really did mean.
 fn near(field: &str, have: &[(String, Range<usize>)]) -> Option<String> {
-    let long = field.chars().count().max(2);
     let mut best: Option<(usize, &String)> = None;
     for (name, _) in have {
-        let d = distance(field, name);
-        if d > 0 && d <= 2 && d * 4 <= long && !best.is_some_and(|(was, _)| d >= was) {
-            best = Some((d, name));
+        if let Some(d) = crate::similarity::looks_like(field, name) {
+            if !best.is_some_and(|(was, _)| d >= was) {
+                best = Some((d, name));
+            }
         }
     }
     best.map(|(_, name)| name.clone())
