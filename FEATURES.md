@@ -586,6 +586,10 @@ keyboard shortcuts.
   how many records and which fields an undo can put back, when it was written, which records a
   later entry changed again, and which lines an undo would refuse — which is how a campaign
   decides what it may clean up before it deletes anything.
+  **`ledger LEDGER… --merge -o OUT`** then folds the rounds into one ledger, keeping for each
+  record what the oldest round found and what the newest left, so a single `--revert OUT` ends the
+  campaign and one file is what gets archived. The rounds themselves are left as they are, and a
+  file that already holds a ledger is written over only with `--force`.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,
   before and after) and writes nothing until asked, then repairs through a temp file with a ledger

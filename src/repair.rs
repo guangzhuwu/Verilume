@@ -327,52 +327,18 @@ pub fn from_ledger(ledger: &Path) -> Result<Undo, String> {
 /// cannot be undone together, because no single match would find the records both rounds moved, and
 /// neither can ledgers that repaired two different files, since one write puts one file back.
 pub fn from_ledgers(ledgers: &[PathBuf]) -> Result<Undo, String> {
-    let mut rounds = Vec::new();
-    for one in ledgers {
-        let round = read_ledger(one)?;
-        // The stamp in the entries says when the round was written, and the file's own timestamp
-        // breaks a tie, which is what a campaign needs when two rounds land in the same tick. A
-        // ledger that cannot say either way is taken as the newest round.
-        rounds.push((
-            round.stamp.unwrap_or(u64::MAX),
-            file_time(one).unwrap_or(u64::MAX),
-            round,
-        ));
-    }
-    // Oldest round first, and a tie keeps the order the files were named in: nothing on disk says
-    // which of two ledgers written at the same instant came first.
-    rounds.sort_by_key(|(stamp, mtime, _)| (*stamp, *mtime));
+    let rounds = rounds(ledgers)?;
+    // The key and the file are the ones every round agreed on, which is what `rounds` checked.
     let mut undo = Undo {
         fixes: Vec::new(),
-        key: Vec::new(),
-        target: None,
+        key: rounds
+            .first()
+            .map(|r| r.undo.key.clone())
+            .unwrap_or_default(),
+        target: rounds.iter().find_map(|r| r.undo.target.clone()),
     };
     let mut index: BTreeMap<Vec<String>, usize> = BTreeMap::new();
-    for (n, (_, _, round)) in rounds.iter().enumerate() {
-        if n > 0 && round.undo.key != undo.key {
-            return Err(format!(
-                "“{}” was written with another key than “{}”, so neither one's records can be found by both",
-                round.file.display(),
-                rounds[0].2.file.display()
-            ));
-        }
-        undo.key.clone_from(&round.undo.key);
-        match &round.undo.target {
-            None => {}
-            Some(where_) => match &undo.target {
-                None => undo.target = Some(where_.clone()),
-                Some(have) if have != where_ => {
-                    return Err(format!(
-                        "“{}” repaired {} and “{}” repaired {}, so one write cannot put both files back",
-                        rounds[0].2.file.display(),
-                        have.display(),
-                        round.file.display(),
-                        where_.display()
-                    ));
-                }
-                Some(_) => {}
-            },
-        }
+    for round in &rounds {
         for want in &round.undo.fixes {
             match index.get(&want.key) {
                 None => {
@@ -391,6 +357,199 @@ pub fn from_ledgers(ledgers: &[PathBuf]) -> Result<Undo, String> {
         }
     }
     Ok(undo)
+}
+
+/// The rounds several ledgers describe, oldest first and checked against each other, which is what
+/// both reverting a campaign and merging its ledgers need. Ledgers written with different key
+/// fields cannot be undone together, because no single match would find the records both rounds
+/// moved, and neither can ledgers that repaired two different files, since one write puts one file
+/// back.
+fn rounds(ledgers: &[PathBuf]) -> Result<Vec<Round>, String> {
+    let mut rounds = Vec::new();
+    for (n, one) in ledgers.iter().enumerate() {
+        let round = read_ledger(one)?;
+        rounds.push((
+            round.stamp.unwrap_or(u64::MAX),
+            file_time(one).unwrap_or(u64::MAX),
+            n,
+            round,
+        ));
+    }
+    // Oldest round first, and a tie keeps the order the files were named in: nothing on disk says
+    // which of two ledgers written at the same instant came first. The stamp in the entries says
+    // when a round was written, and the file's own timestamp breaks a tie, which is what a campaign
+    // needs when two rounds land in the same tick. A ledger that cannot say either way is taken as
+    // the newest round.
+    rounds.sort_by_key(|(stamp, mtime, at, _)| (*stamp, *mtime, *at));
+    let Some(lead) = rounds.first().map(|(_, _, _, round)| round) else {
+        return Ok(Vec::new());
+    };
+    // The first round that names a file sets the one they must all have repaired; a campaign whose
+    // rounds cannot agree is refused, because one write puts one file back.
+    let mut target = lead.rows.target.clone();
+    for (_, _, _, round) in rounds.iter().skip(1) {
+        if round.rows.key != lead.rows.key {
+            return Err(format!(
+                "“{}” was written with another key than “{}”, so neither one's records can be found by both",
+                round.rows.file.display(),
+                lead.rows.file.display()
+            ));
+        }
+        if let Some(where_) = &round.rows.target {
+            match &target {
+                None => target = Some(where_.clone()),
+                Some(have) if have != where_ => {
+                    return Err(format!(
+                        "“{}” repaired {} and “{}” repaired {}, so one write cannot put both files back",
+                        lead.rows.file.display(),
+                        have.display(),
+                        round.rows.file.display(),
+                        where_.display()
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    Ok(rounds.into_iter().map(|(_, _, _, round)| round).collect())
+}
+
+/// What [`merge_ledgers`] wrote: the round the ledgers add up to, counted from the entries they
+/// held, so a campaign can see that one file says everything its rounds said before they are
+/// archived.
+#[derive(Debug)]
+pub struct Merged {
+    pub records: u64,
+    pub changes: u64,
+    /// Records more than one round spoke about, which the merged file holds as a single entry.
+    pub folded: u64,
+    pub key: Vec<String>,
+    pub target: Option<PathBuf>,
+    pub first_at: Option<u64>,
+    pub last_at: Option<u64>,
+    /// The ledgers it was folded from, oldest round first.
+    pub from: Vec<PathBuf>,
+}
+
+/// Folds a campaign's ledgers into one ledger written to `out`, so the round files can be archived
+/// once a single file puts the records back. The merged entry for a record holds what the oldest
+/// round found there and what the newest round left there, which is the pair an undo of the whole
+/// campaign writes back and a verify of its last round expects; the result is an ordinary ledger, so
+/// `--revert` and [`audit`] read it without knowing it was merged. Nothing is decided by the order
+/// the files were named in, and the rounds themselves are left alone.
+pub fn merge_ledgers(ledgers: &[PathBuf], out: &Path, force: bool) -> Result<Merged, String> {
+    if ledgers.iter().any(|one| one == out) {
+        return Err(format!(
+            "“{}” is one of the ledgers being merged, which would lose the rounds it has already recorded",
+            out.display()
+        ));
+    }
+    if let Ok(md) = std::fs::metadata(out) {
+        if md.len() > 0 && !force {
+            return Err(format!(
+                "“{}” already holds {} bytes, which merging would lose; pass --force to write over it",
+                out.display(),
+                md.len()
+            ));
+        }
+    }
+    let rounds = rounds(ledgers)?;
+    let mut cells: Vec<Cell> = Vec::new();
+    let mut index: BTreeMap<Vec<String>, usize> = BTreeMap::new();
+    let mut folded = 0u64;
+    for round in &rounds {
+        for cell in &round.rows.cells {
+            let Some(&i) = index.get(&cell.tokens) else {
+                index.insert(cell.tokens.clone(), cells.len());
+                cells.push(cell.clone());
+                continue;
+            };
+            let old = &mut cells[i];
+            for want in &cell.changes {
+                match old.changes.iter_mut().find(|have| have.field == want.field) {
+                    // The oldest round is what an undo returns to, so its `before` and its verdict
+                    // about whether the field was there at all stay; the newest round is what the
+                    // file says now, which is what a verify after the merge expects to find.
+                    Some(have) => {
+                        have.after.clone_from(&want.after);
+                        have.gone = want.gone;
+                    }
+                    None => old.changes.push(want.clone()),
+                }
+            }
+            if old.at.is_none() {
+                old.at = cell.at;
+            }
+            folded += 1;
+        }
+    }
+    let target = rounds.iter().find_map(|r| r.rows.target.clone());
+    let key = rounds
+        .first()
+        .map(|r| r.rows.key.clone())
+        .unwrap_or_default();
+    let first_at = rounds.iter().filter_map(|r| r.rows.first_at).min();
+    let last_at = rounds.iter().filter_map(|r| r.rows.last_at).max();
+    let mut file =
+        std::fs::File::create(out).map_err(|e| format!("creating “{}”: {e}", out.display()))?;
+    for cell in &cells {
+        let line = merged_line(target.as_deref(), cell);
+        writeln!(file, "{line}").map_err(|e| format!("writing “{}”: {e}", out.display()))?;
+    }
+    file.flush()
+        .map_err(|e| format!("writing “{}”: {e}", out.display()))?;
+    Ok(Merged {
+        records: cells.len() as u64,
+        changes: cells.iter().map(|c| c.changes.len() as u64).sum(),
+        folded,
+        key,
+        target,
+        first_at,
+        last_at,
+        from: rounds.iter().map(|r| r.rows.file.clone()).collect(),
+    })
+}
+
+/// One merged entry, in the shape [`ledger_line`] writes, so a ledger built from several rounds
+/// reads back like one a single repair wrote. A record whose rounds carried no time is entered
+/// without one, which is what leaves its date to the file.
+fn merged_line(target: Option<&Path>, cell: &Cell) -> String {
+    let value = |raw: &Option<Vec<u8>>| match raw {
+        Some(v) => String::from_utf8_lossy(v).into_owned(),
+        None => "null".into(),
+    };
+    let mut changes = String::new();
+    for (i, c) in cell.changes.iter().enumerate() {
+        if i > 0 {
+            changes.push(',');
+        }
+        let after = match (c.gone, &c.after) {
+            (true, _) => "\"!\"".to_string(),
+            (false, Some(v)) => String::from_utf8_lossy(v).into_owned(),
+            (false, None) => "null".into(),
+        };
+        changes.push_str(&format!(
+            "{{\"field\":{},\"before\":{},\"after\":{after},\"added\":{},\"gone\":{}}}",
+            name(&c.field),
+            value(&c.before),
+            c.added,
+            c.gone
+        ));
+    }
+    let mut out = String::from("{");
+    if let Some(ms) = cell.at {
+        out.push_str(&format!("\"at\":{ms},"));
+    }
+    if let Some(where_) = target {
+        out.push_str(&format!(
+            "\"file\":{},",
+            name(&where_.display().to_string())
+        ));
+    }
+    format!(
+        "{}\"line\":{},\"key\":{},\"changes\":[{changes}]}}",
+        out, cell.line, cell.key_json
+    )
 }
 
 /// One field a ledger recorded, with how often it was written and how it came about.
@@ -431,28 +590,67 @@ pub struct Audit {
     pub refused: Vec<String>,
 }
 
-/// Reads a ledger for what it holds, which is a different question from the one [`from_ledger`]
-/// asks: a campaign inspects its rounds before it merges, audits or cleans them up, so the lines
-/// that cannot be applied are reported instead of ending the read. Only the ledger is opened, and
-/// nothing is written.
-pub fn audit(ledger: &Path) -> Result<Audit, String> {
+/// One field in one ledger entry: the text the file held before and after it, as the ledger wrote
+/// it, with the two ways a change can come about.
+#[derive(Clone)]
+struct Change {
+    field: String,
+    /// What was there, or None when the entry recorded nothing.
+    before: Option<Vec<u8>>,
+    /// What was written, or None when the entry recorded nothing.
+    after: Option<Vec<u8>>,
+    /// The field was not in the record before this entry wrote it, so an undo takes it out again.
+    added: bool,
+    /// The entry took the field out of the record.
+    gone: bool,
+}
+
+/// One ledger entry: the record it speaks for and what it says happened to it.
+#[derive(Clone)]
+struct Cell {
+    /// The line of the records file the entry recorded, or its own place in the ledger when the
+    /// entry did not say. Only messages read it, so a merged ledger may name a line no round held.
+    line: u64,
+    /// When the entry was written, which is how the rounds of a campaign know their order.
+    at: Option<u64>,
+    /// The record's key as JSON text, which is what an undo matches on.
+    key_json: String,
+    tokens: Vec<String>,
+    changes: Vec<Change>,
+}
+
+/// What one ledger holds, read before deciding whether it can be applied: the entries that could
+/// be used, apart from the lines that could not be read at all. [`audit`] turns this into counts
+/// and [`read_ledger`] into the corrections of an undo, so a campaign inspects, reverts and merges
+/// its rounds with one reader that agrees about what an entry says.
+struct Rows {
+    file: PathBuf,
+    cells: Vec<Cell>,
+    /// The lines that hold an entry, empty lines aside, usable or not.
+    entries: u64,
+    /// The lines an undo would refuse, with what each one lacks.
+    refused: Vec<String>,
+    key: Vec<String>,
+    target: Option<PathBuf>,
+    first_at: Option<u64>,
+    last_at: Option<u64>,
+}
+
+/// Reads a ledger line by line. A line that is not an entry, or that holds no key or no change, is
+/// reported rather than fatal: a campaign wants to know what a round holds even when its file was
+/// truncated, and only the undo itself refuses to go on.
+fn rows(ledger: &Path) -> Result<Rows, String> {
     let mut file = lines(ledger)?;
-    let mut out = Audit {
-        path: ledger.to_path_buf(),
+    let mut out = Rows {
+        file: ledger.to_path_buf(),
+        cells: Vec::new(),
         entries: 0,
-        records: 0,
-        changes: 0,
-        fields: Vec::new(),
+        refused: Vec::new(),
         key: Vec::new(),
         target: None,
         first_at: None,
         last_at: None,
-        dated_from_file: false,
-        repeated: 0,
-        refused: Vec::new(),
     };
-    let mut counts: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
-    let mut seen: BTreeMap<Vec<String>, u64> = BTreeMap::new();
     let mut line = Vec::new();
     let mut at = 0u64;
     loop {
@@ -467,6 +665,9 @@ pub fn audit(ledger: &Path) -> Result<Audit, String> {
         }
         out.entries += 1;
         let oops = |what: &str| format!("line {at} {what}");
+        let time = |what: &[u8]| -> Option<u64> {
+            String::from_utf8_lossy(what).trim_ascii().parse().ok()
+        };
         let Some(fields) = object_fields(body) else {
             out.refused.push(oops("is not a JSON object"));
             continue;
@@ -477,9 +678,8 @@ pub fn audit(ledger: &Path) -> Result<Audit, String> {
                 .find(|(k, _)| k == want)
                 .map(|(_, r)| &body[r.clone()])
         };
-        if let Some(ms) =
-            field("at").and_then(|v| String::from_utf8_lossy(v).trim_ascii().parse::<u64>().ok())
-        {
+        let stamped = field("at").and_then(time);
+        if let Some(ms) = stamped {
             out.first_at = Some(out.first_at.map_or(ms, |f| f.min(ms)));
             out.last_at = Some(out.last_at.map_or(ms, |l| l.max(ms)));
         }
@@ -507,12 +707,13 @@ pub fn audit(ledger: &Path) -> Result<Audit, String> {
             out.refused.push(oops("holds no changes"));
             continue;
         };
-        let mut cells = 0u64;
+        let mut held: Vec<Change> = Vec::new();
+        let mut rough = false;
         for cell in object_entries(changes) {
             let Some(entry) = object_fields(cell) else {
                 out.refused
                     .push(oops("holds a change entry that is not an object"));
-                cells = 0;
+                rough = true;
                 break;
             };
             let value = |want: &str| -> Option<&[u8]> {
@@ -529,17 +730,18 @@ pub fn audit(ledger: &Path) -> Result<Audit, String> {
                 // in the new value, which a field set to that one character cannot tell apart.
                 None => value("after") == Some(&b"\"!\""[..]),
             };
-            let count = counts.entry(unescape(raw)).or_default();
-            count.0 += 1;
-            if added {
-                count.1 += 1;
-            } else if gone {
-                count.2 += 1;
-            }
-            cells += 1;
+            held.push(Change {
+                field: unescape(raw),
+                before: value("before").map(<[u8]>::to_vec),
+                after: value("after").map(<[u8]>::to_vec),
+                added,
+                gone,
+            });
         }
-        if cells == 0 {
-            out.refused.push(oops("holds no changes"));
+        if held.is_empty() {
+            if !rough {
+                out.refused.push(oops("holds no changes"));
+            }
             continue;
         }
         let tokens: Vec<String> = names
@@ -549,25 +751,70 @@ pub fn audit(ledger: &Path) -> Result<Audit, String> {
                 token(&raw_key[r.clone()])
             })
             .collect();
-        let times = seen.entry(tokens).or_insert(0);
+        out.cells.push(Cell {
+            line: field("line").and_then(time).unwrap_or(at),
+            at: stamped,
+            key_json: String::from_utf8_lossy(raw_key).into_owned(),
+            tokens,
+            changes: held,
+        });
+    }
+    Ok(out)
+}
+
+/// Reads a ledger for what it holds, which is a different question from the one [`from_ledger`]
+/// asks: a campaign inspects its rounds before it merges, audits or cleans them up, so the lines
+/// that cannot be applied are reported instead of ending the read. Only the ledger is opened, and
+/// nothing is written.
+pub fn audit(ledger: &Path) -> Result<Audit, String> {
+    let got = rows(ledger)?;
+    let mut counts: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
+    let mut seen: BTreeMap<&Vec<String>, u64> = BTreeMap::new();
+    let mut changes = 0u64;
+    let mut repeated = 0u64;
+    for cell in &got.cells {
+        for want in &cell.changes {
+            changes += 1;
+            let count = counts.entry(want.field.clone()).or_default();
+            count.0 += 1;
+            if want.added {
+                count.1 += 1;
+            } else if want.gone {
+                count.2 += 1;
+            }
+        }
+        let times = seen.entry(&cell.tokens).or_insert(0);
         *times += 1;
         if *times > 1 {
-            out.repeated += 1;
+            repeated += 1;
         }
-        out.changes += cells;
     }
-    out.records = seen.len() as u64;
+    let records = seen.len() as u64;
+    drop(seen);
     let mut fields: Vec<FieldStat> = counts
         .into_iter()
-        .map(|(name, (changes, added, removed))| FieldStat {
+        .map(|(name, (turns, added, removed))| FieldStat {
             name,
-            changes,
+            changes: turns,
             added,
             removed,
         })
         .collect();
     fields.sort_by(|a, b| b.changes.cmp(&a.changes).then_with(|| a.name.cmp(&b.name)));
-    out.fields = fields;
+    let mut out = Audit {
+        path: got.file,
+        entries: got.entries,
+        records,
+        changes,
+        fields,
+        key: got.key,
+        target: got.target,
+        first_at: got.first_at,
+        last_at: got.last_at,
+        dated_from_file: false,
+        repeated,
+        refused: got.refused,
+    };
     if out.first_at.is_none() {
         if let Some(ms) = file_time(ledger) {
             out.first_at = Some(ms);
@@ -591,107 +838,47 @@ fn file_time(path: &Path) -> Option<u64> {
 
 /// One ledger's round: the corrections that put the file back, and when it was written.
 struct Round {
-    /// The ledger it was read from, so a complaint about it can name the file and not a slot.
-    file: PathBuf,
-    /// The `at` of its first entry, which is how two ledgers know which round came first.
+    /// The `at` of the ledger's first entry, which is how two ledgers know which round came first.
     stamp: Option<u64>,
     undo: Undo,
+    /// The entries themselves, which is what a merge folds. The undo above is what the same entries
+    /// mean to a revert, so a ledger is read once and answers both questions.
+    rows: Rows,
 }
 
-/// Reads one ledger into the round it describes.
+/// Reads one ledger into the round it describes: the corrections that put its file back, and when
+/// the round was written. A ledger with a line it cannot read is refused whole, because half an
+/// undo leaves a campaign in a state no round of it describes.
 fn read_ledger(ledger: &Path) -> Result<Round, String> {
+    let got = rows(ledger)?;
+    if !got.refused.is_empty() {
+        let name = ledger.display();
+        return Err(got
+            .refused
+            .iter()
+            .map(|line| format!("“{name}” {line}"))
+            .collect::<Vec<_>>()
+            .join("\n"));
+    }
+    if got.key.is_empty() {
+        return Err(format!("“{}” holds nothing to undo", ledger.display()));
+    }
     let mut fixes: Vec<Fix> = Vec::new();
     let mut index: BTreeMap<Vec<String>, usize> = BTreeMap::new();
-    let mut key: Option<Vec<String>> = None;
-    let mut target: Option<PathBuf> = None;
-    let mut stamp: Option<u64> = None;
-    let mut bad: Vec<String> = Vec::new();
-    let mut file = lines(ledger)?;
-    let mut line = Vec::new();
-    let mut at = 0u64;
-    loop {
-        line.clear();
-        if read_line(&mut file, ledger, &mut line)? == 0 {
-            break;
-        }
-        at += 1;
-        let body = strip_break(&line);
-        if body.trim_ascii().is_empty() {
-            continue;
-        }
-        let oops = |what: &str| format!("“{}” line {at} {what}", ledger.display());
-        let Some(fields) = object_fields(body) else {
-            bad.push(oops("is not a JSON object"));
-            continue;
-        };
-        let field = |want: &str| -> Option<&[u8]> {
-            fields
-                .iter()
-                .find(|(k, _)| k == want)
-                .map(|(_, r)| &body[r.clone()])
-        };
-        let Some(raw_key) = field("key") else {
-            bad.push(oops("holds no key"));
-            continue;
-        };
-        let Some(key_fields) = object_fields(raw_key) else {
-            bad.push(oops("holds a key that is not an object"));
-            continue;
-        };
-        let names: Vec<String> = key_fields.iter().map(|(k, _)| k.clone()).collect();
-        match &key {
-            None => key = Some(names.clone()),
-            Some(have) if *have != names => bad.push(oops("was written with another key")),
-            _ => {}
-        }
-        if target.is_none() {
-            target = field("file")
-                .filter(|v| !v.trim_ascii().is_empty())
-                .map(|v| PathBuf::from(unescape(v)));
-        }
-        if stamp.is_none() {
-            stamp = field("at")
-                .and_then(|v| String::from_utf8_lossy(v).trim_ascii().parse::<u64>().ok());
-        }
-        let Some(changes) = field("changes") else {
-            bad.push(oops("holds no changes"));
-            continue;
-        };
+    for cell in &got.cells {
         let mut back = Vec::new();
-        for cell in object_entries(changes) {
-            let Some(entry) = object_fields(cell) else {
-                bad.push(oops("holds a change entry that is not an object"));
-                continue;
-            };
-            let value = |want: &str| -> Option<&[u8]> {
-                entry
-                    .iter()
-                    .find(|(k, _)| k == want)
-                    .map(|(_, r)| &cell[r.clone()][..])
-            };
-            let Some(raw) = value("field") else { continue };
-            let added = value("added") == Some(&b"true"[..]);
+        for want in &cell.changes {
             // A field the repair took out still has its old value recorded in `before`, which is
             // what an undo writes back; only one that was not there before has nothing to return.
-            let back_value = match value("before") {
-                Some(before) if !added => Value::Set(before.to_vec()),
+            let value = match (&want.before, want.added) {
+                (Some(before), false) => Value::Set(before.clone()),
                 _ => Value::Remove,
             };
-            back.push((unescape(raw), back_value));
+            back.push((want.field.clone(), value));
         }
-        if back.is_empty() {
-            continue;
-        }
-        let tokens: Vec<String> = names
-            .iter()
-            .map(|n| {
-                let (_, r) = key_fields.iter().find(|(k, _)| k == n).expect("just read");
-                token(&raw_key[r.clone()])
-            })
-            .collect();
         // A ledger appended to over several rounds states a key more than once. The first entry
         // holds the oldest values, and those are what an undo should write back.
-        if let Some(&i) = index.get(&tokens) {
+        if let Some(&i) = index.get(&cell.tokens) {
             let old = &mut fixes[i];
             for (field, value) in back {
                 if !old.fields.iter().any(|(n, _)| *n == field) {
@@ -700,26 +887,24 @@ fn read_ledger(ledger: &Path) -> Result<Round, String> {
             }
             continue;
         }
-        index.insert(tokens.clone(), fixes.len());
+        index.insert(cell.tokens.clone(), fixes.len());
         fixes.push(Fix {
-            line: at,
+            line: cell.line,
             from: None,
-            key: tokens,
-            key_json: String::from_utf8_lossy(raw_key).into_owned(),
+            key: cell.tokens.clone(),
+            key_json: cell.key_json.clone(),
             present: true,
             fields: back,
         });
     }
-    if !bad.is_empty() {
-        return Err(bad.join("\n"));
-    }
-    let Some(key) = key else {
-        return Err(format!("“{}” holds nothing to undo", ledger.display()));
-    };
     Ok(Round {
-        file: ledger.to_path_buf(),
-        stamp,
-        undo: Undo { fixes, key, target },
+        stamp: got.first_at,
+        undo: Undo {
+            fixes,
+            key: got.key.clone(),
+            target: got.target.clone(),
+        },
+        rows: got,
     })
 }
 
@@ -2008,6 +2193,155 @@ mod tests {
         assert_eq!(audit(&before).unwrap().fields[0].removed, 1);
         put(&now, &entry(",\"gone\":true"));
         assert_eq!(audit(&now).unwrap().fields[0].removed, 1);
+    }
+
+    /// Three rounds of a campaign folded into one ledger: it holds each record once, with what the
+    /// oldest round found and what the newest left, and undoing from it moves the same bytes back as
+    /// undoing from the three files does.
+    #[test]
+    fn the_rounds_of_a_campaign_fold_into_one_ledger() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let key = vec![String::from("id")];
+        let first = "{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n{\"id\":3,\"q\":\"c\"}\n";
+        put(&target, first);
+        let rounds = [
+            ("p1.jsonl", "{\"id\":1,\"q\":\"A\",\"note\":\"x\"}\n"),
+            (
+                "p2.jsonl",
+                "{\"id\":1,\"q\":\"AA\"}\n{\"id\":2,\"q\":\"BB\"}\n",
+            ),
+            ("p3.jsonl", "{\"id\":3,\"q\":\"CC\"}\n"),
+        ];
+        let ledgers: Vec<PathBuf> = rounds
+            .iter()
+            .map(|(name, patch)| {
+                let patches = d.path().join(name);
+                let ledger = d.path().join(name.replace(".jsonl", "-l.jsonl"));
+                put(&patches, patch);
+                let want = load(&patches, &key).unwrap();
+                in_place(
+                    &target,
+                    &want,
+                    &key,
+                    Some(&ledger),
+                    false,
+                    &Watch::default(),
+                    || None,
+                )
+                .unwrap();
+                ledger
+            })
+            .collect();
+        let file = d.path().join("all.jsonl");
+        let got = merge_ledgers(&ledgers, &file, false).unwrap();
+        // One entry per record, four field changes, and the record two rounds moved folded once.
+        assert_eq!((got.records, got.changes, got.folded), (3, 4, 1), "{got:?}");
+        assert_eq!(got.key, key);
+        assert_eq!(got.target.as_deref(), Some(target.as_path()));
+        assert_eq!(got.from, ledgers);
+        let whole = from_ledgers(&ledgers).unwrap();
+        let one = from_ledger(&file).unwrap();
+        assert_eq!(whole.fixes, one.fixes);
+        assert_eq!(whole.key, one.key);
+        assert_eq!(whole.target, one.target);
+        // The merged file is a ledger like any other, so an audit reads it without knowing.
+        let audit = audit(&file).unwrap();
+        assert_eq!(
+            (audit.entries, audit.records, audit.changes, audit.repeated),
+            (3, 3, 4, 0),
+            "{audit:?}"
+        );
+        assert!(audit.refused.is_empty(), "{:?}", audit.refused);
+        in_place(
+            &target,
+            &one.fixes,
+            &one.key,
+            None,
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), first);
+    }
+
+    /// A merge does not eat a round: it refuses to write over a ledger it was given as an input, and
+    /// over one that already holds records unless it is told to.
+    #[test]
+    fn a_merge_refuses_to_lose_a_ledger_it_was_given() {
+        let d = dir();
+        let entry = |at: u64, file: &str, before: &str| {
+            format!(
+                "{{\"at\":{at},\"file\":\"{file}\",\"line\":1,\"key\":{{\"id\":1}},\"changes\":[{{\"field\":\"q\",\"before\":\"{before}\",\"after\":\"z\",\"added\":false}}]}}\n"
+            )
+        };
+        let one = d.path().join("l1.jsonl");
+        let two = d.path().join("l2.jsonl");
+        put(&one, &entry(5, "r.jsonl", "a"));
+        put(&two, &entry(6, "r.jsonl", "z"));
+        let e = merge_ledgers(&[one.clone(), two.clone()], &one, false).unwrap_err();
+        assert!(e.contains("one of the ledgers"), "{e}");
+        let three = d.path().join("l3.jsonl");
+        put(&three, &entry(8, "r.jsonl", "y"));
+        let e = merge_ledgers(&[one.clone(), two.clone()], &three, false).unwrap_err();
+        assert!(e.contains("--force"), "{e}");
+        let got = merge_ledgers(&[one.clone(), two], &three, true).unwrap();
+        assert_eq!((got.records, got.changes, got.folded), (1, 1, 1), "{got:?}");
+        // Two rounds moved one field, so the merged file states it once: the value the oldest of
+        // them found there is what an undo returns to.
+        let undo = from_ledger(&three).unwrap();
+        assert_eq!(
+            undo.fixes[0].fields,
+            vec![(String::from("q"), Value::Set(b"\"a\"".to_vec()))]
+        );
+        // Rounds that repaired two different files cannot be folded into one write.
+        let four = d.path().join("l4.jsonl");
+        put(&four, &entry(9, "s.jsonl", "b"));
+        let e = merge_ledgers(&[one, four], &d.path().join("m.jsonl"), false).unwrap_err();
+        assert!(e.contains("one write"), "{e}");
+    }
+
+    /// A campaign whose rounds carried no time still merges, and the ledger it writes is dated by
+    /// itself rather than by a stamp no round recorded.
+    #[test]
+    fn a_merge_of_unstamped_rounds_leaves_the_date_to_the_file() {
+        let d = dir();
+        let one = d.path().join("l1.jsonl");
+        let two = d.path().join("l2.jsonl");
+        put(
+            &one,
+            "{\"file\":\"r.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"z\",\"added\":false}]}\n",
+        );
+        put(
+            &two,
+            "{\"file\":\"r.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"n\",\"before\":null,\"after\":2,\"added\":true}]}\n",
+        );
+        let file = d.path().join("all.jsonl");
+        let got = merge_ledgers(&[one, two], &file, false).unwrap();
+        assert_eq!((got.records, got.changes, got.folded), (1, 2, 1), "{got:?}");
+        assert!(got.first_at.is_none() && got.last_at.is_none(), "{got:?}");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("\"at\":"), "{text}");
+        assert!(text.contains("\"gone\":false"), "{text}");
+        let audit = audit(&file).unwrap();
+        assert!(audit.dated_from_file, "{audit:?}");
+        assert_eq!(
+            audit
+                .fields
+                .iter()
+                .map(|f| (f.name.as_str(), f.added))
+                .collect::<Vec<_>>(),
+            vec![("n", 1), ("q", 0)]
+        );
+        let undo = from_ledger(&file).unwrap();
+        assert_eq!(
+            undo.fixes[0].fields,
+            vec![
+                (String::from("q"), Value::Set(b"\"a\"".to_vec())),
+                (String::from("n"), Value::Remove),
+            ]
+        );
     }
 
     #[test]

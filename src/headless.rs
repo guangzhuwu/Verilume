@@ -295,14 +295,18 @@ COMMAND --help (or -h) prints only that command's part of this help;
         report goes to stderr. Exit code 1 when no key matched, or when
         --verify finds a correction the file does not hold.
 
-  ledger LEDGER [LEDGER...]
+  ledger LEDGER [LEDGER...] [--merge -o OUT] [--force]
         Reads what --ledger FILE recorded, without opening the records
         file: the file each round repaired (and whether it is there now), the
         key its records were found by, how many records and which fields it
         can put back, when the round was written, which records a later entry
-        changed again, and which lines an undo would refuse. It writes
-        nothing; --json gives one record per ledger. Exit code 1 when none of
-        them holds a record.
+        changed again, and which lines an undo would refuse. Without --merge
+        it writes nothing and --json gives one record per ledger, and exits 1
+        when none of them holds a record. --merge folds the ledgers into one
+        in OUT, oldest round first, so the whole campaign is undone or
+        archived as a single file; the rounds it read are left alone, a OUT
+        that already holds a ledger needs --force, and a round with nothing to
+        undo is an error rather than an empty file.
 
   ask FILE QUESTION... [--plan] [--json] [--provider ID] [--model M]
           [--url URL] [--workspace ID] [--steps N] [--settings FILE]
@@ -2649,9 +2653,11 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
     })
 }
 /// Reads the ledgers a repair campaign wrote and says what each one holds, without opening the
-/// records file: a round is judged by what was recorded, not by what the file says now.
+/// records file: a round is judged by what was recorded, not by what the file says now. With
+/// `--merge` the rounds add up into one ledger instead, which is what lets the files of a campaign
+/// that finished be archived together.
 fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
-    let a = Args::parse(args, &[], &[])?;
+    let a = Args::parse(args, &["--merge", "--force"], &["-o", "--output"])?;
     if a.rest.is_empty() {
         return fail("needs LEDGER, the file --ledger wrote");
     }
@@ -2671,6 +2677,83 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
         )
     };
     let mut records = 0u64;
+    if a.flag(&["--merge"]) {
+        let Some(where_) = a.opt(&["-o", "--output"]) else {
+            return fail("--merge writes a ledger, which -o OUT names");
+        };
+        let rounds: Vec<PathBuf> = a.rest.iter().map(PathBuf::from).collect();
+        let got = crate::repair::merge_ledgers(&rounds, Path::new(where_), a.flag(&["--force"]))
+            .map_err(Fail)?;
+        if json() {
+            let rec = serde_json::json!({
+                "merged": display_path(Path::new(where_)),
+                "records": got.records,
+                "changes": got.changes,
+                "folded": got.folded,
+                "key": got.key,
+                "file": got.target.as_ref().map(|t| display_path(t)),
+                "there": got.target.as_ref().is_some_and(|t| t.exists()),
+                "first_at": got.first_at,
+                "last_at": got.last_at,
+                "from": got.from.iter().map(|p| display_path(p)).collect::<Vec<_>>(),
+            });
+            writeln!(out, "{rec}")?;
+            return Ok(if got.records == 0 { 1 } else { 0 });
+        }
+        let ledgers = got.from.len();
+        writeln!(
+            out,
+            "“{}”: merged {ledgers} {}, {} {}, {} {}",
+            display_path(Path::new(where_)),
+            word(ledgers as u64, "ledger", "ledgers"),
+            got.records,
+            word(got.records, "record", "records"),
+            got.changes,
+            word(got.changes, "change", "changes")
+        )?;
+        let from: Vec<String> = got.from.iter().map(|p| display_path(p)).collect();
+        writeln!(out, "  from: {}", from.join(", "))?;
+        match &got.target {
+            None => writeln!(out, "  repaired: the ledgers do not say")?,
+            Some(t) => {
+                let where_ = display_path(t);
+                match std::fs::metadata(t) {
+                    Ok(m) => writeln!(
+                        out,
+                        "  repaired: {where_} (there, {})",
+                        human_bytes(m.len())
+                    )?,
+                    Err(_) => writeln!(out, "  repaired: {where_} (not found here)")?,
+                }
+            }
+        }
+        if got.key.is_empty() {
+            writeln!(out, "  key: not recorded")?;
+        } else {
+            writeln!(out, "  key: {}", got.key.join(", "))?;
+        }
+        match (got.first_at, got.last_at) {
+            (None, _) => writeln!(out, "  written: the entries carry no time")?,
+            (Some(f), Some(l)) if l != f => writeln!(out, "  written: {} to {} UTC", at(f), at(l))?,
+            (Some(f), _) => writeln!(out, "  written: {} UTC", at(f))?,
+        }
+        if got.folded > 0 {
+            writeln!(
+                out,
+                "  folded: {} {} changed again by a later round, which the file states once",
+                got.folded,
+                word(got.folded, "record", "records")
+            )?;
+        }
+        if let Some(t) = got.target.as_deref().filter(|_| got.records > 0) {
+            let rounds = display_path(t);
+            writeln!(
+                out,
+                "  undo with: bigtext-cli repair {rounds} --revert {where_}"
+            )?;
+        }
+        return Ok(if got.records == 0 { 1 } else { 0 });
+    }
     for (n, name) in a.rest.iter().enumerate() {
         let path = Path::new(name);
         let got = crate::repair::audit(path).map_err(Fail)?;
@@ -6183,6 +6266,113 @@ mod tests {
         );
         let (code, _, _) = run_args(&["repair", &rec, "--revert", &rough]);
         assert_eq!(code, 2, "the same line stops an undo");
+    }
+
+    /// The other half of a campaign's housekeeping: several rounds folded into one file that an undo
+    /// reads in their place, which is what lets the round files be archived together.
+    #[test]
+    fn ledger_merges_a_campaign_into_one_round() {
+        let d = tempfile::tempdir().unwrap();
+        let first = b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\",\"x\":9}\n";
+        let rec = file(&d, "rec.jsonl", first);
+        let p1 = file(&d, "p1.jsonl", b"{\"id\":1,\"q\":\"A\"}\n");
+        let p2 = file(
+            &d,
+            "p2.jsonl",
+            b"{\"id\":1,\"q\":\"AA\",\"n\":1}\n{\"id\":2,\"x\":\"!\"}\n",
+        );
+        let l1 = file(&d, "l1.jsonl", b"");
+        let l2 = file(&d, "l2.jsonl", b"");
+        for (p, l) in [(&p1, &l1), (&p2, &l2)] {
+            let (code, _, err) =
+                run_args(&["repair", &rec, "--patches", p, "--ledger", l, "--in-place"]);
+            assert_eq!(code, 0, "{err}");
+        }
+        let all = format!("{}/all.jsonl", d.path().display());
+        // An option that writes a file names it first.
+        let (code, _, err) = run_args(&["ledger", &l1, &l2, "--merge"]);
+        assert_eq!((code, err.contains("-o OUT")), (2, true), "{err}");
+        let (code, out, err) = run_args(&["ledger", &l1, &l2, "--merge", "-o", &all]);
+        assert_eq!(code, 0, "{err}");
+        for want in [
+            "merged 2 ledgers, 2 records, 3 changes",
+            "from: ",
+            "key: id",
+            "folded: 1 record changed again",
+        ] {
+            assert!(out.contains(want), "{out}");
+        }
+        assert!(
+            out.lines()
+                .any(|l| l.starts_with("  undo with:") && l.ends_with("all.jsonl")),
+            "{out}"
+        );
+        let v = json_of(&["ledger", &all, "--json"]);
+        assert_eq!(
+            (
+                v["entries"].as_u64(),
+                v["records"].as_u64(),
+                v["changes"].as_u64()
+            ),
+            (Some(2), Some(2), Some(3)),
+            "{v}"
+        );
+        // The rounds it folded, in the order they were written, and nothing guessed about them.
+        let more = format!("{}/more.jsonl", d.path().display());
+        let v = json_of(&["ledger", &l2, &l1, "--merge", "-o", &more, "--json"]);
+        assert_eq!(v["folded"], 1, "{v}");
+        assert_eq!(v["records"], 2, "{v}");
+        let from = v["from"].as_array().unwrap().clone();
+        assert!(
+            from.len() == 2
+                && from[0].as_str().is_some_and(|f| f.ends_with("l1.jsonl"))
+                && from[1].as_str().is_some_and(|f| f.ends_with("l2.jsonl")),
+            "{v}"
+        );
+        // One file puts the whole campaign back, byte for byte as the rounds together did.
+        let (code, _, err) = run_args(&["repair", &rec, "--revert", &all, "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            std::fs::read(&rec).unwrap(),
+            first,
+            "one undo ends the campaign"
+        );
+        // A merge does not eat a round it was given, and it does not quietly replace one.
+        let (code, _, err) = run_args(&["ledger", &l1, "--merge", "-o", &l1]);
+        assert_eq!(
+            (code, err.contains("one of the ledgers")),
+            (2, true),
+            "{err}"
+        );
+        let (code, _, err) = run_args(&["ledger", &l1, &l2, "--merge", "-o", &all]);
+        assert_eq!((code, err.contains("--force")), (2, true), "{err}");
+        assert_eq!(
+            std::fs::read(&rec).unwrap(),
+            first,
+            "a refused merge writes nothing"
+        );
+        // Rounds that repaired two different files cannot be folded into one write.
+        let other = file(&d, "other.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let l3 = file(&d, "l3.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &other,
+            "--patches",
+            &p1,
+            "--ledger",
+            &l3,
+            "--in-place",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let (code, _, err) = run_args(&[
+            "ledger",
+            &l1,
+            &l3,
+            "--merge",
+            "-o",
+            &format!("{}/m.jsonl", d.path().display()),
+        ]);
+        assert_eq!((code, err.contains("one write")), (2, true), "{err}");
     }
 
     /// The mark a rename would step over: `--in-place` asks the file itself, and `--force` is the

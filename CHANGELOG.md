@@ -62,6 +62,13 @@ All notable changes to BigText. Each release on
   A ledger line now also says which fields the repair took out (`"gone":true`), which the marker
   in `after` could not tell apart from a field whose value is the single character `!`; a ledger
   written without the flag is read as it was.
+  **`ledger LEDGER… --merge -o OUT`** folds the rounds of a campaign into one ledger: for each
+  record it keeps what the oldest round found there and what the newest left there, so a single
+  `repair --revert OUT` puts the file back the way reverting every round does and one file is what
+  gets archived. The rounds it read are left alone, one that repaired a different file or was
+  written with another key is refused, and an OUT that already holds a ledger is written over only
+  with `--force`. Reading a ledger, undoing from one and merging several now share a single reader,
+  so all three agree about what an entry says.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and

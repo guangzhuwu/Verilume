@@ -69,7 +69,7 @@ bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--in
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
-bigtext-cli ledger LEDGER [LEDGER...]                          what a repair's undo records hold, read without the file
+bigtext-cli ledger LEDGER [LEDGER...] [--merge -o OUT] [--force]  a repair's undo records, read or folded into one
 bigtext-cli gaps FILE [--min 30s]                              time gaps, with line numbers
 bigtext-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
 bigtext-cli compare-logs BEFORE AFTER [--top N]                 before / after a deploy, as Markdown
@@ -132,6 +132,12 @@ stdout carries, so the report of the run goes to stderr.
 whether it is still there, the key its records were found by, how many records and which fields it
 can put back, when it was written, which records a later entry changed again, and the lines an undo
 would refuse. It writes nothing, and exits 1 when none of the ledgers named holds a record.
+`--merge -o OUT` folds the ledgers into one, which is what lets the files of a campaign that
+finished be archived together: the entry it writes for a record holds what the oldest round found
+there and what the newest left there, so `--revert OUT` puts the file back the way `--revert` given
+every round does, and `ledger OUT` reads the result like any other ledger. The rounds it read are
+left alone; a ledger that is one of them, and one that already holds records, are both refused
+(`--force` over the second), and a round with nothing to undo is an error rather than an empty file.
 `case CASE add` creates the case file when it is missing (`--title TEXT` names it) and adds `N`
 lines from `LINE` on; `check` reads only each file's start and the evidence's bytes, and
 `--relocate` moves the lines it finds again to where they are now and saves the case.
