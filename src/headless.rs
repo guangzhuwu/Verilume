@@ -266,19 +266,27 @@ COMMAND --help (or -h) prints only that command's part of this help;
         The header and lines before the table (sep=;, comments) are detected;
         --header / --no-header, --skip N and --quote ' override that (also
         for validate).
-  repair TARGET --patches PATCH [-o OUT | --in-place [--bak] [--force]]
+  repair TARGET --patches PATCH [--patches PATCH...]
+          [-o OUT | --in-place [--bak] [--force]]
           [--key F[,F...]] [--dry-run] [--verify]
-          [--ledger FILE] [--revert LEDGER]
+          [--ledger FILE] [--revert LEDGER [--revert LEDGER...]]
         Corrects records in a JSON Lines file by key (id, or a comma list for
         a composite key): PATCH holds the records as they should be, and each
         line of the target replaces only the fields its patch names, leaving
-        the rest of the file byte for byte as written. A key that two records
+        the rest of the file byte for byte as written. --patches can be given
+        more than once, and the files are merged into one set of corrections
+        before the target is read, so the rounds of a campaign are applied
+        with a single pass; two files that say different things about one
+        field are an error naming both of them. A key that two records
         share, a patch that disagrees with itself, or a record that names a
         field twice is left alone and named on stderr. The result is read back
         and checked before it replaces anything, and a file marked read-only
         is not written at all (--force anyway). --ledger FILE records each
         change so --revert LEDGER puts the old values back; a ledger also
-        carries the corrections, so --patches can be dropped with it. Running
+        carries the corrections, so --patches can be dropped with it. --revert
+        too can be given more than once, which undoes several rounds with one
+        write, oldest recorded value first; ledgers that repaired different
+        files, or were written with a different key, are refused. Running
         it again changes nothing. --dry-run reports and writes nothing;
         --verify asks the other question, whether the file says what the
         corrections say, and names the keys that disagree or are gone. --json
@@ -2326,17 +2334,23 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
             "--revert",
         ],
     )?;
-    let undo = match a.opt(&["--revert"]) {
-        Some(l) => {
-            if a.opt(&["--patches"]).is_some() {
-                return fail("--revert takes the corrections from the ledger; drop --patches");
-            }
-            if a.opt(&["--key"]).is_some() {
-                return fail("--revert takes the key from the ledger; drop --key");
-            }
-            Some(crate::repair::from_ledger(Path::new(l)).map_err(Fail)?)
+    let ledgers: Vec<PathBuf> = a
+        .all(&["--revert"])
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    if !ledgers.is_empty() {
+        if a.opt(&["--patches"]).is_some() {
+            return fail("--revert takes the corrections from the ledger; drop --patches");
         }
-        None => None,
+        if a.opt(&["--key"]).is_some() {
+            return fail("--revert takes the key from the ledger; drop --key");
+        }
+    }
+    let undo = if ledgers.is_empty() {
+        None
+    } else {
+        Some(crate::repair::from_ledgers(&ledgers).map_err(Fail)?)
     };
     let key = match &undo {
         Some(u) => u.key.clone(),
@@ -2352,11 +2366,15 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
     if key.is_empty() {
         return fail("--key names no field");
     }
-    let patches = a.opt(&["--patches"]).map(PathBuf::from);
-    let fixes = match (&undo, &patches) {
+    let patches: Vec<PathBuf> = a
+        .all(&["--patches"])
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    let fixes = match (&undo, patches.is_empty()) {
         (Some(u), _) => u.fixes.clone(),
-        (None, Some(p)) => crate::repair::load(p, &key).map_err(Fail)?,
-        (None, None) => return fail("needs --patches PATCH, or --revert LEDGER"),
+        (None, false) => crate::repair::load_many(&patches, &key).map_err(Fail)?,
+        (None, true) => return fail("needs --patches PATCH, or --revert LEDGER"),
     };
     let target = match a.rest.first() {
         Some(t) => PathBuf::from(t),
@@ -2408,6 +2426,8 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
                     "file": target.display().to_string(),
                     "key": key,
                     "verify": true,
+                    "patches": patches.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+                    "revert": ledgers.iter().map(|l| l.display().to_string()).collect::<Vec<_>>(),
                     "checked": fixes.len(),
                     "ok": check.is_ok(),
                     "wrong": check.wrong,
@@ -2415,14 +2435,22 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
                         "key": serde_json::from_str(&f.key_json)
                             .unwrap_or_else(|_| serde_json::Value::String(f.key_json.clone())),
                         "patch_line": f.line,
+                        "patch": f.from.as_ref().map(|p| p.display().to_string()),
                         "was_there": f.present,
                     })).collect::<Vec<_>>(),
                 })
             )?;
         } else {
+            // Several sources are worth naming: the reader of an audit wants to know that the
+            // rounds were merged, not that one file said all of this.
+            let many = match (patches.len(), ledgers.len()) {
+                (0, n) if n > 1 => format!(" from {n} ledgers"),
+                (n, 0) if n > 1 => format!(" from {n} patch files"),
+                _ => String::new(),
+            };
             writeln!(
                 out,
-                "{} correction{} checked against {}",
+                "{} correction{} checked against {}{many}",
                 fixes.len(),
                 if fixes.len() == 1 { "" } else { "s" },
                 display_path(&target)
@@ -2540,7 +2568,8 @@ fn cmd_repair(args: &[String], out: &mut dyn Write) -> Res<i32> {
             serde_json::json!({
                 "file": target.display().to_string(),
                 "key": key,
-                "patches": patches.as_ref().map(|p| p.display().to_string()),
+                "patches": patches.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+                "revert": ledgers.iter().map(|l| l.display().to_string()).collect::<Vec<_>>(),
                 "records": outcome.records,
                 "repaired": outcome.applied.len(),
                 "already": outcome.already,
@@ -5660,6 +5689,127 @@ mod tests {
                 "{extra:?}: {err}"
             );
         }
+    }
+
+    /// A campaign writes its corrections in rounds. Naming the rounds at once reads and writes the
+    /// records file once instead of once per round, and one revert from the round ledgers puts the
+    /// bytes back that the campaign started with.
+    #[test]
+    fn repair_merges_the_rounds_of_a_campaign_into_one_pass() {
+        let d = tempfile::tempdir().unwrap();
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let original = "{\"id\":1,\"q\":\"a\",\"n\":1}\n{\"id\":2,\"q\":\"b\"}\n";
+        let rec = file(&d, "rec.jsonl", original.as_bytes());
+        let one = file(&d, "p1.jsonl", b"{\"id\":1,\"q\":\"A\"}\n");
+        let two = file(
+            &d,
+            "p2.jsonl",
+            b"{\"id\":1,\"n\":2}\n{\"id\":2,\"q\":\"B\"}\n",
+        );
+        let led = format!("{}/led.jsonl", d.path().display());
+        let (code, out, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &one,
+            "--patches",
+            &two,
+            "--in-place",
+            "--ledger",
+            &led,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.contains("repaired 2 records of 2"),
+            "both rounds land together: {out}"
+        );
+        assert_eq!(
+            read("rec.jsonl"),
+            "{\"id\":1,\"q\":\"A\",\"n\":2}\n{\"id\":2,\"q\":\"B\"}\n"
+        );
+        assert_eq!(
+            read("led.jsonl").lines().count(),
+            2,
+            "one ledger line per record changed, whatever patch it came from"
+        );
+        // The audit reads both rounds too, and says which files it checked them from.
+        let v = json_of(&[
+            "repair",
+            &rec,
+            "--patches",
+            &one,
+            "--patches",
+            &two,
+            "--verify",
+            "--json",
+        ]);
+        assert_eq!(
+            (
+                v["ok"].as_bool(),
+                v["checked"].as_u64(),
+                v["patches"].as_array().map(|p| p.len())
+            ),
+            (Some(true), Some(2), Some(2)),
+            "{v}"
+        );
+        // Two rounds kept apart leave two ledgers, and naming both undoes both with one write.
+        std::fs::write(d.path().join("rec.jsonl"), original.as_bytes()).unwrap();
+        let l1 = format!("{}/l1.jsonl", d.path().display());
+        let l2 = format!("{}/l2.jsonl", d.path().display());
+        for (patch, ledger) in [(&one, &l1), (&two, &l2)] {
+            assert_eq!(
+                run_args(&[
+                    "repair",
+                    &rec,
+                    "--patches",
+                    patch,
+                    "--in-place",
+                    "--ledger",
+                    ledger
+                ])
+                .0,
+                0,
+                "{patch}"
+            );
+        }
+        assert_eq!(
+            read("rec.jsonl"),
+            "{\"id\":1,\"q\":\"A\",\"n\":2}\n{\"id\":2,\"q\":\"B\"}\n"
+        );
+        assert_eq!(
+            run_args(&[
+                "repair",
+                &rec,
+                "--revert",
+                &l1,
+                "--revert",
+                &l2,
+                "--in-place"
+            ])
+            .0,
+            0
+        );
+        assert_eq!(read("rec.jsonl"), original, "the campaign is undone whole");
+        // Rounds that contradict each other are refused before the file is opened for writing.
+        let third = file(&d, "p3.jsonl", b"{\"id\":1,\"q\":\"other\"}\n");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &one,
+            "--patches",
+            &third,
+            "--in-place",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("two different things"), "{err}");
+        assert!(err.contains("p1.jsonl"), "{err}");
+        assert!(err.contains("p3.jsonl"), "{err}");
+        assert_eq!(
+            read("rec.jsonl"),
+            original,
+            "a refused merge writes nothing"
+        );
     }
 
     /// What a repair will not guess about: a key it cannot find and a key two records share.

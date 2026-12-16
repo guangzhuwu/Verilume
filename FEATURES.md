@@ -569,6 +569,13 @@ keyboard shortcuts.
   the system marks read-only is not swapped at all unless `--force` says so,
   `--ledger FILE` records every change so `--revert LEDGER` puts the old values back, `--dry-run`
   reports without writing, and running a repair again changes nothing.
+  The rounds of a campaign can also be named at once: **`--patches` repeated for each patch file**
+  merges them into one set of corrections before the records file is read, so five rounds cost one
+  pass over a large file instead of five, and two patches that say different things about one field
+  of one record are refused with both files and both lines named instead of settled by the order
+  they were read in. **`--revert` repeated for each ledger** undoes all of those rounds with a
+  single write, oldest recorded value first, and refuses ledgers written with another key or about
+  another file, since one write cannot answer for both.
   **`--verify`** asks the question after the rounds are merged: does the file say what the
   corrections say? It writes nothing and names the keys that still disagree, the ones no record
   holds, and the ones whose record went away after the ledger wrote them (`--json` for one record

@@ -65,7 +65,7 @@ bigtext-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] [
 bigtext-cli parquet FILE [--json]                              a Parquet / Arrow file's columns, statistics, row groups
 bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
-bigtext-cli repair TARGET --patches PATCH [--key id] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER]
+bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
@@ -115,7 +115,13 @@ refuses a file another program changed while it ran or one the system marks read
 appends every change with the value that was there before it, which is what `--revert LEDGER`
 writes back; the line goes into the ledger before the file is swapped, so a change that cannot be
 recorded does not happen. A campaign goes and comes again
-record for record; a ledger is a patch file too, so `--patches` is not needed with it. `--dry-run`
+record for record; a ledger is a patch file too, so `--patches` is not needed with it. Rounds can
+also come at once: `--patches` given for each patch file merges them into one set of corrections
+before the records file is read, so a campaign of five rounds is one pass over a big file instead
+of five, and two patches about one field of one record are refused with both files named rather
+than resolved by the order they were read in. `--revert` is repeated the same way, which puts every
+round back with a single write, oldest recorded value first — ledgers written with a different key,
+or about a different file, are refused, because one write cannot answer for both. `--dry-run`
 reports and writes nothing. `--verify` asks the question a merged campaign asks afterwards: does the
 file say what the corrections say? It writes nothing, names the keys that still disagree, the ones
 the file never held, and the ones whose record has gone since the ledger wrote them; `--json` gives

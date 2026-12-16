@@ -37,7 +37,14 @@ All notable changes to BigText. Each release on
   checked once more where it stands. `--ledger FILE` records each change with the value that was
   there before it, and the record goes in *before* the swap, so a change that cannot be recorded
   does not happen at all; `--revert LEDGER` then puts the old records back — after two campaigns, the
-  values from before the first one. `--dry-run` reports without writing; `--json` gives the counts
+  values from before the first one. The rounds can be named at once: `--patches` repeated for each
+  patch file merges them into one set of corrections before the records file is read, so five
+  rounds cost one pass over a large file instead of five, and two patches that say different things
+  about one field of one record are refused with both files and lines named rather than settled by
+  the order they were read in. `--revert` repeated for each ledger undoes those rounds with one
+  write, oldest recorded value first, and refuses ledgers written with another key or about another
+  file; entries are stamped in milliseconds, so two rounds written in the same second still know
+  which came first. `--dry-run` reports without writing; `--json` gives the counts
   and every change as one record. Where a run has no `-o`, `--in-place` or `--dry-run`, its stdout
   is the repaired records alone, so the report of what changed goes to stderr.
   **`repair --verify`** answers the question a campaign asks once its rounds are merged: does the

@@ -37,6 +37,9 @@ pub enum Value {
 pub struct Fix {
     /// The line of the patch file it came from, for messages.
     pub line: u64,
+    /// The patch file it came from, or None when a ledger wrote it. Two files that disagree about
+    /// a field of one record name themselves rather than a bare line number.
+    pub from: Option<PathBuf>,
     /// The key values as the tokens that match records, in `--key` order.
     pub key: Vec<String>,
     /// The key as JSON text, for reports and for the ledger an undo is read from.
@@ -88,6 +91,7 @@ pub struct Outcome {
 }
 
 /// What a ledger holds: the corrections that put a file back, and the key they were made with.
+#[derive(Debug)]
 pub struct Undo {
     pub fixes: Vec<Fix>,
     pub key: Vec<String>,
@@ -175,8 +179,31 @@ fn utf16(head: &[u8]) -> bool {
 /// Reads the patch file. Two records for one key are merged field by field; two that disagree
 /// about a field are an error rather than a guess about which one wins.
 pub fn load(patches: &Path, key: &[String]) -> Result<Vec<Fix>, String> {
-    let mut fixes: Vec<Fix> = Vec::new();
+    let mut fixes = Vec::new();
+    read_patch(patches, key, &mut fixes, &mut BTreeMap::new())?;
+    Ok(fixes)
+}
+
+/// Reads the patch files in the order they are given and folds them into one set of corrections,
+/// so several rounds of a campaign are merged with a single pass over the records file. The same
+/// key across two files is merged field by field, and two files that disagree about a field are
+/// an error naming both of them: nothing is decided by the order they happened to be read in.
+pub fn load_many(patches: &[PathBuf], key: &[String]) -> Result<Vec<Fix>, String> {
+    let mut fixes = Vec::new();
     let mut index: BTreeMap<Vec<String>, usize> = BTreeMap::new();
+    for one in patches {
+        read_patch(one, key, &mut fixes, &mut index)?;
+    }
+    Ok(fixes)
+}
+
+/// Reads one patch file into the corrections gathered so far.
+fn read_patch(
+    patches: &Path,
+    key: &[String],
+    fixes: &mut Vec<Fix>,
+    index: &mut BTreeMap<Vec<String>, usize>,
+) -> Result<(), String> {
     let mut file = lines(patches)?;
     let mut line = Vec::new();
     let mut at = 0u64;
@@ -221,10 +248,11 @@ pub fn load(patches: &Path, key: &[String]) -> Result<Vec<Fix>, String> {
             ));
         }
         add(
-            &mut fixes,
-            &mut index,
+            fixes,
+            index,
             Fix {
                 line: at,
+                from: Some(patches.to_path_buf()),
                 key: token,
                 key_json: shown,
                 present: false,
@@ -233,7 +261,7 @@ pub fn load(patches: &Path, key: &[String]) -> Result<Vec<Fix>, String> {
             patches,
         )?;
     }
-    Ok(fixes)
+    Ok(())
 }
 
 /// Inserts a correction, merging it into the one already held for that key.
@@ -252,18 +280,31 @@ fn add(
         Some(&i) => {
             let shown = fix.key_json.clone();
             let first = fixes[i].line;
+            let was = fixes[i]
+                .from
+                .clone()
+                .unwrap_or_else(|| where_.to_path_buf());
             let old = &mut fixes[i];
             for (field, want) in fix.fields {
                 match old.fields.iter_mut().find(|(n, _)| *n == field) {
                     None => old.fields.push((field, want)),
                     Some(slot) if slot.1 == want => {}
                     Some(_) => {
-                        return Err(format!(
-                            "“{}” says two different things about {} of the record {shown} (lines {first} and {})",
-                            where_.display(),
-                            name(&field),
-                            fix.line
-                        ))
+                        let field = name(&field);
+                        return Err(if was == where_ {
+                            format!(
+                                "“{}” says two different things about {field} of the record {shown} (lines {first} and {})",
+                                where_.display(),
+                                fix.line
+                            )
+                        } else {
+                            format!(
+                                "“{}” line {first} and “{}” line {} say two different things about {field} of the record {shown}",
+                                was.display(),
+                                where_.display(),
+                                fix.line
+                            )
+                        });
                     }
                 }
             }
@@ -276,10 +317,109 @@ fn add(
 /// whose field had no value before (`"before":null,"added":true`) or was taken out
 /// (`"after":"!"`) is undone by removing the field; anything else is written back as it was.
 pub fn from_ledger(ledger: &Path) -> Result<Undo, String> {
+    Ok(read_ledger(ledger)?.undo)
+}
+
+/// The corrections that put a file back after several repairs, read from the ledgers of all of
+/// them. The entries are folded oldest round first, which the `at` time in each ledger says, so the
+/// result does not depend on the order the files were named in: for a field two rounds changed, the
+/// file goes back to what the oldest round found there. Ledgers written with different key fields
+/// cannot be undone together, because no single match would find the records both rounds moved, and
+/// neither can ledgers that repaired two different files, since one write puts one file back.
+pub fn from_ledgers(ledgers: &[PathBuf]) -> Result<Undo, String> {
+    let mut rounds = Vec::new();
+    for one in ledgers {
+        let round = read_ledger(one)?;
+        // The stamp in the entries says when the round was written, and the file's own timestamp
+        // breaks a tie, which is what a campaign needs when two rounds land in the same tick. A
+        // ledger that cannot say either way is taken as the newest round.
+        rounds.push((
+            round.stamp.unwrap_or(u64::MAX),
+            file_time(one).unwrap_or(u64::MAX),
+            round,
+        ));
+    }
+    // Oldest round first, and a tie keeps the order the files were named in: nothing on disk says
+    // which of two ledgers written at the same instant came first.
+    rounds.sort_by_key(|(stamp, mtime, _)| (*stamp, *mtime));
+    let mut undo = Undo {
+        fixes: Vec::new(),
+        key: Vec::new(),
+        target: None,
+    };
+    let mut index: BTreeMap<Vec<String>, usize> = BTreeMap::new();
+    for (n, (_, _, round)) in rounds.iter().enumerate() {
+        if n > 0 && round.undo.key != undo.key {
+            return Err(format!(
+                "“{}” was written with another key than “{}”, so neither one's records can be found by both",
+                round.file.display(),
+                rounds[0].2.file.display()
+            ));
+        }
+        undo.key.clone_from(&round.undo.key);
+        match &round.undo.target {
+            None => {}
+            Some(where_) => match &undo.target {
+                None => undo.target = Some(where_.clone()),
+                Some(have) if have != where_ => {
+                    return Err(format!(
+                        "“{}” repaired {} and “{}” repaired {}, so one write cannot put both files back",
+                        rounds[0].2.file.display(),
+                        have.display(),
+                        round.file.display(),
+                        where_.display()
+                    ));
+                }
+                Some(_) => {}
+            },
+        }
+        for want in &round.undo.fixes {
+            match index.get(&want.key) {
+                None => {
+                    index.insert(want.key.clone(), undo.fixes.len());
+                    undo.fixes.push(want.clone());
+                }
+                Some(&i) => {
+                    let old = &mut undo.fixes[i];
+                    for (field, value) in &want.fields {
+                        if !old.fields.iter().any(|(n, _)| n == field) {
+                            old.fields.push((field.clone(), value.clone()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(undo)
+}
+
+/// When a file was last written, in the same unit the ledger stamps use, or None when the file
+/// cannot say. A ledger copied into place keeps the timestamp of the copy, which is the best
+/// available guess about a round whose own entries carry no time.
+fn file_time(path: &Path) -> Option<u64> {
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+}
+
+/// One ledger's round: the corrections that put the file back, and when it was written.
+struct Round {
+    /// The ledger it was read from, so a complaint about it can name the file and not a slot.
+    file: PathBuf,
+    /// The `at` of its first entry, which is how two ledgers know which round came first.
+    stamp: Option<u64>,
+    undo: Undo,
+}
+
+/// Reads one ledger into the round it describes.
+fn read_ledger(ledger: &Path) -> Result<Round, String> {
     let mut fixes: Vec<Fix> = Vec::new();
     let mut index: BTreeMap<Vec<String>, usize> = BTreeMap::new();
     let mut key: Option<Vec<String>> = None;
     let mut target: Option<PathBuf> = None;
+    let mut stamp: Option<u64> = None;
     let mut bad: Vec<String> = Vec::new();
     let mut file = lines(ledger)?;
     let mut line = Vec::new();
@@ -323,6 +463,10 @@ pub fn from_ledger(ledger: &Path) -> Result<Undo, String> {
             target = field("file")
                 .filter(|v| !v.trim_ascii().is_empty())
                 .map(|v| PathBuf::from(unescape(v)));
+        }
+        if stamp.is_none() {
+            stamp = field("at")
+                .and_then(|v| String::from_utf8_lossy(v).trim_ascii().parse::<u64>().ok());
         }
         let Some(changes) = field("changes") else {
             bad.push(oops("holds no changes"));
@@ -373,6 +517,7 @@ pub fn from_ledger(ledger: &Path) -> Result<Undo, String> {
         index.insert(tokens.clone(), fixes.len());
         fixes.push(Fix {
             line: at,
+            from: None,
             key: tokens,
             key_json: String::from_utf8_lossy(raw_key).into_owned(),
             present: true,
@@ -385,7 +530,11 @@ pub fn from_ledger(ledger: &Path) -> Result<Undo, String> {
     let Some(key) = key else {
         return Err(format!("“{}” holds nothing to undo", ledger.display()));
     };
-    Ok(Undo { fixes, key, target })
+    Ok(Round {
+        file: ledger.to_path_buf(),
+        stamp,
+        undo: Undo { fixes, key, target },
+    })
 }
 
 /// The objects of a JSON array, found by their braces so a nested object stays inside the entry
@@ -817,7 +966,9 @@ pub fn verify(target: &Path, fixes: &[Fix], key: &[String]) -> Result<Check, Str
 
 /// One ledger line: what was written, where, and the values that were there before it. `added`
 /// is what tells an undo to take a field out rather than write a null into it, and `"!"` in
-/// `after` says the same for a field this repair removed.
+/// `after` says the same for a field this repair removed. `at` counts milliseconds since the epoch
+/// because a campaign's rounds land inside one second, and undoing them together needs to know
+/// which of two ledgers was written first.
 pub fn ledger_line(repaired: &Path, a: &Applied, at: u64) -> String {
     let mut changes = String::new();
     for (i, e) in a.edits.iter().enumerate() {
@@ -925,7 +1076,7 @@ pub fn record(path: &Path, repaired: &Path, outcome: &Outcome) -> Result<u64, St
                     x,
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs())
+                        .map(|d| d.as_millis() as u64)
                         .unwrap_or(0)
                 )
             )
@@ -1077,6 +1228,12 @@ mod tests {
             std::fs::read_to_string(&ledger).unwrap().lines().count(),
             1,
             "one record changed, one line recorded"
+        );
+        let stamp: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&ledger).unwrap()).unwrap();
+        assert!(
+            stamp["at"].as_u64().unwrap_or(0) > 1_000_000_000_000,
+            "the stamp counts milliseconds, so two rounds in one second still order"
         );
         let undo = from_ledger(&ledger).unwrap();
         in_place(
@@ -1304,6 +1461,142 @@ mod tests {
         assert_eq!(f[0].fields.len(), 2);
     }
 
+    /// The reason a campaign asks for two patches at once: one pass over a records file that would
+    /// otherwise be read, written and checked again for every round of corrections.
+    #[test]
+    fn two_patch_files_become_one_set_of_corrections() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let first = d.path().join("p1.jsonl");
+        let second = d.path().join("p2.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n");
+        put(&first, "{\"id\":1,\"q\":\"A\"}\n");
+        put(
+            &second,
+            "{\"id\":1,\"note\":\"watch\"}\n{\"id\":2,\"q\":\"B\"}\n",
+        );
+        let f = load_many(&[first, second], &[DEFAULT_KEY.into()]).unwrap();
+        assert_eq!(f.len(), 2, "one correction per record, not per patch line");
+        assert_eq!(f[0].fields.len(), 2);
+        let mut out = Vec::new();
+        let o = merge(&target, &f, &[DEFAULT_KEY.into()], &mut out).unwrap();
+        assert_eq!(o.applied.len(), 2);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "{\"id\":1,\"q\":\"A\",\"note\":\"watch\"}\n{\"id\":2,\"q\":\"B\"}\n"
+        );
+    }
+
+    #[test]
+    fn two_patch_files_that_disagree_name_themselves() {
+        let d = dir();
+        let first = d.path().join("p1.jsonl");
+        let second = d.path().join("p2.jsonl");
+        put(&first, "{\"id\":1,\"q\":\"A\"}\n");
+        put(&second, "{\"id\":1,\"q\":\"B\"}\n");
+        let e = load_many(&[first, second], &[DEFAULT_KEY.into()]).unwrap_err();
+        assert!(e.contains("p1.jsonl” line 1"), "{e}");
+        assert!(e.contains("p2.jsonl” line 1"), "{e}");
+        assert!(e.contains("two different things"), "{e}");
+    }
+
+    /// Two rounds of a campaign each leave a ledger, and the oldest one is the only one that
+    /// knows what the file said before any of them. The rounds are ordered by the time in the
+    /// ledger rather than by how the files happened to be named.
+    #[test]
+    fn several_ledgers_are_undone_from_the_oldest_round() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n");
+        let line = |at: u64, before: &str, after: &str| {
+            format!(
+                "{{\"at\":{at},\"file\":\"r.jsonl\",\"line\":1,\"key\":{{\"id\":1}},\"changes\":[{{\"field\":\"q\",\"before\":\"{before}\",\"after\":\"{after}\",\"added\":false}}]}}\n"
+            )
+        };
+        let older = d.path().join("l1.jsonl");
+        let newer = d.path().join("l2.jsonl");
+        put(&older, &line(10, "a", "b"));
+        put(&newer, &line(20, "b", "c"));
+        let undo = from_ledgers(&[newer.clone(), older.clone()]).unwrap();
+        assert_eq!(undo.fixes[0].fields[0].1, Value::Set(b"\"a\"".to_vec()));
+        in_place(
+            &target,
+            &undo.fixes,
+            &undo.key,
+            None,
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "{\"id\":1,\"q\":\"a\"}\n",
+            "one write undoes both rounds back to the first value"
+        );
+
+        // Two rounds about different fields both go back, each from its own ledger.
+        put(&target, "{\"id\":1,\"q\":\"a\",\"n\":0}\n");
+        put(&older, &line(30, "a", "b"));
+        let second = "{\"at\":40,\"file\":\"r.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"n\",\"before\":0,\"after\":9,\"added\":false}]}\n";
+        put(&newer, second);
+        let undo = from_ledgers(&[older, newer]).unwrap();
+        assert_eq!(undo.fixes.len(), 1);
+        assert_eq!(undo.fixes[0].fields.len(), 2);
+    }
+
+    /// Rounds written in the same tick carry the same stamp, and then the ledger files themselves
+    /// say which repair came first, so an undo does not fall back to how they happened to be named.
+    #[test]
+    fn ledgers_from_the_same_tick_are_dated_by_their_files() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n");
+        let line = |before: &str, after: &str| {
+            format!(
+                "{{\"at\":44,\"file\":\"r.jsonl\",\"line\":1,\"key\":{{\"id\":1}},\"changes\":[{{\"field\":\"q\",\"before\":\"{before}\",\"after\":\"{after}\",\"added\":false}}]}}\n"
+            )
+        };
+        let first = d.path().join("l1.jsonl");
+        let second = d.path().join("l2.jsonl");
+        put(&first, &line("a", "b"));
+        put(&second, &line("b", "c"));
+        for (p, ms) in [(&first, 1u64), (&second, 2u64)] {
+            let f = std::fs::OpenOptions::new().append(true).open(p).unwrap();
+            let times = std::fs::FileTimes::new()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms));
+            f.set_times(times).unwrap();
+        }
+        let undo = from_ledgers(&[second, first]).unwrap();
+        assert_eq!(
+            undo.fixes[0].fields[0].1,
+            Value::Set(b"\"a\"".to_vec()),
+            "the older file wins even though it was named last"
+        );
+    }
+
+    #[test]
+    fn ledgers_that_do_not_belong_together_are_refused() {
+        let d = dir();
+        let same_time = |at: u64, file: &str, before: &str| {
+            format!(
+                "{{\"at\":{at},\"file\":\"{file}\",\"line\":1,\"key\":{{\"id\":1}},\"changes\":[{{\"field\":\"q\",\"before\":\"{before}\",\"after\":\"z\",\"added\":false}}]}}\n"
+            )
+        };
+        let one = d.path().join("l1.jsonl");
+        let two = d.path().join("l2.jsonl");
+        put(&one, &same_time(5, "r.jsonl", "a"));
+        put(&two, &same_time(6, "other.jsonl", "b"));
+        let e = from_ledgers(&[one.clone(), two.clone()]).unwrap_err();
+        assert!(e.contains("one write"), "{e}");
+        assert!(e.contains("other.jsonl"), "{e}");
+
+        let other_key = "{\"at\":7,\"file\":\"r.jsonl\",\"line\":1,\"key\":{\"exam\":\"2025\"},\"changes\":[{\"field\":\"q\",\"before\":\"c\",\"after\":\"z\",\"added\":false}]}\n";
+        put(&two, other_key);
+        let e = from_ledgers(&[one, two]).unwrap_err();
+        assert!(e.contains("another key"), "{e}");
+    }
+
     #[test]
     fn a_record_that_names_a_field_twice_is_not_touched() {
         let d = dir();
@@ -1484,6 +1777,7 @@ mod tests {
         let fields = object_fields(body).unwrap();
         let fix = Fix {
             line: 1,
+            from: None,
             key: vec![String::from("n1")],
             key_json: String::from("{\"id\":1}"),
             present: true,
