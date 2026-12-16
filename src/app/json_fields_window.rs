@@ -1,10 +1,13 @@
 //! View → JSON fields…: every key path of a JSON Lines file (or of a JSON array's items) with its
 //! types, counts, the records that hold it, nulls, number range and examples, like column
-//! statistics for nested JSON; it says where the records do not agree about their shape, and copies
-//! the reading as a JSON Schema sketch or saves it as CSV.
+//! statistics for nested JSON; it says where the records do not agree about their shape, measures
+//! that shape against another JSON file's, and copies the reading as a JSON Schema sketch or saves
+//! it as CSV.
+
+use std::path::PathBuf;
 
 use bigtext::jobs::{CancelToken, Progress};
-use bigtext::json_fields::{self, Drift, Fields};
+use bigtext::json_fields::{self, Drift, Fields, ShapeDiff};
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
@@ -20,6 +23,14 @@ pub struct Reading {
     pub named: Vec<String>,
 }
 
+/// The window's reading measured against another file's census, which is what a repaired file is
+/// checked with: the fields it lost, the ones it grew, the kinds that moved.
+pub struct Compare {
+    pub other: String,
+    pub diff: ShapeDiff,
+    pub records: (u64, u64),
+}
+
 #[derive(Default)]
 pub struct JsonFieldsUi {
     /// The window's reading; the window closes with it.
@@ -27,6 +38,8 @@ pub struct JsonFieldsUi {
     pub filter: String,
     /// Only the fields the records do not agree about.
     pub only_drift: bool,
+    /// The reading's shape against another file's, kept until the reading changes.
+    pub compare: Option<Compare>,
 }
 
 fn show(x: f64) -> String {
@@ -64,6 +77,70 @@ impl BigTextApp {
         });
         self.json_fields.only_drift = false;
         self.json_fields.filter.clear();
+        self.json_fields.compare = None;
+    }
+
+    /// Censuses another JSON file and measures the window's reading against it, so the round's
+    /// output can be checked against what it was written from without leaving the window.
+    pub(crate) fn start_shape_compare(&mut self) {
+        if self.json_fields.read.is_none() {
+            return;
+        }
+        let mut dlg = super::native_dialog::file()
+            .set_title(tr("Compare shapes with…"))
+            .add_filter(
+                "JSON",
+                &["json", "jsonl", "ndjson", "gz", "zst", "xz", "bz2"],
+            );
+        if let Some(dir) = self
+            .docs
+            .get(self.active)
+            .and_then(|d| d.path.as_ref())
+            .and_then(|p| p.parent())
+        {
+            dlg = dlg.set_directory(bigtext::file::display_path(dir));
+        }
+        let Some(path) = dlg.pick_file() else {
+            return;
+        };
+        self.shape_compare_with(path);
+    }
+
+    /// Censuses the JSON file at `path` and measures the window's reading against it; the dialog is
+    /// `start_shape_compare`, and a task lands the answer in `on_shape_against`.
+    pub(crate) fn shape_compare_with(&mut self, path: PathBuf) {
+        if self.json_fields.read.is_none() {
+            return;
+        }
+        let (other, name) = (path.clone(), file_name(&path));
+        self.json_fields.compare = None;
+        self.spawn_task(tr("Comparing the shapes").into(), move |progress: &Progress, cancel: &CancelToken| {
+            let read = (|| -> Result<Option<Fields>, String> {
+                let buf = super::json_diff_panel::open_text(&other)?;
+                json_fields::field_stats(&buf, cancel, Some(progress))
+            })();
+            match read {
+                Ok(Some(f)) if f.records > 0 => TaskOutcome::ShapeAgainst(Box::new((name, f))),
+                Ok(Some(_)) => TaskOutcome::Failed(tr("No JSON objects found: one per line (JSON Lines), or the items of a JSON array.").into()),
+                Ok(None) => TaskOutcome::Cancelled,
+                Err(e) => TaskOutcome::Failed(e),
+            }
+        });
+    }
+
+    pub(super) fn on_shape_against(&mut self, (other, fields): (String, Fields)) {
+        let Some(r) = self.json_fields.read.as_ref() else {
+            return;
+        };
+        let (diff, records) = (
+            r.fields.shape_diff(&fields),
+            (r.fields.records, fields.records),
+        );
+        self.json_fields.compare = Some(Compare {
+            other,
+            diff,
+            records,
+        });
     }
 
     pub(super) fn json_fields_window(&mut self, ctx: &egui::Context) {
@@ -71,9 +148,10 @@ impl BigTextApp {
             return;
         };
         let mut open = true;
-        let (mut copy, mut export) = (false, false);
+        let (mut copy, mut export, mut against) = (false, false, false);
         let filter = &mut self.json_fields.filter;
         let only = &mut self.json_fields.only_drift;
+        let compare = &self.json_fields.compare;
         let (f, title) = (&r.fields, r.title.as_str());
         egui::Window::new(tr("JSON fields"))
             .open(&mut open)
@@ -128,6 +206,88 @@ impl BigTextApp {
                         }
                         ui.checkbox(only, tr("Show only those"));
                     });
+                }
+                ui.horizontal(|ui| {
+                    against = ui.button(tr("Compare shapes with…")).clicked();
+                    if let Some(c) = compare.as_ref() {
+                        let n = c.diff.findings() as u64;
+                        if n == 0 {
+                            ui.weak(trf(
+                                "shapes agree with {file}",
+                                &[("file", &c.other.clone())],
+                            ));
+                        } else {
+                            ui.colored_label(
+                                ui.visuals().warn_fg_color,
+                                trf(
+                                    "{n} shape differences against {file}",
+                                    &[("n", &fmt_count(n)), ("file", &c.other.clone())],
+                                ),
+                            );
+                        }
+                        if c.records.0 != c.records.1 {
+                            ui.weak(trf(
+                                "{a} → {b} records",
+                                &[
+                                    ("a", &fmt_count(c.records.0)),
+                                    ("b", &fmt_count(c.records.1)),
+                                ],
+                            ));
+                        }
+                    }
+                });
+                // The four ways a corpus changes shape, each with the records that held the field:
+                // losing one from every record reads apart from losing one that was already rare.
+                if let Some(c) = compare.as_ref() {
+                    let group = |ui: &mut egui::Ui, what: &'static str, items: Vec<String>| {
+                        if items.is_empty() {
+                            return;
+                        }
+                        let shown = items.len().min(6);
+                        ui.horizontal(|ui| {
+                            ui.weak(what);
+                            ui.label(egui::RichText::new(items[..shown].join(", ")).monospace());
+                            if items.len() > shown {
+                                ui.weak(format!("(+{})", items.len() - shown));
+                            }
+                        });
+                    };
+                    group(
+                        ui,
+                        tr("fields the other file lost"),
+                        c.diff
+                            .dropped
+                            .iter()
+                            .map(|(p, (s, r))| format!("{p} ({s} of {r})"))
+                            .collect(),
+                    );
+                    group(
+                        ui,
+                        tr("fields the other file grew"),
+                        c.diff
+                            .added
+                            .iter()
+                            .map(|(p, (s, r))| format!("{p} ({s} of {r})"))
+                            .collect(),
+                    );
+                    group(
+                        ui,
+                        tr("kinds that changed"),
+                        c.diff
+                            .kinds
+                            .iter()
+                            .map(|(p, a, b)| format!("{p}: {a} → {b}"))
+                            .collect(),
+                    );
+                    group(
+                        ui,
+                        tr("not in every record there"),
+                        c.diff
+                            .optional
+                            .iter()
+                            .map(|(p, (a, b), (c2, d))| format!("{p}: {a} of {b} → {c2} of {d}"))
+                            .collect(),
+                    );
                 }
                 ui.horizontal(|ui| {
                     ui.add(
@@ -235,6 +395,10 @@ impl BigTextApp {
         if !open {
             self.json_fields.read = None;
             self.json_fields.only_drift = false;
+            self.json_fields.compare = None;
+        }
+        if against {
+            self.start_shape_compare();
         }
     }
 }

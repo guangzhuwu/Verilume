@@ -623,7 +623,9 @@ keyboard shortcuts.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold
   it, nulls, number ranges and examples; a line saying how many fields the records do not agree on
   with **Show only those** to list just them, plus the same shape check as `bigtext-cli schema`
-  (below); copy as a JSON Schema sketch (`bigtext-cli stats --fields`) or export the table as CSV.
+  (below); **Compare shapes with…** censuses another JSON file and lists the four ways it differs,
+  the way `bigtext-cli shapediff` does; copy as a JSON Schema sketch (`bigtext-cli stats --fields`)
+  or export the table as CSV.
 - **`bigtext-cli schema FILE…`** asks the same census the question a campaign needs: where the
   records stop agreeing about their shape. It names the fields not every record has (rarest first,
   with how many held them), the fields seen as more than one kind of value, and the fields of one

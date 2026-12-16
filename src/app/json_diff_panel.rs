@@ -42,7 +42,7 @@ pub struct JsonDiffUi {
 }
 
 /// A JSON file as a text to read from a worker.
-fn open_text(path: &std::path::Path) -> Result<bigtext::text::TextBuf, String> {
+pub(crate) fn open_text(path: &std::path::Path) -> Result<bigtext::text::TextBuf, String> {
     let src = bigtext::file::Source::open(path, bigtext::file::OpenMode::Auto)
         .map_err(|e| e.to_string())?;
     let n = src.len().min(1 << 20);

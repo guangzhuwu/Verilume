@@ -83,7 +83,10 @@ All notable changes to BigText. Each release on
   records that held the path, so a field lost from all of them reads apart from one that was already
   rare, and a share that merely moves is not reported, since two corpora of different sizes are not
   expected to fill alike. Exit code 0 when the shapes agree means the check belongs in a pipeline;
-  `jsondiff` stays the tool for two files that are meant to be the same document.
+  `jsondiff` stays the tool for two files that are meant to be the same document. **View → JSON
+  fields… → Compare shapes with…** does the same over the open document and any JSON file picked:
+  the differences are listed under the fields, with the records that held each one, so a round's
+  output is read where its fields were already being read.
 - **`bigtext-cli ledger` reads a campaign's undo records back** without opening the records file:
   for each ledger it names the file the round repaired and says whether that file is still there,
   the key its records were found by, how many records and which fields an undo can put back, when

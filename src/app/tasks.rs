@@ -39,6 +39,8 @@ pub enum TaskOutcome {
     TempText(Box<TempTable>),
     /// The fields of JSON records (document title, fields) for the fields window.
     JsonFields(Box<(String, bigtext::json_fields::Fields)>),
+    /// The fields of another JSON file, to compare the fields window's reading against.
+    ShapeAgainst(Box<(String, bigtext::json_fields::Fields)>),
     /// Where a patch's hunks go, to apply to the document.
     Patch(Box<super::extras::PatchDone>),
     /// A remote file or web address downloaded into a temporary copy, to open.
@@ -164,6 +166,7 @@ impl BigTextApp {
             TaskOutcome::Command(o) => self.on_command_output(*o),
             TaskOutcome::Groups(g) => self.csv.groups = Some(*g),
             TaskOutcome::JsonFields(f) => self.on_json_fields(*f),
+            TaskOutcome::ShapeAgainst(f) => self.on_shape_against(*f),
             TaskOutcome::Patch(p) => self.on_patch_done(*p),
             TaskOutcome::Remote(r) => self.open_remote_done(*r),
             TaskOutcome::Repair(r) => self.on_repair_done(*r),
