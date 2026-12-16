@@ -809,6 +809,8 @@ pub static ZH: &[(&str, &str)] = &[
     ("Choose the patch file first.", "请先选择补丁文件。"),
     ("Records file: {file}", "记录文件：{file}"),
     ("Patch file: {file}", "补丁文件：{file}"),
+    ("Patch files: {n}", "补丁文件 {n} 个"),
+    ("A patch file is the records file, which cannot correct itself: {file}", "补丁文件就是记录文件，它不能修正自己：{file}"),
     ("Key fields", "键字段"),
     ("Undo record (ledger)", "撤销记录（台账）"),
     ("Say where the undo record goes before repairing.", "修复前请先说明撤销记录写到哪里。"),

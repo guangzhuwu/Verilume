@@ -247,3 +247,7 @@ View → Right-to-left text in reading order, File → Open recent,
 File → Compare with…, File → Repair records from a patch file…,
 File → Reopen with encoding, File → Line endings on save,
 File → Keep backup (.bak) on save, Edit → Read-only, Help → About.
+
+File → Repair records from a patch file… opens the window that answers before it writes (see
+[FEATURES.md](FEATURES.md)); its dialog picks several patch files, and **Add files…** joins more
+rounds to the list, which merge into one set of corrections as `--patches` does.

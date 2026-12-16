@@ -77,13 +77,17 @@ All notable changes to BigText. Each release on
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and
-  after, and the counts of what is already right, missing, ambiguous or not a record. Applying
-  runs on a worker with the progress and the Cancel of the status bar, goes through a temp file,
+  after, and the counts of what is already right, missing, ambiguous or not a record. The dialog
+  picks several files, and **Add files…** joins more rounds to the list, which the engine merges
+  into one set of corrections the same way `--patches` does; each round is named where **Remove**
+  takes it out. Applying runs on a worker with the progress and the Cancel of the status bar, goes
+  through a temp file,
   reads the result back and checks it, keeps its undo record in a ledger beside the records, and
   reads the file again into the window when it lands, so the text on screen and the bytes on disk
   never disagree. **Undo this repair** writes the values from before back from that ledger. A
   document whose edits never reached the file, and a packed file, are refused with the reason,
-  because a repair on disk would step over one and lose the other.
+  because a repair on disk would step over one and lose the other; so is a round that is the records
+  file, which cannot correct itself.
 - **The system's own icons in the side bar** (macOS): every folder and every file kind shows the
   icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand

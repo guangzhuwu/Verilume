@@ -1,7 +1,9 @@
 //! File → Repair records from a patch file…: the batch repair of the command line, run on the file
-//! this document shows. The patch file holds the records as they should be; the window first says
-//! what would change and writes nothing, then repairs through a temp file with a ledger beside the
-//! records, so the run can be undone record for record.
+//! this document shows. The patch file holds the records as they should be, and a campaign's rounds
+//! are added one after another: their corrections merge into one set, which two files that say
+//! different things about one field refuse to decide by order. The window first says what would
+//! change and writes nothing, then repairs through a temp file with a ledger beside the records, so
+//! the run can be undone record for record.
 
 use std::path::PathBuf;
 
@@ -37,13 +39,15 @@ pub struct Run {
     pub target: PathBuf,
 }
 
-/// What the window holds between frames: the two files, the key, the ledger, and what the runs said.
+/// What the window holds between frames: the records file, the patch files, the key, the ledger, and
+/// what the runs said.
 #[derive(Default)]
 pub struct RepairUi {
     pub open: bool,
     /// The records file — the document's own, so the window cannot be pointed elsewhere.
     pub target: PathBuf,
-    pub patch: PathBuf,
+    /// The patch files, in the order they were added, which merge into one set of corrections.
+    pub patches: Vec<PathBuf>,
     /// Key fields, comma separated, as `--key` takes them.
     pub key: String,
     /// Where the undo record goes.
@@ -103,20 +107,21 @@ impl BigTextApp {
             );
             return;
         }
-        let Some(patch) = native_dialog::file()
+        let Some(patches) = native_dialog::file()
             .set_title(tr("Choose the patch file"))
             .add_filter("JSON Lines, JSON", &["jsonl", "json", "ndjson"])
             .add_filter("*", &["*"])
-            .pick_file()
+            .pick_files()
         else {
             return;
         };
-        self.open_repair(target, patch);
+        self.open_repair_all(target, patches);
     }
 
-    /// Opens the window on a pair of files and asks what the patch would change. Split from the file
-    /// picker so a drag, a saved search or a test can reach the same place.
-    pub(crate) fn open_repair(&mut self, target: PathBuf, patch: PathBuf) {
+    /// Opens the window on a records file and the patches that correct it, and asks what they would
+    /// change together. Split from the file picker so a drag, a saved search or a test can reach the
+    /// same place.
+    pub(crate) fn open_repair_all(&mut self, target: PathBuf, patches: Vec<PathBuf>) {
         let stem = target
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -128,7 +133,7 @@ impl BigTextApp {
         let ui = &mut self.repair;
         ui.open = true;
         ui.target = target;
-        ui.patch = patch;
+        ui.patches = patches;
         ui.key = repair::DEFAULT_KEY.into();
         ui.ledger = ledger;
         ui.preview = None;
@@ -140,25 +145,34 @@ impl BigTextApp {
     /// Runs one of the three questions the window asks, on a worker with the status bar's Cancel.
     pub(crate) fn repair_run(&mut self, kind: Kind) {
         let ui = &self.repair;
-        // An undo takes its corrections from the ledger of the run it undoes, not from the patch,
+        // An undo takes its corrections from the ledger of the run it undoes, not from the patches,
         // so the file the window names stays the one the user chose.
-        let source = match kind {
-            Kind::Restored => ui.landed.clone().unwrap_or_default(),
-            _ => ui.patch.clone(),
-        };
-        let (target, patch, key, ledger) = (
+        let (target, patches, undo_from, key, ledger) = (
             ui.target.clone(),
-            source,
+            ui.patches.clone(),
+            ui.landed.clone().unwrap_or_default(),
             ui.key_fields(),
             ui.ledger.clone(),
         );
-        if kind != Kind::Preview && patch.as_os_str().is_empty() {
-            self.error = Some(tr("Choose the patch file first.").into());
-            return;
+        if kind != Kind::Restored {
+            if patches.is_empty() {
+                self.repair_refused(tr("Choose the patch file first."));
+                return;
+            }
+            // The records file among the patches would be correcting itself, which is a name a
+            // pattern or a careless pick gets wrong more than a patch clash ever is.
+            if let Some(one) = patches.iter().find(|p| same_path(p, &target)) {
+                let words = trf(
+                    "A patch file is the records file, which cannot correct itself: {file}",
+                    &[("file", &file_name(one))],
+                );
+                self.repair_refused(&words);
+                return;
+            }
         }
         // Without a place for the undo record, a repair is a change no one can take back.
         if kind == Kind::Applied && ledger.as_os_str().is_empty() {
-            self.error = Some(tr("Say where the undo record goes before repairing.").into());
+            self.repair_refused(tr("Say where the undo record goes before repairing."));
             return;
         }
         self.repair.busy = Some(kind);
@@ -185,11 +199,13 @@ impl BigTextApp {
             let (fixes, key) = match kind {
                 // A ledger carries its own key: what it says a field held is what goes back, and
                 // guessing it from the window would undo the wrong records.
-                Kind::Restored => match repair::from_ledger(&patch) {
+                Kind::Restored => match repair::from_ledger(&undo_from) {
                     Ok(u) => (u.fixes, u.key),
                     Err(e) => return failed(e),
                 },
-                _ => match repair::load(&patch, &key) {
+                // Several rounds are merged before the records file is read, so the campaign costs
+                // one pass and a disagreement between two files is named instead of ordered.
+                _ => match repair::load_many(&patches, &key) {
                     Ok(f) => (f, key.clone()),
                     Err(e) => return failed(e),
                 },
@@ -244,7 +260,11 @@ impl BigTextApp {
                     kind,
                     result: Ok(o),
                     // The file the run speaks of: where its undo went, or where its values came from.
-                    ledger: Some(if kind == Kind::Applied { ledger } else { patch }),
+                    ledger: Some(if kind == Kind::Applied {
+                        ledger
+                    } else {
+                        undo_from
+                    }),
                     target,
                 })),
                 Err(_) if cancel.is_cancelled() => TaskOutcome::Cancelled,
@@ -252,6 +272,13 @@ impl BigTextApp {
             }
         };
         self.spawn_task(label, run);
+    }
+
+    /// Says why a run did not start: in the window, beside the files it was asked about, and in the
+    /// toast that a click elsewhere does not clear.
+    fn repair_refused(&mut self, words: &str) {
+        self.repair.note = words.to_string();
+        self.error = Some(words.to_string());
     }
 
     /// Puts the values from before the landed run back, which is all its ledger holds.
@@ -330,7 +357,9 @@ impl BigTextApp {
             return;
         }
         let mut open = true;
-        let mut pick = false;
+        let mut add = false;
+        let mut clear = false;
+        let mut dropped: Option<usize> = None;
         let mut check = false;
         let mut apply = false;
         let mut undo = false;
@@ -346,14 +375,43 @@ impl BigTextApp {
                     &[("file", &file_name(&ui.target))],
                 ));
                 w.horizontal(|w| {
-                    w.label(trf(
-                        "Patch file: {file}",
-                        &[("file", &file_name(&ui.patch))],
-                    ));
-                    if w.button(tr("Browse…")).clicked() {
-                        pick = true;
+                    match ui.patches.as_slice() {
+                        [one] => {
+                            w.label(trf("Patch file: {file}", &[("file", &file_name(one))]));
+                        }
+                        many if many.len() > 1 => {
+                            w.label(trf(
+                                "Patch files: {n}",
+                                &[("n", &fmt_count(many.len() as u64))],
+                            ));
+                        }
+                        _ => {
+                            w.label(trf("Patch file: {file}", &[("file", "—")]));
+                        }
+                    }
+                    if w.button(tr("Add files…")).clicked() {
+                        add = true;
+                    }
+                    if !ui.patches.is_empty() && w.button(tr("Remove all")).clicked() {
+                        clear = true;
                     }
                 });
+                // Several rounds are one campaign, so each is named where it can be dropped.
+                if ui.patches.len() > 1 {
+                    egui::ScrollArea::vertical()
+                        .max_height(84.0)
+                        .auto_shrink([false, true])
+                        .show(w, |w| {
+                            for (n, p) in ui.patches.iter().enumerate() {
+                                w.horizontal(|w| {
+                                    if w.small_button(tr("Remove")).clicked() {
+                                        dropped = Some(n);
+                                    }
+                                    w.label(file_name(p));
+                                });
+                            }
+                        });
+                }
                 w.horizontal(|w| {
                     w.label(tr("Key fields"));
                     w.add(
@@ -487,16 +545,33 @@ impl BigTextApp {
                 }
             });
         self.repair.open = open;
-        if pick {
-            if let Some(p) = native_dialog::file()
+        if add {
+            if let Some(files) = native_dialog::file()
                 .set_title(tr("Choose the patch file"))
                 .add_filter("JSON Lines, JSON", &["jsonl", "json", "ndjson"])
                 .add_filter("*", &["*"])
-                .pick_file()
+                .pick_files()
             {
-                self.repair.patch = p;
+                for f in files {
+                    if !self.repair.patches.iter().any(|p| same_path(p, &f)) {
+                        self.repair.patches.push(f);
+                    }
+                }
                 self.repair.preview = None;
                 self.repair_run(Kind::Preview);
+            }
+        }
+        if clear {
+            self.repair.patches.clear();
+            self.repair.preview = None;
+        }
+        if let Some(n) = dropped {
+            if n < self.repair.patches.len() {
+                self.repair.patches.remove(n);
+                self.repair.preview = None;
+                if !self.repair.patches.is_empty() {
+                    self.repair_run(Kind::Preview);
+                }
             }
         }
         if ledger_browse {

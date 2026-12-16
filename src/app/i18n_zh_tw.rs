@@ -809,6 +809,8 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Choose the patch file first.", "請先選擇修補檔。"),
     ("Records file: {file}", "記錄檔案：{file}"),
     ("Patch file: {file}", "修補檔：{file}"),
+    ("Patch files: {n}", "修補檔 {n} 個"),
+    ("A patch file is the records file, which cannot correct itself: {file}", "修補檔就是記錄檔案，它無法修正自己：{file}"),
     ("Key fields", "鍵欄位"),
     ("Undo record (ledger)", "復原記錄（賬簿）"),
     ("Say where the undo record goes before repairing.", "修復前請先說明復原記錄寫到哪裡。"),

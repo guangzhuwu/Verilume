@@ -812,6 +812,8 @@ pub static TR: &[(&str, &str)] = &[
     ("Choose the patch file first.", "Önce yama dosyasını seçin."),
     ("Records file: {file}", "Kayıt dosyası: {file}"),
     ("Patch file: {file}", "Yama dosyası: {file}"),
+    ("Patch files: {n}", "Yama dosyaları: {n}"),
+    ("A patch file is the records file, which cannot correct itself: {file}", "Bir yama dosyası kayıt dosyasının kendisidir, kendini düzeltemez: {file}"),
     ("Key fields", "Anahtar alanlar"),
     ("Undo record (ledger)", "Geri alma kaydı"),
     ("Say where the undo record goes before repairing.", "Onarmadan önce geri alma kaydının nereye gideceğini söyleyin."),

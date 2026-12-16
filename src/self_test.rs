@@ -13772,7 +13772,7 @@ r-2
             }),
         );
         s(
-            "repair records: preview the patch, write the file, undo from the ledger",
+            "repair records: merge the patch files, refuse the records as a patch, write, undo",
             Box::new(|app, c| {
                 const RECORDS: &str = concat!(
                     "{\"id\": 1, \"q\": \"old\", \"n\": 7}\n",
@@ -13788,22 +13788,31 @@ r-2
                     "{\"id\": 9, \"q\": \"gone\"}\n",
                     "{\"id\": 4, \"q\": \"x\"}\n",
                 );
+                // A second round says something the first does not: it adds a field, so the two
+                // merge into one set of corrections instead of disagreeing.
+                const ROUND2: &str = concat!(
+                    "{\"id\": 2, \"n\": 3}\n",
+                    "{\"id\": 5, \"q\": \"never there\"}\n",
+                );
                 const REPAIRED: &str = concat!(
                     "{\"id\": 1, \"q\": \"new\", \"n\": 7}\n",
                     "# note, not a record\n",
-                    "{\"id\": 2, \"q\": \"old\"}\n",
+                    "{\"id\": 2, \"q\": \"old\", \"n\": 3}\n",
                     "{\"id\": 3, \"q\": \"same\"}\n",
                     "{\"id\": 4, \"q\": \"x\"}\n",
                 );
                 use crate::app::repair_window::Kind;
                 let (rec, pat) = (c.file("repair-records.jsonl"), c.file("repair-patch.jsonl"));
+                let pat2 = c.file("repair-round2.jsonl");
                 let led = c.file("repair-records.bigtext-ledger.jsonl");
                 if c.first() {
                     let _ = std::fs::remove_file(&rec);
                     let _ = std::fs::remove_file(&pat);
+                    let _ = std::fs::remove_file(&pat2);
                     let _ = std::fs::remove_file(&led);
-                    if let Err(e) =
-                        std::fs::write(&rec, RECORDS).and_then(|()| std::fs::write(&pat, PATCH))
+                    if let Err(e) = std::fs::write(&rec, RECORDS)
+                        .and_then(|()| std::fs::write(&pat, PATCH))
+                        .and_then(|()| std::fs::write(&pat2, ROUND2))
                     {
                         return Step::Fail(format!("writing the fixtures: {e}"));
                     }
@@ -13822,7 +13831,7 @@ r-2
                 }
                 match c.mark {
                     0 => {
-                        app.open_repair(rec.clone(), pat.clone());
+                        app.open_repair_all(rec.clone(), vec![pat.clone(), pat2.clone()]);
                         c.mark = 1;
                         Step::Wait
                     }
@@ -13837,14 +13846,31 @@ r-2
                             p.missing.clone(),
                             p.untouched,
                         );
-                        app.repair_run(Kind::Applied);
+                        // The records file among the patches cannot correct itself.
+                        app.repair.patches.push(rec.clone());
+                        app.repair_run(Kind::Preview);
                         c.mark = 2;
                         check(
-                            got == (4, vec![1u64, 5], 2, vec![r#"{"id":9}"#.to_string()], 1),
-                            format!("preview {got:?}"),
+                            got == (
+                                4,
+                                vec![1u64, 3, 5],
+                                1,
+                                vec![r#"{"id":9}"#.to_string(), r#"{"id":5}"#.to_string()],
+                                1,
+                            ),
+                            format!("merged preview {got:?}"),
                         )
                     }
                     2 => {
+                        let words = app.repair.note.clone();
+                        let guarded = words.contains("cannot correct itself")
+                            && words.contains("repair-records.jsonl");
+                        app.repair.patches.pop();
+                        app.repair_run(Kind::Applied);
+                        c.mark = 3;
+                        check(guarded, format!("the records as a patch: {words}"))
+                    }
+                    3 => {
                         let Some(l) = app.repair.landed.clone() else {
                             return Step::Fail(format!("no ledger: {}", app.repair.note));
                         };
@@ -13855,9 +13881,9 @@ r-2
                         let changed = file == REPAIRED;
                         let on_screen = text(app).contains("\"q\": \"new\"");
                         app.repair_undo();
-                        c.mark = 3;
+                        c.mark = 4;
                         check(
-                            changed && l == led && ledger.matches("\"before\"").count() == 2,
+                            changed && l == led && ledger.matches("\"before\"").count() == 3,
                             format!(
                                 "{changed} bytes on disk, {} ledger lines, shown {on_screen}",
                                 ledger.matches("\"before\"").count()
@@ -13875,7 +13901,7 @@ r-2
                         app.close_tab(id, true);
                         app.repair.open = false;
                         check(
-                            back == RECORDS && app.repair.landed.is_none() && kept == 2,
+                            back == RECORDS && app.repair.landed.is_none() && kept == 3,
                             format!(
                                 "restored, {kept} ledger lines, landed {:?}",
                                 app.repair.landed

@@ -971,6 +971,8 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Choose the patch file first.", "Сначала выберите файл патча.", "Avval patch faylini tanlang."],
     ["Records file: {file}", "Файл записей: {file}", "Yozuvlar fayli: {file}"],
     ["Patch file: {file}", "Файл патча: {file}", "Patch fayli: {file}"],
+    ["Patch files: {n}", "Файлы патчей: {n}", "Patch fayllari: {n}"],
+    ["A patch file is the records file, which cannot correct itself: {file}", "Файл патча и есть файл записей — он не может исправить сам себя: {file}", "Patch fayli yozuvlar faylining o'zi, u o'zini tuzata olmaydi: {file}"],
     ["Key fields", "Ключевые поля", "Kalit maydonlar"],
     ["Undo record (ledger)", "Журнал отмены", "Bekor qilish jurnali"],
     ["Say where the undo record goes before repairing.", "Скажите, куда писать журнал отмены, прежде чем исправлять.", "Tuzatishdan oldin bekor qilish jurnalining joyini ko'rsating."],

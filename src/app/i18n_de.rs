@@ -812,6 +812,8 @@ pub static DE: &[(&str, &str)] = &[
     ("Choose the patch file first.", "Wählen Sie zuerst die Patch-Datei."),
     ("Records file: {file}", "Datensatzdatei: {file}"),
     ("Patch file: {file}", "Patch-Datei: {file}"),
+    ("Patch files: {n}", "Patch-Dateien: {n}"),
+    ("A patch file is the records file, which cannot correct itself: {file}", "Eine Patch-Datei ist die Datensatzdatei und kann sich nicht selbst korrigieren: {file}"),
     ("Key fields", "Schlüsselfelder"),
     ("Undo record (ledger)", "Undo-Protokoll"),
     ("Say where the undo record goes before repairing.", "Sagen Sie zuerst, wo das Undo-Protokoll hin soll."),
