@@ -250,4 +250,6 @@ File → Keep backup (.bak) on save, Edit → Read-only, Help → About.
 
 File → Repair records from a patch file… opens the window that answers before it writes (see
 [FEATURES.md](FEATURES.md)); its dialog picks several patch files, and **Add files…** joins more
-rounds to the list, which merge into one set of corrections as `--patches` does.
+rounds to the list, which merge into one set of corrections as `--patches` does. **Verify the file**
+is the same question as `repair --verify`: what the records still fail to say, and which corrections
+the file has no record for.

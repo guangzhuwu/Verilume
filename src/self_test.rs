@@ -13772,7 +13772,7 @@ r-2
             }),
         );
         s(
-            "repair records: merge the patch files, refuse the records as a patch, write, undo",
+            "repair records: merge the patches, refuse the records as a patch, write, verify, undo",
             Box::new(|app, c| {
                 const RECORDS: &str = concat!(
                     "{\"id\": 1, \"q\": \"old\", \"n\": 7}\n",
@@ -13880,7 +13880,7 @@ r-2
                         );
                         let changed = file == REPAIRED;
                         let on_screen = text(app).contains("\"q\": \"new\"");
-                        app.repair_undo();
+                        app.repair_run(Kind::Checked);
                         c.mark = 4;
                         check(
                             changed && l == led && ledger.matches("\"before\"").count() == 3,
@@ -13890,22 +13890,44 @@ r-2
                             ),
                         )
                     }
-                    _ => {
+                    4 => {
+                        let Some(k) = app.repair.checked.clone() else {
+                            return Step::Fail(format!("no verdict: {}", app.repair.note));
+                        };
+                        // The file now says everything it was told about; only the two keys no record
+                        // holds are left, and those are an answer about the patches, not a fault.
+                        let told = k.wrong.is_empty() && k.absent.len() == 2;
+                        app.repair_undo();
+                        c.mark = 5;
+                        check(told, format!("verdict after the repair {:?}", k.wrong))
+                    }
+                    5 => {
                         let back = std::fs::read_to_string(&rec).unwrap_or_default();
-                        // The undo took its values from the ledger and wrote none of its own.
+                        // The undo wrote only what the ledger recorded, so the file goes back to
+                        // what it was and the ledger keeps every value it found before it.
                         let kept = std::fs::read_to_string(&led)
                             .unwrap_or_default()
                             .matches("\"before\"")
                             .count();
+                        app.repair_run(Kind::Checked);
+                        c.mark = 6;
+                        check(
+                            back == RECORDS && kept == 3,
+                            format!("restored, {kept} ledger lines"),
+                        )
+                    }
+                    _ => {
+                        let Some(k) = app.repair.checked.clone() else {
+                            return Step::Fail(format!("no second verdict: {}", app.repair.note));
+                        };
                         let id = doc(app).id;
                         app.close_tab(id, true);
                         app.repair.open = false;
                         check(
-                            back == RECORDS && app.repair.landed.is_none() && kept == 3,
-                            format!(
-                                "restored, {kept} ledger lines, landed {:?}",
-                                app.repair.landed
-                            ),
+                            k.wrong.len() == 3
+                                && k.absent.len() == 2
+                                && app.repair.landed.is_none(),
+                            format!("verdict after the undo {:?}", k.wrong),
                         )
                     }
                 }

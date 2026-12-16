@@ -81,13 +81,15 @@ All notable changes to BigText. Each release on
   picks several files, and **Add files…** joins more rounds to the list, which the engine merges
   into one set of corrections the same way `--patches` does; each round is named where **Remove**
   takes it out. Applying runs on a worker with the progress and the Cancel of the status bar, goes
-  through a temp file,
-  reads the result back and checks it, keeps its undo record in a ledger beside the records, and
-  reads the file again into the window when it lands, so the text on screen and the bytes on disk
-  never disagree. **Undo this repair** writes the values from before back from that ledger. A
-  document whose edits never reached the file, and a packed file, are refused with the reason,
-  because a repair on disk would step over one and lose the other; so is a round that is the records
-  file, which cannot correct itself.
+  through a temp file, reads the result back and checks it, keeps its undo record in a ledger beside
+  the records, and reads the file again into the window when it lands, so the text on screen and the
+  bytes on disk never disagree. **Verify the file** asks the same question as `repair --verify`,
+  with nothing written and nothing reloaded: it names the records that still disagree with the
+  corrections and the corrections whose key the file does not hold, so the window answers for a
+  campaign that finished in the window. **Undo this repair** writes the values from before back from
+  that ledger. A document whose edits never reached the file, and a packed file, are refused with the
+  reason, because a repair on disk would step over one and lose the other; so is a round that is the
+  records file, which cannot correct itself.
 - **The system's own icons in the side bar** (macOS): every folder and every file kind shows the
   icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand

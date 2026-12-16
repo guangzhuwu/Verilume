@@ -27,6 +27,8 @@ pub enum Kind {
     Applied,
     /// The values from before, put back from the ledger.
     Restored,
+    /// Does the file say what the patches say?
+    Checked,
 }
 
 /// A run, as its worker hands it back.
@@ -34,6 +36,8 @@ pub struct Run {
     pub kind: Kind,
     /// The counts, or the words that say why there are none.
     pub result: Result<Outcome, String>,
+    /// What the file still fails to say, for a run that only asked.
+    pub check: Option<repair::Check>,
     /// Where the undo record of this run went.
     pub ledger: Option<PathBuf>,
     pub target: PathBuf,
@@ -58,6 +62,8 @@ pub struct RepairUi {
     pub preview: Option<Outcome>,
     /// The ledger of a run that landed, which is all an undo needs.
     pub landed: Option<PathBuf>,
+    /// What the last check of the file found, which a run that writes takes back.
+    pub checked: Option<repair::Check>,
     /// What the last run said, kept on screen while the window is open.
     pub note: String,
 }
@@ -138,11 +144,12 @@ impl BigTextApp {
         ui.ledger = ledger;
         ui.preview = None;
         ui.landed = None;
+        ui.checked = None;
         ui.note = String::new();
         self.repair_run(Kind::Preview);
     }
 
-    /// Runs one of the three questions the window asks, on a worker with the status bar's Cancel.
+    /// Runs one of the four questions the window asks, on a worker with the status bar's Cancel.
     pub(crate) fn repair_run(&mut self, kind: Kind) {
         let ui = &self.repair;
         // An undo takes its corrections from the ledger of the run it undoes, not from the patches,
@@ -181,10 +188,14 @@ impl BigTextApp {
         } else {
             self.repair.preview.clone()
         };
+        // Whatever the run says about the file, the verdict of the last check is a file that may
+        // still be moving.
+        self.repair.checked = None;
         let label = match kind {
             Kind::Preview => tr("Checking what would change"),
             Kind::Applied => tr("Repairing"),
             Kind::Restored => tr("Restoring"),
+            Kind::Checked => tr("Verifying the file"),
         }
         .into();
         let run = move |progress: &Progress, cancel: &CancelToken| -> TaskOutcome {
@@ -192,6 +203,7 @@ impl BigTextApp {
                 TaskOutcome::Repair(Box::new(Run {
                     kind,
                     result: Err(e),
+                    check: None,
                     ledger: None,
                     target: target.clone(),
                 }))
@@ -210,6 +222,20 @@ impl BigTextApp {
                     Err(e) => return failed(e),
                 },
             };
+            // A check reads the file the patches speak of and writes nothing: it answers whether
+            // the file says what they say, which is the question a campaign asks after a round.
+            if kind == Kind::Checked {
+                return match repair::verify(&target, &fixes, &key) {
+                    Ok(c) => TaskOutcome::Repair(Box::new(Run {
+                        kind,
+                        result: Ok(Outcome::default()),
+                        check: Some(c),
+                        ledger: None,
+                        target,
+                    })),
+                    Err(e) => failed(e),
+                };
+            }
             if kind == Kind::Preview {
                 let watch = repair::Watch {
                     progress: Some(progress),
@@ -228,6 +254,7 @@ impl BigTextApp {
                     Ok(o) => TaskOutcome::Repair(Box::new(Run {
                         kind,
                         result: Ok(o),
+                        check: None,
                         ledger: None,
                         target,
                     })),
@@ -259,6 +286,7 @@ impl BigTextApp {
                 Ok(o) => TaskOutcome::Repair(Box::new(Run {
                     kind,
                     result: Ok(o),
+                    check: None,
                     // The file the run speaks of: where its undo went, or where its values came from.
                     ledger: Some(if kind == Kind::Applied {
                         ledger
@@ -299,6 +327,12 @@ impl BigTextApp {
                 return;
             }
             Ok(outcome) => match run.kind {
+                // A check answers about the file as it stands, so it moves nothing and needs no
+                // reload: the window keeps the verdict beside the patches it was about.
+                Kind::Checked => {
+                    self.repair.checked = run.check;
+                    return;
+                }
                 Kind::Preview => {
                     self.repair.preview = Some(outcome);
                     return;
@@ -361,6 +395,7 @@ impl BigTextApp {
         let mut clear = false;
         let mut dropped: Option<usize> = None;
         let mut check = false;
+        let mut verify = false;
         let mut apply = false;
         let mut undo = false;
         let mut ledger_browse = false;
@@ -440,6 +475,13 @@ impl BigTextApp {
                         if w.button(tr("Check again")).clicked() {
                             check = true;
                         }
+                        let ver = w.add_enabled(
+                            !ui.patches.is_empty(),
+                            egui::Button::new(tr("Verify the file")),
+                        );
+                        if ver.clicked() {
+                            verify = true;
+                        }
                         let n = ui.preview.as_ref().map_or(0, |p| p.applied.len());
                         let label = if n == 0 {
                             tr("Repair records").to_string()
@@ -466,6 +508,7 @@ impl BigTextApp {
                             Kind::Preview => tr("Checking what would change"),
                             Kind::Applied => tr("Repairing"),
                             Kind::Restored => tr("Restoring"),
+                            Kind::Checked => tr("Verifying the file"),
                         });
                     }
                 });
@@ -539,6 +582,37 @@ impl BigTextApp {
                             });
                     }
                 }
+                if let Some(c) = &ui.checked {
+                    w.separator();
+                    if c.is_ok() {
+                        w.strong(tr("The file says what every correction says."));
+                    } else {
+                        w.strong(trf(
+                            "The file does not hold {n} corrections.",
+                            &[("n", &fmt_count((c.wrong.len() + c.absent.len()) as u64))],
+                        ));
+                        if !c.wrong.is_empty() {
+                            let keys: Vec<&str> =
+                                c.wrong.iter().take(20).map(String::as_str).collect();
+                            w.weak(trf(
+                                "Records that disagree: {keys}",
+                                &[("keys", &keys.join(", "))],
+                            ));
+                            if c.wrong.len() > 20 {
+                                w.weak(trf(
+                                    "… and {n} more.",
+                                    &[("n", &fmt_count((c.wrong.len() - 20) as u64))],
+                                ));
+                            }
+                        }
+                        if !c.absent.is_empty() {
+                            w.weak(trf(
+                                "{n} corrections the file does not have",
+                                &[("n", &fmt_count(c.absent.len() as u64))],
+                            ));
+                        }
+                    }
+                }
                 if !ui.note.is_empty() {
                     w.separator();
                     w.label(&ui.note);
@@ -587,6 +661,9 @@ impl BigTextApp {
         }
         if check {
             self.repair_run(Kind::Preview);
+        }
+        if verify {
+            self.repair_run(Kind::Checked);
         }
         if apply {
             self.repair_run(Kind::Applied);
