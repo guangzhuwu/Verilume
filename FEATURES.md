@@ -699,6 +699,15 @@ keyboard shortcuts.
   file that says what the oldest round found rather than what the newest left is marked as looking
   undone, which is the difference between a campaign worth rerunning and a ledger worth trusting. It is the check a campaign ends with and the one a scheduled job
   runs on a corpus: `--json` gives one record per file, so a folder's drift is a list rather than a page.
+  **`--patch-dir DIR`** answers the drift instead of only reporting it, because the rounds already hold the
+  answer: for each file that disagrees a patch is cut into DIR with one record for each record the file
+  disagrees about, saying its key as the round spelled it and what the newest round left each of its fields
+  saying — spelled with the round's own bytes, because a patch that reads alike but is spelled otherwise is
+  the same finding the next audit makes again. The patch takes the records file's own name, so a folder of
+  them reads as the campaign it answers, and putting one back is an ordinary round. What a patch has no way
+  to say is said instead of written wrong: a record the file dropped, which a patch finds by key and cannot
+  make, and a field a round took out, which a patch can set but never remove, are counted back as the fields
+  only an undo takes out again, and a drift of nothing else leaves no file and no folder behind.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,
   before and after) and writes nothing until asked, then repairs through a temp file with a ledger

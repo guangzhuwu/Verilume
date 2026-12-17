@@ -203,9 +203,17 @@ All notable changes to BigText. Each release on
   be clean. Drift comes in two kinds
   and the line says which: a file that says what the oldest round found rather than what the newest left
   is marked as looking undone, so a campaign that was reverted is told apart from a corpus that was
-  edited. It writes nothing, gives
-  `--json` one record per file, the drift sample of it as `drift`, and exits 1 on drift or a missing
-  file, 2 on a file it could not open.
+  edited. **`--patch-dir DIR`** answers the drift as well as finding it, because the rounds hold the answer
+  already: each file that disagrees gets a patch in DIR holding, for each record it disagrees about, the key
+  as the round spelled it and the bytes the newest round left each of its fields saying, so
+  `repair TARGET --patches DIR/x.patch.jsonl --in-place` puts back what the file lost and the next audit
+  agrees. A patch is named for the records file it answers, with `-2` on the name when two of them share
+  one, and one already in DIR is refused until `--force`. A record the file dropped and a field a round took
+  out are beyond what any patch can say, so they are counted back as the fields only an undo takes out
+  again, and a drift of nothing else writes no file and no folder. Without it the run writes nothing;
+  either way `--json` gives one record per file, the drift sample of it as `drift` and the patch as `patch`
+  with its counts in `patched` and `patch_holds_back`, and it exits 1 on drift or a missing file, 2 on a
+  file it could not open or a patch it would not write over.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and

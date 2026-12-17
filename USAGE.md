@@ -71,7 +71,7 @@ bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
-bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force] [--files]
+bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force] [--files] [--patch-dir DIR]
                                                                 a repair's undo records, read or folded into one
 bigtext-cli gaps FILE [--min 30s] [--top N]                    time gaps, with line numbers
 bigtext-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
@@ -263,9 +263,22 @@ ones no longer in the file, and a file that is not where the ledgers read it was
 that recorded it, or under its own name here — is said to be not there rather than
 clean. A file that says what the oldest round found rather than what the newest left is called out as
 looking undone, which is the difference between a campaign to rerun and a ledger to trust; `--json`
-says so as `undone`. It writes nothing, and exits 1 when a file drifted or went missing and 2 when one
-could not be read. `--json` gives one record per file, with the drifted values of that file in it as
-`drift`, and a run over one file prints no closing count. A round whose entries name no file is left
+says so as `undone`. `--patch-dir DIR` answers the drift as well as finding it: each file that disagrees
+gets a patch file in `DIR` holding, for every record it disagrees about, the key as the round spelled it
+and what the newest round left each of that record's fields saying, spelled with the same bytes — a patch
+rebuilt from parsed values would say `2` where the round left `2.0`, and the next audit would find the
+same drift again. Each patch is named for the records file it answers, so `x.jsonl` gives
+`x.patch.jsonl` and `-2` goes on the name when two records files of one name are in one campaign, and
+applying one is an ordinary `repair TARGET --patches DIR/x.patch.jsonl --in-place`. Two findings are
+beyond any patch and are left out of it rather than written wrong: a record the file no longer holds,
+which a patch finds by key and cannot make, and a field the rounds took out, which a patch has no way to
+say — those fields are counted back as the ones only an undo takes out again, and a file whose drift is
+made of nothing else gets no patch file. A patch already in `DIR` is refused, which `--force` writes over.
+Without `--patch-dir` the run writes nothing; either way it exits 1 when a file drifted or went missing and
+2 when one could not be read or a patch was refused. `--json` gives one record per file, with the drifted
+values of that file in it as `drift` and, under `--patch-dir`, the patch as `patch` with its records in
+`patched` and the fields it could not carry in `patch_holds_back`, or the reason it was refused in
+`patch_refused`, and a run over one file prints no closing count. A round whose entries name no file is left
 out, as `--revert --all-files` leaves it out, so a folder of hand-written ledgers says so instead of
 reconciling nothing.
 `case CASE add` creates the case file when it is missing (`--title TEXT` names it) and adds `N`
