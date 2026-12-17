@@ -19,7 +19,7 @@ use crate::jobs::{CancelToken, Progress};
 use crate::spill::{read_record, Spill};
 use crate::text::TextBuf;
 
-const BUCKETS: usize = 64;
+pub(crate) const BUCKETS: usize = 64;
 /// Most rows of one table in one bucket (rows with the same key share a bucket).
 pub const BUCKET_ROWS_MAX: usize = 20_000_000;
 
@@ -48,15 +48,15 @@ fn read_err() -> io::Error {
 
 /// A row in a bucket file: the hash of its key, of its compared values, and where it is.
 #[derive(Clone, Copy)]
-struct Row {
-    key: u64,
-    values: u64,
-    off: u64,
-    len: u64,
+pub(crate) struct Row {
+    pub(crate) key: u64,
+    pub(crate) values: u64,
+    pub(crate) off: u64,
+    pub(crate) len: u64,
 }
 
 impl Row {
-    fn bytes(self) -> [u8; 32] {
+    pub(crate) fn bytes(self) -> [u8; 32] {
         let mut b = [0u8; 32];
         for (i, x) in [self.key, self.values, self.off, self.len]
             .into_iter()
@@ -78,17 +78,17 @@ impl Row {
     }
 }
 
-const SAME: u8 = 0;
-const CHANGED: u8 = 1;
-const REMOVED: u8 = 2;
-const ADDED: u8 = 3;
+pub(crate) const SAME: u8 = 0;
+pub(crate) const CHANGED: u8 = 1;
+pub(crate) const REMOVED: u8 = 2;
+pub(crate) const ADDED: u8 = 3;
 
 /// A paired result: what it is, and the records in A and B (offset, length).
 #[derive(Clone, Copy)]
-struct Pair {
-    kind: u8,
-    a: (u64, u64),
-    b: (u64, u64),
+pub(crate) struct Pair {
+    pub(crate) kind: u8,
+    pub(crate) a: (u64, u64),
+    pub(crate) b: (u64, u64),
 }
 
 impl Pair {
@@ -271,6 +271,138 @@ fn read_rows(
     Ok(())
 }
 
+/// Pairs the rows of both sides that were bucketed into `a-NN` and `b-NN`: the n-th row of one key
+/// with the n-th of the other. Each bucket's pairs go into `x-NN` in A's order and the added ones
+/// into `y-NN` in B's, which is what [`walk_pairs`] reads back. A row whose values hash alike is
+/// only kept when `keep_same`, because a table of 10 million unchanged rows is not a diff. Returns
+/// how many rows matched, which are not in the streams; `None` when cancelled.
+pub(crate) fn pair(
+    spill: &Spill,
+    keep_same: bool,
+    cancel: &CancelToken,
+) -> io::Result<Option<u64>> {
+    let mut same = 0u64;
+    for i in 0..BUCKETS {
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        let mut rows: Vec<Row> = Vec::new();
+        read_rows(spill, &format!("a-{i:02}"), |r| {
+            if rows.len() >= BUCKET_ROWS_MAX {
+                return Err(io::Error::other(format!("more than {BUCKET_ROWS_MAX} rows share keys of one kind (many empty or equal keys?)")));
+            }
+            rows.push(r);
+            Ok(())
+        })?;
+        let mut by_key: HashMap<u64, VecDeque<usize>> = HashMap::new();
+        for (k, r) in rows.iter().enumerate() {
+            by_key.entry(r.key).or_default().push_back(k);
+        }
+        let mut paired = vec![false; rows.len()];
+        let (mut in_a, mut added) = (Vec::new(), Vec::new());
+        read_rows(spill, &format!("b-{i:02}"), |r| {
+            match by_key.get_mut(&r.key).and_then(|q| q.pop_front()) {
+                Some(k) => {
+                    paired[k] = true;
+                    let x = rows[k];
+                    if x.values == r.values {
+                        same += 1;
+                        if keep_same {
+                            in_a.push(Pair {
+                                kind: SAME,
+                                a: (x.off, x.len),
+                                b: (r.off, r.len),
+                            });
+                        }
+                    } else {
+                        in_a.push(Pair {
+                            kind: CHANGED,
+                            a: (x.off, x.len),
+                            b: (r.off, r.len),
+                        });
+                    }
+                }
+                None => added.push(Pair {
+                    kind: ADDED,
+                    a: (0, 0),
+                    b: (r.off, r.len),
+                }),
+            }
+            Ok(())
+        })?;
+        in_a.extend(
+            rows.iter()
+                .zip(&paired)
+                .filter(|(_, p)| !**p)
+                .map(|(x, _)| Pair {
+                    kind: REMOVED,
+                    a: (x.off, x.len),
+                    b: (0, 0),
+                }),
+        );
+        in_a.sort_unstable_by_key(|p| p.a.0);
+        added.sort_unstable_by_key(|p| p.b.0);
+        for (name, v) in [(format!("x-{i:02}"), in_a), (format!("y-{i:02}"), added)] {
+            let mut w = spill.create(&name)?;
+            for p in v {
+                w.write_all(&p.bytes())?;
+            }
+            w.flush()?;
+        }
+    }
+    Ok(Some(same))
+}
+
+/// Reads the pairs [`pair`] wrote back in file order — A's rows first, then B's added ones — and
+/// hands each to `f`, which can stop the walk by returning false. `false` when it did, or when the
+/// work was cancelled.
+pub(crate) fn walk_pairs(
+    spill: &Spill,
+    cancel: &CancelToken,
+    mut f: impl FnMut(Pair) -> io::Result<bool>,
+) -> io::Result<bool> {
+    let mut went = true;
+    for (prefix, by_b) in [("x", false), ("y", true)] {
+        let mut readers: Vec<_> = (0..BUCKETS)
+            .map(|i| spill.open(&format!("{prefix}-{i:02}")))
+            .collect::<io::Result<_>>()?;
+        let next = |r: &mut io::BufReader<File>| -> io::Result<Option<Pair>> {
+            let mut b = [0u8; 33];
+            Ok(read_record(r, &mut b)?.then(|| Pair::from(&b)))
+        };
+        let mut heap = BinaryHeap::new();
+        let order = |p: &Pair| if by_b { p.b.0 } else { p.a.0 };
+        let mut pending: Vec<Option<Pair>> = Vec::with_capacity(BUCKETS);
+        for (i, r) in readers.iter_mut().enumerate() {
+            let p = next(r)?;
+            if let Some(p) = &p {
+                heap.push(Reverse((order(p), i)));
+            }
+            pending.push(p);
+        }
+        let mut n = 0u64;
+        while let Some(Reverse((_, i))) = heap.pop() {
+            let p = pending[i].take().expect("a row");
+            if !f(p)? {
+                went = false;
+                break;
+            }
+            if let Some(p) = next(&mut readers[i])? {
+                heap.push(Reverse((order(&p), i)));
+                pending[i] = Some(p);
+            }
+            n += 1;
+            if n.is_multiple_of(4096) && cancel.is_cancelled() {
+                return Ok(false);
+            }
+        }
+        if !went {
+            break;
+        }
+    }
+    Ok(went)
+}
+
 /// Writes the comparison of `a` and `b` by their key columns as UTF-8 CSV: status, key, the
 /// changed columns, then A's columns (changed values as "old → new"). `None` when cancelled.
 pub fn keyed_diff_to(
@@ -322,75 +454,13 @@ pub fn keyed_diff_to(
         }
     }
     // Pair each bucket's rows; the results in A's order (B's for the added rows).
-    let mut stats = TableDiffStats::default();
-    for i in 0..BUCKETS {
-        if cancel.is_cancelled() {
-            return Ok(None);
-        }
-        let mut rows: Vec<Row> = Vec::new();
-        read_rows(&spill, &format!("a-{i:02}"), |r| {
-            if rows.len() >= BUCKET_ROWS_MAX {
-                return Err(io::Error::other(format!("more than {BUCKET_ROWS_MAX} rows share keys of one kind (many empty or equal keys?)")));
-            }
-            rows.push(r);
-            Ok(())
-        })?;
-        let mut by_key: HashMap<u64, VecDeque<usize>> = HashMap::new();
-        for (k, r) in rows.iter().enumerate() {
-            by_key.entry(r.key).or_default().push_back(k);
-        }
-        let mut paired = vec![false; rows.len()];
-        let (mut in_a, mut added) = (Vec::new(), Vec::new());
-        read_rows(&spill, &format!("b-{i:02}"), |r| {
-            match by_key.get_mut(&r.key).and_then(|q| q.pop_front()) {
-                Some(k) => {
-                    paired[k] = true;
-                    let x = rows[k];
-                    if x.values == r.values {
-                        stats.same += 1;
-                        if spec.all {
-                            in_a.push(Pair {
-                                kind: SAME,
-                                a: (x.off, x.len),
-                                b: (r.off, r.len),
-                            });
-                        }
-                    } else {
-                        in_a.push(Pair {
-                            kind: CHANGED,
-                            a: (x.off, x.len),
-                            b: (r.off, r.len),
-                        });
-                    }
-                }
-                None => added.push(Pair {
-                    kind: ADDED,
-                    a: (0, 0),
-                    b: (r.off, r.len),
-                }),
-            }
-            Ok(())
-        })?;
-        in_a.extend(
-            rows.iter()
-                .zip(&paired)
-                .filter(|(_, p)| !**p)
-                .map(|(x, _)| Pair {
-                    kind: REMOVED,
-                    a: (x.off, x.len),
-                    b: (0, 0),
-                }),
-        );
-        in_a.sort_unstable_by_key(|p| p.a.0);
-        added.sort_unstable_by_key(|p| p.b.0);
-        for (name, v) in [(format!("x-{i:02}"), in_a), (format!("y-{i:02}"), added)] {
-            let mut w = spill.create(&name)?;
-            for p in v {
-                w.write_all(&p.bytes())?;
-            }
-            w.flush()?;
-        }
-    }
+    let Some(same) = pair(&spill, spec.all, cancel)? else {
+        return Ok(None);
+    };
+    let mut stats = TableDiffStats {
+        same,
+        ..Default::default()
+    };
     // The output: header, then the rows merged back into order.
     let q = |v: &str| csv::quote_field(v, Dialect::new(b','));
     let key_name = if spec.header {
@@ -496,37 +566,11 @@ pub fn keyed_diff_to(
                 }
             }
         };
-    for (prefix, by_b) in [("x", false), ("y", true)] {
-        let mut readers: Vec<_> = (0..BUCKETS)
-            .map(|i| spill.open(&format!("{prefix}-{i:02}")))
-            .collect::<io::Result<_>>()?;
-        let next = |r: &mut io::BufReader<File>| -> io::Result<Option<Pair>> {
-            let mut b = [0u8; 33];
-            Ok(read_record(r, &mut b)?.then(|| Pair::from(&b)))
-        };
-        let mut heap = BinaryHeap::new();
-        let order = |p: &Pair| if by_b { p.b.0 } else { p.a.0 };
-        let mut pending: Vec<Option<Pair>> = Vec::with_capacity(BUCKETS);
-        for (i, r) in readers.iter_mut().enumerate() {
-            let p = next(r)?;
-            if let Some(p) = &p {
-                heap.push(Reverse((order(p), i)));
-            }
-            pending.push(p);
-        }
-        let mut n = 0u64;
-        while let Some(Reverse((_, i))) = heap.pop() {
-            let p = pending[i].take().expect("a row");
-            write_row(out, p, &mut stats)?;
-            if let Some(p) = next(&mut readers[i])? {
-                heap.push(Reverse((order(&p), i)));
-                pending[i] = Some(p);
-            }
-            n += 1;
-            if n.is_multiple_of(4096) && cancel.is_cancelled() {
-                return Ok(None);
-            }
-        }
+    if !walk_pairs(&spill, cancel, |p| {
+        write_row(out, p, &mut stats)?;
+        Ok(true)
+    })? {
+        return Ok(None);
     }
     Ok(Some(stats))
 }
