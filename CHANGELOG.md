@@ -257,6 +257,12 @@ All notable changes to BigText. Each release on
   would step over one and lose the other; so is a round that is the
   records file, which cannot correct itself. A file kept packed is repaired through its container and
   read back packed, which is what the window used to ask the person to do by hand.
+  **Put the rounds back** reads that same ledger the other way, which is the run no patch file can be:
+  a field a round took out of a record is missing from the patches too, so the drift is only in the
+  ledger. It takes the file the ledger box names rather than a list of rounds, so an undo is not where
+  the road ends, a campaign's own ledger is enough to put an open document back, and what it writes is
+  itself undoable, because the ledger it read still holds the values from before. The refusals an undo
+  makes about a ledger are its refusals too, restated for the direction the values are being read.
 - **The system's own icons in the side bar** (macOS): every folder and every file kind shows the
   icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand
@@ -289,6 +295,23 @@ All notable changes to BigText. Each release on
   folder the command runs in, as the help has always promised, and its files come back as typed —
   `L1.jsonl` rather than `./L1.jsonl` — so one file named two ways is one round of a campaign
   instead of two.
+
+- **A field a repair added came out packed, whatever the record looked like**: `repair` promises
+  that what the file says about the fields nobody mentioned comes out as it went in, and a record
+  written `{ "id" : 1,  "q" : "old" }` kept that spacing everywhere except in the member the repair
+  appended, which arrived as `,"n":3`. The added field now takes the separator and the colon of
+  the record it is joining, read from that record's own last member, and a removal takes the
+  whitespace around its comma with it, so undoing an add gives back the bytes that were there
+  rather than those bytes with a gap left behind.
+
+- **A refusal named the round that first mentioned the record, not the one that asked about the
+  field**: with `--patches` several rounds merge into one set of corrections, and each report
+  carried the line and file where the record was first named. A campaign that adds a field in the
+  second
+  round was therefore told `{"id":2} has no field explaintion (line 1 of round1.jsonl)` while the
+  first round never mentioned `explaintion` at all, which sends anyone auditing a campaign to the
+  wrong file. Every field remembers the round it was said in, and the refusals, the fields no rule
+  would write and the fields already correct are all reported against it.
 
 - **Saving wrote over a file marked read-only**: the mark is what makes a document read-only, and
   the status bar's READ-ONLY switch turns that off, but nothing asked the file again when the write

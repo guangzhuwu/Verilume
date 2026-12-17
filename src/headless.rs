@@ -7522,7 +7522,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
         let original = "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"x\"}\n";
-        let repaired = "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"y\",\"z\":[1]}\n";
+        let repaired = "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"y\", \"z\": [1]}\n";
         let rec = file(&d, "rec.jsonl", original.as_bytes());
         let patch = file(&d, "p.jsonl", b"{\"id\": 2, \"q\": \"y\", \"z\": [1]}\n");
         // A dry run says what it would do and leaves the file as it was.
@@ -7885,7 +7885,7 @@ mod tests {
         };
         let is_gz = |name: &str| raw(name).starts_with(b"\x1f\x8b");
         let gz = path("r.jsonl.gz");
-        let repaired = "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"y\",\"z\":[1]}\n";
+        let repaired = "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"y\", \"z\": [1]}\n";
         let rec = file(
             &d,
             "rec.jsonl",
@@ -7918,7 +7918,7 @@ mod tests {
         assert!(is_gz("r.jsonl.gz"), "the repair packed what it wrote");
         assert_eq!(
             unpack("r.jsonl.gz"),
-            b"{\"id\": 1, \"q\": \"new\"}\n{\"id\": 2, \"q\": \"y\",\"z\":[1]}\n",
+            b"{\"id\": 1, \"q\": \"new\"}\n{\"id\": 2, \"q\": \"y\", \"z\": [1]}\n",
             "and wrote the record it was told to hold"
         );
         // A patch kept packed is read through its container too, which shows up as a correction the
@@ -7973,8 +7973,9 @@ mod tests {
         let (code, printed, err) = run_args(&["repair", &gz, "--patches", &p4]);
         assert_eq!(code, 0, "{err}");
         assert!(
-            printed
-                .starts_with("{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"y\",\"z\":[2]}\n"),
+            printed.starts_with(
+                "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"y\", \"z\": [2]}\n"
+            ),
             "{printed}"
         );
         // A campaign of two packed files, undone by the one command that walks them.
@@ -8005,7 +8006,7 @@ mod tests {
         assert_eq!(unpack("r.jsonl.gz.bak"), repaired.as_bytes());
         assert_eq!(
             unpack("r.jsonl.gz"),
-            b"{\"id\": 1, \"q\": \"z\"}\n{\"id\": 2, \"q\": \"y\",\"z\":[1]}\n"
+            b"{\"id\": 1, \"q\": \"z\"}\n{\"id\": 2, \"q\": \"y\", \"z\": [1]}\n"
         );
         let (code, report, err) =
             run_args(&["repair", "--revert", &campaign, "--all-files", "--in-place"]);

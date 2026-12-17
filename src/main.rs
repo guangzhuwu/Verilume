@@ -333,5 +333,10 @@ fn main() -> eframe::Result {
             .set_buttons(rfd::MessageButtons::Ok)
             .show();
     }
+    // A window that closed is not a run that proved anything: without this, `--self-test` leaves
+    // happily whatever the steps found, and no script can gate on it.
+    if result.is_ok() && self_test::FAILED.load(std::sync::atomic::Ordering::Relaxed) {
+        std::process::exit(1);
+    }
     result
 }

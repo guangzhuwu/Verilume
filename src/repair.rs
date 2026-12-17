@@ -50,6 +50,23 @@ pub struct Fix {
     pub present: bool,
     /// Field name and what the record should say about it.
     pub fields: Vec<(String, Value)>,
+    /// Where each field was said, by field name, as `(line, patch file)`. A fix carries the rounds that
+    /// spoke of one record merged into one, and the line the fix was born with is where the *record* was
+    /// first named — which need not be where this *field* was. A refusal that quotes the record's first
+    /// mention sends a reader to a patch file that never asked for the field, so a field that arrived in
+    /// a later round carries its own mention.
+    pub spoke: BTreeMap<String, (u64, Option<PathBuf>)>,
+}
+
+impl Fix {
+    /// The patch file and line to name about `field`: the round that said something about this field,
+    /// or the round that first said something about the record when nothing finer was recorded.
+    pub fn spoke_of(&self, field: &str) -> (u64, Option<PathBuf>) {
+        match self.spoke.get(field) {
+            Some((line, at)) => (*line, at.clone()),
+            None => (self.line, self.from.clone()),
+        }
+    }
 }
 
 /// One field of one record: what it said and what it says now.
@@ -175,6 +192,8 @@ impl Group {
                 let old = &mut self.fixes[i];
                 for (field, value) in &from.fields {
                     if !old.fields.iter().any(|(n, _)| *n == *field) {
+                        let asked = from.spoke_of(field);
+                        old.spoke.insert(field.clone(), asked);
                         old.fields.push((field.clone(), value.clone()));
                     }
                 }
@@ -195,10 +214,14 @@ impl Group {
             Some(&i) => {
                 let old = &mut self.fixes[i];
                 for (field, value) in &from.fields {
+                    let asked = from.spoke_of(field);
                     match old.fields.iter_mut().find(|(n, _)| *n == *field) {
                         Some(have) => *have = (field.clone(), value.clone()),
                         None => old.fields.push((field.clone(), value.clone())),
                     }
+                    // The round that last wrote the field is the one a reconciliation is about, so its
+                    // mention travels with the value rather than the first round's staying behind.
+                    old.spoke.insert(field.clone(), asked);
                 }
             }
             None => {
@@ -243,6 +266,7 @@ fn correction(ledger: &Path, cell: &Cell, forward: bool) -> Fix {
         key_json: cell.key_json.clone(),
         present: true,
         fields,
+        spoke: Default::default(),
     }
 }
 
@@ -544,6 +568,9 @@ fn read_patch(
                 key_json: shown,
                 present: false,
                 fields: sets,
+                // One line of one file named every field of this fix, which is what `Fix::spoke_of`
+                // falls back to, so nothing finer is worth recording here.
+                spoke: Default::default(),
             },
             patches,
         )?;
@@ -555,7 +582,7 @@ fn read_patch(
 fn add(
     fixes: &mut Vec<Fix>,
     index: &mut BTreeMap<Vec<String>, usize>,
-    fix: Fix,
+    mut fix: Fix,
     where_: &Path,
 ) -> Result<(), String> {
     match index.get(&fix.key) {
@@ -566,30 +593,41 @@ fn add(
         }
         Some(&i) => {
             let shown = fix.key_json.clone();
-            let first = fixes[i].line;
             let was = fixes[i]
                 .from
                 .clone()
                 .unwrap_or_else(|| where_.to_path_buf());
             let old = &mut fixes[i];
-            for (field, want) in fix.fields {
+            let mine = std::mem::take(&mut fix.fields);
+            for (field, want) in mine {
+                // Both sides of a disagreement are quoted where *this field* was said, which is not
+                // always where the record was first taken up: a campaign merges its rounds, and a
+                // reader sent to a line that never mentioned the field learns nothing from it.
+                let said = old.spoke_of(&field);
                 match old.fields.iter_mut().find(|(n, _)| *n == field) {
-                    None => old.fields.push((field, want)),
+                    None => {
+                        let asked = fix.spoke_of(&field);
+                        old.spoke.insert(field.clone(), asked);
+                        old.fields.push((field, want));
+                    }
                     Some(slot) if slot.1 == want => {}
                     Some(_) => {
+                        let asked = fix.spoke_of(&field);
                         let field = name(&field);
                         return Err(if was == where_ {
                             format!(
-                                "“{}” says two different things about {field} of the record {shown} (lines {first} and {})",
+                                "“{}” says two different things about {field} of the record {shown} (lines {} and {})",
                                 where_.display(),
-                                fix.line
+                                said.0,
+                                asked.0
                             )
                         } else {
                             format!(
-                                "“{}” line {first} and “{}” line {} say two different things about {field} of the record {shown}",
+                                "“{}” line {} and “{}” line {} say two different things about {field} of the record {shown}",
                                 was.display(),
+                                said.0,
                                 where_.display(),
-                                fix.line
+                                asked.0
                             )
                         });
                     }
@@ -803,20 +841,41 @@ impl Rounds {
     /// never lost — a change the file cannot point out afterwards, because it now says exactly what the
     /// rounds say. So a lone name answers for the file written only while it is nowhere to be found.
     pub fn undo_written(&self, want: &Path) -> Result<Undo, String> {
+        self.written(want, false)
+    }
+
+    /// The same corrections read forward, which is what the window's replay writes: the file left as the
+    /// rounds left it, with the caution a leftover ledger name needs just as an undo does.
+    pub fn replay_written(&self, want: &Path) -> Result<Undo, String> {
+        self.written(want, true)
+    }
+
+    /// An undo or a replay of one file, with the leniency a leftover name may or may not have; see
+    /// [`Rounds::undo_written`] for the hazard and [`Rounds::replay`] for the direction.
+    fn written(&self, want: &Path, forward: bool) -> Result<Undo, String> {
+        let folds = |lenient: bool| match forward {
+            true => self.replay(want, lenient),
+            false => self.undo(want, lenient),
+        };
         let lone = match self.files() {
             [one] if !same_target(one, want) => one,
-            _ => return self.undo(want, false),
+            _ => return folds(false),
         };
         match self.found(lone) {
             Some(at) if !same_file(&at, want) => Err(format!(
-                "the ledgers hold the rounds of “{}”, which is still there to be put back itself, so \
-                 those are not the values “{}” lost",
+                "the ledgers hold the rounds of “{}”, which is still there to be put back itself, so {}",
                 at.display(),
-                want.display()
+                match forward {
+                    false => format!("those are not the values “{}” lost", want.display()),
+                    true => format!(
+                        "those are not the rounds “{}” was written from",
+                        want.display()
+                    ),
+                }
             )),
             // The name leads nowhere else, so it is this file's older name, or the ledger named no file
             // at all and the run is the ordinary single repair.
-            _ => self.undo(want, true),
+            _ => folds(true),
         }
     }
 
@@ -899,6 +958,13 @@ impl Rounds {
 /// quietly, and [`Rounds::undo`] for the lenience a command line that named both files keeps.
 pub fn undo_written(ledgers: &[PathBuf], want: &Path) -> Result<Undo, String> {
     Rounds::read(ledgers)?.undo_written(want)
+}
+
+/// The corrections that leave `want` as the rounds of these ledgers left it, with the same caution a
+/// leftover ledger name needs: the window's ledger box holds the file the run before this one wrote,
+/// which is a pairing as often inherited as chosen.
+pub fn replay_written(ledgers: &[PathBuf], want: &Path) -> Result<Undo, String> {
+    Rounds::read(ledgers)?.replay_written(want)
 }
 
 /// The corrections that put a file back after several repairs, read from the ledgers of all of
@@ -1716,11 +1782,62 @@ fn near(field: &str, have: &[(String, Range<usize>)]) -> Option<String> {
     best.map(|(_, name)| name.clone())
 }
 
+/// How this record writes a member beside another one: the space it leaves after a comma and around a
+/// colon. A field a patch adds has to be written somehow, and the answer is the record's own, because a
+/// repair that used its own spelling would leave one line whose last column is written differently from
+/// every column before it. A record with nothing to copy is written compact, which is the style the
+/// engine is sure a file can hold.
+fn member_style(body: &[u8], fields: &[(String, Range<usize>)]) -> (Vec<u8>, Vec<u8>) {
+    let mut style = (vec![b','], vec![b':']);
+    let Some(last) = fields.last().map(|(_, at)| at) else {
+        return style;
+    };
+    let Some(name) = entry_start(body, last.start) else {
+        return style;
+    };
+    let mut at = name;
+    while at > 0 && body[at - 1].is_ascii_whitespace() {
+        at -= 1;
+    }
+    if at > 0 && body[at - 1] == b',' {
+        // The gap a member sits in is the whitespace on both sides of its comma, which is what the new
+        // field has to be written with; taking only the run after it would crowd the member before it.
+        let comma = at - 1;
+        let mut head = comma;
+        while head > 0 && body[head - 1].is_ascii_whitespace() {
+            head -= 1;
+        }
+        style.0 = body[head..name].to_vec();
+    }
+    let mut after = last.start;
+    while after > name && body[after - 1].is_ascii_whitespace() {
+        after -= 1;
+    }
+    if after == 0 || body[after - 1] != b':' {
+        return style;
+    }
+    let colon = after - 1;
+    let mut head = colon;
+    while head > name && body[head - 1].is_ascii_whitespace() {
+        head -= 1;
+    }
+    if head > name && body[head - 1] == b'"' {
+        style.1 = body[head..colon]
+            .iter()
+            .chain(std::iter::once(&b':'))
+            .chain(body[colon + 1..last.start].iter())
+            .copied()
+            .collect();
+    }
+    style
+}
+
 /// Applies a patch to one record, keeping the bytes it does not mention as they stand.
 fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule<'_>) -> Rewritten {
     let mut cuts: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
     let mut edits: Vec<Edit> = Vec::new();
     let mut adds: Vec<u8> = Vec::new();
+    let mut style: Option<(Vec<u8>, Vec<u8>)> = None;
     let mut novel: Vec<Refused> = Vec::new();
     for (field, want) in &fix.fields {
         let hits: Vec<&Range<usize>> = fields
@@ -1754,11 +1871,12 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
                         });
                         continue;
                     }
+                    let (sep, colon) = style.get_or_insert_with(|| member_style(body, fields));
                     if !adds.is_empty() || !fields.is_empty() {
-                        adds.push(b',');
+                        adds.extend_from_slice(sep);
                     }
                     adds.extend_from_slice(name(field).as_bytes());
-                    adds.push(b':');
+                    adds.extend_from_slice(colon);
                     adds.extend_from_slice(raw);
                     edits.push(Edit {
                         field: field.clone(),
@@ -1837,7 +1955,13 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
             after += 1;
         }
         if body.get(after) == Some(&b',') {
-            gap.end = after + 1;
+            // The space the file leaves after that comma stands between the entry that went and the one
+            // that stays, so it goes with the entry that went rather than crowding the one that stays.
+            let mut next = after + 1;
+            while body.get(next).is_some_and(|b| b.is_ascii_whitespace()) {
+                next += 1;
+            }
+            gap.end = next;
             continue;
         }
         let mut before = gap.start;
@@ -1845,7 +1969,12 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
             before -= 1;
         }
         if before > 0 && body[before - 1] == b',' {
-            gap.start = before - 1;
+            let comma = before - 1;
+            let mut head = comma;
+            while head > 0 && body[head - 1].is_ascii_whitespace() {
+                head -= 1;
+            }
+            gap.start = head;
         }
     }
     if !adds.is_empty() {
@@ -1947,38 +2076,45 @@ pub fn merge<W: Write>(
                     // record does have.
                     Rewritten::Grew(refused) => {
                         out.novel
-                            .extend(refused.iter().filter(|r| !r.protected).map(|r| Novel {
-                                key_json: shown.clone(),
-                                field: r.field.clone(),
-                                line: fix.line,
-                                patch: fix.from.clone(),
-                                near: r.near.clone(),
+                            .extend(refused.iter().filter(|r| !r.protected).map(|r| {
+                                let (line, patch) = fix.spoke_of(&r.field);
+                                Novel {
+                                    key_json: shown.clone(),
+                                    field: r.field.clone(),
+                                    line,
+                                    patch,
+                                    near: r.near.clone(),
+                                }
                             }));
                         out.kept
-                            .extend(refused.iter().filter(|r| r.protected).map(|r| Kept {
-                                key_json: shown.clone(),
-                                field: r.field.clone(),
-                                line: fix.line,
-                                patch: fix.from.clone(),
+                            .extend(refused.iter().filter(|r| r.protected).map(|r| {
+                                let (line, patch) = fix.spoke_of(&r.field);
+                                Kept {
+                                    key_json: shown.clone(),
+                                    field: r.field.clone(),
+                                    line,
+                                    patch,
+                                }
                             }));
                         emit(sink, mark, text, term)?;
                     }
                     Rewritten::Wrote(body, edits, refused) => {
                         for r in refused {
+                            let (line, patch) = fix.spoke_of(&r.field);
                             if r.protected {
                                 out.kept.push(Kept {
                                     key_json: shown.clone(),
                                     field: r.field,
-                                    line: fix.line,
-                                    patch: fix.from.clone(),
+                                    line,
+                                    patch,
                                 });
                             } else {
                                 out.novel.push(Novel {
                                     key_json: shown.clone(),
                                     near: r.near,
                                     field: r.field,
-                                    line: fix.line,
-                                    patch: fix.from.clone(),
+                                    line,
+                                    patch,
                                 });
                             }
                         }
@@ -3318,6 +3454,44 @@ mod tests {
         assert!(o.applied[0].edits.iter().all(|e| e.before.is_none()));
     }
 
+    /// A record written with a space after every comma and colon — the shape a hand-kept corpus and
+    /// most JSON writers produce — is the shape a new field has to be written in, or the repair leaves
+    /// one record whose last column is spelled differently from every column before it. The undo of
+    /// that field is the harder half: the gap its comma sat in goes with it, so the file comes back the
+    /// bytes it was, not those bytes with a run of whitespace grown in the middle.
+    #[test]
+    fn a_field_added_to_a_spaced_record_takes_its_spacing_and_leaves_it_on_undo() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        let ledger = d.path().join("l.jsonl");
+        let before = "{ \"id\" : 1 ,  \"q\" :  \"old\"  }\n";
+        put(&target, before);
+        put(&patches, "{\"id\":1,\"n\":7,\"m\":\"两\"}\n");
+        let (text, o) = merged(&target, &patches);
+        assert_eq!(
+            text, "{ \"id\" : 1 ,  \"q\" :  \"old\" ,  \"n\" :  7 ,  \"m\" :  \"两\"  }\n",
+            "{text}"
+        );
+        assert_eq!(o.applied[0].edits.len(), 2, "{o:?}");
+        std::fs::write(&target, &text).unwrap();
+        let body: String = o
+            .applied
+            .iter()
+            .map(|a| format!("{}\n", ledger_line(&target, a, 1700000000)))
+            .collect();
+        put(&ledger, &body);
+        let undo = from_ledger(&ledger).unwrap();
+        let mut out = Vec::new();
+        let back = merge(&target, &undo.fixes, &undo.key, Rule::default(), &mut out).unwrap();
+        assert_eq!(back.applied.len(), 1, "{back:?}");
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            before,
+            "the round that added the fields left no mark behind"
+        );
+    }
+
     #[test]
     fn spacing_and_order_survive() {
         let d = dir();
@@ -3416,6 +3590,46 @@ mod tests {
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "{\"id\":1,\"q\":\"A\",\"note\":\"watch\"}\n{\"id\":2,\"q\":\"B\"}\n"
+        );
+    }
+
+    /// A campaign merges the rounds that spoke of one record, and a field only the later round named has
+    /// to be reported against *that* round: sent to the file that first took the record up, a reader
+    /// finds no claim there to correct.
+    #[test]
+    fn a_refused_field_is_reported_against_the_round_that_named_it() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let first = d.path().join("p1.jsonl");
+        let second = d.path().join("p2.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n");
+        put(&first, "{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"B\"}\n");
+        put(&second, "{\"id\":1,\"explaintion\":\"x\"}\n");
+        let f = load_many(&[first.clone(), second.clone()], &[DEFAULT_KEY.into()]).unwrap();
+        let mut out = Vec::new();
+        let o = merge(
+            &target,
+            &f,
+            &[DEFAULT_KEY.into()],
+            Rule {
+                no_add: true,
+                ..Default::default()
+            },
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(o.novel.len(), 1, "{o:?}");
+        let n = &o.novel[0];
+        assert_eq!(n.field, "explaintion", "{n:?}");
+        assert_eq!(n.patch.as_deref(), Some(second.as_path()), "{n:?}");
+        assert_eq!(n.line, 1, "the second round's line: {n:?}");
+        // A field the first round wrote keeps that round's mention, which is what the merged fix was
+        // born with and what a report about it has always named.
+        let (line, at) = f[0].spoke_of("q");
+        assert_eq!(
+            (line, at.as_deref()),
+            (1, Some(first.as_path())),
+            "{line} {at:?}"
         );
     }
 
@@ -3956,6 +4170,46 @@ mod tests {
         put(&bare, "{\"at\":5,\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"x\",\"added\":false}]}\n");
         assert_eq!(
             undo_written(std::slice::from_ref(&bare), &copy)
+                .unwrap()
+                .fixes
+                .len(),
+            1
+        );
+    }
+
+    /// The window's replay reads the ledger of the run before it the way its undo does, with the same
+    /// caution about a name that is a leftover rather than a choice, and writes what the rounds left
+    /// instead of the values they found.
+    #[test]
+    fn a_replay_written_from_the_ledger_box_reads_the_rounds_forward() {
+        let d = dir();
+        let want = d.path().join("r.jsonl");
+        put(&want, "{\"id\":1,\"q\":\"x\",\"tag\":\"T\"}\n");
+        let led = d.path().join("l.jsonl");
+        put(&led, "{\"at\":5,\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"x\",\"added\":false},{\"field\":\"tag\",\"before\":\"T\",\"after\":\"gone\",\"gone\":true}]}\n");
+        let on = replay_written(std::slice::from_ref(&led), &want).unwrap();
+        assert!(on.others.is_empty(), "{on:?}");
+        assert_eq!(
+            on.fixes[0].fields,
+            vec![
+                (String::from("q"), Value::Set(br#""x""#.to_vec())),
+                (String::from("tag"), Value::Remove),
+            ],
+            "the forward read takes the field out, which is what no patch file can say"
+        );
+        // A ledger whose one name still opens a file beside the one asked about holds that file's rounds,
+        // and writing them here is the guess that costs a record — the same refusal an undo gives.
+        let camp = d.path().join("l2.jsonl");
+        put(&camp, "{\"at\":5,\"file\":\"r.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"x\",\"added\":false}]}\n");
+        let copy = d.path().join("copy.jsonl");
+        put(&copy, "{\"id\":1,\"q\":\"x\"}\n");
+        let e = replay_written(std::slice::from_ref(&camp), &copy).unwrap_err();
+        assert!(e.contains("still there to be put back"), "{e}");
+        assert!(e.contains("was written from"), "{e}");
+        // Once the name leads nowhere it is this file's older name, and the replay reads it.
+        std::fs::remove_file(&want).unwrap();
+        assert_eq!(
+            replay_written(std::slice::from_ref(&camp), &copy)
                 .unwrap()
                 .fixes
                 .len(),
@@ -4596,6 +4850,7 @@ mod tests {
             key_json: String::from("{\"id\":1}"),
             present: true,
             fields: vec![(String::from("b"), Value::Remove)],
+            spoke: Default::default(),
         };
         let Rewritten::Wrote(new, edits, _) = rewrite(body, &fields, &fix, Rule::default()) else {
             panic!("the field is there to take out");

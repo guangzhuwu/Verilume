@@ -134,7 +134,9 @@ and 1 when they do not.
 `repair` writes corrected records back into a JSON Lines file by key (`--key a,b`, or `id` when
 nothing says otherwise): the patch file has the same shape as the records file, and each of its
 lines rewrites only the fields it names in the record it matches, adding one at the end when the
-record lacks it. A patch says what a field should say, never that it should be gone — only an undo
+record lacks it and taking that record's own spacing for the new member, so a file written with
+spaces after its commas and colons is still written that way after a repair. A patch says what a
+field should say, never that it should be gone — only an undo
 takes a field out. Nothing is guessed: a key two records share, a patch that says two things about
 one field and a record that names a field twice are left as they are, each counted, and the run
 says how many of them were left alone for naming it twice — a round that did less than it was told
@@ -212,10 +214,13 @@ matches the records file among the patches is refused with that file named. `--d
 writes nothing. `--no-add` keeps a patch from giving a record a field it never had, which is the
 shape a misspelling in a patch has: the record is repaired in the fields it does have and each
 refusal is named on stderr with the patch file and line that asked for it and, when one of the
-record's own fields is close in spelling, that name too. `--protect F[,F ...]` is the stricter rule
-for a column a person decides, such as an answer key: no run writes it, whatever its patch says it
-found there, and every line that reached for it is named the same way. The two refusals are counted
-apart, because they ask different things to fix: a refused field says the patch misspelt a name, a
+record's own fields is close in spelling, that name too. Rounds merged by `--patches` are named the
+same way: the line is the round that spoke of that field, not the one where the record was first
+mentioned, so the report leads back to the file that can be edited. `--protect F[,F ...]` is the
+stricter rule for a column a person decides, such as an answer key: no run writes it, whatever its
+patch says it found there, and every line that reached for it is named the same way. The two refusals
+are counted apart, because they ask different things to fix: a refused field says the patch misspelt
+a name, a
 protected one says the patch was wrong to decide that column. `--json` lists them as `refused` and
 `protected`. An undo obeys `--protect` too, and needs no second telling where the round was kept to
 it: a ledger never records a protected field, so it holds no old value of one to write back.
@@ -427,4 +432,8 @@ column a campaign asked for and leaves the rest of the record as the file has it
 their list across the look, the write and the check, and a column in both is held. **Undo this
 repair** reads its corrections from the ledger the run wrote, and a ledger naming a records file that
 is still there is refused rather than written into the open document — the command line puts a renamed
-or copied file back from such a ledger, because the run that asks names both files.
+or copied file back from such a ledger, because the run that asks names both files. **Put the rounds
+back** reads that same ledger the other way, taking the values its rounds *left* instead of the values
+they found, which is the run no patch list can be: a field a round took out of a record is missing from
+the patches too. It reads the file the ledger box names, so an undo is not where the road ends, and a
+ledger a campaign left behind is enough to put an open document back.

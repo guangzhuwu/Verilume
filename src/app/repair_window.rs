@@ -27,8 +27,18 @@ pub enum Kind {
     Applied,
     /// The values from before, put back from the ledger.
     Restored,
+    /// What the rounds left, put back from the ledger: the same file the undo reads, read the other way.
+    Replayed,
     /// Does the file say what the patches say?
     Checked,
+}
+
+impl Kind {
+    /// Does this run read a ledger rather than the patch files? Its rules and its counts come from the
+    /// rounds, so the window's own rules about patches say nothing about it.
+    fn reads_ledger(self) -> bool {
+        matches!(self, Kind::Restored | Kind::Replayed)
+    }
 }
 
 /// A run, as its worker hands it back.
@@ -189,7 +199,7 @@ impl BigTextApp {
         // write at all: the same rules for the look, the write and the check afterwards, or the window
         // would disagree with itself.
         let (no_add, protect, written) = (ui.no_add, ui.protected_fields(), ui.written_fields());
-        if kind != Kind::Restored {
+        if !kind.reads_ledger() {
             if patches.is_empty() {
                 self.repair_refused(tr("Choose the patch file first."));
                 return;
@@ -210,6 +220,12 @@ impl BigTextApp {
             self.repair_refused(tr("Say where the undo record goes before repairing."));
             return;
         }
+        // A replay has nothing to read until a ledger is named, and the rounds it writes are the ones
+        // that file holds rather than any of the patch list's.
+        if kind == Kind::Replayed && ledger.as_os_str().is_empty() {
+            self.repair_refused(tr("Say which ledger holds the rounds to put back."));
+            return;
+        }
         self.repair.busy = Some(kind);
         self.repair.preview = if kind == Kind::Preview {
             None
@@ -223,6 +239,7 @@ impl BigTextApp {
             Kind::Preview => tr("Checking what would change"),
             Kind::Applied => tr("Repairing"),
             Kind::Restored => tr("Restoring"),
+            Kind::Replayed => tr("Replaying"),
             Kind::Checked => tr("Verifying the file"),
         }
         .into();
@@ -249,6 +266,15 @@ impl BigTextApp {
                         Err(e) => return failed(e),
                     }
                 }
+                // A replay reads the ledger the box names rather than the one a run just wrote, because
+                // the file it is for is the point: after an undo the box still holds the rounds the run
+                // read, and before any run at all it holds the ledger a campaign left behind.
+                Kind::Replayed => {
+                    match repair::replay_written(std::slice::from_ref(&ledger), &target) {
+                        Ok(u) => (u.fixes, u.key),
+                        Err(e) => return failed(e),
+                    }
+                }
                 // Several rounds are merged before the records file is read, so the campaign costs
                 // one pass and a disagreement between two files is named instead of ordered.
                 _ => match repair::load_many(&patches, &key) {
@@ -257,15 +283,15 @@ impl BigTextApp {
                 },
             };
             // A ledger holds values the file once did have, which is not a patch inventing a field,
-            // so the window's rules — rules about patches — say nothing about an undo. The command
-            // line refuses the two together, and the window leaves them out instead. The rule is
-            // built here because the worker owns the list it borrows.
+            // so the window's rules — rules about patches — say nothing about a run that reads one.
+            // The command line refuses the two together, and the window leaves them out instead. The
+            // rule is built here because the worker owns the list it borrows.
             let written_rule = repair::Rule {
                 no_add,
                 keep: &protect,
                 only: &written,
             };
-            let rule = if kind == Kind::Restored {
+            let rule = if kind.reads_ledger() {
                 repair::Rule::default()
             } else {
                 written_rule
@@ -317,8 +343,8 @@ impl BigTextApp {
                 progress: Some(progress),
                 cancel: Some(cancel),
             };
-            // Only a repair needs an undo record; an undo is where the loop ends, and writing one
-            // into the ledger it reads would grow a file that stands for the start.
+            // Only a repair needs an undo record: an undo is where the loop ends and a replay reads the
+            // very file its own round would go into, so logging either would grow the ledger it reads.
             let record = if kind == Kind::Applied {
                 Some(ledger.as_path())
             } else {
@@ -335,10 +361,9 @@ impl BigTextApp {
                     result: Ok(o),
                     check: None,
                     // The file the run speaks of: where its undo went, or where its values came from.
-                    ledger: Some(if kind == Kind::Applied {
-                        ledger
-                    } else {
-                        undo_from
+                    ledger: Some(match kind {
+                        Kind::Applied | Kind::Replayed => ledger,
+                        _ => undo_from,
                     }),
                     target,
                 })),
@@ -363,6 +388,14 @@ impl BigTextApp {
         }
     }
 
+    /// Puts the file back the way its rounds left it, which is the half no patch file carries: a field
+    /// a round took out of a record stays out.
+    pub(crate) fn repair_replay(&mut self) {
+        if !self.repair.ledger.as_os_str().is_empty() {
+            self.repair_run(Kind::Replayed);
+        }
+    }
+
     pub(super) fn on_repair_done(&mut self, run: Run) {
         self.repair.busy = None;
         let target = run.target.clone();
@@ -384,14 +417,15 @@ impl BigTextApp {
                     self.repair.preview = Some(outcome);
                     return;
                 }
-                Kind::Applied | Kind::Restored => {
+                Kind::Applied | Kind::Restored | Kind::Replayed => {
                     let n = outcome.applied.len();
                     // The counts on screen are the ones from before the file moved: ask again.
                     run_preview = self.repair.open && n > 0;
                     let ledger = run.ledger.clone();
                     self.repair.landed = match (&ledger, n, run.kind) {
-                        // Undoing is not something to undo: only a repair leaves one behind.
-                        (Some(l), n, Kind::Applied) if n > 0 => Some(l.clone()),
+                        // Undoing is not something to undo: only a run that wrote the file leaves a
+                        // ledger behind, and a replay's rounds are the ones an undo takes back.
+                        (Some(l), n, Kind::Applied | Kind::Replayed) if n > 0 => Some(l.clone()),
                         _ => None,
                     };
                     self.repair.note = match (&ledger, n) {
@@ -410,6 +444,13 @@ impl BigTextApp {
                         (Some(l), n) if run.kind == Kind::Applied => trf(
                             "Repaired {n} records; the undo record went to {file}.",
                             &[("n", &n.to_string()), ("file", &file_name(l))],
+                        ),
+                        (_, n) if run.kind == Kind::Replayed => trf(
+                            "Replayed {n} records from {file}.",
+                            &[
+                                ("n", &n.to_string()),
+                                ("file", &file_name(run.ledger.as_ref().unwrap_or(&target))),
+                            ],
                         ),
                         (_, n) => trf(
                             "Restored {n} records from {file}.",
@@ -457,6 +498,7 @@ impl BigTextApp {
         let mut verify = false;
         let mut apply = false;
         let mut undo = false;
+        let mut replay = false;
         let mut ledger_browse = false;
         let ui = &mut self.repair;
         egui::Window::new(tr("Repair records"))
@@ -600,6 +642,16 @@ impl BigTextApp {
                         {
                             undo = true;
                         }
+                        // What a ledger says the rounds left is a file no patch list can rewrite: the
+                        // field a round took out of a record is gone from the patches too, so asking
+                        // for it to stay gone is a question only the ledger answers.
+                        let back = w.add_enabled(
+                            !ui.ledger.as_os_str().is_empty(),
+                            egui::Button::new(tr("Put the rounds back")),
+                        );
+                        if back.clicked() {
+                            replay = true;
+                        }
                     });
                     if let Some(kind) = ui.busy {
                         w.spinner();
@@ -607,6 +659,7 @@ impl BigTextApp {
                             Kind::Preview => tr("Checking what would change"),
                             Kind::Applied => tr("Repairing"),
                             Kind::Restored => tr("Restoring"),
+                            Kind::Replayed => tr("Replaying"),
                             Kind::Checked => tr("Verifying the file"),
                         });
                     }
@@ -847,6 +900,9 @@ impl BigTextApp {
         }
         if undo {
             self.repair_undo();
+        }
+        if replay {
+            self.repair_replay();
         }
     }
 }

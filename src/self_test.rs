@@ -103,6 +103,11 @@ pub struct Ctx {
 type StepFn = Box<dyn FnMut(&mut BigTextApp, &mut Ctx) -> Step>;
 type PartFn = Box<dyn FnMut(&mut BigTextApp, &mut Ctx) -> Result<(), String>>;
 
+/// Whether the run that just finished had any failing step, so `bigtext --self-test` can exit
+/// non-zero. The window has to close on its own before the process may leave, and by then the
+/// results are gone with the app, so this one bit outlives it.
+pub static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub struct SelfTest {
     steps: Vec<(&'static str, StepFn)>,
     idx: usize,
@@ -313,6 +318,17 @@ fn check(ok: bool, msg: impl Into<String>) -> Step {
     } else {
         Step::Fail(msg.into())
     }
+}
+
+/// What a refused field looks like in the counts on screen: the key, the field, and the round that
+/// asked for it, which a campaign of several patch files has to name because a line number alone
+/// belongs to no file.
+fn asked(key: &str, field: &str, line: u64, patch: Option<&std::path::Path>) -> String {
+    let at = patch
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    format!("{key}.{field}:{line} of {at}")
 }
 
 impl Ctx {
@@ -13834,7 +13850,7 @@ r-2
             }),
         );
         s(
-            "repair records: merge the patches, refuse the records as a patch, write, verify, undo, refuse to add, protect a field, write only one",
+            "repair records: merge the patches, refuse the records as a patch, write, verify, undo, refuse to add, protect a field, write only one, put the rounds back",
             Box::new(|app, c| {
                 const RECORDS: &str = concat!(
                     "{\"id\": 1, \"q\": \"old\", \"n\": 7}\n",
@@ -13908,29 +13924,34 @@ r-2
                             p.missing.iter().map(|m| m.key_json.clone()).collect::<Vec<_>>(),
                             p.untouched,
                         );
-                        // The records file among the patches cannot correct itself.
-                        app.repair.patches.push(rec.clone());
-                        app.repair_run(Kind::Preview);
-                        c.mark = 2;
-                        check(
-                            got == (
+                        if got
+                            != (
                                 4,
                                 vec![1u64, 3, 5],
                                 1,
                                 vec![r#"{"id":9}"#.to_string(), r#"{"id":5}"#.to_string()],
                                 1,
-                            ),
-                            format!("merged preview {got:?}"),
-                        )
+                            )
+                        {
+                            return Step::Fail(format!("merged preview {got:?}"));
+                        }
+                        // The records file among the patches cannot correct itself.
+                        app.repair.patches.push(rec.clone());
+                        app.repair_run(Kind::Preview);
+                        c.mark = 2;
+                        Step::Wait
                     }
                     2 => {
                         let words = app.repair.note.clone();
                         let guarded = words.contains("cannot correct itself")
                             && words.contains("repair-records.jsonl");
+                        if !guarded {
+                            return Step::Fail(format!("the records as a patch: {words}"));
+                        }
                         app.repair.patches.pop();
                         app.repair_run(Kind::Applied);
                         c.mark = 3;
-                        check(guarded, format!("the records as a patch: {words}"))
+                        Step::Wait
                     }
                     3 => {
                         let Some(l) = app.repair.landed.clone() else {
@@ -13942,15 +13963,15 @@ r-2
                         );
                         let changed = file == REPAIRED;
                         let on_screen = text(app).contains("\"q\": \"new\"");
+                        if !(changed && l == led && ledger.matches("\"before\"").count() == 3) {
+                            return Step::Fail(format!(
+                                "{changed} bytes on disk, {} ledger lines, shown {on_screen}: {file:?}",
+                                ledger.matches("\"before\"").count()
+                            ));
+                        }
                         app.repair_run(Kind::Checked);
                         c.mark = 4;
-                        check(
-                            changed && l == led && ledger.matches("\"before\"").count() == 3,
-                            format!(
-                                "{changed} bytes on disk, {} ledger lines, shown {on_screen}",
-                                ledger.matches("\"before\"").count()
-                            ),
-                        )
+                        Step::Wait
                     }
                     4 => {
                         let Some(k) = app.repair.checked.clone() else {
@@ -13959,9 +13980,12 @@ r-2
                         // The file now says everything it was told about; only the two keys no record
                         // holds are left, and those are an answer about the patches, not a fault.
                         let told = k.wrong.is_empty() && k.absent.len() == 2;
+                        if !told {
+                            return Step::Fail(format!("verdict after the repair {:?}", k.wrong));
+                        }
                         app.repair_undo();
                         c.mark = 5;
-                        check(told, format!("verdict after the repair {:?}", k.wrong))
+                        Step::Wait
                     }
                     5 => {
                         let back = std::fs::read_to_string(&rec).unwrap_or_default();
@@ -13971,12 +13995,12 @@ r-2
                             .unwrap_or_default()
                             .matches("\"before\"")
                             .count();
+                        if !(back == RECORDS && kept == 3) {
+                            return Step::Fail(format!("restored, {kept} ledger lines"));
+                        }
                         app.repair_run(Kind::Checked);
                         c.mark = 6;
-                        check(
-                            back == RECORDS && kept == 3,
-                            format!("restored, {kept} ledger lines"),
-                        )
+                        Step::Wait
                     }
                     6 => {
                         let Some(k) = app.repair.checked.clone() else {
@@ -13988,10 +14012,13 @@ r-2
                         let restored = k.wrong.len() == 3
                             && k.absent.len() == 2
                             && app.repair.landed.is_none();
+                        if !restored {
+                            return Step::Fail(format!("verdict after the undo {:?}", k.wrong));
+                        }
                         app.repair.no_add = true;
                         app.repair_run(Kind::Preview);
                         c.mark = 7;
-                        check(restored, format!("verdict after the undo {:?}", k.wrong))
+                        Step::Wait
                     }
                     7 => {
                         let Some(p) = app.repair.preview.clone() else {
@@ -14002,9 +14029,18 @@ r-2
                             p.already,
                             p.novel
                                 .iter()
-                                .map(|n| format!("{}.{}:{}", n.key_json, n.field, n.line))
+                                .map(|n| asked(&n.key_json, &n.field, n.line, n.patch.as_deref()))
                                 .collect::<Vec<_>>(),
                         );
+                        if got
+                            != (
+                                vec![1u64, 5],
+                                1,
+                                vec![r#"{"id":2}.n:1 of repair-round2.jsonl"#.to_string()],
+                            )
+                        {
+                            return Step::Fail(format!("ruled preview {got:?}"));
+                        }
                         app.repair.no_add = false;
                         // The other rule the window offers: a field the campaign owns is written by no
                         // round, and the look is asked again with it, so the counts on screen are the
@@ -14012,10 +14048,7 @@ r-2
                         app.repair.protect = "q".into();
                         app.repair_run(Kind::Preview);
                         c.mark = 8;
-                        check(
-                            got == (vec![1u64, 5], 1, vec![r#"{"id":2}.n:1"#.to_string()]),
-                            format!("ruled preview {got:?}"),
-                        )
+                        Step::Wait
                     }
                     8 => {
                         let Some(p) = app.repair.preview.clone() else {
@@ -14025,28 +14058,30 @@ r-2
                             p.applied.iter().map(|a| a.line).collect::<Vec<_>>(),
                             p.kept
                                 .iter()
-                                .map(|k| format!("{}.{}:{}", k.key_json, k.field, k.line))
+                                .map(|k| asked(&k.key_json, &k.field, k.line, k.patch.as_deref()))
                                 .collect::<Vec<_>>(),
                             p.kept.iter().filter(|k| k.patch.is_some()).count(),
                         );
                         // Held back, not refused: the record has the field and the patch does not own
                         // it. Each one names the round that asked, which is what a campaign reopens.
+                        if got
+                            != (
+                                vec![3u64],
+                                vec![
+                                    r#"{"id":1}.q:1 of repair-patch.jsonl"#.to_string(),
+                                    r#"{"id":2}.q:2 of repair-patch.jsonl"#.to_string(),
+                                    r#"{"id":3}.q:3 of repair-patch.jsonl"#.to_string(),
+                                    r#"{"id":4}.q:5 of repair-patch.jsonl"#.to_string(),
+                                ],
+                                4,
+                            )
+                        {
+                            return Step::Fail(format!("protected preview {got:?}"));
+                        }
                         app.repair.protect = "q,n".into();
                         app.repair_run(Kind::Applied);
                         c.mark = 9;
-                        check(
-                            got == (
-                                vec![3u64],
-                                vec![
-                                    r#"{"id":1}.q:1"#.to_string(),
-                                    r#"{"id":2}.q:2"#.to_string(),
-                                    r#"{"id":3}.q:3"#.to_string(),
-                                    r#"{"id":4}.q:5"#.to_string(),
-                                ],
-                                4,
-                            ),
-                            format!("protected preview {got:?}"),
-                        )
+                        Step::Wait
                     }
                     9 => {
                         let words = app.repair.note.clone();
@@ -14057,13 +14092,16 @@ r-2
                         let file = std::fs::read_to_string(&rec).unwrap_or_default();
                         // The list of what to write is the other shape of the same rule, and it holds
                         // the field no record has before the question of adding one is even asked.
+                        if !(told && file == RECORDS) {
+                            return Step::Fail(format!("protected run: {words}"));
+                        }
                         app.repair.protect = String::new();
                         app.repair.write_only = "q".into();
                         app.repair_run(Kind::Preview);
                         c.mark = 10;
-                        check(told && file == RECORDS, format!("protected run: {words}"))
+                        Step::Wait
                     }
-                    _ => {
+                    10 => {
                         let Some(p) = app.repair.preview.clone() else {
                             return Step::Fail(format!("no written-only preview: {}", app.repair.note));
                         };
@@ -14071,24 +14109,51 @@ r-2
                             p.applied.iter().map(|a| a.line).collect::<Vec<_>>(),
                             p.kept
                                 .iter()
-                                .map(|k| format!("{}.{}:{}", k.key_json, k.field, k.line))
+                                .map(|k| asked(&k.key_json, &k.field, k.line, k.patch.as_deref()))
                                 .collect::<Vec<_>>(),
                         );
+                        // Only `q` may be written, so the two records whose q really changes are the
+                        // applied ones, the two whose q already says what the patch says are counted
+                        // as already, and the one field that is not q is the one held back.
+                        if got
+                            != (
+                                vec![1u64, 5],
+                                vec![r#"{"id":2}.n:1 of repair-round2.jsonl"#.to_string()],
+                            )
+                        {
+                            return Step::Fail(format!("written-only preview {got:?}"));
+                        }
                         app.repair.write_only = String::new();
+                        // The file sits at what the rounds found, and the ledger of the run still holds
+                        // what they left: asking for that is the run no patch list can be.
+                        app.repair_replay();
+                        c.mark = 11;
+                        Step::Wait
+                    }
+                    11 => {
+                        let file = std::fs::read_to_string(&rec).unwrap_or_default();
+                        let words = app.repair.note.clone();
+                        // The rounds' values are on disk again, the run says which file it read them
+                        // from, and its own undo is available, because the ledger never moved.
+                        let told = file == REPAIRED
+                            && words.contains("Replayed 3 records")
+                            && words.contains("repair-records.bigtext-ledger.jsonl")
+                            && app.repair.landed.is_some();
+                        if !told {
+                            return Step::Fail(format!("replayed: {words}"));
+                        }
+                        app.repair_undo();
+                        c.mark = 12;
+                        Step::Wait
+                    }
+                    _ => {
+                        let back = std::fs::read_to_string(&rec).unwrap_or_default();
                         let id = doc(app).id;
                         app.close_tab(id, true);
                         app.repair.open = false;
                         check(
-                            got == (
-                                vec![1u64],
-                                vec![
-                                    r#"{"id":2}.n:1"#.to_string(),
-                                    r#"{"id":2}.q:2"#.to_string(),
-                                    r#"{"id":3}.q:3"#.to_string(),
-                                    r#"{"id":4}.q:5"#.to_string(),
-                                ],
-                            ),
-                            format!("written-only preview {got:?}"),
+                            back == RECORDS && app.repair.landed.is_none(),
+                            format!("the replay is undoable too: {back:?}"),
                         )
                     }
                 }
@@ -14924,6 +14989,13 @@ r-2
             ));
         }
         let _ = std::fs::write(&self.report, out);
+        // The whole report is in the file; the terminal only ever needs to know the outcome, and a
+        // script needs that without reading anything.
+        FAILED.store(fail > 0, std::sync::atomic::Ordering::Relaxed);
+        println!(
+            "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped in {:.1}s",
+            self.started.elapsed().as_secs_f64()
+        );
         // Restore the read-only test file so the directory can be cleaned up.
         if let Ok(meta) = std::fs::metadata(self.ctx.file("ro.txt")) {
             let mut p = meta.permissions();

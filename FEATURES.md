@@ -563,8 +563,12 @@ keyboard shortcuts.
 - **Repair records in bulk**: `bigtext-cli repair TARGET --patches PATCH --in-place --key id`
   writes corrected records back into a JSON Lines file by key. Each line of the patch replaces
   only the fields it names in the record it names, so key order, escapes, numbers, the other
-  fields, the lines that are not records and the file's own line breaks stay byte for byte. A key
-  two records share, a patch that disagrees with itself and a record that names a field twice are
+  fields, the lines that are not records and the file's own line breaks stay byte for byte. A field
+  a patch adds joins at the end in the record's own spacing, which is read from that record's last
+  member rather than assumed, so a file written with room after its commas and colons is still one
+  after a round — and an undo takes the added member and its separator out, leaving those bytes
+  behind as it found them. A key two records share, a patch that disagrees with itself and a record
+  that names a field twice are
   left alone, counted, and said in the line that counts the run. The result is read back and checked
   before the file is swapped, a file
   the system marks read-only is not swapped at all unless `--force` says so,
@@ -576,8 +580,9 @@ keyboard shortcuts.
   `removed_fields`, and marks every change `added` so a field the record lacked is not read as one
   that held `null`. The keys a run could not find and the fields it refused are named twenty deep
   and then counted, because a round written against the wrong file has a line for every record; each
-  of them names the file and line that asked for it — a patch file, or the ledger an undo was read
-  out of — so the stale round of six is the one a campaign reopens.
+  of them names the file and line that asked for that field, which with merged rounds is the round
+  that spoke of it and not the one where the record was first named — a patch file, or the ledger an
+  undo was read out of — so the stale round of six is the one a campaign reopens.
   A records file kept packed — **`.jsonl.gz`, `.zst`, `.xz`, `.bz2`** — is repaired where it stands:
   the run reads the records through the container and swaps back a file packed the same way, so an
   archive costs a campaign no unpack step and `--bak` of one is the packed file as it was. A patch
@@ -757,6 +762,11 @@ keyboard shortcuts.
   answers to it — a file that is still there has its own values to go back to, and moving them into
   another one restores what that one never lost. The command line keeps the leniency for a TARGET it
   was typed with, since naming both files is the decision.
+  **Put the rounds back** reads that ledger the other way: the values its rounds *left* rather than the
+  values they found, which is the run no patch file carries, since a field a round took out of a record
+  is gone from the patches as well. It takes the file the ledger box names, so an undo is not where the
+  road ends, a campaign's own ledger is enough to put an open document back, and the run it writes is
+  itself undoable, because the ledger it read still holds what was there before.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold
   it, nulls, number ranges and examples; a line saying how many fields the records do not agree on
   with **Show only those** to list just them, plus the same shape check as `bigtext-cli schema`

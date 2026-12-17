@@ -200,7 +200,8 @@ BIGTEXT_FUZZ_ROUNDS=50 cargo test --release --lib robustness
                                      # random and broken input for the file parsers and compressed
                                      # files, 50 times as many
 target/release/bigtext --self-test --report report.txt [--screenshot shots/x.png]
-                                     # GUI checks with synthetic mouse/keyboard/clipboard input; PASS/FAIL per check in the report
+                                     # GUI checks with synthetic mouse/keyboard/clipboard input; PASS/FAIL per check in the report,
+                                     # the count on stdout, and a non-zero exit when any check failed
 scripts/gen-testfiles.ps1            # or scripts/gen-testfiles.sh; -SkipBig / --skip-big avoids the 10 GB file
 BIGTEXT_SSH_CONFIG=test/ssh_config BIGTEXT_SELFTEST_SSH=root@test-host:/var/log/app/big.log \
 target/release/bigtext --self-test ... # also reads a file in place over SSH and searches it on the server
@@ -247,9 +248,14 @@ path longer than 260 characters (open, edit, save), a Unicode path, the chunked 
 (forced, and via `\\localhost\E$` UNC), empty / no-trailing-newline / CR-only / BOM-in-the-middle
 / UTF-16 / Windows-1251 files, a binary file, and a 6 MB copy on a worker. The report's first line
 counts passed, failed and skipped checks (the SSH, container and notification checks are
-skipped without their variables) and gives the longest UI frame of the run; nothing may fail. The `close-search` / `close-replace` scenarios close the window
-mid-job: the process exits within a second, no temp file is left and the original file's hash
-is unchanged.
+skipped without their variables) and gives the longest UI frame of the run; nothing may fail, and
+the same count is printed on stdout with a non-zero exit code, so `bigtext --self-test` gates a
+build without anyone reading a file. A check that spans several frames asserts its own result
+instead: `check` ends the step, so every step before the last one of a multi-frame check compares
+and returns `Step::Fail` or `Step::Wait` on its own, or its remaining marks are never reached and
+the check passes on the strength of the first frame alone. The `close-search` / `close-replace`
+scenarios close the window mid-job: the process exits within a second, no temp file is left and the
+original file's hash is unchanged.
 
 The generator writes `random-lines-1g.txt`, `random-lines-10g.txt`, `single-line-2g.txt`,
 `utf16le.txt`, `cp1251.txt`, `binary.bin`, `mixed-eol.txt`, `short-lines-100m.txt` and small
