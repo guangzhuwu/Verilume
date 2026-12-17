@@ -64,6 +64,15 @@ All notable changes to BigText. Each release on
   against what the run was allowed to write,
   which is how the two are asked together; `--revert` refuses it, because a ledger records values the
   file really did hold.
+  **`repair --protect F[,F ...]`** is the same refusal for the columns a person decides: the answer
+  key of a paper is not what a generated round gets to rewrite, so no run writes the named fields,
+  whatever its patch says it found there, and every line that reached for one is named the way a
+  refusal is. The rest of the record is repaired as it was, so a disputed column costs the field and
+  not the round. An undo obeys the rule too, which is where it earns its keep: a round kept to it
+  recorded no value of the field, so its revert has none to write back, and a round that ignored it
+  left a decided value in the ledger, which an undo given `--protect` refuses to restore. The two
+  kinds of refusal are counted apart in the line that totals a run, and named apart in `--json` as
+  `refused` and `protected`.
 - **`bigtext-cli schema FILE...` says where the records disagree about their shape**: the fields not
   every record has, listed rarest first with how many records held them; the fields seen as more than
   one kind of value; and the fields of one record whose names read as each other misspelled, which is

@@ -167,7 +167,10 @@ impl BigTextApp {
         );
         // Whether a patch may give a record a field it never had: the same rule for the look, the
         // write and the check afterwards, or the window would disagree with itself.
-        let rule = repair::Rule { no_add: ui.no_add };
+        let rule = repair::Rule {
+            no_add: ui.no_add,
+            keep: &[],
+        };
         if kind != Kind::Restored {
             if patches.is_empty() {
                 self.repair_refused(tr("Choose the patch file first."));

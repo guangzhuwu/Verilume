@@ -595,6 +595,14 @@ keyboard shortcuts.
   asks whether the file says what the run was allowed to write, so a campaign does not fail over a
   refusal it chose itself; an undo takes no `--no-add`, because a ledger records values the file
   really did hold.
+  **`--protect F[,F …]`** is the same refusal for a column a person decides rather than a name a
+  patch misspelt: no run writes those fields, whatever it says it found there, and every patch line
+  that reached for one is named the way a refusal is. The record is repaired in its other fields, so
+  a disputed answer key costs the column and not the round. An undo obeys it too, which is where the
+  rule earns its keep: a round kept to it recorded no value of the field, so its revert has none to
+  write back, and a round that ignored it left a decided value in the ledger, which an undo asked
+  with `--protect` refuses instead of restoring. The two kinds are counted apart in the summary of a
+  run, and `--json` gives them as `refused` and `protected`.
   **`bigtext-cli ledger LEDGER…`** reads those records back without opening the records file:
   which file a round repaired and whether it is still there, the key its records were found by,
   how many records and which fields an undo can put back, when it was written, which records a

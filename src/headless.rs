@@ -294,7 +294,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
   repair TARGET --patches PATCH [--patches PATCH...]
           [-o OUT | --in-place [--bak] [--force]]
           [--key F[,F...]] [--dry-run] [--verify] [--no-add]
-          [--ledger FILE] [--revert LEDGER [--revert LEDGER...]]
+          [--protect F[,F...]] [--ledger FILE]
+          [--revert LEDGER [--revert LEDGER...]]
         Corrects records in a JSON Lines file by key (id, or a comma list
         for a composite key): PATCH holds the records as they should be, and
         each line of the target replaces only the fields its patch names,
@@ -323,10 +324,14 @@ COMMAND --help (or -h) prints only that command's part of this help;
         a patch quietly grows the schema of a campaign: the field is named on
         stderr with the patch file and line that asked for it and the field of
         the record it is closest to, and the fields the record has are repaired
-        as they were. --verify under the same rule
-        does not blame the file for what the run refused. An undo takes no
-        --no-add: a ledger records values the file really did hold. --json
-        gives one record with the counts, every change and every refusal.
+        as they were. --protect F[,F...] is the stricter rule for a column a
+        person decides, such as an answer key: no run writes it, whatever its
+        patch says it found there, and every line that tried is named the same
+        way. An undo obeys --protect too, because the point is the column and
+        not the patch. --verify under either rule does not blame the file for
+        what the run refused; an undo takes no --no-add, because a ledger
+        records values the file really did hold. --json gives one record with
+        the counts, every change and every refusal.
         Without -o, --in-place or --dry-run the repaired records are the
         stdout, so the report goes to stderr. Exit code 1 when no key matched,
         or when --verify finds a correction the file does not hold.
@@ -2482,6 +2487,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
             "--key",
             "--ledger",
             "--revert",
+            "--protect",
         ],
     )?;
     let ledgers = file_list(
@@ -2495,8 +2501,24 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
     // A patch file cannot prove that a field the record lacks was meant as a new one, which is how a
     // misspelling quietly grows the schema of a campaign. Refusing to add is the run's rule, not
     // anything the patch can say about itself.
+    // A column a person decides — an answer key, a source line — is the one a generated patch must
+    // not reach, whatever it says it found there. The run still repairs the other fields of those
+    // records, so one disputed column costs that field and not the whole round.
+    let mut protect: Vec<String> = Vec::new();
+    for names in a.all(&["--protect"]) {
+        for name in names.split(',') {
+            let name = name.trim();
+            if !name.is_empty() && !protect.iter().any(|have| have == name) {
+                protect.push(name.to_string());
+            }
+        }
+    }
+    if a.opt(&["--protect"]).is_some() && protect.is_empty() {
+        return fail("--protect names no field");
+    }
     let rule = crate::repair::Rule {
         no_add: a.flag(&["--no-add"]),
+        keep: &protect,
     };
     if rule.no_add && !ledgers.is_empty() {
         return fail("--no-add speaks of a patch: an undo writes back what its ledger found there");
@@ -2599,6 +2621,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                 serde_json::json!({
                     "file": target.display().to_string(),
                     "key": key,
+                    "protect": protect,
                     "verify": true,
                     "patches": patches.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
                     "revert": ledgers.iter().map(|l| l.display().to_string()).collect::<Vec<_>>(),
@@ -2740,6 +2763,20 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
         "",
         err,
     )?;
+    // A patch that reaches a protected column is not wrong about the record; it is arguing with the
+    // rule the run was given. The line it stands on is what tells a campaign which patch to reword.
+    named(
+        outcome.kept.iter().map(|k| {
+            let where_ = match &k.patch {
+                Some(p) => format!("line {} of {}", k.line, display_path(p)),
+                None => format!("patch line {}", k.line),
+            };
+            format!("kept: {} holds {} as it is ({where_})", k.key_json, k.field)
+        }),
+        outcome.kept.len(),
+        "",
+        err,
+    )?;
     let (grew, shrank) = moved_fields(&outcome);
     if json() {
         let changes: Vec<serde_json::Value> = outcome
@@ -2782,6 +2819,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                 "repeated": outcome.repeated,
                 "missing": outcome.missing,
                 "ambiguous": outcome.ambiguous,
+                "protect": protect,
                 "refused": outcome
                     .novel
                     .iter()
@@ -2793,6 +2831,19 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                             "patch_line": n.line,
                             "patch": n.patch.as_ref().map(|p| p.display().to_string()),
                             "near": n.near,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+                "protected": outcome
+                    .kept
+                    .iter()
+                    .map(|k| {
+                        serde_json::json!({
+                            "key": serde_json::from_str::<serde_json::Value>(&k.key_json)
+                                .unwrap_or_else(|_| serde_json::Value::String(k.key_json.clone())),
+                            "field": k.field,
+                            "patch_line": k.line,
+                            "patch": k.patch.as_ref().map(|p| p.display().to_string()),
                         })
                     })
                     .collect::<Vec<_>>(),
@@ -2844,6 +2895,13 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
             let n = outcome.novel.len();
             let noun = if n == 1 { "field" } else { "fields" };
             tail.push_str(&format!(", {n} {noun} refused"));
+        }
+        // The same silence has a second cause, and the fix is the other way round: a refused field
+        // means the patch is wrong, a protected one means the run was told to leave the column be.
+        if !outcome.kept.is_empty() {
+            let n = outcome.kept.len();
+            let noun = if n == 1 { "field" } else { "fields" };
+            tail.push_str(&format!(", {n} {noun} protected"));
         }
         if verified {
             tail.push_str(", verified");
@@ -7079,6 +7137,118 @@ mod tests {
         );
     }
 
+    /// `--protect` is how a campaign says a column is a person's to decide: the answer key of a
+    /// paper is not what a generated round gets to rewrite, and the run names the lines that tried.
+    #[test]
+    fn repair_protects_the_fields_a_campaign_decided() {
+        let d = tempfile::tempdir().unwrap();
+        let was = concat!(
+            "{\"id\":1,\"q\":\"old\",\"answer\":\"A\"}\n",
+            "{\"id\":2,\"q\":\"keep\",\"answer\":\"B\"}\n",
+        );
+        let rec = file(&d, "rec.jsonl", was.as_bytes());
+        let patch = file(
+            &d,
+            "p.jsonl",
+            concat!(
+                "{\"id\":1,\"q\":\"new\",\"answer\":\"C\"}\n",
+                "{\"id\":2,\"answer\":\"D\"}\n",
+            )
+            .as_bytes(),
+        );
+        let led = format!("{}/l.jsonl", d.path().display());
+        let (code, out, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--protect",
+            "answer",
+            "--in-place",
+            "--ledger",
+            &led,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.contains(", 2 fields protected, verified)"),
+            "the summary counts what the rule kept back: {out}"
+        );
+        let one = format!("kept: {{\"id\":1}} holds answer as it is (line 1 of {patch})");
+        let two = format!("kept: {{\"id\":2}} holds answer as it is (line 2 of {patch})");
+        assert_eq!(err, format!("{one}\n{two}\n"));
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("rec.jsonl")).unwrap(),
+            concat!(
+                "{\"id\":1,\"q\":\"new\",\"answer\":\"A\"}\n",
+                "{\"id\":2,\"q\":\"keep\",\"answer\":\"B\"}\n",
+            ),
+            "the wording is repaired and the key is left to the person who decides it"
+        );
+        // A ledger records what the file held before a run wrote it, and a protected field was
+        // never written, so an undo holds no old value of one to leak back into the file.
+        let wrote = std::fs::read_to_string(d.path().join("l.jsonl")).unwrap();
+        assert!(!wrote.contains("answer"), "{wrote}");
+        let (code, out, _) = run_args(&[
+            "repair",
+            "--revert",
+            &led,
+            "--in-place",
+            "--protect",
+            "answer",
+        ]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(std::fs::read_to_string(&rec).unwrap(), was);
+        // The check after a run is asked under the same rule, or it blames the file for the very
+        // field the run was told to leave alone. Here the undo went further than the check knew.
+        let (code, out, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--protect",
+            "answer",
+            "--verify",
+        ]);
+        assert_eq!(
+            code, 1,
+            "the repaired question was restored, so only it disagrees: {out} {err}"
+        );
+        assert!(out.contains("{\"id\":1}"), "{out}");
+        assert!(!out.contains("{\"id\":2}"), "{out}");
+        let (code, out, _) = run_args(&["repair", &rec, "--patches", &patch, "--verify"]);
+        assert_eq!(code, 1, "{out}");
+        let head = format!("2 corrections checked against {rec}");
+        let both = "  still disagrees: {\"id\":1}\n  still disagrees: {\"id\":2}\n";
+        assert_eq!(out, format!("{head}\n{both}"));
+        let v = json_of(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--protect",
+            "answer, answer",
+            "--dry-run",
+            "--json",
+        ]);
+        assert_eq!(v["protect"], serde_json::json!(["answer"]), "{v}");
+        assert_eq!(v["refused"], serde_json::json!([]), "{v}");
+        assert_eq!(
+            v["protected"],
+            serde_json::json!([
+                {"key": {"id": 1}, "field": "answer", "patch_line": 1, "patch": patch},
+                {"key": {"id": 2}, "field": "answer", "patch_line": 2, "patch": patch},
+            ]),
+            "{v}"
+        );
+        assert_eq!(
+            v["changes"],
+            serde_json::json!([{"line": 1, "key": {"id": 1}, "fields": [
+                {"field": "q", "before": "old", "after": "new", "added": false, "removed": false}
+            ]}]),
+            "a protected field is a refusal and never a change"
+        );
+    }
+
     /// Requests that cannot be what the caller meant are refused before anything is written.
     #[test]
     fn repair_refuses_a_request_it_cannot_answer() {
@@ -7100,6 +7270,7 @@ mod tests {
             vec!["repair", &rec, "--patches", &patch, "--revert", &led],
             vec!["repair", &rec, "--revert", &led, "--key", "id"],
             vec!["repair", &rec, "--patches", &patch, "--json"],
+            vec!["repair", &rec, "--patches", &patch, "--protect", ","],
         ] {
             let (code, _, err) = run_args(&args);
             assert_eq!(code, 2, "{args:?}: {err}");

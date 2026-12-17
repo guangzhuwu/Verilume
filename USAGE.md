@@ -67,7 +67,7 @@ bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
 bigtext-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 bigtext-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
-bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]]
+bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--protect F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
@@ -150,8 +150,15 @@ matches the records file among the patches is refused with that file named. `--d
 writes nothing. `--no-add` keeps a patch from giving a record a field it never had, which is the
 shape a misspelling in a patch has: the record is repaired in the fields it does have and each
 refusal is named on stderr with the patch file and line that asked for it and, when one of the
-record's own fields is close in spelling, that name too. The lists of a run are named twenty deep
-and then counted, because a round written against the wrong file has a line for every record in it.
+record's own fields is close in spelling, that name too. `--protect F[,F ...]` is the stricter rule
+for a column a person decides, such as an answer key: no run writes it, whatever its patch says it
+found there, and every line that reached for it is named the same way. The two refusals are counted
+apart, because they ask different things to fix: a refused field says the patch misspelt a name, a
+protected one says the patch was wrong to decide that column. `--json` lists them as `refused` and
+`protected`. An undo obeys `--protect` too, and needs no second telling where the round was kept to
+it: a ledger never records a protected field, so it holds no old value of one to write back. The
+lists of a run are named twenty deep and then counted, because a round written against the wrong
+file has a line for every record in it.
 The report also names the fields a run gave to records and the ones it took out, `+answer in 5
 records, -tmp in 2 records` — the same move that `--no-add` refuses, seen from the side where it is
 allowed. Past six names the rest are left to a count, because a wrong column says its wrong name
@@ -163,11 +170,11 @@ exactly as it stood is not counted as already said, because the patch did say mo
 does; a run whose every line was refused this way repairs nothing. `--verify` asks the question a
 merged campaign asks afterwards: does the file say what the corrections say? It writes nothing, names
 the keys that still disagree, the ones the file never held, and the ones whose record has gone since
-the ledger wrote them; `--json` gives the same as one record. Given `--no-add` too, it does not blame
-the file for what the run refused, which is why the two options are asked together — without it the
-refused fields are corrections the file does not hold. An undo takes no `--no-add`: a ledger records
-values the file really did have. Without `-o`, `--in-place` or `--dry-run` the repaired records are
-all stdout carries, so the report of the run goes to stderr.
+the ledger wrote them; `--json` gives the same as one record. Given `--no-add` or `--protect` too,
+it does not blame the file for what the run refused, which is why the rules are asked together with
+it — without them the refused fields are corrections the file does not hold. An undo takes no
+`--no-add`: a ledger records values the file really did have. Without `-o`, `--in-place` or
+`--dry-run` the repaired records are all stdout carries, so the report of the run goes to stderr.
 `ledger` reads those records back without opening the records file: the file a round repaired and
 whether it is still there, the key its records were found by, how many records and which fields it
 can put back, when it was written, which records a later entry changed again, and the lines an undo
@@ -190,7 +197,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | Code | Meaning | Commands |
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
-| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`), `ledger` (no record to undo) |
+| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add` or `--protect`), `ledger` (no record to undo) |
 | 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 

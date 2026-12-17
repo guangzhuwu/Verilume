@@ -89,6 +89,18 @@ pub struct Novel {
     pub near: Option<String>,
 }
 
+/// A field a correction named that the run was told to protect. The record is repaired in the
+/// fields nobody protected, so one wrong column in a patch costs that field and not the round.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub key_json: String,
+    pub field: String,
+    /// The line of the patch file that named it.
+    pub line: u64,
+    /// Which patch file, as [`Novel`] says it.
+    pub patch: Option<PathBuf>,
+}
+
 /// What a merge did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
@@ -108,6 +120,8 @@ pub struct Outcome {
     pub repeated: u64,
     /// Fields refused because the record has no such field, which is what [`Rule::no_add`] is for.
     pub novel: Vec<Novel>,
+    /// Fields refused because the run was told to keep them, which is what [`Rule::keep`] is for.
+    pub kept: Vec<Kept>,
 }
 
 /// What a ledger holds: the corrections that put a file back, and the key they were made with.
@@ -1061,6 +1075,14 @@ fn escaped(body: &[u8], i: usize) -> bool {
     n % 2 == 1
 }
 
+/// A patch field the run would not write, with the record's own nearest name beside it and the
+/// reason the report gives: the record lacked the field, or the run was told to protect it.
+struct Refused {
+    field: String,
+    near: Option<String>,
+    protected: bool,
+}
+
 /// What a record can do with a patch.
 enum Rewritten {
     /// Every field already said what the patch says.
@@ -1068,11 +1090,10 @@ enum Rewritten {
     /// The record cannot be corrected without risk: a field named twice, or an entry whose
     /// bounds cannot be found. Left as it is.
     Refused,
-    /// Nothing was written because the only fields the patch named are ones the record does not
-    /// have, which the rule will not add: each name with the record's nearest one beside it.
-    Grew(Vec<(String, Option<String>)>),
+    /// Nothing was written because every field the patch named is one the rule would not touch.
+    Grew(Vec<Refused>),
     /// The new bytes of the record, the fields that moved, and the fields the rule refused.
-    Wrote(Vec<u8>, Vec<Edit>, Vec<(String, Option<String>)>),
+    Wrote(Vec<u8>, Vec<Edit>, Vec<Refused>),
 }
 
 /// The record's own field name a refused one reads as a misspelling of: `explaintion` beside
@@ -1091,11 +1112,11 @@ fn near(field: &str, have: &[(String, Range<usize>)]) -> Option<String> {
 }
 
 /// Applies a patch to one record, keeping the bytes it does not mention as they stand.
-fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule) -> Rewritten {
+fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule<'_>) -> Rewritten {
     let mut cuts: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
     let mut edits: Vec<Edit> = Vec::new();
     let mut adds: Vec<u8> = Vec::new();
-    let mut novel: Vec<(String, Option<String>)> = Vec::new();
+    let mut novel: Vec<Refused> = Vec::new();
     for (field, want) in &fix.fields {
         let hits: Vec<&Range<usize>> = fields
             .iter()
@@ -1105,13 +1126,27 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
         if hits.len() > 1 {
             return Rewritten::Refused;
         }
+        // A protected field is off limits whatever the record holds, and the patch is not argued
+        // with: the reason it named the field belongs to the campaign that set the rule.
+        if rule.keep.iter().any(|k| k == field) {
+            novel.push(Refused {
+                field: field.clone(),
+                near: None,
+                protected: true,
+            });
+            continue;
+        }
         match want {
             Value::Set(raw) => match hits.first() {
                 None => {
                     // A field the record does not have is the one thing a patch cannot prove it
                     // meant: a new field and a misspelling of an old one are the same bytes here.
                     if rule.no_add {
-                        novel.push((field.clone(), near(field, fields)));
+                        novel.push(Refused {
+                            near: near(field, fields),
+                            field: field.clone(),
+                            protected: false,
+                        });
                         continue;
                     }
                     if !adds.is_empty() || !fields.is_empty() {
@@ -1246,7 +1281,7 @@ pub fn merge<W: Write>(
     target: &Path,
     fixes: &[Fix],
     key: &[String],
-    rule: Rule,
+    rule: Rule<'_>,
     sink: &mut W,
 ) -> Result<Outcome, String> {
     let want: BTreeMap<Vec<String>, ()> = fixes.iter().map(|f| (f.key.clone(), ())).collect();
@@ -1306,26 +1341,41 @@ pub fn merge<W: Write>(
                     // said, with the patch file and line that named them and the nearest name the
                     // record does have.
                     Rewritten::Grew(refused) => {
-                        for (field, near) in refused {
-                            out.novel.push(Novel {
+                        out.novel
+                            .extend(refused.iter().filter(|r| !r.protected).map(|r| Novel {
                                 key_json: shown.clone(),
-                                field,
+                                field: r.field.clone(),
                                 line: fix.line,
                                 patch: fix.from.clone(),
-                                near,
-                            });
-                        }
+                                near: r.near.clone(),
+                            }));
+                        out.kept
+                            .extend(refused.iter().filter(|r| r.protected).map(|r| Kept {
+                                key_json: shown.clone(),
+                                field: r.field.clone(),
+                                line: fix.line,
+                                patch: fix.from.clone(),
+                            }));
                         emit(sink, mark, text, term)?;
                     }
                     Rewritten::Wrote(body, edits, refused) => {
-                        for (field, near) in refused {
-                            out.novel.push(Novel {
-                                key_json: shown.clone(),
-                                field,
-                                line: fix.line,
-                                patch: fix.from.clone(),
-                                near,
-                            });
+                        for r in refused {
+                            if r.protected {
+                                out.kept.push(Kept {
+                                    key_json: shown.clone(),
+                                    field: r.field,
+                                    line: fix.line,
+                                    patch: fix.from.clone(),
+                                });
+                            } else {
+                                out.novel.push(Novel {
+                                    key_json: shown.clone(),
+                                    near: r.near,
+                                    field: r.field,
+                                    line: fix.line,
+                                    patch: fix.from.clone(),
+                                });
+                            }
                         }
                         out.applied.push(Applied {
                             line: at,
@@ -1415,7 +1465,12 @@ impl Check {
 /// The corrections a file is still missing, which is how a repair proves itself: on the temp file
 /// before it replaces anything, and on the file again once it is in place. The same `rule` it was
 /// repaired under, or a field the run was told not to add is held against the file forever.
-pub fn verify(target: &Path, fixes: &[Fix], key: &[String], rule: Rule) -> Result<Check, String> {
+pub fn verify(
+    target: &Path,
+    fixes: &[Fix],
+    key: &[String],
+    rule: Rule<'_>,
+) -> Result<Check, String> {
     let mut want: BTreeMap<Vec<String>, &Fix> = fixes.iter().map(|f| (f.key.clone(), f)).collect();
     let mut file = lines(target)?;
     let mut line = Vec::new();
@@ -1445,6 +1500,9 @@ pub fn verify(target: &Path, fixes: &[Fix], key: &[String], rule: Rule) -> Resul
                 .map(|(_, r)| r)
                 .collect();
             let ok = match value {
+                // A protected field is one the file was never allowed to change, to set it or to
+                // take it out, so an audit that blamed it would blame the file for the run's rule.
+                _ if rule.keep.iter().any(|k| k == field) => true,
                 // A field the record never had is what a run that will not add one leaves out, so
                 // the file says everything it was allowed to say about this correction.
                 Value::Set(_) if rule.no_add && hits.is_empty() => true,
@@ -1508,11 +1566,15 @@ pub fn ledger_line(repaired: &Path, a: &Applied, at: u64) -> String {
 /// field the record does not have is the one thing it cannot mean safely: that field is either new
 /// or a misspelling of one the record already had, and only the records file knows which.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Rule {
+pub struct Rule<'a> {
     /// Write only the fields the record already has. A correction of any other is refused, counted
     /// in [`Outcome::novel`] and said by name, so a campaign finds a typo in its patch instead of
     /// carrying two fields of one truth.
     pub no_add: bool,
+    /// Fields the run never writes, whatever the record holds and whatever the patch says. A column
+    /// a person decides — an answer key, a source line — is the one a patch must not reach, and a
+    /// campaign wants to be told which lines tried rather than to trust the patch's author.
+    pub keep: &'a [String],
 }
 
 /// How an in-place repair is watched from outside: a progress bar and a way to stop. Both are
@@ -1637,7 +1699,7 @@ pub fn in_place(
     target: &Path,
     fixes: &[Fix],
     key: &[String],
-    rule: Rule,
+    rule: Rule<'_>,
     ledger: Option<&Path>,
     backup: bool,
     watch: &Watch,
@@ -1922,7 +1984,10 @@ mod tests {
             &patches,
             "{\"id\":1,\"q\":\"new\",\"explaintion\":\"oops\"}\n{\"id\":2,\"answer\":\"none\"}\n",
         );
-        let want = Rule { no_add: true };
+        let want = Rule {
+            no_add: true,
+            keep: &[],
+        };
         let key = &[DEFAULT_KEY.to_string()];
         let fix = fixes(&patches);
         let mut out = Vec::new();
@@ -1988,6 +2053,161 @@ mod tests {
             strict.wrong,
             vec![String::from("{\"id\":1}"), String::from("{\"id\":2}")],
             "{strict:?}"
+        );
+    }
+
+    /// A protected field is off limits whatever the record holds and whatever the patch says, which
+    /// is how a campaign repairs the wording of a paper without a generated round touching the
+    /// answer key. The rest of the record is still repaired, and the lines that tried are counted.
+    #[test]
+    fn a_protected_field_is_written_by_nothing() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        let undo = d.path().join("l.jsonl");
+        put(
+            &target,
+            concat!(
+                "{\"id\":1,\"q\":\"old\",\"answer\":\"A\"}\n",
+                "{\"id\":2,\"q\":\"keep\",\"answer\":\"B\"}\n",
+            ),
+        );
+        put(
+            &patches,
+            concat!(
+                "{\"id\":1,\"q\":\"new\",\"answer\":\"C\",\"src\":\"x\"}\n",
+                "{\"id\":2,\"answer\":\"D\"}\n",
+            ),
+        );
+        let key = &[DEFAULT_KEY.to_string()];
+        let answer = String::from("answer");
+        let keep = Rule {
+            no_add: false,
+            keep: &[answer],
+        };
+        let fix = fixes(&patches);
+        let mut out = Vec::new();
+        let o = merge(&target, &fix, key, keep, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(
+            text,
+            concat!(
+                "{\"id\":1,\"q\":\"new\",\"answer\":\"A\",\"src\":\"x\"}\n",
+                "{\"id\":2,\"q\":\"keep\",\"answer\":\"B\"}\n",
+            ),
+            "the key holds its own value and every other field is repaired as told"
+        );
+        assert_eq!(
+            o.kept,
+            vec![
+                Kept {
+                    key_json: String::from("{\"id\":1}"),
+                    field: String::from("answer"),
+                    line: 1,
+                    patch: Some(patches.clone()),
+                },
+                Kept {
+                    key_json: String::from("{\"id\":2}"),
+                    field: String::from("answer"),
+                    line: 2,
+                    patch: Some(patches.clone()),
+                },
+            ],
+            "{:?}",
+            o.kept
+        );
+        // A protected column costs the field and not the round, so the record that was only argued
+        // with is not counted as repaired, and nothing about it was added to the schema either.
+        assert_eq!(
+            (o.applied.len(), o.already, o.novel.len()),
+            (1, 0, 0),
+            "{o:?}"
+        );
+        // An undo obeys the rule without needing to be told twice: the ledger never recorded a
+        // protected field, so it holds no old value of one that a revert could write back.
+        let o2 = in_place(
+            &target,
+            &fix,
+            key,
+            keep,
+            Some(&undo),
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!((o2.applied.len(), o2.kept.len()), (1, 2), "{o2:?}");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), text);
+        // The proof of the file is asked under the same rule, or the run would refuse its own
+        // output: the key keeps its value because it was told to, and is not blamed for it.
+        assert!(verify(&target, &fix, key, keep).unwrap().is_ok());
+        let strict = verify(&target, &fix, key, Rule::default()).unwrap();
+        assert_eq!(
+            strict.wrong,
+            vec![String::from("{\"id\":1}"), String::from("{\"id\":2}")],
+            "{strict:?}"
+        );
+        let wrote = std::fs::read_to_string(&undo).unwrap();
+        assert!(!wrote.contains("answer"), "{wrote}");
+        let back = in_place(
+            &target,
+            &from_ledgers(&[undo]).unwrap().fixes,
+            key,
+            keep,
+            None,
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!(
+            (back.applied.len(), back.repeated, back.kept.len()),
+            (1, 0, 0),
+            "{back:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            concat!(
+                "{\"id\":1,\"q\":\"old\",\"answer\":\"A\"}\n",
+                "{\"id\":2,\"q\":\"keep\",\"answer\":\"B\"}\n",
+            ),
+            "the question goes back, the field the round gained is taken out, the key is untouched"
+        );
+        // A round that ignored the rule did write the column, so its ledger holds the answer the
+        // rule protected had before it. An undo given the rule repairs everything else and refuses
+        // that value: a revert cannot smuggle a decided column back in, even to restore its own.
+        let deep = d.path().join("l2.jsonl");
+        let o3 = in_place(
+            &target,
+            &fix,
+            key,
+            Rule::default(),
+            Some(&deep),
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!((o3.applied.len(), o3.kept.len()), (2, 0), "{o3:?}");
+        let back2 = in_place(
+            &target,
+            &from_ledgers(&[deep]).unwrap().fixes,
+            key,
+            keep,
+            None,
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!((back2.applied.len(), back2.kept.len()), (1, 2), "{back2:?}");
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            concat!(
+                "{\"id\":1,\"q\":\"old\",\"answer\":\"C\"}\n",
+                "{\"id\":2,\"q\":\"keep\",\"answer\":\"D\"}\n",
+            ),
+            "every other value goes back and each answer stays as the round left it"
         );
     }
 
