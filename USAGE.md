@@ -67,11 +67,11 @@ bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
 bigtext-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 bigtext-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
-bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
+bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--merge-patch] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
-bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR]
+bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
                                                                 a repair's undo records, read or folded into one
 bigtext-cli gaps FILE [--min 30s] [--top N]                    time gaps, with line numbers
 bigtext-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
@@ -135,9 +135,10 @@ and 1 when they do not.
 nothing says otherwise): the patch file has the same shape as the records file, and each of its
 lines rewrites only the fields it names in the record it matches, adding one at the end when the
 record lacks it and taking that record's own spacing for the new member, so a file written with
-spaces after its commas and colons is still written that way after a repair. A patch says what a
-field should say, never that it should be gone — only an undo
-takes a field out. Nothing is guessed: a key two records share, a patch that says two things about
+spaces after its commas and colons is still written that way after a repair. A patch read the ordinary
+way says what a field should say, never that it should be gone, so only an undo
+takes a field out — unless the run is told to read it as a merge patch, which is what `--merge-patch`
+says. Nothing is guessed: a key two records share, a patch that says two things about
 one field and a record that names a field twice are left as they are, each counted, and the run
 says how many of them were left alone for naming it twice — a round that did less than it was told
 should not read as one that finished. `--in-place`
@@ -174,14 +175,19 @@ A file the ledgers name that is no longer there is reported as skipped rather th
 run exits 1 when any file was left standing, which is a campaign that came back except for one.
 `--replay LEDGER` reads the very same rounds the other way round: where an undo writes back what the
 oldest round found there, a replay writes what the newest round that spoke of each field left there,
-and takes out the field the newest round took out. That last half is the reason the option exists. A
-patch file can say what a field is to be told, never that a field is to go, so the drift made of a
-column a round removed is beyond the patch files `ledger --files --patch-dir` hands back — and rerunning
+and takes out the field the newest round took out. That last half is the reason the option exists: a
+patch read the ordinary way can say what a field is to be told, never that a field is to go, so the
+drift made of a column a round removed is beyond the patch files an ordinary
+`ledger --files --patch-dir` hands back — and rerunning
 the patches is only an option while somebody still keeps them, whereas the ledger is the artifact a
-campaign leaves behind. A replay needs nothing else: `repair rec.jsonl --replay camp.jsonl --in-place`
+campaign leaves behind. `ledger LEDGER... --files --patch-dir DIR --merge-patch` is the answer that stays a
+patch: it writes each removal into the folder as a `null` and prints the `repair` command that reads the
+null back as a removal, so a drift of a dropped column is closed without the ledger standing in for it.
+A replay needs nothing else: `repair rec.jsonl --replay camp.jsonl --in-place`
 puts the file back to what its rounds left. It is repeated per ledger the way `--revert` is, with the
 newest value winning rather than the oldest; it takes its corrections and its key from the ledgers, so
-`--patches`, `--key` and `--revert` are refused in the same run, one command reading a ledger one way;
+`--patches`, `--patch-dir`, `--key`, `--merge-patch` and `--revert` are refused in the same run, one
+command reading a ledger one way;
 and unlike an undo it accepts `--no-add`, because a replay is the run that could quietly grow back a
 field the records lost. `--dry-run`, `--verify`, `--in-place` and `--all-files` ask it the same
 questions they ask an undo, `--json` names the ledgers under `replay`, and the counts line says
@@ -239,6 +245,22 @@ twenty deep and then counted, because a round written against the wrong file has
 record in it. A key the file does not hold carries the patch file and line
 that asked for it, or the ledger an undo was read from, so a campaign finds the stale round instead
 of reopening all of them.
+`--merge-patch` reads a patch the way a merge patch is written, which is the shape
+[RFC 7386](https://datatracker.ietf.org/doc/html/rfc7386) gives the word: a field whose patch value is
+`null` is taken out of the record, and a field given a value is written as it always was. The reading is
+asked for rather than assumed, because a records file may well hold a column whose values are nulls, and
+a run that read those as removals would empty the file unasked. A `null` naming a field the record does
+not have is nothing to do rather than a refusal, so a merge patch stays idempotent the way every repair
+does and `--no-add` has nothing to say about it: a field the record lacks is one it goes on lacking, not a
+column the run grew. A `null` of a field `--protect` or `--write-only` holds is kept back the way that
+field's value would be and named in the same line of the report. Each removal is a change like any other,
+so `--ledger` records the value that stood there, `--revert` puts the field back, `--verify` asks whether
+the record stopped holding it, an applied line reads `-field`, and the shape of the run says so as
+`-q in 1 record`. The option is about how a patch is read, so it belongs alike to `--patches` and to
+`--patch-dir`, and a folder written by `ledger --files --patch-dir DIR --merge-patch` is applied by
+`repair TARGET... --patch-dir DIR --merge-patch --in-place`. Asked of `--revert` or `--replay` it is
+refused, since those corrections come from a ledger, which has always spelled a removal, and one command
+reading a ledger one way is what keeps its counts followable.
 The report also names the fields a run gave to records and the ones it took out, `+answer in 5
 records, -tmp in 2 records` — the same move that `--no-add` refuses, seen from the side where it is
 allowed. Past six names the rest are left to a count, because a wrong column says its wrong name
@@ -335,13 +357,21 @@ file prints ready to copy, the way a merge prints the undo of every file it fold
 when the rounds were keyed by more than the default field, because the same patch read by `id` alone finds
 several records and refuses the run. A folder of them is applied at once by
 `repair TARGET... --patch-dir DIR --in-place`, which pairs each file with the patch named for it; the walk
-prints that line too, once, with the TARGETs left for the run to name. Two findings are
-beyond any patch and are left out of it rather than written wrong: a record the file no longer holds,
-which a patch finds by key and cannot make, and a field the rounds took out, which a patch has no way to
-say — those fields are counted back as the ones only an undo takes out again, and a file whose drift is
-made of nothing else gets no patch file. Where the drift is made of either, the same report prints the
-run that carries the whole of it, `repair TARGET --replay LEDGER --in-place`, because the ledger knows
-the removal that no patch line can spell: applying the patch alone leaves the field standing, and the
+prints that line too, once, with the TARGETs left for the run to name. A field the rounds took out is
+beyond a plain patch, which has no way to say a field is to go, so it is left out rather than written
+wrong: the walk counts those fields in `patch_holds_back` as the ones only an undo takes out again, and a
+file whose drift is made of nothing else gets no patch file. `--merge-patch` turns that count into the
+patch itself: each removal is written into the file as `"field":null`, which is the value
+`repair TARGET --patches P --merge-patch` reads as the field to take out, the count moves to
+`patch_removals`, and the line of each drifted file — and the folder line — carry the option whenever the
+patch holds a null, so the walk prints the only command that can read what it wrote. A patch written this
+way is still an ordinary repair going the other way: `--in-place` verifies the record after the field
+left it, and `--ledger` of the run holds the value that was there for an undo to write back. Asked without
+`--patch-dir` the option is refused, because a walk that writes no patch has nothing for a null to say. A
+record the file no longer holds is beyond any patch, which finds its record by key and cannot make one, so
+where the drift is more than the patch carries the same report prints the
+run that reads the ledger forward instead, `repair TARGET --replay LEDGER --in-place`, because the ledger
+knows every removal the rounds left: a patch that stops short of the drift leaves the field standing, and the
 next audit says so. A patch already in `DIR` is refused, which `--force` writes over.
 `--quiet` passes by the files that hold what their rounds left, which is how a campaign of a hundred of
 them is read as the handful that moved: the files that drifted, went away or could not be read keep their
@@ -357,7 +387,8 @@ Without `--patch-dir` the run writes nothing; either way it exits 1 when a file 
 2 when one could not be read or a patch was refused. `--json` gives one record per file, with the drifted
 values of that file in it as `drift`, the key its records are found by as `key`, and, under `--patch-dir`,
 the patch as `patch` with its records in
-`patched` and the fields it could not carry in `patch_holds_back`, or the reason it was refused in
+`patched` and the fields it could not carry in `patch_holds_back`, or, under `--merge-patch`, the fields
+it carries with a null in `patch_removals`, or the reason it was refused in
 `patch_refused`, and a run over one file prints no closing count. A round whose entries name no file is left
 out, as `--revert --all-files` leaves it out, so a folder of hand-written ledgers says so instead of
 reconciling nothing.

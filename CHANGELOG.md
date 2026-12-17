@@ -61,12 +61,15 @@ All notable changes to BigText. Each release on
   file still missing is named as skipped, with the run exiting 1 when any file was left standing.
   **`repair --replay LEDGER`** reads the same ledger the other way round: it writes what the rounds
   *left* rather than what they found, so the newest value of each field is what the file is told, and
-  a field the newest round took out is taken out again. That last half is the reason it exists. A patch
-  file can say what a field is to be told and never that a field is to go, so the drift made of a
-  column a round removed is beyond the corrections `ledger --files --patch-dir` hands back, and rerunning
-  the patches is only possible while somebody still keeps them; the ledger is the artifact a campaign
-  leaves behind, and this reads it without one. It takes the corrections and the key from the ledgers, so
-  `--patches`, `--key` and `--revert` are refused in the same run — one command reads a ledger one way —
+  a field the newest round took out is taken out again. That last half is the reason it exists: a patch read
+  the ordinary way can say what a field is to be told and never that a field is to go, so the drift made of a
+  column a round removed is beyond the corrections an ordinary `ledger --files --patch-dir` hands back, and
+  rerunning the patches is only possible while somebody still keeps them; the ledger is the artifact a campaign
+  leaves behind, and this reads it without one. `--merge-patch`, below, is the answer that stays a patch, and
+  this remains the answer that needs nothing but the ledger. It takes the corrections and the key from the
+  ledgers, so
+  `--patches`, `--patch-dir`, `--key`, `--merge-patch` and `--revert` are refused in the same run — one
+  command reads a ledger one way —
   while `--no-add` is accepted, because a replay is exactly the run that could grow a field the records
   lost. Repeated for each ledger, it folds their rounds as one campaign does; `--all-files` walks every
   file of it; `--dry-run`, `--verify`, `--in-place`, `-o` and `--json` are the same questions as ever,
@@ -226,15 +229,18 @@ All notable changes to BigText. Each release on
   agrees — and each drifted file prints that command ready to copy, the way a merge prints its undos. A whole
   folder of them goes back with `repair TARGET… --patch-dir DIR --in-place`, which pairs each file with the
   patch named for it, and the walk prints that line beside the per-file ones. A patch is named for the records file it answers, with `-2` on the name when two of them share
-  one, and one already in DIR is refused until `--force`. A record the file dropped and a field a round took
-  out are beyond what any patch can say, so they are counted back as the fields only an undo takes out
-  again, and a drift of nothing else writes no file and no folder. Where a drift is made of either, the
-  report also prints the run that carries the whole of it, `repair TARGET --replay LEDGER… --in-place`,
-  since the ledger holds the removal a patch line has no way to spell; applying the patch alone leaves the
-  field standing and the next audit says so. Without `--patch-dir` the run writes nothing;
+  one, and one already in DIR is refused until `--force`. A record the file dropped is beyond what any patch can
+  say, because a patch finds its record by key and cannot make one, and a field a round took out is beyond one
+  read the ordinary way: the walk counts those fields in `patch_holds_back` as the ones only an undo takes out
+  again, and a drift of nothing else writes no file and no folder. `--merge-patch`, below, keeps the fields
+  inside the patch as `null`s instead and prints the option on the commands it names. Where the drift is more
+  than the patch carries, the report also prints the run that reads the same ledger forward,
+  `repair TARGET --replay LEDGER… --in-place`, because the ledger knows every removal the rounds left; a patch
+  that stops short of the drift leaves the field standing and the next audit says so. Without `--patch-dir` the
+  run writes nothing;
   either way `--json` gives one record per file, the drift sample of it as `drift` and the patch as `patch`
-  with its counts in `patched` and `patch_holds_back`, and it exits 1 on drift or a missing file, 2 on a
-  file it could not open or a patch it would not write over.
+  with its counts in `patched` and `patch_holds_back`, and under `--merge-patch` in `patch_removals`, and it
+  exits 1 on drift or a missing file, 2 on a file it could not open or a patch it would not write over.
 - **`repair --strict` makes a round that wrote less than it was handed fail**: the report of a run has
   always counted the corrections it could not write — a field no record has, a key two records share, a
   record that named a field twice, a key the file does not hold — and left 0 for the job unless every one
@@ -270,6 +276,23 @@ All notable changes to BigText. Each release on
   no TARGET answers is named rather than dropped, the notes a campaign keeps in the folder are read as nobody's
   patch, and the run closes with the files it asked, the ones no patch here answered and the ones it could not
   pair.
+- **`--merge-patch` lets a patch say a field is to go**: read the way RFC 7386 merge patches are written, a
+  field whose patch value is `null` is taken out of the record and a field given a value is written as it
+  always was, so the drift made of a column a round dropped has an answer that is still a patch rather than
+  only an undo or a replay. The reading is asked for, never assumed, because a records file can hold a column
+  of genuine nulls and a run that read them as removals would empty it unasked; a patch of such values repaired
+  without the option is the run it always was. A `null` of a field the record lacks is nothing to do rather
+  than a refusal, which is what keeps a merge patch idempotent and gives `--no-add` nothing to add, and a
+  `null` of a `--protect` or `--write-only` field is held back the way that field's value would be. A removal
+  is a change like any other: it is counted, verified after the write, drawn as `-field` in the report and the
+  shape line, and recorded in the `--ledger` with the value that stood there, so `--revert` puts the column
+  back and `--replay` takes it out again. `ledger LEDGER… --files --patch-dir DIR --merge-patch` is the other
+  half: the walk writes each field the rounds took out into the patch as a `null` instead of counting it back
+  as an undo's business, reports it under `patch_removals` rather than `patch_holds_back`, and carries the
+  option on the `repair` command it prints for the file and for the folder — a patch written this way has to be
+  read this way, so the command says so. A record the file lost is still beyond any patch, which finds its
+  record by key. Refused where no patch is read: with `--revert` or `--replay`, whose corrections come from the
+  ledger, and of a `ledger` walk given no `--patch-dir`, which writes nothing for a null to say.
 - **`repair … --all-findings` and `ledger … --all-findings`** make a report name what it counted. Twenty of a
   kind is what a report read from the top wants — five hundred drifted records are decided by the count rather
   than by a page of keys — but a campaign that has to say *which* five hundred had no read-only way to learn
@@ -384,8 +407,9 @@ All notable changes to BigText. Each release on
 
 - **Undoing a round that added two fields to one record restored nothing**: taking an entry out
   means taking its comma with it, and two neighbours reaching for the same byte were read as two
-  corrections crossing, which the writer refuses. A patch cannot name two removals, so only an undo
-  met this, and it met it on every record a round had grown by two fields or more. The run reported
+  corrections crossing, which the writer refuses. Only an undo named removals then, since a patch of values has
+  no way to ask for one, and it met this on every record a round had grown by two fields or more — which is the
+  byte a `--merge-patch` null reaches today, so the join is what makes that reading safe to write too. The run reported
   `restored 1 record of 3`, its own read-back found the fields still there, and the file stayed
   repaired with no way back short of editing it by hand. Entries going to one place are now joined
   into a single gap that takes one comma, so a round of any size is undone whole: 20 000 records

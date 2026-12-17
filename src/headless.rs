@@ -293,7 +293,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         for validate).
   repair TARGET [TARGET...] --patches PATCH [--patches PATCH...]
           [--patch-dir DIR] [-o OUT | --in-place [--bak] [--force]]
-          [--key F[,F...]] [--dry-run] [--verify] [--no-add]
+          [--key F[,F...]] [--dry-run] [--verify] [--no-add] [--merge-patch]
           [--strict] [--quiet] [--all-findings] [--protect F[,F...]]
           [--write-only F[,F...]] [--ledger FILE]
           [--revert LEDGER [--revert LEDGER...]]
@@ -341,7 +341,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         do not hold is refused rather than written from the rounds of another.
         --replay LEDGER reads the same rounds the other way: it writes what the
         newest round that spoke of a field left there and takes out the field
-        the newest round took out, which is the half no patch file can carry.
+        the newest round took out, which is the half a patch file carries only
+        under --merge-patch, and which a ledger always held.
         It is the answer to a file an older copy went back over, and it needs
         only the ledger, so a campaign does not have to have kept the patches
         it was written from. A run takes --revert or --replay, not both,
@@ -370,7 +371,21 @@ COMMAND --help (or -h) prints only that command's part of this help;
         a patch quietly grows the schema of a campaign: the field is named on
         stderr with the patch file and line that asked for it and the field of
         the record it is closest to, and the fields the record has are repaired
-        as they were. --protect F[,F...] is the stricter rule for a column a
+        as they were.
+        --merge-patch reads a patch the way a merge patch is written: a field
+        whose patch value is null is taken out of the record, and a field given
+        a value is written as it always was. The reading is asked for rather
+        than assumed, because a records file can hold a column whose values are
+        nulls, and a run that read them as removals would empty it unasked. A
+        null naming a field the record does not have is nothing to do, so a
+        merge patch stays idempotent the way every repair is, and --no-add says
+        nothing about it: a field the record lacks is one it goes on lacking,
+        not a column the run grew. A null of a field a rule protects is held
+        back the way its value would be. Each removal is a change like any
+        other, so --ledger records the value that was there and --revert puts
+        the field back, --replay takes it out again, and --verify asks whether
+        the record stopped holding it.
+        --protect F[,F...] is the stricter rule for a column a
         person decides, such as an answer key: no run writes it, whatever its
         patch says it found there, and every line that tried is named the same
         way. An undo obeys --protect too, because the point is the column and
@@ -409,8 +424,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         patch no TARGET answers is named rather than dropped, and the notes and other files a
         campaign keeps in the folder are read as neither. Each file is repaired by the run it
         would be by alone, so its report stands under its name and --in-place, --dry-run,
-        --verify, --key, --ledger, --protect, --write-only, --no-add, --strict, --quiet and
-        --json keep the meaning they have there; the run closes with the files it asked, the
+        --verify, --key, --ledger, --protect, --write-only, --no-add, --merge-patch, --strict,
+        --quiet and --json keep the meaning they have there; the run closes with the files it asked, the
         ones no patch here answered and the ones it could not pair, and asks a stream of
         records (no --in-place, --dry-run or --verify) of one file only, since a folder writes
         several places at once. It leaves 2 when a file could not be paired or refused what it
@@ -433,7 +448,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         put back.
 
   ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force]
-        [--files] [--quiet] [--all-findings] [--patch-dir DIR]
+        [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
         Reads what --ledger FILE recorded, without opening the records
         file: the file each round repaired (and whether it is there now) and
         the other files the same ledger holds rounds of, the key its records
@@ -477,14 +492,25 @@ COMMAND --help (or -h) prints only that command's part of this help;
         and the line for each file prints the repair command that applies it, with --key when the
         rounds were keyed by more than id, so --patch FILE can put the same values back. The walk
         closes with the repair command that applies the whole folder at once, its TARGETs left for
-        the run to name. A record the file no
-        longer holds, and a field the rounds took out, are beyond any patch and
-        are left out of it, so a file whose drift is made of nothing else gets
-        no file; the run that carries all of it is repair TARGET --replay
-        LEDGER, which writes what the rounds left from the ledger alone. One
-        already in DIR is refused without --force. Without
-        --patch-dir it writes nothing, and it exits 1 when any file drifted or
-        is missing and 2 when one could not be read or a patch was refused.
+        the run to name — the command carries --merge-patch when a patch of
+        the folder holds a null. A record the file no longer holds is beyond
+        any patch, which finds its record by key, so a file whose drift is
+        made of nothing else gets no file; the run that carries all of it is
+        repair TARGET --replay LEDGER, which writes what the rounds left from
+        the ledger alone. One already in DIR is refused without --force.
+        Without --patch-dir it writes nothing, and it exits 1 when any file
+        drifted or is missing and 2 when one could not be read or a patch was
+        refused.
+        --merge-patch makes the fields the rounds took out part of the patch
+        rather than a count beside the file: each is written with a null, which
+        is what repair TARGET --patches P --merge-patch reads as the field to
+        take out, so a drift that is a column a round dropped is answered by
+        the folder instead of left to --replay. A patch written this way has to
+        be read this way, so the command of each file carries the option
+        whenever its patch holds a null, and its line counts the fields the
+        patch takes out instead of the fields it holds back. A record the file
+        lost is still beyond a patch. --merge-patch without --patch-dir is
+        refused: a walk that writes no patch has nothing for a null to say.
 
   ask FILE QUESTION... [--plan] [--json] [--provider ID] [--model M]
           [--url URL] [--workspace ID] [--steps N] [--settings FILE]
@@ -2738,6 +2764,7 @@ fn repair_one(
             "--dry-run",
             "--verify",
             "--no-add",
+            "--merge-patch",
             "--strict",
             "--quiet",
             "--all-findings",
@@ -2760,6 +2787,11 @@ fn repair_one(
     // options here, so every list this run prints — at any depth of a walk over files — answers to the
     // same command line.
     SAY_ALL.with(|s| s.set(a.flag(&["--all-findings"])));
+    // What a null of a patch says belongs to the patch file rather than to the records, and only the run
+    // knows which kind of file it was handed: read a merge patch as a set of values and the field a round
+    // dropped is written back as the four bytes of a null rather than taken out, and read a file of values
+    // the other way and a column of them is emptied.
+    let merge = a.flag(&["--merge-patch"]);
     // The two ways a run reads its ledgers: back to what the oldest round found, or forward to what the
     // newest left. One command does one of them, because a run that both wrote a field back and wrote it
     // on would report a number of changes no reader could follow.
@@ -2825,6 +2857,11 @@ fn repair_one(
         }
         if a.opt(&["--key"]).is_some() {
             return fail(format!("{from} takes the key from the ledger; drop --key"));
+        }
+        if merge {
+            return fail(format!(
+                "{from} reads its corrections from the ledger, not a patch: drop --merge-patch"
+            ));
         }
     }
     // A campaign keeps the rounds of a folder of records files in one ledger, so the undo of the
@@ -3021,6 +3058,9 @@ fn repair_one(
     }
     let fixes = match (&undo, patches.is_empty()) {
         (Some(u), _) => u.fixes.clone(),
+        (None, false) if merge => {
+            crate::repair::load_many_removals(&patches, &key).map_err(Fail)?
+        }
         (None, false) => crate::repair::load_many(&patches, &key).map_err(Fail)?,
         (None, true) => {
             return fail("needs --patches PATCH, or --revert LEDGER, or --replay LEDGER")
@@ -4065,20 +4105,24 @@ fn patch_name(named: &Path, used: &mut std::collections::HashSet<String>) -> Str
 }
 
 /// The patch a drifted records file needs, written into the folder: one record for each the file
-/// disagrees about, saying what the newest round that wrote the field left there. Two findings cannot be
-/// answered by a patch, and both are said rather than written wrong — a record the file no longer holds,
-/// which a patch finds by key and cannot make, and a field the rounds took out of it, which a patch has
-/// no way to say. A file whose drift is made of nothing else gets no patch file.
+/// disagrees about, saying what the newest round that wrote the field left there, and — when `merge` was
+/// asked — taking out the fields the rounds took out by naming each with a null, which is the reading
+/// `repair --patches P --merge-patch` gives those bytes. Two counts come back with the file: the fields
+/// the patch holds back because an ordinary patch has no way to say them, and the nulls it carries. A
+/// record the file no longer holds is beyond any patch, which finds its record by key, so a file whose
+/// drift is made of nothing a patch can carry gets no patch file.
 fn write_patch(
     dir: &Path,
     state: &crate::repair::FileState,
     wrong: &[String],
     used: &mut std::collections::HashSet<String>,
     force: bool,
-) -> Result<Option<(PathBuf, usize, usize)>, String> {
+    merge: bool,
+) -> Result<Option<(PathBuf, usize, usize, usize)>, String> {
     let wanted: std::collections::HashSet<&str> = wrong.iter().map(String::as_str).collect();
     let mut lines: Vec<Vec<u8>> = Vec::new();
     let mut mute = 0usize;
+    let mut nulls = 0usize;
     for fix in state
         .left
         .iter()
@@ -4088,6 +4132,10 @@ fn write_patch(
         for (field, value) in &fix.fields {
             match value {
                 crate::repair::Value::Set(raw) => held.push((field.clone(), raw.clone())),
+                crate::repair::Value::Remove if merge => {
+                    held.push((field.clone(), b"null".to_vec()));
+                    nulls += 1;
+                }
                 crate::repair::Value::Remove => mute += 1,
             }
         }
@@ -4123,7 +4171,7 @@ fn write_patch(
     // A patch cut short corrects some of the records and reads as the whole of them.
     let _ = std::fs::remove_file(&temp);
     moved.map_err(|e| format!("writing “{}”: {e}", display_path(&at)))?;
-    Ok(Some((at, lines.len(), mute)))
+    Ok(Some((at, lines.len(), mute, nulls)))
 }
 
 /// Where a file the ledger names can still be found: where the ledger spelled it, then under the
@@ -4157,7 +4205,14 @@ fn campaign_target(named: &Path, ledgers: &[PathBuf]) -> Option<PathBuf> {
 fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--merge", "--force", "--files", "--quiet", "--all-findings"],
+        &[
+            "--merge",
+            "--force",
+            "--files",
+            "--quiet",
+            "--all-findings",
+            "--merge-patch",
+        ],
         &[
             "-o",
             "--output",
@@ -4168,6 +4223,9 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
         ],
     )?;
     SAY_ALL.with(|s| s.set(a.flag(&["--all-findings"])));
+    // The patches a walk writes are read by the repair run the report prints, so what a null of one
+    // means has to be decided once, here, rather than left to whoever applies the folder.
+    let merge = a.flag(&["--merge-patch"]);
     let files = file_list(&a.rest, a.opt(&["-r", "--recursive"]), a.opt(&["--names"]))?;
     if files.is_empty() {
         return fail("needs LEDGER, the file --ledger wrote");
@@ -4190,6 +4248,11 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let mut records = 0u64;
     if a.opt(&["--patch-dir"]).is_some() && !a.flag(&["--files"]) {
         return fail("--patch-dir writes the patches of the drift only --files finds: add --files");
+    }
+    if merge && a.opt(&["--patch-dir"]).is_none() {
+        return fail(
+            "--merge-patch writes the nulls of the patches --patch-dir writes: add --patch-dir",
+        );
     }
     // A run of one ledger prints one report, and a merge prints the ledger it wrote, so there is no
     // file with nothing to report to pass by. The walk is the only shape the option means.
@@ -4249,6 +4312,9 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
         let mut refused = 0usize;
         let mut patched = 0usize;
         let mut unwritten = 0usize;
+        // How many fields the patches of this walk take out with a null, because a folder applied by one
+        // command has to be handed the command that reads those nulls, the way it is handed the key.
+        let mut carried = 0usize;
         // Two records files of one campaign can share a name across folders, and one stem cannot hold
         // two patches, so the names handed out are kept for the run the way --out-dir keeps them.
         let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -4359,18 +4425,23 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
             // put back without reading the ledger by hand.
             let patch = into
                 .as_ref()
-                .map(|dir| write_patch(dir, state, &check.wrong, &mut used, force));
-            let (at, wrote, held, why) = match patch.as_ref().map(Result::as_ref) {
-                Some(Ok(Some((p, n, m)))) => {
-                    (Some(display_path(p).to_string()), Some(*n), Some(*m), None)
-                }
-                Some(Ok(None)) => (None, None, None, None),
-                Some(Err(w)) => (None, None, None, Some(w.clone())),
-                None => (None, None, None, None),
+                .map(|dir| write_patch(dir, state, &check.wrong, &mut used, force, merge));
+            let (at, wrote, held, taken, why) = match patch.as_ref().map(Result::as_ref) {
+                Some(Ok(Some((p, n, m, k)))) => (
+                    Some(display_path(p).to_string()),
+                    Some(*n),
+                    Some(*m),
+                    Some(*k),
+                    None,
+                ),
+                Some(Ok(None)) => (None, None, None, None, None),
+                Some(Err(w)) => (None, None, None, None, Some(w.clone())),
+                None => (None, None, None, None, None),
             };
             if at.is_some() {
                 patched += 1;
             }
+            carried += taken.unwrap_or_default();
             // Counted apart from a file that could not be read: the file was read and its drift stands,
             // and what failed is the patch the run was asked to write into a folder that has one.
             if why.is_some() {
@@ -4397,6 +4468,7 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                     row.insert("patch".into(), at.clone().into());
                     row.insert("patched".into(), serde_json::json!(wrote));
                     row.insert("patch_holds_back".into(), serde_json::json!(held));
+                    row.insert("patch_removals".into(), serde_json::json!(taken));
                     if let Some(why) = why.clone() {
                         row.insert("patch_refused".into(), why.into());
                     }
@@ -4447,14 +4519,29 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 out,
             );
             let found = display_path(&target);
+            // A patch finds its record by key, so a record the file lost is beyond it whichever way the
+            // nulls are read; a field the rounds took out is beyond an ordinary patch only, because a
+            // patch of values has no way to say that a field is to go.
+            let beyond = if merge {
+                "a record gone"
+            } else {
+                "a record gone or a field taken out"
+            };
             match (&at, &why) {
                 (Some(p), _) => {
                     let n = wrote.unwrap_or(0);
+                    // A null of a patch is the field to take out only to a run that was told, so the
+                    // option that says so travels with the command the report prints, the way the key
+                    // the rounds were keyed by does.
+                    let merged = match taken {
+                        Some(k) if k > 0 => " --merge-patch",
+                        _ => "",
+                    };
                     // Named as the command the merge names its undo with, because the patch is only the
                     // middle of an answer and a report a campaign reads should hand back the whole of it.
                     writeln!(
                         out,
-                        "  put {} {} back with: bigtext-cli repair {found} --patches {p}{keyed} --in-place",
+                        "  put {} {} back with: bigtext-cli repair {found} --patches {p}{merged}{keyed} --in-place",
                         n,
                         word(n as u64, "record", "records")
                     )?;
@@ -4467,17 +4554,26 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                             word(m as u64, "field", "fields")
                         )?;
                     }
+                    // Read the other way, the same fields are the answer rather than the gap, and the
+                    // report says which of them the patch carries.
+                    if let Some(k) = taken.filter(|k| *k > 0) {
+                        writeln!(
+                            out,
+                            "  {k} {}, which the patch takes out with a null",
+                            word(k as u64, "field", "fields")
+                        )?;
+                    }
                 }
                 (None, Some(w)) => writeln!(out, "  no patch written: {w}")?,
                 (None, None) if into.is_some() => writeln!(
                     out,
-                    "  no patch to write: what the file disagrees about is a record gone or a field taken out"
+                    "  no patch to write: what the file disagrees about is {beyond}"
                 )?,
                 _ => {}
             }
-            // A patch can only say what a field is to be told; it cannot say that a field is to go, nor
-            // bring back a record the file lost. Where the drift is made of either, the run that carries
-            // the whole of it reads the same ledger forward instead of asking a patch file.
+            // Where the drift is more than this patch carries — a record the file lost, or the fields an
+            // ordinary patch has no way to name — the run that answers the whole of it reads the same
+            // ledger forward instead of asking a patch file.
             if held.unwrap_or_default() > 0 || lost > 0 || undone {
                 let each: Vec<String> = files
                     .iter()
@@ -4523,9 +4619,12 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
         // files it answers are the run's to name, which is why the TARGETs are left to be spelled out.
         if patched > 0 && !json() {
             if let Some(into) = &into {
+                // The folder is one answer read by one command, so the reading its nulls ask for is said
+                // once here too rather than left to be found in the per-file lines.
+                let merged = if carried > 0 { " --merge-patch" } else { "" };
                 writeln!(
                     out,
-                    "  put them all back with: bigtext-cli repair TARGET... --patch-dir {} --in-place",
+                    "  put them all back with: bigtext-cli repair TARGET... --patch-dir {}{merged} --in-place",
                     display_path(into)
                 )?;
             }
@@ -10980,6 +11079,244 @@ mod tests {
             "{out}"
         );
         assert!(!Path::new(&gone).exists(), "{gone}");
+    }
+
+    /// The other reading of the same bytes. A round that left a record holding less than it was asked to
+    /// say has nothing for an ordinary patch to name, so the correction could only come from an undo
+    /// reading the ledger; a merge patch names it with a null, and the ledger still records the value
+    /// that was there, which is what lets the round be put back.
+    #[test]
+    fn repair_merge_patch_takes_the_field_out_and_an_undo_puts_it_back() {
+        let d = tempfile::tempdir().unwrap();
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let a = file(
+            &d,
+            "a.jsonl",
+            b"{\"id\":1,\"q\":\"a\",\"tag\":\"T\"}\n{\"id\":2,\"q\":\"b\"}\n",
+        );
+        let p = file(
+            &d,
+            "p.jsonl",
+            b"{\"id\":1,\"tag\":null}\n{\"id\":2,\"q\":null}\n",
+        );
+        let l = file(&d, "l.jsonl", b"");
+        let (code, out, _) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &p,
+            "--merge-patch",
+            "--in-place",
+            "--ledger",
+            &l,
+        ]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("-q in 1 record, -tag in 1 record"), "{out}");
+        assert_eq!(
+            read("a.jsonl"),
+            "{\"id\":1,\"q\":\"a\"}\n{\"id\":2}\n",
+            "a record keeps every field the patch did not name"
+        );
+        let round = read("l.jsonl");
+        assert!(
+            round.contains("\"before\":\"T\"")
+                && round.contains("\"after\":\"!\"")
+                && round.contains("\"gone\":true"),
+            "the ledger holds what the null took away: {round}"
+        );
+        let (code, _, err) = run_args(&["repair", &a, "--revert", &l, "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            read("a.jsonl"),
+            "{\"id\":1,\"q\":\"a\",\"tag\":\"T\"}\n{\"id\":2,\"q\":\"b\"}\n",
+            "the undo writes the field back rather than a null into it"
+        );
+        let (code, out, _) =
+            run_args(&["repair", &a, "--patches", &p, "--merge-patch", "--verify"]);
+        assert_eq!(code, 1, "{out}");
+        assert_eq!(out.matches("still disagrees").count(), 2, "{out}");
+    }
+
+    /// Why the reading is asked for rather than assumed: a records file can hold a column whose values
+    /// are nulls, and a run that read those as removals would empty it unasked. The same bytes say two
+    /// different things to the two runs, and only the one that was told takes the field out.
+    #[test]
+    fn repair_writes_a_null_as_a_value_until_it_is_told_otherwise() {
+        let d = tempfile::tempdir().unwrap();
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let a = file(&d, "a.jsonl", b"{\"id\":1,\"q\":\"a\",\"tag\":\"T\"}\n");
+        let p = file(&d, "p.jsonl", b"{\"id\":1,\"tag\":null}\n");
+        let (code, out, _) = run_args(&["repair", &a, "--patches", &p, "--in-place"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(
+            read("a.jsonl"),
+            "{\"id\":1,\"q\":\"a\",\"tag\":null}\n",
+            "the plain run writes the four bytes it was handed"
+        );
+        // A protected column is off limits whatever the patch says about it, null included, so the run
+        // leaves the value standing and names the line that tried.
+        let (code, out, err) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &p,
+            "--merge-patch",
+            "--protect",
+            "tag",
+            "--in-place",
+        ]);
+        assert_eq!(code, 1, "{out}");
+        assert!(
+            err.contains("kept: {\"id\":1} holds tag as it is"),
+            "a null is held back the way a value is: {err}"
+        );
+        assert_eq!(
+            read("a.jsonl"),
+            "{\"id\":1,\"q\":\"a\",\"tag\":null}\n",
+            "the field the rule kept is the field the earlier run wrote"
+        );
+        // Unprotected, the same patch takes it out — and a patch naming a field the record no longer has
+        // is nothing to do, which is what lets a campaign apply its folder twice.
+        let (code, out, _) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &p,
+            "--merge-patch",
+            "--no-add",
+            "--in-place",
+        ]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("0 already said so"), "{out}");
+        assert_eq!(read("a.jsonl"), "{\"id\":1,\"q\":\"a\"}\n");
+        // Applying the same merge patch again is the second run of a campaign's own command: the field is
+        // already gone, which is the answer the patch wanted, not a record that took nothing.
+        let (code, out, err) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &p,
+            "--merge-patch",
+            "--no-add",
+            "--in-place",
+        ]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("1 already said so"), "{out}");
+        assert!(
+            !err.contains("has no field"),
+            "--no-add keeps a value from being grown, not a null from finding nothing: {err}"
+        );
+        assert_eq!(read("a.jsonl"), "{\"id\":1,\"q\":\"a\"}\n");
+    }
+
+    /// The reconciliation of a campaign whose rounds dropped a column: read the ordinary way the drift
+    /// leaves a count of fields no patch can carry, and as a merge patch the nulls go into the patch, the
+    /// command the walk prints says how to read them, and the folder answers the drift whole.
+    #[test]
+    fn ledger_merge_patch_carries_the_removals_it_was_asked_to_carry() {
+        let d = tempfile::tempdir().unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let a = file(&d, "a.jsonl", b"{\"id\":1,\"q\":\"a\",\"tag\":\"T\"}\n");
+        let p = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"A\",\"tag\":null}\n");
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &p,
+            "--merge-patch",
+            "--in-place",
+            "--ledger",
+            &l,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(read("a.jsonl"), "{\"id\":1,\"q\":\"A\"}\n");
+        // An older copy of the output went back over the file after the round, which is the drift the
+        // reconciliation is asked about.
+        std::fs::write(&a, b"{\"id\":1,\"q\":\"a\",\"tag\":\"T\"}\n").unwrap();
+        let pd = here("patches");
+        let (code, out, _) =
+            run_args(&["ledger", &l, "--files", "--patch-dir", &pd, "--merge-patch"]);
+        assert_eq!(code, 1, "{out}");
+        assert_eq!(
+            read("patches/a.patch.jsonl"),
+            "{\"id\":1,\"q\":\"A\",\"tag\":null}\n",
+            "the patch carries the value and the removal of one record"
+        );
+        assert!(
+            out.contains(&format!(
+                "--patches {pd}/a.patch.jsonl --merge-patch --in-place"
+            )),
+            "the command a null needs says so: {out}"
+        );
+        assert!(
+            out.contains("  1 field, which the patch takes out with a null"),
+            "{out}"
+        );
+        assert!(
+            !out.contains("only an undo takes out again"),
+            "the fields are carried rather than counted as a gap: {out}"
+        );
+        assert!(
+            out.contains(&format!("--patch-dir {pd} --merge-patch --in-place")),
+            "the folder is applied by the run that reads it: {out}"
+        );
+        let row: serde_json::Value = serde_json::from_str(
+            run_args(&[
+                "ledger",
+                &l,
+                "--files",
+                "--patch-dir",
+                &here("more"),
+                "--merge-patch",
+                "--json",
+            ])
+            .1
+            .trim(),
+        )
+        .expect("one record per file");
+        assert_eq!(row["patch_holds_back"], serde_json::json!(0));
+        assert_eq!(row["patch_removals"], serde_json::json!(1));
+        // The loop closes: the folder the reconciliation cut answers the drift it found, and the next
+        // walk finds nothing left to say.
+        let (code, out, err) = run_args(&[
+            "repair",
+            &a,
+            "--patch-dir",
+            &pd,
+            "--merge-patch",
+            "--in-place",
+        ]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert_eq!(read("a.jsonl"), "{\"id\":1,\"q\":\"A\"}\n");
+        let (code, out, _) = run_args(&["ledger", &l, "--files"]);
+        assert_eq!(code, 0, "{out}");
+    }
+
+    /// A run that reads no patch file has no nulls to read, and a walk that writes none has nothing for
+    /// a null to say, so the option is refused rather than quietly doing nothing.
+    #[test]
+    fn merge_patch_is_refused_where_no_patch_file_is_read() {
+        let d = tempfile::tempdir().unwrap();
+        let a = file(&d, "a.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let p = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"A\"}\n");
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) =
+            run_args(&["repair", &a, "--patches", &p, "--in-place", "--ledger", &l]);
+        assert_eq!(code, 0, "{err}");
+        for led in ["--revert", "--replay"] {
+            let (code, _, err) = run_args(&["repair", &a, led, &l, "--merge-patch", "--dry-run"]);
+            assert_eq!(code, 2, "{led}: {err}");
+            assert!(err.contains("drop --merge-patch"), "{led}: {err}");
+        }
+        for walk in [&["ledger", &l][..], &["ledger", &l, "--files"][..]] {
+            let mut args = walk.to_vec();
+            args.push("--merge-patch");
+            let (code, _, err) = run_args(&args);
+            assert_eq!(code, 2, "{err}");
+            assert!(err.contains("add --patch-dir"), "{err}");
+        }
     }
 
     /// One folder of patches stands for a whole campaign, so the name a patch gets says which records

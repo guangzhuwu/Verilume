@@ -4,7 +4,9 @@
 //! per key. Only the fields a patch record names are written, and only inside the record whose
 //! key matches, so every other byte — key order, spacing, escaping, the records nobody
 //! corrected — comes out as it went in. A patch record is a statement about a key rather than a
-//! diff, which makes the merge idempotent: running it again finds nothing to change.
+//! diff, which makes the merge idempotent: running it again finds nothing to change. A patch read as
+//! a merge patch instead, which is what [`load_removals`] and [`load_many_removals`] do, says a
+//! field with a null and means the record is to stop holding it.
 //!
 //! The loop a repair campaign needs: load (an inconsistent patch is refused, not guessed),
 //! merge (streamed into a temp file), verify (read the result back and prove every correction
@@ -28,7 +30,8 @@ pub const DEFAULT_KEY: &str = "id";
 pub enum Value {
     /// Write this raw JSON text as the value, adding the field when the record lacks it.
     Set(Vec<u8>),
-    /// Take the field out of the record. Only undoing a repair needs this.
+    /// Take the field out of the record. Undoing a repair needs this, and a patch written as a merge
+    /// patch asks for it with a null, which is what [`load_many_removals`] reads.
     Remove,
 }
 
@@ -490,9 +493,15 @@ fn utf16(head: &[u8]) -> bool {
 /// Reads the patch file. Two records for one key are merged field by field; two that disagree
 /// about a field are an error rather than a guess about which one wins.
 pub fn load(patches: &Path, key: &[String]) -> Result<Vec<Fix>, String> {
-    let mut fixes = Vec::new();
-    read_patch(patches, key, &mut fixes, &mut BTreeMap::new())?;
-    Ok(fixes)
+    read_one(patches, key, false)
+}
+
+/// [`load`], with a field whose patch value is `null` read as the field to take out of the record
+/// rather than as a value to write. A merge patch says what a record is to stop holding; the plain
+/// reading is the one a file of values needs, because a column of a corpus can hold nulls that mean
+/// the value and nothing more.
+pub fn load_removals(patches: &Path, key: &[String]) -> Result<Vec<Fix>, String> {
+    read_one(patches, key, true)
 }
 
 /// Reads the patch files in the order they are given and folds them into one set of corrections,
@@ -500,11 +509,29 @@ pub fn load(patches: &Path, key: &[String]) -> Result<Vec<Fix>, String> {
 /// key across two files is merged field by field, and two files that disagree about a field are
 /// an error naming both of them: nothing is decided by the order they happened to be read in.
 pub fn load_many(patches: &[PathBuf], key: &[String]) -> Result<Vec<Fix>, String> {
+    read_files(patches, key, false)
+}
+
+/// [`load_many`] reading the nulls of the patches as the fields to take out, which is what a round
+/// that left a record holding less than it was asked to say needs a patch to answer. A null and a
+/// value for one field of one key, in one file or across two, are the disagreement the merge already
+/// refuses rather than a later round quietly emptying what an earlier one wrote.
+pub fn load_many_removals(patches: &[PathBuf], key: &[String]) -> Result<Vec<Fix>, String> {
+    read_files(patches, key, true)
+}
+
+fn read_files(patches: &[PathBuf], key: &[String], removals: bool) -> Result<Vec<Fix>, String> {
     let mut fixes = Vec::new();
     let mut index: BTreeMap<Vec<String>, usize> = BTreeMap::new();
     for one in patches {
-        read_patch(one, key, &mut fixes, &mut index)?;
+        read_patch(one, key, removals, &mut fixes, &mut index)?;
     }
+    Ok(fixes)
+}
+
+fn read_one(patches: &Path, key: &[String], removals: bool) -> Result<Vec<Fix>, String> {
+    let mut fixes = Vec::new();
+    read_patch(patches, key, removals, &mut fixes, &mut BTreeMap::new())?;
     Ok(fixes)
 }
 
@@ -512,6 +539,7 @@ pub fn load_many(patches: &[PathBuf], key: &[String]) -> Result<Vec<Fix>, String
 fn read_patch(
     patches: &Path,
     key: &[String],
+    removals: bool,
     fixes: &mut Vec<Fix>,
     index: &mut BTreeMap<Vec<String>, usize>,
 ) -> Result<(), String> {
@@ -550,7 +578,7 @@ fn read_patch(
         let sets: Vec<(String, Value)> = fields
             .iter()
             .filter(|(n, _)| !key.contains(n))
-            .map(|(n, r)| (n.clone(), Value::Set(body[r.clone()].to_vec())))
+            .map(|(n, r)| (n.clone(), said(body, r, removals)))
             .collect();
         if sets.is_empty() {
             return Err(format!(
@@ -576,6 +604,18 @@ fn read_patch(
         )?;
     }
     Ok(())
+}
+
+/// What the bytes a patch line holds for one field say about it. A merge patch says "this field is
+/// to go" with a null, and the four bytes of a null are what any other patch means by the field:
+/// reading them one way or the other is the run's decision, because a records file can hold a column
+/// whose values are nulls, and a loader that guessed would empty it.
+fn said(body: &[u8], at: &Range<usize>, removals: bool) -> Value {
+    let raw = &body[at.clone()];
+    match (removals, raw.trim_ascii()) {
+        (true, b"null") => Value::Remove,
+        _ => Value::Set(raw.to_vec()),
+    }
 }
 
 /// Inserts a correction, merging it into the one already held for that key.
@@ -1922,7 +1962,8 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
     cuts.sort_by_key(|(r, _)| r.start);
     // Two entries removed one after another are one gap rather than two, because the comma between
     // them belongs to neither. Reading them as two is what made a round that added two fields to a
-    // record impossible to undo — a case only an undo creates, since a patch names no removals.
+    // record impossible to undo — and an undo is not the only reader that removes: a merge patch names
+    // the field with a null.
     let nothing_between = |mut at: usize, until: usize| {
         while at < until {
             if body[at] != b',' && !body[at].is_ascii_whitespace() {
@@ -3587,6 +3628,127 @@ mod tests {
         put(&patches, "{\"id\":1,\"q\":\"a\"}\n{\"id\":1,\"q\":\"b\"}\n");
         let e = load(&patches, &[DEFAULT_KEY.into()]).unwrap_err();
         assert!(e.contains("two different things"), "{e}");
+    }
+
+    /// The gap a merge patch closes: a round that left a record holding less than it was asked to say
+    /// has nothing for an ordinary patch to name, so the only run that could carry it read the ledger
+    /// forward. A null is what the record is to stop holding, and the same bytes are a value to a run
+    /// that was not told otherwise, because a corpus can hold a column of them.
+    #[test]
+    fn a_null_of_a_merge_patch_takes_the_field_out() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\",\"note\":\"x\"}\n");
+        put(&patches, "{\"id\":1,\"note\":null}\n");
+        let plain = fixes(&patches);
+        assert_eq!(
+            plain[0].fields[0].1,
+            Value::Set(b"null".to_vec()),
+            "the plain reading writes the bytes it was handed"
+        );
+        let merged = load_removals(&patches, &[DEFAULT_KEY.into()]).unwrap();
+        assert_eq!(
+            merged[0].fields,
+            vec![(String::from("note"), Value::Remove)],
+            "a field named last, with no comma after it, is still the same token"
+        );
+        let mut out = Vec::new();
+        let o = merge(
+            &target,
+            &merged,
+            &[DEFAULT_KEY.into()],
+            Rule::default(),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(o.applied.len(), 1);
+        assert_eq!(String::from_utf8(out).unwrap(), "{\"id\":1,\"q\":\"a\"}\n");
+    }
+
+    /// Two fields gone from one record is the case the comma between them belongs to neither, which an
+    /// undo could make of a round that added two fields and a merge patch makes of one line.
+    #[test]
+    fn a_merge_patch_taking_two_fields_out_leaves_no_dangling_comma() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        put(
+            &target,
+            "{\"id\":1,\"a\":1,\"b\":2,\"c\":3}\n{\"id\":2,\"q\":\"x\",\"b\":9}\n",
+        );
+        put(
+            &patches,
+            "{\"id\":1,\"a\":null,\"b\":null}\n{\"id\":2,\"q\": null}\n",
+        );
+        let (text, o) = {
+            let f = load_removals(&patches, &[DEFAULT_KEY.into()]).unwrap();
+            let mut out = Vec::new();
+            let o = merge(
+                &target,
+                &f,
+                &[DEFAULT_KEY.into()],
+                Rule::default(),
+                &mut out,
+            )
+            .unwrap();
+            (String::from_utf8(out).unwrap(), o)
+        };
+        assert_eq!(
+            text, "{\"id\":1,\"c\":3}\n{\"id\":2,\"b\":9}\n",
+            "the last field of a record keeps the record readable"
+        );
+        assert_eq!(o.applied.len(), 2);
+        assert_eq!(o.already, 0);
+    }
+
+    /// A merge patch is run twice as often as it is written — a campaign re-applies the folder it has —
+    /// so a null naming a field the record lacks has to be nothing rather than the new column --no-add
+    /// exists to refuse.
+    #[test]
+    fn a_null_of_a_field_the_record_lacks_is_nothing_to_do() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n");
+        put(&patches, "{\"id\":1,\"explaintion\":null}\n");
+        let f = load_removals(&patches, &[DEFAULT_KEY.into()]).unwrap();
+        let mut out = Vec::new();
+        let o = merge(
+            &target,
+            &f,
+            &[DEFAULT_KEY.into()],
+            Rule {
+                no_add: true,
+                ..Default::default()
+            },
+            &mut out,
+        )
+        .unwrap();
+        assert!(
+            o.novel.is_empty(),
+            "taking nothing out is not growing a column"
+        );
+        assert!(o.applied.is_empty());
+        assert_eq!(o.already, 1);
+        assert_eq!(String::from_utf8(out).unwrap(), "{\"id\":1,\"q\":\"a\"}\n");
+    }
+
+    /// A round that wrote a value and a later round that says null are two claims about one field, and
+    /// choosing between them by the order the files happened to be read is how a campaign loses one.
+    #[test]
+    fn a_null_and_a_value_about_one_field_name_both_rounds() {
+        let d = dir();
+        let first = d.path().join("p1.jsonl");
+        let second = d.path().join("p2.jsonl");
+        put(&first, "{\"id\":1,\"q\":\"a\"}\n");
+        put(&second, "{\"id\":1,\"q\":null}\n");
+        let e = load_many_removals(&[first.clone(), second], &[DEFAULT_KEY.into()]).unwrap_err();
+        assert!(e.contains("two different things"), "{e}");
+        assert!(e.contains("p1.jsonl"), "{e}");
+        assert!(e.contains("p2.jsonl"), "{e}");
+        // Read as values, the same two lines are the same disagreement about a field.
+        assert!(load_many(&[first, d.path().join("p2.jsonl")], &[DEFAULT_KEY.into()]).is_err());
     }
 
     #[test]

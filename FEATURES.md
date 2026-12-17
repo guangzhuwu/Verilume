@@ -616,12 +616,14 @@ keyboard shortcuts.
   that came back except for one does not read as though all of it had.
   **`--replay LEDGER`** reads the same rounds the other way: an undo writes back what the oldest round
   found there and a replay writes what the newest round that spoke of each field left there, taking out
-  the field the newest round took out. That is the half no patch file carries — a patch can say what a
-  field is to be told and never that a field is to go — so the drift made of a column a round removed,
-  which `ledger --files --patch-dir` can only count back, has an answer that needs nothing but the
-  ledger the campaign already left behind: no patch kept, no round remembered, one command. It is
+  the field the newest round took out. That is the half a patch read the ordinary way cannot carry — it can
+  say what a field is to be told and never that a field is to go — so the drift made of a column a round removed,
+  which an ordinary `ledger --files --patch-dir` can only count back, has an answer that needs nothing but the
+  ledger the campaign already left behind: no patch kept, no round remembered, one command. `--merge-patch`,
+  below, is the same drift answered as a patch instead, for a campaign that reconciles by folder. It is
   repeated per ledger like `--revert`, with the newest value winning, and takes its corrections and its
-  key from the ledgers, so `--patches`, `--key` and `--revert` are refused in the same run because one
+  key from the ledgers, so `--patches`, `--patch-dir`, `--key`, `--merge-patch` and `--revert` are refused in
+  the same run because one
   command reads a ledger one way. Unlike an undo it accepts `--no-add`, since a replay writes what a
   round chose to write and a field the records lost should be reported rather than quietly grown back.
   `--dry-run`, `--verify`, `--in-place` and `--all-files` are the same questions, `--json` names the
@@ -663,6 +665,19 @@ keyboard shortcuts.
   asks whether the file says what the run was allowed to write, so a campaign does not fail over a
   refusal it chose itself; an undo takes no `--no-add`, because a ledger records values the file
   really did hold.
+  **`--merge-patch`** reads the patch as a merge patch instead, which is the shape RFC 7386 gives the word: a
+  field whose patch value is `null` is taken out of the record, and a field given a value is written as it
+  always was. Asking rather than assuming is the point, because a records file can hold a column whose values
+  *are* nulls, and a run that read them as removals would empty the corpus unasked — so the same patch read
+  without the option is the run it always was. A `null` naming a field the record lacks is nothing to do rather
+  than a refusal, which keeps a merge patch idempotent the way every repair is and leaves `--no-add` nothing to
+  add: a field the record lacks is one it goes on lacking, not a column the run grew. A `null` of a field
+  `--protect` or `--write-only` holds is kept back the way that field's value would be and named the same way.
+  A removal is a change like any other rather than a special case: it is counted, written through the temp file,
+  verified against the record that stopped holding it, drawn as `-field` among the changes and `-q in 1 record`
+  in the shape line, and recorded in the `--ledger` with the value that stood there, so `--revert` grows the
+  column back and `--replay` takes it out again. It is refused of `--revert` or `--replay`, whose corrections come
+  from a ledger that has always spelled a removal, because one command reads a ledger one way.
   **`--strict`** is what makes those findings the run's own exit code: a correction no record answered
   — a refused field, a key two records share, a record that named a field twice, a key the file does
   not hold — leaves the command at 1 even when the rest of the round wrote its corrections, while a
@@ -689,7 +704,7 @@ keyboard shortcuts.
   dropped, since the drift it carries is still open, and the notes a campaign keeps beside its patches are
   read as neither. The run closes with the files it asked, the ones no patch here answered and the ones it
   could not pair, and every other option — `--verify`, `--dry-run`, `--ledger`, `--key`, `--protect`,
-  `--strict`, `--quiet`, `--all-findings`, `--json` — keeps the meaning it has on a single file, which
+  `--merge-patch`, `--strict`, `--quiet`, `--all-findings`, `--json` — keeps the meaning it has on a single file, which
   makes the folder a way of asking rather than a second engine.
   **`--all-findings`** is the report asked to say what it counted. A run names twenty of a kind and leaves
   the rest to their count, which is what a report read from the top wants: five hundred drifted records are
@@ -767,14 +782,27 @@ keyboard shortcuts.
   way the merge prints the undo of every file it folded — with the key the rounds were keyed by on it, since
   a patch of a campaign corrected by `id` and `src` is read wrong by a run looking only for `id`. The walk
   closes with the command that applies the folder whole, which is the shape a campaign of a dozen drifted
-  files is reconciled for: `repair TARGET… --patch-dir DIR --in-place` asks each file its own patch. What a patch has no way
-  to say is said instead of written wrong: a record the file dropped, which a patch finds by key and cannot
-  make, and a field a round took out, which a patch can set but never remove, are counted back as the fields
-  only an undo takes out again, and a drift of nothing else leaves no file and no folder behind.
-  Where the drift is made of either, the report names the run that carries all of it —
-  `repair TARGET --replay LEDGER… --in-place` — so the removal a patch line cannot spell is closed from
+  files is reconciled for: `repair TARGET… --patch-dir DIR --in-place` asks each file its own patch. What a patch
+  read the ordinary way has no way to say is said instead of written wrong: a record the file dropped, which a
+  patch finds by key and cannot make, and a field a round took out, which a patch can set but never remove, are
+  counted back as the fields only an undo takes out again, and a drift of nothing else leaves no file and no
+  folder behind.
+  Where the drift is more than the patch carries, the report names the run that reads the same ledger forward —
+  `repair TARGET --replay LEDGER… --in-place` — so every removal the rounds left is closed from
   the ledger beside the file, and applying the patch on its own, which leaves the field standing, is a
   choice the report says it is.
+  **`--merge-patch`** is the walk writing the removals instead of counting them: each field the rounds took out
+  goes into that file's patch as `"field":null`, which is exactly what `repair TARGET --patches P --merge-patch`
+  reads as the field to take out, so a drift made of a column a round dropped is answered by the folder of
+  patches rather than left to a replay. The count moves with it: `patch_holds_back` becomes `patch_removals`,
+  the per-file line says how many fields the patch takes out with a null rather than how many it held back, and
+  the command of each drifted file — and the command of the folder — carries the option whenever a patch of it
+  holds one, because a patch written this way has to be read this way and a report a campaign copies should not
+  print a run that would set a field to the word `null`. The repair is an ordinary one in the other direction:
+  `--in-place` verifies the record after the field left it and `--ledger` of that run holds the value that was
+  there, so the column comes back with `--revert`. A record the file lost stays beyond any patch, which finds
+  its record by key, and the option is refused of a walk with no `--patch-dir`, since a run that writes no patch
+  has nothing for a null to say.
   **`--quiet`** passes by the files that agree, which is the same promise `repair --quiet` makes: a campaign
   of a hundred records files is reconciled for the handful that moved, so the walk says the drift, the
   absences and the files it could not read, and keeps the count it closes with, while a file that holds what
