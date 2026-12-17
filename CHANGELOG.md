@@ -79,8 +79,9 @@ All notable changes to BigText. Each release on
   written into another; told about only some of the files a ledger speaks of, it names the rest as left
   standing. Such a run refuses `-o` and needs `--in-place`, `--dry-run` or `--verify`, and it says a
   TARGET that is not there before it writes any file, so a mistyped last name costs a campaign nothing.
-  `*` and `?` reach the records files the way they reach the patches, and a file two names both match is
-  repaired once. Either walk closes with the counts behind its exit code — `3 records files: 2 took a
+  `*` and `?` reach the records files the way they reach the patches — in a folder name as much as a
+  file name, with `**` for any depth — and a file two names both match is repaired once. Either walk
+  closes with the counts behind its exit code — `3 records files: 2 took a
   change or already had it, 1 refused` — because forty per-file reports state a code only by example and
   nobody counts forty of them by eye; the line separates the files that took nothing, that disagree under
   `--verify`, that are no longer where the ledgers read them, that the run refused to write, and the
@@ -128,6 +129,14 @@ All notable changes to BigText. Each release on
   is held, and an undo given the list holds back every column outside it rather than restoring
   values the rule says belong to nobody. The window carries it as **Write only these fields** beside
   **Protect fields**.
+- **A file pattern reaches into folders**: `*` and `?` now match inside folder names as well as file
+  names, so `logs/*/access.log` and `rounds/w?/*.jsonl` name the files of a tree, and `**` stands for
+  any depth — `data/**/rec.jsonl` is every corpus under `data`, hidden folders excepted the way a shell
+  and the side bar except them. Only the last component used to be expanded, which left a `*` in a
+  folder name to be opened as a literal file, and a campaign whose rounds sit a folder per wave had to
+  be named one folder at a time. Every command that takes a list of files reads them this way: the
+  records files, patch files and ledgers of `repair`, the rounds of `ledger`, and the inputs of
+  `filter`, `count`, `levels` and the rest.
 - **`bigtext-cli schema FILE...` says where the records disagree about their shape**: the fields not
   every record has, listed rarest first with how many records held them; the fields seen as more than
   one kind of value; and the fields of one record whose names read as each other misspelled, which is

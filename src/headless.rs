@@ -337,9 +337,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         needs no TARGET and leaves none of them standing: it puts back each
         file the ledgers hold rounds of, one write apiece, and prints the
         report of each under its name. Running the undo again changes nothing.
-        A name of TARGET, --patches or --revert can carry * and ?, which is how
-        the files of a campaign are read at once; one a pattern and its own name
-        both match is read once. --dry-run reports and
+        A name of TARGET, --patches or --revert can carry * and ? in any part
+        of it, folder names included, and ** stands for any depth, which is how
+        the files of a campaign are read at once; one a pattern and its own
+        name both match is read once, and a folder whose name begins with a dot
+        is not one * reaches. --dry-run reports and
         writes nothing; --verify asks the other question, whether the file
         says what the corrections say, and names the keys that disagree or
         are gone. Asked of several files, it counts a correction of a record
@@ -5370,8 +5372,106 @@ fn file_list(positionals: &[String], dir: Option<&str>, names: Option<&str>) -> 
     Ok(out)
 }
 
-/// The files of `positionals` (with `*` and `?` in names expanded, as Windows shells do not)
-/// and of `-r DIR` limited to `--names`.
+/// The files a name pattern reaches, folder by folder: `*` and `?` match within one name the way the
+/// side bar's filter does, and `**` stands for any number of folders, hidden ones excepted as a folder
+/// listing excepts them. A campaign kept a folder per round is named by `rounds/*/*.jsonl` and a tree
+/// of corpora by `data/**/rec.jsonl`, which is more than a shell on Windows promises, and the `*` of a
+/// folder used to be left as a literal name that no file carried.
+fn expand_pattern(path: &Path, cancel: &CancelToken) -> io::Result<Vec<PathBuf>> {
+    let parts: Vec<String> = path
+        .iter()
+        .map(|c| c.to_string_lossy().into_owned())
+        .collect();
+    let mut base = PathBuf::new();
+    let mut rest = parts.as_slice();
+    while let Some((head, tail)) = rest.split_first() {
+        if head.contains(['*', '?']) {
+            break;
+        }
+        base.push(head);
+        rest = tail;
+    }
+    // The folder the pattern stands in has to be there: a name whose folder is missing is a mistake
+    // worth hearing in the words the operating system uses, while a folder the pattern *reaches* but
+    // cannot read is only a folder with nothing to give.
+    let here = if base.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        &base
+    };
+    std::fs::read_dir(here)?;
+    let mut out = Vec::new();
+    walk(&mut out, &base, rest, cancel);
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// The files under `dir` the remaining parts of a pattern name, with `**` taken as this folder and
+/// every folder below it that is not hidden.
+fn walk(out: &mut Vec<PathBuf>, dir: &Path, parts: &[String], cancel: &CancelToken) {
+    let max = crate::find_files::MAX_FILES;
+    if cancel.is_cancelled() || out.len() >= max {
+        return;
+    }
+    let Some((head, rest)) = parts.split_first() else {
+        // Nothing left but what `**` asked for: every file below here, as a folder listing shows them.
+        if let Ok(mut under) = crate::find_files::list_files(dir, &[], true, cancel) {
+            out.append(&mut under);
+        }
+        return;
+    };
+    if head == "**" {
+        walk(out, dir, rest, cancel);
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() && !e.file_name().to_string_lossy().starts_with('.') {
+                walk(out, &e.path(), parts, cancel);
+            }
+        }
+        return;
+    }
+    let last = rest.is_empty();
+    if !head.contains(['*', '?']) {
+        // A folder named outright is entered even when it is hidden, because the pattern asked for it
+        // by name rather than reaching past it.
+        let next = dir.join(head);
+        if last {
+            if next.is_file() && out.len() < max {
+                out.push(next);
+            }
+        } else {
+            walk(out, &next, rest, cancel);
+        }
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let Ok(t) = e.file_type() else { continue };
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !crate::find_files::wildcard(head, &name) {
+            continue;
+        }
+        let next = e.path();
+        if last {
+            if t.is_file() && out.len() < max {
+                out.push(next);
+            }
+        } else if t.is_dir() && (head.starts_with('.') || !name.starts_with('.')) {
+            // A folder whose name begins with a dot is not one `*` reaches, which is what a shell and
+            // the side bar's listing both do; `.*` or the folder's own name is how a person asks.
+            walk(out, &next, rest, cancel);
+        }
+    }
+}
+
+/// The files of `positionals` (with `*` and `?` expanded, as Windows shells do not, and reaching into
+/// folders — see `expand_pattern`) and of `-r DIR` limited to `--names`.
 fn expand_inputs(
     positionals: &[String],
     dir: Option<&str>,
@@ -5381,18 +5481,11 @@ fn expand_inputs(
     let mut out = Vec::new();
     for p in positionals {
         let path = Path::new(p);
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if name.contains(['*', '?']) && !path.exists() {
-            let parent = path
-                .parent()
-                .filter(|d| !d.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
-            let mut found =
-                crate::find_files::list_files(parent, std::slice::from_ref(&name), false, &cancel)
-                    .map_err(|e| Fail(format!("{p}: {e}")))?;
+        let named = path
+            .iter()
+            .any(|c| c.to_string_lossy().chars().any(|ch| ch == '*' || ch == '?'));
+        if named && !path.exists() {
+            let mut found = expand_pattern(path, &cancel).map_err(|e| Fail(format!("{p}: {e}")))?;
             if found.is_empty() {
                 return fail(format!("no files match {p}"));
             }
@@ -8927,6 +9020,97 @@ mod tests {
         ]);
         assert_eq!(code, 0, "{err}");
         assert!(out.contains("merged 2 ledgers, 2 records"), "{out}");
+    }
+
+    /// A campaign is a tree rather than a folder: rounds arrive a wave to a folder, corpora sit under
+    /// their own folders, and a name that only reached the last component could not ask for any of it.
+    /// `*` now matches inside a folder name too and `**` stands for any depth, hidden folders excepted
+    /// unless the pattern names one outright.
+    #[test]
+    fn inputs_reach_into_folders_by_pattern() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().display().to_string();
+        for folder in ["data/sub", "data/.private", "rounds/w1", "rounds/w2"] {
+            std::fs::create_dir_all(d.path().join(folder)).unwrap();
+        }
+        let rec = file(&d, "data/rec.jsonl", b"{\"id\":1,\"a\":\"A\"}\n");
+        file(&d, "data/sub/rec.jsonl", b"{\"id\":2,\"a\":\"B\"}\n");
+        file(&d, "data/.private/rec.jsonl", b"{\"id\":9,\"a\":\"H\"}\n");
+        file(&d, "rounds/w1/p.jsonl", b"{\"id\":1,\"a\":\"W1\"}\n");
+        file(&d, "rounds/w2/p.jsonl", b"{\"id\":2,\"a\":\"W2\"}\n");
+        file(&d, "rounds/w2/q.jsonl", b"{\"id\":9,\"a\":\"FIX9\"}\n");
+        // Both halves of a campaign at once: the corpora wherever they sit, and the rounds of every
+        // wave merged into one set of corrections.
+        let (code, report, err) = run_args(&[
+            "repair",
+            &format!("{root}/data/**/rec.jsonl"),
+            "--patches",
+            &format!("{root}/rounds/**/p.jsonl"),
+            "--dry-run",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(report.matches(": would repair").count(), 2, "{report}");
+        assert!(report.contains("data/rec.jsonl"), "{report}");
+        assert!(report.contains("data/sub/rec.jsonl"), "{report}");
+        // The hidden folder is not part of `**`, which is the rule a folder listing already keeps, and
+        // naming it outright is how a person reaches it anyway.
+        assert!(!report.contains(".private"), "{report}");
+        let (code, report, err) = run_args(&[
+            "repair",
+            &format!("{root}/data/.private/*.jsonl"),
+            "--patches",
+            &format!("{root}/rounds/**/q.jsonl"),
+            "--dry-run",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(report.contains("a: \"H\" -> \"FIX9\""), "{report}");
+        // `*` in a folder component matches one folder, the way a shell's does, so one file is named
+        // and its report carries no name in front of it.
+        let (code, report, err) = run_args(&[
+            "repair",
+            &format!("{root}/data/*/rec.jsonl"),
+            "--patches",
+            &format!("{root}/rounds/w2/p.jsonl"),
+            "--dry-run",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(report.starts_with("would repair 1 record"), "{report}");
+        // The same file reached by a pattern and by its own name is repaired once, so a run over a
+        // tree the person also named part of says 2 rather than 3.
+        let (code, report, err) = run_args(&[
+            "repair",
+            &format!("{root}/data/**/rec.jsonl"),
+            &rec,
+            "--patches",
+            &format!("{root}/rounds/w1/p.jsonl"),
+            "--dry-run",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(report.matches(": would repair").count(), 2, "{report}");
+        assert!(
+            report.contains("2 records files: 1 took a change or already had it, 1 took nothing"),
+            "{report}"
+        );
+        // A name whose folder is missing is said by the operating system, and a name whose folder is
+        // there but holds no match is said by the pattern, which is the difference a mistyped path
+        // needs to be told apart by.
+        let (code, _, err) = run_args(&[
+            "repair",
+            &format!("{root}/nope/*.jsonl"),
+            "--patches",
+            &format!("{root}/rounds/w1/p.jsonl"),
+            "--dry-run",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("nope/*.jsonl"), "{err}");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &format!("{root}/data/no*.jsonl"),
+            "--patches",
+            &format!("{root}/rounds/w1/p.jsonl"),
+            "--dry-run",
+        ]);
+        assert_eq!((code, err.contains("no files match")), (2, true), "{err}");
     }
 
     /// The mark a rename would step over: `--in-place` asks the file itself, and `--force` is the

@@ -614,8 +614,9 @@ keyboard shortcuts.
   one file are never written into another; told about only some of the files a ledger speaks of, the
   run names the rest as left standing. Such a run refuses `-o` and needs `--in-place`, `--dry-run` or
   `--verify`, and a TARGET that is not there is said before any file is written, so a mistyped last
-  name costs the campaign nothing. `*` and `?` reach the records files the way they reach the patches,
-  and a file two names both match is repaired once.
+  name costs the campaign nothing. `*` and `?` reach the records files the way they reach the patches —
+  in a folder name too, with `**` for any depth (`rounds/w*/*.jsonl`, `data/**/rec.jsonl`), a folder
+  whose name begins with a dot excepted — and a file two names both match is repaired once.
   Either way the run closes with the counts behind its exit code — `3 records files: 2 took a change
   or already had it, 1 refused` — separating the files that took nothing, that disagree under
   `--verify`, that are no longer where the ledgers read them, that it refused to write, and the
@@ -664,7 +665,9 @@ keyboard shortcuts.
   decides what it may clean up before it deletes anything. The rounds are named the way a search
   names its files: **a name carrying `*` or `?`** and **`-r DIR --names 'l*.jsonl'`** read a folder
   of rounds as one argument, and a ledger two of those names match is read once, so a round is never
-  counted twice. `repair`'s `--patches` and `--revert` accept the same `*` and `?` names, and a
+  counted twice. The wildcards reach into folder names as far as file names — `rounds/w*/*.jsonl`, and
+  `**` for any depth — because a campaign kept a folder per wave is one argument, not one per wave.
+  `repair`'s `--patches` and `--revert` accept the same names, and a
   pattern that reads the records file among the patches names that file instead of reporting a
   patch that disagrees with it.
   **`ledger LEDGER… --merge -o OUT`** then folds the rounds into one ledger, keeping for each

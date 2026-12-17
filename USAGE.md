@@ -92,6 +92,11 @@ record per file, on `shapediff` one record for the pair.
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
+A pattern reaches into folders, because campaigns and log trees are not one flat drawer: `*` and `?`
+match inside a folder name too (`logs/*/access.log`, `rounds/w?/*.jsonl`), and `**` stands for any
+depth (`data/**/rec.jsonl`). A name that begins with a dot is skipped the way a shell and the side
+bar skip it, so `.*` or the folder's own name is how a person asks for one; a name that matches no
+file is said as a mistake rather than read as an empty list.
 `ask` uses the provider set up in the app (or `--provider ID --model M --url URL`, the key from
 the provider's environment variable such as `ANTHROPIC_API_KEY`, or the keychain; `--workspace ID`
 or `ANTHROPIC_WORKSPACE_ID` for an Anthropic organization key not scoped to a workspace): the model plans
@@ -184,7 +189,8 @@ clean by; the corrections no file of the run holds are named once for the whole 
 id in a patch is invisible in each report taken alone — every file agrees, and nothing was repaired.
 Such a run exits 1. Asked of one file, `--verify` keeps asking whether every correction reached it.
 A name of TARGET, `--patches` or `--revert`
-can carry `*` and `?`, which is how the files of a campaign are given at once; a pattern that
+can carry `*` and `?` in a folder name too, and `**` for any depth — `rounds/w*/*.jsonl`,
+`data/**/rec.jsonl` — which is how the files of a campaign are given at once; a pattern that
 matches the records file among the patches is refused with that file named. `--dry-run` reports and
 writes nothing. `--no-add` keeps a patch from giving a record a field it never had, which is the
 shape a misspelling in a patch has: the record is repaired in the fields it does have and each
