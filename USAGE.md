@@ -67,7 +67,7 @@ bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
 bigtext-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 bigtext-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
-bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--strict] [--quiet] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
+bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--strict] [--quiet] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
@@ -268,7 +268,20 @@ the ledger wrote them; `--json` gives the same as one record. Given `--no-add`, 
 `--write-only` too, it does not blame the file for what the run refused, which is why the rules are
 asked together with
 it — without them the refused fields are corrections the file does not hold. An undo takes no
-`--no-add`: a ledger records values the file really did have. Without `-o`, `--in-place` or
+`--no-add`: a ledger records values the file really did have. `--patch-dir DIR` is the same run read by
+folder rather than by file: it takes the patches a reconciliation wrote
+(`ledger LEDGER... --files --patch-dir DIR`) and gives each TARGET the patch named for it, so the files
+a campaign drifted in are put back by one command and no file is asked with a patch cut for its sibling.
+The pairing is the folder's own naming — `x.patch.jsonl` answers the `x.jsonl` spelled so, since a name
+differing from it only in case is another file's patch, and a TARGET kept packed is
+answered by the name of the records inside it — so a folder that cannot say which patch belongs to which
+file is refused with both sides named and nothing written: two patches of one name, or two files of the
+run answering to one name. A patch no TARGET answers is named rather than dropped, and the notes a
+campaign keeps in the folder are read as neither. Each file is repaired by the run it would be by alone,
+so its report stands under its name and every other option keeps the meaning it has there, and the run
+closes with the files it asked, the ones no patch here answered and the ones it could not pair. A run
+naming several files still asks for `--in-place`, `--dry-run` or `--verify`, since a folder writes several
+places at once; one file answers for itself, as it does with `--patches`. Without `-o`, `--in-place` or
 `--dry-run` the repaired records are all stdout carries, so the report of the run goes to stderr.
 `ledger` reads those records back without opening the records file: the file a round repaired and
 whether it is still there, the other files the same ledger holds rounds of, the key its records were
@@ -313,7 +326,9 @@ same drift again. Each patch is named for the records file it answers, so `x.jso
 applying one is an ordinary `repair TARGET --patches DIR/x.patch.jsonl --in-place` — which each drifted
 file prints ready to copy, the way a merge prints the undo of every file it folded, and with `--key` on it
 when the rounds were keyed by more than the default field, because the same patch read by `id` alone finds
-several records and refuses the run. Two findings are
+several records and refuses the run. A folder of them is applied at once by
+`repair TARGET... --patch-dir DIR --in-place`, which pairs each file with the patch named for it; the walk
+prints that line too, once, with the TARGETs left for the run to name. Two findings are
 beyond any patch and are left out of it rather than written wrong: a record the file no longer holds,
 which a patch finds by key and cannot make, and a field the rounds took out, which a patch has no way to
 say — those fields are counted back as the ones only an undo takes out again, and a file whose drift is

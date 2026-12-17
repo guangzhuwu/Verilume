@@ -223,7 +223,9 @@ All notable changes to BigText. Each release on
   already: each file that disagrees gets a patch in DIR holding, for each record it disagrees about, the key
   as the round spelled it and the bytes the newest round left each of its fields saying, so
   `repair TARGET --patches DIR/x.patch.jsonl --in-place` puts back what the file lost and the next audit
-  agrees — and each drifted file prints that command ready to copy, the way a merge prints its undos. A patch is named for the records file it answers, with `-2` on the name when two of them share
+  agrees — and each drifted file prints that command ready to copy, the way a merge prints its undos. A whole
+  folder of them goes back with `repair TARGET… --patch-dir DIR --in-place`, which pairs each file with the
+  patch named for it, and the walk prints that line beside the per-file ones. A patch is named for the records file it answers, with `-2` on the name when two of them share
   one, and one already in DIR is refused until `--force`. A record the file dropped and a field a round took
   out are beyond what any patch can say, so they are counted back as the fields only an undo takes out
   again, and a drift of nothing else writes no file and no folder. Where a drift is made of either, the
@@ -256,6 +258,17 @@ All notable changes to BigText. Each release on
   closes with, and passes by the ones that hold what their rounds left. Its `--json` rows are the record of
   the walk rather than its report, so they are all printed, and no exit code moves. Without `--files` there
   is no file to pass by, so the option is refused rather than ignored.
+- **`repair TARGET… --patch-dir DIR`** applies the folder a reconciliation cut in one command: each TARGET
+  is handed the patch in DIR named for it — `x.patch.jsonl` answers `x.jsonl`, and a TARGET kept packed is
+  answered by the name of the records inside it — so the dozen files an archived copy went back over are put
+  back without a person copying a dozen lines, and without every file of the campaign reading every patch.
+  Each file is repaired by the run it would be by alone: its report stands under its name, its findings are
+  its own rather than folded into a sibling's, and `--in-place`, `--dry-run`, `--verify`, `--key`,
+  `--ledger`, `--protect`, `--strict`, `--quiet` and `--json` keep their meaning. A pairing the folder cannot
+  make is refused with both sides named and nothing written, because a wrong patch writes a real value into
+  the wrong record: two patches of one name, or two files of the run answering to one. A patch no TARGET
+  answers is named rather than dropped, the notes a campaign keeps in the folder are read as nobody's patch,
+  and the run closes with the files it asked, the ones no patch here answered and the ones it could not pair.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and

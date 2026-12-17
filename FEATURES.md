@@ -676,6 +676,21 @@ keyboard shortcuts.
   business with prints the two it did. A file the run wrote, refused or held back with a rule is still
   described, the roll-up and the tally of files are still said, and no exit code moves; `--json` already
   answers for every file in machine form, so quieting a run that writes records changes nothing about it.
+  **`--patch-dir DIR`** closes the campaign the reconciliation opened: rather than naming one file's
+  corrections, the run takes the folder `ledger LEDGER… --files --patch-dir DIR` wrote and gives every
+  TARGET the patch named for it, so the dozen files an archived copy went back over are put back by one
+  command while each keeps the report it would have written alone. Nothing is paired by hand and no
+  manifest is kept, because the patch's own name is the pairing — `x.patch.jsonl` answers the `x.jsonl`
+  spelled so, since a name differing only in case belongs to another file on a case-sensitive volume, and a
+  records file kept as an archive is answered by the name of the records inside it. A folder that cannot
+  say which patch belongs to which file is refused with both sides named and no byte written, because the
+  wrong patch puts a real value into the wrong record and no later report undoes it: two patches of one
+  name, or two files of the run answering to one name. A patch no TARGET answers is named rather than
+  dropped, since the drift it carries is still open, and the notes a campaign keeps beside its patches are
+  read as neither. The run closes with the files it asked, the ones no patch here answered and the ones it
+  could not pair, and every other option — `--verify`, `--dry-run`, `--ledger`, `--key`, `--protect`,
+  `--strict`, `--quiet`, `--json` — keeps the meaning it has on a single file, which makes the folder a way
+  of asking rather than a second engine.
   **`--protect F[,F …]`** is the same refusal for a column a person decides rather than a name a
   patch misspelt: no run writes those fields, whatever it says it found there, and every patch line
   that reached for one is named the way a refusal is. The record is repaired in its other fields, so
@@ -740,7 +755,9 @@ keyboard shortcuts.
   the same finding the next audit makes again. The patch takes the records file's own name, so a folder of
   them reads as the campaign it answers, and the report prints each one as the command that applies it, the
   way the merge prints the undo of every file it folded — with the key the rounds were keyed by on it, since
-  a patch of a campaign corrected by `id` and `src` is read wrong by a run looking only for `id`. What a patch has no way
+  a patch of a campaign corrected by `id` and `src` is read wrong by a run looking only for `id`. The walk
+  closes with the command that applies the folder whole, which is the shape a campaign of a dozen drifted
+  files is reconciled for: `repair TARGET… --patch-dir DIR --in-place` asks each file its own patch. What a patch has no way
   to say is said instead of written wrong: a record the file dropped, which a patch finds by key and cannot
   make, and a field a round took out, which a patch can set but never remove, are counted back as the fields
   only an undo takes out again, and a drift of nothing else leaves no file and no folder behind.

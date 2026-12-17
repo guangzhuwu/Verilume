@@ -292,7 +292,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         --header / --no-header, --skip N and --quote ' override that (also
         for validate).
   repair TARGET [TARGET...] --patches PATCH [--patches PATCH...]
-          [-o OUT | --in-place [--bak] [--force]]
+          [--patch-dir DIR] [-o OUT | --in-place [--bak] [--force]]
           [--key F[,F...]] [--dry-run] [--verify] [--no-add]
           [--strict] [--quiet] [--protect F[,F...]] [--write-only F[,F...]]
           [--ledger FILE]
@@ -397,6 +397,25 @@ COMMAND --help (or -h) prints only that command's part of this help;
         and --strict part company. The tally a run over several files closes with is still
         said, and no exit code moves. --json carries every finding of every file already,
         so --quiet leaves it alone.
+        --patch-dir DIR answers the campaign the reconciliation cut: rather than naming the
+        corrections of a file it takes the folder ledger LEDGER... --files --patch-dir DIR
+        wrote and gives each TARGET the patch named for it, so a hundred files drifted by one
+        archived copy are put back by one command, and no file reads a patch that was cut for
+        its sibling. Which patch answers which file is the folder's own naming — x.patch.jsonl
+        answers the x.jsonl spelled so, and a TARGET kept packed is answered by the name of the
+        records inside it — so a pairing the folder cannot make is refused with both sides
+        named and nothing written: two patches of one name, or two files of the run answering
+        to one name. A
+        patch no TARGET answers is named rather than dropped, and the notes and other files a
+        campaign keeps in the folder are read as neither. Each file is repaired by the run it
+        would be by alone, so its report stands under its name and --in-place, --dry-run,
+        --verify, --key, --ledger, --protect, --write-only, --no-add, --strict, --quiet and
+        --json keep the meaning they have there; the run closes with the files it asked, the
+        ones no patch here answered and the ones it could not pair, and asks a stream of
+        records (no --in-place, --dry-run or --verify) of one file only, since a folder writes
+        several places at once. It leaves 2 when a file could not be paired or refused what it
+        was handed, 1 when it wrote nothing at all or — checking — when any file it asked
+        disagreed, and 0 otherwise.
         Without -o, --in-place or --dry-run the repaired records are the
         stdout, so the report goes to stderr. Exit code 1 when no key matched, when
         --strict left a correction unwritten, when --verify finds a correction the
@@ -443,7 +462,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         left each of its fields saying, spelled as the round spelled it, named
         for the records file and with -2 added when two of them share a name,
         and the line for each file prints the repair command that applies it, with --key when the
-        rounds were keyed by more than id, so --patch FILE can put the same values back. A record the file no
+        rounds were keyed by more than id, so --patch FILE can put the same values back. The walk
+        closes with the repair command that applies the whole folder at once, its TARGETs left for
+        the run to name. A record the file no
         longer holds, and a field the rounds took out, are beyond any patch and
         are left out of it, so a file whose drift is made of nothing else gets
         no file; the run that carries all of it is repair TARGET --replay
@@ -2677,6 +2698,7 @@ fn repair_one(
             "-o",
             "--output",
             "--patches",
+            "--patch-dir",
             "--key",
             "--ledger",
             "--revert",
@@ -2743,9 +2765,9 @@ fn repair_one(
         return fail("--no-add speaks of a patch: an undo writes back what its ledger found there");
     }
     if !ledgers.is_empty() {
-        if a.opt(&["--patches"]).is_some() {
+        if a.opt(&["--patches"]).is_some() || a.opt(&["--patch-dir"]).is_some() {
             return fail(format!(
-                "{from} takes the corrections from the ledger; drop --patches"
+                "{from} takes the corrections from the ledger; drop --patches or --patch-dir"
             ));
         }
         if a.opt(&["--key"]).is_some() {
@@ -2757,6 +2779,11 @@ fn repair_one(
     // one back. The files come from the ledgers rather than from a glob, because the ledger is what
     // proves a file was repaired here instead of merely sitting in the same folder.
     if a.flag(&["--all-files"]) {
+        if a.opt(&["--patch-dir"]).is_some() {
+            return fail(
+                "--all-files writes the files a campaign's ledgers name; --patch-dir pairs the files this run names",
+            );
+        }
         if ledgers.is_empty() {
             return fail(
                 "--all-files writes the files a repair wrote rounds of: give it --revert or --replay LEDGER",
@@ -2791,6 +2818,49 @@ fn repair_one(
     // The records files the command names, read the way the patch files of a campaign are read: `*`
     // and `?` expanded, and a file two names both match taken once.
     let targets = file_list(&a.rest, None, None)?;
+    // The folder a reconciliation wrote, applied as one command: every file is asked about its own patch,
+    // so a record the file does not hold is a finding about that file rather than a key the run folds
+    // away as a sibling's, and a campaign of two thousand files is read in the time its three patches
+    // take. Which patch answers which file is the folder's own naming, so the run writes nothing it cannot
+    // pair, and a run naming several files prints no stream of records either.
+    if let Some(dir) = a.opt(&["--patch-dir"]) {
+        if dir.is_empty() {
+            return fail("--patch-dir needs a folder of patches");
+        }
+        if !a.all(&["--patches"]).is_empty() {
+            return fail(
+                "--patches names the corrections of a file and --patch-dir pairs a folder of them: choose which",
+            );
+        }
+        if targets.is_empty() {
+            return fail("--patch-dir writes the files this run names: give it TARGET...");
+        }
+        if targets.len() > 1 && a.opt(&["-o", "--output"]).is_some() {
+            return fail("--patch-dir writes each file it paired: drop -o and use --in-place");
+        }
+        if targets.len() > 1 && !a.flag(&["--in-place", "--dry-run", "--verify"]) {
+            return fail(
+                "a folder of patches writes several files at once: give the run --in-place, --dry-run or --verify",
+            );
+        }
+        let at = Path::new(dir);
+        if !at.is_dir() {
+            return fail(format!("“{dir}” is no folder of patches"));
+        }
+        let gone: Vec<String> = targets
+            .iter()
+            .filter(|t| !t.exists())
+            .map(|t| display_path(t))
+            .collect();
+        if !gone.is_empty() {
+            return fail(format!("no records file to repair: {}", gone.join(", ")));
+        }
+        return repair_paired(at, &targets, args, &a.positions, out, err).map(|code| Run {
+            code,
+            unwritten: 0,
+            nothing: code != 0,
+        });
+    }
     // One patch set commonly corrects several corpora, and a folder repaired by one command is the
     // reason to try: each file gets its own write and its own counts line, because a run that printed
     // one total for the folder could not say which file left a record standing.
@@ -3392,7 +3462,7 @@ fn repair_one(
     let unwritten = outcome.novel.len()
         + outcome.ambiguous.len()
         + outcome.repeated as usize
-        + match whole {
+        + match handed {
             // A key one file of several does not hold is a sibling's record, and only the whole run can
             // say whether any file of it holds it at all.
             true => 0,
@@ -3614,6 +3684,157 @@ fn walk_campaign(
     })
 }
 
+/// Applies the folder of patches a reconciliation cut: `--patch-dir DIR` pairs each patch in DIR with the
+/// records file it is named for and runs that file's repair alone, which is how the three files of a
+/// campaign drift are answered without handing two thousand files every patch. Each file gets the report
+/// the single-file run gives it, with its name in front, because a run printing four counts lines has to
+/// say which file each one counts, and the run closes with the files it asked, the ones no patch answered
+/// and the ones it could not pair. A pairing the folder cannot make is refused with both sides named — two
+/// patches of one name, or two records files of one name — since the wrong patch writes a real value into
+/// the wrong record, which is the damage no later report undoes. A patch no file of the run answers is
+/// named rather than dropped. The run exits 2 when a file could not be paired or refused what it was
+/// handed, 1 when it wrote nothing or — checking — when any file it asked disagreed, and 0 otherwise.
+fn repair_paired(
+    dir: &Path,
+    targets: &[PathBuf],
+    args: &[String],
+    positions: &[usize],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Res<i32> {
+    let each: Vec<String> = without_opt(
+        &args
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !positions.contains(i))
+            .map(|(_, arg)| arg.clone())
+            .collect::<Vec<_>>(),
+        "--patch-dir",
+    );
+    let checking = args.iter().any(|arg| arg == "--verify");
+    let strict = args.iter().any(|arg| arg == "--strict");
+    // The folder's patches, under the name each one answers. A patch of records is what reads as one:
+    // a campaign folder left beside the records holds the notes a person wrote there too.
+    let read = std::fs::read_dir(dir).map_err(|e| Fail(format!("“{}”: {e}", display_path(dir))))?;
+    let mut found: Vec<PathBuf> = read
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    found.sort();
+    let mut holds: std::collections::HashMap<String, Vec<PathBuf>> =
+        std::collections::HashMap::new();
+    for p in &found {
+        if let Some(stem) = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(patch_answers)
+        {
+            holds.entry(stem).or_default().push(p.clone());
+        }
+    }
+    // How many files of the run answer one name, because a patch of that name would have to choose.
+    let mut named: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for t in targets {
+        *named.entry(patch_stem(t)).or_insert(0) += 1;
+    }
+    let mut tally = Tally {
+        strict,
+        ..Default::default()
+    };
+    // How many files the folder answered, because a check that asked none verified nothing, and a folder
+    // that answered none is the run that asked for the wrong thing.
+    let mut paired = 0;
+    // Every patch the folder was asked about, paired or not, because a patch this run refused is not one
+    // that no file wanted — the refusal already said what was wrong with it.
+    let mut handed: Vec<PathBuf> = Vec::new();
+    for t in targets {
+        let stem = patch_stem(t);
+        let Some(patches) = holds.get(&stem) else {
+            // The folder holds the patches of the files that drifted, and a file that never drifted was
+            // never asked about: counting it among the files that took nothing would read as a refusal.
+            tally.unpatched += 1;
+            continue;
+        };
+        if patches.len() != 1 || named[&stem] != 1 {
+            let both: Vec<String> = patches.iter().map(|p| display_path(p)).collect();
+            // Which half of the pairing is the crowded one changes what the person has to fix, so the
+            // line says the side that is: a folder holding two corrections of one name, or a run naming
+            // two files that answer to one name.
+            let why = if patches.len() != 1 {
+                format!("{} patches answer that name", patches.len())
+            } else {
+                format!("{} files of this run share that name", named[&stem])
+            };
+            let _ = writeln!(
+                err,
+                "bigtext repair: “{}” cannot be paired with {}: {why}, so give the run --patches for each file",
+                display_path(t),
+                both.join(" and ")
+            );
+            tally.refused += 1;
+            handed.extend(patches.iter().cloned());
+            continue;
+        }
+        paired += 1;
+        handed.push(patches[0].clone());
+        let mut run = each.clone();
+        run.push("--patches".to_string());
+        run.push(patches[0].display().to_string());
+        run.push(t.display().to_string());
+        match repair_one(&run, out, err, true, None, None) {
+            Ok(one) => {
+                tally.unwritten += one.unwritten;
+                // Sorted by what the file did, not by its code: under --strict a file that wrote its
+                // corrections and refused one of them is not one that took nothing.
+                if one.nothing {
+                    tally.none += 1;
+                } else {
+                    tally.ok += 1;
+                }
+            }
+            Err(Fail(m)) => {
+                let _ = writeln!(err, "bigtext repair: {m}");
+                tally.refused += 1;
+            }
+        }
+    }
+    // A patch whose file this run does not name is the answer left unwritten, and the next audit says so
+    // again — so it is named, the way the ledgers' leftover files are.
+    let left: Vec<String> = found
+        .iter()
+        .filter(|p| !handed.contains(p))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| patch_answers(n).is_some())
+        })
+        .map(|p| display_path(p))
+        .collect();
+    if !left.is_empty() {
+        let _ = writeln!(err, "no file of this run answers: {}", left.join(", "));
+    }
+    if paired == 0 && tally.refused == 0 {
+        let _ = writeln!(
+            err,
+            "“{}” holds no patch of a file this run names",
+            display_path(dir)
+        );
+    }
+    tally.tell(out, checking, targets.len());
+    let incomplete = if checking {
+        // A check that asked nothing verified nothing, which is not the same answer as a clean folder.
+        tally.none > 0 || paired == 0
+    } else {
+        tally.ok == 0 || (strict && tally.unwritten > 0)
+    };
+    Ok(if tally.refused > 0 {
+        2
+    } else {
+        i32::from(incomplete)
+    })
+}
+
 /// What a run over several records files did with them, counted: the files it settled, the ones that
 /// took nothing or did not agree, the ones it could not find, the ones that refused, and the
 /// corrections none of them holds.
@@ -3624,6 +3845,10 @@ struct Tally {
     gone: usize,
     refused: usize,
     gap: usize,
+    /// The files a folder of patches was asked about and answered none — counted apart from the files
+    /// that were asked and took nothing, because the first is what a campaign looks like and the second
+    /// is what a round that did its work elsewhere looks like.
+    unpatched: usize,
     /// The corrections the files would not take because their records disagree with the patch, summed
     /// over them, and whether the run was asked to treat one of those as a failure. A folder of a
     /// hundred files is checked for that by a line, not by reading a hundred reports.
@@ -3653,6 +3878,9 @@ impl Tally {
         }
         if self.refused > 0 {
             line += &format!(", {} refused", self.refused);
+        }
+        if self.unpatched > 0 {
+            line += &format!(", {} had no patch here", self.unpatched);
         }
         if self.gap > 0 {
             line += &format!(
@@ -3710,11 +3938,11 @@ fn patch_line(key_json: &str, fields: &[(String, Vec<u8>)]) -> Option<Vec<u8>> {
     Some(line)
 }
 
-/// The name a patch takes in the folder: the records file's own name with `patch` in it, so `e.jsonl`
-/// gives `e.patch.jsonl`. A records file kept packed gives a plain patch rather than a file whose name
-/// promises a container it does not hold, and two records files of one name in two folders are two
-/// records files, so the second gets `-2` instead of writing over the first.
-fn patch_name(named: &Path, used: &mut std::collections::HashSet<String>) -> String {
+/// The name a records file is answered by: its own file name without its extension, or the name of the
+/// records inside it when it is kept packed. `patch_name` writes a patch under this name and
+/// [`patch_answers`] reads a folder back by it, so a campaign's patch folder needs no list saying which
+/// patch belongs to which file.
+fn patch_stem(named: &Path) -> String {
     let inner = match crate::decompress::detect(named) {
         Some(_) => crate::decompress::inner_name(named),
         None => named
@@ -3722,10 +3950,57 @@ fn patch_name(named: &Path, used: &mut std::collections::HashSet<String>) -> Str
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
     };
-    let stem = Path::new(&inner)
+    Path::new(&inner)
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// The records-file name a patch file answers: `x.patch.jsonl` and `x.patch-2.jsonl` both say `x`, because
+/// the `-2` is the folder's way of naming two files that share a name rather than part of either name. A
+/// file that does not read as a patch of records — the records file itself, a notes file, a patch of a name
+/// no file answers — says None, so the folder can hold other things beside the campaign's patches. The name
+/// is kept as spelled, because a folder on a case-sensitive file system can hold `A.patch.jsonl` beside
+/// `a.patch.jsonl` for two files whose records differ, and a run that matched them loosely would write one
+/// file's corrections into the other.
+fn patch_answers(file_name: &str) -> Option<String> {
+    let stem = Path::new(file_name)
+        .file_stem()?
+        .to_string_lossy()
+        .into_owned();
+    let (base, tail) = stem.rsplit_once(".patch")?;
+    let second = match tail.strip_prefix('-') {
+        Some(k) => !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()),
+        None => false,
+    };
+    (!base.is_empty() && (tail.is_empty() || second)).then(|| base.to_string())
+}
+
+/// `args` without `opt` and the value it names, which is how a walk over several files hands them the
+/// options that belong to a file and keeps back the one that told this run which file gets which patch.
+fn without_opt(args: &[String], opt: &str) -> Vec<String> {
+    let mut kept = Vec::with_capacity(args.len());
+    let mut skip = false;
+    for arg in args {
+        if skip {
+            skip = false;
+            continue;
+        }
+        if arg == opt {
+            skip = true;
+            continue;
+        }
+        kept.push(arg.clone());
+    }
+    kept
+}
+
+/// The name a patch takes in the folder: the records file's own name with `patch` in it, so `e.jsonl`
+/// gives `e.patch.jsonl`. A records file kept packed gives a plain patch rather than a file whose name
+/// promises a container it does not hold, and two records files of one name in two folders are two
+/// records files, so the second gets `-2` instead of writing over the first.
+fn patch_name(named: &Path, used: &mut std::collections::HashSet<String>) -> String {
+    let stem = patch_stem(named);
     let mut name = format!("{stem}.patch.jsonl");
     let mut k = 2;
     while !used.insert(name.to_lowercase()) {
@@ -4187,6 +4462,18 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 );
             }
             writeln!(out, "{line}")?;
+        }
+        // A folder of patches is one answer to one drift, so it is applied by one command rather than by
+        // copying a line per file: which patch belongs to which file is the folder's own naming, and the
+        // files it answers are the run's to name, which is why the TARGETs are left to be spelled out.
+        if patched > 0 && !json() {
+            if let Some(into) = &into {
+                writeln!(
+                    out,
+                    "  put them all back with: bigtext-cli repair TARGET... --patch-dir {} --in-place",
+                    display_path(into)
+                )?;
+            }
         }
         // A patch the run would not write is an error of the run rather than a finding about the file,
         // which is the same code a file it could not read gets.
@@ -10478,14 +10765,42 @@ mod tests {
         let (code, out, _) = run_args(&["ledger", l1, l2, "--files", "--patch-dir", &pd]);
         assert_eq!(code, 1, "{out}");
         assert!(out.contains("2 patches written"), "{out}");
+        // The folder answers the campaign, so it is applied by one command rather than by copying a line
+        // per file, with the files left for the run to name.
+        assert!(
+            out.contains(&format!(
+                "put them all back with: bigtext-cli repair TARGET... --patch-dir {pd} --in-place"
+            )),
+            "{out}"
+        );
         assert_eq!(read("patches/x.patch.jsonl"), "{\"id\":1,\"q\":\"L\"}\n");
         assert_eq!(read("patches/x.patch-2.jsonl"), "{\"id\":1,\"q\":\"R\"}\n");
+        // A machine run is told nothing: the rows are the answer, and a sentence among them is a parse
+        // error — which is checked by reading every line of the output as one.
+        let (code, out, _) = run_args(&[
+            "ledger",
+            l1,
+            l2,
+            "--files",
+            "--patch-dir",
+            &here("machine"),
+            "--json",
+        ]);
+        assert_eq!(code, 1, "{out}");
+        assert!(!out.contains("put them all back"), "{out}");
+        for line in out.lines() {
+            serde_json::from_str::<serde_json::Value>(line).expect("one record per file");
+        }
         // Asking twice is not a reason to throw away the first answer: the patch that is there is
         // refused by name, and the run says so rather than exiting as if it had written it.
         let (code, out, _) = run_args(&["ledger", l1, l2, "--files", "--patch-dir", &pd]);
         assert_eq!(code, 2, "{out}");
         assert_eq!(out.matches("no patch written").count(), 2, "{out}");
         assert!(out.contains("2 patches refused"), "{out}");
+        assert!(
+            !out.contains("put them all back"),
+            "no patch is there to apply: {out}"
+        );
         assert!(
             out.contains("is already there, which --force writes over"),
             "{out}"
@@ -10528,6 +10843,415 @@ mod tests {
         ]);
         assert_eq!((code, err.contains("choose which")), (2, true), "{err}");
         assert!(!Path::new(&pd).exists(), "{pd}");
+    }
+
+    /// The reconciliation cuts a folder of patches and names a command for each file; this is the run that
+    /// takes the whole folder at once, which is how the three drifted files of a campaign are put back by
+    /// one command while every file is still answered for on its own.
+    #[test]
+    fn repair_patch_dir_applies_the_folder_a_reconciliation_wrote() {
+        let d = tempfile::tempdir().unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let mut recs = Vec::new();
+        let mut ledgers = Vec::new();
+        for (name, id) in [("a", 1), ("b", 2), ("c", 3)] {
+            let rec = file(
+                &d,
+                &format!("{name}.jsonl"),
+                format!("{{\"id\":{id},\"q\":\"{name}\"}}\n").as_bytes(),
+            );
+            let pl = file(
+                &d,
+                &format!("{name}p.jsonl"),
+                format!("{{\"id\":{id},\"q\":\"{}\"}}\n", name.to_uppercase()).as_bytes(),
+            );
+            let led = file(&d, &format!("{name}.ledger.jsonl"), b"");
+            let (code, _, err) = run_args(&[
+                "repair",
+                &rec,
+                "--patches",
+                &pl,
+                "--in-place",
+                "--ledger",
+                &led,
+            ]);
+            assert_eq!(code, 0, "{err}");
+            recs.push(rec);
+            ledgers.push(led);
+        }
+        let (a, b, c) = (&recs[0], &recs[1], &recs[2]);
+        // An older copy of one file went back over the campaign, and that is the drift the folder answers.
+        std::fs::write(b, b"{\"id\":2,\"q\":\"b\"}\n").unwrap();
+        let pd = here("patches");
+        let (code, out, _) = run_args(&[
+            "ledger",
+            &ledgers[0],
+            &ledgers[1],
+            &ledgers[2],
+            "--files",
+            "--patch-dir",
+            &pd,
+        ]);
+        assert_eq!(code, 1, "{out}");
+        assert_eq!(read("patches/b.patch.jsonl"), "{\"id\":2,\"q\":\"B\"}\n");
+        // A file that agrees with its rounds is no drift, so no patch is cut for it, and the run over the
+        // folder asks it no question either — which is the count that says so.
+        assert!(!Path::new(&here("patches/a.patch.jsonl")).exists(), "{out}");
+        std::fs::write(
+            d.path().join("patches/notes.md"),
+            b"what the campaign was for\n",
+        )
+        .unwrap();
+        let (code, out, err) = run_args(&["repair", a, b, c, "--patch-dir", &pd, "--verify"]);
+        assert_eq!(code, 1, "{out} {err}");
+        assert!(out.contains("still disagrees"), "{out}");
+        assert!(
+            out.contains(
+                "3 records files: 0 say what their corrections say, 1 do not, 2 had no patch here"
+            ),
+            "{out}"
+        );
+        let (code, out, err) = run_args(&["repair", a, b, c, "--patch-dir", &pd, "--dry-run"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.contains(&format!("{b}: would repair 1 record")),
+            "{out}"
+        );
+        assert!(!out.contains(&format!("{a}:")), "{out}");
+        let back = file(&d, "back.jsonl", b"");
+        let (code, out, err) = run_args(&[
+            "repair",
+            a,
+            b,
+            c,
+            "--patch-dir",
+            &pd,
+            "--in-place",
+            "--ledger",
+            &back,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains(&format!("{b}: repaired 1 record")), "{out}");
+        assert_eq!(read("b.jsonl"), "{\"id\":2,\"q\":\"B\"}\n");
+        assert_eq!(read("a.jsonl"), "{\"id\":1,\"q\":\"A\"}\n");
+        // The notes a campaign keeps beside its patches are nobody's correction, so they are neither
+        // paired nor complained about.
+        assert!(!err.contains("notes.md"), "{err}");
+        // Putting the folder back is a round of the campaign like any other, which is what lets it be
+        // undone by name afterwards.
+        let round = read("back.jsonl");
+        assert!(
+            round.contains("b.jsonl") && round.contains("\"after\":\"B\""),
+            "the apply of a folder is a round like any other: {round}"
+        );
+        // Asking again writes nothing, and a file that already says what its patch says is what --quiet
+        // passes over — while the count the run closes with stays, because it is the answer.
+        let (code, out, _) = run_args(&[
+            "repair",
+            a,
+            b,
+            c,
+            "--patch-dir",
+            &pd,
+            "--in-place",
+            "--quiet",
+        ]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(
+            out, "3 records files: 1 took a change or already had it, 2 had no patch here\n",
+            "{out}"
+        );
+        // The audit the patches came out of is clean now, which is the point of cutting them.
+        let (code, out, err) = run_args(&[
+            "ledger",
+            &ledgers[0],
+            &ledgers[1],
+            &ledgers[2],
+            "--files",
+            "--quiet",
+        ]);
+        assert_eq!(
+            (code, out.as_str()),
+            (0, "3 records files: 3 hold what their rounds left\n"),
+            "{out} {err}"
+        );
+    }
+
+    /// A campaign kept as archives is answered by the same folder, because a patch is named for the records
+    /// inside the container rather than for the container, and pairing reads it the same way back.
+    #[test]
+    fn repair_patch_dir_pairs_a_packed_records_file_by_the_records_inside_it() {
+        let d = tempfile::tempdir().unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let before = b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n";
+        let packed = here("a.jsonl.gz");
+        let pack = |text: &[u8]| {
+            let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            std::io::Write::write_all(&mut e, text).unwrap();
+            std::fs::write(&packed, e.finish().unwrap()).unwrap();
+        };
+        pack(before);
+        let p = file(
+            &d,
+            "p.jsonl",
+            b"{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"B\"}\n",
+        );
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &packed,
+            "--patches",
+            &p,
+            "--in-place",
+            "--ledger",
+            &l,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        pack(before);
+        let cut = here("patches");
+        let (code, out, _) = run_args(&["ledger", &l, "--files", "--patch-dir", &cut]);
+        assert_eq!(code, 1, "{out}");
+        // The patch is cut under the name of the records inside the container, and that name is the whole
+        // pairing: no list says which patch belongs to which file.
+        assert!(
+            Path::new(&here("patches/a.patch.jsonl")).exists(),
+            "named for the records inside: {out}"
+        );
+        // The apply asks the archive by its own name and finds the patch by the records' name, which is the
+        // pairing no manifest or list of matches was written down for.
+        let (code, out, err) = run_args(&["repair", &packed, "--patch-dir", &cut, "--in-place"]);
+        assert_eq!(code, 0, "{out} {err}");
+        assert!(out.contains("a.jsonl.gz: repaired 2 records"), "{out}");
+        let (code, out, _) = run_args(&["ledger", &l, "--files", "--quiet"]);
+        assert_eq!(
+            (code, out.as_str()),
+            (0, ""),
+            "clean after the folder: {out}"
+        );
+    }
+
+    /// A folder of patches stands in for a whole campaign, so the one thing it may not do is guess which
+    /// patch belongs to which file. Both ways of not knowing are refused, with the names of both sides and
+    /// without a byte written, and a patch no file of the run answers is named rather than dropped.
+    #[test]
+    fn repair_patch_dir_refuses_a_pairing_the_folder_cannot_make() {
+        let d = tempfile::tempdir().unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let was = "{\"id\":1,\"q\":\"x\"}\n";
+        let m = file(&d, "m.jsonl", was.as_bytes());
+        let pd = here("twop");
+        std::fs::create_dir(&pd).unwrap();
+        std::fs::write(here("twop/m.patch.jsonl"), b"{\"id\":1,\"q\":\"L\"}\n").unwrap();
+        std::fs::write(here("twop/m.patch-2.jsonl"), b"{\"id\":1,\"q\":\"R\"}\n").unwrap();
+        let (code, _, err) = run_args(&["repair", &m, "--patch-dir", &pd, "--in-place"]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("2 patches answer that name"), "{err}");
+        assert_eq!(read("m.jsonl"), was, "a guess is not a repair");
+        assert!(
+            !err.contains("no file of this run answers"),
+            "a patch the run refused is not one nobody wanted: {err}"
+        );
+        // The other half: one patch, and two files of the run that answer to its name.
+        let one = here("one/x.jsonl");
+        let two = here("two/x.jsonl");
+        for (name, value) in [("one", "x"), ("two", "y")] {
+            std::fs::create_dir(d.path().join(name)).unwrap();
+            std::fs::write(
+                d.path().join(name).join("x.jsonl"),
+                format!("{{\"id\":1,\"q\":\"{value}\"}}\n"),
+            )
+            .unwrap();
+        }
+        let pd2 = here("shared");
+        std::fs::create_dir(&pd2).unwrap();
+        std::fs::write(here("shared/x.patch.jsonl"), b"{\"id\":1,\"q\":\"Z\"}\n").unwrap();
+        let (code, out, err) = run_args(&["repair", &one, &two, "--patch-dir", &pd2, "--in-place"]);
+        assert_eq!(code, 2, "{err}");
+        assert_eq!(
+            err.matches("2 files of this run share that name").count(),
+            2,
+            "{err}"
+        );
+        assert!(out.contains("2 refused"), "{out}");
+        assert_eq!(read("one/x.jsonl"), "{\"id\":1,\"q\":\"x\"}\n");
+        assert_eq!(read("two/x.jsonl"), "{\"id\":1,\"q\":\"y\"}\n");
+        // A patch of a file this run leaves out is the answer someone still has to write, so it is named;
+        // a folder that answers none of them is the run that asked for nothing.
+        let lone = here("lone");
+        std::fs::create_dir(&lone).unwrap();
+        std::fs::write(here("lone/other.patch.jsonl"), b"{\"id\":9,\"q\":\"Z\"}\n").unwrap();
+        let (code, _, err) = run_args(&["repair", &m, "--patch-dir", &lone, "--dry-run"]);
+        assert_eq!(code, 1, "{err}");
+        assert!(
+            err.contains("holds no patch of a file this run names"),
+            "{err}"
+        );
+        std::fs::write(here("twop/other.patch.jsonl"), b"{\"id\":1,\"q\":\"O\"}\n").unwrap();
+        let (code, out, err) = run_args(&["repair", &m, "--patch-dir", &pd, "--dry-run"]);
+        assert_eq!(code, 2, "{out} {err}");
+        assert!(
+            err.contains(&format!(
+                "no file of this run answers: {}",
+                here("twop/other.patch.jsonl")
+            )),
+            "{err}"
+        );
+        // A patch whose name answers the file but for its case is no pairing: the file system under a
+        // campaign may hold two such names for two different corpora, and the wrong patch puts a real value
+        // into the wrong record. The run asks for the name it was given and says what it left unused.
+        let cased = here("cased");
+        std::fs::create_dir(&cased).unwrap();
+        std::fs::write(here("cased/M.patch.jsonl"), b"{\"id\":1,\"q\":\"Q\"}\n").unwrap();
+        let (code, out, err) = run_args(&["repair", &m, "--patch-dir", &cased, "--in-place"]);
+        assert_eq!(code, 1, "{out} {err}");
+        assert!(
+            err.contains(&format!(
+                "no file of this run answers: {}",
+                here("cased/M.patch.jsonl")
+            )),
+            "{err}"
+        );
+        assert_eq!(read("m.jsonl"), was, "a case-only name is not a pairing");
+        // One file of the run can still be asked on its own, which is what the refusal tells the person
+        // to do: name the patch, not the folder.
+        let (code, out, err) = run_args(&[
+            "repair",
+            &m,
+            "--patches",
+            &here("twop/m.patch.jsonl"),
+            "--in-place",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("repaired 1 record"), "{out}");
+        assert_eq!(read("m.jsonl"), "{\"id\":1,\"q\":\"L\"}\n");
+    }
+
+    /// The folder replaces the per-file pairing of a run, so a command that asks for both, or that asks for
+    /// a folder where the run meant an undo, is refused before a file is opened.
+    #[test]
+    fn repair_patch_dir_is_refused_alongside_the_options_it_replaces() {
+        let d = tempfile::tempdir().unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let a = file(&d, "a.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let b = file(&d, "b.jsonl", b"{\"id\":2,\"q\":\"b\"}\n");
+        let p = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"A\"}\n");
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) =
+            run_args(&["repair", &a, "--patches", &p, "--in-place", "--ledger", &l]);
+        assert_eq!(code, 0, "{err}");
+        let pd = here("patches");
+        std::fs::create_dir(&pd).unwrap();
+        std::fs::write(here("patches/a.patch.jsonl"), b"{\"id\":1,\"q\":\"A\"}\n").unwrap();
+        let refused = |args: &[&str], says: &str| {
+            let (code, _, err) = run_args(args);
+            assert_eq!(code, 2, "{args:?} said {err}");
+            assert!(err.contains(says), "{args:?} said {err}");
+        };
+        refused(
+            &[
+                "repair",
+                &a,
+                &b,
+                "--patch-dir",
+                &pd,
+                "--patches",
+                &p,
+                "--in-place",
+            ],
+            "choose which",
+        );
+        refused(
+            &["repair", "--patch-dir", &pd, "--in-place"],
+            "give it TARGET",
+        );
+        refused(
+            &["repair", &a, &b, "--patch-dir", &pd],
+            "writes several files at once",
+        );
+        refused(
+            &[
+                "repair",
+                &a,
+                &b,
+                "--patch-dir",
+                &pd,
+                "-o",
+                &here("out.jsonl"),
+            ],
+            "drop -o",
+        );
+        refused(
+            &[
+                "repair",
+                &a,
+                &b,
+                "--patch-dir",
+                &here("nosuch"),
+                "--in-place",
+            ],
+            "is no folder of patches",
+        );
+        refused(
+            &[
+                "repair",
+                &a,
+                &here("gone.jsonl"),
+                "--patch-dir",
+                &pd,
+                "--in-place",
+            ],
+            "no records file to repair",
+        );
+        refused(
+            &[
+                "repair",
+                &a,
+                "--revert",
+                &l,
+                "--patch-dir",
+                &pd,
+                "--in-place",
+            ],
+            "drop --patches or --patch-dir",
+        );
+        refused(
+            &[
+                "repair",
+                "--all-files",
+                "--revert",
+                &l,
+                "--patch-dir",
+                &pd,
+                "--in-place",
+            ],
+            "drop --patches or --patch-dir",
+        );
+        refused(
+            &[
+                "repair",
+                &a,
+                &b,
+                "--patch-dir",
+                &pd,
+                "--in-place",
+                "--dry-run",
+            ],
+            "--dry-run writes nothing",
+        );
+        refused(
+            &["repair", &a, "--patch-dir", "", "--in-place"],
+            "needs a folder",
+        );
+        // A single file does not need a folder's pairing at all, so the modes that answer for one file
+        // stand: the run writes where the plain single-file run would.
+        let (code, out, _) = run_args(&["repair", &a, "--patch-dir", &pd, "--in-place"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("a.jsonl")).unwrap(),
+            "{\"id\":1,\"q\":\"A\"}\n"
+        );
     }
 
     /// A file an older copy went back over still has its correction in the ledger, so the run that puts it
