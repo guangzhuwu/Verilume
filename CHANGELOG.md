@@ -43,10 +43,17 @@ All notable changes to BigText. Each release on
   patches that say different things about one field of one record are refused with both files and
   lines named rather than settled by the order they were read in. A pattern that reads the records
   file among the patches is refused with that file named, because it cannot correct itself.
-  `--revert` repeated for each ledger undoes those rounds with one
-  write, oldest recorded value first, and refuses ledgers written with another key or about another
-  file; entries are stamped in milliseconds, so two rounds written in the same second still know
-  which came first. `--dry-run` reports without writing; `--json` gives the counts
+  `--revert` repeated for each ledger undoes those rounds of one file with one
+  write, oldest recorded value first, and refuses ledgers written with another key; entries are
+  stamped in milliseconds, so two rounds written in the same second still know which came first.
+  One ledger can hold the rounds of several records files, because a campaign keeps its rounds where
+  it chose rather than in one file each, and an undo of it puts one file back: the entries carry the
+  file each change came from, so a value an earlier round left in a sibling is never written here,
+  and the run names the files it held rounds for and left standing. Asked about a file none of
+  several named files is, it says so and names them, because restoring nothing and reporting a
+  verified round is the worse answer; a ledger of one named file still answers for a copy or a
+  renamed one, which is how a round is audited after the folder moved. `--dry-run` reports without
+  writing; `--json` gives the counts
   and every change as one record. Where a run has no `-o`, `--in-place` or `--dry-run`, its stdout
   is the repaired records alone, so the report of what changed goes to stderr.
   **`repair --verify`** answers the question a campaign asks once its rounds are merged: does the
@@ -114,6 +121,7 @@ All notable changes to BigText. Each release on
   count of the ones left out goes to stderr, so a sample never reads as a census.
 - **`bigtext-cli ledger` reads a campaign's undo records back** without opening the records file:
   for each ledger it names the file the round repaired and says whether that file is still there,
+  the other files the same ledger holds rounds of,
   the key its records were found by, how many records and which fields an undo can put back, when
   the round was written, which records a later entry changed again, and which lines an undo would
   refuse — the report a cleanup needs before anything is deleted. It writes nothing, and the
@@ -126,11 +134,14 @@ All notable changes to BigText. Each release on
   written without the flag is read as it was.
   **`ledger LEDGER… --merge -o OUT`** folds the rounds of a campaign into one ledger: for each
   record it keeps what the oldest round found there and what the newest left there, so a single
-  `repair --revert OUT` puts the file back the way reverting every round does and one file is what
-  gets archived. The rounds it read are left alone, one that repaired a different file or was
-  written with another key is refused, and an OUT that already holds a ledger is written over only
-  with `--force`. Reading a ledger, undoing from one and merging several now share a single reader,
-  so all three agree about what an entry says.
+  `repair --revert OUT` puts the file back the way reverting every round of it does and one file is
+  what gets archived. Each entry keeps the file its own round came from, so the merged ledger of a
+  campaign over several records files still answers for them one at a time, and the report prints
+  the undo command of every file rather than one that would leave the rest standing. The rounds it
+  read are left alone, ledgers written with another key are refused, and an OUT that already holds a
+  ledger is written over only with `--force`. Reading a ledger, undoing from one and merging several
+  now share a single reader, so all three agree about what an entry says and about which file each
+  change belongs to.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and
@@ -144,7 +155,9 @@ All notable changes to BigText. Each release on
   with nothing written and nothing reloaded: it names the records that still disagree with the
   corrections and the corrections whose key the file does not hold, so the window answers for a
   campaign that finished in the window. **Undo this repair** writes the values from before back from
-  that ledger. A document whose edits never reached the file, and a packed file, are refused with the
+  that ledger, and the ledger of a campaign answers for the open file alone: the entries of rounds
+  repaired in other records files are named in the report rather than written into this one.
+  A document whose edits never reached the file, and a packed file, are refused with the
   reason, because a repair on disk would step over one and lose the other; so is a round that is the
   records file, which cannot correct itself.
 - **The system's own icons in the side bar** (macOS): every folder and every file kind shows the

@@ -143,8 +143,15 @@ once: `--patches` given for each patch file merges them into one set of correcti
 records file is read, so a campaign of five rounds is one pass over a big file instead
 of five, and two patches about one field of one record are refused with both files named rather
 than resolved by the order they were read in. `--revert` is repeated the same way, which puts every
-round back with a single write, oldest recorded value first — ledgers written with a different key,
-or about a different file, are refused, because one write cannot answer for both. A name of either
+round of one file back with a single write, oldest recorded value first — ledgers written with a
+different key are refused, because one write cannot find the records of both. One ledger can hold the
+rounds of several records files, since a campaign keeps its rounds in the ledger it chose rather than
+in one each file owns, and an undo of that ledger puts one file back: the entries say which file each
+change came from, so the values of a sibling round are never written here, and the run names on stderr
+the files it left standing. A run asked about a file those ledgers never repaired, when they speak of
+several, is refused with the files named rather than restoring nothing and calling it verified; a
+ledger of one file still answers for a copy or a renamed one, which is how a round is audited after
+the folder moved. A name of either
 option can carry `*` and `?`, which is how the files of a campaign are given at once; a pattern that
 matches the records file among the patches is refused with that file named. `--dry-run` reports and
 writes nothing. `--no-add` keeps a patch from giving a record a field it never had, which is the
@@ -188,15 +195,17 @@ it — without them the refused fields are corrections the file does not hold. A
 `--no-add`: a ledger records values the file really did have. Without `-o`, `--in-place` or
 `--dry-run` the repaired records are all stdout carries, so the report of the run goes to stderr.
 `ledger` reads those records back without opening the records file: the file a round repaired and
-whether it is still there, the key its records were found by, how many records and which fields it
+whether it is still there, the other files the same ledger holds rounds of, the key its records were
+found by, how many records and which fields it
 can put back, when it was written, which records a later entry changed again, and the lines an undo
 would refuse. It writes nothing, and exits 1 when none of the ledgers named holds a record. A name
 can carry `*` and `?`, and `-r DIR --names 'l*.jsonl'` finds a folder's rounds, so a campaign is one
 argument; a ledger two names match is read once.
 `--merge -o OUT` folds the ledgers into one, which is what lets the files of a campaign that
 finished be archived together: the entry it writes for a record holds what the oldest round found
-there and what the newest left there, so `--revert OUT` puts the file back the way `--revert` given
-every round does, and `ledger OUT` reads the result like any other ledger. The rounds it read are
+there and what the newest left there, keeping the file each round came from, so `--revert OUT` puts a
+file back the way `--revert` given every round of it does, `ledger OUT` reads the result like any
+other ledger, and the merge prints the undo command for each file the rounds speak of. The rounds it read are
 left alone; a ledger that is one of them, even under the other name a pattern gave it, and one that
 already holds records, are both refused (`--force` over the second), and a round with nothing to undo
 is an error rather than an empty file.

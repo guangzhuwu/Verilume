@@ -581,9 +581,15 @@ keyboard shortcuts.
   merges them into one set of corrections before the records file is read, so five rounds cost one
   pass over a large file instead of five, and two patches that say different things about one field
   of one record are refused with both files and both lines named instead of settled by the order
-  they were read in. **`--revert` repeated for each ledger** undoes all of those rounds with a
-  single write, oldest recorded value first, and refuses ledgers written with another key or about
-  another file, since one write cannot answer for both.
+  they were read in. **`--revert` repeated for each ledger** undoes all of those rounds of a file with
+  a single write, oldest recorded value first, and refuses ledgers written with another key, since one
+  write cannot find the records of both. A campaign that keeps its rounds in the ledger it chose,
+  rather than in one each file owns, has an undo that answers for one records file: the entries say
+  which file each change came from, so the value an earlier round left in a sibling is never written
+  here, and the run names on stderr the files it held rounds for and left standing. Asked about a
+  file none of several named files is, the revert says so and names them instead of restoring nothing
+  and reporting a verified round; a ledger of one named file still answers for a copy or a renamed
+  file, which is how a round is checked after the folder moved.
   **`--verify`** asks the question after the rounds are merged: does the file say what the
   corrections say? It writes nothing and names the keys that still disagree, the ones no record
   holds, and the ones whose record went away after the ledger wrote them (`--json` for one record
@@ -613,7 +619,8 @@ keyboard shortcuts.
   list holds back every column outside it, so a round the list stopped is not restored by an undo
   asked about another one.
   **`bigtext-cli ledger LEDGER…`** reads those records back without opening the records file:
-  which file a round repaired and whether it is still there, the key its records were found by,
+  which file a round repaired and whether it is still there, the other files the same ledger holds
+  rounds of, the key its records were found by,
   how many records and which fields an undo can put back, when it was written, which records a
   later entry changed again, and which lines an undo would refuse — which is how a campaign
   decides what it may clean up before it deletes anything. The rounds are named the way a search
@@ -623,8 +630,11 @@ keyboard shortcuts.
   pattern that reads the records file among the patches names that file instead of reporting a
   patch that disagrees with it.
   **`ledger LEDGER… --merge -o OUT`** then folds the rounds into one ledger, keeping for each
-  record what the oldest round found and what the newest left, so a single `--revert OUT` ends the
-  campaign and one file is what gets archived. The rounds themselves are left as they are; an OUT
+  record what the oldest round found and what the newest left, and keeping the file each round came
+  from, so a single `--revert OUT` ends a file's campaign, names the siblings it leaves for their own
+  undo, and one file is what gets archived. The merge prints the undo command for every file the
+  rounds speak of rather than one that would quietly leave the rest standing. The rounds themselves
+  are left as they are; an OUT
   that is one of them, even under the other name a pattern gave it, is refused, and a file that
   already holds a ledger is written over only with `--force`.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
