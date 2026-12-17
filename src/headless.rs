@@ -2540,6 +2540,25 @@ fn field_list(lists: &[&str]) -> Vec<String> {
     out
 }
 
+/// The drift sample as a script reads it: the record, the field the two say differently, and the value
+/// each side holds there. The values are the text as the file and the correction spell it, and a field
+/// one side does not hold is the word `nothing` rather than a JSON null, which a reader would have to
+/// guess the meaning of.
+fn drift_json(drifted: &[crate::repair::Drift]) -> Vec<serde_json::Value> {
+    drifted
+        .iter()
+        .map(|d| {
+            serde_json::json!({
+                "key": serde_json::from_str(&d.key)
+                    .unwrap_or_else(|_| serde_json::Value::String(d.key.clone())),
+                "field": d.field,
+                "says": d.says,
+                "meant": d.meant,
+            })
+        })
+        .collect()
+}
+
 /// Merges corrected records into a records file by key, or undoes a repair from its ledger. The
 /// report of a run goes to `out`, except when stdout is the repaired records themselves, and then
 /// to `err`, so a script reading records never has the counts of the run mixed into them.
@@ -2837,6 +2856,7 @@ fn repair_one(
                     "checked": fixes.len(),
                     "ok": clean,
                     "wrong": check.wrong,
+                    "drift": drift_json(&check.drifted),
                     "absent": check.absent.iter().map(|f| serde_json::json!({
                         "key": serde_json::from_str(&f.key_json)
                             .unwrap_or_else(|_| serde_json::Value::String(f.key_json.clone())),
@@ -3615,6 +3635,7 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                         "ok": false,
                         "undone": undone,
                         "says_otherwise": check.wrong,
+                        "drift": drift_json(&check.drifted),
                         "not_in_file": check.absent.iter().map(|f| &f.key_json).collect::<Vec<_>>(),
                     })
                 )?;
@@ -7912,10 +7933,11 @@ mod tests {
                 v["ok"].as_bool(),
                 v["checked"].as_u64(),
                 v["wrong"].as_array().map(|w| w.len()),
+                v["drift"].as_array().map(|w| w.len()),
                 v["absent"][0]["key"]["id"].as_u64(),
                 v["absent"][0]["was_there"].as_bool(),
             ),
-            (Some(false), Some(2), Some(0), Some(9), Some(false)),
+            (Some(false), Some(2), Some(0), Some(0), Some(9), Some(false)),
             "{v}"
         );
         // A file that holds every correction is what exit code 0 means.
@@ -9070,10 +9092,23 @@ mod tests {
             "{rows:?}"
         );
         assert_eq!(rows[0]["says_otherwise"], serde_json::json!(["{\"id\":2}"]));
+        // The same values the report prints are in the record, which is what lets a scheduled job say
+        // what drifted rather than that something did.
+        assert_eq!(
+            rows[0]["drift"],
+            serde_json::json!([{
+                "key": { "id": 2 },
+                "field": "q",
+                "says": "\"HACKED\"",
+                "meant": "\"B\"",
+            }]),
+            "{rows:?}"
+        );
         assert_eq!(rows[0]["not_in_file"], serde_json::json!([]));
         assert_eq!(rows[1]["there"], serde_json::Value::Bool(true));
         assert_eq!(rows[1]["ok"], serde_json::Value::Bool(false));
         assert_eq!(rows[1]["says_otherwise"], serde_json::json!([]));
+        assert_eq!(rows[1]["drift"], serde_json::json!([]));
         assert_eq!(rows[1]["not_in_file"], serde_json::json!(["{\"id\":1}"]));
         // A file that went away keeps its counts and gets no verdict, because there is no file to ask.
         std::fs::remove_file(&b).unwrap();

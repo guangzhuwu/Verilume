@@ -264,9 +264,10 @@ that recorded it, or under its own name here — is said to be not there rather 
 clean. A file that says what the oldest round found rather than what the newest left is called out as
 looking undone, which is the difference between a campaign to rerun and a ledger to trust; `--json`
 says so as `undone`. It writes nothing, and exits 1 when a file drifted or went missing and 2 when one
-could not be read; `--json` gives one record per file, and a run over one file prints no closing count. A round whose
-entries name no file is left out, as `--revert --all-files` leaves it out, so a folder of hand-written
-ledgers says so instead of reconciling nothing.
+could not be read. `--json` gives one record per file, with the drifted values of that file in it as
+`drift`, and a run over one file prints no closing count. A round whose entries name no file is left
+out, as `--revert --all-files` leaves it out, so a folder of hand-written ledgers says so instead of
+reconciling nothing.
 `case CASE add` creates the case file when it is missing (`--title TEXT` names it) and adds `N`
 lines from `LINE` on; `check` reads only each file's start and the evidence's bytes, and
 `--relocate` moves the lines it finds again to where they are now and saves the case.

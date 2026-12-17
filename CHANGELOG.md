@@ -204,7 +204,8 @@ All notable changes to BigText. Each release on
   and the line says which: a file that says what the oldest round found rather than what the newest left
   is marked as looking undone, so a campaign that was reverted is told apart from a corpus that was
   edited. It writes nothing, gives
-  `--json` one record per file, and exits 1 on drift or a missing file, 2 on a file it could not open.
+  `--json` one record per file, the drift sample of it as `drift`, and exits 1 on drift or a missing
+  file, 2 on a file it could not open.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and
