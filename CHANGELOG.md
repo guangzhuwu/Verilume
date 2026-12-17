@@ -59,6 +59,20 @@ All notable changes to BigText. Each release on
   because several files cannot be written by one output, and needs `--in-place`, `--dry-run` or
   `--verify`. A name that no longer resolves is looked for beside the ledger that recorded it, and a
   file still missing is named as skipped, with the run exiting 1 when any file was left standing.
+  **`repair --replay LEDGER`** reads the same ledger the other way round: it writes what the rounds
+  *left* rather than what they found, so the newest value of each field is what the file is told, and
+  a field the newest round took out is taken out again. That last half is the reason it exists. A patch
+  file can say what a field is to be told and never that a field is to go, so the drift made of a
+  column a round removed is beyond the corrections `ledger --files --patch-dir` hands back, and rerunning
+  the patches is only possible while somebody still keeps them; the ledger is the artifact a campaign
+  leaves behind, and this reads it without one. It takes the corrections and the key from the ledgers, so
+  `--patches`, `--key` and `--revert` are refused in the same run — one command reads a ledger one way —
+  while `--no-add` is accepted, because a replay is exactly the run that could grow a field the records
+  lost. Repeated for each ledger, it folds their rounds as one campaign does; `--all-files` walks every
+  file of it; `--dry-run`, `--verify`, `--in-place`, `-o` and `--json` are the same questions as ever,
+  with the ledgers named under `replay` in the record, and the counts line saying `replayed` where an
+  undo says `restored`. A file no round of the campaign repaired is refused rather than written from the
+  rounds of a sibling.
   `--dry-run` reports without
   writing; `--json` gives the counts
   and every change as one record. Where a run has no `-o`, `--in-place` or `--dry-run`, its stdout
@@ -178,11 +192,13 @@ All notable changes to BigText. Each release on
   written without the flag is read as it was.
   **`ledger LEDGER… --merge -o OUT`** folds the rounds of a campaign into one ledger: for each
   record it keeps what the oldest round found there and what the newest left there, so a single
-  `repair --revert OUT` puts the file back the way reverting every round of it does and one file is
-  what gets archived. Each entry keeps the file its own round came from, so the merged ledger of a
+  `repair --revert OUT` puts the file back the way reverting every round of it does, `repair --replay OUT`
+  puts it forward the way replaying every round does, and one file is what gets archived. Each entry keeps
+  the file its own round came from, so the merged ledger of a
   campaign over several records files still answers for them one at a time, and the report prints
   the undo command of every file rather than one that would leave the rest standing, besides the
-  single `--all-files` command that puts them all back, and an OUT named as a packed file is written
+  single `--all-files` commands that put them all back and forward again, each of them ending in
+  `--in-place` because a line a person copies is meant to write, and an OUT named as a packed file is written
   packed. The rounds it
   read are left alone, ledgers written with another key are refused, and an OUT that already holds a
   ledger is written over only with `--force`. Reading a ledger, undoing from one and merging several
@@ -210,7 +226,10 @@ All notable changes to BigText. Each release on
   agrees — and each drifted file prints that command ready to copy, the way a merge prints its undos. A patch is named for the records file it answers, with `-2` on the name when two of them share
   one, and one already in DIR is refused until `--force`. A record the file dropped and a field a round took
   out are beyond what any patch can say, so they are counted back as the fields only an undo takes out
-  again, and a drift of nothing else writes no file and no folder. Without it the run writes nothing;
+  again, and a drift of nothing else writes no file and no folder. Where a drift is made of either, the
+  report also prints the run that carries the whole of it, `repair TARGET --replay LEDGER… --in-place`,
+  since the ledger holds the removal a patch line has no way to spell; applying the patch alone leaves the
+  field standing and the next audit says so. Without `--patch-dir` the run writes nothing;
   either way `--json` gives one record per file, the drift sample of it as `drift` and the patch as `patch`
   with its counts in `patched` and `patch_holds_back`, and it exits 1 on drift or a missing file, 2 on a
   file it could not open or a patch it would not write over.
@@ -255,6 +274,11 @@ All notable changes to BigText. Each release on
   5.8; the same 400 000 entries spread over 2000 files revert in 3.9. What a run costs is now what
   its entries are, not what they are filed under. Nothing about the answer changed: the revert of
   that campaign brought all 200 files back byte for byte as they stood before it.
+- **A ledger of one records file says only that**: `ledger LEDGER` and `ledger LEDGER --merge` printed
+  `also holds the rounds of:` with nothing after it whenever the campaign was a single file, because a
+  slice past the last name is empty rather than absent, and the line read as a campaign holding a
+  records file with no name at all. The line is now printed for the rest of a folder only, which is
+  what it was written for.
 
 ### Fixed
 

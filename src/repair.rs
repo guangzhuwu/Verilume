@@ -136,7 +136,8 @@ pub struct Outcome {
     pub kept: Vec<Kept>,
 }
 
-/// What a ledger holds: the corrections that put a file back, and the key they were made with.
+/// What a run takes from its ledgers: the corrections to write and the key they were made with, read back
+/// for an undo and forward for a replay.
 #[derive(Debug)]
 pub struct Undo {
     pub fixes: Vec<Fix>,
@@ -311,15 +312,18 @@ impl Seen {
     }
 }
 
-/// The undo an ordered list of entries holds for one file, folded oldest round first: the field a later
-/// round also changed keeps the value the file held before the campaign touched it. The entries of one
+/// The corrections an ordered list of entries holds for one file, folded oldest round first. Read back,
+/// the field a later round also changed keeps the value the file held before the campaign touched it,
+/// which is what an undo returns to; read forward, it keeps the value the newest round left there and
+/// takes out the field the newest round took out, which is what a replay puts back. The entries of one
 /// file are folded together and no further, because the record `{"id":1}` of two files is two records, and
-/// writing the first one's old value into the second is the damage an undo then reports as verified.
+/// writing the first one's value into the second is the damage a run then reports as verified.
 fn walked(
     rounds: &[Round],
     home: Option<PathBuf>,
     others: Vec<PathBuf>,
     cells: impl Iterator<Item = (usize, usize)>,
+    forward: bool,
 ) -> Undo {
     let mut fixes = Group {
         target: home.clone(),
@@ -328,7 +332,12 @@ fn walked(
     };
     for (n, at) in cells {
         let round = &rounds[n];
-        fixes.fold(&correction(&round.rows.file, &round.rows.cells[at], false));
+        let one = correction(&round.rows.file, &round.rows.cells[at], forward);
+        if forward {
+            fixes.fold_last(&one);
+        } else {
+            fixes.fold(&one);
+        }
     }
     Undo {
         fixes: fixes.fixes,
@@ -341,13 +350,13 @@ fn walked(
     }
 }
 
-/// The undo the rounds hold for one file, found by walking every entry: the corrections of the file `home`
+/// The corrections the rounds hold for one file, found by walking every entry: those of the file `home`
 /// names, and the names of the other files the same ledgers spoke of. Entries that name no file belong to
 /// the file being put back, which is all a single repair's ledger holds. A campaign keeps its rounds in the
 /// ledger it chose rather than in one each file owns, so one ledger can speak for several records files,
 /// and one write puts one of them back. [`Rounds`] gathers the entries of a campaign by file instead, which
 /// is what a folder of them costs to walk a second time.
-fn undo_for(rounds: &[Round], home: Option<PathBuf>) -> Undo {
+fn walked_all(rounds: &[Round], home: Option<PathBuf>, forward: bool) -> Undo {
     let mut mine: Vec<(usize, usize)> = Vec::new();
     let mut others: Vec<PathBuf> = Vec::new();
     let mut rest = Seen::default();
@@ -368,7 +377,7 @@ fn undo_for(rounds: &[Round], home: Option<PathBuf>) -> Undo {
             }
         }
     }
-    walked(rounds, home, others, mine.into_iter())
+    walked(rounds, home, others, mine.into_iter(), forward)
 }
 
 /// A key's value in a form that compares equal only to the same JSON value: `s` marks a string,
@@ -597,7 +606,7 @@ fn add(
 pub fn from_ledger(ledger: &Path) -> Result<Undo, String> {
     let round = read_ledger(ledger)?;
     let home = round.rows.target.clone();
-    Ok(undo_for(std::slice::from_ref(&round), home))
+    Ok(walked_all(std::slice::from_ref(&round), home, false))
 }
 
 /// The rounds a campaign's ledgers describe, read once. A run over a folder of records files asks every
@@ -680,15 +689,16 @@ impl Rounds {
         &self.files
     }
 
-    /// The undo of one file: the corrections its entries hold, folded oldest round first, and the names of
-    /// the other files the same ledgers spoke of.
-    fn fold(&self, home: Option<PathBuf>) -> Undo {
+    /// The corrections one file's entries hold, folded oldest round first, and the names of the other
+    /// files the same ledgers spoke of. `forward` decides which end of the campaign they are read from:
+    /// an undo wants what the oldest round found, a replay what the newest left.
+    fn fold(&self, home: Option<PathBuf>, forward: bool) -> Undo {
         let at = home
             .as_ref()
             .and_then(|have| self.files.iter().position(|f| same_target(f, have)));
         let Some(at) = at else {
             // Nothing named a file, so every entry is the file's own, and only a walk of them can say so.
-            return undo_for(&self.rounds, home);
+            return walked_all(&self.rounds, home, forward);
         };
         let others = self
             .files
@@ -697,7 +707,13 @@ impl Rounds {
             .filter(|(i, _)| *i != at)
             .map(|(_, name)| name.clone())
             .collect();
-        walked(&self.rounds, home, others, self.rows[at].iter().copied())
+        walked(
+            &self.rounds,
+            home,
+            others,
+            self.rows[at].iter().copied(),
+            forward,
+        )
     }
 
     /// The corrections that put `want` back, folded from the entries that named it, and the names of the
@@ -706,8 +722,24 @@ impl Rounds {
     /// restoring nothing and calling it verified is worse than saying the run was pointed at a file the
     /// campaign never repaired.
     pub fn undo(&self, want: &Path, lone_file_speaks_for_it: bool) -> Result<Undo, String> {
+        Ok(self.fold(self.home(want, lone_file_speaks_for_it)?, false))
+    }
+
+    /// The corrections that leave `want` as its rounds left it: the same entries an undo reads, folded the
+    /// other way, so a file an older copy went back over is put back to what the campaign ended on — with
+    /// the fields the last round took out taken out again, which is the half a patch file cannot say.
+    /// The key comes from the ledgers, as an undo takes it from them, because a run that finds the record
+    /// by one field and checks it by another writes into the wrong records.
+    pub fn replay(&self, want: &Path, lone_file_speaks_for_it: bool) -> Result<Undo, String> {
+        Ok(self.fold(self.home(want, lone_file_speaks_for_it)?, true))
+    }
+
+    /// Which file the rounds hold `want`'s entries under, which is the question an undo and a replay ask
+    /// and answer alike. `None` is an answer too: a ledger whose entries name no file at all is the
+    /// ordinary single repair, and its entries belong to whichever file the run is writing.
+    fn home(&self, want: &Path, lone_file_speaks_for_it: bool) -> Result<Option<PathBuf>, String> {
         let files = self.files();
-        let home = match files.iter().find(|have| same_target(have, want)) {
+        Ok(match files.iter().find(|have| same_target(have, want)) {
             Some(have) => Some(have.clone()),
             // When the run means a single file, a ledger holding the rounds of exactly one of them is
             // read as speaking of it under another name, which is how a file answers to the ledger it
@@ -733,13 +765,12 @@ impl Rounds {
                     let verb = if asked.len() == 1 { "holds" } else { "hold" };
                     return Err(format!(
                         "{which} {verb} the rounds of {}, but none of those is {here}, \
-                         so nothing here puts it back",
+                         so nothing here writes this file",
                         elsewhere.join(", ")
                     ));
                 }
             },
-        };
-        Ok(self.fold(home))
+        })
     }
 
     /// Where a file an entry named can still be opened: the name as the ledger spelled it, then that
@@ -789,12 +820,13 @@ impl Rounds {
         }
     }
 
-    /// The undo of a campaign read as the undo of one file, taking the file the ledgers spoke of first.
-    /// The entries are folded oldest round first, which the `at` time in each ledger says, so the result
-    /// does not depend on the order the files were named in: for a field two rounds changed, the file goes
-    /// back to what the oldest round found there.
-    pub fn whole(&self) -> Undo {
-        self.fold(self.files.first().cloned())
+    /// One direction's answer for a whole campaign, read as the answer for one file and taking the file the
+    /// ledgers spoke of first. The entries are folded oldest round first, which the `at` time in each ledger
+    /// says, so the result does not depend on the order the files were named in: read back, a field two
+    /// rounds changed goes back to what the oldest round found there, and read forward it stays with what
+    /// the newest left.
+    pub fn whole(&self, forward: bool) -> Undo {
+        self.fold(self.files.first().cloned(), forward)
     }
 
     /// What the rounds add up to, file by file, which is the question [`audit`] does not ask: an audit
@@ -872,7 +904,7 @@ pub fn undo_written(ledgers: &[PathBuf], want: &Path) -> Result<Undo, String> {
 /// The corrections that put a file back after several repairs, read from the ledgers of all of
 /// them, taking the file the ledger spoke of first.
 pub fn from_ledgers(ledgers: &[PathBuf]) -> Result<Undo, String> {
-    Ok(Rounds::read(ledgers)?.whole())
+    Ok(Rounds::read(ledgers)?.whole(false))
 }
 
 /// Every records file the ledgers of a campaign hold rounds of, each spelled once.
@@ -3695,6 +3727,75 @@ mod tests {
             .map(|p| p.display().to_string())
             .collect();
         assert_eq!(others, vec!["f.jsonl"]);
+    }
+
+    /// The same entries read forward, which is what a replay writes: the newest round's value of a field
+    /// wins, a field the newest round took out is expected gone rather than back to what an earlier one
+    /// found, and the rounds of the sibling file stay out of the write exactly as they do for an undo.
+    #[test]
+    fn a_replay_folds_each_file_to_the_newest_value_its_rounds_left() {
+        let d = dir();
+        let led = |name: &str, body: &str| {
+            put(&d.path().join(name), body);
+            d.path().join(name)
+        };
+        // One round of one file, two fields: `q` rewritten and `tag` taken out, and a second round of
+        // the same record saying something the first does not, so the fold has an order to keep.
+        let first = led(
+            "first.jsonl",
+            concat!(
+                "{\"at\":1,\"file\":\"e.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[\
+                 {\"field\":\"q\",\"before\":\"first\",\"after\":\"one\",\"added\":false}]}\n",
+                "{\"at\":2,\"file\":\"/here/e.jsonl\",\"line\":2,\"key\":{\"id\":2},\"changes\":[\
+                 {\"field\":\"q\",\"before\":\"second\",\"after\":\"two\",\"added\":false},\
+                 {\"field\":\"tag\",\"before\":\"T\",\"after\":\"!\",\"gone\":true}]}\n",
+            ),
+        );
+        let later = led(
+            "later.jsonl",
+            concat!(
+                "{\"at\":4,\"file\":\"e.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[\
+                 {\"field\":\"q\",\"before\":\"one\",\"after\":\"last\",\"added\":false}]}\n",
+                "{\"at\":5,\"file\":\"f.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[\
+                 {\"field\":\"q\",\"before\":\"third\",\"after\":\"now\",\"added\":false}]}\n",
+            ),
+        );
+        let got = Rounds::read(&[later, first]).unwrap();
+        let back = got.undo(Path::new("here/e.jsonl"), false).unwrap();
+        let on = got.replay(Path::new("here/e.jsonl"), false).unwrap();
+        assert_eq!(on.key, vec![String::from("id")]);
+        // Read back, the record goes to what the oldest round found and the field the round took out
+        // comes back; read forward, it stays with what the newest left and the field stays gone.
+        assert_eq!(
+            back.fixes[0].fields,
+            vec![(String::from("q"), Value::Set(br#""first""#.to_vec()))],
+            "{:?}",
+            back.fixes[0]
+        );
+        assert_eq!(
+            back.fixes[1].fields,
+            vec![
+                (String::from("q"), Value::Set(br#""second""#.to_vec())),
+                (String::from("tag"), Value::Set(br#""T""#.to_vec())),
+            ],
+            "{:?}",
+            back.fixes[1]
+        );
+        assert_eq!(
+            on.fixes[0].fields,
+            vec![(String::from("q"), Value::Set(br#""last""#.to_vec()))],
+            "the later round's value wins a replay"
+        );
+        assert_eq!(
+            on.fixes[1].fields,
+            vec![
+                (String::from("q"), Value::Set(br#""two""#.to_vec())),
+                (String::from("tag"), Value::Remove),
+            ],
+            "a field the newest round took out is taken out again"
+        );
+        let others: Vec<String> = on.others.iter().map(|p| p.display().to_string()).collect();
+        assert_eq!(others, vec!["f.jsonl"], "the sibling keeps its own rounds");
     }
 
     /// A round that recorded an entry without naming its file is the ordinary single repair, and a

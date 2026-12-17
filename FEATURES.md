@@ -568,7 +568,8 @@ keyboard shortcuts.
   left alone, counted, and said in the line that counts the run. The result is read back and checked
   before the file is swapped, a file
   the system marks read-only is not swapped at all unless `--force` says so,
-  `--ledger FILE` records every change so `--revert LEDGER` puts the old values back, `--dry-run`
+  `--ledger FILE` records every change so `--revert LEDGER` puts the old values back and `--replay
+  LEDGER` puts the values its rounds left back on, `--dry-run`
   reports without writing, and running a repair again changes nothing. The report names the shape a
   round moved too: the fields it put into records that never held them, and the ones an undo took
   out again, each with the records it happened in. `--json` says them as `added_fields` and
@@ -608,6 +609,19 @@ keyboard shortcuts.
   which is a campaign read back from its own folder, and a file that cannot be found is skipped with
   its name said rather than written. The run exits 1 when any file was left standing, so a campaign
   that came back except for one does not read as though all of it had.
+  **`--replay LEDGER`** reads the same rounds the other way: an undo writes back what the oldest round
+  found there and a replay writes what the newest round that spoke of each field left there, taking out
+  the field the newest round took out. That is the half no patch file carries — a patch can say what a
+  field is to be told and never that a field is to go — so the drift made of a column a round removed,
+  which `ledger --files --patch-dir` can only count back, has an answer that needs nothing but the
+  ledger the campaign already left behind: no patch kept, no round remembered, one command. It is
+  repeated per ledger like `--revert`, with the newest value winning, and takes its corrections and its
+  key from the ledgers, so `--patches`, `--key` and `--revert` are refused in the same run because one
+  command reads a ledger one way. Unlike an undo it accepts `--no-add`, since a replay writes what a
+  round chose to write and a field the records lost should be reported rather than quietly grown back.
+  `--dry-run`, `--verify`, `--in-place` and `--all-files` are the same questions, `--json` names the
+  ledgers under `replay`, the counts line says `replayed` where an undo says `restored`, and running it
+  again changes nothing.
   Several **TARGET** files at once is the same walk in the other direction, because one patch set
   commonly corrects a folder of corpora: each file is repaired with a write of its own, its report is
   printed under the file it counts, and its rounds go into the one `--ledger` the command names — the
@@ -709,6 +723,10 @@ keyboard shortcuts.
   to say is said instead of written wrong: a record the file dropped, which a patch finds by key and cannot
   make, and a field a round took out, which a patch can set but never remove, are counted back as the fields
   only an undo takes out again, and a drift of nothing else leaves no file and no folder behind.
+  Where the drift is made of either, the report names the run that carries all of it —
+  `repair TARGET --replay LEDGER… --in-place` — so the removal a patch line cannot spell is closed from
+  the ledger beside the file, and applying the patch on its own, which leaves the field standing, is a
+  choice the report says it is.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,
   before and after) and writes nothing until asked, then repairs through a temp file with a ledger
