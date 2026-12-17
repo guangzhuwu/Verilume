@@ -395,8 +395,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Each file gets its rounds, entries, records and changes, then either
         that it holds what its rounds left or the records that say otherwise
         and the ones no longer in it, and a file that went away is said to be
-        not there. It writes nothing, and exits 1 when any file drifted or is
-        missing and 2 when one could not be read.
+        not there. A file that says what the oldest round found, rather than
+        what the newest left, is said to look undone, which is the difference
+        between rerunning the rounds and trusting the ledger. It writes
+        nothing, and exits 1 when any file drifted or is missing and 2 when one
+        could not be read.
 
   ask FILE QUESTION... [--plan] [--json] [--provider ID] [--model M]
           [--url URL] [--workspace ID] [--steps N] [--settings FILE]
@@ -3553,6 +3556,18 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 continue;
             }
             drift += 1;
+            // A file that says what the oldest round found rather than what the newest left is a
+            // campaign someone undid, which is a different finding from a value nobody wrote: knowing
+            // which of the two it is decides whether the rounds need rerunning or the ledger needs
+            // trusting. Asked only of a file that drifted, because it means reading the file again.
+            let undone = !state.before.is_empty()
+                && crate::repair::verify(
+                    &target,
+                    &state.before,
+                    &got.key,
+                    crate::repair::Rule::default(),
+                )
+                .is_ok_and(|earlier| earlier.is_ok());
             if json() {
                 writeln!(
                     out,
@@ -3565,6 +3580,7 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                         "changes": state.changes,
                         "there": true,
                         "ok": false,
+                        "undone": undone,
                         "says_otherwise": check.wrong,
                         "not_in_file": check.absent.iter().map(|f| &f.key_json).collect::<Vec<_>>(),
                     })
@@ -3585,7 +3601,14 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 (n, 0) => says(n),
                 (n, m) => format!("{}, {m} not in the file", says(n)),
             };
-            writeln!(out, "{where_} — {parts}")?;
+            // Said as a finding about the file rather than an accusation: a campaign that was undone
+            // on purpose and one whose output was replaced by an older copy look the same from here.
+            let tail = if undone {
+                "; it says what the rounds found there, which is what an undo leaves"
+            } else {
+                ""
+            };
+            writeln!(out, "{where_} — {parts}{tail}")?;
             let _ = named(
                 check.wrong.iter().map(|k| format!("says otherwise: {k}")),
                 bad,
@@ -9030,6 +9053,39 @@ mod tests {
             "{out}"
         );
         assert!(!out.contains("records files:"), "{out}");
+        // A file that says what the rounds found, rather than what the newest of them left, is a
+        // campaign someone undid — a different finding from a value nobody wrote, because the answer is
+        // to trust the ledger instead of rerunning the rounds.
+        let (code, _, err) =
+            run_args(&["repair", &a, "--revert", &l1, "--revert", &l2, "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, _) = run_args(&["ledger", &l1, &l2, "--files"]);
+        assert_eq!(code, 1, "{out}");
+        assert!(
+            out.contains(
+                "a.jsonl”: 2 rounds, 3 entries, 2 records, 3 changes — \
+                 2 records say otherwise; it says what the rounds found there"
+            ),
+            "{out}"
+        );
+        let rows: Vec<serde_json::Value> = run_args(&["ledger", &l1, &l2, "--files", "--json"])
+            .1
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("one record per file"))
+            .collect();
+        assert_eq!(rows[0]["undone"], serde_json::Value::Bool(true));
+        // Restoring the drift keeps the finding a drift without that answer: the file now says a value
+        // no round of the campaign ever wrote.
+        std::fs::write(
+            &a,
+            b"{\"id\":1,\"q\":\"LAST\"}\n{\"id\":2,\"q\":\"HACKED\"}\n",
+        )
+        .unwrap();
+        let (_, out, _) = run_args(&["ledger", &l1, &l2, "--files"]);
+        assert!(
+            !out.contains("it says what the rounds found there"),
+            "{out}"
+        );
         // A file that cannot be opened is a file this run cannot vouch for, which is a refusal rather
         // than a finding about what it says.
         std::fs::create_dir(&b).unwrap();

@@ -641,14 +641,19 @@ pub struct FileState {
     /// What the rounds left the file saying: every record they touched, with the value the newest
     /// round that wrote the field gave it, which is what a reconciliation asks the file.
     pub left: Vec<Fix>,
+    /// What the file said before the oldest round spoke of it, which is the second question a drifted
+    /// file is asked: a file that says this instead of either is a campaign a person undid rather than
+    /// one someone edited after it.
+    pub before: Vec<Fix>,
 }
 
 /// What a campaign's ledgers say about each records file they hold rounds of, oldest round first,
 /// which is the question [`audit`] does not ask: an audit judges a round by what it recorded, while a
 /// reconciliation asks what the rounds add up to and, in the caller, whether the file still says so.
-/// Two rounds that both wrote one field of one record leave one expectation, because the newer value
-/// is what the campaign ended with. Files whose entries name no file are left out, as an undo of the
-/// whole campaign leaves them out: the ledger cannot say which file it was run on.
+/// The entries are folded twice, once each way: newest value winning for what the campaign left, oldest
+/// for what it found, so two rounds that both wrote one field leave one expectation apiece rather than
+/// a contradiction. Files whose entries name no file are left out, as an undo of the whole campaign
+/// leaves them out: the ledger cannot say which file it was run on.
 pub fn campaign_state(ledgers: &[PathBuf]) -> Result<Campaign, String> {
     let rounds = rounds(ledgers)?;
     let mut folds: Vec<Group> = Vec::new();
@@ -660,10 +665,28 @@ pub fn campaign_state(ledgers: &[PathBuf]) -> Result<Campaign, String> {
             }
         }
     }
+    let mut backs: Vec<Group> = Vec::new();
+    for round in &rounds {
+        for group in &round.groups {
+            let here = Group::of(&mut backs, group.target.clone());
+            for fix in &group.fixes {
+                here.fold(fix);
+            }
+        }
+    }
     let mut files: Vec<FileState> = Vec::new();
     for group in folds {
         let Some(file) = group.target else { continue };
         let records = group.fixes.len() as u64;
+        let before = backs
+            .iter()
+            .find(|have| {
+                have.target
+                    .as_ref()
+                    .is_some_and(|have| same_target(have, &file))
+            })
+            .map(|have| have.fixes.clone())
+            .unwrap_or_default();
         files.push(FileState {
             file,
             rounds: 0,
@@ -671,6 +694,7 @@ pub fn campaign_state(ledgers: &[PathBuf]) -> Result<Campaign, String> {
             records,
             changes: 0,
             left: group.fixes,
+            before,
         });
     }
     // The counts come from the entries rather than from the fold, which states each record once: a
@@ -3367,6 +3391,17 @@ mod tests {
         assert_eq!(names, vec!["e.jsonl", "f.jsonl"]);
         let e = &got.files[0];
         assert_eq!((e.rounds, e.entries, e.records, e.changes), (2, 4, 2, 5));
+        // The same entries read backward: what the oldest round found, with a field it added expected
+        // to be gone, which is the state an undo leaves rather than the one a campaign ended on.
+        assert_eq!(
+            e.before[0].fields,
+            vec![
+                (String::from("q"), Value::Set(b"\"a\"".to_vec())),
+                (String::from("tag"), Value::Remove),
+            ],
+            "{:?}",
+            e.before[0]
+        );
         assert_eq!(e.left.len(), 2, "{:?}", e.left);
         assert_eq!(e.left[0].key, vec![String::from("n1")]);
         assert_eq!(

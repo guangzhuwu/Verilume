@@ -196,7 +196,10 @@ All notable changes to BigText. Each release on
   value the campaign ended with instead of twice, once per stale one. Each file gets a line of its
   rounds, entries, records and changes, then either that it holds what its rounds left or the records that
   say otherwise and the ones no longer in the file; a file that cannot be found, beside its own name or
-  the ledger's folder or here, is said not to be there rather than to be clean. It writes nothing, gives
+  the ledger's folder or here, is said not to be there rather than to be clean. Drift comes in two kinds
+  and the line says which: a file that says what the oldest round found rather than what the newest left
+  is marked as looking undone, so a campaign that was reverted is told apart from a corpus that was
+  edited. It writes nothing, gives
   `--json` one record per file, and exits 1 on drift or a missing file, 2 on a file it could not open.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change

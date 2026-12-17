@@ -689,7 +689,9 @@ keyboard shortcuts.
   whose older one is a guaranteed complaint. A file that drifted names the records that say otherwise and
   the ones no longer in it, a file that is not where the ledger read it is — nor beside the ledger, nor
   under its own name here — is said not to be there rather than to be clean, and the run exits 1 on any of
-  those, 2 on a file it could not open. It is the check a campaign ends with and the one a scheduled job
+  those, 2 on a file it could not open. Drift is not one finding but two, and the line says which: a
+  file that says what the oldest round found rather than what the newest left is marked as looking
+  undone, which is the difference between a campaign worth rerunning and a ledger worth trusting. It is the check a campaign ends with and the one a scheduled job
   runs on a corpus: `--json` gives one record per file, so a folder's drift is a list rather than a page.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,

@@ -260,8 +260,10 @@ that both corrected `{"id":1}` are checked once rather than twice. Each file get
 rounds, entries, records and changes, then either that it holds what its rounds left or the records that
 say otherwise and the ones no longer in the file, and a file that is not where the ledgers read it was —
 or beside the ledger that recorded it, or under its own name here — is said to be not there rather than
-clean. It writes nothing, and exits 1 when a file drifted or went missing and 2 when one could not be
-read; `--json` gives one record per file, and a run over one file prints no closing count. A round whose
+clean. A file that says what the oldest round found rather than what the newest left is called out as
+looking undone, which is the difference between a campaign to rerun and a ledger to trust; `--json`
+says so as `undone`. It writes nothing, and exits 1 when a file drifted or went missing and 2 when one
+could not be read; `--json` gives one record per file, and a run over one file prints no closing count. A round whose
 entries name no file is left out, as `--revert --all-files` leaves it out, so a folder of hand-written
 ledgers says so instead of reconciling nothing.
 `case CASE add` creates the case file when it is missing (`--title TEXT` names it) and adds `N`
