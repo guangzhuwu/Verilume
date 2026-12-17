@@ -207,7 +207,7 @@ All notable changes to BigText. Each release on
   already: each file that disagrees gets a patch in DIR holding, for each record it disagrees about, the key
   as the round spelled it and the bytes the newest round left each of its fields saying, so
   `repair TARGET --patches DIR/x.patch.jsonl --in-place` puts back what the file lost and the next audit
-  agrees. A patch is named for the records file it answers, with `-2` on the name when two of them share
+  agrees — and each drifted file prints that command ready to copy, the way a merge prints its undos. A patch is named for the records file it answers, with `-2` on the name when two of them share
   one, and one already in DIR is refused until `--force`. A record the file dropped and a field a round took
   out are beyond what any patch can say, so they are counted back as the fields only an undo takes out
   again, and a drift of nothing else writes no file and no folder. Without it the run writes nothing;

@@ -269,7 +269,8 @@ and what the newest round left each of that record's fields saying, spelled with
 rebuilt from parsed values would say `2` where the round left `2.0`, and the next audit would find the
 same drift again. Each patch is named for the records file it answers, so `x.jsonl` gives
 `x.patch.jsonl` and `-2` goes on the name when two records files of one name are in one campaign, and
-applying one is an ordinary `repair TARGET --patches DIR/x.patch.jsonl --in-place`. Two findings are
+applying one is an ordinary `repair TARGET --patches DIR/x.patch.jsonl --in-place` — which each drifted
+file prints ready to copy, the way a merge prints the undo of every file it folded. Two findings are
 beyond any patch and are left out of it rather than written wrong: a record the file no longer holds,
 which a patch finds by key and cannot make, and a field the rounds took out, which a patch has no way to
 say — those fields are counted back as the ones only an undo takes out again, and a file whose drift is

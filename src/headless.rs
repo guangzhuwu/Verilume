@@ -403,8 +403,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         answers the drift as well as finding it: each file that disagrees gets
         a patch file in DIR holding the record's key and what the newest round
         left each of its fields saying, spelled as the round spelled it, named
-        for the records file and with -2 added when two of them share a name,
-        so --patch FILE can put the same values back. A record the file no
+        for the records file and with -2 added when two of them share a name, and the
+        line for each file prints the repair command that applies it, so
+        --patch FILE can put the same values back. A record the file no
         longer holds, and a field the rounds took out, are beyond any patch and
         are left out of it, so a file whose drift is made of nothing else gets
         no file. One already in DIR is refused without --force. Without
@@ -3878,9 +3879,12 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
             match (&at, &why) {
                 (Some(p), _) => {
                     let n = wrote.unwrap_or(0);
+                    let found = display_path(&target);
+                    // Named as the command the merge names its undo with, because the patch is only the
+                    // middle of an answer and a report a campaign reads should hand back the whole of it.
                     writeln!(
                         out,
-                        "  {} {} to {p}",
+                        "  put {} {} back with: bigtext-cli repair {found} --patches {p} --in-place",
                         n,
                         word(n as u64, "record", "records")
                     )?;
@@ -9447,10 +9451,9 @@ mod tests {
         let pd = here("patches");
         let (code, out, _) = run_args(&["ledger", &l, "--files", "--patch-dir", &pd]);
         assert_eq!(code, 1, "{out}");
-        assert!(
-            out.contains(&format!("  2 records to {pd}/a.patch.jsonl")),
-            "{out}"
-        );
+        let head = format!("  put 2 records back with: bigtext-cli repair {a} --patches");
+        let tail = format!("{pd}/a.patch.jsonl --in-place");
+        assert!(out.contains(&head) && out.contains(&tail), "{out}");
         // The folder is made by the patch that needs it, and the patch holds what the round left, byte
         // for byte: a patch rebuilt from parsed values would say `2` where the round said `2.0`, which
         // is the same finding the next audit makes again.
@@ -9510,10 +9513,9 @@ mod tests {
         let pd = here("patches");
         let (code, out, _) = run_args(&["ledger", &l1, &l2, "--files", "--patch-dir", &pd]);
         assert_eq!(code, 1, "{out}");
-        assert!(
-            out.contains(&format!("  1 record to {pd}/a.patch.jsonl")),
-            "{out}"
-        );
+        let head = format!("  put 1 record back with: bigtext-cli repair {a} --patches");
+        let tail = format!("{pd}/a.patch.jsonl --in-place");
+        assert!(out.contains(&head) && out.contains(&tail), "{out}");
         assert!(
             out.contains("  1 field, which only an undo takes out again"),
             "{out}"
