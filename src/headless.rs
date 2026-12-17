@@ -60,11 +60,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         items) with their types, counts, nulls, numbers and examples, as CSV.
   merge FILE FILE... [-o OUT]
         Log lines of all files in time order, each labelled with its file.
-  gaps FILE [--min 30s]
+  gaps FILE [--min 30s] [--top N]
         Places where the next timestamp is at least that much later (or
         earlier: the clock went back), with line numbers; --min in ms, s, m
-        or min, h or d (not M, which could be a month). Exit code 1 when
-        there are none.
+        or min, h or d (not M, which could be a month). --top N lists the
+        first N and says how many were left out. A file with more gaps than
+        the scan lists at all is said on stderr, so the list is never
+        mistaken for a count. Exit code 1 when there are none.
   compare-logs A [B] [--a-from T] [--a-to T] [--b-from T] [--b-to T]
           [--top N] [-o OUT]
         Before and after (a deploy): log A against log B, or two time ranges
@@ -4716,14 +4718,20 @@ fn cmd_parquet(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(0)
 }
 
-fn cmd_gaps(args: &[String], out: &mut dyn Write) -> Res<i32> {
-    let a = Args::parse(args, &[], &["--min"])?;
+fn cmd_gaps(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &[], &["--min", "--top"])?;
     let [file] = &a.rest[..] else {
         return fail("needs FILE");
     };
     let min = a.opt(&["--min"]).unwrap_or("30s");
     let min_ms = crate::gaps::parse_duration(min)
         .ok_or_else(|| Fail(format!("not a duration: {min} (30s, 5m or 5min, 1h)")))?;
+    let top = match a.opt(&["--top"]) {
+        Some(n) => n
+            .parse::<usize>()
+            .map_err(|_| Fail(format!("not a count: {n}")))?,
+        None => usize::MAX,
+    };
     let (buf, _) = open(Path::new(file))?;
     let g = crate::gaps::scan(&buf, min_ms, &CancelToken::new(), None, |_| {})?.unwrap_or_default();
     // Line numbers, counted forward from gap to gap.
@@ -4737,7 +4745,7 @@ fn cmd_gaps(args: &[String], out: &mut dyn Write) -> Res<i32> {
         at = off;
         Ok(line + 1)
     };
-    for x in &g.gaps {
+    for x in g.gaps.iter().take(top) {
         let (a1, a2) = (line_of(x.before)?, line_of(x.after)?);
         // The times as the file writes them, as values and log → CSV give them.
         let time = |at, k| {
@@ -4750,6 +4758,24 @@ fn cmd_gaps(args: &[String], out: &mut dyn Write) -> Res<i32> {
             timestamp::format_delta(x.ms()),
             time(x.before, x.from),
             time(x.after, x.to)
+        )?;
+    }
+    // A list cut short is a sample, and a sample that does not say so reads as a census: the count
+    // left out is how big the trouble is, and the operator deciding whether to dig needs it.
+    if let Some(more) = g.gaps.len().checked_sub(top) {
+        if more > 0 {
+            writeln!(
+                err,
+                "bigtext gaps: … and {more} more of {} gaps",
+                g.gaps.len()
+            )?;
+        }
+    }
+    if g.capped {
+        writeln!(
+            err,
+            "bigtext gaps: the scan stops listing at {} gaps, so the file has more than that",
+            crate::gaps::GAPS_MAX
         )?;
     }
     Ok(if g.gaps.is_empty() { 1 } else { 0 })
@@ -5071,7 +5097,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "report" => cmd_report(rest, out),
         "sqldump" => cmd_sqldump(rest, out),
         "values" => cmd_values(rest, out),
-        "gaps" => cmd_gaps(rest, out),
+        "gaps" => cmd_gaps(rest, out, err),
         "traces" => cmd_traces(rest, out),
         "parquet" => cmd_parquet(rest, out),
         "patterns" => cmd_patterns(rest, out),
@@ -7898,6 +7924,18 @@ mod tests {
         // M could be a month: minutes are m or min.
         assert_eq!(run_args(&["gaps", "--min", "1M", &log]).0, 2);
         assert_eq!(run_args(&["gaps", "--min", "1min", &log]).0, 0);
+        // A list the operator cut short still says what it left out, since the count left
+        // out is the size of the trouble.
+        let many = file(
+            &d,
+            "many.log",
+            b"2024-05-01 10:00:00 a\n2024-05-01 10:01:00 b\n2024-05-01 10:02:00 c\n",
+        );
+        let (code, shown, note) = run_args(&["gaps", &many, "--top", "1"]);
+        assert_eq!(code, 0, "{note}");
+        assert_eq!(shown.lines().count(), 1, "{shown}");
+        assert_eq!(note, "bigtext gaps: … and 1 more of 2 gaps\n", "{note}");
+        assert_eq!(run_args(&["gaps", &many, "--top", "x"]).0, 2);
         // The times as the file writes them.
         let iso = file(
             &d,

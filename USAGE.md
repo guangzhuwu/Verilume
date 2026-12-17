@@ -73,7 +73,7 @@ bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL |
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
 bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force]
                                                                 a repair's undo records, read or folded into one
-bigtext-cli gaps FILE [--min 30s]                              time gaps, with line numbers
+bigtext-cli gaps FILE [--min 30s] [--top N]                    time gaps, with line numbers
 bigtext-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
 bigtext-cli compare-logs BEFORE AFTER [--top N]                 before / after a deploy, as Markdown
 bigtext-cli traces FILE [--sort slowest|errors|spans|start] [--top N]  distributed traces (OTLP, Jaeger, Zipkin JSON) as CSV

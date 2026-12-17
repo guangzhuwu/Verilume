@@ -87,6 +87,9 @@ All notable changes to BigText. Each release on
   fields… → Compare shapes with…** does the same over the open document and any JSON file picked:
   the differences are listed under the fields, with the records that held each one, so a round's
   output is read where its fields were already being read.
+- **`bigtext-cli gaps --top N`** lists the first N gaps of a log instead of every one: a service
+  whose clock drifted has thousands of quiet stretches, and the report is read on a terminal. The
+  count of the ones left out goes to stderr, so a sample never reads as a census.
 - **`bigtext-cli ledger` reads a campaign's undo records back** without opening the records file:
   for each ledger it names the file the round repaired and says whether that file is still there,
   the key its records were found by, how many records and which fields an undo can put back, when
@@ -172,6 +175,11 @@ All notable changes to BigText. Each release on
   the top. It names twenty of each kind and then how many were left out, the shape `--verify`
   already used, and the line that totals the run now says how many fields were refused — a round
   kept to `--no-add` that wrote nothing has to read as one that was refused, not as one that ended.
+
+- **`bigtext-cli gaps` hid that its list can stop early**: the scan records a million gaps at most
+  and marks the result, but no reader of the text report saw the mark, so a log with ten million
+  gaps and a log with exactly a million printed the same thing. Where the list stopped is now said
+  on stderr.
 
 - **Chinese in file names was thin and blurred**: when the interface needed a system font for
   characters its built-in fonts lack, the Mac's list began with a font that is no longer there
