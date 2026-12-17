@@ -80,7 +80,11 @@ All notable changes to BigText. Each release on
   standing. Such a run refuses `-o` and needs `--in-place`, `--dry-run` or `--verify`, and it says a
   TARGET that is not there before it writes any file, so a mistyped last name costs a campaign nothing.
   `*` and `?` reach the records files the way they reach the patches, and a file two names both match is
-  repaired once.
+  repaired once. Either walk closes with the counts behind its exit code — `3 records files: 2 took a
+  change or already had it, 1 refused` — because forty per-file reports state a code only by example and
+  nobody counts forty of them by eye; the line separates the files that took nothing, that disagree under
+  `--verify`, that are no longer where the ledgers read them, that the run refused to write, and the
+  corrections none of them holds, and `--json` leaves it out, since its output is one record per file.
   **`repair --verify`** answers the question a campaign asks once its rounds are merged: does the
   file say what the corrections say? It writes nothing, names the keys that still disagree, the
   ones no record holds and the ones whose record went away after the ledger wrote them, and exits
@@ -89,7 +93,10 @@ All notable changes to BigText. Each release on
   the values the ledger put back. Asked of several files at once, it counts a correction of a record
   another of them holds as nothing this file is to disagree with, because a patch written across a
   folder names records that live in some of its files; what still disagrees, and what its ledger says
-  was there and is gone, are failures either way.
+  was there and is gone, are failures either way. The corrections no file of the run holds are named
+  once for the whole of it, which is the finding no single report can make: a mistyped id is missed by
+  every file alike, so a folder where each of them agrees still says nothing about whether the patch
+  was right — and the run exits 1 on those keys.
   **`repair --no-add`** is the rule for a campaign whose patches were written by hand: a patch field
   the record never had cannot prove it was meant as a new one, so it is refused and named on stderr
   with the patch file and line that asked for it and, when one of the record's own fields is that

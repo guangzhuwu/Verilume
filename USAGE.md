@@ -163,6 +163,12 @@ of each under its name. It needs `--in-place`, `--dry-run` or `--verify`, becaus
 several files cannot come out of one stdout as though they were one stream, and it refuses `-o`.
 A file the ledgers name that is no longer there is reported as skipped rather than written, and the
 run exits 1 when any file was left standing, which is a campaign that came back except for one.
+Any run over several files closes with the counts behind that code: `3 records files: 2 took a change
+or already had it, 1 refused`, with `took nothing` for a file with no correction of its own, `do not`
+for a file that disagrees under `--verify`, `not there` for a file no longer where the ledgers read
+it, `refused` for a file the run would not write as asked, and `1 correction none of them holds` for
+a correction no file of the run has a record of. `--json` leaves the line out, because
+a sentence among one record per file is a parse error.
 Several TARGETs at once is the same walk in the other direction, because one patch set commonly
 corrects a folder of corpora: `repair a.jsonl b.jsonl --patches p.jsonl --in-place --ledger
 camp.jsonl` repairs each file with a write of its own, prints each report under its name, and appends
@@ -174,7 +180,9 @@ needs `--in-place`, `--dry-run` or `--verify` and refuses `-o`, for the same rea
 and a TARGET that is not there is said before any file is written, so a mistyped last name costs the
 campaign nothing. Asked of several files, `--verify` counts a correction of a record another of them
 holds as nothing this file can disagree with, which is what a folder corrected by one patch set reads
-clean by; asked of one file it keeps asking whether every correction reached it.
+clean by; the corrections no file of the run holds are named once for the whole of it, since a mistyped
+id in a patch is invisible in each report taken alone — every file agrees, and nothing was repaired.
+Such a run exits 1. Asked of one file, `--verify` keeps asking whether every correction reached it.
 A name of TARGET, `--patches` or `--revert`
 can carry `*` and `?`, which is how the files of a campaign are given at once; a pattern that
 matches the records file among the patches is refused with that file named. `--dry-run` reports and
@@ -248,7 +256,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
 | 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
-| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, only a disagreement or a record its ledger says was there is gone), `case check` (a line not in place or not checked) |
+| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
 The commands that write a converted or reordered file (`convert`, `sort`, `uniq`, `transform`,

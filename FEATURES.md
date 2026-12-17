@@ -616,6 +616,13 @@ keyboard shortcuts.
   `--verify`, and a TARGET that is not there is said before any file is written, so a mistyped last
   name costs the campaign nothing. `*` and `?` reach the records files the way they reach the patches,
   and a file two names both match is repaired once.
+  Either way the run closes with the counts behind its exit code — `3 records files: 2 took a change
+  or already had it, 1 refused` — separating the files that took nothing, that disagree under
+  `--verify`, that are no longer where the ledgers read them, that it refused to write, and the
+  corrections none of them holds, because
+  forty per-file reports state the code only by example and nobody counts forty of them by eye.
+  `--json` leaves the line out, since its output is one record per file and a sentence among them is a
+  parse error.
   **`--verify`** asks the question after the rounds are merged: does the file say what the
   corrections say? It writes nothing and names the keys that still disagree, the ones no record
   holds, and the ones whose record went away after the ledger wrote them (`--json` for one record
@@ -623,6 +630,9 @@ keyboard shortcuts.
   decides on. Asked of several files at once, it counts a correction of a record another of them holds
   as nothing this file is to disagree with, since a patch written across a folder names records that
   live in some of its files; a disagreement and a record its ledger says was there are still failures.
+  The corrections **no file of the run** holds are named once for the whole of it, which is the finding
+  no single file can make: a mistyped id is missed by every report alike, so forty files each agreeing
+  say nothing about whether the patch was right — and the run exits 1 on those keys anyway.
   **`--no-add`** is the rule that keeps a misspelling in a patch from becoming a field of its own: a
   patch field the record never had is refused and named on stderr with the patch file and line that
   asked for it, and with the field of the record whose spelling it came closest to — the difference

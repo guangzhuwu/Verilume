@@ -306,7 +306,10 @@ COMMAND --help (or -h) prints only that command's part of this help;
         spelled out or reached by * and ?, is corrected in one pass, each
         file with its own write, its own report under its name and its own
         rounds in the one --ledger; such a run writes no -o and asks for
-        --in-place, --dry-run or --verify. --patches can
+        --in-place, --dry-run or --verify. A run over several files closes
+        with a count of the ones it settled, took nothing, could not find and
+        refused, which is its exit code said in words; --json leaves the line
+        out, because a sentence among records is a parse error. --patches can
         be given more than once, and the files are merged into one set of
         corrections before the target is read, so the rounds of a campaign
         are applied with a single pass; two files that say different things
@@ -340,7 +343,10 @@ COMMAND --help (or -h) prints only that command's part of this help;
         writes nothing; --verify asks the other question, whether the file
         says what the corrections say, and names the keys that disagree or
         are gone. Asked of several files, it counts a correction of a record
-        another of them holds as nothing this file is to disagree with. --no-add keeps a patch from
+        another of them holds as nothing this file is to disagree with, and
+        names once, for the run, the corrections no file of it holds — which
+        is where a mistyped id in a patch is caught rather than excused by
+        every file apart. --no-add keeps a patch from
         giving a record a field it never had, which is how a misspelling in
         a patch quietly grows the schema of a campaign: the field is named on
         stderr with the patch file and line that asked for it and the field of
@@ -359,7 +365,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         one record with the counts, every change and every refusal.
         Without -o, --in-place or --dry-run the repaired records are the
         stdout, so the report goes to stderr. Exit code 1 when no key matched,
-        when --verify finds a correction the file does not hold, or, under
+        when --verify finds a correction the file does not hold, when a run over
+        several files finds a correction none of them holds, or, under
         --all-files, when a file the ledgers named could not be put back.
 
   ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force]
@@ -2523,13 +2530,25 @@ fn field_list(lists: &[&str]) -> Vec<String> {
 /// report of a run goes to `out`, except when stdout is the repaired records themselves, and then
 /// to `err`, so a script reading records never has the counts of the run mixed into them.
 fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
-    repair_one(args, out, err, false)
+    repair_one(args, out, err, false, None)
 }
 
 /// `whole` says this run is one file of a several-file command the same run is finishing at once: the
 /// other files are still to come rather than left standing, and a counts line has to say which file it
 /// counts.
-fn repair_one(args: &[String], out: &mut dyn Write, err: &mut dyn Write, whole: bool) -> Res<i32> {
+///
+/// `shared` is handed to a checked run whose every file is asked about the same corrections, which is
+/// a run reading patches rather than a campaign undo, where each file's rounds are its own. The keys
+/// this file holds no record of go into it, and the list is left out of this file's report: a patch
+/// across a folder names records that live in some of its files, so only the whole run can say
+/// whether a key belongs to a sibling or to no file at all.
+fn repair_one(
+    args: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    whole: bool,
+    mut shared: Option<&mut Vec<String>>,
+) -> Res<i32> {
     let a = Args::parse(
         args,
         &[
@@ -2822,7 +2841,14 @@ fn repair_one(args: &[String], out: &mut dyn Write, err: &mut dyn Write, whole: 
                 .filter(|f| !f.present)
                 .map(|f| f.key_json.clone())
                 .collect();
-            list(&gone, "not in the file")?;
+            match shared.as_mut() {
+                // A key with no record here says nothing about this file when the run asked every
+                // file the same question: it belongs to a sibling, or to no file of the run at all,
+                // and only the whole of it can tell which. Listing it in every report of the folder
+                // buries the one that matters.
+                Some(missing) => missing.extend(gone),
+                None => list(&gone, "not in the file")?,
+            }
             let lost: Vec<String> = check
                 .absent
                 .iter()
@@ -3151,7 +3177,10 @@ fn repair_one(args: &[String], out: &mut dyn Write, err: &mut dyn Write, whole: 
 
 /// Repairs each of the records files a run named, one write each, in the order it named them. The
 /// options are handed to every file with one TARGET at a time put back on the end, which is how a
-/// glob and the folder it stands for share a key, a rule and a ledger. A file the run cannot write
+/// glob and the folder it stands for share a key, a rule and a ledger. The run closes with a count of
+/// what it did with the files, since forty per-file reports say the code only by example. A check of
+/// patch corrections hands every file the same list, so the run also names — once, rather than in each
+/// report — the corrections no file of it holds, and fails on those. A file the run cannot write
 /// refuses the whole command with 2, the way a campaign undo does; otherwise the run exits 1 when no
 /// file took a correction, or — checking rather than writing — when any file still disagrees.
 fn repair_targets(
@@ -3169,19 +3198,35 @@ fn repair_targets(
         .map(|(_, arg)| arg.clone())
         .collect();
     let checking = args.iter().any(|arg| arg == "--verify");
-    let mut refused = false;
-    let mut settled = false;
-    let mut disagreed = false;
+    // A run of patches asks every file the same question, so the keys none of them holds is the run's
+    // own finding; a campaign undo asks each file about the rounds that file wrote, and a key one of
+    // them misses is that file's business alone.
+    let by_ledger = args.iter().any(|arg| arg == "--revert");
+    let shared = checking && !by_ledger;
+    let mut tally = Tally::default();
+    let mut gaps: Vec<String> = Vec::new();
+    let mut first = true;
     for named in targets {
         let mut run = each.clone();
         run.push(named.display().to_string());
-        match repair_one(&run, out, err, true) {
-            Ok(0) => settled = true,
-            Ok(_) => disagreed = true,
+        let mut miss = Vec::new();
+        match repair_one(&run, out, err, true, shared.then_some(&mut miss)) {
+            Ok(0) => tally.ok += 1,
+            Ok(_) => tally.none += 1,
             Err(Fail(m)) => {
                 let _ = writeln!(err, "bigtext repair: {m}");
-                refused = true;
+                tally.refused += 1;
             }
+        }
+        if shared {
+            gaps = match first {
+                true => miss,
+                false => gaps
+                    .into_iter()
+                    .filter(|key| miss.iter().any(|k| k == key))
+                    .collect(),
+            };
+            first = false;
         }
     }
     // A run naming some of the files a campaign holds rounds of leaves the others standing, which is
@@ -3199,9 +3244,27 @@ fn repair_targets(
             alone.join(", ")
         );
     }
-    Ok(if refused {
+    // The corrections no file of the run holds are the finding no report of a single file can make,
+    // and they are why a folder where every file agrees can still leave the run at 1: a mistyped id,
+    // or a record that went away, reads as clean for each file taken on its own.
+    tally.gap = gaps.len();
+    if !gaps.is_empty() && !json() {
+        let _ = named(
+            gaps.iter()
+                .map(|key| format!("no file of this run holds: {key}")),
+            gaps.len(),
+            "  ",
+            out,
+        );
+    }
+    tally.tell(out, checking, targets.len());
+    Ok(if tally.refused > 0 {
         2
-    } else if if checking { disagreed } else { !settled } {
+    } else if if checking {
+        tally.none > 0 || tally.gap > 0
+    } else {
+        tally.ok == 0
+    } {
         1
     } else {
         0
@@ -3210,9 +3273,10 @@ fn repair_targets(
 
 /// Puts every records file a campaign holds rounds of back, one write each, in the order the ledgers
 /// first name them. Each file gets the report the single-file undo gives it, with its name in front,
-/// because a run that prints four counts lines has to say which file each one counts. The run refuses
-/// outright with 2 when one of its files cannot be read at all; otherwise it exits 1 when a file was
-/// left standing, which is the whole campaign undone in none of them, and 0 otherwise.
+/// because a run that prints four counts lines has to say which file each one counts, and the run
+/// closes with the count of files it settled against the ones it could not reach. It refuses outright
+/// with 2 when one of its files cannot be read at all; otherwise it exits 1 when a file was left
+/// standing, which is the whole campaign undone in none of them, and 0 otherwise.
 fn undo_campaign(
     files: &[PathBuf],
     ledgers: &[PathBuf],
@@ -3230,35 +3294,83 @@ fn undo_campaign(
     // that still disagrees, where one of those is enough for the campaign not to be clean. A file the
     // ledgers name but nobody can find leaves its rounds standing either way.
     let checking = each.iter().any(|arg| arg == "--verify");
-    let mut refused = false;
-    let mut settled = false;
-    let mut disagreed = false;
-    let mut missing = false;
+    let mut tally = Tally::default();
     for named in files {
         let Some(f) = campaign_target(named, ledgers) else {
             // A campaign whose outputs were archived or deleted leaves the ledger standing as the
             // record of what was done there, and which file cannot be reached is its useful half.
             let _ = writeln!(err, "skipped: {} is not there", display_path(named));
-            missing = true;
+            tally.gone += 1;
             continue;
         };
         let mut run = each.clone();
         run.push(f.display().to_string());
-        match repair_one(&run, out, err, true) {
-            Ok(0) => settled = true,
-            Ok(_) => disagreed = true,
+        match repair_one(&run, out, err, true, None) {
+            Ok(0) => tally.ok += 1,
+            Ok(_) => tally.none += 1,
             Err(Fail(m)) => {
                 let _ = writeln!(err, "bigtext repair: {m}");
-                refused = true;
+                tally.refused += 1;
             }
         }
     }
+    tally.tell(out, checking, files.len());
     let incomplete = if checking {
-        disagreed || missing
+        tally.none + tally.gone > 0
     } else {
-        !settled || missing
+        tally.ok == 0 || tally.gone > 0
     };
-    Ok(if refused { 2 } else { i32::from(incomplete) })
+    Ok(if tally.refused > 0 {
+        2
+    } else {
+        i32::from(incomplete)
+    })
+}
+
+/// What a run over several records files did with them, counted: the files it settled, the ones that
+/// took nothing or did not agree, the ones it could not find, the ones that refused, and the
+/// corrections none of them holds.
+#[derive(Default)]
+struct Tally {
+    ok: usize,
+    none: usize,
+    gone: usize,
+    refused: usize,
+    gap: usize,
+}
+
+impl Tally {
+    /// The exit code said in a line, because forty per-file reports state it only by example and
+    /// nobody counts forty of them by eye. A `--json` run is told nothing: its output is one record
+    /// per file, and a sentence among them is a parse error.
+    fn tell(&self, out: &mut dyn Write, checking: bool, total: usize) {
+        if json() || total < 2 {
+            return;
+        }
+        let (good, bad) = if checking {
+            ("say what their corrections say", "do not")
+        } else {
+            ("took a change or already had it", "took nothing")
+        };
+        let mut line = format!("{total} records files: {} {good}", self.ok);
+        if self.none > 0 {
+            line += &format!(", {} {bad}", self.none);
+        }
+        if self.gone > 0 {
+            line += &format!(", {} not there", self.gone);
+        }
+        if self.refused > 0 {
+            line += &format!(", {} refused", self.refused);
+        }
+        if self.gap > 0 {
+            line += &format!(
+                ", {} correction{} none of them holds",
+                self.gap,
+                if self.gap == 1 { "" } else { "s" }
+            );
+        }
+        let _ = writeln!(out, "{line}");
+    }
 }
 
 /// Where a file the ledger names can still be found: where the ledger spelled it, then under the
@@ -6804,6 +6916,7 @@ mod tests {
                     "  1 a: \"A\" -> \"FIXED\"\n",
                     "{two}: would repair 1 record of 1 (0 already said so, 1 not found, 0 of several records)\n",
                     "  1 a: \"C\" -> \"SEVEN\"\n",
+                    "2 records files: 2 took a change or already had it\n",
                 ),
                 one = one,
                 two = two,
@@ -6815,7 +6928,7 @@ mod tests {
         assert_eq!(read("one.jsonl"), was, "a dry run writes nothing");
         // The campaign itself: three files, one pass, one ledger holding the rounds of each.
         let camp = path("camp.jsonl");
-        let (code, _, err) = run_args(&[
+        let (code, report, err) = run_args(&[
             "repair",
             &one,
             &two,
@@ -6828,6 +6941,10 @@ mod tests {
             "--bak",
         ]);
         assert_eq!(code, 0, "{err}");
+        assert!(
+            report.contains("3 records files: 3 took a change or already had it"),
+            "{report}"
+        );
         assert_eq!(
             read("one.jsonl"),
             "{\"id\": 1, \"a\": \"FIXED\"}\n{\"id\": 2, \"a\": \"B\"}\n"
@@ -6856,6 +6973,33 @@ mod tests {
             3,
             "{report}"
         );
+        assert!(
+            report.contains("3 records files: 3 say what their corrections say"),
+            "{report}"
+        );
+        // A correction no file of the run holds is the one thing each of these reports cannot say
+        // about itself, so the misses a folder shares are not listed in every report — they are named
+        // once, by the run, and they are why the run does not exit 0 on files that each agree.
+        let ghost = file(&d, "ghost.jsonl", b"{\"id\": 99, \"a\": \"GONE\"}\n");
+        let (code, report, err) = run_args(&[
+            "repair",
+            &one,
+            &two,
+            &three,
+            "--patches",
+            &ghost,
+            "--verify",
+        ]);
+        assert_eq!(code, 1, "{err}");
+        assert!(
+            report.contains("no file of this run holds: {\"id\":99}"),
+            "{report}"
+        );
+        assert!(
+            report.contains("3 records files: 3 say what their corrections say, 1 correction none of them holds"),
+            "{report}"
+        );
+        assert_eq!(report.matches("not in the file").count(), 0, "{report}");
         assert_eq!(
             run_args(&["repair", &one, "--patches", &p, "--verify"]).0,
             1
@@ -6906,11 +7050,33 @@ mod tests {
         // Asked about two files, the same ledger answers for the one its rounds name and is refused for
         // the other, because writing the rounds of one file into a second is the damage no later read
         // points out.
-        let (code, _, err) = run_args(&["repair", &two, &one, "--revert", &lone, "--in-place"]);
+        let (code, report, err) =
+            run_args(&["repair", &two, &one, "--revert", &lone, "--in-place"]);
         assert_eq!(code, 2, "{err}");
         assert!(err.contains("none of those is"), "{err}");
+        assert!(
+            report.contains("2 records files: 1 took a change or already had it, 1 refused"),
+            "{report}"
+        );
         assert_eq!(read("one.jsonl"), was, "refused means untouched");
         assert_eq!(read("two.jsonl"), "{\"id\": 7, \"a\": \"C\"}\n");
+        // One file among several that contradicts its correction is the run's own reason to exit 1,
+        // which the closing line says in a count rather than in a report the reader must scan.
+        let (code, _, err) =
+            run_args(&["repair", &one, &two, &three, "--patches", &p, "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        std::fs::write(
+            d.path().join("three.jsonl"),
+            b"{\"id\": 1, \"a\": \"WRONG\"}\n",
+        )
+        .unwrap();
+        let (code, report, err) =
+            run_args(&["repair", &one, &two, &three, "--patches", &p, "--verify"]);
+        assert_eq!(code, 1, "{err}");
+        assert!(
+            report.contains("3 records files: 2 say what their corrections say, 1 do not"),
+            "{report}"
+        );
         // `*` and `?` reach the files of a folder the way they do the patch files of a campaign, and a
         // file two names both match is repaired once, which is a single-file report rather than a
         // campaign line with a name on it.
@@ -6928,6 +7094,16 @@ mod tests {
         ]);
         assert_eq!(code, 0, "{err}");
         assert!(report.starts_with("would repair"), "{report}");
+        assert!(
+            !report.contains("records files"),
+            "a file two names both match is one file, not a campaign: {report}"
+        );
+        // A machine reading one record per file is handed no sentence between them.
+        let (code, report, err) =
+            run_args(&["repair", &one, &two, "--patches", &p, "--dry-run", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(report.matches("\"file\":").count(), 2, "{report}");
+        assert!(!report.contains("records files"), "{report}");
         // What one output cannot do for several files is refused before any of them is touched.
         let out = path("out.jsonl");
         let (code, _, err) = run_args(&["repair", &one, &two, "--patches", &p, "-o", &out]);
@@ -6942,6 +7118,7 @@ mod tests {
             (2, true),
             "{err}"
         );
+        let held = read("one.jsonl");
         let (code, _, err) = run_args(&[
             "repair",
             &one,
@@ -6957,7 +7134,7 @@ mod tests {
         );
         assert_eq!(
             read("one.jsonl"),
-            was,
+            held,
             "a name that is not there is said first"
         );
         assert!(!std::path::Path::new(&out).exists());
@@ -8560,6 +8737,10 @@ mod tests {
         assert_eq!(code, 0, "{err}");
         assert!(out.contains("e.jsonl: would restore 1 record"), "{out}");
         assert!(out.contains("f.jsonl: would restore 1 record"), "{out}");
+        assert!(
+            out.contains("2 records files: 2 took a change or already had it"),
+            "{out}"
+        );
         assert!(!out.contains("left alone"), "{out}");
         assert!(!err.contains("left alone"), "{err}");
         assert_eq!(
@@ -8603,6 +8784,16 @@ mod tests {
             assert_eq!(code, 0, "{err}");
         }
         std::fs::remove_file(d.path().join("f.jsonl")).unwrap();
+        // A campaign checked as a whole counts the file it cannot find separately from the one whose
+        // values have not gone back, because only the second is a correction worth arguing about.
+        let (code, out, err) = run_args(&["repair", "--revert", &camp, "--all-files", "--verify"]);
+        assert_eq!(code, 1, "{err}");
+        assert!(
+            out.contains(
+                "2 records files: 0 say what their corrections say, 1 do not, 1 not there"
+            ),
+            "{out}"
+        );
         let (code, out, err) = run_args(&[
             "repair",
             "--revert",
@@ -8612,6 +8803,7 @@ mod tests {
             "--json",
         ]);
         assert_eq!(code, 1, "{err}");
+        assert!(!out.contains("records files"), "{out}");
         assert!(err.contains("skipped:") && err.contains("f.jsonl"), "{err}");
         assert_eq!(out.matches("\"file\":").count(), 1, "{out}");
         assert!(
