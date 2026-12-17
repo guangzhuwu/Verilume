@@ -5979,7 +5979,8 @@ fn file_list(positionals: &[String], dir: Option<&str>, names: Option<&str>) -> 
 /// side bar's filter does, and `**` stands for any number of folders, hidden ones excepted as a folder
 /// listing excepts them. A campaign kept a folder per round is named by `rounds/*/*.jsonl` and a tree
 /// of corpora by `data/**/rec.jsonl`, which is more than a shell on Windows promises, and the `*` of a
-/// folder used to be left as a literal name that no file carried.
+/// folder used to be left as a literal name that no file carried. A name with no folder in front of it
+/// reaches the files beside the command and comes back without the `./` the listing had to start from.
 fn expand_pattern(path: &Path, cancel: &CancelToken) -> io::Result<Vec<PathBuf>> {
     let parts: Vec<String> = path
         .iter()
@@ -6004,7 +6005,16 @@ fn expand_pattern(path: &Path, cancel: &CancelToken) -> io::Result<Vec<PathBuf>>
     };
     std::fs::read_dir(here)?;
     let mut out = Vec::new();
-    walk(&mut out, &base, rest, cancel);
+    walk(&mut out, here, rest, cancel);
+    // The listing of the folder a bare pattern stands in has to start somewhere, and that starting
+    // point is not part of any name: `L*.jsonl` gives `L1.jsonl`, the way the command was typed, so
+    // the same file reached by two spellings is one file rather than two.
+    for f in &mut out {
+        let cut = f.strip_prefix(".").ok().map(PathBuf::from);
+        if let Some(one) = cut {
+            *f = one;
+        }
+    }
     out.sort();
     out.dedup();
     Ok(out)
@@ -6430,6 +6440,16 @@ mod tests {
         let p = dir.path().join(name);
         std::fs::write(&p, text).unwrap();
         p.to_string_lossy().into_owned()
+    }
+
+    /// Stand in `dir` for the length of `f` and stand back afterwards, which a name with no folder in
+    /// front of it needs to be checked at all: the process's own folder is the one such a name means.
+    fn in_dir<T>(dir: &Path, f: impl FnOnce() -> T) -> T {
+        let back = std::env::current_dir().unwrap();
+        std::env::set_current_dir(dir).unwrap();
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+        std::env::set_current_dir(back).unwrap();
+        done.unwrap_or_else(|p| std::panic::resume_unwind(p))
     }
 
     /// The one JSON record a command with --json printed.
@@ -10515,6 +10535,87 @@ mod tests {
             "--dry-run",
         ]);
         assert_eq!((code, err.contains("no files match")), (2, true), "{err}");
+    }
+
+    /// The folder a command runs in is what a name with no folder in front of it stands in, which is
+    /// the shape a person reaches for over the campaigns lying beside them: `p*.jsonl` and
+    /// `**/round*.jsonl` both have to expand there, and come back as typed rather than with the `./`
+    /// the folder listing had to start from.
+    #[test]
+    fn a_bare_pattern_names_the_files_beside_the_command() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("waves")).unwrap();
+        let first = b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n";
+        let after = b"{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"BB\"}\n";
+        std::fs::write(d.path().join("rec.jsonl"), first).unwrap();
+        std::fs::write(d.path().join("p1.jsonl"), b"{\"id\":1,\"q\":\"A\"}\n").unwrap();
+        std::fs::write(d.path().join("p2.jsonl"), b"{\"id\":2,\"q\":\"BB\"}\n").unwrap();
+        let named = |p: &str| {
+            let cancel = CancelToken::new();
+            let found = expand_pattern(Path::new(p), &cancel).unwrap();
+            found
+                .into_iter()
+                .map(|f| f.to_string_lossy().into_owned())
+                .collect::<Vec<String>>()
+        };
+        in_dir(d.path(), || {
+            // Both a bare TARGET and a bare pattern of patches reach the files: the command was typed
+            // in their folder, so that folder is the one asked about.
+            let (code, report, err) = run_args(&[
+                "repair",
+                "rec.jsonl",
+                "--patches",
+                "p*.jsonl",
+                "--ledger",
+                "round1.jsonl",
+                "--in-place",
+            ]);
+            assert_eq!(code, 0, "{err}");
+            let said = report + &err;
+            assert!(said.contains("repaired 2 records of 2"), "{said}");
+            assert!(!said.contains("./"), "a name stays as typed: {said}");
+            std::fs::copy("round1.jsonl", "waves/round2.jsonl").unwrap();
+            assert_eq!(named("p*.jsonl"), ["p1.jsonl", "p2.jsonl"]);
+            assert_eq!(
+                named("*.jsonl"),
+                ["p1.jsonl", "p2.jsonl", "rec.jsonl", "round1.jsonl"]
+            );
+            assert_eq!(
+                named("./*.jsonl"),
+                named("*.jsonl"),
+                "one file by two spellings is one file"
+            );
+            assert_eq!(
+                named("**/round*.jsonl"),
+                ["round1.jsonl", "waves/round2.jsonl"]
+            );
+            // The reconciliation a drift reports names the rounds the way the command asked for them,
+            // and the run it prints for someone to paste is one that works as printed.
+            std::fs::write("rec.jsonl", first).unwrap();
+            let (code, out, err) =
+                run_args(&["ledger", "round*.jsonl", "--patch-dir", "pd", "--files"]);
+            let said = out + &err;
+            assert_eq!(code, 1, "the drift is still a drift: {said}");
+            assert!(said.contains("--replay round1.jsonl"), "{said}");
+            assert!(
+                !said.contains("./"),
+                "nothing to fix before pasting: {said}"
+            );
+            let (code, out, err) = run_args(&[
+                "repair",
+                "rec.jsonl",
+                "--replay",
+                "round*.jsonl",
+                "--in-place",
+            ]);
+            assert_eq!(code, 0, "{err}");
+            assert!(out.contains("replayed 2 records of 2"), "{out}");
+            assert_eq!(std::fs::read("rec.jsonl").unwrap(), after);
+            // Nothing beside the command matching is still the pattern's own answer, not the
+            // operating system's, because the folder it looked in was there.
+            let (code, _, err) = run_args(&["ledger", "nosuch-*.jsonl"]);
+            assert_eq!((code, err.contains("no files match")), (2, true), "{err}");
+        });
     }
 
     /// The mark a rename would step over: `--in-place` asks the file itself, and `--force` is the

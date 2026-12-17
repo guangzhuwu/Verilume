@@ -683,6 +683,8 @@ keyboard shortcuts.
   of rounds as one argument, and a ledger two of those names match is read once, so a round is never
   counted twice. The wildcards reach into folder names as far as file names — `rounds/w*/*.jsonl`, and
   `**` for any depth — because a campaign kept a folder per wave is one argument, not one per wave.
+  A name with no folder in front of it, `L*.jsonl`, stands in the folder the command runs in and comes
+  back as typed, so a file two spellings of it reach is still one round of the campaign.
   `repair`'s `--patches` and `--revert` accept the same names, and a
   pattern that reads the records file among the patches names that file instead of reporting a
   patch that disagrees with it.

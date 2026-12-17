@@ -282,6 +282,14 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A pattern with no folder in front of it matched nothing**: `ledger 'L*.jsonl'` and
+  `repair --replay 'round*.jsonl'` answered `no files match` while the very same name written
+  `./L*.jsonl` worked, because the listing that was to reach the files beside the command was asked
+  to open a folder with no name at all, which is not a folder. A bare pattern now expands in the
+  folder the command runs in, as the help has always promised, and its files come back as typed —
+  `L1.jsonl` rather than `./L1.jsonl` — so one file named two ways is one round of a campaign
+  instead of two.
+
 - **Saving wrote over a file marked read-only**: the mark is what makes a document read-only, and
   the status bar's READ-ONLY switch turns that off, but nothing asked the file again when the write
   came — and an atomic save would not: it writes a new file and renames that over the target, which

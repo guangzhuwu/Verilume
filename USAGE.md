@@ -94,7 +94,9 @@ record per file, on `shapediff` one record for the pair.
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
 A pattern reaches into folders, because campaigns and log trees are not one flat drawer: `*` and `?`
 match inside a folder name too (`logs/*/access.log`, `rounds/w?/*.jsonl`), and `**` stands for any
-depth (`data/**/rec.jsonl`). A name that begins with a dot is skipped the way a shell and the side
+depth (`data/**/rec.jsonl`). A name with no folder in front of it, `L*.jsonl`, is read in the folder
+the command runs in and its files come back as typed, so `L*.jsonl` and `./L*.jsonl` name one file
+rather than two. A name that begins with a dot is skipped the way a shell and the side
 bar skip it, so `.*` or the folder's own name is how a person asks for one; a name that matches no
 file is said as a mistake rather than read as an empty list.
 `ask` uses the provider set up in the app (or `--provider ID --model M --url URL`, the key from
