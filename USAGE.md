@@ -67,11 +67,11 @@ bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
 bigtext-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 bigtext-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
-bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--strict] [--quiet] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
+bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
-bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force] [--files] [--quiet] [--patch-dir DIR]
+bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR]
                                                                 a repair's undo records, read or folded into one
 bigtext-cli gaps FILE [--min 30s] [--top N]                    time gaps, with line numbers
 bigtext-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
@@ -261,7 +261,14 @@ nothing to complain about keeps its lines to itself, which is what a folder of a
 files otherwise prints. A file that wrote one, was refused one, or had a column held back is still
 described, the run still answers once for the correction no file of it holds, its tally of files
 still closes the report, and no exit code moves. `--json` carries every finding of every file already,
-so `--quiet` leaves a machine run alone. `--verify` asks the question a
+so `--quiet` leaves a machine run alone. `--all-findings` is about how much of what was found is named
+rather than about what was found: every record is read and every correction applied either way, and a
+report otherwise speaks of twenty of a kind and counts the rest — which is what a run read from the top
+wants, since a folder whose five hundred records drifted is decided by its count rather than by a page of
+keys. Asked to name everything it lists the records that still disagree, the keys it could not find, the
+fields it refused or held back and the changes it wrote, and `--json` carries the drift with its values
+instead of the first twenty pairs. The sentence about the file's shape still leads with the six columns a
+round moved most, because it sits among the counts as prose rather than as a list. `--verify` asks the question a
 merged campaign asks afterwards: does the file say what the corrections say? It writes nothing, names
 the keys that still disagree, the ones the file never held, and the ones whose record has gone since
 the ledger wrote them; `--json` gives the same as one record. Given `--no-add`, `--protect` or
@@ -341,6 +348,11 @@ them is read as the handful that moved: the files that drifted, went away or cou
 lines, and so does the count the walk closes with, and no exit code moves. `--json` prints one row per
 file whatever `--quiet` was asked with, because its rows are the record of the walk rather than the report
 of it. Without `--files` there is no file to pass by, so the option is refused.
+`--all-findings` names what a read otherwise leaves to its count: the walk samples twenty records of each
+file that says otherwise, and asked for everything it prints every one of them with the value on both
+sides, while a plain read of a ledger names every line it could not read rather than twenty. The closing
+counts and the exit code are the same either way, and `--patch-dir` cuts the same patch as ever, because
+the records a patch carries come from the rounds rather than from what the report had room to say.
 Without `--patch-dir` the run writes nothing; either way it exits 1 when a file drifted or went missing and
 2 when one could not be read or a patch was refused. `--json` gives one record per file, with the drifted
 values of that file in it as `drift`, the key its records are found by as `key`, and, under `--patch-dir`,

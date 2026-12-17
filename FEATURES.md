@@ -689,8 +689,18 @@ keyboard shortcuts.
   dropped, since the drift it carries is still open, and the notes a campaign keeps beside its patches are
   read as neither. The run closes with the files it asked, the ones no patch here answered and the ones it
   could not pair, and every other option — `--verify`, `--dry-run`, `--ledger`, `--key`, `--protect`,
-  `--strict`, `--quiet`, `--json` — keeps the meaning it has on a single file, which makes the folder a way
-  of asking rather than a second engine.
+  `--strict`, `--quiet`, `--all-findings`, `--json` — keeps the meaning it has on a single file, which
+  makes the folder a way of asking rather than a second engine.
+  **`--all-findings`** is the report asked to say what it counted. A run names twenty of a kind and leaves
+  the rest to their count, which is what a report read from the top wants: five hundred drifted records are
+  decided by the number rather than by a page of keys. A campaign that has to say *which* five hundred — to
+  triage them, to hand them to a person, to compare the finding against yesterday's — asks for the list
+  instead, and every finding of it is named: the records that still disagree, the keys no record answers, the
+  fields refused or held back, and the changes the round wrote. In machine form the sample this lifts is the
+  drift, whose pairs past twenty an audit would otherwise read out of a patch folder. No finding changes and
+  no exit code moves, because what was found does not depend on how much of it was printed. The one line left
+  counted is the sentence naming which columns a round moved, since it is prose among the counts and two
+  hundred column names in its place is not a report anybody reads.
   **`--protect F[,F …]`** is the same refusal for a column a person decides rather than a name a
   patch misspelt: no run writes those fields, whatever it says it found there, and every patch line
   that reached for one is named the way a refusal is. The record is repaired in its other fields, so
@@ -771,6 +781,11 @@ keyboard shortcuts.
   its rounds left goes unsaid. `--json` is untouched by it, because its rows are the record of the walk
   rather than the report of it, and no exit code moves: what changed is the prose, not the answer. Without
   `--files` there is no file to pass by, so the option is refused rather than ignored.
+  **`--all-findings`** is the same walk asked to name rather than to count: twenty drifted records of a file
+  is what the report samples, and the option prints every one of them with the value on both sides, while a
+  read that is not a walk names every line of a ledger it could not parse instead of the first twenty. The
+  counts it closes with and the exit code are the sample's own, and a `--patch-dir` cut holds the same patches
+  either way, because the rounds carry the records rather than the report having room for them.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,
   before and after) and writes nothing until asked, then repairs through a temp file with a ledger

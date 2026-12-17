@@ -294,8 +294,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
   repair TARGET [TARGET...] --patches PATCH [--patches PATCH...]
           [--patch-dir DIR] [-o OUT | --in-place [--bak] [--force]]
           [--key F[,F...]] [--dry-run] [--verify] [--no-add]
-          [--strict] [--quiet] [--protect F[,F...]] [--write-only F[,F...]]
-          [--ledger FILE]
+          [--strict] [--quiet] [--all-findings] [--protect F[,F...]]
+          [--write-only F[,F...]] [--ledger FILE]
           [--revert LEDGER [--revert LEDGER...]]
           [--replay LEDGER [--replay LEDGER...]] [--all-files]
         Corrects records in a JSON Lines file by key (id, or a comma list
@@ -416,6 +416,15 @@ COMMAND --help (or -h) prints only that command's part of this help;
         several places at once. It leaves 2 when a file could not be paired or refused what it
         was handed, 1 when it wrote nothing at all or — checking — when any file it asked
         disagreed, and 0 otherwise.
+        --all-findings is about the report rather than the run: every record is read and every
+        correction applied either way, and the option only decides how much of what the run found
+        it names. Twenty of a kind is what a report read from the top wants — a folder whose five
+        hundred records drifted is decided by its count, not by a page of keys — and a run that
+        has to say which five hundred asks for this. The lists grow with it: the records that
+        still disagree, the keys not found, the fields refused or held back, and the changes the
+        round wrote. --json carries the refusals and the misses of every file in full already, so
+        what it adds there is the drift with its values. No exit code moves, because what was
+        found was found either way.
         Without -o, --in-place or --dry-run the repaired records are the
         stdout, so the report goes to stderr. Exit code 1 when no key matched, when
         --strict left a correction unwritten, when --verify finds a correction the
@@ -424,7 +433,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         put back.
 
   ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force]
-        [--files] [--quiet] [--patch-dir DIR]
+        [--files] [--quiet] [--all-findings] [--patch-dir DIR]
         Reads what --ledger FILE recorded, without opening the records
         file: the file each round repaired (and whether it is there now) and
         the other files the same ledger holds rounds of, the key its records
@@ -456,7 +465,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         hundred of them is read as the handful that moved; the files that
         drifted, went away or could not be read are said as they were, and so is
         the count the walk closes with, and no exit code moves. Without --files
-        there is no file to pass by, so it is refused. --patch-dir DIR
+        there is no file to pass by, so it is refused. --all-findings names what a read counts instead
+        of sampling twenty of: every record of a walk that says otherwise, with the value on both
+        sides, and every line of a ledger this run could not read. The counts and the exit codes are
+        the same either way, and the list is what a folder reconciled by hand reads instead of a patch
+        file standing in for one. --patch-dir DIR
         answers the drift as well as finding it: each file that disagrees gets
         a patch file in DIR holding the record's key and what the newest round
         left each of its fields saying, spelled as the round spelled it, named
@@ -702,6 +715,39 @@ thread_local! {
 
 fn json() -> bool {
     JSON.with(|j| j.get())
+}
+
+thread_local! {
+    /// `--all-findings`: the report names every finding rather than the first twenty of each kind.
+    static SAY_ALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether this run was told to name everything it found. Set from the options of the command that
+/// reports, so a window or a run that never asked reads as it always did.
+fn say_all() -> bool {
+    SAY_ALL.with(|s| s.get())
+}
+
+/// How many of a kind a report names, which is [`NAMED`] unless the run was told to name them all.
+fn named_limit() -> usize {
+    match say_all() {
+        true => usize::MAX,
+        false => NAMED,
+    }
+}
+
+/// The check a report of this run is built on: every record that disagrees with its values when the run
+/// was told to name them all, and otherwise the first [`NAMED`] of them with their keys counted in full.
+fn checked(
+    target: &Path,
+    fixes: &[crate::repair::Fix],
+    key: &[String],
+    rule: crate::repair::Rule<'_>,
+) -> Result<crate::repair::Check, String> {
+    match say_all() {
+        true => crate::repair::verify_every(target, fixes, key, rule),
+        false => crate::repair::verify(target, fixes, key, rule),
+    }
 }
 
 thread_local! {
@@ -2577,7 +2623,8 @@ fn shape_moved(grew: &Moved, shrank: &Moved) -> String {
 /// How many of a kind a report names before it leaves the rest to their count.
 const NAMED: usize = 20;
 
-/// Writes the first [`NAMED`] of `lines`, each padded like the count that follows them. A patch set
+/// Writes the first [`NAMED`] of `lines` — all of them under `--all-findings` — each padded like the
+/// count that follows them. A patch set
 /// naming keys the corpus has never seen would print one line per key, and a report read on a
 /// terminal is read from the top: twenty say what the rest are, and the count is what decides
 /// whether opening the patch file again is worth the reading.
@@ -2587,11 +2634,12 @@ fn named(
     pad: &str,
     w: &mut dyn Write,
 ) -> Res<()> {
-    for l in lines.take(NAMED) {
+    let named = named_limit();
+    for l in lines.take(named) {
         writeln!(w, "{pad}{l}")?;
     }
-    if total > NAMED {
-        writeln!(w, "{pad}… and {} more", total - NAMED)?;
+    if total > named {
+        writeln!(w, "{pad}… and {} more", total - named)?;
     }
     Ok(())
 }
@@ -2692,6 +2740,7 @@ fn repair_one(
             "--no-add",
             "--strict",
             "--quiet",
+            "--all-findings",
             "--all-files",
         ],
         &[
@@ -2707,6 +2756,10 @@ fn repair_one(
             "--write-only",
         ],
     )?;
+    // How much a report names is a property of the run, the way records rather than text is: set from the
+    // options here, so every list this run prints — at any depth of a walk over files — answers to the
+    // same command line.
+    SAY_ALL.with(|s| s.set(a.flag(&["--all-findings"])));
     // The two ways a run reads its ledgers: back to what the oldest round found, or forward to what the
     // newest left. One command does one of them, because a run that both wrote a field back and wrote it
     // on would report a number of changes no reader could follow.
@@ -3019,7 +3072,7 @@ fn repair_one(
         }
     }
     if check_only {
-        let check = crate::repair::verify(&target, &fixes, &key, rule).map_err(Fail)?;
+        let check = checked(&target, &fixes, &key, rule).map_err(Fail)?;
         // A run standing in for a folder of records files asks its question of each file apart, and a
         // correction of a record that lives in one of the others is not a disagreement here — which is
         // how the write path already reads a key it could not find. A record the ledger says was there
@@ -3437,7 +3490,8 @@ fn repair_one(
         if !moved.is_empty() {
             writeln!(w, "  {moved}")?;
         }
-        for x in outcome.applied.iter().take(20) {
+        let cap = named_limit();
+        for x in outcome.applied.iter().take(cap) {
             let fields: Vec<String> = x
                 .edits
                 .iter()
@@ -3452,8 +3506,8 @@ fn repair_one(
                 .collect();
             writeln!(w, "  {} {}", x.line, fields.join(", "))?;
         }
-        if outcome.applied.len() > 20 {
-            writeln!(w, "  … and {} more", outcome.applied.len() - 20)?;
+        if outcome.applied.len() > cap {
+            writeln!(w, "  … and {} more", outcome.applied.len() - cap)?;
         }
     }
     // What the run left unwritten because its records disagree with what it was handed. A field the
@@ -4103,7 +4157,7 @@ fn campaign_target(named: &Path, ledgers: &[PathBuf]) -> Option<PathBuf> {
 fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--merge", "--force", "--files", "--quiet"],
+        &["--merge", "--force", "--files", "--quiet", "--all-findings"],
         &[
             "-o",
             "--output",
@@ -4113,6 +4167,7 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
             "--patch-dir",
         ],
     )?;
+    SAY_ALL.with(|s| s.set(a.flag(&["--all-findings"])));
     let files = file_list(&a.rest, a.opt(&["-r", "--recursive"]), a.opt(&["--names"]))?;
     if files.is_empty() {
         return fail("needs LEDGER, the file --ledger wrote");
@@ -4232,7 +4287,7 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
             // The ledger is what a round was willing to sign for, so the file is asked the newest
             // value of every field the rounds wrote, under no rule: a run that was told not to add a
             // field never recorded one, so nothing here blames the file for the run's choice.
-            let check = match crate::repair::verify(
+            let check = match checked(
                 &target,
                 &state.left,
                 &got.key,
@@ -4610,8 +4665,8 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                                             "added": f.added, "removed": f.removed })
                     })
                     .collect::<Vec<_>>(),
-                "refused": got.refused.iter().take(20).collect::<Vec<_>>(),
-                "refused_more": got.refused.len().saturating_sub(20),
+                "refused": got.refused.iter().take(named_limit()).collect::<Vec<_>>(),
+                "refused_more": got.refused.len().saturating_sub(named_limit()),
             });
             writeln!(out, "{rec}")?;
             continue;
@@ -4686,14 +4741,12 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 word(got.repeated, "record is", "records are")
             )?;
         }
-        if !got.refused.is_empty() {
-            for line in got.refused.iter().take(20) {
-                writeln!(out, "  unreadable: {line}")?;
-            }
-            if got.refused.len() > 20 {
-                writeln!(out, "  … and {} more", got.refused.len() - 20)?;
-            }
-        }
+        named(
+            got.refused.iter().map(|line| format!("unreadable: {line}")),
+            got.refused.len(),
+            "  ",
+            out,
+        )?;
         if files.len() > 1 && n + 1 < files.len() {
             writeln!(out)?;
         }
@@ -10440,6 +10493,207 @@ mod tests {
         assert_eq!(code, 0, "{err}");
         let (code, out, _) = run_args(&["ledger", &l, "--files"]);
         assert_eq!(code, 0, "{out}");
+    }
+
+    /// Twenty of a kind is what a report read from the top needs. A run told to name everything asks for
+    /// the list rather than the count, and the finding it reports is the same finding, at the same code.
+    #[test]
+    fn repair_all_findings_names_every_change_the_round_wrote() {
+        let d = tempfile::tempdir().unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let mut recs = String::new();
+        let mut patch = String::new();
+        for n in 1..=25 {
+            recs.push_str(&format!("{{\"id\":{n},\"q\":\"{n}\"}}\n"));
+            patch.push_str(&format!("{{\"id\":{n},\"q\":\"x{n}\"}}\n"));
+        }
+        let a = file(&d, "a.jsonl", recs.as_bytes());
+        let p = file(&d, "p.jsonl", patch.as_bytes());
+        let (code, out, err) = run_args(&["repair", &a, "--patches", &p, "--dry-run"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out.matches(" -> ").count(), 20, "{out}");
+        assert!(out.contains("  … and 5 more"), "{out}");
+        let (code, out, err) =
+            run_args(&["repair", &a, "--patches", &p, "--dry-run", "--all-findings"]);
+        assert_eq!(code, 0, "{err}");
+        // Named means read: the last record of the round is on the page, not only counted by it.
+        assert_eq!(out.matches(" -> ").count(), 25, "{out}");
+        assert!(!out.contains("more\n"), "{out}");
+        assert!(out.contains("  25 q: \"25\" -> \"x25\""), "{out}");
+        // Neither run touched the file, which is what --dry-run is for.
+        assert_eq!(std::fs::read_to_string(here("a.jsonl")).unwrap(), recs);
+    }
+
+    /// The keys a patch named that the records never held are a list a campaign wants whole, because the
+    /// stale round is one of the names rather than a count to go hunting for.
+    #[test]
+    fn repair_all_findings_names_every_key_the_run_could_not_find() {
+        let d = tempfile::tempdir().unwrap();
+        let a = file(
+            &d,
+            "a.jsonl",
+            b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n",
+        );
+        let mut patch = String::new();
+        for n in 1..=25 {
+            patch.push_str(&format!("{{\"id\":{n},\"q\":\"x{n}\"}}\n"));
+        }
+        let p = file(&d, "p.jsonl", patch.as_bytes());
+        let (code, _, err) = run_args(&["repair", &a, "--patches", &p, "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(err.matches("not found: ").count(), 20, "{err}");
+        assert!(err.contains("… and 3 more"), "{err}");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &p,
+            "--in-place",
+            "--all-findings",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(err.matches("not found: ").count(), 23, "{err}");
+        assert!(!err.contains("more\n"), "{err}");
+        assert!(err.contains("{\"id\":25} (line 25 of "), "{err}");
+    }
+
+    /// A check of a corpus that never took the round disagrees on every record of it, which is the case
+    /// where twenty names and a count say the least: the run asked to name everything says which records,
+    /// in text and in the machine form alike, and stands at the same code.
+    #[test]
+    fn repair_all_findings_names_every_record_a_check_found_disagreeing() {
+        let d = tempfile::tempdir().unwrap();
+        let mut recs = String::new();
+        let mut patch = String::new();
+        for n in 1..=25 {
+            recs.push_str(&format!("{{\"id\":{n},\"q\":\"old{n}\"}}\n"));
+            patch.push_str(&format!("{{\"id\":{n},\"q\":\"new{n}\"}}\n"));
+        }
+        let a = file(&d, "a.jsonl", recs.as_bytes());
+        let p = file(&d, "p.jsonl", patch.as_bytes());
+        let (code, out, err) = run_args(&["repair", &a, "--patches", &p, "--verify"]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(out.matches("still disagrees: ").count(), 20, "{out}");
+        assert!(out.contains("  … and 5 more"), "{out}");
+        let (code, out, err) =
+            run_args(&["repair", &a, "--patches", &p, "--verify", "--all-findings"]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(out.matches("still disagrees: ").count(), 25, "{out}");
+        assert!(!out.contains("more\n"), "{out}");
+        let counted = |args: &[&str]| -> usize {
+            let (_, out, _) = run_args(args);
+            serde_json::from_str::<serde_json::Value>(out.trim())
+                .unwrap()
+                .get("drift")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            counted(&["repair", &a, "--patches", &p, "--verify", "--json"]),
+            20
+        );
+        assert_eq!(
+            counted(&[
+                "repair",
+                &a,
+                "--patches",
+                &p,
+                "--verify",
+                "--json",
+                "--all-findings",
+            ]),
+            25
+        );
+    }
+
+    /// The walk counts a folder's drift in full and names twenty records of it. Told to name everything,
+    /// the same walk says which records, with the value on both sides, and still exits on the finding
+    /// rather than on the length of the list.
+    #[test]
+    fn ledger_all_findings_names_every_drift_of_the_walk() {
+        let d = tempfile::tempdir().unwrap();
+        let mut before = String::new();
+        let mut after = String::new();
+        for n in 1..=25 {
+            before.push_str(&format!("{{\"id\":{n},\"q\":\"old{n}\"}}\n"));
+            after.push_str(&format!("{{\"id\":{n},\"q\":\"new{n}\"}}\n"));
+        }
+        let a = file(&d, "a.jsonl", before.as_bytes());
+        let p = file(&d, "p.jsonl", after.as_bytes());
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) =
+            run_args(&["repair", &a, "--patches", &p, "--in-place", "--ledger", &l]);
+        assert_eq!(code, 0, "{err}");
+        // The corpus was replaced by the copy from before the round, every record of it.
+        std::fs::write(&a, before.as_bytes()).unwrap();
+        let (code, out, _) = run_args(&["ledger", &l, "--files"]);
+        assert_eq!(code, 1, "{out}");
+        assert_eq!(out.matches("says otherwise:").count(), 20, "{out}");
+        assert!(out.contains("  … and 5 more"), "{out}");
+        let (code, out, _) = run_args(&["ledger", &l, "--files", "--all-findings"]);
+        assert_eq!(code, 1, "{out}");
+        assert_eq!(out.matches("says otherwise:").count(), 25, "{out}");
+        assert!(!out.contains("more\n"), "{out}");
+        // The values come with the names, which is what tells a hand edit from an older copy of the file.
+        assert!(
+            out.contains("says otherwise: {\"id\":25} q: \"old25\", not \"new25\""),
+            "{out}"
+        );
+        // Quiet passes by the files with nothing to say; this one has too much to be passed by.
+        let (code, out, _) = run_args(&["ledger", &l, "--files", "--quiet", "--all-findings"]);
+        assert_eq!(code, 1, "{out}");
+        assert_eq!(out.matches("says otherwise:").count(), 25, "{out}");
+        // In machine form the sample was the drift array, which is what a script triages from.
+        let counted = |args: &[&str]| -> usize {
+            let (_, out, _) = run_args(args);
+            out.lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .filter_map(|r| r.get("drift").and_then(|v| v.as_array()).map(|a| a.len()))
+                .sum()
+        };
+        assert_eq!(counted(&["ledger", &l, "--files", "--json"]), 20);
+        assert_eq!(
+            counted(&["ledger", &l, "--files", "--json", "--all-findings"]),
+            25
+        );
+    }
+
+    /// A ledger holding lines this run cannot read says which ones it gave up on. Twenty is a courtesy to
+    /// the terminal; a run that has to read every line of the campaign asks for the list.
+    #[test]
+    fn ledger_all_findings_names_every_line_it_could_not_read() {
+        let d = tempfile::tempdir().unwrap();
+        let a = file(&d, "a.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let p = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"A\"}\n");
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) =
+            run_args(&["repair", &a, "--patches", &p, "--in-place", "--ledger", &l]);
+        assert_eq!(code, 0, "{err}");
+        let mut junk = std::fs::read_to_string(&l).unwrap();
+        for n in 1..=25 {
+            junk.push_str(&format!("not json {n}\n"));
+        }
+        std::fs::write(&l, junk).unwrap();
+        let (code, out, _) = run_args(&["ledger", &l]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(out.matches("unreadable: ").count(), 20, "{out}");
+        assert!(out.contains("  … and 5 more"), "{out}");
+        let (code, out, _) = run_args(&["ledger", &l, "--all-findings"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(out.matches("unreadable: ").count(), 25, "{out}");
+        assert!(!out.contains("more\n"), "{out}");
+        // The machine form counts what it left out, and under this option nothing is left out.
+        let (code, out, _) = run_args(&["ledger", &l, "--json"]);
+        assert_eq!(code, 0, "{out}");
+        let row: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(row["refused"].as_array().unwrap().len(), 20, "{row}");
+        assert_eq!(row["refused_more"].as_u64().unwrap(), 5, "{row}");
+        let (code, out, _) = run_args(&["ledger", &l, "--json", "--all-findings"]);
+        assert_eq!(code, 0, "{out}");
+        let row: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(row["refused"].as_array().unwrap().len(), 25, "{row}");
+        assert_eq!(row["refused_more"].as_u64().unwrap(), 0, "{row}");
     }
 
     /// The reconciliation knows what each drifting record was left saying, so it can hand back the

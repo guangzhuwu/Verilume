@@ -2205,8 +2205,9 @@ pub struct Drift {
 pub struct Check {
     /// The key of each record that disagrees with its correction.
     pub wrong: Vec<String>,
-    /// The first [`SAMPLED`] of those records, with the value each side holds. Past the sample the records
-    /// are counted in [`Check::wrong`] rather than kept, because the count is what a whole folder needs.
+    /// Those records with the value each side holds: the first [`SAMPLED`] from [`verify`], every one from
+    /// [`verify_every`]. Past the sample the records are counted in [`Check::wrong`] rather than kept,
+    /// because the count is what a whole folder needs and the pairs are what a named run answers with.
     pub drifted: Vec<Drift>,
     /// Each correction whose key the file does not hold once, with the key's own history: a fix
     /// from a ledger knows the record was there, which is worth saying out loud.
@@ -2239,6 +2240,29 @@ pub fn verify(
     fixes: &[Fix],
     key: &[String],
     rule: Rule<'_>,
+) -> Result<Check, String> {
+    verify_sampled(target, fixes, key, rule, SAMPLED)
+}
+
+/// [`verify`], keeping the value of every record that disagrees rather than the first [`SAMPLED`]. The
+/// sample is what lets a report of a corpus that drifted whole be read at all, and it is what leaves a
+/// run holding a count with no list under it; a report told to name every finding needs the pairs to say
+/// with, and the only other way to get them is a patch file standing in for a list.
+pub fn verify_every(
+    target: &Path,
+    fixes: &[Fix],
+    key: &[String],
+    rule: Rule<'_>,
+) -> Result<Check, String> {
+    verify_sampled(target, fixes, key, rule, usize::MAX)
+}
+
+fn verify_sampled(
+    target: &Path,
+    fixes: &[Fix],
+    key: &[String],
+    rule: Rule<'_>,
+    sample: usize,
 ) -> Result<Check, String> {
     let mut want: BTreeMap<Vec<String>, &Fix> = fixes.iter().map(|f| (f.key.clone(), f)).collect();
     let mut file = lines(target)?;
@@ -2292,7 +2316,7 @@ pub fn verify(
             };
             if !ok {
                 out.wrong.push(fix.key_json.clone());
-                if out.drifted.len() < SAMPLED {
+                if out.drifted.len() < sample {
                     let says = match hold {
                         None => "nothing".to_string(),
                         Some(_) if twice => "named twice".to_string(),
@@ -3136,6 +3160,21 @@ mod tests {
             (got.wrong.len(), got.drifted.len()),
             (25, SAMPLED),
             "{got:?}"
+        );
+        // The same corpus read by the run that was told to name everything: no record is left to its
+        // count, and the last of them says what it says on both sides, which is what a folder
+        // reconciled by hand needs rather than a patch file standing in for a list.
+        let all = verify_every(&target, &fixes(&patches), key, Rule::default()).unwrap();
+        assert_eq!((all.wrong.len(), all.drifted.len()), (25, 25), "{all:?}");
+        assert_eq!(
+            all.drifted.last(),
+            Some(&Drift {
+                key: String::from("{\"id\":24}"),
+                field: String::from("q"),
+                says: String::from("\"old\""),
+                meant: String::from("\"new\""),
+            }),
+            "{all:?}"
         );
     }
 

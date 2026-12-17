@@ -264,11 +264,20 @@ All notable changes to BigText. Each release on
   back without a person copying a dozen lines, and without every file of the campaign reading every patch.
   Each file is repaired by the run it would be by alone: its report stands under its name, its findings are
   its own rather than folded into a sibling's, and `--in-place`, `--dry-run`, `--verify`, `--key`,
-  `--ledger`, `--protect`, `--strict`, `--quiet` and `--json` keep their meaning. A pairing the folder cannot
-  make is refused with both sides named and nothing written, because a wrong patch writes a real value into
-  the wrong record: two patches of one name, or two files of the run answering to one. A patch no TARGET
-  answers is named rather than dropped, the notes a campaign keeps in the folder are read as nobody's patch,
-  and the run closes with the files it asked, the ones no patch here answered and the ones it could not pair.
+  `--ledger`, `--protect`, `--strict`, `--quiet`, `--all-findings` and `--json` keep their meaning. A pairing
+  the folder cannot make is refused with both sides named and nothing written, because a wrong patch writes a
+  real value into the wrong record: two patches of one name, or two files of the run answering to one. A patch
+  no TARGET answers is named rather than dropped, the notes a campaign keeps in the folder are read as nobody's
+  patch, and the run closes with the files it asked, the ones no patch here answered and the ones it could not
+  pair.
+- **`repair … --all-findings` and `ledger … --all-findings`** make a report name what it counted. Twenty of a
+  kind is what a report read from the top wants — five hundred drifted records are decided by the count rather
+  than by a page of keys — but a campaign that has to say *which* five hundred had no read-only way to learn
+  it, since the full list lived only in a patch folder the audit had to write first. Asked to name everything,
+  a run prints the records that still disagree, the keys no record answers, the fields it refused or held back,
+  the changes the round wrote, and every line of a ledger it could not parse, with the drifted values in
+  `--json` rather than the first twenty pairs of them. No finding changes and no exit code moves; the sentence
+  naming which columns a round moved most stays counted, because it is prose among the counts.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and
