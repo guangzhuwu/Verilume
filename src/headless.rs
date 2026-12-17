@@ -2423,6 +2423,28 @@ fn shape_moved(grew: &Moved, shrank: &Moved) -> String {
         .join(", ")
 }
 
+/// How many of a kind a report names before it leaves the rest to their count.
+const NAMED: usize = 20;
+
+/// Writes the first [`NAMED`] of `lines`, each padded like the count that follows them. A patch set
+/// naming keys the corpus has never seen would print one line per key, and a report read on a
+/// terminal is read from the top: twenty say what the rest are, and the count is what decides
+/// whether opening the patch file again is worth the reading.
+fn named(
+    lines: impl Iterator<Item = String>,
+    total: usize,
+    pad: &str,
+    w: &mut dyn Write,
+) -> Res<()> {
+    for l in lines.take(NAMED) {
+        writeln!(w, "{pad}{l}")?;
+    }
+    if total > NAMED {
+        writeln!(w, "{pad}… and {} more", total - NAMED)?;
+    }
+    Ok(())
+}
+
 /// Merges corrected records into a records file by key, or undoes a repair from its ledger. The
 /// report of a run goes to `out`, except when stdout is the repaired records themselves, and then
 /// to `err`, so a script reading records never has the counts of the run mixed into them.
@@ -2592,13 +2614,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                 display_path(&target)
             )?;
             let mut list = |v: &[String], what: &str| -> Res<()> {
-                for k in v.iter().take(20) {
-                    writeln!(out, "  {what}: {k}")?;
-                }
-                if v.len() > 20 {
-                    writeln!(out, "  … and {} more", v.len() - 20)?;
-                }
-                Ok(())
+                named(v.iter().map(|k| format!("{what}: {k}")), v.len(), "  ", out)
             };
             list(&check.wrong, "still disagrees")?;
             let gone: Vec<String> = check
@@ -2672,30 +2688,42 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
             }
         }
     }
-    for k in &outcome.ambiguous {
-        writeln!(err, "left alone: {k} is the key of more than one record")?;
-    }
-    for k in &outcome.missing {
-        writeln!(err, "not found: {k}")?;
-    }
-    for n in &outcome.novel {
-        // The rounds of a campaign are read together, so a line number needs the file it counts in,
-        // and a name that is close to one the record has is worth saying out loud.
-        let where_ = match &n.patch {
-            Some(p) => format!("line {} of {}", n.line, display_path(p)),
-            None => format!("patch line {}", n.line),
-        };
-        let near = match &n.near {
-            Some(s) => format!(", and the record has {s}"),
-            None => String::new(),
-        };
-        writeln!(
-            err,
-            "refused: {} has no field {f} ({where_}){near}",
-            n.key_json,
-            f = n.field
-        )?;
-    }
+    named(
+        outcome
+            .ambiguous
+            .iter()
+            .map(|k| format!("left alone: {k} is the key of more than one record")),
+        outcome.ambiguous.len(),
+        "",
+        err,
+    )?;
+    named(
+        outcome.missing.iter().map(|k| format!("not found: {k}")),
+        outcome.missing.len(),
+        "",
+        err,
+    )?;
+    // The rounds of a campaign are read together, so a line number needs the file it counts in,
+    // and a name that is close to one the record has is worth saying out loud.
+    named(
+        outcome.novel.iter().map(|n| {
+            let where_ = match &n.patch {
+                Some(p) => format!("line {} of {}", n.line, display_path(p)),
+                None => format!("patch line {}", n.line),
+            };
+            let near = match &n.near {
+                Some(s) => format!(", and the record has {s}"),
+                None => String::new(),
+            };
+            format!(
+                "refused: {} has no field {} ({where_}){near}",
+                n.key_json, n.field
+            )
+        }),
+        outcome.novel.len(),
+        "",
+        err,
+    )?;
     let (grew, shrank) = moved_fields(&outcome);
     if json() {
         let changes: Vec<serde_json::Value> = outcome
@@ -2793,6 +2821,13 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
             let n = outcome.repeated;
             let noun = if n == 1 { "record" } else { "records" };
             tail.push_str(&format!(", {n} {noun} named a field twice"));
+        }
+        // A round kept to --no-add can refuse every field its patch named, which is the same
+        // silence: the run said nothing about the record and wrote nothing into it either.
+        if !outcome.novel.is_empty() {
+            let n = outcome.novel.len();
+            let noun = if n == 1 { "field" } else { "fields" };
+            tail.push_str(&format!(", {n} {noun} refused"));
         }
         if verified {
             tail.push_str(", verified");
@@ -6355,6 +6390,31 @@ mod tests {
         );
     }
 
+    /// The report of a campaign is read on a terminal, and a patch set built against the wrong
+    /// column names keys the corpus has never seen by the thousand. Twenty of a kind say what the
+    /// rest are, and the count of what was left out is the number that decides what to read next.
+    #[test]
+    fn repair_names_twenty_of_each_kind_and_counts_the_rest() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(&d, "rec.jsonl", b"{\"id\":1,\"q\":\"x\"}\n");
+        let mut patch = String::new();
+        for id in 2..27 {
+            patch.push_str(&format!("{{\"id\":{id},\"q\":\"late\"}}\n"));
+        }
+        patch.push_str("{\"id\":1");
+        for name in 0..30 {
+            patch.push_str(&format!(", \"f{name}\":1"));
+        }
+        patch.push_str("}\n");
+        let patch = file(&d, "p.jsonl", patch.as_bytes());
+        let (_code, _out, err) =
+            run_args(&["repair", &rec, "--patches", &patch, "--no-add", "--dry-run"]);
+        assert_eq!(err.matches("not found:").count(), 20, "{err}");
+        assert!(err.contains("… and 5 more"), "{err}");
+        assert_eq!(err.matches("refused:").count(), 20, "{err}");
+        assert!(err.contains("… and 10 more"), "{err}");
+    }
+
     /// A patch that renames a column by mistake adds a name to every record it touched, so the
     /// report groups the move by name and stops naming them once the count carries the point.
     #[test]
@@ -6849,10 +6909,11 @@ mod tests {
         let (code, out, err) =
             run_args(&["repair", &rec, "--patches", &patch, "--no-add", "--dry-run"]);
         assert_eq!(code, 0, "{err}");
-        assert_eq!(
-            out,
-            "would repair 1 record of 2 (0 already said so, 0 not found, 0 of several records)\n  1 q: \"old\" -> \"new\"\n"
+        let stopped = concat!(
+            "would repair 1 record of 2 (0 already said so, 0 not found, ",
+            "0 of several records, 2 fields refused)\n  1 q: \"old\" -> \"new\"\n"
         );
+        assert_eq!(out, stopped);
         // Each refusal is named with the patch file and line that asked for it and the field the
         // record has that it is close to, on the channel that never spoils the records.
         assert_eq!(

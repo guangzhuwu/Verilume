@@ -573,7 +573,8 @@ keyboard shortcuts.
   round moved too: the fields it put into records that never held them, and the ones an undo took
   out again, each with the records it happened in. `--json` says them as `added_fields` and
   `removed_fields`, and marks every change `added` so a field the record lacked is not read as one
-  that held `null`.
+  that held `null`. The keys a run could not find and the fields it refused are named twenty deep
+  and then counted, because a round written against the wrong file has a line for every record.
   The rounds of a campaign can also be named at once: **`--patches` repeated for each patch file**
   merges them into one set of corrections before the records file is read, so five rounds cost one
   pass over a large file instead of five, and two patches that say different things about one field

@@ -150,10 +150,13 @@ matches the records file among the patches is refused with that file named. `--d
 writes nothing. `--no-add` keeps a patch from giving a record a field it never had, which is the
 shape a misspelling in a patch has: the record is repaired in the fields it does have and each
 refusal is named on stderr with the patch file and line that asked for it and, when one of the
-record's own fields is close in spelling, that name too. The report names the fields a run gave to
-records and the ones it took out, `+answer in 5 records, -tmp in 2 records` — the same move that
-`--no-add` refuses, seen from the side where it is allowed. Past six names the rest are left to a
-count, because a wrong column says its wrong name everywhere. `--json` says them as `added_fields`
+record's own fields is close in spelling, that name too. The lists of a run are named twenty deep
+and then counted, because a round written against the wrong file has a line for every record in it.
+The report also names the fields a run gave to records and the ones it took out, `+answer in 5
+records, -tmp in 2 records` — the same move that `--no-add` refuses, seen from the side where it is
+allowed. Past six names the rest are left to a count, because a wrong column says its wrong name
+everywhere, and the line that totals the run counts the fields a run refused, so a round the rule
+stopped says so where its counts are read. `--json` says them as `added_fields`
 and `removed_fields`, and marks every change `added` so a field the record never held is not read as
 one that held `null`, which looks the same once both are written as JSON. A record the rule leaves
 exactly as it stood is not counted as already said, because the patch did say more than the file

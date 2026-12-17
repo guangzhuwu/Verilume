@@ -166,6 +166,13 @@ All notable changes to BigText. Each release on
   `+explaintion in 5 records, -tmp in 2 records`, one line naming up to six fields each way, since a
   column invented by a misspelling says its wrong name in every record it touched.
 
+- **`repair` printed one line for every key the records file did not have**: a patch naming a column
+  the corpus lacks is refused per record, and a key that no record holds is named per patch line, so
+  a round built against the wrong file poured tens of thousands of lines into a terminal read from
+  the top. It names twenty of each kind and then how many were left out, the shape `--verify`
+  already used, and the line that totals the run now says how many fields were refused — a round
+  kept to `--no-add` that wrote nothing has to read as one that was refused, not as one that ended.
+
 - **Chinese in file names was thin and blurred**: when the interface needed a system font for
   characters its built-in fonts lack, the Mac's list began with a font that is no longer there
   and fell through to its thinnest face, which reads as a smudge at interface sizes, and to
