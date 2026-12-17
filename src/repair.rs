@@ -559,6 +559,14 @@ pub fn from_ledgers(ledgers: &[PathBuf]) -> Result<Undo, String> {
     Ok(undo_for(&rounds, home))
 }
 
+/// Every records file the ledgers of a campaign hold rounds of, each spelled once: oldest round first,
+/// and within a round in the order its entries were written, which is the order the campaign worked
+/// through its files. One write puts one file back, so this is the list a run walks when it is asked
+/// to undo a whole campaign rather than the one file named on the command line.
+pub fn campaign_files(ledgers: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    Ok(named_files(&rounds(ledgers)?))
+}
+
 /// The rounds several ledgers describe, oldest first and checked against each other, which is what
 /// both reverting a campaign and merging its ledgers need. Ledgers written with different key
 /// fields cannot be undone together, because no single match would find the records both rounds
@@ -2911,6 +2919,36 @@ mod tests {
             assert!(!e.contains(name), "{e}");
         }
         assert!(e.contains("out/e.jsonl"), "{e}");
+    }
+
+    /// The list a campaign undo walks: every file the ledgers named, spelled once, oldest round first,
+    /// and within a ledger in the order its entries were written — the order the campaign worked
+    /// through its files, which is what a person reading the report of the undo expects.
+    #[test]
+    fn campaign_files_lists_each_file_once_in_the_order_the_rounds_named_them() {
+        let d = dir();
+        let entry = |at: u64, file: &str, key: u64| {
+            format!(
+                "{{\"at\":{at},\"file\":\"{file}\",\"line\":1,\"key\":{{\"id\":{key}}},\"changes\":[{{\"field\":\"q\",\"before\":\"was\",\"after\":\"now\",\"added\":false}}]}}\n"
+            )
+        };
+        let late = d.path().join("late.jsonl");
+        put(
+            &late,
+            &format!(
+                "{}{}{}",
+                entry(9, "f.jsonl", 1),
+                entry(3, "e.jsonl", 1),
+                entry(7, "e.jsonl", 2)
+            ),
+        );
+        let early = d.path().join("early.jsonl");
+        put(&early, &entry(1, "g.jsonl", 1));
+        let got = campaign_files(&[early, late]).unwrap();
+        let names: Vec<String> = got.iter().map(|p| p.display().to_string()).collect();
+        // `early` holds the older round, so its file comes first; `late` wrote of f before it wrote of
+        // e, and e is named once although two of its rounds are in there.
+        assert_eq!(names, vec!["g.jsonl", "f.jsonl", "e.jsonl"]);
     }
 
     /// Entries that name no file are the ledger of one repair, which belongs to whatever file the run

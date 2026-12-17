@@ -67,7 +67,7 @@ bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
 bigtext-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 bigtext-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
-bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]]
+bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--all-files]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
@@ -151,7 +151,13 @@ change came from, so the values of a sibling round are never written here, and t
 the files it left standing. A run asked about a file those ledgers never repaired, when they speak of
 several, is refused with the files named rather than restoring nothing and calling it verified; a
 ledger of one file still answers for a copy or a renamed one, which is how a round is audited after
-the folder moved. A name of either
+the folder moved. `--all-files` drops that naming altogether: it takes no TARGET, reads the files
+the ledgers hold rounds of, and puts each of them back with a write of its own, printing the report
+of each under its name. It needs `--in-place`, `--dry-run` or `--verify`, because the records of
+several files cannot come out of one stdout as though they were one stream, and it refuses `-o`.
+A file the ledgers name that is no longer there is reported as skipped rather than written, and the
+run exits 1 when any file was left standing, which is a campaign that came back except for one.
+A name of either
 option can carry `*` and `?`, which is how the files of a campaign are given at once; a pattern that
 matches the records file among the patches is refused with that file named. `--dry-run` reports and
 writes nothing. `--no-add` keeps a patch from giving a record a field it never had, which is the
@@ -205,7 +211,9 @@ argument; a ledger two names match is read once.
 finished be archived together: the entry it writes for a record holds what the oldest round found
 there and what the newest left there, keeping the file each round came from, so `--revert OUT` puts a
 file back the way `--revert` given every round of it does, `ledger OUT` reads the result like any
-other ledger, and the merge prints the undo command for each file the rounds speak of. The rounds it read are
+other ledger, and the merge prints the undo command for each file the rounds speak of besides the
+one command, `repair --revert OUT --all-files --in-place`, that puts a whole campaign back. The
+rounds it read are
 left alone; a ledger that is one of them, even under the other name a pattern gave it, and one that
 already holds records, are both refused (`--force` over the second), and a round with nothing to undo
 is an error rather than an empty file.

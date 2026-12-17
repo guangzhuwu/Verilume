@@ -52,7 +52,14 @@ All notable changes to BigText. Each release on
   and the run names the files it held rounds for and left standing. Asked about a file none of
   several named files is, it says so and names them, because restoring nothing and reporting a
   verified round is the worse answer; a ledger of one named file still answers for a copy or a
-  renamed one, which is how a round is audited after the folder moved. `--dry-run` reports without
+  renamed one, which is how a round is audited after the folder moved. **`repair --revert LEDGER
+  --all-files`** puts a whole campaign back: it reads the files those ledgers hold rounds of,
+  writes each one back with a pass of its own, and prints the report of each under its name, so a
+  round is undone across the folder instead of file by file. It takes no TARGET and refuses `-o`,
+  because several files cannot be written by one output, and needs `--in-place`, `--dry-run` or
+  `--verify`. A name that no longer resolves is looked for beside the ledger that recorded it, and a
+  file still missing is named as skipped, with the run exiting 1 when any file was left standing.
+  `--dry-run` reports without
   writing; `--json` gives the counts
   and every change as one record. Where a run has no `-o`, `--in-place` or `--dry-run`, its stdout
   is the repaired records alone, so the report of what changed goes to stderr.
@@ -137,7 +144,8 @@ All notable changes to BigText. Each release on
   `repair --revert OUT` puts the file back the way reverting every round of it does and one file is
   what gets archived. Each entry keeps the file its own round came from, so the merged ledger of a
   campaign over several records files still answers for them one at a time, and the report prints
-  the undo command of every file rather than one that would leave the rest standing. The rounds it
+  the undo command of every file rather than one that would leave the rest standing, besides the
+  single `--all-files` command that puts them all back. The rounds it
   read are left alone, ledgers written with another key are refused, and an OUT that already holds a
   ledger is written over only with `--force`. Reading a ledger, undoing from one and merging several
   now share a single reader, so all three agree about what an entry says and about which file each

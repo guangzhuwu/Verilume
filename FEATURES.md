@@ -590,6 +590,14 @@ keyboard shortcuts.
   file none of several named files is, the revert says so and names them instead of restoring nothing
   and reporting a verified round; a ledger of one named file still answers for a copy or a renamed
   file, which is how a round is checked after the folder moved.
+  **`--all-files`** is the undo of a whole campaign: it takes no TARGET, asks the ledgers which files
+  they hold rounds of, and writes each of them back with a pass of its own, printing the report of
+  each under the file it counts. It refuses `-o` and needs `--in-place`, `--dry-run` or `--verify`,
+  because the records of several files cannot come out of one stdout as though they were one stream.
+  A name the ledger spelled from another folder is looked for beside the ledger that recorded it,
+  which is a campaign read back from its own folder, and a file that cannot be found is skipped with
+  its name said rather than written. The run exits 1 when any file was left standing, so a campaign
+  that came back except for one does not read as though all of it had.
   **`--verify`** asks the question after the rounds are merged: does the file say what the
   corrections say? It writes nothing and names the keys that still disagree, the ones no record
   holds, and the ones whose record went away after the ledger wrote them (`--json` for one record
@@ -632,8 +640,9 @@ keyboard shortcuts.
   **`ledger LEDGER… --merge -o OUT`** then folds the rounds into one ledger, keeping for each
   record what the oldest round found and what the newest left, and keeping the file each round came
   from, so a single `--revert OUT` ends a file's campaign, names the siblings it leaves for their own
-  undo, and one file is what gets archived. The merge prints the undo command for every file the
-  rounds speak of rather than one that would quietly leave the rest standing. The rounds themselves
+  undo, and one file is what gets archived. The merge prints the undo command of every file the
+  rounds speak of besides the one `--all-files` command that walks them all, so a campaign can be
+  put back as a whole and a single file on its own. The rounds themselves
   are left as they are; an OUT
   that is one of them, even under the other name a pattern gave it, is refused, and a file that
   already holds a ledger is written over only with `--force`.

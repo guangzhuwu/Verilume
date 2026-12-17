@@ -295,7 +295,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
           [-o OUT | --in-place [--bak] [--force]]
           [--key F[,F...]] [--dry-run] [--verify] [--no-add]
           [--protect F[,F...]] [--write-only F[,F...]] [--ledger FILE]
-          [--revert LEDGER [--revert LEDGER...]]
+          [--revert LEDGER [--revert LEDGER...]] [--all-files]
         Corrects records in a JSON Lines file by key (id, or a comma list
         for a composite key): PATCH holds the records as they should be, and
         each line of the target replaces only the fields its patch names,
@@ -318,10 +318,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         several rounds with one write, oldest recorded value first. Ledgers
         written with a different key are refused; ledgers that repaired
         several records files keep their rounds apart, because one write puts
-        one file back, and the run names the files it left alone. Running it
-        again changes nothing. A name of either option can carry * and ?,
-        which is how the files of a campaign are read at once; one a pattern
-        and its own name both match is read once. --dry-run reports and
+        one file back, and the run names the files it left alone. --all-files
+        needs no TARGET and leaves none of them standing: it puts back each
+        file the ledgers hold rounds of, one write apiece, and prints the
+        report of each under its name. Running the undo again changes nothing.
+        A name of either option can carry * and ?, which is how the files of a
+        campaign are read at once; one a pattern and its own name both match is
+        read once. --dry-run reports and
         writes nothing; --verify asks the other question, whether the file
         says what the corrections say, and names the keys that disagree or
         are gone. --no-add keeps a patch from
@@ -343,7 +346,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         one record with the counts, every change and every refusal.
         Without -o, --in-place or --dry-run the repaired records are the
         stdout, so the report goes to stderr. Exit code 1 when no key matched,
-        or when --verify finds a correction the file does not hold.
+        when --verify finds a correction the file does not hold, or, under
+        --all-files, when a file the ledgers named could not be put back.
 
   ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force]
         Reads what --ledger FILE recorded, without opening the records
@@ -358,8 +362,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         record. --merge folds the ledgers into one in OUT, oldest round first,
         keeping which file each round came from, so one archived file holds
         every round of a campaign and each records file is undone on its own;
-        the merge prints the undo command of each. The rounds it read are
-        left alone, a OUT that already holds a ledger needs
+        the merge prints the undo command of each, and, for a campaign of
+        several files, the one command that puts them all back. The rounds it
+        read are left alone, a OUT that already holds a ledger needs
         --force, and a round with nothing to undo is an error rather than an
         empty file.
 
@@ -2497,6 +2502,13 @@ fn field_list(lists: &[&str]) -> Vec<String> {
 /// report of a run goes to `out`, except when stdout is the repaired records themselves, and then
 /// to `err`, so a script reading records never has the counts of the run mixed into them.
 fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    repair_one(args, out, err, false)
+}
+
+/// `whole` says this run is one file of a campaign the same command is undoing at once: the other
+/// files the ledgers name are still to come rather than left standing, and a counts line has to say
+/// which file it counts.
+fn repair_one(args: &[String], out: &mut dyn Write, err: &mut dyn Write, whole: bool) -> Res<i32> {
     let a = Args::parse(
         args,
         &[
@@ -2506,6 +2518,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
             "--dry-run",
             "--verify",
             "--no-add",
+            "--all-files",
         ],
         &[
             "-o",
@@ -2558,6 +2571,37 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
         if a.opt(&["--key"]).is_some() {
             return fail("--revert takes the key from the ledger; drop --key");
         }
+    }
+    // A campaign keeps the rounds of a folder of records files in one ledger, so the undo of the
+    // round that finished it has to say which file it meant or, better, name them all and write each
+    // one back. The files come from the ledgers rather than from a glob, because the ledger is what
+    // proves a file was repaired here instead of merely sitting in the same folder.
+    if a.flag(&["--all-files"]) {
+        if ledgers.is_empty() {
+            return fail(
+                "--all-files undoes the files a repair wrote rounds of: give it --revert LEDGER",
+            );
+        }
+        if !a.rest.is_empty() {
+            return fail(
+                "--all-files names no TARGET: it puts back every file the ledgers hold rounds of",
+            );
+        }
+        if a.opt(&["-o", "--output"]).is_some() {
+            return fail("--all-files writes more than one file: drop -o and use --in-place");
+        }
+        // Without TARGET the records of each file would otherwise be printed one after another as
+        // though they were a single stream, which is how a campaign ends up merged by an undo.
+        if !a.flag(&["--in-place", "--dry-run", "--verify"]) {
+            return fail(
+                "--all-files puts back several files: give it --in-place, --dry-run or --verify",
+            );
+        }
+        let files = crate::repair::campaign_files(&ledgers).map_err(Fail)?;
+        if files.is_empty() {
+            return fail("the ledgers hold the rounds of no file, so there is nothing to put back");
+        }
+        return undo_campaign(&files, &ledgers, args, out, err);
     }
     // A TARGET on the command line is also what picks the file a shared ledger puts back: a campaign
     // keeps the rounds of a folder of records files in the ledger it chose rather than in one each
@@ -2619,15 +2663,15 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
     };
     // More than one file can owe its rounds to the same ledger, and a run that says it restored the
     // records of one of them is worth reading together with the names of the ones it left standing.
-    let others: Vec<String> = undo
-        .as_ref()
-        .map(|u| {
-            u.others
-                .iter()
-                .map(|p| p.display().to_string())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    // A campaign run leaves none of them standing, since the command writes the others too.
+    let others: Vec<String> = match (undo.as_ref(), whole) {
+        (Some(u), false) => u
+            .others
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
     if !others.is_empty() {
         let _ = writeln!(
             err,
@@ -2955,6 +2999,13 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
         } else {
             "records"
         };
+        // A campaign run prints one counts line per file it put back, and a page of them with no name
+        // on any of them cannot be read as saying which file changed how much.
+        let of_file = if whole {
+            format!("{}: ", display_path(&target))
+        } else {
+            String::new()
+        };
         // A record left alone because it names a corrected field twice writes nothing and is not
         // already right either, so it is said in the line that counts the run rather than only in
         // the JSON: it is how a round silently doing less than it was told first becomes visible.
@@ -2983,7 +3034,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
         }
         writeln!(
             w,
-            "{did} {} {word} of {} ({} already said so, {} not found, {} of several records{tail})",
+            "{of_file}{did} {} {word} of {} ({} already said so, {} not found, {} of several records{tail})",
             outcome.applied.len(),
             outcome.records,
             outcome.already,
@@ -3021,6 +3072,81 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
         0
     })
 }
+
+/// Puts every records file a campaign holds rounds of back, one write each, in the order the ledgers
+/// first name them. Each file gets the report the single-file undo gives it, with its name in front,
+/// because a run that prints four counts lines has to say which file each one counts. The run refuses
+/// outright with 2 when one of its files cannot be read at all; otherwise it exits 1 when a file was
+/// left standing, which is the whole campaign undone in none of them, and 0 otherwise.
+fn undo_campaign(
+    files: &[PathBuf],
+    ledgers: &[PathBuf],
+    args: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Res<i32> {
+    let each: Vec<String> = args
+        .iter()
+        .filter(|arg| *arg != "--all-files")
+        .cloned()
+        .collect();
+    // The two modes read the codes of a single file the other way round. A write says 1 for a file it
+    // had nothing left to change, so the files it did put back outvote that; a check says 1 for a file
+    // that still disagrees, where one of those is enough for the campaign not to be clean. A file the
+    // ledgers name but nobody can find leaves its rounds standing either way.
+    let checking = each.iter().any(|arg| arg == "--verify");
+    let mut refused = false;
+    let mut settled = false;
+    let mut disagreed = false;
+    let mut missing = false;
+    for named in files {
+        let Some(f) = campaign_target(named, ledgers) else {
+            // A campaign whose outputs were archived or deleted leaves the ledger standing as the
+            // record of what was done there, and which file cannot be reached is its useful half.
+            let _ = writeln!(err, "skipped: {} is not there", display_path(named));
+            missing = true;
+            continue;
+        };
+        let mut run = each.clone();
+        run.push(f.display().to_string());
+        match repair_one(&run, out, err, true) {
+            Ok(0) => settled = true,
+            Ok(_) => disagreed = true,
+            Err(Fail(m)) => {
+                let _ = writeln!(err, "bigtext repair: {m}");
+                refused = true;
+            }
+        }
+    }
+    let incomplete = if checking {
+        disagreed || missing
+    } else {
+        !settled || missing
+    };
+    Ok(if refused { 2 } else { i32::from(incomplete) })
+}
+
+/// Where a file the ledger names can still be found: where the ledger spelled it, then under the
+/// folder of the ledger that recorded its rounds, then by its own name in the folder the command runs
+/// in. A ledger written from the root of a repository is read back from beside the records it logged
+/// more often than not, and one write can only name the file it is sure of.
+fn campaign_target(named: &Path, ledgers: &[PathBuf]) -> Option<PathBuf> {
+    if named.exists() {
+        return Some(named.to_path_buf());
+    }
+    let base = named.file_name()?;
+    for ledger in ledgers {
+        if let Some(dir) = ledger.parent().filter(|d| !d.as_os_str().is_empty()) {
+            let beside = dir.join(base);
+            if beside.exists() {
+                return Some(beside);
+            }
+        }
+    }
+    let here = Path::new(base);
+    here.exists().then(|| here.to_path_buf())
+}
+
 /// Reads the ledgers a repair campaign wrote and says what each one holds, without opening the
 /// records file: a round is judged by what was recorded, not by what the file says now. With
 /// `--merge` the rounds add up into one ledger instead, which is what lets the files of a campaign
@@ -3126,8 +3252,16 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
             )?;
         }
         // One write puts one file back, so a merged ledger that speaks for several names the command
-        // for each of them rather than one that would quietly leave the rest standing.
+        // for each of them rather than one that would quietly leave the rest standing. The command
+        // that walks them all is worth copying first, since a campaign usually ends as a whole.
         if got.records > 0 {
+            if got.files.len() > 1 {
+                let merged = display_path(Path::new(where_));
+                writeln!(
+                    out,
+                    "  undo all with: bigtext-cli repair --revert {merged} --all-files --in-place"
+                )?;
+            }
             for t in &got.files {
                 let rounds = display_path(t);
                 writeln!(
@@ -7868,6 +8002,152 @@ mod tests {
             "{\"id\":1,\"q\":\"E\"}\n",
             "the sibling keeps its own round"
         );
+    }
+
+    /// A campaign that finished is undone as a whole. The ledgers know which files they hold rounds
+    /// of, so one command writes every one of them back rather than leaving a person to name them
+    /// one at a time, or to undo the first and believe the campaign was restored.
+    #[test]
+    fn repair_all_files_undoes_every_file_a_campaign_ledger_names() {
+        let d = tempfile::tempdir().unwrap();
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let e = file(
+            &d,
+            "e.jsonl",
+            b"{\"id\":1,\"q\":\"first\"}\n{\"id\":2,\"q\":\"two\"}\n",
+        );
+        let f = file(&d, "f.jsonl", b"{\"id\":1,\"q\":\"second\"}\n");
+        let pe = file(&d, "pe.jsonl", b"{\"id\":1,\"q\":\"E\"}\n");
+        let pf = file(&d, "pf.jsonl", b"{\"id\":1,\"q\":\"F\"}\n");
+        let camp = here("camp.jsonl");
+        for (rec, patch) in [(&e, &pe), (&f, &pf)] {
+            let (code, _, err) = run_args(&[
+                "repair",
+                rec,
+                "--patches",
+                patch,
+                "--ledger",
+                &camp,
+                "--in-place",
+            ]);
+            assert_eq!(code, 0, "{err}");
+        }
+        // A run over several files cannot be pointed at one output or asked about one target, and it
+        // has to be told which of the three things that write files does it means.
+        let (code, _, err) = run_args(&["repair", "--all-files"]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("--revert LEDGER"), "{err}");
+        let (code, _, err) = run_args(&["repair", "--revert", &camp, "--all-files"]);
+        assert_eq!(
+            code, 2,
+            "a campaign undo that writes nothing is refused: {err}"
+        );
+        assert!(err.contains("--in-place"), "{err}");
+        let (code, _, err) =
+            run_args(&["repair", &e, "--revert", &camp, "--all-files", "--in-place"]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("no TARGET"), "{err}");
+        let (code, _, err) = run_args(&[
+            "repair",
+            "--revert",
+            &camp,
+            "--all-files",
+            "-o",
+            &here("out.jsonl"),
+        ]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("drop -o"), "{err}");
+        // A dry run names both files and writes neither, and says nothing about a file it is itself
+        // about to put back.
+        let (code, out, err) = run_args(&["repair", "--revert", &camp, "--all-files", "--dry-run"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("e.jsonl: would restore 1 record"), "{out}");
+        assert!(out.contains("f.jsonl: would restore 1 record"), "{out}");
+        assert!(!out.contains("left alone"), "{out}");
+        assert!(!err.contains("left alone"), "{err}");
+        assert_eq!(
+            read("e.jsonl"),
+            "{\"id\":1,\"q\":\"E\"}\n{\"id\":2,\"q\":\"two\"}\n",
+            "--dry-run writes nothing"
+        );
+        // The real undo: every file back where the campaign found it, counted on a line of its own.
+        let (code, out, err) =
+            run_args(&["repair", "--revert", &camp, "--all-files", "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("e.jsonl: restored 1 record"), "{out}");
+        assert!(out.contains("f.jsonl: restored 1 record"), "{out}");
+        assert!(!err.contains("left alone"), "{err}");
+        assert_eq!(
+            read("e.jsonl"),
+            "{\"id\":1,\"q\":\"first\"}\n{\"id\":2,\"q\":\"two\"}\n"
+        );
+        assert_eq!(read("f.jsonl"), "{\"id\":1,\"q\":\"second\"}\n");
+        // Asked again the campaign has nothing left to give back, which is what a single file says
+        // too: the values are already the ones the ledger found there.
+        let (code, out, err) =
+            run_args(&["repair", "--revert", &camp, "--all-files", "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.matches("already said so").count() == 2,
+            "both files report the round is already back: {out}"
+        );
+        // A file the campaign repaired that has since been deleted is named as skipped, and the rest
+        // still goes back; the campaign is not wholly undone, so the run says so with its code.
+        for (rec, patch) in [(&e, &pe), (&f, &pf)] {
+            let (code, _, err) = run_args(&[
+                "repair",
+                rec,
+                "--patches",
+                patch,
+                "--ledger",
+                &camp,
+                "--in-place",
+            ]);
+            assert_eq!(code, 0, "{err}");
+        }
+        std::fs::remove_file(d.path().join("f.jsonl")).unwrap();
+        let (code, out, err) = run_args(&[
+            "repair",
+            "--revert",
+            &camp,
+            "--all-files",
+            "--in-place",
+            "--json",
+        ]);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("skipped:") && err.contains("f.jsonl"), "{err}");
+        assert_eq!(out.matches("\"file\":").count(), 1, "{out}");
+        assert!(
+            out.contains(&format!("\"file\":\"{e}\"")),
+            "the record says which file it counts: {out}"
+        );
+        assert_eq!(
+            read("e.jsonl"),
+            "{\"id\":1,\"q\":\"first\"}\n{\"id\":2,\"q\":\"two\"}\n"
+        );
+        // The merged ledger is the file a campaign keeps, so it is the one that has to say how the
+        // whole of it goes back, and the command it prints is the one that does.
+        file(&d, "f.jsonl", b"{\"id\":1,\"q\":\"F\"}\n");
+        let all = here("all.jsonl");
+        let (code, out, err) = run_args(&["ledger", &camp, "--merge", "-o", &all]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.lines()
+                .any(|l| l.starts_with("  undo all with:") && l.contains("--all-files --in-place")),
+            "{out}"
+        );
+        assert_eq!(
+            out.lines()
+                .filter(|l| l.starts_with("  undo with:"))
+                .count(),
+            2,
+            "one command per file, besides the campaign's own: {out}"
+        );
+        let (code, out, err) = run_args(&["repair", "--revert", &all, "--all-files", "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("f.jsonl: restored 1 record"), "{out}");
+        assert_eq!(read("f.jsonl"), "{\"id\":1,\"q\":\"second\"}\n");
     }
 
     /// A campaign is a folder full of files, which is how they get named: a pattern or `-r DIR
