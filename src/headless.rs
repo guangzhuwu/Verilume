@@ -393,10 +393,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         and opens every records file they name to ask a question an audit
         cannot: whether the file still says what its newest round left there.
         Each file gets its rounds, entries, records and changes, then either
-        that it holds what its rounds left or the records that say otherwise
-        and the ones no longer in it, and a file that went away is said to be
-        not there. A file that says what the oldest round found, rather than
-        what the newest left, is said to look undone, which is the difference
+        that it holds what its rounds left or the records that say otherwise,
+        each with the field and the value on both sides, and the ones no
+        longer in it, and a file that went away is said to be not there. A file
+        that says what the oldest round found, rather than what the newest
+        left, is said to look undone, which is the difference
         between rerunning the rounds and trusting the ledger. It writes
         nothing, and exits 1 when any file drifted or is missing and 2 when one
         could not be read.
@@ -3642,7 +3643,12 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
             };
             writeln!(out, "{where_} — {parts}{tail}")?;
             let _ = named(
-                check.wrong.iter().map(|k| format!("says otherwise: {k}")),
+                check.drifted.iter().map(|d| {
+                    format!(
+                        "says otherwise: {} {}: {}, not {}",
+                        d.key, d.field, d.says, d.meant
+                    )
+                }),
                 bad,
                 "  ",
                 out,
@@ -9029,7 +9035,9 @@ mod tests {
         assert_eq!(code, 1, "{out}");
         for want in [
             "a.jsonl”: 2 rounds, 3 entries, 2 records, 3 changes — 1 record says otherwise",
-            "  says otherwise: {\"id\":2}",
+            // Named with the value on each side, because the key says a record moved and the two values
+            // say who moved it: `HACKED` where the round left `B` is a hand edit, not an older copy.
+            "  says otherwise: {\"id\":2} q: \"HACKED\", not \"B\"",
             "b.jsonl”: 1 round, 1 entry, 1 record, 1 change — the file is not there",
             "2 records files: 0 hold what their rounds left, 1 do not, 1 not there",
         ] {

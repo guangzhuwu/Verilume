@@ -1974,11 +1974,33 @@ fn counts(
     Ok(seen)
 }
 
+/// How many findings of one kind a report names before it counts the rest, which is as much of a drift
+/// as an audit keeps: a corpus that drifted whole is read by its count and a sample, not by a page.
+pub const SAMPLED: usize = 20;
+
+/// One record the file holds differently from what its correction said, at the first field where the
+/// two disagree. The value is what a key alone cannot say: `q: "HACKED", not "fixed"` is a file someone
+/// edited after the round, and `q: nothing, not "fixed"` is a field a later run took out of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drift {
+    /// The record's key, spelled as the correction spelled it.
+    pub key: String,
+    /// The field the two say differently.
+    pub field: String,
+    /// What the file holds there, or `nothing` where it does not hold the field.
+    pub says: String,
+    /// What the correction left there, or `nothing` where it took the field out.
+    pub meant: String,
+}
+
 /// What a file still fails to say after a repair. Both lists empty means every correction holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Check {
     /// The key of each record that disagrees with its correction.
     pub wrong: Vec<String>,
+    /// The first [`SAMPLED`] of those records, with the value each side holds. Past the sample the records
+    /// are counted in [`Check::wrong`] rather than kept, because the count is what a whole folder needs.
+    pub drifted: Vec<Drift>,
     /// Each correction whose key the file does not hold once, with the key's own history: a fix
     /// from a ledger knows the record was there, which is worth saying out loud.
     pub absent: Vec<Fix>,
@@ -2002,7 +2024,9 @@ impl Check {
 
 /// The corrections a file is still missing, which is how a repair proves itself: on the temp file
 /// before it replaces anything, and on the file again once it is in place. The same `rule` it was
-/// repaired under, or a field the run was told not to add is held against the file forever.
+/// repaired under, or a field the run was told not to add is held against the file forever. Every
+/// record that disagrees is named by key, and the first [`SAMPLED`] of them say which field and what each
+/// side holds there, which is what an audit needs to tell an edit from an older copy of the file.
 pub fn verify(
     target: &Path,
     fixes: &[Fix],
@@ -2028,15 +2052,23 @@ pub fn verify(
         let Some(token) = key_of(&fields, text, key) else {
             continue;
         };
-        let Some(fix) = want.get(&token).map(|f| (*f).clone()) else {
+        let Some(fix) = want.get(&token).copied() else {
             continue;
         };
         for (field, value) in &fix.fields {
-            let hits: Vec<&Range<usize>> = fields
-                .iter()
-                .filter(|(n, _)| n == field)
-                .map(|(_, r)| r)
-                .collect();
+            // The record's own hold on the field: nothing, once, or more than the once a record is
+            // meant to have, which a file written by something else can hold.
+            let mut hold: Option<&Range<usize>> = None;
+            let mut twice = false;
+            for (held, range) in &fields {
+                if held == field {
+                    if hold.is_some() {
+                        twice = true;
+                        break;
+                    }
+                    hold = Some(range);
+                }
+            }
             let ok = match value {
                 // A field the rule kept from the run is one the file was never allowed to change, to
                 // set it or to take it out, so an audit that blamed it would blame the file for the
@@ -2044,14 +2076,34 @@ pub fn verify(
                 _ if !rule.writes(field) => true,
                 // A field the record never had is what a run that will not add one leaves out, so
                 // the file says everything it was allowed to say about this correction.
-                Value::Set(_) if rule.no_add && hits.is_empty() => true,
-                Value::Set(raw) => {
-                    hits.len() == 1 && text[hits[0].clone()].trim_ascii() == raw.trim_ascii()
-                }
-                Value::Remove => hits.is_empty(),
+                Value::Set(_) if rule.no_add && hold.is_none() => true,
+                Value::Set(raw) => match (hold, twice) {
+                    (Some(range), false) => text[range.clone()].trim_ascii() == raw.trim_ascii(),
+                    _ => false,
+                },
+                Value::Remove => hold.is_none(),
             };
             if !ok {
                 out.wrong.push(fix.key_json.clone());
+                if out.drifted.len() < SAMPLED {
+                    let says = match hold {
+                        None => "nothing".to_string(),
+                        Some(_) if twice => "named twice".to_string(),
+                        Some(range) => String::from_utf8_lossy(&text[range.start..range.end])
+                            .trim_ascii()
+                            .to_string(),
+                    };
+                    let meant = match value {
+                        Value::Set(raw) => String::from_utf8_lossy(raw).trim_ascii().to_string(),
+                        Value::Remove => "nothing".to_string(),
+                    };
+                    out.drifted.push(Drift {
+                        key: fix.key_json.clone(),
+                        field: field.clone(),
+                        says,
+                        meant,
+                    });
+                }
                 break;
             }
         }
@@ -2807,6 +2859,76 @@ mod tests {
             strict.wrong,
             vec![String::from("{\"id\":1}"), String::from("{\"id\":2}")],
             "{strict:?}"
+        );
+    }
+
+    /// A record that disagrees is said with the value on each side, because the key alone tells that a
+    /// record moved while the two values tell whether a person edited the file or an older copy of it
+    /// came back, and a field a run took out is noticed by nothing else than its standing there.
+    #[test]
+    fn a_drifted_record_is_said_with_the_value_on_each_side() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        let key = &[DEFAULT_KEY.to_string()];
+        put(
+            &patches,
+            "{\"id\":1,\"q\":\"new\"}\n{\"id\":2,\"a\":\"gone\"}\n",
+        );
+        let mut fix = fixes(&patches);
+        // The other half of what a file can fail to say: the correction took this field out again.
+        fix[1].fields = vec![(String::from("a"), Value::Remove)];
+        // One record was edited after the round and the next still holds the field it lost.
+        put(
+            &target,
+            "{\"id\":1,\"q\":\"HACKED\"}\n{\"id\":2,\"a\":\"keep\"}\n",
+        );
+        let got = verify(&target, &fix, key, Rule::default()).unwrap();
+        assert_eq!(
+            got.drifted,
+            vec![
+                Drift {
+                    key: String::from("{\"id\":1}"),
+                    field: String::from("q"),
+                    says: String::from("\"HACKED\""),
+                    meant: String::from("\"new\""),
+                },
+                Drift {
+                    key: String::from("{\"id\":2}"),
+                    field: String::from("a"),
+                    says: String::from("\"keep\""),
+                    meant: String::from("nothing"),
+                },
+            ],
+            "{got:?}"
+        );
+        // What the corrections say is what the file says, so nothing is found and no record outside the
+        // rounds is blamed for standing in a file the run never touched.
+        put(
+            &target,
+            "{\"id\":1,\"q\":\"new\"}\n{\"id\":2}\n{\"id\":3,\"q\":\"other\"}\n",
+        );
+        let got = verify(&target, &fix, key, Rule::default()).unwrap();
+        assert!(got.is_ok(), "{got:?}");
+        // Past the sample the records are counted rather than kept, which is what a folder that drifted
+        // whole is worth: its count, and a page of examples to say what kind of drift it is.
+        put(
+            &target,
+            &(0..25)
+                .map(|i| format!("{{\"id\":{i},\"q\":\"old\"}}\n"))
+                .collect::<String>(),
+        );
+        put(
+            &patches,
+            &(0..25)
+                .map(|i| format!("{{\"id\":{i},\"q\":\"new\"}}\n"))
+                .collect::<String>(),
+        );
+        let got = verify(&target, &fixes(&patches), key, Rule::default()).unwrap();
+        assert_eq!(
+            (got.wrong.len(), got.drifted.len()),
+            (25, SAMPLED),
+            "{got:?}"
         );
     }
 

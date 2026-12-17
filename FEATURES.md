@@ -690,9 +690,10 @@ keyboard shortcuts.
   both corrected `{"id":1}` are one question about the value the campaign ended with, not two questions
   whose older one is a guaranteed complaint. What the folder costs is its entries, not its files: the
   ledgers are read once and their entries filed under the records file each names, so two thousand small
-  corpora are audited in the time their entries take, the same as a dozen big ones.
-  A file that drifted names the records that say otherwise and
-  the ones no longer in it, a file that is not where the ledger read it is — nor beside the ledger, nor
+  corpora are audited in the time their entries take, the same as a dozen big ones. A file that drifted
+  names the records that say otherwise, each with the field and the value on both sides — which is what
+  tells a hand edit from an older copy of the file put back — and the ones no longer in it; a file that is
+  not where the ledger read it is — nor beside the ledger, nor
   under its own name here — is said not to be there rather than to be clean, and the run exits 1 on any of
   those, 2 on a file it could not open. Drift is not one finding but two, and the line says which: a
   file that says what the oldest round found rather than what the newest left is marked as looking

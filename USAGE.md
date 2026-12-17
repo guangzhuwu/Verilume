@@ -258,8 +258,9 @@ campaign they add up to, and every records file they name is opened and asked wh
 the newest round that wrote each field left there — one expectation per record, which is why two rounds
 that both corrected `{"id":1}` are checked once rather than twice. Each file gets one line with its
 rounds, entries, records and changes, then either that it holds what its rounds left or the records that
-say otherwise and the ones no longer in the file, and a file that is not where the ledgers read it was —
-or beside the ledger that recorded it, or under its own name here — is said to be not there rather than
+say otherwise — each with the field, the value the file holds there and the one the rounds left — and the
+ones no longer in the file, and a file that is not where the ledgers read it was — or beside the ledger
+that recorded it, or under its own name here — is said to be not there rather than
 clean. A file that says what the oldest round found rather than what the newest left is called out as
 looking undone, which is the difference between a campaign to rerun and a ledger to trust; `--json`
 says so as `undone`. It writes nothing, and exits 1 when a file drifted or went missing and 2 when one
