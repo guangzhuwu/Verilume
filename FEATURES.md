@@ -606,11 +606,23 @@ keyboard shortcuts.
   which is a campaign read back from its own folder, and a file that cannot be found is skipped with
   its name said rather than written. The run exits 1 when any file was left standing, so a campaign
   that came back except for one does not read as though all of it had.
+  Several **TARGET** files at once is the same walk in the other direction, because one patch set
+  commonly corrects a folder of corpora: each file is repaired with a write of its own, its report is
+  printed under the file it counts, and its rounds go into the one `--ledger` the command names — the
+  ledger `--all-files` then walks back. **`--revert`** naming several files puts each of them back
+  apiece from that same ledger and refuses one whose rounds the ledgers do not hold, so the rounds of
+  one file are never written into another; told about only some of the files a ledger speaks of, the
+  run names the rest as left standing. Such a run refuses `-o` and needs `--in-place`, `--dry-run` or
+  `--verify`, and a TARGET that is not there is said before any file is written, so a mistyped last
+  name costs the campaign nothing. `*` and `?` reach the records files the way they reach the patches,
+  and a file two names both match is repaired once.
   **`--verify`** asks the question after the rounds are merged: does the file say what the
   corrections say? It writes nothing and names the keys that still disagree, the ones no record
   holds, and the ones whose record went away after the ledger wrote them (`--json` for one record
   of it all), exiting 1 when any is left — which is what a script, a CI step or a campaign ledger
-  decides on.
+  decides on. Asked of several files at once, it counts a correction of a record another of them holds
+  as nothing this file is to disagree with, since a patch written across a folder names records that
+  live in some of its files; a disagreement and a record its ledger says was there are still failures.
   **`--no-add`** is the rule that keeps a misspelling in a patch from becoming a field of its own: a
   patch field the record never had is refused and named on stderr with the patch file and line that
   asked for it, and with the field of the record whose spelling it came closest to — the difference

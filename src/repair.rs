@@ -519,15 +519,35 @@ pub fn from_ledger(ledger: &Path) -> Result<Undo, String> {
 /// and names none of them for the file asked about is refused: restoring nothing and calling it
 /// verified is worse than saying the run was pointed at a file the campaign never repaired.
 pub fn undo_of(ledgers: &[PathBuf], want: &Path) -> Result<Undo, String> {
+    undo_reading(ledgers, want, true)
+}
+
+/// The same, for one records file of a command that named several of them. The leniency of [`undo_of`]
+/// — that the one file a ledger holds answers for the file asked about, however it is spelled there —
+/// is a guess about which file a lone round means, and a run standing in for three files has no such
+/// single question to answer: writing the rounds of one of them into another puts a value back that was
+/// never taken out of it, which no later read points out. Each file of such a run is the one its rounds
+/// name, or nothing puts it back.
+pub fn undo_named(ledgers: &[PathBuf], want: &Path) -> Result<Undo, String> {
+    undo_reading(ledgers, want, false)
+}
+
+fn undo_reading(
+    ledgers: &[PathBuf],
+    want: &Path,
+    lone_file_speaks_for_it: bool,
+) -> Result<Undo, String> {
     let rounds = rounds(ledgers)?;
     let files = named_files(&rounds);
     let home = match files.iter().find(|have| same_target(have, want)) {
         Some(have) => Some(have.clone()),
-        // One records file in the ledgers answers for the file the run named, however it is called
-        // there, which is how a campaign audits a copy of a round or a file it has since renamed.
-        None => match files.as_slice() {
-            [] | [_] => files.first().cloned(),
-            many => {
+        // No file of the ledgers is the one asked about. When the run means a single file, a ledger
+        // holding the rounds of exactly one of them is read as speaking of it under another name, which
+        // is how a campaign audits a copy of a round or a file it has since renamed; a ledger naming no
+        // file at all is the ordinary single repair.
+        None => match (files.as_slice(), lone_file_speaks_for_it) {
+            ([], _) | ([_], true) => files.first().cloned(),
+            (many, _) => {
                 let elsewhere: Vec<String> =
                     many.iter().map(|p| format!("“{}”", p.display())).collect();
                 let asked: Vec<String> = ledgers
@@ -3184,9 +3204,27 @@ mod tests {
         put(&led, "{\"at\":5,\"file\":\"r.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"x\",\"added\":false}]}\n");
         let copy = d.path().join("copy.jsonl");
         put(&copy, "{\"id\":1,\"q\":\"x\"}\n");
-        let undo = undo_of(&[led], &copy).unwrap();
+        let undo = undo_of(std::slice::from_ref(&led), &copy).unwrap();
         assert_eq!(undo.fixes.len(), 1);
         assert!(undo.others.is_empty(), "{undo:?}");
+        // The leniency is a guess about which file a lone round means, so a run standing in for several
+        // files does not get it: the copy is no longer the file the ledger speaks of, and writing the
+        // rounds of `r.jsonl` into `copy.jsonl` alongside the rounds of another file would restore a
+        // value that was never taken out of either.
+        let e = undo_named(std::slice::from_ref(&led), &copy).unwrap_err();
+        assert!(e.contains("none of those is"), "{e}");
+        // A file the ledger does name is still put back by the strict read, and a ledger naming no file
+        // at all belongs to whatever file the run is putting back either way.
+        assert_eq!(undo_named(&[led], &want).unwrap().fixes.len(), 1);
+        let bare = d.path().join("l3.jsonl");
+        put(&bare, "{\"at\":5,\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"x\",\"added\":false}]}\n");
+        assert_eq!(
+            undo_named(std::slice::from_ref(&bare), &copy)
+                .unwrap()
+                .fixes
+                .len(),
+            1
+        );
     }
 
     #[test]

@@ -71,12 +71,25 @@ All notable changes to BigText. Each release on
   repair of records never repacks a plain file that happens to carry a `.gz` ending. A ledger takes
   its rounds by appending and so refuses a packed `--ledger`; `ledger --merge -o campaign.jsonl.gz`
   writes a whole file, which `--revert` then reads like a plain ledger.
+  More than one TARGET at once is the walk in the other direction, because one patch set commonly
+  corrects a folder of corpora: each file is repaired with a write of its own, its report printed under
+  the file it counts, and its rounds appended to the one `--ledger` the command names — the very ledger
+  `--all-files` then walks back. `--revert` naming several files puts each of them back apiece and
+  refuses one whose rounds the ledgers do not hold, since what a run took out of one file is never
+  written into another; told about only some of the files a ledger speaks of, it names the rest as left
+  standing. Such a run refuses `-o` and needs `--in-place`, `--dry-run` or `--verify`, and it says a
+  TARGET that is not there before it writes any file, so a mistyped last name costs a campaign nothing.
+  `*` and `?` reach the records files the way they reach the patches, and a file two names both match is
+  repaired once.
   **`repair --verify`** answers the question a campaign asks once its rounds are merged: does the
   file say what the corrections say? It writes nothing, names the keys that still disagree, the
   ones no record holds and the ones whose record went away after the ledger wrote them, and exits
   1 when any is left, so a script decides on an exit code instead of on a diff of its own. An
   undo reads its corrections from the ledger itself, so `repair --revert LEDGER --verify` audits
-  the values the ledger put back.
+  the values the ledger put back. Asked of several files at once, it counts a correction of a record
+  another of them holds as nothing this file is to disagree with, because a patch written across a
+  folder names records that live in some of its files; what still disagrees, and what its ledger says
+  was there and is gone, are failures either way.
   **`repair --no-add`** is the rule for a campaign whose patches were written by hand: a patch field
   the record never had cannot prove it was meant as a new one, so it is refused and named on stderr
   with the patch file and line that asked for it and, when one of the record's own fields is that

@@ -67,7 +67,7 @@ bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
 bigtext-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 bigtext-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
-bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--all-files]
+bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--all-files]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
@@ -163,8 +163,20 @@ of each under its name. It needs `--in-place`, `--dry-run` or `--verify`, becaus
 several files cannot come out of one stdout as though they were one stream, and it refuses `-o`.
 A file the ledgers name that is no longer there is reported as skipped rather than written, and the
 run exits 1 when any file was left standing, which is a campaign that came back except for one.
-A name of either
-option can carry `*` and `?`, which is how the files of a campaign are given at once; a pattern that
+Several TARGETs at once is the same walk in the other direction, because one patch set commonly
+corrects a folder of corpora: `repair a.jsonl b.jsonl --patches p.jsonl --in-place --ledger
+camp.jsonl` repairs each file with a write of its own, prints each report under its name, and appends
+the rounds of all of them to the one ledger — the ledger `--all-files` then puts back in a command.
+Naming several files with `--revert` puts each of them back apiece from that same ledger, and a file
+the ledgers hold no rounds of is refused rather than written from a sibling's rounds; naming only some
+of the files a ledger speaks of leaves the others standing, which the run says on stderr. Such a run
+needs `--in-place`, `--dry-run` or `--verify` and refuses `-o`, for the same reason `--all-files` does,
+and a TARGET that is not there is said before any file is written, so a mistyped last name costs the
+campaign nothing. Asked of several files, `--verify` counts a correction of a record another of them
+holds as nothing this file can disagree with, which is what a folder corrected by one patch set reads
+clean by; asked of one file it keeps asking whether every correction reached it.
+A name of TARGET, `--patches` or `--revert`
+can carry `*` and `?`, which is how the files of a campaign are given at once; a pattern that
 matches the records file among the patches is refused with that file named. `--dry-run` reports and
 writes nothing. `--no-add` keeps a patch from giving a record a field it never had, which is the
 shape a misspelling in a patch has: the record is repaired in the fields it does have and each
@@ -236,7 +248,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
 | 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
-| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold), `case check` (a line not in place or not checked) |
+| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, only a disagreement or a record its ledger says was there is gone), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
 The commands that write a converted or reordered file (`convert`, `sort`, `uniq`, `transform`,
