@@ -71,7 +71,7 @@ bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
-bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force] [--files] [--patch-dir DIR]
+bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force] [--files] [--quiet] [--patch-dir DIR]
                                                                 a repair's undo records, read or folded into one
 bigtext-cli gaps FILE [--min 30s] [--top N]                    time gaps, with line numbers
 bigtext-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
@@ -319,6 +319,11 @@ made of nothing else gets no patch file. Where the drift is made of either, the 
 run that carries the whole of it, `repair TARGET --replay LEDGER --in-place`, because the ledger knows
 the removal that no patch line can spell: applying the patch alone leaves the field standing, and the
 next audit says so. A patch already in `DIR` is refused, which `--force` writes over.
+`--quiet` passes by the files that hold what their rounds left, which is how a campaign of a hundred of
+them is read as the handful that moved: the files that drifted, went away or could not be read keep their
+lines, and so does the count the walk closes with, and no exit code moves. `--json` prints one row per
+file whatever `--quiet` was asked with, because its rows are the record of the walk rather than the report
+of it. Without `--files` there is no file to pass by, so the option is refused.
 Without `--patch-dir` the run writes nothing; either way it exits 1 when a file drifted or went missing and
 2 when one could not be read or a patch was refused. `--json` gives one record per file, with the drifted
 values of that file in it as `drift` and, under `--patch-dir`, the patch as `patch` with its records in

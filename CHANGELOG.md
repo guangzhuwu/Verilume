@@ -250,6 +250,12 @@ All notable changes to BigText. Each release on
   nothing of the rest; the run still names the correction no file of it holds, still closes with its tally
   of files, and moves no exit code. A `--json` run answers for every file in machine form already, so
   `--quiet` leaves it alone.
+- **`ledger --files --quiet`** makes the same promise about the campaign audit: the walk prints one line for
+  every records file the ledgers name, so the hundred that agree with their rounds bury the handful that
+  moved. The flag keeps the files that drifted, went away or could not be read, and the count the walk
+  closes with, and passes by the ones that hold what their rounds left. Its `--json` rows are the record of
+  the walk rather than its report, so they are all printed, and no exit code moves. Without `--files` there
+  is no file to pass by, so the option is refused rather than ignored.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and

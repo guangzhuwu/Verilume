@@ -747,6 +747,12 @@ keyboard shortcuts.
   `repair TARGET --replay LEDGER… --in-place` — so the removal a patch line cannot spell is closed from
   the ledger beside the file, and applying the patch on its own, which leaves the field standing, is a
   choice the report says it is.
+  **`--quiet`** passes by the files that agree, which is the same promise `repair --quiet` makes: a campaign
+  of a hundred records files is reconciled for the handful that moved, so the walk says the drift, the
+  absences and the files it could not read, and keeps the count it closes with, while a file that holds what
+  its rounds left goes unsaid. `--json` is untouched by it, because its rows are the record of the walk
+  rather than the report of it, and no exit code moves: what changed is the prose, not the answer. Without
+  `--files` there is no file to pass by, so the option is refused rather than ignored.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,
   before and after) and writes nothing until asked, then repairs through a temp file with a ledger

@@ -405,7 +405,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         put back.
 
   ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force]
-        [--files] [--patch-dir DIR]
+        [--files] [--quiet] [--patch-dir DIR]
         Reads what --ledger FILE recorded, without opening the records
         file: the file each round repaired (and whether it is there now) and
         the other files the same ledger holds rounds of, the key its records
@@ -432,7 +432,12 @@ COMMAND --help (or -h) prints only that command's part of this help;
         longer in it, and a file that went away is said to be not there. A file
         that says what the oldest round found, rather than what the newest
         left, is said to look undone, which is the difference
-        between rerunning the rounds and trusting the ledger. --patch-dir DIR
+        between rerunning the rounds and trusting the ledger. --quiet passes by
+        the files that hold what their rounds left, which is how a campaign of a
+        hundred of them is read as the handful that moved; the files that
+        drifted, went away or could not be read are said as they were, and so is
+        the count the walk closes with, and no exit code moves. Without --files
+        there is no file to pass by, so it is refused. --patch-dir DIR
         answers the drift as well as finding it: each file that disagrees gets
         a patch file in DIR holding the record's key and what the newest round
         left each of its fields saying, spelled as the round spelled it, named
@@ -3823,7 +3828,7 @@ fn campaign_target(named: &Path, ledgers: &[PathBuf]) -> Option<PathBuf> {
 fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--merge", "--force", "--files"],
+        &["--merge", "--force", "--files", "--quiet"],
         &[
             "-o",
             "--output",
@@ -3856,6 +3861,13 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
     if a.opt(&["--patch-dir"]).is_some() && !a.flag(&["--files"]) {
         return fail("--patch-dir writes the patches of the drift only --files finds: add --files");
     }
+    // A run of one ledger prints one report, and a merge prints the ledger it wrote, so there is no
+    // file with nothing to report to pass by. The walk is the only shape the option means.
+    if a.flag(&["--quiet"]) && !a.flag(&["--files"]) {
+        return fail(
+            "--quiet passes by the files of a --files walk that agree with their rounds: add --files",
+        );
+    }
     // The rounds of a campaign say what they left each records file saying, and a folder asks that
     // question as a whole: a hand edit, a replaced output or a deleted file after the round that
     // recorded it leaves the ledger standing as the only witness, which is what a reconciliation
@@ -3880,6 +3892,9 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
             None => None,
         };
         let force = a.flag(&["--force"]);
+        // The files that agree with their rounds are the ones with nothing to say. --json is untouched
+        // either way: its rows are the record of the walk rather than the report of it.
+        let quiet = a.flag(&["--quiet"]);
         let got = crate::repair::campaign_state(&files).map_err(Fail)?;
         if got.files.is_empty() {
             return fail("the ledgers name no records file, so there is nothing to reconcile");
@@ -3984,7 +3999,7 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                             "ok": true,
                         })
                     )?;
-                } else {
+                } else if !quiet {
                     writeln!(out, "{where_} — holds what its rounds left")?;
                 }
                 continue;
@@ -10192,6 +10207,77 @@ mod tests {
         let (code, out, _) = run_args(&["ledger", &l, "--files"]);
         assert_eq!(code, 0, "{out}");
         assert!(out.contains("holds what its rounds left"), "{out}");
+        // The file that agrees with its rounds has nothing to report, which is what --quiet is for. The
+        // code is the walk's answer about the campaign, not about how many lines it chose to say.
+        let (code, out, err) = run_args(&["ledger", &l, "--files", "--quiet"]);
+        assert_eq!(code, 0, "{out} {err}");
+        assert_eq!(out, "", "one file, and it agrees: {out}");
+    }
+
+    /// A campaign of a hundred records files is read as the handful that moved, so the walk can be told
+    /// to pass by the files that agree with their rounds. What it says about the rest is untouched: the
+    /// finding, the patch it wrote, the count the walk closes with, and the code.
+    #[test]
+    fn ledger_files_quiet_passes_by_the_file_that_agrees_with_its_rounds() {
+        let d = tempfile::tempdir().unwrap();
+        let a = file(&d, "a.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let b = file(&d, "b.jsonl", b"{\"id\":2,\"q\":\"b\"}\n");
+        let (la, lb) = (file(&d, "la.jsonl", b""), file(&d, "lb.jsonl", b""));
+        let rounds = [
+            (&a, &la, file(&d, "pa.jsonl", b"{\"id\":1,\"q\":\"A\"}\n")),
+            (&b, &lb, file(&d, "pb.jsonl", b"{\"id\":2,\"q\":\"B\"}\n")),
+        ];
+        for (rec, led, pl) in rounds {
+            let (code, _, err) = run_args(&[
+                "repair",
+                rec,
+                "--patches",
+                &pl,
+                "--in-place",
+                "--ledger",
+                led,
+            ]);
+            assert_eq!(code, 0, "{err}");
+        }
+        // One of the two outputs was replaced by an older copy after its round, and the other was left
+        // alone: the walk of a campaign is read for the one that moved.
+        std::fs::write(&b, b"{\"id\":2,\"q\":\"b\"}\n").unwrap();
+        let said = run_args(&["ledger", &la, &lb, "--files"]);
+        assert_eq!(said.0, 1, "{}", said.1);
+        assert_eq!(
+            said.1.matches("holds what its rounds left").count(),
+            1,
+            "{}",
+            said.1
+        );
+        assert!(said.1.contains("says otherwise"), "{}", said.1);
+        assert!(said.1.contains("2 records files:"), "{}", said.1);
+        let quiet = run_args(&["ledger", &la, &lb, "--files", "--quiet"]);
+        assert_eq!(quiet.0, 1, "{} {}", quiet.1, quiet.2);
+        assert!(
+            !quiet.1.contains("holds what its rounds left"),
+            "{}",
+            quiet.1
+        );
+        assert!(quiet.1.contains("says otherwise"), "{}", quiet.1);
+        assert!(
+            quiet.1.contains("2 records files: 1 hold"),
+            "the count is still said: {}",
+            quiet.1
+        );
+        // A machine record is not a report: every file of the walk is a row of it, agreed or not.
+        let rows: Vec<serde_json::Value> =
+            run_args(&["ledger", &la, &lb, "--files", "--quiet", "--json"])
+                .1
+                .lines()
+                .map(|l| serde_json::from_str(l).expect("one record per file"))
+                .collect();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows[0]["ok"], serde_json::json!(true));
+        // The refusal is the part of the promise a person can get wrong: no walk, nothing to pass by.
+        let (code, _, err) = run_args(&["ledger", &la, "--quiet"]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("add --files"), "{err}");
     }
 
     /// Two findings are beyond any patch file, and both are said instead of written wrong: a field a
