@@ -87,10 +87,11 @@ bigtext-cli ask FILE QUESTION... [--plan] [--json]            the AI assistant (
 `bigtext-cli --help` lists every command; `bigtext-cli COMMAND --help` (or `-h`) prints only that
 command's part.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
-(`{file, line, offset, text}`, errors as `{"error": …}`); on `repair` it is the one record of the
-run, with its counts, the fields its records gained or lost, and every change; on `schema` it is one
-record per file, on `shapediff` one record for the pair, on `keydiff` one record for each finding
-and then the totals.
+(`{file, line, offset, text}`, errors as `{"error": …}`); on `repair` it is the one record of
+the run, with its counts, the fields its records gained or lost, and every change — except that a
+repair refused by rounds that disagree writes one `{"disagree": …}` record for every field the rounds
+said differently, and then the error that counts them; on `schema` it is one record per file, on
+`shapediff` one record for the pair, on `keydiff` one record for each finding and then the totals.
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
@@ -173,7 +174,11 @@ to write back from the ledger itself, so `--revert` needs no `--patches`. Rounds
 once: `--patches` given for each patch file merges them into one set of corrections before the
 records file is read, so a campaign of five rounds is one pass over a big file instead
 of five, and two patches about one field of one record are refused with both files named rather
-than resolved by the order they were read in. `--revert` is repeated the same way, which puts every
+than resolved by the order they were read in. That refusal names every disagreement the read found
+rather than the first it tripped over: it counts the fields and the records they belong to, quotes
+twenty of them at most with both sides' file and line, and `--all-findings` quotes all. A campaign
+told of three disagreements in one report fixes three rounds in one sitting instead of rerunning to
+learn of the second. `--revert` is repeated the same way, which puts every
 round of one file back with a single write, oldest recorded value first — ledgers written with a
 different key are refused, because one write cannot find the records of both. One ledger can hold the
 rounds of several records files, since a campaign keeps its rounds in the ledger it chose rather than

@@ -682,6 +682,48 @@ fn fail<T>(msg: impl Into<String>) -> Res<T> {
     Err(Fail(msg.into()))
 }
 
+/// Which patch and which line of it a side of a disagreement came from, as JSON.
+fn patch_and_line(side: &(u64, std::path::PathBuf)) -> serde_json::Value {
+    serde_json::json!({"patch": side.1.display().to_string(), "line": side.0})
+}
+
+/// Turns a set of patches the loaders refused into the run's failure. Two rounds that want different
+/// values for one field of one record are the refusal a campaign can act on in a single sitting: the
+/// report names every one of them rather than the first the walk happened to find, and with `--json`
+/// each is a record of its own, which is how a script hands them back to the rounds that owe the fix.
+/// In prose the list is capped the way every other report of the run caps its lists, and it is told once
+/// however many files the run names, because the refusal belongs to the patches they were all handed.
+fn refused(why: crate::repair::Refusal, out: &mut dyn Write) -> Fail {
+    let apart = match why {
+        crate::repair::Refusal::Cannot(msg) => return Fail(msg),
+        why => why,
+    };
+    let head = apart.head();
+    let told = REFUSED.with(|r| r.borrow_mut().replace(head.clone()).as_ref() == Some(&head));
+    if told {
+        return Fail(head);
+    }
+    if !json() {
+        return Fail(apart.summary(named_limit()));
+    }
+    for one in apart.disagreements() {
+        let _ = writeln!(
+            out,
+            "{}",
+            serde_json::json!({
+                "disagree": {
+                    "key": serde_json::from_str(&one.key_json)
+                        .unwrap_or_else(|_| serde_json::Value::String(one.key_json.clone())),
+                    "field": one.field,
+                    "was": patch_and_line(&one.was),
+                    "now": patch_and_line(&one.now),
+                }
+            })
+        );
+    }
+    Fail(head)
+}
+
 /// The arguments of one command: flags, options with a value, and the rest.
 struct Args {
     flags: Vec<String>,
@@ -762,6 +804,12 @@ fn json() -> bool {
 thread_local! {
     /// `--all-findings`: the report names every finding rather than the first twenty of each kind.
     static SAY_ALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+
+    /// The patch-set refusal this run already told in full. A run over a folder hands every file the same
+    /// patches, so a set the loaders refused is refused for each of them alike — and the list belongs to
+    /// the patches rather than to any one file, so it is said once and the files it stopped are left to
+    /// the count the run closes with.
+    static REFUSED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Whether this run was told to name everything it found. Set from the options of the command that
@@ -3075,9 +3123,11 @@ fn repair_one(
     let fixes = match (&undo, patches.is_empty()) {
         (Some(u), _) => u.fixes.clone(),
         (None, false) if merge => {
-            crate::repair::load_many_removals(&patches, &key).map_err(Fail)?
+            crate::repair::load_many_removals(&patches, &key).map_err(|why| refused(why, out))?
         }
-        (None, false) => crate::repair::load_many(&patches, &key).map_err(Fail)?,
+        (None, false) => {
+            crate::repair::load_many(&patches, &key).map_err(|why| refused(why, out))?
+        }
         (None, true) => {
             return fail("needs --patches PATCH, or --revert LEDGER, or --replay LEDGER")
         }
@@ -3635,6 +3685,9 @@ fn repair_targets(
         ..Default::default()
     };
     let mut gaps: Vec<String> = Vec::new();
+    // The head of every refusal the run has told, so that one patch set handed to every file of a folder
+    // is not answered with the same list once per file; the count of files it stopped closes the report.
+    let mut told: Vec<String> = Vec::new();
     let mut first = true;
     for named in targets {
         let mut run = each.clone();
@@ -3672,7 +3725,15 @@ fn repair_targets(
                 }
             }
             Err(Fail(m)) => {
-                let _ = writeln!(err, "bigtext repair: {m}");
+                // The same sentence from the next file of the run is the same fact: one patch set handed
+                // to every file says why it refused all of them in the same words, and a folder of two
+                // hundred would otherwise print the list of disagreements two hundred times. The count of
+                // files it stopped is what the report closes with.
+                let head = m.lines().next().unwrap_or_default().to_string();
+                if !told.contains(&head) {
+                    let _ = writeln!(err, "bigtext repair: {m}");
+                    told.push(head);
+                }
                 tally.refused += 1;
             }
         }
@@ -7241,6 +7302,8 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             | "csv"
     ) && args.iter().any(|a| a == "--json");
     JSON.with(|j| j.set(json));
+    // A refusal of the patch set is told once per run, so the run starts with none told.
+    REFUSED.with(|r| *r.borrow_mut() = None);
     let mut rest: Vec<String> = args[1..]
         .iter()
         .filter(|a| !json || *a != "--json")
@@ -11153,6 +11216,166 @@ mod tests {
             ]),
             25
         );
+    }
+
+    /// Two rounds that want different values for the same fields: the run names every one of them, which
+    /// is the difference between fixing a campaign's rounds in one sitting and rerunning to be told about
+    /// the next. With `--json` each disagreement is a record of its own, with both sides' file and line,
+    /// and the error carries only the count the records already prove. The prose list is capped like every
+    /// other list of the run and lifted by `--all-findings`, which is what a campaign of twenty-five
+    /// records that all disagree needs in order to see that the whole folder is at fault.
+    #[test]
+    fn repair_names_every_disagreement_between_the_rounds() {
+        let d = tempfile::tempdir().unwrap();
+        let recs = file(
+            &d,
+            "a.jsonl",
+            b"{\"id\":1,\"q\":\"A\",\"r\":\"x\"}\n{\"id\":2,\"q\":\"A\"}\n",
+        );
+        let one = file(
+            &d,
+            "p1.jsonl",
+            b"{\"id\":1,\"q\":\"B\",\"r\":\"y\"}\n{\"id\":2,\"q\":\"B\"}\n",
+        );
+        let two = file(
+            &d,
+            "p2.jsonl",
+            b"{\"id\":1,\"q\":\"C\",\"r\":\"z\"}\n{\"id\":2,\"q\":\"C\"}\n",
+        );
+        let asked = |extra: &[&str]| -> (i32, String, String) {
+            let mut args = vec!["repair", &recs, "--patches", &one, "--patches", &two];
+            args.extend_from_slice(extra);
+            run_args(&args)
+        };
+        let (code, _, err) = asked(&[]);
+        assert_eq!(code, 2, "{err}");
+        assert!(
+            err.contains("The patches say two different things about 3 fields of 2 records"),
+            "{err}"
+        );
+        assert_eq!(err.matches("of the record {").count(), 3, "{err}");
+        assert!(err.contains("\"r\" of the record {\"id\":1}"), "{err}");
+        let (code, out, err) = asked(&["--json"]);
+        assert_eq!(code, 2, "{err}");
+        let read: Vec<serde_json::Value> = out
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        let apart: Vec<&serde_json::Value> =
+            read.iter().filter_map(|v| v.get("disagree")).collect();
+        assert_eq!(apart.len(), 3, "{out}");
+        assert!(
+            apart.iter().all(
+                |x| x["was"]["patch"].as_str().unwrap().ends_with("p1.jsonl")
+                    && x["now"]["patch"].as_str().unwrap().ends_with("p2.jsonl")
+            ),
+            "{out}"
+        );
+        assert_eq!(
+            apart
+                .iter()
+                .map(|x| format!("{} {}", x["key"], x["field"].as_str().unwrap()))
+                .collect::<Vec<_>>()
+                .join(" "),
+            r#"{"id":1} q {"id":1} r {"id":2} q"#,
+            "{out}"
+        );
+        assert_eq!(
+            read.last().unwrap()["error"].as_str().unwrap(),
+            "The patches say two different things about 3 fields of 2 records: the run writes nothing"
+        );
+
+        // A campaign whose rounds disagree on every record of it: prose names twenty of them and counts
+        // the rest, `--all-findings` names all of them, and the machine form is never capped, because the
+        // script that reads it is the one that has to walk away from every one.
+        let mut many = String::new();
+        let mut first = String::new();
+        let mut later = String::new();
+        for n in 1..=25 {
+            many.push_str(&format!("{{\"id\":{n},\"q\":\"A\"}}\n"));
+            first.push_str(&format!("{{\"id\":{n},\"q\":\"B{n}\"}}\n"));
+            later.push_str(&format!("{{\"id\":{n},\"q\":\"C{n}\"}}\n"));
+        }
+        let recs_wide = file(&d, "wide.jsonl", many.as_bytes());
+        let rounds1 = file(&d, "w1.jsonl", first.as_bytes());
+        let rounds2 = file(&d, "w2.jsonl", later.as_bytes());
+        let wide = |extra: &[&str]| -> (i32, String, String) {
+            let mut args = vec![
+                "repair",
+                &recs_wide,
+                "--patches",
+                &rounds1,
+                "--patches",
+                &rounds2,
+            ];
+            args.extend_from_slice(extra);
+            run_args(&args)
+        };
+        let (code, _, err) = wide(&[]);
+        assert_eq!(code, 2, "{err}");
+        assert_eq!(err.matches("of the record {").count(), 20, "{err}");
+        assert!(err.contains("  … and 5 more"), "{err}");
+        let (code, _, err) = wide(&["--all-findings"]);
+        assert_eq!(code, 2, "{err}");
+        assert_eq!(err.matches("of the record {").count(), 25, "{err}");
+        assert!(!err.contains("more\n"), "{err}");
+        let (code, out, _) = wide(&["--json"]);
+        assert_eq!(code, 2);
+        assert_eq!(out.matches("\"disagree\"").count(), 25, "{out}");
+    }
+
+    /// A folder run hands the same patches to every file it names, so the refusal they all answer with is
+    /// one fact about the patches rather than one per file: it is told once, and the files it stopped are
+    /// left to the count the report closes with. Repeating a named list once per file is the wall of text
+    /// that hides the answer the run exists to give.
+    #[test]
+    fn repair_tells_one_refusal_once_across_the_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let a = file(&d, "a.jsonl", b"{\"id\":1,\"q\":\"A\"}\n");
+        let b = file(&d, "b.jsonl", b"{\"id\":2,\"q\":\"A\"}\n");
+        let one = file(
+            &d,
+            "p1.jsonl",
+            b"{\"id\":1,\"q\":\"B\"}\n{\"id\":2,\"q\":\"B\"}\n",
+        );
+        let two = file(
+            &d,
+            "p2.jsonl",
+            b"{\"id\":1,\"q\":\"C\"}\n{\"id\":2,\"q\":\"C\"}\n",
+        );
+        let (code, out, err) = run_args(&[
+            "repair",
+            &a,
+            &b,
+            "--patches",
+            &one,
+            "--patches",
+            &two,
+            "--in-place",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        assert_eq!(
+            err.matches("The patches say two different things").count(),
+            1,
+            "{err}"
+        );
+        assert_eq!(err.matches("of the record {").count(), 2, "{err}");
+        assert!(out.contains("refused"), "{out}");
+        // The machine form is told once too: a script reading the folder's records gets each disagreement
+        // once, not once per file it never reached.
+        let (code, out, err) = run_args(&[
+            "repair",
+            &a,
+            &b,
+            "--patches",
+            &one,
+            "--patches",
+            &two,
+            "--in-place",
+            "--json",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        assert_eq!(out.matches("\"disagree\"").count(), 2, "{out}");
     }
 
     /// The walk counts a folder's drift in full and names twenty records of it. Told to name everything,

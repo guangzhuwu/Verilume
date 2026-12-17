@@ -353,6 +353,13 @@ All notable changes to BigText. Each release on
 
 ### Changed
 
+- **Every disagreement between rounds is named at once**: `repair --patches A --patches B` refused
+  the first field two rounds said differently and left the rest uncounted, so a campaign with three
+  of them reran three times to learn of each. The read now gathers all of them and refuses with a
+  count of the fields and the records involved, followed by each one quoted with both sides' file
+  and line, up to twenty, or all of them under `--all-findings`. With `--json` every disagreement is
+  a record of its own, `{"disagree": {key, field, was, now}}`, which is how a script hands the whole
+  set back to the rounds that owe the fix. The repair window names them the same way.
 - **A campaign is read once, not once per file**: `--files`, `--merge` and `--revert --all-files`
   walked every entry of every ledger again for each records file the ledgers named, so a folder of
   many small files cost more than the same bytes in a few large ones, and the audit of a corpus

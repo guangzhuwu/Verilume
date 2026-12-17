@@ -595,8 +595,11 @@ keyboard shortcuts.
   merges them into one set of corrections before the records file is read, so five rounds cost one
   pass over a large file instead of five, and two patches that say different things about one field
   of one record are refused with both files and both lines named instead of settled by the order
-  they were read in. **`--revert` repeated for each ledger** undoes all of those rounds of a file with
-  a single write, oldest recorded value first, and refuses ledgers written with another key, since one
+  they were read in. The refusal reports the whole set rather than the first the read came to: the
+  count of the fields and the records they belong to, up to twenty of them quoted with both sides'
+  file and line, all of them under `--all-findings`, and with `--json` one `{"disagree": …}` record
+  each. **`--revert` repeated for each ledger** undoes all of those rounds of a file with a single
+  write, oldest recorded value first, and refuses ledgers written with another key, since one
   write cannot find the records of both. A campaign that keeps its rounds in the ledger it chose,
   rather than in one each file owns, has an undo that answers for one records file: the entries say
   which file each change came from, so the value an earlier round left in a sibling is never written

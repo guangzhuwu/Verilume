@@ -279,7 +279,9 @@ impl BigTextApp {
                 // one pass and a disagreement between two files is named instead of ordered.
                 _ => match repair::load_many(&patches, &key) {
                     Ok(f) => (f, key.clone()),
-                    Err(e) => return failed(e),
+                    // Every disagreement the rounds left, named: a window that showed only the first
+                    // would have the user fix one and come back for the next.
+                    Err(e) => return failed(e.to_string()),
                 },
             };
             // A ledger holds values the file once did have, which is not a patch inventing a field,
@@ -402,7 +404,9 @@ impl BigTextApp {
         let run_preview;
         match run.result {
             Err(e) => {
-                self.repair.note = e.clone();
+                // The note has no room for the list a refusal between rounds carries, so it keeps the
+                // sentence that counts them and the modal a click opens keeps every one.
+                self.repair.note = e.lines().next().unwrap_or_default().to_string();
                 self.error = Some(e);
                 return;
             }
