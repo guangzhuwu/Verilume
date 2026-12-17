@@ -271,17 +271,29 @@ fn read_rows(
     Ok(())
 }
 
+/// What pairing a bucket's rows found.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PairStats {
+    /// Rows whose key and values were the same.
+    pub(crate) same: u64,
+    /// Keys the first table has more than one row for, and the second has more than one row for.
+    /// Counted by key hash, since that is what a bucket holds.
+    pub(crate) dup_a: u64,
+    pub(crate) dup_b: u64,
+}
+
 /// Pairs the rows of both sides that were bucketed into `a-NN` and `b-NN`: the n-th row of one key
 /// with the n-th of the other. Each bucket's pairs go into `x-NN` in A's order and the added ones
 /// into `y-NN` in B's, which is what [`walk_pairs`] reads back. A row whose values hash alike is
-/// only kept when `keep_same`, because a table of 10 million unchanged rows is not a diff. Returns
-/// how many rows matched, which are not in the streams; `None` when cancelled.
+/// only kept when `keep_same`, because a table of 10 million unchanged rows is not a diff. The
+/// repeated keys are counted only when `dupes` asks, since counting them costs a table.
 pub(crate) fn pair(
     spill: &Spill,
     keep_same: bool,
+    dupes: bool,
     cancel: &CancelToken,
-) -> io::Result<Option<u64>> {
-    let mut same = 0u64;
+) -> io::Result<Option<PairStats>> {
+    let mut out = PairStats::default();
     for i in 0..BUCKETS {
         if cancel.is_cancelled() {
             return Ok(None);
@@ -298,15 +310,23 @@ pub(crate) fn pair(
         for (k, r) in rows.iter().enumerate() {
             by_key.entry(r.key).or_default().push_back(k);
         }
+        if dupes {
+            out.dup_a += by_key.values().filter(|q| q.len() > 1).count() as u64;
+        }
         let mut paired = vec![false; rows.len()];
         let (mut in_a, mut added) = (Vec::new(), Vec::new());
+        let mut seen: HashMap<u64, u8> = HashMap::new();
         read_rows(spill, &format!("b-{i:02}"), |r| {
+            if dupes {
+                let n = seen.entry(r.key).or_default();
+                *n = n.saturating_add(1);
+            }
             match by_key.get_mut(&r.key).and_then(|q| q.pop_front()) {
                 Some(k) => {
                     paired[k] = true;
                     let x = rows[k];
                     if x.values == r.values {
-                        same += 1;
+                        out.same += 1;
                         if keep_same {
                             in_a.push(Pair {
                                 kind: SAME,
@@ -330,6 +350,9 @@ pub(crate) fn pair(
             }
             Ok(())
         })?;
+        if dupes {
+            out.dup_b += seen.values().filter(|&&n| n > 1).count() as u64;
+        }
         in_a.extend(
             rows.iter()
                 .zip(&paired)
@@ -350,7 +373,7 @@ pub(crate) fn pair(
             w.flush()?;
         }
     }
-    Ok(Some(same))
+    Ok(Some(out))
 }
 
 /// Reads the pairs [`pair`] wrote back in file order — A's rows first, then B's added ones — and
@@ -454,11 +477,11 @@ pub fn keyed_diff_to(
         }
     }
     // Pair each bucket's rows; the results in A's order (B's for the added rows).
-    let Some(same) = pair(&spill, spec.all, cancel)? else {
+    let Some(pairs) = pair(&spill, spec.all, false, cancel)? else {
         return Ok(None);
     };
     let mut stats = TableDiffStats {
-        same,
+        same: pairs.same,
         ..Default::default()
     };
     // The output: header, then the rows merged back into order.

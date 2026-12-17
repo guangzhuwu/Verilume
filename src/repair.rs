@@ -409,7 +409,7 @@ fn walked_all(rounds: &[Round], home: Option<PathBuf>, forward: bool) -> Undo {
 
 /// A key's value in a form that compares equal only to the same JSON value: `s` marks a string,
 /// so the text `"7"` and the number `7` cannot match each other.
-fn token(raw: &[u8]) -> String {
+pub(crate) fn token(raw: &[u8]) -> String {
     let t = raw.trim_ascii();
     if t.first() == Some(&b'"') {
         format!("s{}", unescape(t))
@@ -419,7 +419,11 @@ fn token(raw: &[u8]) -> String {
 }
 
 /// The key fields of a record as tokens, or None when the record lacks one of them.
-fn key_of(fields: &[(String, Range<usize>)], line: &[u8], key: &[String]) -> Option<Vec<String>> {
+pub(crate) fn key_of(
+    fields: &[(String, Range<usize>)],
+    line: &[u8],
+    key: &[String],
+) -> Option<Vec<String>> {
     let mut out = Vec::with_capacity(key.len());
     for k in key {
         let at = fields
@@ -432,7 +436,7 @@ fn key_of(fields: &[(String, Range<usize>)], line: &[u8], key: &[String]) -> Opt
 }
 
 /// The key of a record as JSON text, taken from the record so an undo reads back the same key.
-fn key_json(fields: &[(String, Range<usize>)], line: &[u8], key: &[String]) -> String {
+pub(crate) fn key_json(fields: &[(String, Range<usize>)], line: &[u8], key: &[String]) -> String {
     let mut out = String::from("{");
     for (i, k) in key.iter().enumerate() {
         if i > 0 {

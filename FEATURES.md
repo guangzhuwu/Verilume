@@ -868,6 +868,16 @@ keyboard shortcuts.
   reads differently from losing one that was already rare. A share that only moves is not a finding;
   the move between *every record* and *not every* is, because that alone breaks what reads the file.
   Exit code 0 when the shapes agree, `--json` for one record for the pair, `--top N` for each list.
+- **`bigtext-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT]`** pairs JSON Lines *records*
+  the way `diff-table` pairs rows: both files are bucketed on the field they are keyed on, so the
+  order of the records and the order of the fields inside one do not matter, and a record whose
+  fields all agree is the same record however it was written — while `7` beside `7.0` is not, since
+  a value is what it means. Every changed record names the fields that moved with what they said and
+  what they say now, and `--patch OUT` writes the whole difference as an RFC 7386 merge patch, the
+  form `repair --merge-patch` reads, so a diff of the corrected file against its target comes back
+  empty. Any size, through the same hash buckets on disk; exit code 0 when the records agree,
+  `--json` for the findings and the totals, `--all-findings` to name every record rather than the
+  first 20 of each kind.
 - **Compare JSON with…** (File): two JSON files compared by structure, key order and formatting
   ignored (`bigtext-cli jsondiff`).
 - **Tables find their header**: Excel's `sep=;` line, comment and title lines before the table

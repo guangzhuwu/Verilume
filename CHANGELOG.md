@@ -331,6 +331,21 @@ All notable changes to BigText. Each release on
   the road ends, a campaign's own ledger is enough to put an open document back, and what it writes is
   itself undoable, because the ledger it read still holds the values from before. The refusals an undo
   makes about a ledger are its refusals too, restated for the direction the values are being read.
+- **`bigtext-cli keydiff BEFORE AFTER`** answers what a repair round actually changed, record by
+  record, the way `diff-table` does it to a CSV table. Both files are bucketed on the field their
+  records are keyed on, so a corrected file that came out in another order, or with the fields of a
+  record in another order, still diffs to nothing; `--key a,b` keys on several fields at once. Each
+  changed record names the fields that moved with the value each had and the value it has —
+  `answer: 5 → 6`, `note: "x" → (none)` — and a value is taken for what it means, so `7`
+  beside `7.0` is a change and `"7"` beside `7` is one too. `--patch OUT` writes the whole
+  difference as an RFC 7386 merge patch, which is the form `repair --merge-patch` reads, so
+  `repair BEFORE --patch OUT --merge-patch` reaches the second file and the diff closes to zero —
+  the check that a patch said everything it was meant to. The records that came and went are counted
+  and named, because no patch can say them. Lines that are no object, records that hold no key and
+  keys that several records hold are counted and said rather than paired by guess, and the pairing
+  runs through buckets on disk, so a corpus of any size diff. `--json` writes one record per
+  finding and then the totals, and `--all-findings` names every record rather than the first 20 of
+  each kind.
 - **The system's own icons in the side bar** (macOS): every folder and every file kind shows the
   icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand

@@ -52,6 +52,7 @@ bigtext-cli diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q]    a unified diff
 bigtext-cli diff-bytes A B [-l] [--max N]                      byte by byte, like cmp (-l: the places as CSV)
 bigtext-cli only-in A B [-t] [--mask RE]                       lines of A nowhere in B
 bigtext-cli diff-table A B --on COL                            tables compared by key
+bigtext-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT]   JSON Lines records compared by key
 bigtext-cli sort [-r] [-n] [-i] [-u] FILE / uniq [-c] FILE     any size, through temp runs
 bigtext-cli transform --op upper|lower|trim|tabs FILE          text operations, streamed
 bigtext-cli format FILE [--style pretty|minify]                JSON formatting, streamed
@@ -88,7 +89,8 @@ command's part.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
 (`{file, line, offset, text}`, errors as `{"error": …}`); on `repair` it is the one record of the
 run, with its counts, the fields its records gained or lost, and every change; on `schema` it is one
-record per file, on `shapediff` one record for the pair.
+record per file, on `shapediff` one record for the pair, on `keydiff` one record for each finding
+and then the totals.
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
@@ -131,6 +133,19 @@ corpora of different sizes are not expected to fill alike; only the move between
 *not every record* is, since that is the one that breaks what reads the file. `--top N` lists N of
 each kind (10), `--json` gives one record for the pair, and the exit code is 0 when the shapes agree
 and 1 when they do not.
+`keydiff BEFORE AFTER` reads the same two corpora *record by record* instead of field by field,
+which is the question a repair round leaves behind: which records did the corrections touch, and
+which field of each. Both files are bucketed on the key their records hold (`--key id`, or a comma
+list of them, `id` when nothing says otherwise), so the order of the records and the order of the
+fields inside one do not matter, and a record whose fields all agree is the same record however it
+was written — while `7` and `7.0` are not, since a value is what it means rather than how it was
+spelled. Each changed field is named with what it said and what it says now, and `--patch OUT`
+writes the whole difference as an RFC 7386 merge patch, which is exactly what
+`repair BEFORE --patch OUT --merge-patch` reads: apply it and the diff comes back empty, but for the
+records that came or went, which no patch can say. The buckets live on disk, so a corpus of any size
+diffs; lines that are no JSON object, records that hold no key, and keys that more than one record
+holds are counted and said rather than guessed with. The exit code is 0 when the records agree and
+1 when one differs.
 `repair` writes corrected records back into a JSON Lines file by key (`--key a,b`, or `id` when
 nothing says otherwise): the patch file has the same shape as the records file, and each of its
 lines rewrites only the fields it names in the record it matches, adding one at the end when the
@@ -402,7 +417,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
 | 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
-| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
+| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `keydiff` (a record whose fields differ, or one that came or went), `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
 The commands that write a converted or reordered file (`convert`, `sort`, `uniq`, `transform`,

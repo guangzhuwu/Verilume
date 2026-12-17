@@ -150,6 +150,20 @@ COMMAND --help (or -h) prints only that command's part of this help;
         changed columns, and A's columns with \"old → new\" where a value
         changed. Columns pair up by header name. Exit code 0 when they are the
         same, 1 when they differ.
+  keydiff BEFORE AFTER [--key F[,F...]] [--all-findings] [--patch OUT] [-o OUT]
+        Two JSON Lines files compared by the field their records are keyed on
+        (`id`, or a comma list of them), whatever the order of the records and
+        of the fields inside one: which records were corrected and which field
+        did it, as \"old → new\", and which records came and which went. The
+        same record written another way is the same record. --patch OUT writes
+        the correction as a merge patch, so `repair BEFORE --patch OUT
+        --merge-patch` turns the first file into the second but for the records
+        that came or went, which no patch says. shapediff compares the shapes of
+        two corpora, this their records; diff-table does this to a CSV table.
+        --json writes every finding and then the counts. --all-findings names
+        every record rather than the first 20 of each kind, and reports the
+        records that agree instead of only counting them.
+        Exit code 0 when the records agree, 1 when one differs, 2 for an error.
   csv FILE cut COLS | drop COLS | sort --by COL [--desc] | where COND... |
            stats COL | group COL [--sum COL]
            [-o OUT] [--delimiter X] [--no-header]
@@ -173,8 +187,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         filter, count and grep --saved NAME run one. Exit code 1 when there
         are none, 2 when FILE is not a BigText settings file.
   --json on filter, levels, grep, count, stats, replace (with -o or
-    --in-place), repair, ledger, saved and csv stats gives one JSON record
-    per line ({file, line, offset, text, context}; errors as {\"error\": …}).
+    --in-place), repair, ledger, saved, keydiff and csv stats gives one JSON
+    record per line ({file, line, offset, text, context}; errors as {\"error\": …}).
   -- ends the options: a pattern after it may start with a dash.
 
   grep [-i] [-w] [-E] PATTERN FILES... | -r DIR [--names '*.log;*.gz']
@@ -530,10 +544,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
 -o OUT ending in .gz, .zst, .xz or .bz2 is written compressed.
 
 Exit codes: 0 done, 1 nothing found (for diff, diff-bytes, only-in, jsondiff,
-diff-table and validate: the files differ, or there are problems), 2 error.
+diff-table, keydiff and validate: the files differ, or there are problems),
+2 error.
 ";
 
-const COMMANDS: [&str; 45] = [
+const COMMANDS: [&str; 46] = [
     "filter",
     "levels",
     "count",
@@ -567,6 +582,7 @@ const COMMANDS: [&str; 45] = [
     "diff-bytes",
     "only-in",
     "diff-table",
+    "keydiff",
     "transform",
     "format",
     "sort",
@@ -5149,6 +5165,285 @@ fn cmd_diff_table(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(stats.is_some_and(|s| s.changed + s.added + s.removed > 0) as i32)
 }
 
+/// One record of a keydiff, as the report says it: what became of it, and which fields it differs by.
+fn said(f: &crate::keydiff::Finding) -> String {
+    let value = |v: &str| match v.is_empty() {
+        true => "(none)".to_string(),
+        false => v.to_string(),
+    };
+    let fields = f
+        .fields
+        .iter()
+        .map(|(name, was, now)| format!("{name}: {} → {}", value(was), value(now)))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let head = format!("{}  {}", f.status.as_str(), f.key);
+    match fields.is_empty() {
+        true => head,
+        false => format!("{head}  {fields}"),
+    }
+}
+
+/// One record of a keydiff as JSON: the key, what each field did, and the patch that says the same
+/// thing the way `repair --merge-patch` reads it.
+fn said_as_json(f: &crate::keydiff::Finding) -> serde_json::Value {
+    let value = |v: &str| {
+        serde_json::from_str::<serde_json::Value>(v)
+            .unwrap_or_else(|_| serde_json::Value::String(v.to_string()))
+    };
+    let changes = f
+        .fields
+        .iter()
+        .map(|(name, was, now)| {
+            let op = match (was.is_empty(), now.is_empty()) {
+                (true, false) => "added",
+                (false, true) => "dropped",
+                _ => "changed",
+            };
+            let mut c = serde_json::json!({"field": name, "op": op});
+            if op != "added" {
+                c["from"] = value(was);
+            }
+            if op != "dropped" {
+                c["to"] = value(now);
+            }
+            c
+        })
+        .collect::<Vec<_>>();
+    serde_json::json!({
+        "status": f.status.as_str(),
+        "key": serde_json::from_str(&f.key).unwrap_or_else(|_| serde_json::Value::String(f.key.clone())),
+        "changes": changes,
+        "patch": match f.status {
+            crate::keydiff::Status::Changed => serde_json::Value::String(f.merge_patch()),
+            _ => serde_json::Value::Null,
+        },
+    })
+}
+
+fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &["--all-findings"],
+        &["--key", "--patch", "-o", "--output"],
+    )?;
+    let all = a.flag(&["--all-findings"]);
+    SAY_ALL.with(|s| s.set(all));
+    let [first, second] = &a.rest[..] else {
+        return fail("needs two files: BEFORE AFTER");
+    };
+    let key: Vec<String> = match a.opt(&["--key"]) {
+        Some(k) => k
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect(),
+        None => vec![crate::repair::DEFAULT_KEY.to_string()],
+    };
+    if key.is_empty() {
+        return fail("--key wants the field records are matched on, as in --key id");
+    }
+    let (pa, pb) = (Path::new(first), Path::new(second));
+    let (ta, _) = open(pa)?;
+    let (tb, _) = open(pb)?;
+    let patch = a.opt(&["--patch"]).map(PathBuf::from);
+    let mut file = match &patch {
+        Some(p) => Some(io::BufWriter::new(
+            std::fs::File::create(p).map_err(|e| Fail(format!("{}: {e}", display_path(p))))?,
+        )),
+        None => None,
+    };
+    let as_json = json();
+    let mut stats = crate::keydiff::Stats::default();
+    let mut patched = 0usize;
+    // The findings wait for the counts they came out of, which are only known once both files have
+    // been read, and stand above them in the report.
+    let mut listed: Vec<String> = Vec::new();
+    let mut shown = [0usize; 4];
+    let kind = |s: crate::keydiff::Status| match s {
+        crate::keydiff::Status::Same => 0,
+        crate::keydiff::Status::Changed => 1,
+        crate::keydiff::Status::Removed => 2,
+        crate::keydiff::Status::Added => 3,
+    };
+    let r = with_output(a.opt(&["-o", "--output"]), out, |w| {
+        let Some(st) =
+            crate::keydiff::compare(&ta, &tb, (pa, pb), &key, all, &CancelToken::new(), |f| {
+                let k = kind(f.status);
+                if as_json {
+                    listed.push(said_as_json(&f).to_string());
+                } else if shown[k] < named_limit() {
+                    shown[k] += 1;
+                    listed.push(said(&f));
+                }
+                let line = f.merge_patch();
+                if !line.is_empty() {
+                    if let Some(p) = file.as_mut() {
+                        patched += 1;
+                        let _ = writeln!(p, "{line}");
+                    }
+                }
+            })
+            .map_err(Fail)?
+        else {
+            return fail("cancelled");
+        };
+        stats = st;
+        if let Some(p) = &patch {
+            if let Some(f) = file.as_mut() {
+                f.flush()
+                    .map_err(|e| Fail(format!("{}: {e}", display_path(p))))?;
+            }
+        }
+        if stats.records_before + stats.records_after == 0 {
+            return fail(
+                "neither file holds a JSON record: keydiff wants one record on each line of both",
+            );
+        }
+        let keys = key.join(",");
+        let counts = [stats.changed, stats.removed, stats.added];
+        let names = ["changed", "removed", "added"];
+        let shown = &shown[1..];
+        if as_json {
+            for line in &listed {
+                writeln!(w, "{line}")?;
+            }
+            let pairs = |a: u64, b: u64| serde_json::json!({"before": a, "after": b});
+            writeln!(
+                w,
+                "{}",
+                serde_json::json!({
+                    "status": "total",
+                    "first": display_path(pa),
+                    "second": display_path(pb),
+                    "keyed_on": key,
+                    "records": pairs(stats.records_before, stats.records_after),
+                    "same": stats.same,
+                    "changed": stats.changed,
+                    "field_changes": stats.field_changes,
+                    "removed": stats.removed,
+                    "added": stats.added,
+                    "keys_repeated": pairs(stats.dup_before, stats.dup_after),
+                    "not_records": pairs(stats.unparsed_before, stats.unparsed_after),
+                    "without_key": pairs(stats.keyless_before, stats.keyless_after),
+                    "gained_nulls": stats.gained_nulls,
+                    "patched": patch.as_ref().map(|_| patched),
+                    "findings": stats.findings(),
+                })
+            )?;
+            return Ok(());
+        }
+        writeln!(
+            w,
+            "records: {} -> {}  keyed on {keys}",
+            stats.records_before, stats.records_after
+        )?;
+        writeln!(
+            w,
+            "same {}, changed {} ({} fields), removed {}, added {}",
+            stats.same, stats.changed, stats.field_changes, stats.removed, stats.added
+        )?;
+        if !listed.is_empty() {
+            writeln!(w)?;
+            for line in &listed {
+                writeln!(w, "{line}")?;
+            }
+        }
+        let more: Vec<String> = (0..3)
+            .filter(|i| (counts[*i] as usize) > shown[*i])
+            .map(|i| format!("{} more {}", counts[i] as usize - shown[i], names[i]))
+            .collect();
+        if !more.is_empty() {
+            writeln!(w, "(and {}; --all-findings names them)", more.join(", "))?;
+        }
+        let both = |a: u64, b: u64| format!("{a} in the first file, {b} in the second");
+        let mut warn = Vec::new();
+        if stats.dup_before + stats.dup_after > 0 {
+            warn.push(format!(
+                "{} key{} held by more than one record ({}): the n-th of one is matched with the n-th of the other",
+                stats.dup_before + stats.dup_after,
+                if stats.dup_before + stats.dup_after == 1 {
+                    ""
+                } else {
+                    "s"
+                },
+                both(stats.dup_before, stats.dup_after)
+            ));
+        }
+        if stats.unparsed_before + stats.unparsed_after > 0 {
+            warn.push(format!(
+                "{} line{} read as no JSON object ({}) and took part in nothing",
+                stats.unparsed_before + stats.unparsed_after,
+                if stats.unparsed_before + stats.unparsed_after == 1 {
+                    ""
+                } else {
+                    "s"
+                },
+                both(stats.unparsed_before, stats.unparsed_after)
+            ));
+        }
+        if stats.keyless_before + stats.keyless_after > 0 {
+            warn.push(format!(
+                "{} record{} held no {keys} ({}) and so could not be matched",
+                stats.keyless_before + stats.keyless_after,
+                if stats.keyless_before + stats.keyless_after == 1 {
+                    ""
+                } else {
+                    "s"
+                },
+                both(stats.keyless_before, stats.keyless_after)
+            ));
+        }
+        if stats.gained_nulls > 0 {
+            warn.push(format!(
+                "{} field{} a record grew whose value is null, which a merge patch reads as the field to drop",
+                stats.gained_nulls,
+                if stats.gained_nulls == 1 { "" } else { "s" }
+            ));
+        }
+        if !warn.is_empty() {
+            writeln!(w)?;
+            for x in &warn {
+                writeln!(w, "warning: {x}")?;
+            }
+        }
+        if let Some(p) = &patch {
+            writeln!(
+                w,
+                "patch: {patched} record{} to {}",
+                if patched == 1 { "" } else { "s" },
+                display_path(p)
+            )?;
+            let went = stats.removed + stats.added;
+            if went > 0 {
+                writeln!(
+                    w,
+                    "  {} record{} came or went, which a patch does not say",
+                    went,
+                    if went == 1 { "" } else { "s" }
+                )?;
+            }
+        }
+        if stats.findings() == 0 {
+            writeln!(
+                w,
+                "the records agree: every key of the first file is in the second holding the same fields."
+            )?;
+        }
+        Ok(())
+    });
+    if r.is_err() {
+        // A patch cut short corrects some of the records and reads as the whole of them.
+        drop(file.take());
+        if let Some(p) = &patch {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    r?;
+    Ok((stats.findings() > 0) as i32)
+}
+
 fn cmd_jsonl(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
@@ -6938,6 +7233,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             | "stats"
             | "schema"
             | "shapediff"
+            | "keydiff"
             | "replace"
             | "repair"
             | "ledger"
@@ -7000,6 +7296,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "diff-bytes" => cmd_diff_bytes(rest, out),
         "only-in" => cmd_only_in(rest, out),
         "diff-table" => cmd_diff_table(rest, out),
+        "keydiff" => cmd_keydiff(rest, out),
         "transform" => cmd_transform(rest, out),
         "replace" => cmd_replace(rest, out),
         "csv" => cmd_csv(rest, out, err),
@@ -7588,6 +7885,158 @@ mod tests {
         );
         assert_eq!(run_args(&["diff-table", &a, &a, "--key", "id"]).0, 0);
         assert_eq!(run_args(&["diff-table", &a, &b]).0, 2);
+    }
+
+    #[test]
+    fn keydiff_names_the_fields_and_writes_a_patch_that_closes_the_round() {
+        let d = tempfile::tempdir().unwrap();
+        let a = file(
+            &d,
+            "before.jsonl",
+            b"{\"id\":1,\"answer\":5,\"note\":\"x\"}\n{\"id\":2,\"answer\":7}\n{\"id\":3}\n",
+        );
+        let b = file(
+            &d,
+            "after.jsonl",
+            b"{\"id\":3}\n{\"id\":2,\"answer\":7}\n{\"id\":1,\"answer\":6,\"src\":\"exam\"}\n",
+        );
+        let (code, out, _) = run_args(&["keydiff", &a, &b]);
+        assert_eq!(code, 1);
+        assert_eq!(
+            out,
+            "records: 3 -> 3  keyed on id\nsame 2, changed 1 (3 fields), removed 0, added 0\n\nchanged  {\"id\":1}  answer: 5 → 6; note: \"x\" → (none); src: (none) → \"exam\"\n"
+        );
+        // The patch is the whole of the difference: applying it leaves nothing to diff.
+        let patch = d.path().join("fix.jsonl").to_string_lossy().into_owned();
+        let (code, out, _) = run_args(&["keydiff", &a, &b, "--patch", &patch]);
+        assert_eq!(code, 1);
+        assert!(out.contains("patch: 1 record to "), "{out}");
+        assert_eq!(
+            std::fs::read_to_string(&patch).unwrap(),
+            "{\"id\":1,\"answer\":6,\"note\":null,\"src\":\"exam\"}\n"
+        );
+        let fixed = d.path().join("fixed.jsonl").to_string_lossy().into_owned();
+        assert_eq!(
+            run_args(&[
+                "repair",
+                &a,
+                "--patches",
+                &patch,
+                "--merge-patch",
+                "-o",
+                &fixed
+            ])
+            .0,
+            0
+        );
+        let (code, out, _) = run_args(&["keydiff", &fixed, &b]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("the records agree"), "{out}");
+        // A record only one file has, and a file with nothing else in it.
+        let only = file(&d, "only.jsonl", b"{\"id\":9,\"v\":1}\n");
+        let none = file(&d, "none.jsonl", b"");
+        let (code, out, _) = run_args(&["keydiff", &only, &none]);
+        assert_eq!(
+            (code, out.lines().nth(1)),
+            (1, Some("same 0, changed 0 (0 fields), removed 1, added 0")),
+            "{out}"
+        );
+        // The findings and the counts, as records a run can read.
+        let (code, out, _) = run_args(&["keydiff", &a, &b, "--json"]);
+        assert_eq!(code, 1);
+        let said: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(said.len(), 2);
+        assert_eq!(said[0]["status"], "changed");
+        assert_eq!(
+            said[0]["changes"],
+            serde_json::json!([
+                {"field": "answer", "op": "changed", "from": 5, "to": 6},
+                {"field": "note", "op": "dropped", "from": "x"},
+                {"field": "src", "op": "added", "to": "exam"}
+            ])
+        );
+        assert_eq!(
+            said[0]["patch"],
+            "{\"id\":1,\"answer\":6,\"note\":null,\"src\":\"exam\"}"
+        );
+        assert_eq!(
+            (
+                said[1]["status"].clone(),
+                said[1]["changed"].clone(),
+                said[1]["findings"].clone()
+            ),
+            (
+                serde_json::json!("total"),
+                serde_json::json!(1),
+                serde_json::json!(1),
+            )
+        );
+        // The whole record can be keyed on more than one field.
+        let (code, out, _) = run_args(&["keydiff", &a, &b, "--key", "id,note"]);
+        assert_eq!((code, out.contains("keyed on id,note")), (1, true), "{out}");
+        // The verbosity dial names the records the plain report only counts.
+        let out = run_args(&["keydiff", &a, &b, "--all-findings"]).1;
+        assert!(out.contains("same  {\"id\":2}"), "{out}");
+        assert!(out.contains("same  {\"id\":3}"), "{out}");
+        // Past the first 20 of a kind the report counts the rest and says where they are.
+        let records = |v: usize| {
+            (1..=25)
+                .map(|i| format!("{{\"id\":{i},\"v\":{v}}}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let big_a = file(&d, "big-a.jsonl", records(1).as_bytes());
+        let big_b = file(&d, "big-b.jsonl", records(2).as_bytes());
+        let out = run_args(&["keydiff", &big_a, &big_b]).1;
+        assert_eq!(
+            out.lines().filter(|l| l.starts_with("changed ")).count(),
+            20,
+            "{out}"
+        );
+        assert!(
+            out.contains("(and 5 more changed; --all-findings names them)"),
+            "{out}"
+        );
+        let all = run_args(&["keydiff", &big_a, &big_b, "--all-findings"]).1;
+        assert_eq!(
+            all.lines().filter(|l| l.starts_with("changed ")).count(),
+            25,
+            "{all}"
+        );
+        assert!(!all.contains("names them"), "{all}");
+        // What a diff of poor files has to say about them.
+        let dup = file(&d, "dup.jsonl", b"{\"id\":1}\n{\"id\":1}\n{\"id\":2}\n");
+        let bad = file(&d, "bad.jsonl", b"{\"id\":1}\nnot a record\n{\"id\":4}\n");
+        let (code, out, _) = run_args(&["keydiff", &dup, &bad]);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("1 key held by more than one record"), "{out}");
+        assert!(out.contains("1 line read as no JSON object"), "{out}");
+        // A field a record grew to null is the one thing a merge patch cannot say.
+        let grew = file(&d, "grew.jsonl", b"{\"id\":1,\"v\":null}\n");
+        let out = run_args(&["keydiff", &a, &grew]).1;
+        assert!(
+            out.contains("1 field a record grew whose value is null"),
+            "{out}"
+        );
+        // A packed corpus reads as the records it holds.
+        let z = d.path().join("after.jsonl.gz");
+        let mut w = crate::decompress::Packer::new(
+            std::fs::File::create(&z).unwrap(),
+            crate::decompress::target_kind(&z),
+        )
+        .unwrap();
+        let _ = std::io::Write::write_all(&mut w, &std::fs::read(&b).unwrap());
+        let _ = w.finish();
+        let gz = z.to_string_lossy().into_owned();
+        assert_eq!(
+            run_args(&["keydiff", &a, &gz]).1,
+            run_args(&["keydiff", &a, &b]).1
+        );
+        assert_eq!(run_args(&["keydiff", &a]).0, 2);
+        assert_eq!(run_args(&["keydiff", &a, &b, "--nope"]).0, 2);
     }
 
     #[test]
