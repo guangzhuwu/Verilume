@@ -1141,27 +1141,12 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
             },
             Value::Remove => {
                 let Some(at) = hits.first() else { continue };
-                let Some(mut start) = entry_start(body, at.start) else {
+                let Some(start) = entry_start(body, at.start) else {
                     return Rewritten::Refused;
                 };
-                let mut end = at.end;
-                // Take the comma that would otherwise dangle, on whichever side of the entry it is.
-                let mut k = end;
-                while k < body.len() && body[k].is_ascii_whitespace() {
-                    k += 1;
-                }
-                if body.get(k) == Some(&b',') {
-                    end = k + 1;
-                } else {
-                    let mut j = start;
-                    while j > 0 && body[j - 1].is_ascii_whitespace() {
-                        j -= 1;
-                    }
-                    if j > 0 && body[j - 1] == b',' {
-                        start = j - 1;
-                    }
-                }
-                cuts.push((start..end, Vec::new()));
+                // The entry's own bytes only: the comma that would dangle once they are gone is
+                // chosen later, when it is known which entries go to the same place.
+                cuts.push((start..at.end, Vec::new()));
                 edits.push(Edit {
                     field: field.clone(),
                     before: Some(body[(*at).clone()].to_vec()),
@@ -1176,6 +1161,53 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
             false => Rewritten::Grew(novel),
         };
     }
+    cuts.sort_by_key(|(r, _)| r.start);
+    // Two entries removed one after another are one gap rather than two, because the comma between
+    // them belongs to neither. Reading them as two is what made a round that added two fields to a
+    // record impossible to undo — a case only an undo creates, since a patch names no removals.
+    let nothing_between = |mut at: usize, until: usize| {
+        while at < until {
+            if body[at] != b',' && !body[at].is_ascii_whitespace() {
+                return false;
+            }
+            at += 1;
+        }
+        true
+    };
+    let mut gaps: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
+    for (cut, text) in cuts {
+        match gaps.last_mut() {
+            Some((gap, kept))
+                if kept.is_empty()
+                    && text.is_empty()
+                    && (cut.start <= gap.end || nothing_between(gap.end, cut.start)) =>
+            {
+                gap.end = gap.end.max(cut.end);
+            }
+            _ => gaps.push((cut, text)),
+        }
+    }
+    // One comma per gap, on whichever side the removal leaves it dangling.
+    for (gap, kept) in &mut gaps {
+        if !kept.is_empty() {
+            continue;
+        }
+        let mut after = gap.end;
+        while body.get(after).is_some_and(|b| b.is_ascii_whitespace()) {
+            after += 1;
+        }
+        if body.get(after) == Some(&b',') {
+            gap.end = after + 1;
+            continue;
+        }
+        let mut before = gap.start;
+        while before > 0 && body[before - 1].is_ascii_whitespace() {
+            before -= 1;
+        }
+        if before > 0 && body[before - 1] == b',' {
+            gap.start = before - 1;
+        }
+    }
     if !adds.is_empty() {
         // After the last entry that survived, which is where a new field still fits.
         let mut at = match fields.last() {
@@ -1186,15 +1218,15 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
                 .map(|i| i + 1)
                 .unwrap_or(body.len()),
         };
-        if let Some((_, end)) = cuts.iter().map(|(r, _)| (r.start, r.end)).max() {
+        if let Some(end) = gaps.iter().map(|(r, _)| r.end).max() {
             at = at.max(end);
         }
-        cuts.push((at..at, adds));
+        gaps.push((at..at, adds));
+        gaps.sort_by_key(|(r, _)| r.start);
     }
-    cuts.sort_by_key(|(r, _)| r.start);
     let mut out = Vec::with_capacity(body.len() + 16);
     let mut done = 0;
-    for (r, text) in cuts {
+    for (r, text) in gaps {
         if r.start < done {
             return Rewritten::Refused;
         }
@@ -2284,6 +2316,43 @@ mod tests {
         assert!(load(&utf8, &[DEFAULT_KEY.into()])
             .unwrap_err()
             .contains("not a JSON object"));
+    }
+
+    /// Two fields added to one record are taken out by reaching for the same comma: the first removal
+    /// swallows the comma after it, and the one behind it, finding no comma after itself, reaches back
+    /// for that same byte. The two cuts are one gap, and an undo that read them as crossing would
+    /// leave the round in the file forever, since no patch can name two removals of its own.
+    #[test]
+    fn a_round_that_added_two_fields_can_be_undone() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        let ledger = d.path().join("l.jsonl");
+        put(
+            &target,
+            "{\"id\":1,\"q\":\"x\"}\n{\"id\":2,\"q\":\"y\",\"keep\":1}\n{\"id\":3}\n",
+        );
+        put(
+            &patches,
+            "{\"id\":1,\"a\":1,\"b\":2}\n{\"id\":2,\"a\":1,\"b\":2}\n{\"id\":3,\"a\":1,\"b\":2,\"c\":3}\n",
+        );
+        let (text, o) = merged(&target, &patches);
+        assert_eq!(o.repeated, 0, "{o:?}");
+        std::fs::write(&target, &text).unwrap();
+        let body: String = o
+            .applied
+            .iter()
+            .map(|a| format!("{}\n", ledger_line(&target, a, 1700000000)))
+            .collect();
+        put(&ledger, &body);
+        let undo = from_ledger(&ledger).unwrap();
+        let mut out = Vec::new();
+        let back = merge(&target, &undo.fixes, &undo.key, Rule::default(), &mut out).unwrap();
+        assert_eq!((back.applied.len(), back.repeated), (3, 0), "{back:?}");
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "{\"id\":1,\"q\":\"x\"}\n{\"id\":2,\"q\":\"y\",\"keep\":1}\n{\"id\":3}\n"
+        );
     }
 
     #[test]
