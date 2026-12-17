@@ -9423,6 +9423,125 @@ mod tests {
         assert_eq!((code, err.contains("--merge")), (2, true), "{err}");
     }
 
+    /// A records file kept packed is repaired where it stands, so the patch that answers its drift is
+    /// named for the records inside it rather than for the container, and a plain patch reads back into
+    /// the archive.
+    #[test]
+    fn ledger_patch_dir_names_a_packed_records_file_by_the_records_inside_it() {
+        let d = tempfile::tempdir().unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let before = b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n";
+        let p = file(
+            &d,
+            "p.jsonl",
+            b"{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"B\"}\n",
+        );
+        let packed = here("a.jsonl.gz");
+        // The campaign's output is an archive, which is how a corpus is kept once it is big, and its
+        // ledger names the records file by that path.
+        let pack = |text: &[u8]| {
+            let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            std::io::Write::write_all(&mut e, text).unwrap();
+            std::fs::write(&packed, e.finish().unwrap()).unwrap();
+        };
+        pack(before);
+        // The campaign runs on the archive itself, which is how a packed corpus is corrected without an
+        // unpack step.
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &packed,
+            "--patches",
+            &p,
+            "--in-place",
+            "--ledger",
+            &l,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        // An older copy of the archive went back in place afterwards, which is what the reconciliation
+        // reads through the container and finds.
+        pack(before);
+        let cut = here("patches");
+        let (code, out, _) = run_args(&["ledger", &l, "--files", "--patch-dir", &cut]);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("  put 2 records back with:"), "{out}");
+        // Named for the records, not the container: `a.patch.jsonl`, plain, because a patch whose name
+        // promises a gzip holds no gzip.
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("patches/a.patch.jsonl")).unwrap(),
+            "{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"B\"}\n"
+        );
+        // And it is read back by the run that writes into the archive, which leaves the campaign clean.
+        let patch = here("patches/a.patch.jsonl");
+        let (code, _, err) = run_args(&["repair", &packed, "--patches", &patch, "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, _) = run_args(&["ledger", &l, "--files"]);
+        assert_eq!(code, 0, "{out}");
+    }
+
+    /// The report of a folder that drifted whole is named twenty records deep and counted in full, but
+    /// the patch is cut from what the rounds hold, not from what the report had room to say, and a
+    /// composite key has to be carried whole because that is how --patch finds the record.
+    #[test]
+    fn ledger_patch_dir_carries_every_drifted_record_not_just_the_sample() {
+        let d = tempfile::tempdir().unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let mut before = String::new();
+        let mut patch = String::new();
+        for n in 1..=25 {
+            before.push_str(&format!(
+                "{{\"id\":{n},\"part\":{},\"q\":\"old{n}\"}}\n",
+                n % 3
+            ));
+            patch.push_str(&format!(
+                "{{\"id\":{n},\"part\":{},\"q\":\"new{n}\"}}\n",
+                n % 3
+            ));
+        }
+        let a = file(&d, "a.jsonl", before.as_bytes());
+        let p = file(&d, "p.jsonl", patch.as_bytes());
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &p,
+            "--key",
+            "id,part",
+            "--in-place",
+            "--ledger",
+            &l,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        // The corpus was replaced by the copy from before the round, every record of it.
+        std::fs::write(&a, before.as_bytes()).unwrap();
+        let cut = here("patches");
+        let (code, out, _) = run_args(&["ledger", &l, "--files", "--patch-dir", &cut]);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("25 records say otherwise"), "{out}");
+        assert_eq!(out.matches("says otherwise:").count(), 20, "{out}");
+        // The patch holds all twenty-five, each with both key fields, because a patch of the sample
+        // would leave five records agreeing with nothing.
+        let got = std::fs::read_to_string(d.path().join("patches/a.patch.jsonl")).unwrap();
+        assert_eq!(got.lines().count(), 25, "{got}");
+        assert!(
+            got.starts_with("{\"id\":1,\"part\":1,\"q\":\"new1\"}\n"),
+            "{got}"
+        );
+        let (code, _, err) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &here("patches/a.patch.jsonl"),
+            "--key",
+            "id,part",
+            "--in-place",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, _) = run_args(&["ledger", &l, "--files"]);
+        assert_eq!(code, 0, "{out}");
+    }
+
     /// The reconciliation knows what each drifting record was left saying, so it can hand back the
     /// correction as well as the finding: a patch file in the shape --patch takes, spelled as the round
     /// spelled it, and holding nothing a patch has no way to say.
