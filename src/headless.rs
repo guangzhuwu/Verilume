@@ -158,7 +158,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         (col=v, col!=v, col~v contains, col>n, col<n; or col eq|ne|has|gt|lt v,
         col empty, col nonempty — quote > and < for cmd.exe), a column's
         statistics, or rows per value. Columns are header names or 1-based
-        numbers; --delimiter , ; | or tab.
+        numbers; --delimiter , ; | or tab. A column with more distinct values
+        than the count holds is said on stderr, since its rows per value are
+        then a part of the file.
   replace [-i] [-w] [-E] PATTERN REPLACEMENT FILE [-o OUT | --in-place [--bak] [--force]]
         Every match replaced by REPLACEMENT as written (with -E: $1, ${name},
         \\n and \\t in it), streamed, keeping the encoding and line breaks;
@@ -219,7 +221,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         unclosed quotes, control characters, and (--numeric) text in number
         columns (1-based). A JSON file is checked strictly as one value, a
         JSON Lines file line by line; --as gives the kind when the file does
-        not look like it. Prints line: problem; exit code 1 when any.
+        not look like it. Prints line: problem; exit code 1 when any. A run
+        that stops listing at its limit says so on stderr, so a file with
+        more problems than the list holds is never read as nearly clean.
   schema FILE... [--top N] [-o OUT]
         What the records of a JSON Lines file, or of a JSON array, disagree
         about their shape being: the fields not every record has, the fields
@@ -1761,7 +1765,7 @@ fn parse_conds(tokens: &[String], col: &dyn Fn(&str) -> Res<usize>) -> Res<Vec<c
     Ok(out)
 }
 
-fn cmd_csv(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
         &["--no-header", "--header", "--desc"],
@@ -1924,6 +1928,16 @@ fn cmd_csv(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 csv::groups_to_csv(&gr, &mut &mut *w)?;
                 Ok(())
             })?;
+            // A column with more values than the count holds loses the rest of them from the CSV,
+            // and a file that reads as a whole grouping is the one mistake worth naming out loud.
+            if gr.capped {
+                writeln!(
+                    err,
+                    "bigtext csv group: only the first {} values are counted, so the rest of the \
+                     column's values are missing from the output",
+                    csv::GROUPS_MAX
+                )?;
+            }
             Ok(0)
         }
         _ => fail(format!(
@@ -3858,7 +3872,7 @@ fn cmd_pivot(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(0)
 }
 
-fn cmd_validate(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_validate(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     // `--json` and `--lines` are the names before 0.15 (`--as json`, `--as jsonl`), kept until
     // 2.0.
     let a = Args::parse(
@@ -3897,6 +3911,15 @@ fn cmd_validate(args: &[String], out: &mut dyn Write) -> Res<i32> {
             .ok_or_else(|| Fail("could not read the file".into()))?;
             at = p.at;
             writeln!(out, "{}: byte {}: {}", line + 1, p.at, p.message)?;
+        }
+        // A check that stopped counting early cannot say the file has no more to fix, and the exit
+        // code says only that something was found: the difference belongs in the report.
+        if c.capped {
+            writeln!(
+                err,
+                "bigtext validate: the list stops at {} problems, so the file has more than that",
+                crate::json_check::PROBLEMS_MAX
+            )?;
         }
         return Ok(if c.problems.is_empty() { 0 } else { 1 });
     }
@@ -3952,6 +3975,13 @@ fn cmd_validate(args: &[String], out: &mut dyn Write) -> Res<i32> {
             crate::csv_check::Kind::Huge => "longer than 64 KB, not checked".to_string(),
         };
         writeln!(out, "{}: {what}", line + 1)?;
+    }
+    if c.capped {
+        writeln!(
+            err,
+            "bigtext validate: the list stops at {} problems, so the file has more than that",
+            crate::csv_check::PROBLEMS_MAX
+        )?;
     }
     Ok(if c.problems.is_empty() { 0 } else { 1 })
 }
@@ -5104,7 +5134,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "compare-logs" => cmd_compare_logs(rest, out),
         "case" => cmd_case(rest, out),
         "extract" => cmd_extract(rest, out),
-        "validate" => cmd_validate(rest, out),
+        "validate" => cmd_validate(rest, out, err),
         "schema" => cmd_schema(rest, out),
         "shapediff" => cmd_shapediff(rest, out),
         "repair" => cmd_repair(rest, out, err),
@@ -5120,7 +5150,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "diff-table" => cmd_diff_table(rest, out),
         "transform" => cmd_transform(rest, out),
         "replace" => cmd_replace(rest, out),
-        "csv" => cmd_csv(rest, out),
+        "csv" => cmd_csv(rest, out, err),
         "saved" => cmd_saved(rest, out),
         "ask" => cmd_ask(rest, out, err),
         "head" => cmd_head_tail(rest, out, true),
@@ -5775,11 +5805,13 @@ mod tests {
             st.contains("rows: 3\n") && st.contains("sum: 240\n") && st.contains("mean: 80\n"),
             "{st}"
         );
-        let gr = run_args(&["csv", &t, "group", "city", "--sum", "amount"]).1;
+        let (code, gr, note) = run_args(&["csv", &t, "group", "city", "--sum", "amount"]);
         assert!(
             gr.starts_with("city,rows,sum") || gr.contains("Tashkent"),
             "{gr}"
         );
+        // A column well inside the count is not reported as a truncated one.
+        assert_eq!((code, note.as_str()), (0, ""), "{note}");
         let (code, _, err) = run_args(&["csv", &t, "cut", "nope"]);
         assert!(
             code == 2 && err.contains("the columns are id, city, amount"),
@@ -6197,6 +6229,26 @@ mod tests {
         assert_eq!(run_args(&["validate", &braces]).0, 1);
         assert_eq!(run_args(&["validate", &braces, "--as", "csv"]).0, 0);
         assert_eq!(run_args(&["validate", &ok, "--as", "xml"]).0, 2);
+    }
+
+    /// The list has a limit, and a file that reached it has more to fix than the report can hold:
+    /// the count of printed problems is not the count of problems, and only the run knows which.
+    #[test]
+    fn validate_says_when_its_list_stops_early() {
+        let d = tempfile::tempdir().unwrap();
+        let bad = "{oops}\n".repeat(crate::json_check::PROBLEMS_MAX + 1);
+        let path = file(&d, "many.jsonl", bad.as_bytes());
+        let (code, out, err) = run_args(&["validate", &path, "--as", "jsonl"]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(
+            out.lines().count(),
+            crate::json_check::PROBLEMS_MAX,
+            "{err}"
+        );
+        assert!(
+            err.contains("the list stops at 10000 problems"),
+            "the run says its own limit: {err}"
+        );
     }
 
     #[test]

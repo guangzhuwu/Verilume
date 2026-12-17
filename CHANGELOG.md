@@ -181,6 +181,13 @@ All notable changes to BigText. Each release on
   gaps and a log with exactly a million printed the same thing. Where the list stopped is now said
   on stderr.
 
+- **Two more reports ended at their limit in silence**: `validate` lists ten thousand JSON problems
+  and `csv group` counts a million distinct values, and past either the output simply stopped, so a
+  file with a hundred thousand bad lines read as a file with ten thousand, and a grouping whose rows
+  did not add up looked like arithmetic rather than a ceiling. Where a run stopped is now said on
+  stderr, the way the gaps list says it; the exit code was already 1, so no pipeline was ever told a
+  truncated check was a clean one.
+
 - **Chinese in file names was thin and blurred**: when the interface needed a system font for
   characters its built-in fonts lack, the Mac's list began with a font that is no longer there
   and fell through to its thinnest face, which reads as a smudge at interface sizes, and to
