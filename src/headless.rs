@@ -2733,7 +2733,10 @@ fn repair_one(
         Some(match &asked {
             // A run naming several files asks of each one the question the ledger answers by name;
             // guessing that the rounds of one file belong to another would write a value back into a
-            // records file that never held it.
+            // records file that never held it. One file is the command's own pairing of a ledger with a
+            // records file, which a script types and the window does not, so the command line keeps the
+            // leniency that puts a renamed file back and the window refuses it — see
+            // [`crate::repair::undo_written`].
             Some(want) if whole => rounds.undo(want, false).map_err(Fail)?,
             Some(want) => rounds.undo(want, true).map_err(Fail)?,
             None => rounds.whole(),

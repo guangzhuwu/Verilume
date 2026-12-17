@@ -239,10 +239,12 @@ impl BigTextApp {
             let (fixes, key) = match kind {
                 // A ledger carries its own key: what it says a field held is what goes back, and
                 // guessing it from the window would undo the wrong records. The file the window has
-                // open is also what picks among the records files one ledger can speak for, so a
-                // campaign's shared ledger cannot restore another file's values into this document.
+                // open is also what picks among the records files one ledger can speak for, and a lone
+                // name the window is asked to write on has to be a name nothing else answers to: a
+                // campaign's shared ledger, or a ledger still holding the values of a file that is
+                // sitting there unrepaired, cannot restore this document.
                 Kind::Restored => {
-                    match repair::undo_of(std::slice::from_ref(&undo_from), &target) {
+                    match repair::undo_written(std::slice::from_ref(&undo_from), &target) {
                         Ok(u) => (u.fixes, u.key),
                         Err(e) => return failed(e),
                     }

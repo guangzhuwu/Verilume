@@ -710,9 +710,9 @@ impl Rounds {
         let home = match files.iter().find(|have| same_target(have, want)) {
             Some(have) => Some(have.clone()),
             // When the run means a single file, a ledger holding the rounds of exactly one of them is
-            // read as speaking of it under another name, which is how a campaign audits a copy of a round
-            // or a file it has since renamed; a ledger naming no file at all is the ordinary single
-            // repair.
+            // read as speaking of it under another name, which is how a file answers to the ledger it
+            // was renamed away from; a ledger naming no file at all is the ordinary single repair.
+            // Whether a caller may take that reading is [`Rounds::undo_written`].
             None => match (files, lone_file_speaks_for_it) {
                 ([], _) | ([_], true) => files.first().cloned(),
                 (many, _) => {
@@ -740,6 +740,53 @@ impl Rounds {
             },
         };
         Ok(self.fold(home))
+    }
+
+    /// Where a file an entry named can still be opened: the name as the ledger spelled it, then that
+    /// name's own file beside each ledger that recorded rounds of it. Finding nothing is the ordinary
+    /// outcome of a records file that was renamed or moved, which is why a lone name is worth reading
+    /// leniently at all.
+    fn found(&self, named: &Path) -> Option<PathBuf> {
+        if named.exists() {
+            return Some(named.to_path_buf());
+        }
+        let base = named.file_name()?;
+        self.rounds.iter().find_map(|round| {
+            round
+                .rows
+                .file
+                .parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .map(|dir| dir.join(base))
+                .filter(|beside| beside.exists())
+        })
+    }
+
+    /// The corrections that put `want` back, for a pairing of a ledger with a file that nobody chose in
+    /// full. [`Rounds::undo`] with the lenient flag reads a lone name as speaking of the file asked
+    /// about, which is what puts a renamed records file back, and a command line that types both names
+    /// has made that decision itself. The window has not: its ledger field is filled by the run before
+    /// this one, so the pairing it is asked to write is as often a leftover as a choice, and a guess is
+    /// safe to ask about and not safe to write on. While the name the ledger spells still opens a file,
+    /// those rounds are that file's values, and writing them into another one puts back what the other
+    /// never lost — a change the file cannot point out afterwards, because it now says exactly what the
+    /// rounds say. So a lone name answers for the file written only while it is nowhere to be found.
+    pub fn undo_written(&self, want: &Path) -> Result<Undo, String> {
+        let lone = match self.files() {
+            [one] if !same_target(one, want) => one,
+            _ => return self.undo(want, false),
+        };
+        match self.found(lone) {
+            Some(at) if !same_file(&at, want) => Err(format!(
+                "the ledgers hold the rounds of “{}”, which is still there to be put back itself, so \
+                 those are not the values “{}” lost",
+                at.display(),
+                want.display()
+            )),
+            // The name leads nowhere else, so it is this file's older name, or the ledger named no file
+            // at all and the run is the ordinary single repair.
+            _ => self.undo(want, true),
+        }
     }
 
     /// The undo of a campaign read as the undo of one file, taking the file the ledgers spoke of first.
@@ -810,24 +857,16 @@ impl Rounds {
     }
 }
 
-/// The corrections that put `want` back, read from every ledger that speaks of it. A campaign keeps
-/// the rounds of several records files in the ledger it chose rather than in one each file owns, and
-/// the entries name which file they came from, so an undo of a shared ledger answers for one file and
-/// names the rest in [`Undo::others`] rather than folding them in. A ledger that repaired several files
-/// and names none of them for the file asked about is refused: restoring nothing and calling it
-/// verified is worse than saying the run was pointed at a file the campaign never repaired.
-pub fn undo_of(ledgers: &[PathBuf], want: &Path) -> Result<Undo, String> {
-    Rounds::read(ledgers)?.undo(want, true)
-}
-
-/// The same, for one records file of a command that named several of them. The leniency of [`undo_of`]
-/// — that the one file a ledger holds answers for the file asked about, however it is spelled there —
-/// is a guess about which file a lone round means, and a run standing in for three files has no such
-/// single question to answer: writing the rounds of one of them into another puts a value back that was
-/// never taken out of it, which no later read points out. Each file of such a run is the one its rounds
-/// name, or nothing puts it back.
-pub fn undo_named(ledgers: &[PathBuf], want: &Path) -> Result<Undo, String> {
-    Rounds::read(ledgers)?.undo(want, false)
+/// The corrections that put `want` back, read from every ledger that speaks of it, with the caution a
+/// pairing needs when nobody typed both names — which is what the window is restoring. A campaign keeps
+/// the rounds of several records files in the ledger it chose rather than in one each file owns, and the
+/// entries name which file they came from, so an undo of a shared ledger answers for one file and names
+/// the rest in [`Undo::others`] rather than folding them in. Each file of such a run is the one its
+/// rounds name, and a lone name stands for the file written only while it is nowhere else to be found;
+/// see [`Rounds::undo_written`] for why writing another file's values is the way an undo goes wrong
+/// quietly, and [`Rounds::undo`] for the lenience a command line that named both files keeps.
+pub fn undo_written(ledgers: &[PathBuf], want: &Path) -> Result<Undo, String> {
+    Rounds::read(ledgers)?.undo_written(want)
 }
 
 /// The corrections that put a file back after several repairs, read from the ledgers of all of
@@ -2586,7 +2625,7 @@ mod tests {
             "a packed ledger is read for its rounds, and one revert writes one file: {undo:?}"
         );
         // The other file of the campaign is reached through the same packed merge by naming it.
-        let back = undo_of(&[archive], &two).unwrap();
+        let back = undo_written(&[archive], &two).unwrap();
         assert_eq!(back.fixes.len(), 1, "{back:?}");
         assert_eq!(back.others, vec![one]);
     }
@@ -3455,7 +3494,7 @@ mod tests {
         put(&two, &same_time(6, "other.jsonl", "b"));
         let ledgers = [one.clone(), two.clone()];
         for (name, before) in [("r.jsonl", "\"a\""), ("other.jsonl", "\"b\"")] {
-            let undo = undo_of(&ledgers, &d.path().join(name)).unwrap();
+            let undo = undo_written(&ledgers, &d.path().join(name)).unwrap();
             assert_eq!(
                 undo.fixes[0].fields,
                 vec![(String::from("q"), Value::Set(before.as_bytes().to_vec()))],
@@ -3507,7 +3546,7 @@ mod tests {
         );
         let ledgers = [camp];
         for (one, want) in [(&e, "first"), (&f, "second")] {
-            let undo = undo_of(&ledgers, one).unwrap();
+            let undo = undo_written(&ledgers, one).unwrap();
             let mut out = Vec::new();
             merge(one, &undo.fixes, &undo.key, Rule::default(), &mut out).unwrap();
             assert_eq!(
@@ -3521,7 +3560,7 @@ mod tests {
         // reads as a job done.
         let g = d.path().join("g.jsonl");
         put(&g, "{\"id\":1,\"q\":\"third\"}\n");
-        let e = undo_of(&ledgers, &g).unwrap_err();
+        let e = undo_written(&ledgers, &g).unwrap_err();
         for name in ["g.jsonl", "e.jsonl", "f.jsonl"] {
             assert!(e.contains(name), "{e}");
         }
@@ -3558,7 +3597,7 @@ mod tests {
         );
         let ledgers = [camp];
         for (one, was) in [(&deep, "deep-was"), (&bare, "bare-was")] {
-            let undo = undo_of(&ledgers, one).unwrap();
+            let undo = undo_written(&ledgers, one).unwrap();
             assert_eq!(
                 undo.fixes[0].fields,
                 vec![(
@@ -3572,7 +3611,7 @@ mod tests {
         }
         // The third file of the same name is neither of the two the entries named, so nothing here
         // puts it back.
-        let e = undo_of(&ledgers, &third).unwrap_err();
+        let e = undo_written(&ledgers, &third).unwrap_err();
         for name in ["deep-was", "bare-was"] {
             assert!(!e.contains(name), "{e}");
         }
@@ -3779,8 +3818,9 @@ mod tests {
         assert_eq!(f.left[0].fields, vec![(String::from("q"), Value::Remove)]);
     }
 
-    /// Entries that name no file are the ledger of one repair, which belongs to whatever file the run
-    /// is putting back — including a copy of it under another name.
+    /// Entries that name no file are the ledger of one repair, which belongs to whatever file the run is
+    /// putting back, and a lone name a ledger spells is read the same way once that name leads nowhere —
+    /// which makes the ledger the record of a file the run renamed rather than of one still sitting there.
     #[test]
     fn a_ledger_that_names_no_file_answers_for_the_one_asked_about() {
         let d = dir();
@@ -3788,31 +3828,69 @@ mod tests {
         put(&want, "{\"id\":1,\"q\":\"x\"}\n");
         let led = d.path().join("l.jsonl");
         put(&led, "{\"at\":5,\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"x\",\"added\":false}]}\n");
-        let undo = undo_of(std::slice::from_ref(&led), &want).unwrap();
+        let undo = undo_written(std::slice::from_ref(&led), &want).unwrap();
         assert_eq!(undo.fixes.len(), 1);
         assert!(undo.others.is_empty(), "{undo:?}");
-        // And one file in the ledger answers for the file the run named, which is how a campaign
-        // checks a copy of a round without the copy having to carry the original's name.
-        let led = d.path().join("l2.jsonl");
-        put(&led, "{\"at\":5,\"file\":\"r.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"x\",\"added\":false}]}\n");
+        // A copy of a round can be asked whether it still says what the rounds left, because the question
+        // writes nothing and the copy is the file being held: the one name in the ledger answers for it.
+        let camp = d.path().join("l2.jsonl");
+        put(&camp, "{\"at\":5,\"file\":\"r.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"x\",\"added\":false}]}\n");
         let copy = d.path().join("copy.jsonl");
         put(&copy, "{\"id\":1,\"q\":\"x\"}\n");
-        let undo = undo_of(std::slice::from_ref(&led), &copy).unwrap();
-        assert_eq!(undo.fixes.len(), 1);
-        assert!(undo.others.is_empty(), "{undo:?}");
-        // The leniency is a guess about which file a lone round means, so a run standing in for several
-        // files does not get it: the copy is no longer the file the ledger speaks of, and writing the
-        // rounds of `r.jsonl` into `copy.jsonl` alongside the rounds of another file would restore a
-        // value that was never taken out of either.
-        let e = undo_named(std::slice::from_ref(&led), &copy).unwrap_err();
-        assert!(e.contains("none of those is"), "{e}");
-        // A file the ledger does name is still put back by the strict read, and a ledger naming no file
-        // at all belongs to whatever file the run is putting back either way.
-        assert_eq!(undo_named(&[led], &want).unwrap().fixes.len(), 1);
+        let rounds = Rounds::read(std::slice::from_ref(&camp)).unwrap();
+        let asked = rounds.undo(&copy, true).unwrap();
+        assert_eq!((asked.fixes.len(), asked.others.len()), (1, 0), "{asked:?}");
+        // The same pairing is refused where a write follows, which is the guess that costs a record: the
+        // name still opens `r.jsonl` beside the ledger, so those rounds are that file's values, and
+        // writing them into the copy gives back what the copy never lost.
+        let e = undo_written(std::slice::from_ref(&camp), &copy).unwrap_err();
+        assert!(e.contains("still there to be put back"), "{e}");
+        for name in ["copy.jsonl", "r.jsonl"] {
+            assert!(e.contains(name), "{e}");
+        }
+        // A file the ledger names is put back by its own name, and a ledger naming no file at all answers
+        // for whichever file the run is putting back.
+        assert_eq!(undo_written(&[led], &want).unwrap().fixes.len(), 1);
         let bare = d.path().join("l3.jsonl");
         put(&bare, "{\"at\":5,\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"x\",\"added\":false}]}\n");
         assert_eq!(
-            undo_named(std::slice::from_ref(&bare), &copy)
+            undo_written(std::slice::from_ref(&bare), &copy)
+                .unwrap()
+                .fixes
+                .len(),
+            1
+        );
+    }
+
+    /// The name a lone round carries is stale rather than foreign once nothing opens it, which is the
+    /// state a records file is left in by a rename, and the run that renamed it is the one holding the
+    /// only copy of what the file was.
+    #[test]
+    fn a_renamed_records_file_is_the_one_its_stale_ledger_name_answers_for() {
+        let d = dir();
+        let led = d.path().join("l.jsonl");
+        put(&led, "{\"at\":5,\"file\":\"old.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"x\",\"added\":false}]}\n");
+        let moved = d.path().join("new.jsonl");
+        put(&moved, "{\"id\":1,\"q\":\"x\"}\n");
+        let old = d.path().join("old.jsonl");
+        let undo = undo_written(std::slice::from_ref(&led), &moved).unwrap();
+        assert_eq!(
+            undo.fixes[0].fields,
+            vec![(String::from("q"), Value::Set(b"\"a\"".to_vec()))],
+            "{undo:?}"
+        );
+        assert!(undo.others.is_empty(), "{undo:?}");
+        // Beside the ledger counts as found, because that is where a campaign run from a repository root
+        // leaves its records when the same command is read back from the folder of what it logged.
+        let there = d.path().join("old.jsonl");
+        put(&there, "{\"id\":1,\"q\":\"x\"}\n");
+        let e = undo_written(std::slice::from_ref(&led), &moved).unwrap_err();
+        assert!(e.contains("still there to be put back"), "{e}");
+        assert!(e.contains("old.jsonl"), "{e}");
+        // And the file the ledger names by the same spelling it used is put back without the question
+        // arising at all.
+        assert_eq!(
+            undo_written(std::slice::from_ref(&led), &old)
                 .unwrap()
                 .fixes
                 .len(),
@@ -4236,7 +4314,7 @@ mod tests {
             "{got:?}"
         );
         for (name, before) in [("r.jsonl", "\"a\""), ("s.jsonl", "\"b\"")] {
-            let undo = undo_of(std::slice::from_ref(&merged), &d.path().join(name)).unwrap();
+            let undo = undo_written(std::slice::from_ref(&merged), &d.path().join(name)).unwrap();
             assert_eq!(
                 undo.fixes[0].fields,
                 vec![(String::from("q"), Value::Set(before.as_bytes().to_vec()))],

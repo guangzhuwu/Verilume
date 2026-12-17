@@ -721,7 +721,12 @@ keyboard shortcuts.
   protected ones, so a patch of whole records repairs one column and leaves the record otherwise as
   the file has it.
   **Undo this repair** puts the values from before back, record for record. A document with changes
-  that are not in the file, and a packed file, are refused with the reason.
+  that are not in the file, and a packed file, are refused with the reason, and so is a ledger that
+  holds the rounds of another file: the window's ledger field is what the run before left rather than a
+  pairing chosen now, so a lone name is read as this document's older name only while nothing else
+  answers to it — a file that is still there has its own values to go back to, and moving them into
+  another one restores what that one never lost. The command line keeps the leniency for a TARGET it
+  was typed with, since naming both files is the decision.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold
   it, nulls, number ranges and examples; a line saying how many fields the records do not agree on
   with **Show only those** to list just them, plus the same shape check as `bigtext-cli schema`

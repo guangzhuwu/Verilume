@@ -387,4 +387,7 @@ and line that asked. A round kept to the rule writes no value of it to the ledge
 none to write back. **Write only these fields** is `--write-only`, the same list read the other way:
 the columns named are the only ones the round may write, so a patch of whole records repairs the one
 column a campaign asked for and leaves the rest of the record as the file has it. Both boxes hold
-their list across the look, the write and the check, and a column in both is held.
+their list across the look, the write and the check, and a column in both is held. **Undo this
+repair** reads its corrections from the ledger the run wrote, and a ledger naming a records file that
+is still there is refused rather than written into the open document — the command line puts a renamed
+or copied file back from such a ledger, because the run that asks names both files.

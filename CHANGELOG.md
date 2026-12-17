@@ -220,7 +220,12 @@ All notable changes to BigText. Each release on
   corrections and the corrections whose key the file does not hold, so the window answers for a
   campaign that finished in the window. **Undo this repair** writes the values from before back from
   that ledger, and the ledger of a campaign answers for the open file alone: the entries of rounds
-  repaired in other records files are named in the report rather than written into this one.
+  repaired in other records files are named in the report rather than written into this one. A ledger
+  holding the rounds of one file that is still there is refused as well, because the window's ledger
+  field is what the run before left there rather than a choice made for this one, and a name that
+  belongs to a file still holding its own values is no witness about this document; a ledger whose
+  name leads nowhere is still read as this file under its older name, which is how a renamed file is
+  put back. The command line, where both names are typed, keeps the leniency in full.
   A document whose edits never reached the file is refused with the reason, because a repair on disk
   would step over one and lose the other; so is a round that is the
   records file, which cannot correct itself. A file kept packed is repaired through its container and
