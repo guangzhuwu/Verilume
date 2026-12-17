@@ -13834,7 +13834,7 @@ r-2
             }),
         );
         s(
-            "repair records: merge the patches, refuse the records as a patch, write, verify, undo, refuse to add, protect a field",
+            "repair records: merge the patches, refuse the records as a patch, write, verify, undo, refuse to add, protect a field, write only one",
             Box::new(|app, c| {
                 const RECORDS: &str = concat!(
                     "{\"id\": 1, \"q\": \"old\", \"n\": 7}\n",
@@ -14048,18 +14048,48 @@ r-2
                             format!("protected preview {got:?}"),
                         )
                     }
-                    _ => {
+                    9 => {
                         let words = app.repair.note.clone();
                         // Nothing left to write is not nothing to say: the run that held every field
                         // back says so, and the file it was asked about never moved.
-                        let told = words.contains("every field the patches spoke of is protected")
+                        let told = words.contains("the rule held back every field")
                             && app.repair.landed.is_none();
                         let file = std::fs::read_to_string(&rec).unwrap_or_default();
+                        // The list of what to write is the other shape of the same rule, and it holds
+                        // the field no record has before the question of adding one is even asked.
                         app.repair.protect = String::new();
+                        app.repair.write_only = "q".into();
+                        app.repair_run(Kind::Preview);
+                        c.mark = 10;
+                        check(told && file == RECORDS, format!("protected run: {words}"))
+                    }
+                    _ => {
+                        let Some(p) = app.repair.preview.clone() else {
+                            return Step::Fail(format!("no written-only preview: {}", app.repair.note));
+                        };
+                        let got = (
+                            p.applied.iter().map(|a| a.line).collect::<Vec<_>>(),
+                            p.kept
+                                .iter()
+                                .map(|k| format!("{}.{}:{}", k.key_json, k.field, k.line))
+                                .collect::<Vec<_>>(),
+                        );
+                        app.repair.write_only = String::new();
                         let id = doc(app).id;
                         app.close_tab(id, true);
                         app.repair.open = false;
-                        check(told && file == RECORDS, format!("protected run: {words}"))
+                        check(
+                            got == (
+                                vec![1u64],
+                                vec![
+                                    r#"{"id":2}.n:1"#.to_string(),
+                                    r#"{"id":2}.q:2"#.to_string(),
+                                    r#"{"id":3}.q:3"#.to_string(),
+                                    r#"{"id":4}.q:5"#.to_string(),
+                                ],
+                            ),
+                            format!("written-only preview {got:?}"),
+                        )
                     }
                 }
             }),

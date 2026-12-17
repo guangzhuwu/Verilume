@@ -605,6 +605,13 @@ keyboard shortcuts.
   write back, and a round that ignored it left a decided value in the ledger, which an undo asked
   with `--protect` refuses instead of restoring. The two kinds are counted apart in the summary of a
   run, and `--json` gives them as `refused` and `protected`.
+  **`--write-only F[,F …]`** is the same protection read the other way: the fields named are the
+  only ones the run may write, and every other column a patch speaks of is held back and reported as
+  a protected one. It is the rule a patch of whole records needs — a regenerated corpus still
+  carries the columns a round was never asked about — and unlike a denylist it holds on the day the
+  corpus grows a field nobody thought to name. A column in both lists is held, and an undo given the
+  list holds back every column outside it, so a round the list stopped is not restored by an undo
+  asked about another one.
   **`bigtext-cli ledger LEDGER…`** reads those records back without opening the records file:
   which file a round repaired and whether it is still there, the key its records were found by,
   how many records and which fields an undo can put back, when it was written, which records a
@@ -637,6 +644,10 @@ keyboard shortcuts.
   **Protect fields** is `--protect`, the same refusal for the columns a person decides rather than a
   name a patch got wrong: what is listed is written by no round, the record keeps the value it has,
   and each line that reached for one is named apart with the round and line that asked.
+  **Write only these fields** is `--write-only`, the same list read the other way: the columns
+  named are the only ones the round may write, and the rest are held back and counted with the
+  protected ones, so a patch of whole records repairs one column and leaves the record otherwise as
+  the file has it.
   **Undo this repair** puts the values from before back, record for record. A document with changes
   that are not in the file, and a packed file, are refused with the reason.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold

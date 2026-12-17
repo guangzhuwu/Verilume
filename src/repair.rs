@@ -1142,7 +1142,7 @@ fn rewrite(body: &[u8], fields: &[(String, Range<usize>)], fix: &Fix, rule: Rule
         }
         // A protected field is off limits whatever the record holds, and the patch is not argued
         // with: the reason it named the field belongs to the campaign that set the rule.
-        if rule.keep.iter().any(|k| k == field) {
+        if !rule.writes(field) {
             novel.push(Refused {
                 field: field.clone(),
                 near: None,
@@ -1518,9 +1518,10 @@ pub fn verify(
                 .map(|(_, r)| r)
                 .collect();
             let ok = match value {
-                // A protected field is one the file was never allowed to change, to set it or to
-                // take it out, so an audit that blamed it would blame the file for the run's rule.
-                _ if rule.keep.iter().any(|k| k == field) => true,
+                // A field the rule kept from the run is one the file was never allowed to change, to
+                // set it or to take it out, so an audit that blamed it would blame the file for the
+                // run's rule.
+                _ if !rule.writes(field) => true,
                 // A field the record never had is what a run that will not add one leaves out, so
                 // the file says everything it was allowed to say about this correction.
                 Value::Set(_) if rule.no_add && hits.is_empty() => true,
@@ -1593,6 +1594,22 @@ pub struct Rule<'a> {
     /// a person decides — an answer key, a source line — is the one a patch must not reach, and a
     /// campaign wants to be told which lines tried rather than to trust the patch's author.
     pub keep: &'a [String],
+    /// The fields a run writes, when the campaign named any: every other field a patch carries is
+    /// protected along with them. A patch of whole records — a regenerated corpus with the old
+    /// columns still in it — says more than a round was asked to change, and a list of what to write
+    /// is the rule that survives a column nobody thought about, which naming the leftovers does not.
+    /// Empty means the run writes whatever is not in [`Rule::keep`].
+    pub only: &'a [String],
+}
+
+impl Rule<'_> {
+    /// Whether a run may write this field at all. A named protection wins over the list: a field the
+    /// campaign both protects and asks for is a field it does not want written, and saying so in the
+    /// report is better than picking one rule.
+    fn writes(&self, field: &str) -> bool {
+        !self.keep.iter().any(|k| k == field)
+            && (self.only.is_empty() || self.only.iter().any(|k| k == field))
+    }
 }
 
 /// How an in-place repair is watched from outside: a progress bar and a way to stop. Both are
@@ -2005,6 +2022,7 @@ mod tests {
         let want = Rule {
             no_add: true,
             keep: &[],
+            only: &[],
         };
         let key = &[DEFAULT_KEY.to_string()];
         let fix = fixes(&patches);
@@ -2102,6 +2120,7 @@ mod tests {
         let keep = Rule {
             no_add: false,
             keep: &[answer],
+            only: &[],
         };
         let fix = fixes(&patches);
         let mut out = Vec::new();
@@ -2226,6 +2245,128 @@ mod tests {
                 "{\"id\":2,\"q\":\"keep\",\"answer\":\"D\"}\n",
             ),
             "every other value goes back and each answer stays as the round left it"
+        );
+    }
+
+    /// The list of what a run writes is the other shape of the same protection, and the one a patch
+    /// of whole records needs: such a patch carries the columns nobody meant to change, and a list of
+    /// the leftovers is one that goes stale the day a corpus grows a field.
+    #[test]
+    fn a_run_writes_only_the_fields_it_was_given() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        let undo = d.path().join("l.jsonl");
+        let was = concat!(
+            "{\"id\":1,\"q\":\"old\",\"answer\":\"A\",\"src\":\"p1\"}\n",
+            "{\"id\":2,\"q\":\"keep\",\"answer\":\"B\"}\n",
+        );
+        put(&target, was);
+        put(
+            &patches,
+            concat!(
+                "{\"id\":1,\"q\":\"new\",\"answer\":\"C\",\"src\":\"p9\",\"note\":\"x\"}\n",
+                "{\"id\":2,\"q\":\"keep\",\"answer\":\"B\"}\n",
+            ),
+        );
+        let key = &[DEFAULT_KEY.to_string()];
+        let q = String::from("q");
+        let list = Rule {
+            no_add: false,
+            keep: &[],
+            only: &[q],
+        };
+        let fix = fixes(&patches);
+        let mut out = Vec::new();
+        let o = merge(&target, &fix, key, list, &mut out).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "{\"id\":1,\"q\":\"new\",\"answer\":\"A\",\"src\":\"p1\"}\n",
+                "{\"id\":2,\"q\":\"keep\",\"answer\":\"B\"}\n",
+            ),
+            "the question is the only column the round was given, and the rest is the file's own"
+        );
+        let kept: Vec<String> = o
+            .kept
+            .iter()
+            .map(|k| format!("{}.{}:{}", k.key_json, k.field, k.line))
+            .collect();
+        assert_eq!(
+            kept,
+            vec![
+                String::from(r#"{"id":1}.answer:1"#),
+                String::from(r#"{"id":1}.src:1"#),
+                String::from(r#"{"id":1}.note:1"#),
+                String::from(r#"{"id":2}.answer:2"#),
+            ],
+            "{kept:?}"
+        );
+        // `note` is a field no record has: the list holds it back before the question of adding one
+        // is asked, so an unlisted column cannot grow the schema without the other rule's help. And a
+        // record whose patch said an unlisted thing is not counted as already right, because the run
+        // never compared the field it was told to leave alone.
+        assert_eq!(
+            (o.applied.len(), o.already, o.novel.len()),
+            (1, 0, 0),
+            "{o:?}"
+        );
+        // A field both written and protected is written by neither: a campaign that names it in both
+        // lists means it, and the report says so instead of the run picking a rule of its own.
+        let answer = String::from("answer");
+        let cross = Rule {
+            no_add: false,
+            keep: std::slice::from_ref(&answer),
+            only: std::slice::from_ref(&answer),
+        };
+        let mut none = Vec::new();
+        let o2 = merge(&target, &fix, key, cross, &mut none).unwrap();
+        assert!(o2.applied.is_empty() && o2.kept.len() == 6, "{o2:?}");
+        // An undo of such a round has the one column to put back, because nothing else reached the
+        // record or the ledger.
+        let o3 = in_place(
+            &target,
+            &fix,
+            key,
+            list,
+            Some(&undo),
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!((o3.applied.len(), o3.kept.len()), (1, 4), "{o3:?}");
+        let wrote = std::fs::read_to_string(&undo).unwrap();
+        assert_eq!(wrote.matches("\"before\"").count(), 1, "{wrote}");
+        assert!(
+            !wrote.contains("answer") && !wrote.contains("note"),
+            "{wrote}"
+        );
+        // The proof of the file is asked under the same list, or the run would blame the file for its
+        // own rule; asked without it, the record the list held back is the one that disagrees.
+        assert!(verify(&target, &fix, key, list).unwrap().is_ok());
+        let strict = verify(&target, &fix, key, Rule::default()).unwrap();
+        assert_eq!(
+            strict.wrong,
+            vec![String::from(r#"{"id":1}"#)],
+            "{strict:?}"
+        );
+        let back = in_place(
+            &target,
+            &from_ledgers(&[undo]).unwrap().fixes,
+            key,
+            list,
+            None,
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!((back.applied.len(), back.kept.len()), (1, 0), "{back:?}");
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            was,
+            "the round undoes to the byte it started from"
         );
     }
 

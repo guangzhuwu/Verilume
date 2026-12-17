@@ -67,7 +67,7 @@ bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
 bigtext-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 bigtext-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
-bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--protect F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]]
+bigtext-cli repair TARGET --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
@@ -156,9 +156,18 @@ found there, and every line that reached for it is named the same way. The two r
 apart, because they ask different things to fix: a refused field says the patch misspelt a name, a
 protected one says the patch was wrong to decide that column. `--json` lists them as `refused` and
 `protected`. An undo obeys `--protect` too, and needs no second telling where the round was kept to
-it: a ledger never records a protected field, so it holds no old value of one to write back. The
-lists of a run are named twenty deep and then counted, because a round written against the wrong
-file has a line for every record in it. A key the file does not hold carries the patch file and line
+it: a ledger never records a protected field, so it holds no old value of one to write back.
+`--write-only F[,F ...]` is the same protection read the other way: the run writes the fields named
+and holds back every other, which is the rule a patch of whole records needs. A generated corpus
+that still carries its old columns says more than a round was asked to change, and a list of what
+to write keeps holding on the day the corpus grows a column nobody put in a denylist. The held
+columns are reported exactly like protected ones, because the run's reason for leaving them is the
+same. A field named in both lists is held: the denylist is about the column, the allowlist only
+about which patches to honour. An undo given the list holds back every column outside it, so a
+round the list stopped cannot be quietly restored by an undo asked about another one. The lists of
+a run are named
+twenty deep and then counted, because a round written against the wrong file has a line for every
+record in it. A key the file does not hold carries the patch file and line
 that asked for it, or the ledger an undo was read from, so a campaign finds the stale round instead
 of reopening all of them.
 The report also names the fields a run gave to records and the ones it took out, `+answer in 5
@@ -172,8 +181,9 @@ exactly as it stood is not counted as already said, because the patch did say mo
 does; a run whose every line was refused this way repairs nothing. `--verify` asks the question a
 merged campaign asks afterwards: does the file say what the corrections say? It writes nothing, names
 the keys that still disagree, the ones the file never held, and the ones whose record has gone since
-the ledger wrote them; `--json` gives the same as one record. Given `--no-add` or `--protect` too,
-it does not blame the file for what the run refused, which is why the rules are asked together with
+the ledger wrote them; `--json` gives the same as one record. Given `--no-add`, `--protect` or
+`--write-only` too, it does not blame the file for what the run refused, which is why the rules are
+asked together with
 it — without them the refused fields are corrections the file does not hold. An undo takes no
 `--no-add`: a ledger records values the file really did have. Without `-o`, `--in-place` or
 `--dry-run` the repaired records are all stdout carries, so the report of the run goes to stderr.
@@ -199,7 +209,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | Code | Meaning | Commands |
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
-| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add` or `--protect`), `ledger` (no record to undo) |
+| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
 | 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
@@ -306,4 +316,7 @@ are all asked under the rule, so the window does not disagree with itself about 
 than a name a patch got wrong: the list, comma separated, is what no round writes, the record keeps
 the value it has, and each line that reached for one is named apart from the refusals with the round
 and line that asked. A round kept to the rule writes no value of it to the ledger, so the undo has
-none to write back.
+none to write back. **Write only these fields** is `--write-only`, the same list read the other way:
+the columns named are the only ones the round may write, so a patch of whole records repairs the one
+column a campaign asked for and leaves the rest of the record as the file has it. Both boxes hold
+their list across the look, the write and the check, and a column in both is held.

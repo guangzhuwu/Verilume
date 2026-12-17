@@ -60,6 +60,10 @@ pub struct RepairUi {
     /// Fields the run never writes, comma separated, as `--protect` takes them: the ones a campaign
     /// decided belong to something else, whatever the patches say about them.
     pub protect: String,
+    /// The fields a run writes, comma separated, as `--write-only` takes them: a patch of whole
+    /// records says more than a round was asked to change, and this is the rule that holds when the
+    /// corpus grows a column nobody thought about.
+    pub write_only: String,
     /// Where the undo record goes.
     pub ledger: PathBuf,
     /// A run in flight: the buttons wait, and the window says what it is waiting for.
@@ -101,6 +105,12 @@ impl RepairUi {
     /// default field would be a rule the user never asked for.
     fn protected_fields(&self) -> Vec<String> {
         field_names(&self.protect)
+    }
+
+    /// The fields a run writes, and no other. Empty means the window names no such list, which is
+    /// the same answer as naming every field there is.
+    fn written_fields(&self) -> Vec<String> {
+        field_names(&self.write_only)
     }
 }
 
@@ -161,6 +171,7 @@ impl BigTextApp {
         ui.key = repair::DEFAULT_KEY.into();
         ui.no_add = false;
         ui.protect = String::new();
+        ui.write_only = String::new();
         ui.ledger = ledger;
         ui.preview = None;
         ui.landed = None;
@@ -184,7 +195,7 @@ impl BigTextApp {
         // Whether a patch may give a record a field it never had, and which fields the run must not
         // write at all: the same rules for the look, the write and the check afterwards, or the window
         // would disagree with itself.
-        let (no_add, protect) = (ui.no_add, ui.protected_fields());
+        let (no_add, protect, written) = (ui.no_add, ui.protected_fields(), ui.written_fields());
         if kind != Kind::Restored {
             if patches.is_empty() {
                 self.repair_refused(tr("Choose the patch file first."));
@@ -250,14 +261,15 @@ impl BigTextApp {
             // so the window's rules — rules about patches — say nothing about an undo. The command
             // line refuses the two together, and the window leaves them out instead. The rule is
             // built here because the worker owns the list it borrows.
-            let written = repair::Rule {
+            let written_rule = repair::Rule {
                 no_add,
                 keep: &protect,
+                only: &written,
             };
             let rule = if kind == Kind::Restored {
                 repair::Rule::default()
             } else {
-                written
+                written_rule
             };
             // A check reads the file the patches speak of and writes nothing: it answers whether
             // the file says what they say, which is the question a campaign asks after a round.
@@ -391,11 +403,11 @@ impl BigTextApp {
                         (Some(_), 0) if !outcome.novel.is_empty() => {
                             tr("Nothing was repaired: the patches spoke only of fields the records do not have.").into()
                         }
-                        // The two rules agree in the count and differ in what a person does next: one
-                        // says a patch has a misspelling in it, the other says the run was told to
-                        // leave these fields alone.
+                        // The rules agree in the count and differ in what a person does next: one says
+                        // a patch has a misspelling in it, the others say the run was told to leave
+                        // these columns alone, whether by naming them or by naming the ones to write.
                         (Some(_), 0) if !outcome.kept.is_empty() => {
-                            tr("Nothing was repaired: every field the patches spoke of is protected.").into()
+                            tr("Nothing was repaired: the rule held back every field the patches spoke of.").into()
                         }
                         (Some(_), 0) => tr("Nothing needed changing.").into(),
                         (Some(l), n) if run.kind == Kind::Applied => trf(
@@ -526,6 +538,20 @@ impl BigTextApp {
                         egui::TextEdit::singleline(&mut ui.protect)
                             .desired_width(160.0)
                             .hint_text("answer,explanation"),
+                    );
+                    if typed.lost_focus() && w.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        recheck = true;
+                    }
+                });
+                // A patch of whole records is what a generated round leaves behind, and the columns it
+                // carries unasked are the ones a person never sees go wrong. Naming what to write is
+                // the rule that still holds when the corpus grows a field nobody thought about.
+                w.horizontal(|w| {
+                    w.label(tr("Write only these fields"));
+                    let typed = w.add(
+                        egui::TextEdit::singleline(&mut ui.write_only)
+                            .desired_width(160.0)
+                            .hint_text("analysis"),
                     );
                     if typed.lost_focus() && w.input(|i| i.key_pressed(egui::Key::Enter)) {
                         recheck = true;

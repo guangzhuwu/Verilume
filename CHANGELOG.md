@@ -78,6 +78,14 @@ All notable changes to BigText. Each release on
   does, and a field the rule held back is named in the preview with the round and line that reached
   for it. A run that wrote nothing because every field was protected says that instead of saying the
   work was already done.
+  **`repair --write-only F[,F ...]`** is the same protection read the other way: the fields named
+  are the only ones the run may write, and every other column a patch speaks of is held back and
+  reported as a protected one. It is the rule a patch of whole records needs, because a regenerated
+  corpus still carries the columns a round was never asked about, and unlike a denylist it keeps
+  holding on the day the corpus grows a field nobody thought to name. A column named in both lists
+  is held, and an undo given the list holds back every column outside it rather than restoring
+  values the rule says belong to nobody. The window carries it as **Write only these fields** beside
+  **Protect fields**.
 - **`bigtext-cli schema FILE...` says where the records disagree about their shape**: the fields not
   every record has, listed rarest first with how many records held them; the fields seen as more than
   one kind of value; and the fields of one record whose names read as each other misspelled, which is
