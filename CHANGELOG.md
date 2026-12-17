@@ -311,6 +311,13 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **The reconciliation printed a repair command that could not repair a campaign keyed by two
+  fields**: `ledger --files --patch-dir DIR` names the run that applies each patch it wrote, and the line
+  left the key out. A campaign corrected by `--key id,src` thus printed a command reading its patches by
+  `id` alone — a run that finds several records of one id, refuses the patch, and leaves the file standing
+  under a report that reads as answered. The command now carries the key the rounds were keyed by, and the
+  `--json` row of a drifting file says the same in `key`, so a script builds the run the campaign needs.
+
 - **A pattern with no folder in front of it matched nothing**: `ledger 'L*.jsonl'` and
   `repair --replay 'round*.jsonl'` answered `no files match` while the very same name written
   `./L*.jsonl` worked, because the listing that was to reach the files beside the command was asked

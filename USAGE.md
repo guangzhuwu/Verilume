@@ -311,7 +311,9 @@ rebuilt from parsed values would say `2` where the round left `2.0`, and the nex
 same drift again. Each patch is named for the records file it answers, so `x.jsonl` gives
 `x.patch.jsonl` and `-2` goes on the name when two records files of one name are in one campaign, and
 applying one is an ordinary `repair TARGET --patches DIR/x.patch.jsonl --in-place` — which each drifted
-file prints ready to copy, the way a merge prints the undo of every file it folded. Two findings are
+file prints ready to copy, the way a merge prints the undo of every file it folded, and with `--key` on it
+when the rounds were keyed by more than the default field, because the same patch read by `id` alone finds
+several records and refuses the run. Two findings are
 beyond any patch and are left out of it rather than written wrong: a record the file no longer holds,
 which a patch finds by key and cannot make, and a field the rounds took out, which a patch has no way to
 say — those fields are counted back as the ones only an undo takes out again, and a file whose drift is
@@ -326,7 +328,8 @@ file whatever `--quiet` was asked with, because its rows are the record of the w
 of it. Without `--files` there is no file to pass by, so the option is refused.
 Without `--patch-dir` the run writes nothing; either way it exits 1 when a file drifted or went missing and
 2 when one could not be read or a patch was refused. `--json` gives one record per file, with the drifted
-values of that file in it as `drift` and, under `--patch-dir`, the patch as `patch` with its records in
+values of that file in it as `drift`, the key its records are found by as `key`, and, under `--patch-dir`,
+the patch as `patch` with its records in
 `patched` and the fields it could not carry in `patch_holds_back`, or the reason it was refused in
 `patch_refused`, and a run over one file prints no closing count. A round whose entries name no file is left
 out, as `--revert --all-files` leaves it out, so a folder of hand-written ledgers says so instead of

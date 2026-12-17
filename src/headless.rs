@@ -442,8 +442,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         a patch file in DIR holding the record's key and what the newest round
         left each of its fields saying, spelled as the round spelled it, named
         for the records file and with -2 added when two of them share a name,
-        and the line for each file prints the repair command that applies it,
-        so --patch FILE can put the same values back. A record the file no
+        and the line for each file prints the repair command that applies it, with --key when the
+        rounds were keyed by more than id, so --patch FILE can put the same values back. A record the file no
         longer holds, and a field the rounds took out, are beyond any patch and
         are left out of it, so a file whose drift is made of nothing else gets
         no file; the run that carries all of it is repair TARGET --replay
@@ -3922,6 +3922,13 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
         // Two records files of one campaign can share a name across folders, and one stem cannot hold
         // two patches, so the names handed out are kept for the run the way --out-dir keeps them.
         let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // A command a person copies has to be the command this campaign needs. The patches carry their
+        // keys as the rounds spelled them, and a run reading them by `id` alone finds the wrong record —
+        // or two of them, which it refuses — once a campaign was keyed by more than one field.
+        let keyed = match got.key.as_slice() {
+            [one] if one == crate::repair::DEFAULT_KEY => String::new(),
+            fields => format!(" --key {}", fields.join(",")),
+        };
         for state in &got.files {
             let where_ = counts(state);
             let Some(target) = campaign_target(&state.file, &files) else {
@@ -4049,6 +4056,9 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                     "there": true,
                     "ok": false,
                     "undone": undone,
+                    // The key the patch's records are found by, which is the half a script cannot read
+                    // off the patch folder and needs to build the run the report prints.
+                    "key": got.key,
                     "says_otherwise": check.wrong,
                     "drift": drift_json(&check.drifted),
                     "not_in_file": check.absent.iter().map(|f| &f.key_json).collect::<Vec<_>>(),
@@ -4114,7 +4124,7 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
                     // middle of an answer and a report a campaign reads should hand back the whole of it.
                     writeln!(
                         out,
-                        "  put {} {} back with: bigtext-cli repair {found} --patches {p} --in-place",
+                        "  put {} {} back with: bigtext-cli repair {found} --patches {p}{keyed} --in-place",
                         n,
                         word(n as u64, "record", "records")
                     )?;
@@ -10278,6 +10288,84 @@ mod tests {
         let (code, _, err) = run_args(&["ledger", &la, "--quiet"]);
         assert_eq!(code, 2, "{err}");
         assert!(err.contains("add --files"), "{err}");
+    }
+
+    /// The command a reconciliation prints is copied as it stands, so it has to carry the key the rounds
+    /// were keyed by. A patch holds its keys as the round spelled them, and a run reading a composite key
+    /// by `id` alone does not correct the record the round corrected: it finds two of them and writes
+    /// neither.
+    #[test]
+    fn ledger_patch_dir_prints_the_command_with_the_key_the_rounds_used() {
+        let d = tempfile::tempdir().unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let old = b"{\"id\":1,\"src\":\"x\",\"q\":\"a\"}\n{\"id\":1,\"src\":\"y\",\"q\":\"b\"}\n";
+        let a = file(&d, "a.jsonl", old);
+        let p = file(
+            &d,
+            "p.jsonl",
+            b"{\"id\":1,\"src\":\"x\",\"q\":\"A\"}\n{\"id\":1,\"src\":\"y\",\"q\":\"B\"}\n",
+        );
+        let l = file(&d, "l.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &p,
+            "--key",
+            "id,src",
+            "--in-place",
+            "--ledger",
+            &l,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        // An older copy of the output went back in place after the round, which is the drift the patch
+        // is cut to answer.
+        std::fs::write(&a, old).unwrap();
+        let pd = here("patches");
+        let (code, out, _) = run_args(&["ledger", &l, "--files", "--patch-dir", &pd]);
+        assert_eq!(code, 1, "{out}");
+        assert!(
+            out.contains(&format!(
+                "--patches {pd}/a.patch.jsonl --key id,src --in-place"
+            )),
+            "the copied command names the key: {out}"
+        );
+        // The machine form says it too, because a script builds the run from the row rather than from
+        // the line a person reads.
+        let rows: Vec<serde_json::Value> = run_args(&["ledger", &l, "--files", "--json"])
+            .1
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("one record per file"))
+            .collect();
+        assert_eq!(rows[0]["key"], serde_json::json!(["id", "src"]));
+        // The key is not decoration: the same patch read by `id` alone finds two records that disagree
+        // about `src` and refuses the patch, so the copied command has to say what it was keyed by.
+        let (code, _, err) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &here("patches/a.patch.jsonl"),
+            "--in-place",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("two different things"), "{err}");
+        assert_eq!(
+            std::fs::read(d.path().join("a.jsonl")).unwrap(),
+            old.as_slice(),
+            "a refused patch writes nothing"
+        );
+        let (code, _, err) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &here("patches/a.patch.jsonl"),
+            "--key",
+            "id,src",
+            "--in-place",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, _) = run_args(&["ledger", &l, "--files"]);
+        assert_eq!(code, 0, "{out}");
     }
 
     /// Two findings are beyond any patch file, and both are said instead of written wrong: a field a

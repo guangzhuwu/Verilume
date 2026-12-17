@@ -739,7 +739,8 @@ keyboard shortcuts.
   saying — spelled with the round's own bytes, because a patch that reads alike but is spelled otherwise is
   the same finding the next audit makes again. The patch takes the records file's own name, so a folder of
   them reads as the campaign it answers, and the report prints each one as the command that applies it, the
-  way the merge prints the undo of every file it folded. What a patch has no way
+  way the merge prints the undo of every file it folded — with the key the rounds were keyed by on it, since
+  a patch of a campaign corrected by `id` and `src` is read wrong by a run looking only for `id`. What a patch has no way
   to say is said instead of written wrong: a record the file dropped, which a patch finds by key and cannot
   make, and a field a round took out, which a patch can set but never remove, are counted back as the fields
   only an undo takes out again, and a drift of nothing else leaves no file and no folder behind.
