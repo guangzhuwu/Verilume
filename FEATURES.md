@@ -600,7 +600,9 @@ keyboard shortcuts.
   file, which is how a round is checked after the folder moved.
   **`--all-files`** is the undo of a whole campaign: it takes no TARGET, asks the ledgers which files
   they hold rounds of, and writes each of them back with a pass of its own, printing the report of
-  each under the file it counts. It refuses `-o` and needs `--in-place`, `--dry-run` or `--verify`,
+  each under the file it counts. One reading of the ledgers serves the whole run, so what a campaign
+  costs to take back is the entries its rounds hold rather than the files they are spread over.
+  It refuses `-o` and needs `--in-place`, `--dry-run` or `--verify`,
   because the records of several files cannot come out of one stdout as though they were one stream.
   A name the ledger spelled from another folder is looked for beside the ledger that recorded it,
   which is a campaign read back from its own folder, and a file that cannot be found is skipped with
@@ -686,7 +688,10 @@ keyboard shortcuts.
   then every one of those files is opened and asked whether it still says what the newest round that
   wrote each field left there. One expectation per record is what makes a folder readable: two rounds that
   both corrected `{"id":1}` are one question about the value the campaign ended with, not two questions
-  whose older one is a guaranteed complaint. A file that drifted names the records that say otherwise and
+  whose older one is a guaranteed complaint. What the folder costs is its entries, not its files: the
+  ledgers are read once and their entries filed under the records file each names, so two thousand small
+  corpora are audited in the time their entries take, the same as a dozen big ones.
+  A file that drifted names the records that say otherwise and
   the ones no longer in it, a file that is not where the ledger read it is — nor beside the ledger, nor
   under its own name here — is said not to be there rather than to be clean, and the run exits 1 on any of
   those, 2 on a file it could not open. Drift is not one finding but two, and the line says which: a

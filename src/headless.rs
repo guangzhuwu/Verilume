@@ -2543,7 +2543,7 @@ fn field_list(lists: &[&str]) -> Vec<String> {
 /// report of a run goes to `out`, except when stdout is the repaired records themselves, and then
 /// to `err`, so a script reading records never has the counts of the run mixed into them.
 fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
-    repair_one(args, out, err, false, None)
+    repair_one(args, out, err, false, None, None)
 }
 
 /// `whole` says this run is one file of a several-file command the same run is finishing at once: the
@@ -2555,12 +2555,17 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
 /// this file holds no record of go into it, and the list is left out of this file's report: a patch
 /// across a folder names records that live in some of its files, so only the whole run can say
 /// whether a key belongs to a sibling or to no file at all.
+///
+/// `rounds` is the ledgers a several-file command already read. Every file of a campaign is put back
+/// from the same rounds, so one read answers for all of them: a ledger of four hundred thousand entries
+/// costs a second to read and a minute to read two hundred times, which is more than the writes do.
 fn repair_one(
     args: &[String],
     out: &mut dyn Write,
     err: &mut dyn Write,
     whole: bool,
     mut shared: Option<&mut Vec<String>>,
+    rounds: Option<&crate::repair::Rounds>,
 ) -> Res<i32> {
     let a = Args::parse(
         args,
@@ -2650,11 +2655,12 @@ fn repair_one(
                 "--all-files puts back several files: give it --in-place, --dry-run or --verify",
             );
         }
-        let files = crate::repair::campaign_files(&ledgers).map_err(Fail)?;
+        let rounds = crate::repair::Rounds::read(&ledgers).map_err(Fail)?;
+        let files = rounds.files();
         if files.is_empty() {
             return fail("the ledgers hold the rounds of no file, so there is nothing to put back");
         }
-        return undo_campaign(&files, &ledgers, args, out, err);
+        return undo_campaign(&rounds, args, out, err);
     }
     // The records files the command names, read the way the patch files of a campaign are read: `*`
     // and `?` expanded, and a file two names both match taken once.
@@ -2694,13 +2700,23 @@ fn repair_one(
     let undo = if ledgers.is_empty() {
         None
     } else {
+        // The rounds a campaign's files are put back from are read once for the command, and a run
+        // standing alone — the GUI's single file, a script's one TARGET — reads them here.
+        let read;
+        let rounds = match rounds {
+            Some(have) => have,
+            None => {
+                read = crate::repair::Rounds::read(&ledgers).map_err(Fail)?;
+                &read
+            }
+        };
         Some(match &asked {
             // A run naming several files asks of each one the question the ledger answers by name;
             // guessing that the rounds of one file belong to another would write a value back into a
             // records file that never held it.
-            Some(want) if whole => crate::repair::undo_named(&ledgers, want).map_err(Fail)?,
-            Some(want) => crate::repair::undo_of(&ledgers, want).map_err(Fail)?,
-            None => crate::repair::from_ledgers(&ledgers).map_err(Fail)?,
+            Some(want) if whole => rounds.undo(want, false).map_err(Fail)?,
+            Some(want) => rounds.undo(want, true).map_err(Fail)?,
+            None => rounds.whole(),
         })
     };
     let key = match &undo {
@@ -3216,6 +3232,12 @@ fn repair_targets(
     // them misses is that file's business alone.
     let by_ledger = args.iter().any(|arg| arg == "--revert");
     let shared = checking && !by_ledger;
+    // A campaign keeps the rounds of every file of the run in the ledger it chose, so the ledgers are
+    // read once here and handed to each file, rather than read again by every file of the folder.
+    let rounds = match ledgers.is_empty() {
+        true => None,
+        false => Some(crate::repair::Rounds::read(ledgers).map_err(Fail)?),
+    };
     let mut tally = Tally::default();
     let mut gaps: Vec<String> = Vec::new();
     let mut first = true;
@@ -3223,7 +3245,14 @@ fn repair_targets(
         let mut run = each.clone();
         run.push(named.display().to_string());
         let mut miss = Vec::new();
-        match repair_one(&run, out, err, true, shared.then_some(&mut miss)) {
+        match repair_one(
+            &run,
+            out,
+            err,
+            true,
+            shared.then_some(&mut miss),
+            rounds.as_ref(),
+        ) {
             Ok(0) => tally.ok += 1,
             Ok(_) => tally.none += 1,
             Err(Fail(m)) => {
@@ -3244,7 +3273,9 @@ fn repair_targets(
     }
     // A run naming some of the files a campaign holds rounds of leaves the others standing, which is
     // the half of the report the next undo would otherwise have to work out for itself.
-    let alone: Vec<String> = crate::repair::campaign_files(ledgers)
+    let alone: Vec<String> = rounds
+        .as_ref()
+        .map(|have| have.files().to_vec())
         .unwrap_or_default()
         .iter()
         .filter(|held| !targets.iter().any(|t| crate::repair::same_file(held, t)))
@@ -3291,12 +3322,13 @@ fn repair_targets(
 /// with 2 when one of its files cannot be read at all; otherwise it exits 1 when a file was left
 /// standing, which is the whole campaign undone in none of them, and 0 otherwise.
 fn undo_campaign(
-    files: &[PathBuf],
-    ledgers: &[PathBuf],
+    rounds: &crate::repair::Rounds,
     args: &[String],
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Res<i32> {
+    let files = rounds.files();
+    let ledgers = rounds.ledgers();
     let each: Vec<String> = args
         .iter()
         .filter(|arg| *arg != "--all-files")
@@ -3309,7 +3341,7 @@ fn undo_campaign(
     let checking = each.iter().any(|arg| arg == "--verify");
     let mut tally = Tally::default();
     for named in files {
-        let Some(f) = campaign_target(named, ledgers) else {
+        let Some(f) = campaign_target(named, &ledgers) else {
             // A campaign whose outputs were archived or deleted leaves the ledger standing as the
             // record of what was done there, and which file cannot be reached is its useful half.
             let _ = writeln!(err, "skipped: {} is not there", display_path(named));
@@ -3318,7 +3350,7 @@ fn undo_campaign(
         };
         let mut run = each.clone();
         run.push(f.display().to_string());
-        match repair_one(&run, out, err, true, None) {
+        match repair_one(&run, out, err, true, None, Some(rounds)) {
             Ok(0) => tally.ok += 1,
             Ok(_) => tally.none += 1,
             Err(Fail(m)) => {

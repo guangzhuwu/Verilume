@@ -225,6 +225,19 @@ All notable changes to BigText. Each release on
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand
   files costs a handful of lookups and no frame waits for one.
 
+### Changed
+
+- **A campaign is read once, not once per file**: `--files`, `--merge` and `--revert --all-files`
+  walked every entry of every ledger again for each records file the ledgers named, so a folder of
+  many small files cost more than the same bytes in a few large ones, and the audit of a corpus
+  could take minutes while the repair that made it took seconds. The ledgers are now gathered once
+  into the rounds of each file they name, and the folds an answer needs are made where the answer is
+  asked rather than while the file is read. On a campaign of 400 000 entries over 200 records files
+  the audit went from 16.4 to 1.4 seconds, the merge from 5.4 to 1.7 and the revert from 181.8 to
+  5.8; the same 400 000 entries spread over 2000 files revert in 3.9. What a run costs is now what
+  its entries are, not what they are filed under. Nothing about the answer changed: the revert of
+  that campaign brought all 200 files back byte for byte as they stood before it.
+
 ### Fixed
 
 - **Saving wrote over a file marked read-only**: the mark is what makes a document read-only, and
