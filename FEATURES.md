@@ -577,6 +577,14 @@ keyboard shortcuts.
   and then counted, because a round written against the wrong file has a line for every record; each
   of them names the file and line that asked for it — a patch file, or the ledger an undo was read
   out of — so the stale round of six is the one a campaign reopens.
+  A records file kept packed — **`.jsonl.gz`, `.zst`, `.xz`, `.bz2`** — is repaired where it stands:
+  the run reads the records through the container and swaps back a file packed the same way, so an
+  archive costs a campaign no unpack step and `--bak` of one is the packed file as it was. A patch
+  file packed the same way is read for its corrections, an output whose name promises no container
+  unpacks the records on the way out, and the container is taken from the bytes rather than the name,
+  so a repair of records never repacks a plain file that happens to carry a `.gz` ending. A ledger
+  takes its rounds by appending, so `--ledger` refuses a packed name; `ledger --merge
+  -o campaign.jsonl.gz` writes a whole file, which `--revert` then reads like a plain ledger.
   The rounds of a campaign can also be named at once: **`--patches` repeated for each patch file**
   merges them into one set of corrections before the records file is read, so five rounds cost one
   pass over a large file instead of five, and two patches that say different things about one field

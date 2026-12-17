@@ -855,7 +855,6 @@ pub static TR: &[(&str, &str)] = &[
     ("Repaired {n} records; the undo record went to {file}.", "{n} kayıt onarıldı; geri alma kaydı {file} dosyasına yazıldı."),
     ("Restored {n} records from {file}.", "{file} içinden {n} kayıt geri yüklendi."),
     ("This window has changes that are not in the file. Save it (Ctrl+S) first, then repair the file.", "Bu pencerede dosyada olmayan değişimler var. Önce kaydedin (Ctrl+S), sonra dosyayı onarın."),
-    ("A packed file is repaired by unpacking it, running the repair on that, and packing it again.", "Paketlenmiş bir dosya, paketten çıkarılıp onarılarak ve yeniden paketlenerek onarılır."),
     ("… and {n} more.", "… ve {n} tane daha."),
     ("{file} is too large for a patch ({size}).", "{file} bir yama için çok büyük ({size})."),
     ("{file} is not a patch: {error}", "{file} bir yama değil: {error}"),

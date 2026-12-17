@@ -134,7 +134,13 @@ says how many of them were left alone for naming it twice — a round that did l
 should not read as one that finished. `--in-place`
 reads the new bytes back and checks them against the corrections before it swaps the file, and
 refuses a file another program changed while it ran or one the system marks read-only
-(`--force` anyway, `--bak` keeps the old one); `-o OUT` leaves the target alone. `--ledger FILE`
+(`--force` anyway, `--bak` keeps the old one); `-o OUT` leaves the target alone. A records file kept
+packed — `.jsonl.gz`, `.zst`, `.xz`, `.bz2` — is repaired where it stands too: the run reads the
+records through the container and writes the file back packed, so an archive is not something a
+campaign has to unpack first, and `--bak` of one is the packed file as it was. A patch file packed
+the same way is read for its corrections, and an output whose name promises no container unpacks the
+records on the way out. The container is taken from the bytes, so a repair of records never repacks a
+plain file that happens to carry a `.gz` name — it leaves the mismatch as it found it. `--ledger FILE`
 appends every change with the value that was there before it, which is what `--revert LEDGER`
 writes back; the line goes into the ledger before the file is swapped, so a change that cannot be
 recorded does not happen. A campaign goes and comes again record for record, and an undo reads what
@@ -216,7 +222,10 @@ one command, `repair --revert OUT --all-files --in-place`, that puts a whole cam
 rounds it read are
 left alone; a ledger that is one of them, even under the other name a pattern gave it, and one that
 already holds records, are both refused (`--force` over the second), and a round with nothing to undo
-is an error rather than an empty file.
+is an error rather than an empty file. An `OUT` named as a packed file is written packed, which is how
+the rounds of a finished campaign go into the archive with the records they repaired: a repair appends
+its rounds, so `--ledger` refuses a packed name, while `--revert` reads a packed merged ledger the
+same way it reads a plain one.
 `case CASE add` creates the case file when it is missing (`--title TEXT` names it) and adds `N`
 lines from `LINE` on; `check` reads only each file's start and the evidence's bytes, and
 `--relocate` moves the lines it finds again to where they are now and saves the case.

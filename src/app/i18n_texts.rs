@@ -1030,7 +1030,6 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Repaired {n} records; the undo record went to {file}.", "Исправлено {n} записей; журнал отмены записан в {file}.", "{n} yozuv tuzatildi; bekor qilish jurnali {file}ga yozildi."],
     ["Restored {n} records from {file}.", "Восстановлено {n} записей из {file}.", "{file}dan {n} yozuv tiklandi."],
     ["This window has changes that are not in the file. Save it (Ctrl+S) first, then repair the file.", "В этом окне есть изменения, которых нет в файле. Сначала сохраните его (Ctrl+S), затем исправляйте файл.", "Ushbu oynada faylga yozilmagan o'zgarishlar bor. Avval faylni saqlang (Ctrl+S), keyin tuzating."],
-    ["A packed file is repaired by unpacking it, running the repair on that, and packing it again.", "Упакованный файл исправляют так: распаковать, исправить распакованный и упаковать снова.", "Siqilgan faylni avval ochish, so'ng uni tuzatish, keyin yana siqish kerak."],
     ["… and {n} more.", "… и ещё {n}.", "… va yana {n} ta."],
     ["{file} is too large for a patch ({size}).", "{file} слишком велик для патча ({size}).", "{file} patch uchun juda katta ({size})."],
     ["{file} is not a patch: {error}", "{file} — не патч: {error}", "{file} patch emas: {error}"],

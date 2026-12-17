@@ -852,7 +852,6 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Repaired {n} records; the undo record went to {file}.", "已修復 {n} 筆記錄；復原記錄寫入 {file}。"),
     ("Restored {n} records from {file}.", "已從 {file} 還原 {n} 筆記錄。"),
     ("This window has changes that are not in the file. Save it (Ctrl+S) first, then repair the file.", "此視窗有尚未寫入檔案的改動。請先儲存（Ctrl+S），再修復檔案。"),
-    ("A packed file is repaired by unpacking it, running the repair on that, and packing it again.", "打包的檔案要先解包，在解包出的檔案上執行修復，再重新打包。"),
     ("… and {n} more.", "…還有 {n} 筆。"),
     ("{file} is too large for a patch ({size}).", "{file} 作為修補檔過大（{size}）。"),
     ("{file} is not a patch: {error}", "{file} 不是修補檔：{error}"),

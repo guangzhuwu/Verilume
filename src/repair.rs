@@ -330,15 +330,21 @@ fn name(s: &str) -> String {
     format!("\"{}\"", json_escape(s))
 }
 
-/// One record line at a time, with the bytes of its line break kept for the writer. UTF-16 is
-/// refused here, in the one place every file of a repair is opened: a repair copies the lines it
-/// does not correct back byte for byte, and in UTF-16 the newlines it would copy are not
-/// newlines. Other encodings cannot hold JSON text at all, so they fail as a line that is not an
-/// object instead.
-fn lines(path: &Path) -> Result<BufReader<std::fs::File>, String> {
-    let file =
-        std::fs::File::open(path).map_err(|e| format!("opening “{}”: {e}", path.display()))?;
-    let mut file = BufReader::new(file);
+/// One record line at a time, with the bytes of its line break kept for the writer. Every file a
+/// repair opens goes through here, so that a packed one is read as the records it holds rather than
+/// as the bytes of its container — a `.jsonl.gz` is a records file with a wrapper, and the run that
+/// writes one back packs what it wrote — and so that UTF-16 is refused once for all of them: a repair
+/// copies the lines it does not correct back byte for byte, and in UTF-16 the newlines it would copy
+/// are not newlines. Other encodings cannot hold JSON text at all, so they fail as a line that is not
+/// an object instead.
+fn lines(path: &Path) -> Result<Box<dyn BufRead>, String> {
+    let open =
+        || std::fs::File::open(path).map_err(|e| format!("opening “{}”: {e}", path.display()));
+    let mut file: Box<dyn BufRead> = match crate::decompress::detect(path) {
+        Some(kind) => crate::decompress::unpacked(path, kind)
+            .map_err(|e| format!("opening “{}”: {e}", path.display()))?,
+        None => Box::new(BufReader::new(open()?)),
+    };
     let head = file
         .fill_buf()
         .map_err(|e| format!("reading “{}”: {e}", path.display()))?;
@@ -713,15 +719,26 @@ pub fn merge_ledgers(ledgers: &[PathBuf], out: &Path, force: bool) -> Result<Mer
     let first_at = rounds.iter().filter_map(|r| r.rows.first_at).min();
     let last_at = rounds.iter().filter_map(|r| r.rows.last_at).max();
     let temp = crate::save::temp_path_for(out);
-    let mut file = std::io::BufWriter::new(
-        crate::save::create_temp(&temp, out)
-            .map_err(|e| format!("creating “{}”: {e}", temp.display()))?,
-    );
     let wrote = (|| -> Result<(), String> {
+        // A merged ledger named as a packed file is written packed, which is how the rounds of a
+        // finished campaign get archived; nothing appends to it afterwards, which is what a ledger
+        // written plain is for.
+        let file = crate::save::create_temp(&temp, out)
+            .map_err(|e| format!("creating “{}”: {e}", temp.display()))?;
+        let mut file = crate::decompress::Packer::new(
+            std::io::BufWriter::new(file),
+            crate::decompress::target_kind(out),
+        )
+        .map_err(|e| format!("creating “{}”: {e}", temp.display()))?;
         for cell in &cells {
             writeln!(file, "{}", merged_line(target.as_deref(), cell))
                 .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
         }
+        file.flush()
+            .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+        let mut file = file
+            .finish()
+            .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
         file.flush()
             .map_err(|e| format!("writing “{}”: {e}", temp.display()))
     })();
@@ -1860,6 +1877,8 @@ pub fn watched<'a, W: Write + 'a>(sink: W, watch: &'a Watch<'a>) -> impl Write +
 /// Appends the run's changes to the ledger — the file an undo reads back — and says how long it was
 /// beforehand, which is where a repair whose write never landed has to take it back to. A caller
 /// writing a new file rather than replacing one records the changes the same way, after the fact.
+/// A ledger named or written as a packed file is refused: the round appended past its trailer would
+/// be the one an undo cannot find.
 pub fn record(path: &Path, repaired: &Path, outcome: &Outcome) -> Result<u64, String> {
     let body: String = outcome
         .applied
@@ -1881,6 +1900,12 @@ pub fn record(path: &Path, repaired: &Path, outcome: &Outcome) -> Result<u64, St
     if body.is_empty() {
         return Ok(0);
     }
+    if crate::decompress::detect(path).is_some() || crate::decompress::target_kind(path).is_some() {
+        return Err(format!(
+            "“{}” is a packed file: a ledger takes each round by appending, which a packed file cannot hold",
+            path.display()
+        ));
+    }
     let mut f = std::fs::OpenOptions::new()
         .append(true)
         .create(true)
@@ -1898,6 +1923,15 @@ pub fn record(path: &Path, repaired: &Path, outcome: &Outcome) -> Result<u64, St
 fn ledger_rollback(path: &Path, had: u64) {
     if let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) {
         let _ = f.set_len(had);
+    }
+}
+
+/// The bytes a repair passes over: what a packed file holds rather than the smaller container on
+/// disk, which is what the counting of a line-at-a-time run measures.
+pub fn work_size(path: &Path) -> u64 {
+    match crate::decompress::detect(path) {
+        Some(kind) => crate::decompress::estimate_unpacked(path, kind),
+        None => std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
     }
 }
 
@@ -1922,21 +1956,32 @@ pub fn in_place(
     watch: &Watch,
     mut refused: impl FnMut() -> Option<String>,
 ) -> Result<Outcome, String> {
+    // A packed records file is repaired packed: the container is how the person chose to keep the
+    // file, and a run that wrote plain bytes into a `.jsonl.gz` would leave a file that opens as
+    // nothing. The kind comes from the bytes rather than the name, because a repair of records is not
+    // a repack job: a file whose name promises a container it does not have keeps the bytes it has.
+    let kind = crate::decompress::detect(target);
     if let Some(p) = watch.progress {
-        p.set_total(std::fs::metadata(target).map(|m| m.len()).unwrap_or(0));
+        // The count below is of the bytes a run hands the packer, so a packed file is measured by what
+        // it holds rather than by the smaller file on disk.
+        p.set_total(work_size(target));
     }
     let temp = crate::save::temp_path_for(target);
     let done = (|| -> Result<Outcome, String> {
         let file = crate::save::create_temp(&temp, target)
             .map_err(|e| format!("creating “{}”: {e}", temp.display()))?;
-        let mut w = Watched {
-            w: std::io::BufWriter::new(file),
-            watch,
-        };
+        let writer = crate::decompress::Packer::new(std::io::BufWriter::new(file), kind)
+            .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+        let mut w = Watched { w: writer, watch };
         let outcome = merge(target, fixes, key, rule, &mut w)?;
         w.flush()
             .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
-        drop(w);
+        // A packed stream is not a file until its trailer is written, and nothing may move before it.
+        let mut file =
+            w.w.finish()
+                .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+        file.flush()
+            .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
         if outcome.applied.is_empty() {
             return Ok(outcome);
         }
@@ -1977,6 +2022,7 @@ pub fn in_place(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decompress::{Kind, Packer};
 
     fn dir() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
@@ -2001,6 +2047,175 @@ mod tests {
         )
         .unwrap();
         (String::from_utf8(out).unwrap(), o)
+    }
+
+    fn put_packed(path: &Path, body: &[u8]) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut w = Packer::new(std::io::BufWriter::new(file), Some(Kind::Gzip)).unwrap();
+        w.write_all(body).unwrap();
+        w.flush().unwrap();
+        w.finish().unwrap().flush().unwrap();
+    }
+
+    /// The records of a packed file as a gzip reader that shares nothing with the writer sees them:
+    /// a file the repair calls packed but no other program can open fails here rather than in the
+    /// read the repair itself does.
+    fn read_plain(path: &Path) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut gz = flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap());
+        std::io::Read::read_to_end(&mut gz, &mut out).unwrap();
+        out
+    }
+
+    /// A patch file kept packed is read through its container like any other records file, so a
+    /// campaign whose corrections were archived is used as it stands rather than unpacked first.
+    #[test]
+    fn a_packed_patch_file_is_read_as_the_corrections_it_holds() {
+        let d = dir();
+        let patches = d.path().join("p.jsonl.gz");
+        put_packed(
+            &patches,
+            b"{\"id\":1,\"q\":\"b\"}\n{\"id\":2,\"q\":\"y\",\"add\":true}\n",
+        );
+        assert_eq!(
+            fixes(&patches).len(),
+            2,
+            "both corrections came out of the gzip"
+        );
+        let target = d.path().join("r.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n");
+        let (text, o) = merged(&target, &patches);
+        assert_eq!(text, "{\"id\":1,\"q\":\"b\"}\n");
+        assert_eq!((o.applied.len(), o.novel.len()), (1, 0), "{o:?}");
+    }
+
+    /// A records file the person keeps packed is still the same records: the run reads through the
+    /// container and writes the file back packed, so keeping the archive costs the repair nothing and
+    /// the undo still gives the first bytes back.
+    #[test]
+    fn a_packed_file_is_repaired_where_it_stands_and_undone() {
+        let d = dir();
+        let target = d.path().join("r.jsonl.gz");
+        let patches = d.path().join("p.jsonl");
+        let ledger = d.path().join("l.jsonl");
+        let body = b"{\"id\":1,\"q\":\"a\"}\r\n{\"id\":2,\"q\":\"y\"}";
+        put_packed(&target, body);
+        put(&patches, "{\"id\":1,\"q\":\"b\"}\n");
+        let o = in_place(
+            &target,
+            &fixes(&patches),
+            &[DEFAULT_KEY.into()],
+            Rule::default(),
+            Some(&ledger),
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!(o.applied.len(), 1, "{o:?}");
+        assert!(
+            std::fs::read(&target).unwrap().starts_with(b"\x1f\x8b"),
+            "the file keeps its container"
+        );
+        assert_eq!(
+            read_plain(&target),
+            b"{\"id\":1,\"q\":\"b\"}\r\n{\"id\":2,\"q\":\"y\"}",
+            "and holds the repaired records, line break and all"
+        );
+        let undo = from_ledger(&ledger).unwrap();
+        in_place(
+            &target,
+            &undo.fixes,
+            &undo.key,
+            Rule::default(),
+            None,
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap();
+        assert_eq!(
+            read_plain(&target),
+            body,
+            "undoing a packed repair gives the records back packed as they came"
+        );
+        assert!(
+            std::fs::read(&target).unwrap().starts_with(b"\x1f\x8b"),
+            "an undo does not unpack the file it was asked to restore"
+        );
+    }
+
+    /// A ledger is appended to, so a packed one would bury the newer rounds past a trailer nothing
+    /// reads; a merge writes a whole file, so a packed merge is the way to archive a campaign.
+    #[test]
+    fn a_packed_ledger_is_refused_and_a_merged_one_is_written_packed() {
+        let d = dir();
+        let target = d.path().join("r.jsonl");
+        let patches = d.path().join("p.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n");
+        put(&patches, "{\"id\":1,\"q\":\"b\"}\n");
+        let fix = fixes(&patches);
+        let key: Vec<String> = vec![DEFAULT_KEY.into()];
+        let buried = d.path().join("l.jsonl.gz");
+        let e = in_place(
+            &target,
+            &fix,
+            &key,
+            Rule::default(),
+            Some(&buried),
+            false,
+            &Watch::default(),
+            || None,
+        )
+        .unwrap_err();
+        assert!(e.contains("packed file"), "{e}");
+        assert!(!buried.exists(), "a refused round leaves no ledger behind");
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            b"{\"id\":1,\"q\":\"a\"}\n",
+            "the records the run could not log stay as they were"
+        );
+        let one = d.path().join("a.jsonl");
+        let two = d.path().join("b.jsonl");
+        let ledgers = [d.path().join("l1.jsonl"), d.path().join("l2.jsonl")];
+        put(&one, "{\"id\":1,\"q\":\"a\"}\n");
+        put(&two, "{\"id\":1,\"q\":\"c\"}\n");
+        for (path, ledger) in [(&one, &ledgers[0]), (&two, &ledgers[1])] {
+            in_place(
+                path,
+                &fix,
+                &key,
+                Rule::default(),
+                Some(ledger),
+                false,
+                &Watch::default(),
+                || None,
+            )
+            .unwrap();
+        }
+        let archive = d.path().join("campaign.jsonl.gz");
+        let m = merge_ledgers(&ledgers, &archive, false).unwrap();
+        assert_eq!((m.records, m.changes), (2, 2), "{m:?}");
+        assert!(
+            std::fs::read(&archive).unwrap().starts_with(b"\x1f\x8b"),
+            "the name promised a container and got one"
+        );
+        let rounds = read_plain(&archive);
+        assert_eq!(rounds.lines().count(), 2, "{rounds:?}");
+        let undo = from_ledger(&archive).unwrap();
+        assert_eq!(
+            (
+                undo.fixes.len(),
+                undo.target.as_deref(),
+                undo.others.as_slice(),
+            ),
+            (1, Some(one.as_path()), &[two.clone()][..]),
+            "a packed ledger is read for its rounds, and one revert writes one file: {undo:?}"
+        );
+        // The other file of the campaign is reached through the same packed merge by naming it.
+        let back = undo_of(&[archive], &two).unwrap();
+        assert_eq!(back.fixes.len(), 1, "{back:?}");
+        assert_eq!(back.others, vec![one]);
     }
 
     /// The whole loop as a program with a user runs it: the file moves into place, the ledger holds

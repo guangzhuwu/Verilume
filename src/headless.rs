@@ -299,7 +299,10 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Corrects records in a JSON Lines file by key (id, or a comma list
         for a composite key): PATCH holds the records as they should be, and
         each line of the target replaces only the fields its patch names,
-        leaving the rest of the file byte for byte as written. --patches can
+        leaving the rest of the file byte for byte as written. A target kept
+        packed (.jsonl.gz, .zst, .xz, .bz2) is repaired through its container
+        and written back packed, a patch file is read the same way, and an
+        output named plain unpacks on the way out. --patches can
         be given more than once, and the files are merged into one set of
         corrections before the target is read, so the rounds of a campaign
         are applied with a single pass; two files that say different things
@@ -314,7 +317,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         read-only is not written at all (--force anyway). --ledger FILE
         records each change so --revert LEDGER puts the old values back,
         reading what to write from the ledger itself rather than from a
-        patch file. --revert too can be given more than once, which undoes
+        patch file. A ledger is appended to, so it cannot be a packed file,
+        though a merged one named .gz is read for an undo. --revert too can be
+        given more than once, which undoes
         several rounds with one write, oldest recorded value first. Ledgers
         written with a different key are refused; ledgers that repaired
         several records files keep their rounds apart, because one write puts
@@ -2678,9 +2683,6 @@ fn repair_one(args: &[String], out: &mut dyn Write, err: &mut dyn Write, whole: 
             "left alone: the ledgers hold the rounds of {} as well",
             others.join(", ")
         );
-    }
-    if crate::decompress::detect(&target).is_some() {
-        return fail("repair reads an uncompressed JSON Lines file; unpack it first");
     }
     let dry = a.flag(&["--dry-run"]);
     let in_place = a.flag(&["--in-place"]);
@@ -6639,6 +6641,170 @@ mod tests {
             restored
         );
         assert_eq!(read("rec.jsonl"), original, "the ledger undoes the repair");
+    }
+
+    /// A records file the person keeps packed is repaired where it stands: the container is read
+    /// through and written back, so keeping the archive costs the repair nothing and the undo of a
+    /// campaign of packed files still comes back packed.
+    #[test]
+    fn repair_keeps_a_packed_file_packed() {
+        let d = tempfile::tempdir().unwrap();
+        let raw = |name: &str| std::fs::read(d.path().join(name)).unwrap();
+        let path = |name: &str| format!("{}/{}", d.path().display(), name);
+        // Both directions of the container go through `flate2`, which shares no code with the
+        // packer: a file bigtext calls a gzip that nothing else can open, or a gzip bigtext cannot
+        // read, fails here rather than in the read the repair does of its own output.
+        let pack = |name: &str, body: &str| {
+            let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            std::io::Write::write_all(&mut e, body.as_bytes()).unwrap();
+            std::fs::write(d.path().join(name), e.finish().unwrap()).unwrap();
+        };
+        let unpack = |name: &str| {
+            let mut out = Vec::new();
+            std::io::Read::read_to_end(
+                &mut flate2::read::GzDecoder::new(
+                    std::fs::File::open(d.path().join(name)).unwrap(),
+                ),
+                &mut out,
+            )
+            .unwrap();
+            out
+        };
+        let is_gz = |name: &str| raw(name).starts_with(b"\x1f\x8b");
+        let gz = path("r.jsonl.gz");
+        let repaired = "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"y\",\"z\":[1]}\n";
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            b"{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"x\"}\n",
+        );
+        let p1 = file(&d, "p1.jsonl", b"{\"id\": 2, \"q\": \"y\", \"z\": [1]}\n");
+        // The packed file arrives the way one usually does: an output the run was told to pack.
+        assert_eq!(
+            run_args(&["repair", &rec, "--patches", &p1, "-o", &gz]).0,
+            0
+        );
+        assert!(is_gz("r.jsonl.gz"), "a name ending .gz gets its container");
+        assert_eq!(unpack("r.jsonl.gz"), repaired.as_bytes());
+        // A run that read only the bytes of the container would find no record agreeing with the
+        // patch, so a `--verify` that answers at all is the proof of the read.
+        let (code, report, err) = run_args(&["repair", &gz, "--patches", &p1, "--verify"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            report.contains("1 correction checked against")
+                && report.ends_with("the file says what every correction says\n"),
+            "{report}"
+        );
+        // The repair in place writes the file back packed, and the ledger holds the round.
+        let p2 = file(&d, "p2.jsonl", b"{\"id\": 1, \"q\": \"new\"}\n");
+        let led = path("led.jsonl");
+        assert_eq!(
+            run_args(&["repair", &gz, "--patches", &p2, "--in-place", "--ledger", &led]).1,
+            "repaired 1 record of 2 (0 already said so, 0 not found, 0 of several records, verified)\n  1 q: \"old\" -> \"new\"\n"
+        );
+        assert!(is_gz("r.jsonl.gz"), "the repair packed what it wrote");
+        assert_eq!(
+            unpack("r.jsonl.gz"),
+            b"{\"id\": 1, \"q\": \"new\"}\n{\"id\": 2, \"q\": \"y\",\"z\":[1]}\n",
+            "and wrote the record it was told to hold"
+        );
+        // A patch kept packed is read through its container too, which shows up as a correction the
+        // file already says rather than as a record nobody can find.
+        pack("p2.jsonl.gz", "{\"id\": 1, \"q\": \"new\"}\n");
+        assert_eq!(
+            run_args(&[
+                "repair",
+                &gz,
+                "--patches",
+                &path("p2.jsonl.gz"),
+                "--dry-run"
+            ])
+            .1,
+            "would repair 0 records of 2 (1 already said so, 0 not found, 0 of several records)\n"
+        );
+        // The ledger puts the round back without unpacking the file.
+        assert_eq!(
+            run_args(&["repair", "--revert", &led, "--in-place"]).1,
+            "restored 1 record of 2 (0 already said so, 0 not found, 0 of several records, verified)\n  1 q: \"new\" -> \"old\"\n"
+        );
+        assert!(is_gz("r.jsonl.gz"), "an undo restores the file packed");
+        assert_eq!(unpack("r.jsonl.gz"), repaired.as_bytes());
+        // A ledger is appended to, so a packed name would bury the newer rounds past its trailer;
+        // the refusal costs the records file nothing.
+        let p4 = file(&d, "p4.jsonl", b"{\"id\": 2, \"q\": \"y\", \"z\": [2]}\n");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &gz,
+            "--patches",
+            &p4,
+            "--in-place",
+            "--ledger",
+            &path("led.jsonl.gz"),
+        ]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("packed file"), "{err}");
+        assert!(!std::path::Path::new(&path("led.jsonl.gz")).exists());
+        assert_eq!(
+            unpack("r.jsonl.gz"),
+            repaired.as_bytes(),
+            "refused means untouched"
+        );
+        // A name that promises no container unpacks on the way out, and a run with no output prints
+        // the records plain rather than the bytes of the file it read.
+        let flat = path("flat.jsonl");
+        assert_eq!(
+            run_args(&["repair", &gz, "--patches", &p1, "-o", &flat]).0,
+            0
+        );
+        assert_eq!(raw("flat.jsonl"), repaired.as_bytes());
+        let (code, printed, err) = run_args(&["repair", &gz, "--patches", &p4]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            printed
+                .starts_with("{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"y\",\"z\":[2]}\n"),
+            "{printed}"
+        );
+        // A campaign of two packed files, undone by the one command that walks them.
+        pack("two.jsonl.gz", "{\"id\": 1, \"q\": \"c\"}\n");
+        let p3 = file(&d, "p3.jsonl", b"{\"id\": 1, \"q\": \"z\"}\n");
+        let campaign = path("campaign.jsonl");
+        for target in [&gz, &path("two.jsonl.gz")] {
+            assert_eq!(
+                run_args(&[
+                    "repair",
+                    target,
+                    "--patches",
+                    &p3,
+                    "--in-place",
+                    "--bak",
+                    "--ledger",
+                    &campaign
+                ])
+                .0,
+                0,
+                "{target}"
+            );
+        }
+        assert!(
+            is_gz("r.jsonl.gz.bak"),
+            "the copy of the old file is the old file"
+        );
+        assert_eq!(unpack("r.jsonl.gz.bak"), repaired.as_bytes());
+        assert_eq!(
+            unpack("r.jsonl.gz"),
+            b"{\"id\": 1, \"q\": \"z\"}\n{\"id\": 2, \"q\": \"y\",\"z\":[1]}\n"
+        );
+        let (code, report, err) =
+            run_args(&["repair", "--revert", &campaign, "--all-files", "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            report.contains("r.jsonl.gz: restored 1 record")
+                && report.contains("two.jsonl.gz: restored 1 record"),
+            "{report}"
+        );
+        assert_eq!(unpack("r.jsonl.gz"), repaired.as_bytes());
+        assert_eq!(unpack("two.jsonl.gz"), b"{\"id\": 1, \"q\": \"c\"}\n");
+        assert!(is_gz("r.jsonl.gz") && is_gz("two.jsonl.gz"), "{report}");
     }
 
     /// The difference between a field the record never held and one that held `null` is invisible

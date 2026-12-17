@@ -855,7 +855,6 @@ pub static ES: &[(&str, &str)] = &[
     ("Repaired {n} records; the undo record went to {file}.", "Se repararon {n} registros; el registro para deshacer se guardó en {file}."),
     ("Restored {n} records from {file}.", "Se restauraron {n} registros desde {file}."),
     ("This window has changes that are not in the file. Save it (Ctrl+S) first, then repair the file.", "Esta ventana tiene cambios que no están en el archivo. Guárdelo primero (Ctrl+S) y luego repare el archivo."),
-    ("A packed file is repaired by unpacking it, running the repair on that, and packing it again.", "Un archivo empaquetado se repara desempaquetándolo, reparando ese archivo y volviéndolo a empaquetar."),
     ("… and {n} more.", "… y {n} más."),
     ("{file} is too large for a patch ({size}).", "{file} es demasiado grande para ser un parche ({size})."),
     ("{file} is not a patch: {error}", "{file} no es un parche: {error}"),

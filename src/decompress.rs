@@ -767,6 +767,17 @@ impl<W: Write> Write for Output<'_, W> {
     }
 }
 
+/// A reader of the unpacked bytes of `src` as a stream, for a command that works a line at a time and
+/// writes the packed file back packed. Unlike [`unpack`] this needs no copy of the whole of it on
+/// disk, which is the point of a packed file a person keeps packed.
+pub fn unpacked(src: &Path, kind: Kind) -> io::Result<Box<dyn BufRead>> {
+    let input = BufReader::with_capacity(1 << 20, File::open(src)?);
+    Ok(Box::new(BufReader::with_capacity(
+        1 << 20,
+        kind.decoder(input)?,
+    )))
+}
+
 /// Unpacks `src` into `out`. Returns the unpacked size, or `None` when cancelled.
 pub fn unpack_to<W: Write>(
     src: &Path,

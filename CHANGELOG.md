@@ -63,6 +63,14 @@ All notable changes to BigText. Each release on
   writing; `--json` gives the counts
   and every change as one record. Where a run has no `-o`, `--in-place` or `--dry-run`, its stdout
   is the repaired records alone, so the report of what changed goes to stderr.
+  A records file kept packed (**`.jsonl.gz`, `.zst`, `.xz`, `.bz2`**) is repaired where it stands: the
+  run reads the records through the container and swaps back a file packed the same way, so a campaign
+  over an archive costs no unpack step, and `--bak` of one is the packed file as it was. A patch file
+  packed the same way is read for its corrections, an output whose name promises no container unpacks
+  the records on the way out, and the container is taken from the bytes rather than the name, so a
+  repair of records never repacks a plain file that happens to carry a `.gz` ending. A ledger takes
+  its rounds by appending and so refuses a packed `--ledger`; `ledger --merge -o campaign.jsonl.gz`
+  writes a whole file, which `--revert` then reads like a plain ledger.
   **`repair --verify`** answers the question a campaign asks once its rounds are merged: does the
   file say what the corrections say? It writes nothing, names the keys that still disagree, the
   ones no record holds and the ones whose record went away after the ledger wrote them, and exits
@@ -145,7 +153,8 @@ All notable changes to BigText. Each release on
   what gets archived. Each entry keeps the file its own round came from, so the merged ledger of a
   campaign over several records files still answers for them one at a time, and the report prints
   the undo command of every file rather than one that would leave the rest standing, besides the
-  single `--all-files` command that puts them all back. The rounds it
+  single `--all-files` command that puts them all back, and an OUT named as a packed file is written
+  packed. The rounds it
   read are left alone, ledgers written with another key are refused, and an OUT that already holds a
   ledger is written over only with `--force`. Reading a ledger, undoing from one and merging several
   now share a single reader, so all three agree about what an entry says and about which file each
@@ -165,9 +174,10 @@ All notable changes to BigText. Each release on
   campaign that finished in the window. **Undo this repair** writes the values from before back from
   that ledger, and the ledger of a campaign answers for the open file alone: the entries of rounds
   repaired in other records files are named in the report rather than written into this one.
-  A document whose edits never reached the file, and a packed file, are refused with the
-  reason, because a repair on disk would step over one and lose the other; so is a round that is the
-  records file, which cannot correct itself.
+  A document whose edits never reached the file is refused with the reason, because a repair on disk
+  would step over one and lose the other; so is a round that is the
+  records file, which cannot correct itself. A file kept packed is repaired through its container and
+  read back packed, which is what the window used to ask the person to do by hand.
 - **The system's own icons in the side bar** (macOS): every folder and every file kind shows the
   icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand

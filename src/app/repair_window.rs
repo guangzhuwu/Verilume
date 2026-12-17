@@ -134,13 +134,6 @@ impl BigTextApp {
             .into());
             return;
         }
-        if bigtext::decompress::detect(&target).is_some() {
-            self.error = Some(
-                tr("A packed file is repaired by unpacking it, running the repair on that, and packing it again.")
-                    .into(),
-            );
-            return;
-        }
         let Some(patches) = native_dialog::file()
             .set_title(tr("Choose the patch file"))
             .add_filter("JSON Lines, JSON", &["jsonl", "json", "ndjson"])
@@ -294,9 +287,7 @@ impl BigTextApp {
                     progress: Some(progress),
                     cancel: Some(cancel),
                 };
-                if let Ok(m) = std::fs::metadata(&target) {
-                    progress.set_total(m.len());
-                }
+                progress.set_total(repair::work_size(&target));
                 let sink = repair::watched(std::io::sink(), &watch);
                 return match repair::merge(
                     &target,
