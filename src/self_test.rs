@@ -13834,7 +13834,7 @@ r-2
             }),
         );
         s(
-            "repair records: merge the patches, refuse the records as a patch, write, verify, undo, refuse to add",
+            "repair records: merge the patches, refuse the records as a patch, write, verify, undo, refuse to add, protect a field",
             Box::new(|app, c| {
                 const RECORDS: &str = concat!(
                     "{\"id\": 1, \"q\": \"old\", \"n\": 7}\n",
@@ -13993,7 +13993,7 @@ r-2
                         c.mark = 7;
                         check(restored, format!("verdict after the undo {:?}", k.wrong))
                     }
-                    _ => {
+                    7 => {
                         let Some(p) = app.repair.preview.clone() else {
                             return Step::Fail(format!("no ruled preview: {}", app.repair.note));
                         };
@@ -14006,13 +14006,60 @@ r-2
                                 .collect::<Vec<_>>(),
                         );
                         app.repair.no_add = false;
-                        let id = doc(app).id;
-                        app.close_tab(id, true);
-                        app.repair.open = false;
+                        // The other rule the window offers: a field the campaign owns is written by no
+                        // round, and the look is asked again with it, so the counts on screen are the
+                        // ruled ones. Every patch here speaks of `q`, so all four records are held.
+                        app.repair.protect = "q".into();
+                        app.repair_run(Kind::Preview);
+                        c.mark = 8;
                         check(
                             got == (vec![1u64, 5], 1, vec![r#"{"id":2}.n:1"#.to_string()]),
                             format!("ruled preview {got:?}"),
                         )
+                    }
+                    8 => {
+                        let Some(p) = app.repair.preview.clone() else {
+                            return Step::Fail(format!("no protected preview: {}", app.repair.note));
+                        };
+                        let got = (
+                            p.applied.iter().map(|a| a.line).collect::<Vec<_>>(),
+                            p.kept
+                                .iter()
+                                .map(|k| format!("{}.{}:{}", k.key_json, k.field, k.line))
+                                .collect::<Vec<_>>(),
+                            p.kept.iter().filter(|k| k.patch.is_some()).count(),
+                        );
+                        // Held back, not refused: the record has the field and the patch does not own
+                        // it. Each one names the round that asked, which is what a campaign reopens.
+                        app.repair.protect = "q,n".into();
+                        app.repair_run(Kind::Applied);
+                        c.mark = 9;
+                        check(
+                            got == (
+                                vec![3u64],
+                                vec![
+                                    r#"{"id":1}.q:1"#.to_string(),
+                                    r#"{"id":2}.q:2"#.to_string(),
+                                    r#"{"id":3}.q:3"#.to_string(),
+                                    r#"{"id":4}.q:5"#.to_string(),
+                                ],
+                                4,
+                            ),
+                            format!("protected preview {got:?}"),
+                        )
+                    }
+                    _ => {
+                        let words = app.repair.note.clone();
+                        // Nothing left to write is not nothing to say: the run that held every field
+                        // back says so, and the file it was asked about never moved.
+                        let told = words.contains("every field the patches spoke of is protected")
+                            && app.repair.landed.is_none();
+                        let file = std::fs::read_to_string(&rec).unwrap_or_default();
+                        app.repair.protect = String::new();
+                        let id = doc(app).id;
+                        app.close_tab(id, true);
+                        app.repair.open = false;
+                        check(told && file == RECORDS, format!("protected run: {words}"))
                     }
                 }
             }),

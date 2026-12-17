@@ -302,3 +302,8 @@ the file has no record for. **Never add a field the record does not have** is `-
 field the record never had is refused and named with the round and line that asked for it and the
 field of the record it reads as a misspelling of, and the look, the write and the check afterwards
 are all asked under the rule, so the window does not disagree with itself about what it wrote.
+**Protect fields** is `--protect`, which is the same refusal for the columns a person decides rather
+than a name a patch got wrong: the list, comma separated, is what no round writes, the record keeps
+the value it has, and each line that reached for one is named apart from the refusals with the round
+and line that asked. A round kept to the rule writes no value of it to the ledger, so the undo has
+none to write back.

@@ -57,6 +57,9 @@ pub struct RepairUi {
     /// Write only the fields a record already has, so a misspelling in a patch is named instead of
     /// becoming a field of its own.
     pub no_add: bool,
+    /// Fields the run never writes, comma separated, as `--protect` takes them: the ones a campaign
+    /// decided belong to something else, whatever the patches say about them.
+    pub protect: String,
     /// Where the undo record goes.
     pub ledger: PathBuf,
     /// A run in flight: the buttons wait, and the window says what it is waiting for.
@@ -71,21 +74,33 @@ pub struct RepairUi {
     pub note: String,
 }
 
-impl RepairUi {
-    /// The key fields as the engine wants them, which is the command line's way: a comma list, with
-    /// blanks and a field named twice counting once.
-    fn key_fields(&self) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for f in self.key.split(',') {
-            let f = f.trim();
-            if !f.is_empty() && !out.iter().any(|k| k == f) {
-                out.push(f.to_string());
-            }
+/// A comma list of field names as the command line takes one: trimmed, with blanks dropped and a
+/// name given twice counting once.
+fn field_names(list: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in list.split(',') {
+        let f = f.trim();
+        if !f.is_empty() && !out.iter().any(|k| k == f) {
+            out.push(f.to_string());
         }
+    }
+    out
+}
+
+impl RepairUi {
+    /// The key fields as the engine wants them, with the command line's default when the box is empty.
+    fn key_fields(&self) -> Vec<String> {
+        let mut out = field_names(&self.key);
         if out.is_empty() {
             out.push(repair::DEFAULT_KEY.to_string());
         }
         out
+    }
+
+    /// The fields to hold back. An empty list is itself an answer: nothing is protected, and a
+    /// default field would be a rule the user never asked for.
+    fn protected_fields(&self) -> Vec<String> {
+        field_names(&self.protect)
     }
 }
 
@@ -145,6 +160,7 @@ impl BigTextApp {
         ui.patches = patches;
         ui.key = repair::DEFAULT_KEY.into();
         ui.no_add = false;
+        ui.protect = String::new();
         ui.ledger = ledger;
         ui.preview = None;
         ui.landed = None;
@@ -165,12 +181,10 @@ impl BigTextApp {
             ui.key_fields(),
             ui.ledger.clone(),
         );
-        // Whether a patch may give a record a field it never had: the same rule for the look, the
-        // write and the check afterwards, or the window would disagree with itself.
-        let rule = repair::Rule {
-            no_add: ui.no_add,
-            keep: &[],
-        };
+        // Whether a patch may give a record a field it never had, and which fields the run must not
+        // write at all: the same rules for the look, the write and the check afterwards, or the window
+        // would disagree with itself.
+        let (no_add, protect) = (ui.no_add, ui.protected_fields());
         if kind != Kind::Restored {
             if patches.is_empty() {
                 self.repair_refused(tr("Choose the patch file first."));
@@ -233,12 +247,17 @@ impl BigTextApp {
                 },
             };
             // A ledger holds values the file once did have, which is not a patch inventing a field,
-            // so the window's rule — a rule about patches — says nothing about an undo. The command
-            // line refuses the two together, and the window leaves the rule out instead.
+            // so the window's rules — rules about patches — say nothing about an undo. The command
+            // line refuses the two together, and the window leaves them out instead. The rule is
+            // built here because the worker owns the list it borrows.
+            let written = repair::Rule {
+                no_add,
+                keep: &protect,
+            };
             let rule = if kind == Kind::Restored {
                 repair::Rule::default()
             } else {
-                rule
+                written
             };
             // A check reads the file the patches speak of and writes nothing: it answers whether
             // the file says what they say, which is the question a campaign asks after a round.
@@ -372,6 +391,12 @@ impl BigTextApp {
                         (Some(_), 0) if !outcome.novel.is_empty() => {
                             tr("Nothing was repaired: the patches spoke only of fields the records do not have.").into()
                         }
+                        // The two rules agree in the count and differ in what a person does next: one
+                        // says a patch has a misspelling in it, the other says the run was told to
+                        // leave these fields alone.
+                        (Some(_), 0) if !outcome.kept.is_empty() => {
+                            tr("Nothing was repaired: every field the patches spoke of is protected.").into()
+                        }
                         (Some(_), 0) => tr("Nothing needed changing.").into(),
                         (Some(l), n) if run.kind == Kind::Applied => trf(
                             "Repaired {n} records; the undo record went to {file}.",
@@ -491,6 +516,21 @@ impl BigTextApp {
                 {
                     recheck = true;
                 }
+                // The other rule a campaign brings: a field another process owns, or one whose value
+                // is settled, is named here so no round of patches writes it. Typed, so the question
+                // is asked again when the list is finished rather than on every keystroke. The hint is
+                // a pair of field names, which no language has a word for.
+                w.horizontal(|w| {
+                    w.label(tr("Protect fields"));
+                    let typed = w.add(
+                        egui::TextEdit::singleline(&mut ui.protect)
+                            .desired_width(160.0)
+                            .hint_text("answer,explanation"),
+                    );
+                    if typed.lost_focus() && w.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        recheck = true;
+                    }
+                });
                 w.horizontal(|w| {
                     w.label(tr("Undo record (ledger)"));
                     let mut text = ui.ledger.to_string_lossy().into_owned();
@@ -616,6 +656,39 @@ impl BigTextApp {
                             w.weak(trf(
                                 "… and {n} more.",
                                 &[("n", &fmt_count((p.novel.len() - 12) as u64))],
+                            ));
+                        }
+                    }
+                    // Held back is not refused: the file has these fields and the patch has an opinion
+                    // about them, and the rule said the opinion is not this run's to write. The names
+                    // are what a campaign checks it did not overstep.
+                    if !p.kept.is_empty() {
+                        let shown: Vec<String> = p
+                            .kept
+                            .iter()
+                            .take(12)
+                            .map(|k| match &k.patch {
+                                Some(f) => format!(
+                                    "{}.{} ({}:{})",
+                                    k.key_json,
+                                    k.field,
+                                    file_name(f),
+                                    k.line
+                                ),
+                                None => format!("{}.{}", k.key_json, k.field),
+                            })
+                            .collect();
+                        w.weak(trf(
+                            "{n} fields the rule held back ({list})",
+                            &[
+                                ("n", &fmt_count(p.kept.len() as u64)),
+                                ("list", &shown.join(", ")),
+                            ],
+                        ));
+                        if p.kept.len() > 12 {
+                            w.weak(trf(
+                                "… and {n} more.",
+                                &[("n", &fmt_count((p.kept.len() - 12) as u64))],
                             ));
                         }
                     }

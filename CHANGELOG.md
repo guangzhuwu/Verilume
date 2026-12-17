@@ -73,6 +73,11 @@ All notable changes to BigText. Each release on
   left a decided value in the ledger, which an undo given `--protect` refuses to restore. The two
   kinds of refusal are counted apart in the line that totals a run, and named apart in `--json` as
   `refused` and `protected`.
+  **The repair window carries both rules**: **Protect fields** sits beside **Never add a field the
+  record does not have**, the list reaching the look, the write and the check afterwards as one rule
+  does, and a field the rule held back is named in the preview with the round and line that reached
+  for it. A run that wrote nothing because every field was protected says that instead of saying the
+  work was already done.
 - **`bigtext-cli schema FILE...` says where the records disagree about their shape**: the fields not
   every record has, listed rarest first with how many records held them; the fields seen as more than
   one kind of value; and the fields of one record whose names read as each other misspelled, which is

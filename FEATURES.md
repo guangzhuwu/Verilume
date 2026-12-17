@@ -634,6 +634,9 @@ keyboard shortcuts.
   questions: the look, the write and the check afterwards are all asked under it, and each field it
   refused is named with the record it was meant for, the round and line that asked for it, and the
   name the record has instead.
+  **Protect fields** is `--protect`, the same refusal for the columns a person decides rather than a
+  name a patch got wrong: what is listed is written by no round, the record keeps the value it has,
+  and each line that reached for one is named apart with the round and line that asked.
   **Undo this repair** puts the values from before back, record for record. A document with changes
   that are not in the file, and a packed file, are refused with the reason.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold
