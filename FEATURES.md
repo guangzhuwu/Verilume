@@ -667,7 +667,15 @@ keyboard shortcuts.
   — a refused field, a key two records share, a record that named a field twice, a key the file does
   not hold — leaves the command at 1 even when the rest of the round wrote its corrections, while a
   field the run's `--protect` or `--write-only` list held back stays the success it was asked to be.
-  Asked of a folder, the run counts the findings in its closing line beside the files it settled.
+  Asked of a folder, the run counts the findings in its closing line beside the files it settled, and a
+  key one file lacks while a sibling holds it stops being repeated in every report: the finding is the
+  correction no file of the run answers, which is named once with the patch line that asked for it and
+  counted under `--strict` as the correction written nowhere.
+  **`--quiet`** is the same report read for its findings only: a file that wrote no correction and had
+  nothing to complain about keeps its lines to itself, so a folder of a hundred files a round had no
+  business with prints the two it did. A file the run wrote, refused or held back with a rule is still
+  described, the roll-up and the tally of files are still said, and no exit code moves; `--json` already
+  answers for every file in machine form, so quieting a run that writes records changes nothing about it.
   **`--protect F[,F …]`** is the same refusal for a column a person decides rather than a name a
   patch misspelt: no run writes those fields, whatever it says it found there, and every patch line
   that reached for one is named the way a refusal is. The record is repaired in its other fields, so

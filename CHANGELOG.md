@@ -238,11 +238,18 @@ All notable changes to BigText. Each release on
   record that named a field twice, a key the file does not hold — and left 0 for the job unless every one
   of them was refused, which is how a run over a hundred thousand records tells a caller that three stale
   lines were fine. With `--strict` three refusals are an exit code. A field `--protect` or `--write-only`
-  held back is not a finding, because holding it is what the run was told to do, and in a run over
-  several files a key one file lacks is a sibling's record, which the whole run answers once. A folder's
-  tally line counts the findings beside the files it settled, and the campaign that must be clean in CI
-  is `--no-add --strict`: the rule turns a misspelt field into a refusal, and the flag turns the refusal
-  into a failed job.
+  held back is not a finding, because holding it is what the run was told to do; of a run over several
+  files the keys one file lacks are its siblings' records, so the finding is the correction no file of
+  the run holds at all — one the round left unwritten wherever it was asked, which `--strict` counts and
+  the report names with its patch line. A folder's tally line counts the findings beside the files it
+  settled, and the campaign that must be clean in CI is `--no-add --strict`: the rule turns a misspelt
+  field into a refusal, and the flag turns the refusal into a failed job.
+- **`repair --quiet` passes by a file with nothing to report**: a campaign over a folder prints a counts
+  line for every file it read, and the hundred that needed no change bury the two that did. The flag keeps
+  the report of any file that wrote a correction, was refused one, or had a column held back, and says
+  nothing of the rest; the run still names the correction no file of it holds, still closes with its tally
+  of files, and moves no exit code. A `--json` run answers for every file in machine form already, so
+  `--quiet` leaves it alone.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and
