@@ -89,6 +89,17 @@ pub struct Novel {
     pub near: Option<String>,
 }
 
+/// A correction the records file has no record for, named by the patch file and line that asked for
+/// it — which is the difference between one round having gone stale and all of them being wrong.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unfound {
+    pub key_json: String,
+    /// The line of the patch file that named it.
+    pub line: u64,
+    /// Which patch file, as [`Novel`] says it, or None when a ledger wrote the correction.
+    pub patch: Option<PathBuf>,
+}
+
 /// A field a correction named that the run was told to protect. The record is repaired in the
 /// fields nobody protected, so one wrong column in a patch costs that field and not the round.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,8 +121,9 @@ pub struct Outcome {
     pub applied: Vec<Applied>,
     /// Records that already said what the patch says.
     pub already: u64,
-    /// Patch keys with no record in the file.
-    pub missing: Vec<String>,
+    /// Corrections whose key the file does not hold, each with the round that named it. A campaign
+    /// reads six patch files at once, and a bare key cannot say which of them has gone stale.
+    pub missing: Vec<Unfound>,
     /// Patch keys that matched more than one record, so neither one was written.
     pub ambiguous: Vec<String>,
     /// Lines left alone because they were not an object or lacked a key field.
@@ -946,7 +958,9 @@ fn read_ledger(ledger: &Path) -> Result<Round, String> {
         index.insert(cell.tokens.clone(), fixes.len());
         fixes.push(Fix {
             line: cell.line,
-            from: None,
+            // A correction read out of a ledger names that ledger, so a report about it names a
+            // file a person can open, which is what a patch file would have been.
+            from: Some(ledger.to_path_buf()),
             key: cell.tokens.clone(),
             key_json: cell.key_json.clone(),
             present: true,
@@ -1391,7 +1405,11 @@ pub fn merge<W: Write>(
     out.missing = fixes
         .iter()
         .filter(|f| !seen.contains_key(&f.key))
-        .map(|f| f.key_json.clone())
+        .map(|f| Unfound {
+            key_json: f.key_json.clone(),
+            line: f.line,
+            patch: f.from.clone(),
+        })
         .collect();
     Ok(out)
 }
@@ -1940,7 +1958,7 @@ mod tests {
             o.applied[0].edits[0].before.as_deref(),
             Some(&b"\"old\""[..])
         );
-        assert_eq!(o.missing, Vec::<String>::new());
+        assert_eq!(o.missing, Vec::<Unfound>::new());
         // The merge wrote to a sink, not to the file, so the record is still there unrepaired.
         let check = verify(
             &target,
@@ -2771,7 +2789,45 @@ mod tests {
         assert_eq!(got.from, ledgers);
         let whole = from_ledgers(&ledgers).unwrap();
         let one = from_ledger(&file).unwrap();
-        assert_eq!(whole.fixes, one.fixes);
+        // The same corrections said the same way; which file they came from is its own claim.
+        let bare = |v: &[Fix]| -> Vec<Fix> {
+            v.iter()
+                .map(|f| {
+                    let mut f = f.clone();
+                    f.from = None;
+                    f
+                })
+                .collect()
+        };
+        assert_eq!(bare(&whole.fixes), bare(&one.fixes), "{whole:?} {one:?}");
+        assert_eq!(
+            one.fixes
+                .iter()
+                .map(|f| f.from.as_deref())
+                .collect::<Vec<_>>(),
+            vec![
+                Some(file.as_path()),
+                Some(file.as_path()),
+                Some(file.as_path())
+            ],
+            "a merged ledger is the source an undo of it names"
+        );
+        assert_eq!(
+            whole
+                .fixes
+                .iter()
+                .map(|f| f
+                    .from
+                    .as_ref()
+                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())))
+                .collect::<Vec<_>>(),
+            vec![
+                Some("p1-l.jsonl".to_string()),
+                Some("p2-l.jsonl".to_string()),
+                Some("p3-l.jsonl".to_string()),
+            ],
+            "{whole:?}"
+        );
         assert_eq!(whole.key, one.key);
         assert_eq!(whole.target, one.target);
         // The merged file is a ledger like any other, so an audit reads it without knowing.

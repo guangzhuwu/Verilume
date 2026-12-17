@@ -306,8 +306,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         about one field are an error naming both of them. A key that two
         records share, a patch that disagrees with itself, or a record that
         names a field twice is left alone and counted in the report of the
-        run, which also says the fields the records gained or lost. The result
-        is read back and checked before it replaces anything, and a file marked
+        run, which also says the fields the records gained or lost. The keys
+        a run could not find and the fields it refused name the file and line
+        that asked for them, which is how a stale round is found among six.
+        The result is read back and checked before it replaces anything, and
+        a file marked
         read-only is not written at all (--force anyway). --ledger FILE
         records each change so --revert LEDGER puts the old values back,
         reading what to write from the ledger itself rather than from a
@@ -2736,8 +2739,16 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
         "",
         err,
     )?;
+    // The round a key came from is the actionable half of a miss: a campaign that reads six patch
+    // files at once learns which of them has gone stale, not only that some record is not there.
     named(
-        outcome.missing.iter().map(|k| format!("not found: {k}")),
+        outcome.missing.iter().map(|m| {
+            let where_ = match &m.patch {
+                Some(p) => format!(" (line {} of {})", m.line, display_path(p)),
+                None => format!(" (patch line {})", m.line),
+            };
+            format!("not found: {}{where_}", m.key_json)
+        }),
         outcome.missing.len(),
         "",
         err,
@@ -2817,7 +2828,18 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                 "already": outcome.already,
                 "untouched": outcome.untouched,
                 "repeated": outcome.repeated,
-                "missing": outcome.missing,
+                "missing": outcome
+                    .missing
+                    .iter()
+                    .map(|m| {
+                        serde_json::json!({
+                            "key": serde_json::from_str::<serde_json::Value>(&m.key_json)
+                                .unwrap_or_else(|_| serde_json::Value::String(m.key_json.clone())),
+                            "patch_line": m.line,
+                            "patch": m.patch.as_ref().map(|p| p.display().to_string()),
+                        })
+                    })
+                    .collect::<Vec<_>>(),
                 "ambiguous": outcome.ambiguous,
                 "protect": protect,
                 "refused": outcome
@@ -6509,6 +6531,39 @@ mod tests {
         );
     }
 
+    /// An undo has no patch file to name, so a record that went away since its round is said by the
+    /// ledger line that holds its old values — the file a person can open and read.
+    #[test]
+    fn a_revert_names_the_ledger_of_the_record_it_cannot_find() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n",
+        );
+        let patch = file(
+            &d,
+            "p.jsonl",
+            b"{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"B\"}\n",
+        );
+        let led = format!("{}/led.jsonl", d.path().display());
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--in-place",
+            "--ledger",
+            &led,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        std::fs::write(d.path().join("rec.jsonl"), "{\"id\":2,\"q\":\"B\"}\n").unwrap();
+        let (code, out, err) = run_args(&["repair", "--revert", &led, "--in-place"]);
+        assert_eq!(code, 0, "{err}: {out}");
+        assert_eq!(err, format!("not found: {{\"id\":1}} (line 1 of {led})\n"));
+        assert!(out.contains(", 1 not found,"), "{out}");
+    }
+
     /// A record that names the corrected field twice is neither already right nor changed, so the
     /// report counts it: a run that did nothing has to look like one that did nothing.
     #[test]
@@ -6827,8 +6882,17 @@ mod tests {
                 "would repair 0 records of 2 (0 already said so, 1 not found, 0 of several records)\n"
             )
         );
+        // The miss names the round that asked for it, because a campaign reading six patch files at
+        // once is deciding which of them has gone stale, not whether one record is missing.
+        let (code, _, err) = run_args(&["repair", &rec, "--patches", &gone, "--dry-run"]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(err, format!("not found: {{\"id\":9}} (line 1 of {gone})\n"));
         let v = json_of(&["repair", &rec, "--patches", &gone, "--dry-run", "--json"]);
-        assert_eq!(v["missing"], serde_json::json!(["{\"id\":9}"]), "{v}");
+        assert_eq!(
+            v["missing"],
+            serde_json::json!([{"key": {"id": 9}, "patch_line": 1, "patch": gone}]),
+            "{v}"
+        );
         let dup = file(
             &d,
             "dup.jsonl",

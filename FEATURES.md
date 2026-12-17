@@ -574,7 +574,9 @@ keyboard shortcuts.
   out again, each with the records it happened in. `--json` says them as `added_fields` and
   `removed_fields`, and marks every change `added` so a field the record lacked is not read as one
   that held `null`. The keys a run could not find and the fields it refused are named twenty deep
-  and then counted, because a round written against the wrong file has a line for every record.
+  and then counted, because a round written against the wrong file has a line for every record; each
+  of them names the file and line that asked for it — a patch file, or the ledger an undo was read
+  out of — so the stale round of six is the one a campaign reopens.
   The rounds of a campaign can also be named at once: **`--patches` repeated for each patch file**
   merges them into one set of corrections before the records file is read, so five rounds cost one
   pass over a large file instead of five, and two patches that say different things about one field

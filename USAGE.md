@@ -158,7 +158,9 @@ protected one says the patch was wrong to decide that column. `--json` lists the
 `protected`. An undo obeys `--protect` too, and needs no second telling where the round was kept to
 it: a ledger never records a protected field, so it holds no old value of one to write back. The
 lists of a run are named twenty deep and then counted, because a round written against the wrong
-file has a line for every record in it.
+file has a line for every record in it. A key the file does not hold carries the patch file and line
+that asked for it, or the ledger an undo was read from, so a campaign finds the stale round instead
+of reopening all of them.
 The report also names the fields a run gave to records and the ones it took out, `+answer in 5
 records, -tmp in 2 records` — the same move that `--no-add` refuses, seen from the side where it is
 allowed. Past six names the rest are left to a count, because a wrong column says its wrong name

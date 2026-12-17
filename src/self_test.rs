@@ -13905,7 +13905,7 @@ r-2
                             p.records,
                             p.applied.iter().map(|a| a.line).collect::<Vec<_>>(),
                             p.already,
-                            p.missing.clone(),
+                            p.missing.iter().map(|m| m.key_json.clone()).collect::<Vec<_>>(),
                             p.untouched,
                         );
                         // The records file among the patches cannot correct itself.

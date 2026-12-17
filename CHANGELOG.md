@@ -197,6 +197,14 @@ All notable changes to BigText. Each release on
   stderr, the way the gaps list says it; the exit code was already 1, so no pipeline was ever told a
   truncated check was a clean one.
 
+- **A repair could not say which round of a campaign asked for a key the file does not have**: with
+  six patch files read at once the report named only the key, so finding the stale round meant
+  opening all six, and an undo — which has no patch file at all — counted the miss without a line to
+  go by. A key the file does not hold now carries the file and line that asked for it, which is the
+  patch file of a round or the ledger an undo was read from, and `--json` writes `missing` as
+  records with `key`, `patch_line` and `patch` rather than bare keys, the way `refused` and
+  `protected` already do.
+
 - **Chinese in file names was thin and blurred**: when the interface needed a system font for
   characters its built-in fonts lack, the Mac's list began with a font that is no longer there
   and fell through to its thinnest face, which reads as a smudge at interface sizes, and to
