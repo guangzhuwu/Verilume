@@ -356,6 +356,20 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A busy machine no longer spends a step's time in the GUI self-test**: every step of
+  `bigtext --self-test` has a 20 s budget, and it was counted on the wall clock, so a box running a
+  compile, a backup or anything else failed steps that had used nothing. The sort of the 69 MB test
+  file lost its step to `timed out` while its own job was still running, and the report blamed the
+  app for what the machine was doing. The budget is now counted on the time the app spent with no
+  background work of its own, which is what a step really waits on: the gap between frames is
+  charged to the running step only while no job, task or file read is in flight. A step waiting on
+  something that will never come still fails in the same 20 s, because an app with nothing running
+  is free the whole time, and 300 s of wall time ends a wait however busy the app claims to be. The
+  summary line says how many steps took over 20 s of wall time, so a run that was slow because the
+  box was busy says so rather than looking clean. Measured on one 10-core machine with 60 CPU-eating
+  processes running: before, 361 passed and 1 failed in 77 s; after, 362 passed and 0 failed in 92 s,
+  with the patient step named on the line. On a free machine nothing changed but the line (55 s, no
+  step over its budget).
 - **The reconciliation printed a repair command that could not repair a campaign keyed by two
   fields**: `ledger --files --patch-dir DIR` names the run that applies each patch it wrote, and the line
   left the key out. A campaign corrected by `--key id,src` thus printed a command reading its patches by

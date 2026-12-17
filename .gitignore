@@ -3,3 +3,5 @@
 *.bigtext.tmp
 *.pdb
 /dist
+self-test-report.txt
+bench-ui-report.txt

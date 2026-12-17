@@ -74,15 +74,32 @@ const TRACES_JSONL: &str = concat!(
     "\n"
 );
 
+/// What a step may spend of the machine's free time: the app always answers a click within a second
+/// or two, so a step that has waited this long while nothing was running is waiting on something
+/// that will not come, whatever else the box is doing.
+const STEP_SECS: u64 = 20;
+/// The wall a step may stand at even while the app has work running: long enough for a machine
+/// shared with a build to finish sorting the biggest test file, short enough that a step waiting on
+/// something that never comes still fails on its own rather than at the end of the run.
+const PATIENT_SECS: u64 = 300;
+
 pub struct Ctx {
     queue: VecDeque<(Vec<Event>, Modifiers)>,
     pub copied: Vec<String>,
     pub dir: PathBuf,
     pub frames: u32,
     t0: Instant,
+    /// Wall nanoseconds spent with the app having no background work, at the start of this step and
+    /// now. A step's budget is spent by a machine that is free: while a job is running the clock
+    /// stands still, so a step waiting on cores it has to share waits on its own patience rather
+    /// than on what else the box is doing, and only [`PATIENT_SECS`] of wall time ends the wait.
+    idle: u64,
+    idle0: u64,
     pub mark: u64,
     mark_pos: Option<Pos2>,
     mark_time: Instant,
+    /// The patient clock as of `mark_time`, for the budgets a step counts from a mark of its own.
+    mark_idle: u64,
     log: Vec<String>,
     shot: Option<PathBuf>,
     pending_shot: Option<PathBuf>,
@@ -117,7 +134,13 @@ pub struct SelfTest {
     results: Vec<(&'static str, &'static str, String)>,
     finished: bool,
     started: Instant,
+    /// When the previous frame ended, so the gap between frames can be charged to the patient clock.
+    /// Nothing is charged for the time before the first frame, which is the window's own startup.
+    last_frame: Option<Instant>,
     max_frame_ms: f32,
+    /// Steps that needed more than a free machine's budget, so a report says whether the run was
+    /// patient because the app was working or because the box was busy with something else.
+    patient: usize,
     shot_path: Option<PathBuf>,
     mods: Modifiers,
     skip_frame: bool,
@@ -332,6 +355,40 @@ fn asked(key: &str, field: &str, line: u64, patch: Option<&std::path::Path>) -> 
 }
 
 impl Ctx {
+    /// A context at the start of a run: both clocks begin now, and nothing has been charged to the
+    /// patient one yet.
+    fn new(dir: PathBuf, shot: Option<PathBuf>) -> Self {
+        Ctx {
+            queue: VecDeque::new(),
+            copied: Vec::new(),
+            dir,
+            frames: 0,
+            t0: Instant::now(),
+            idle: 0,
+            idle0: 0,
+            mark: 0,
+            mark_pos: None,
+            mark_time: Instant::now(),
+            mark_idle: 0,
+            log: Vec::new(),
+            shot,
+            pending_shot: None,
+            hold: NONE,
+            theme: None,
+            recording: false,
+            caption: None,
+            card: None,
+            live_stop: None,
+        }
+    }
+    /// Charges the gap between two frames to the patient clock, unless the app had work running in
+    /// it. A step of this suite waits on the app answering, and the one thing it cannot hurry is a
+    /// job that is still sorting, so those gaps are not the step's time to spend.
+    fn charge(&mut self, gap: Duration, busy: bool) {
+        if !busy {
+            self.idle += gap.as_nanos() as u64;
+        }
+    }
     fn push(&mut self, events: Vec<Event>, m: Modifiers) {
         self.queue.push_back((events, m));
     }
@@ -430,8 +487,24 @@ impl Ctx {
     fn first(&self) -> bool {
         self.frames == 1
     }
+    /// What the step has waited on a machine free of its own background work, which is what every
+    /// step budget means: seconds the app had and did not use.
     fn waited(&self) -> Duration {
+        Duration::from_nanos(self.idle - self.idle0)
+    }
+    /// What the step has waited in wall time, however busy the machine was.
+    fn real(&self) -> Duration {
         self.t0.elapsed()
+    }
+    /// Starts a mark of the step's own: the wall instant, which the demo paces itself by, and the
+    /// patient clock, which its budgets are counted on.
+    fn mark_now(&mut self) {
+        self.mark_time = Instant::now();
+        self.mark_idle = self.idle;
+    }
+    /// Whether a budget counted from [`Ctx::mark_now`] ran out on a free machine.
+    fn over(&self, d: Duration) -> bool {
+        self.idle - self.mark_idle >= d.as_nanos() as u64
     }
 }
 
@@ -2511,7 +2584,7 @@ impl SelfTest {
                     Pos2::new(left - 16.0, p.y)
                 };
                 if c.first() {
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                     return Step::Wait;
                 }
                 let sel = doc(app).selection();
@@ -2602,7 +2675,7 @@ impl SelfTest {
                     let p = pos(app, 0, 0.0);
                     c.click(p, NONE);
                     c.key(Key::F3, NONE);
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                     return Step::Wait;
                 }
                 let i = c.mark as usize;
@@ -2620,7 +2693,7 @@ impl SelfTest {
                     got.as_deref() == Some(want)
                 };
                 if !ready {
-                    return if c.mark_time.elapsed() > Duration::from_secs(3) {
+                    return if c.over(Duration::from_secs(3)) {
                         c.mark = 0;
                         Step::Fail(format!("group {i}: {got:?}, wanted {want:?}"))
                     } else {
@@ -2651,7 +2724,7 @@ impl SelfTest {
                     }
                 }
                 c.mark += 1;
-                c.mark_time = Instant::now();
+                c.mark_now();
                 Step::Wait
             }),
         );
@@ -3162,7 +3235,7 @@ impl SelfTest {
                     app.open_path(c.file("banner-save.txt"));
                     return Step::Wait;
                 }
-                if c.waited() > Duration::from_secs(20) {
+                if c.waited() > Duration::from_secs(STEP_SECS) {
                     let b = doc(app).banner.clone();
                     return Step::Fail(format!("timed out at mark {}, banner {b:?}", c.mark));
                 }
@@ -3501,7 +3574,7 @@ impl SelfTest {
                     // Scroll the lower pane and click into it.
                     let p = Pos2::new(r.left() + 40.0, r.top() + d.view.cell.y * 2.5);
                     c.mark = 2;
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                     c.event(Event::PointerMoved(p), NONE);
                     c.event(
                         Event::MouseWheel {
@@ -4569,7 +4642,7 @@ impl SelfTest {
                 let id = d.id;
                 app.test_close(id);
                 c.mark = 1;
-                c.mark_time = Instant::now();
+                c.mark_now();
                 Step::Wait
             }),
         );
@@ -6180,7 +6253,7 @@ impl SelfTest {
             "CSV: a double click on a cell edits it in place",
             Box::new(|app, c| {
                 if c.first() {
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                     return Step::Wait;
                 }
                 let d = doc(app);
@@ -6205,10 +6278,10 @@ impl SelfTest {
                         c.click(p, NONE);
                         c.push(vec![], NONE);
                         c.mark = 1;
-                        c.mark_time = Instant::now();
+                        c.mark_now();
                         Step::Wait
                     }
-                    1 if editing.is_none() && c.mark_time.elapsed() < Duration::from_secs(3) => {
+                    1 if editing.is_none() && !c.over(Duration::from_secs(3)) => {
                         Step::Wait
                     }
                     1 => {
@@ -8330,7 +8403,7 @@ r-2
                 app.test_close(id);
                 return check(read >= LINE * 64, format!("found at {s}, {read} bytes read"));
             }
-            if c.waited() > Duration::from_secs(20) {
+            if c.waited() > Duration::from_secs(STEP_SECS) {
                 return Step::Fail(format!("selection {s}..{e}, status {:?}", app.search.status));
             }
             Step::Wait
@@ -8350,7 +8423,7 @@ r-2
             }
             let Some(d) = app.active_doc() else { return Step::Wait };
             if !d.is_ready() || d.remote_ssh.is_none() {
-                return if waited > Duration::from_secs(20) { Step::Fail(format!("doc {:?} ready {}", d.title, d.is_ready())) } else { Step::Wait };
+                return if waited > Duration::from_secs(STEP_SECS) { Step::Fail(format!("doc {:?} ready {}", d.title, d.is_ready())) } else { Step::Wait };
             }
             if c.mark == 0 {
                 let read = d.buf.source.bytes_read();
@@ -8569,7 +8642,7 @@ r-2
                     return Step::Fail(e.clone());
                 }
                 if !d.is_ready() || d.growing.is_some() || d.reloading || d.buf.line_count().0 < 30_001 {
-                    return if c.waited() > Duration::from_secs(20) {
+                    return if c.waited() > Duration::from_secs(STEP_SECS) {
                         Step::Fail(format!("ready {} growing {} lines {:?}", d.is_ready(), d.growing.is_some(), d.buf.line_count()))
                     } else {
                         Step::Wait
@@ -8644,7 +8717,7 @@ r-2
                     use bigtext::columnar::Output;
                     let waited = c.waited();
                     let wait = |what: String| {
-                        if waited > Duration::from_secs(20) {
+                        if waited > Duration::from_secs(STEP_SECS) {
                             Step::Fail(what)
                         } else {
                             Step::Wait
@@ -12340,7 +12413,7 @@ r-2
                         return Step::Fail("no context".into());
                     };
                     let late = |c: &Ctx, what: String| {
-                        if c.mark_time.elapsed() > Duration::from_secs(3) {
+                        if c.over(Duration::from_secs(3)) {
                             Step::Fail(what)
                         } else {
                             Step::Wait
@@ -12351,11 +12424,11 @@ r-2
                     };
                     let next = |c: &mut Ctx, mark: u64| {
                         c.mark = mark;
-                        c.mark_time = Instant::now();
+                        c.mark_now();
                         Step::Wait
                     };
                     if c.first() {
-                        c.mark_time = Instant::now();
+                        c.mark_now();
                         app.run(&ctx, Cmd::Toolbar);
                         app.open_path(c.file("semi.txt"));
                         return Step::Wait;
@@ -13059,7 +13132,7 @@ r-2
                     && d.buf.len() == want
                     && d.buf.index.is_done();
                 if !whole {
-                    return if c.waited() > Duration::from_secs(20) {
+                    return if c.waited() > Duration::from_secs(STEP_SECS) {
                         Step::Fail(format!(
                             "{} of {want} bytes, growing {}",
                             d.buf.len(),
@@ -13323,7 +13396,7 @@ r-2
                         };
                     }
                     c.mark = 1;
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                     c.key(Key::Num1, CTRL);
                     return Step::Wait;
                 }
@@ -13331,7 +13404,7 @@ r-2
                     c.mark = 0;
                     return Step::Next;
                 }
-                if c.mark_time.elapsed() > Duration::from_secs(3) {
+                if c.over(Duration::from_secs(3)) {
                     c.mark = 0;
                     return Step::Fail(format!(
                         "after Ctrl+1: active {} ({title:?}), in view {seen}",
@@ -13660,7 +13733,7 @@ r-2
                 }
                 // Every F4 handled, then a few frames for the list to move.
                 if !c.queue.is_empty() {
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                     return Step::Wait;
                 }
                 if c.mark_time.elapsed() < Duration::from_millis(300) {
@@ -14512,7 +14585,7 @@ r-2
                 if c.first() {
                     c.recording = true;
                     c.caption = Some("BigText: a free editor for huge text and log files".into());
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                 }
                 if held(c, 1800) {
                     Step::Wait
@@ -14543,7 +14616,7 @@ r-2
                     // (the first document frame of a window takes 90-200 ms to present).
                     c.caption = Some("Open at once: only what is on screen is read, the file never goes into memory".into());
                     c.mark = 1;
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                 }
                 if held(c, 3200) {
                     Step::Wait
@@ -14560,7 +14633,7 @@ r-2
                     let d = doc(app);
                     let end = d.buf.len();
                     d.goto_offset(end);
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                 }
                 if held(c, 2200) {
                     Step::Wait
@@ -14577,7 +14650,7 @@ r-2
                     let d = doc(app);
                     let mid = line_start_before(d, d.buf.len() / 2);
                     d.goto_offset(mid);
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                     return Step::Wait;
                 }
                 let t = c.mark_time.elapsed();
@@ -14617,7 +14690,7 @@ r-2
                         dot_all: false,
                     };
                     app.search.open = true;
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                     return Step::Wait;
                 }
                 if c.mark == 0 {
@@ -14632,7 +14705,7 @@ r-2
                             "Find All: matches come in while it reads the rest of the file".into(),
                         );
                         c.mark = 1;
-                        c.mark_time = Instant::now();
+                        c.mark_now();
                     }
                     return Step::Wait;
                 }
@@ -14669,7 +14742,7 @@ r-2
                     let end = d.buf.len();
                     d.goto_offset(end);
                     c.mark = 1;
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                 }
                 if held(c, 5500) {
                     Step::Wait
@@ -14688,7 +14761,7 @@ r-2
                         "Free and open source · Windows, Linux, macOS\nerkinbek.github.io/bigtext"
                             .into(),
                     ));
-                    c.mark_time = Instant::now();
+                    c.mark_now();
                 }
                 if held(c, 2800) {
                     return Step::Wait;
@@ -14712,30 +14785,14 @@ r-2
             steps,
             idx: 0,
             settle: 0,
-            ctx: Ctx {
-                queue: VecDeque::new(),
-                copied: Vec::new(),
-                dir,
-                frames: 0,
-                t0: Instant::now(),
-                mark: 0,
-                mark_pos: None,
-                mark_time: Instant::now(),
-                log: Vec::new(),
-                shot: shot_dir,
-                pending_shot: None,
-                hold: NONE,
-                theme: None,
-                recording: false,
-                caption: None,
-                card: None,
-                live_stop: None,
-            },
+            ctx: Ctx::new(dir, shot_dir),
             report,
             results: Vec::new(),
             finished: false,
             started: Instant::now(),
+            last_frame: None,
             max_frame_ms: 0.0,
+            patient: 0,
             shot_path: None,
             mods: NONE,
             skip_frame: false,
@@ -14847,12 +14904,24 @@ r-2
             Step::Next => Some(("PASS", String::new())),
             Step::Fail(m) => Some(("FAIL", m)),
             Step::Skip(m) => Some(("SKIP", m)),
-            Step::Wait if self.ctx.t0.elapsed() > Duration::from_secs(20) => {
+            Step::Wait if self.ctx.waited() > Duration::from_secs(STEP_SECS) => {
                 Some(("FAIL", "timed out".to_string()))
             }
+            Step::Wait if self.ctx.real() > Duration::from_secs(PATIENT_SECS) => Some((
+                "FAIL",
+                format!(
+                    "still waiting after {} s of wall time",
+                    self.ctx.real().as_secs()
+                ),
+            )),
             Step::Wait => None,
         };
         if let Some((status, msg)) = res {
+            // A step that took more wall time than a free machine gets, and still passed, waited on
+            // work rather than on a stuck app; the report counts them.
+            if status == "PASS" && self.ctx.real() > Duration::from_secs(STEP_SECS) {
+                self.patient += 1;
+            }
             if self.idx == 0 {
                 // Test-file setup runs on this thread; do not count it as UI work.
                 self.max_frame_ms = 0.0;
@@ -14863,12 +14932,18 @@ r-2
             self.ctx.frames = 0;
             self.ctx.mark = 0;
             self.ctx.t0 = Instant::now();
+            self.ctx.idle0 = self.ctx.idle;
             self.ctx.queue.clear();
         }
     }
 
-    pub fn after_frame(&mut self, ctx: &egui::Context, frame_ms: f32) {
+    /// Counts the time between frames to the patient clock of the running step unless the app has
+    /// background work, which is the one thing a step cannot hurry.
+    pub fn after_frame(&mut self, ctx: &egui::Context, frame_ms: f32, busy: bool) {
         self.draw_caption(ctx);
+        if let Some(since) = self.last_frame.replace(Instant::now()) {
+            self.ctx.charge(since.elapsed(), busy);
+        }
         if !std::mem::take(&mut self.skip_frame) {
             self.max_frame_ms = self.max_frame_ms.max(frame_ms);
         }
@@ -14967,10 +15042,11 @@ r-2
         let pass = self.results.iter().filter(|r| r.1 == "PASS").count();
         let fail = self.results.iter().filter(|r| r.1 == "FAIL").count();
         let skip = self.results.iter().filter(|r| r.1 == "SKIP").count();
+        let patient = self.patient;
         let mut out = format!(
-            "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped in {:.1}s (max frame {:.2} ms)\n\n",
+            "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped in {:.1}s (max frame {:.2} ms, {patient} steps over {STEP_SECS} s of wall)\n\n",
             self.started.elapsed().as_secs_f64(),
-            self.max_frame_ms
+            self.max_frame_ms,
         );
         for (name, status, msg) in &self.results {
             out.push_str(&format!(
@@ -15048,5 +15124,43 @@ mod win_dialog {
 
     pub fn close(d: isize) {
         unsafe { PostMessageW(d as HWND, WM_CLOSE, 0, 0) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_budget_is_only_spent_while_the_app_has_nothing_running() {
+        let mut c = Ctx::new(PathBuf::new(), None);
+        c.charge(Duration::from_secs(30), true);
+        assert_eq!(c.waited(), Duration::ZERO, "a job ran the whole time");
+        c.charge(Duration::from_secs(5), false);
+        assert_eq!(c.waited(), Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_new_step_starts_with_a_whole_budget() {
+        let mut c = Ctx::new(PathBuf::new(), None);
+        c.charge(Duration::from_secs(9), false);
+        assert_eq!(c.waited(), Duration::from_secs(9));
+        c.idle0 = c.idle;
+        assert_eq!(c.waited(), Duration::ZERO);
+        c.charge(Duration::from_secs(1), false);
+        assert_eq!(c.waited(), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_budget_counted_from_a_mark_is_patient_too() {
+        let mut c = Ctx::new(PathBuf::new(), None);
+        c.charge(Duration::from_secs(2), false);
+        c.mark_now();
+        assert!(!c.over(Duration::from_secs(3)), "the mark starts at zero");
+        c.charge(Duration::from_secs(10), true);
+        c.charge(Duration::from_secs(1), false);
+        assert!(!c.over(Duration::from_secs(3)));
+        c.charge(Duration::from_secs(3), false);
+        assert!(c.over(Duration::from_secs(3)));
     }
 }

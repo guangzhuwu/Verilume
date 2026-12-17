@@ -3623,7 +3623,7 @@ impl eframe::App for BigTextApp {
             self.bench = Some(b);
         }
         if let Some(t) = &mut self.self_test {
-            t.after_frame(&ctx, ms);
+            t.after_frame(&ctx, ms, busy);
         }
     }
 
