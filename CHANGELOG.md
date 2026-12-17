@@ -233,6 +233,16 @@ All notable changes to BigText. Each release on
   either way `--json` gives one record per file, the drift sample of it as `drift` and the patch as `patch`
   with its counts in `patched` and `patch_holds_back`, and it exits 1 on drift or a missing file, 2 on a
   file it could not open or a patch it would not write over.
+- **`repair --strict` makes a round that wrote less than it was handed fail**: the report of a run has
+  always counted the corrections it could not write — a field no record has, a key two records share, a
+  record that named a field twice, a key the file does not hold — and left 0 for the job unless every one
+  of them was refused, which is how a run over a hundred thousand records tells a caller that three stale
+  lines were fine. With `--strict` three refusals are an exit code. A field `--protect` or `--write-only`
+  held back is not a finding, because holding it is what the run was told to do, and in a run over
+  several files a key one file lacks is a sibling's record, which the whole run answers once. A folder's
+  tally line counts the findings beside the files it settled, and the campaign that must be clean in CI
+  is `--no-add --strict`: the rule turns a misspelt field into a refusal, and the flag turns the refusal
+  into a failed job.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and

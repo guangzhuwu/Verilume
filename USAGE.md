@@ -67,7 +67,7 @@ bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
 bigtext-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 bigtext-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
-bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
+bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--key id] [--no-add] [--strict] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
@@ -245,7 +245,14 @@ stopped says so where its counts are read. `--json` says them as `added_fields`
 and `removed_fields`, and marks every change `added` so a field the record never held is not read as
 one that held `null`, which looks the same once both are written as JSON. A record the rule leaves
 exactly as it stood is not counted as already said, because the patch did say more than the file
-does; a run whose every line was refused this way repairs nothing. `--verify` asks the question a
+does; a run whose every line was refused this way repairs nothing. `--strict` is what turns that
+count into the run's exit code: the command leaves 1 when a correction found no field of the record
+to answer it, when a key stood for more than one record, when a record named a field twice, or — of
+one file — when the file did not hold the key at all. A field `--protect` or `--write-only` held back
+is not such a finding, since holding it is what the run was told to do, and across several files a
+key one file lacks is a sibling's record rather than a refusal, which the whole run answers by
+itself. It is the half a nightly campaign needs beside `--no-add`: the rule makes a misspelt field a
+refusal, and the flag makes the refusal fail the job. `--verify` asks the question a
 merged campaign asks afterwards: does the file say what the corrections say? It writes nothing, names
 the keys that still disagree, the ones the file never held, and the ones whose record has gone since
 the ledger wrote them; `--json` gives the same as one record. Given `--no-add`, `--protect` or
@@ -320,7 +327,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
 | 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
-| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `case check` (a line not in place or not checked) |
+| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
 The commands that write a converted or reordered file (`convert`, `sort`, `uniq`, `transform`,

@@ -293,7 +293,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         for validate).
   repair TARGET [TARGET...] --patches PATCH [--patches PATCH...]
           [-o OUT | --in-place [--bak] [--force]]
-          [--key F[,F...]] [--dry-run] [--verify] [--no-add]
+          [--key F[,F...]] [--dry-run] [--verify] [--no-add] [--strict]
           [--protect F[,F...]] [--write-only F[,F...]] [--ledger FILE]
           [--revert LEDGER [--revert LEDGER...]]
           [--replay LEDGER [--replay LEDGER...]] [--all-files]
@@ -378,9 +378,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         blame the file for what the run refused; an undo takes no --no-add,
         because a ledger records values the file really did hold. --json gives
         one record with the counts, every change and every refusal.
+        --strict makes the report of a run its exit code: the command leaves 1 when a
+        correction could not be written because no record has that field, when a key stood
+        for more than one record, when a record named a field twice, or — of one file — when
+        the file did not hold the key. A field --protect or --write-only held back is not
+        such a finding, since holding it is what the run was told to do. It pairs with
+        --no-add, the rule that turns a misspelt field into a refusal rather than a column
+        none of the records ever had.
         Without -o, --in-place or --dry-run the repaired records are the
         stdout, so the report goes to stderr. Exit code 1 when no key matched,
-        when --verify finds a correction the file does not hold, when a run over
+        when --strict left a correction unwritten, when --verify finds a correction
+        the file does not hold, when a run over
         several files finds a correction none of them holds, or, under
         --all-files, when a file the ledgers named could not be put back.
 
@@ -2584,11 +2592,23 @@ fn drift_json(drifted: &[crate::repair::Drift]) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// What one records file came back from a repair with: the code that file's report earned, how many
+/// corrections the file would not take because its records disagree with the patch — a field no record
+/// has, a key two records share, a record that names a field twice, or (for a run of one file) a key the
+/// file does not hold — and whether the file has anything at all to show for the run. The last is what a
+/// run over several files sorts its files by, rather than by the code, because `--strict` raises the code
+/// of a file that did its work and refused a field while doing it.
+struct Run {
+    code: i32,
+    unwritten: usize,
+    nothing: bool,
+}
+
 /// Merges corrected records into a records file by key, or undoes a repair from its ledger. The
 /// report of a run goes to `out`, except when stdout is the repaired records themselves, and then
 /// to `err`, so a script reading records never has the counts of the run mixed into them.
 fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
-    repair_one(args, out, err, false, None, None)
+    Ok(repair_one(args, out, err, false, None, None)?.code)
 }
 
 /// `whole` says this run is one file of a several-file command the same run is finishing at once: the
@@ -2611,7 +2631,7 @@ fn repair_one(
     whole: bool,
     mut shared: Option<&mut Vec<String>>,
     rounds: Option<&crate::repair::Rounds>,
-) -> Res<i32> {
+) -> Res<Run> {
     let a = Args::parse(
         args,
         &[
@@ -2621,6 +2641,7 @@ fn repair_one(
             "--dry-run",
             "--verify",
             "--no-add",
+            "--strict",
             "--all-files",
         ],
         &[
@@ -2679,6 +2700,10 @@ fn repair_one(
         keep: &protect,
         only: &written,
     };
+    // Whether a run that wrote less than it was told to is a report or a failure. The findings it counts
+    // are the ones where the patch disagreed with the file; a field the run's own rule held back is what
+    // the rule asked for, so holding it is not a finding at all.
+    let strict = a.flag(&["--strict"]);
     // An undo writes back values the file really did hold, so refusing to add a field says nothing about
     // it; a replay writes what the rounds left, which is the case --no-add exists for — a record the file
     // has since lost its field on should be reported, not quietly grown.
@@ -2725,7 +2750,11 @@ fn repair_one(
         if files.is_empty() {
             return fail("the ledgers hold the rounds of no file, so there is nothing to write");
         }
-        return walk_campaign(&rounds, args, out, err);
+        return walk_campaign(&rounds, args, out, err).map(|code| Run {
+            code,
+            unwritten: 0,
+            nothing: code != 0,
+        });
     }
     // The records files the command names, read the way the patch files of a campaign are read: `*`
     // and `?` expanded, and a file two names both match taken once.
@@ -2756,7 +2785,11 @@ fn repair_one(
         if !gone.is_empty() {
             return fail(format!("no records file to repair: {}", gone.join(", ")));
         }
-        return repair_targets(&targets, &ledgers, args, &a.positions, out, err);
+        return repair_targets(&targets, &ledgers, args, &a.positions, out, err).map(|code| Run {
+            code,
+            unwritten: 0,
+            nothing: code != 0,
+        });
     }
     // A TARGET on the command line is also what picks the file a shared ledger puts back: a campaign
     // keeps the rounds of a folder of records files in the ledger it chose rather than in one each
@@ -2980,7 +3013,13 @@ fn repair_one(
                 writeln!(out, "{said}")?;
             }
         }
-        return Ok(if clean { 0 } else { 1 });
+        // A check has nothing to hold back: every finding a verify run can make is a disagreement that
+        // already earns the 1, and --strict asks about corrections a run chose not to write.
+        return Ok(Run {
+            code: if clean { 0 } else { 1 },
+            unwritten: 0,
+            nothing: !clean,
+        });
     }
     // What the file was before any of this, so the write at the end can be refused if another
     // program changed it while the merge was running (see `replace --in-place`).
@@ -3292,10 +3331,29 @@ fn repair_one(
             writeln!(w, "  … and {} more", outcome.applied.len() - 20)?;
         }
     }
-    Ok(if outcome.applied.is_empty() && outcome.already == 0 {
-        1
-    } else {
-        0
+    // What the run left unwritten because its records disagree with what it was handed. A field the
+    // rules held back is missing from this: that is the run doing what it was told, not the patch
+    // asking for something the file cannot answer.
+    let unwritten = outcome.novel.len()
+        + outcome.ambiguous.len()
+        + outcome.repeated as usize
+        + match whole {
+            // A key one file of several does not hold is a sibling's record, and only the whole run can
+            // say whether any file of it holds it at all.
+            true => 0,
+            false => outcome.missing.len(),
+        };
+    // A file whose every line was refused, or that found no key to write, has nothing to show for the
+    // run; one that wrote its changes and refused a field has the changes.
+    let nothing = outcome.applied.is_empty() && outcome.already == 0;
+    Ok(Run {
+        code: if nothing || (strict && unwritten > 0) {
+            1
+        } else {
+            0
+        },
+        unwritten,
+        nothing,
     })
 }
 
@@ -3322,6 +3380,7 @@ fn repair_targets(
         .map(|(_, arg)| arg.clone())
         .collect();
     let checking = args.iter().any(|arg| arg == "--verify");
+    let strict = args.iter().any(|arg| arg == "--strict");
     // A run of patches asks every file the same question, so the keys none of them holds is the run's
     // own finding; a run reading its corrections from ledgers asks each file about the rounds that file
     // wrote, undo or replay alike, and a key one of them misses is that file's business alone.
@@ -3335,7 +3394,10 @@ fn repair_targets(
         true => None,
         false => Some(crate::repair::Rounds::read(ledgers).map_err(Fail)?),
     };
-    let mut tally = Tally::default();
+    let mut tally = Tally {
+        strict,
+        ..Default::default()
+    };
     let mut gaps: Vec<String> = Vec::new();
     let mut first = true;
     for named in targets {
@@ -3350,8 +3412,16 @@ fn repair_targets(
             shared.then_some(&mut miss),
             rounds.as_ref(),
         ) {
-            Ok(0) => tally.ok += 1,
-            Ok(_) => tally.none += 1,
+            Ok(one) => {
+                tally.unwritten += one.unwritten;
+                // Sorted by what the file did, not by its code: under --strict a file that wrote its
+                // corrections and refused one of them is not one that took nothing.
+                if one.nothing {
+                    tally.none += 1;
+                } else {
+                    tally.ok += 1;
+                }
+            }
             Err(Fail(m)) => {
                 let _ = writeln!(err, "bigtext repair: {m}");
                 tally.refused += 1;
@@ -3404,7 +3474,7 @@ fn repair_targets(
     } else if if checking {
         tally.none > 0 || tally.gap > 0
     } else {
-        tally.ok == 0
+        tally.ok == 0 || (strict && tally.unwritten > 0)
     } {
         1
     } else {
@@ -3438,7 +3508,11 @@ fn walk_campaign(
     // that still disagrees, where one of those is enough for the campaign not to be clean. A file the
     // ledgers name but nobody can find leaves its rounds standing either way.
     let checking = each.iter().any(|arg| arg == "--verify");
-    let mut tally = Tally::default();
+    let strict = each.iter().any(|arg| arg == "--strict");
+    let mut tally = Tally {
+        strict,
+        ..Default::default()
+    };
     for named in files {
         let Some(f) = campaign_target(named, &ledgers) else {
             // A campaign whose outputs were archived or deleted leaves the ledger standing as the
@@ -3450,8 +3524,16 @@ fn walk_campaign(
         let mut run = each.clone();
         run.push(f.display().to_string());
         match repair_one(&run, out, err, true, None, Some(rounds)) {
-            Ok(0) => tally.ok += 1,
-            Ok(_) => tally.none += 1,
+            Ok(one) => {
+                tally.unwritten += one.unwritten;
+                // Sorted by what the file did, not by its code: under --strict a file that wrote its
+                // corrections and refused one of them is not one that took nothing.
+                if one.nothing {
+                    tally.none += 1;
+                } else {
+                    tally.ok += 1;
+                }
+            }
             Err(Fail(m)) => {
                 let _ = writeln!(err, "bigtext repair: {m}");
                 tally.refused += 1;
@@ -3462,7 +3544,7 @@ fn walk_campaign(
     let incomplete = if checking {
         tally.none + tally.gone > 0
     } else {
-        tally.ok == 0 || tally.gone > 0
+        tally.ok == 0 || tally.gone > 0 || (strict && tally.unwritten > 0)
     };
     Ok(if tally.refused > 0 {
         2
@@ -3481,6 +3563,11 @@ struct Tally {
     gone: usize,
     refused: usize,
     gap: usize,
+    /// The corrections the files would not take because their records disagree with the patch, summed
+    /// over them, and whether the run was asked to treat one of those as a failure. A folder of a
+    /// hundred files is checked for that by a line, not by reading a hundred reports.
+    unwritten: usize,
+    strict: bool,
 }
 
 impl Tally {
@@ -3511,6 +3598,13 @@ impl Tally {
                 ", {} correction{} none of them holds",
                 self.gap,
                 if self.gap == 1 { "" } else { "s" }
+            );
+        }
+        if self.strict && self.unwritten > 0 {
+            line += &format!(
+                ", {} correction{} the records would not take",
+                self.unwritten,
+                if self.unwritten == 1 { "" } else { "s" }
             );
         }
         let _ = writeln!(out, "{line}");
@@ -8897,6 +8991,172 @@ mod tests {
             ]}]),
             "a protected field is a refusal and never a change"
         );
+    }
+
+    /// `--strict` is how a campaign says a round that wrote less than it was handed is a round that
+    /// failed: the report has always said so, and a nightly job needs to be told in its code.
+    #[test]
+    fn repair_a_strict_run_fails_on_the_corrections_it_could_not_write() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            concat!(
+                "{\"id\":1,\"q\":\"old\",\"explanation\":\"e\"}\n",
+                "{\"id\":2,\"q\":\"keep\"}\n",
+            )
+            .as_bytes(),
+        );
+        // One line of this patch misspells a field the record has, and one names a record the file
+        // does not hold at all.
+        let patch = file(
+            &d,
+            "p.jsonl",
+            concat!(
+                "{\"id\":1,\"q\":\"new\",\"explaintion\":\"typo\"}\n",
+                "{\"id\":9,\"q\":\"never there\"}\n",
+            )
+            .as_bytes(),
+        );
+        let (code, _, err) = run_args(&["repair", &rec, "--patches", &patch, "--dry-run"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.contains("not found: {\"id\":9}"), "{err}");
+        // Without the rule the misspelling would be written as a new column, so the key the file
+        // lacks is the only finding this run has — and one finding is enough under --strict.
+        let (code, _, err) =
+            run_args(&["repair", &rec, "--patches", &patch, "--dry-run", "--strict"]);
+        assert_eq!(code, 1, "a key the file does not hold: {err}");
+        // The pairing a campaign wants: --no-add makes the typo a refusal rather than a column none
+        // of the records ever had, and --strict makes the refusal fail the job.
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--no-add",
+            "--dry-run",
+            "--strict",
+        ]);
+        assert_eq!(code, 1, "{err}");
+        assert!(
+            err.contains("refused: {\"id\":1} has no field explaintion"),
+            "{err}"
+        );
+        // A field the run was told to hold back is not a finding, because holding it is what the run
+        // was asked to do; the same patch under --protect is a clean round.
+        let held = file(
+            &d,
+            "held.jsonl",
+            "{\"id\":1,\"q\":\"new\",\"answer\":\"C\"}\n{\"id\":2,\"q\":\"keep\"}\n".as_bytes(),
+        );
+        let (code, _, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &held,
+            "--protect",
+            "answer",
+            "--dry-run",
+            "--strict",
+        ]);
+        assert_eq!(
+            code, 0,
+            "a protected field is the rule, not the patch: {err}"
+        );
+        assert!(err.contains("kept: {\"id\":1} holds answer"), "{err}");
+        // A round that answers every correction is clean under strict, and it writes.
+        let led = format!("{}/l.jsonl", d.path().display());
+        let good = file(
+            &d,
+            "good.jsonl",
+            "{\"id\":1,\"q\":\"new\"}\n{\"id\":2,\"q\":\"changed\"}\n".as_bytes(),
+        );
+        let (code, out, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &good,
+            "--in-place",
+            "--ledger",
+            &led,
+            "--strict",
+        ]);
+        assert_eq!(code, 0, "{out} {err}");
+        // The same ledger put back over a file that lost a record since: the undo writes the half it
+        // can and says nothing else did, which is the silence strict is for.
+        file(&d, "rec.jsonl", "{\"id\":2,\"q\":\"changed\"}\n".as_bytes());
+        let (code, out, err) = run_args(&["repair", &rec, "--revert", &led, "--in-place"]);
+        assert_eq!(code, 0, "{out} {err}");
+        assert!(out.contains("1 not found"), "{out}");
+        let (code, out, err) =
+            run_args(&["repair", &rec, "--revert", &led, "--in-place", "--strict"]);
+        assert_eq!(code, 1, "{out} {err}");
+    }
+
+    /// Several files asked the same question are one run: a key a sibling holds is nothing this file
+    /// is to be blamed for, and a correction no file of the run holds is the run's own finding.
+    #[test]
+    fn repair_a_strict_run_across_a_folder_blames_only_the_files_that_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let a = file(&d, "a.jsonl", "{\"id\":1,\"q\":\"old\"}\n".as_bytes());
+        let b = file(&d, "b.jsonl", "{\"id\":2,\"q\":\"old\"}\n".as_bytes());
+        // Every key of the patch lives in one of the two files, so no file of the run refused a thing.
+        let both = file(
+            &d,
+            "both.jsonl",
+            "{\"id\":1,\"q\":\"new\"}\n{\"id\":2,\"q\":\"fixed\"}\n".as_bytes(),
+        );
+        let camp = format!("{}/camp.jsonl", d.path().display());
+        let (code, out, err) = run_args(&[
+            "repair",
+            &a,
+            &b,
+            "--patches",
+            &both,
+            "--in-place",
+            "--ledger",
+            &camp,
+            "--strict",
+        ]);
+        assert_eq!(code, 0, "{out} {err}");
+        assert!(
+            out.contains("2 records files: 2 took a change or already had it"),
+            "{out}"
+        );
+        // One field of one file is refused this time, which is a finding for the run even though the
+        // folder was put back otherwise.
+        let typo = file(
+            &d,
+            "typo.jsonl",
+            "{\"id\":1,\"q\":\"x\",\"explaintion\":\"e\"}\n{\"id\":2,\"q\":\"y\"}\n".as_bytes(),
+        );
+        let (code, out, err) = run_args(&[
+            "repair",
+            &a,
+            &b,
+            "--patches",
+            &typo,
+            "--no-add",
+            "--in-place",
+            "--strict",
+        ]);
+        assert_eq!(code, 1, "{out} {err}");
+        assert!(
+            out.contains(", 1 correction the records would not take"),
+            "{out}"
+        );
+        // A campaign put back the way it was written: the whole folder from the one ledger, with the
+        // same rule about what counts as a finding.
+        let (code, out, err) = run_args(&[
+            "repair",
+            "--revert",
+            &camp,
+            "--all-files",
+            "--in-place",
+            "--strict",
+        ]);
+        assert_eq!(code, 0, "{out} {err}");
+        assert!(out.contains("2 records files:"), "{out}");
     }
 
     /// `--write-only` is the same protection read from the other side, which is the one that still

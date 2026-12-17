@@ -663,6 +663,11 @@ keyboard shortcuts.
   asks whether the file says what the run was allowed to write, so a campaign does not fail over a
   refusal it chose itself; an undo takes no `--no-add`, because a ledger records values the file
   really did hold.
+  **`--strict`** is what makes those findings the run's own exit code: a correction no record answered
+  — a refused field, a key two records share, a record that named a field twice, a key the file does
+  not hold — leaves the command at 1 even when the rest of the round wrote its corrections, while a
+  field the run's `--protect` or `--write-only` list held back stays the success it was asked to be.
+  Asked of a folder, the run counts the findings in its closing line beside the files it settled.
   **`--protect F[,F …]`** is the same refusal for a column a person decides rather than a name a
   patch misspelt: no run writes those fields, whatever it says it found there, and every patch line
   that reached for one is named the way a refusal is. The record is repaired in its other fields, so
