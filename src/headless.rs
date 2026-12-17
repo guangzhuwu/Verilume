@@ -298,8 +298,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         are applied with a single pass; two files that say different things
         about one field are an error naming both of them. A key that two
         records share, a patch that disagrees with itself, or a record that
-        names a field twice is left alone and named on stderr. The result is
-        read back and checked before it replaces anything, and a file marked
+        names a field twice is left alone and counted in the report of the
+        run, which also says the fields the records gained or lost. The result
+        is read back and checked before it replaces anything, and a file marked
         read-only is not written at all (--force anyway). --ledger FILE
         records each change so --revert LEDGER puts the old values back,
         reading what to write from the ledger itself rather than from a
@@ -2367,6 +2368,61 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(if count > 0 { 0 } else { 1 })
 }
 
+/// The fields a round moved in one direction: each name with the records it moved in, most-changed
+/// first.
+type Moved = Vec<(String, u64)>;
+
+/// The fields a round put into records that did not hold them, and the ones it took out, each name
+/// counted over the records it happened in and most-changed first. The names matter more than the
+/// numbers: a patch written against the wrong column says the same wrong thing two hundred times,
+/// and the mistake is one name a reader can recognise at a glance.
+fn moved_fields(outcome: &crate::repair::Outcome) -> (Moved, Moved) {
+    use std::collections::BTreeMap;
+    let mut grew: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut shrank: BTreeMap<&str, u64> = BTreeMap::new();
+    for x in &outcome.applied {
+        for e in &x.edits {
+            if e.after.is_empty() {
+                *shrank.entry(e.field.as_str()).or_default() += 1;
+            } else if e.before.is_none() {
+                *grew.entry(e.field.as_str()).or_default() += 1;
+            }
+        }
+    }
+    let most_first = |map: BTreeMap<&str, u64>| {
+        let mut list: Vec<(String, u64)> =
+            map.into_iter().map(|(f, n)| (f.to_string(), n)).collect();
+        list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        list
+    };
+    (most_first(grew), most_first(shrank))
+}
+
+/// The two moves as the report says them, in the `+field` and `-field` notation the record lines
+/// already use, with the names past the sixth left to the count that follows them.
+fn shape_moved(grew: &Moved, shrank: &Moved) -> String {
+    let part = |sign: char, list: &[(String, u64)]| {
+        let shown: Vec<String> = list
+            .iter()
+            .take(6)
+            .map(|(f, n)| {
+                let word = if *n == 1 { "record" } else { "records" };
+                format!("{sign}{f} in {n} {word}")
+            })
+            .collect();
+        let mut text = shown.join(", ");
+        if list.len() > 6 {
+            text.push_str(&format!(", +{} more", list.len() - 6));
+        }
+        text
+    };
+    [part('+', grew), part('-', shrank)]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Merges corrected records into a records file by key, or undoes a repair from its ledger. The
 /// report of a run goes to `out`, except when stdout is the repaired records themselves, and then
 /// to `err`, so a script reading records never has the counts of the run mixed into them.
@@ -2640,6 +2696,7 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
             f = n.field
         )?;
     }
+    let (grew, shrank) = moved_fields(&outcome);
     if json() {
         let changes: Vec<serde_json::Value> = outcome
             .applied
@@ -2656,6 +2713,9 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                         serde_json::json!({
                             "field": e.field,
                             "before": e.before.as_ref().map(|v| value(v)),
+                            // A record that held `null` looks the same as one that held nothing at
+                            // all once the old value is written as JSON, so the run says which.
+                            "added": e.before.is_none(),
                             "after": if e.after.is_empty() { serde_json::Value::Null } else { value(&e.after) },
                             "removed": e.after.is_empty(),
                         })
@@ -2694,6 +2754,14 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                     .collect::<Vec<_>>(),
                 "dry_run": dry,
                 "verified": verified,
+                "added_fields": grew
+                    .iter()
+                    .map(|(f, n)| serde_json::json!({"field": f, "records": n}))
+                    .collect::<Vec<_>>(),
+                "removed_fields": shrank
+                    .iter()
+                    .map(|(f, n)| serde_json::json!({"field": f, "records": n}))
+                    .collect::<Vec<_>>(),
                 "ledger": ledger.as_ref().map(|l| l.display().to_string()),
                 "changes": changes,
             })
@@ -2717,16 +2785,33 @@ fn cmd_repair(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
         } else {
             "records"
         };
+        // A record left alone because it names a corrected field twice writes nothing and is not
+        // already right either, so it is said in the line that counts the run rather than only in
+        // the JSON: it is how a round silently doing less than it was told first becomes visible.
+        let mut tail = String::new();
+        if outcome.repeated > 0 {
+            let n = outcome.repeated;
+            let noun = if n == 1 { "record" } else { "records" };
+            tail.push_str(&format!(", {n} {noun} named a field twice"));
+        }
+        if verified {
+            tail.push_str(", verified");
+        }
         writeln!(
             w,
-            "{did} {} {word} of {} ({} already said so, {} not found, {} of several records{})",
+            "{did} {} {word} of {} ({} already said so, {} not found, {} of several records{tail})",
             outcome.applied.len(),
             outcome.records,
             outcome.already,
             outcome.missing.len(),
             outcome.ambiguous.len(),
-            if verified { ", verified" } else { "" }
         )?;
+        // A round that grew a name none of the records had is the damage no later read points out.
+        // It is said before the list of records, which is where nobody looks at it in time.
+        let moved = shape_moved(&grew, &shrank);
+        if !moved.is_empty() {
+            writeln!(w, "  {moved}")?;
+        }
         for x in outcome.applied.iter().take(20) {
             let fields: Vec<String> = x
                 .edits
@@ -6080,13 +6165,13 @@ mod tests {
         let rec = file(&d, "rec.jsonl", original.as_bytes());
         let patch = file(&d, "p.jsonl", b"{\"id\": 2, \"q\": \"y\", \"z\": [1]}\n");
         // A dry run says what it would do and leaves the file as it was.
+        let would = concat!(
+            "would repair 1 record of 2 (0 already said so, 0 not found, 0 of several records)\n",
+            "  +z in 1 record\n  2 q: \"x\" -> \"y\", +z=[1]\n"
+        );
         assert_eq!(
             run_args(&["repair", &rec, "--patches", &patch, "--dry-run"]),
-            (
-                0,
-                "would repair 1 record of 2 (0 already said so, 0 not found, 0 of several records)\n  2 q: \"x\" -> \"y\", +z=[1]\n".into(),
-                String::new()
-            )
+            (0, would.into(), String::new())
         );
         assert_eq!(read("rec.jsonl"), original);
         // -o writes the repaired file next to it and --json says the change as one record.
@@ -6106,6 +6191,22 @@ mod tests {
         );
         assert_eq!(v["changes"][0]["line"], 2);
         assert_eq!(v["changes"][0]["fields"][1]["field"], "z");
+        // The run says the shape it moved, not only the values it wrote: `z` is a field the record
+        // did not have, and the ones it held are marked as kept.
+        assert_eq!(
+            v["added_fields"],
+            serde_json::json!([{"field": "z", "records": 1}]),
+            "{v}"
+        );
+        assert_eq!(v["removed_fields"], serde_json::json!([]));
+        assert_eq!(
+            v["changes"][0]["fields"][0]["added"],
+            serde_json::json!(false)
+        );
+        assert_eq!(
+            v["changes"][0]["fields"][1]["added"],
+            serde_json::json!(true)
+        );
         assert_eq!(read("rec.jsonl"), original, "-o does not write the target");
         assert_eq!(read("out.jsonl"), repaired);
         // --in-place swaps the file and keeps the change in a ledger, which is the way back.
@@ -6130,11 +6231,154 @@ mod tests {
             "repaired 0 records of 2 (1 already said so, 0 not found, 0 of several records, verified)\n"
         );
         assert_eq!(read("led.jsonl").lines().count(), 1);
+        let restored = concat!(
+            "restored 1 record of 2 (0 already said so, 0 not found, ",
+            "0 of several records, verified)\n",
+            "  -z in 1 record\n  2 q: \"y\" -> \"x\", -z\n"
+        );
         assert_eq!(
             run_args(&["repair", "--revert", &led, "--in-place"]).1,
-            "restored 1 record of 2 (0 already said so, 0 not found, 0 of several records, verified)\n  2 q: \"y\" -> \"x\", -z\n"
+            restored
         );
         assert_eq!(read("rec.jsonl"), original, "the ledger undoes the repair");
+    }
+
+    /// The difference between a field the record never held and one that held `null` is invisible
+    /// once both are written as JSON null, and it is the difference between a correction and a new
+    /// column. The run is asked to say it, and the ledger's undo reports the same move in reverse.
+    #[test]
+    fn repair_tells_a_new_field_from_one_that_held_null() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            b"{\"id\": 1, \"q\": null}\n{\"id\": 2, \"q\": null}\n",
+        );
+        let patch = file(
+            &d,
+            "p.jsonl",
+            b"{\"id\": 1, \"q\": \"set\", \"note\": \"new\"}\n{\"id\": 2, \"note\": \"new\"}\n",
+        );
+        let led = format!("{}/led.jsonl", d.path().display());
+        let (code, report, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--in-place",
+            "--ledger",
+            &led,
+            "--json",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let v: serde_json::Value = serde_json::from_str(report.trim()).unwrap();
+        let first = &v["changes"][0]["fields"];
+        let moved = |at: usize| (first[at]["before"].is_null(), first[at]["added"].as_bool());
+        assert_eq!(
+            moved(0),
+            (true, Some(false)),
+            "q held null, which is a value the record had: {v}"
+        );
+        assert_eq!(
+            moved(1),
+            (true, Some(true)),
+            "note was nowhere in the record: {v}"
+        );
+        assert_eq!(
+            v["added_fields"],
+            serde_json::json!([{"field": "note", "records": 2}]),
+            "{v}"
+        );
+
+        // Undoing the round takes the column back out, which is a move the other way.
+        let (code, text, err) = run_args(&["repair", "--revert", &led, "--in-place"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(text.contains("  -note in 2 records\n"), "{text}");
+    }
+
+    /// The round a campaign cannot see coming: two fields added to one record come out again as one
+    /// gap between the survivors, and an undo that read them as two cuts crossing left the
+    /// repaired file standing with no way back and a verification error for company.
+    #[test]
+    fn repair_undoes_a_round_that_added_two_fields_to_a_record() {
+        let d = tempfile::tempdir().unwrap();
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let rec = file(
+            &d,
+            "rec.jsonl",
+            b"{\"id\":1,\"q\":\"x\"}\n{\"id\":2,\"q\":\"y\",\"keep\":1}\n",
+        );
+        let patch = file(
+            &d,
+            "p.jsonl",
+            b"{\"id\":1,\"a\":\"1\",\"b\":\"2\"}\n{\"id\":2,\"a\":\"1\",\"b\":\"2\"}\n",
+        );
+        let led = format!("{}/led.jsonl", d.path().display());
+        let (code, _out, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--in-place",
+            "--ledger",
+            &led,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            read("rec.jsonl"),
+            "{\"id\":1,\"q\":\"x\",\"a\":\"1\",\"b\":\"2\"}\n\
+             {\"id\":2,\"q\":\"y\",\"keep\":1,\"a\":\"1\",\"b\":\"2\"}\n"
+        );
+        let (code, text, err) = run_args(&["repair", "--revert", &led, "--in-place"]);
+        assert_eq!(code, 0, "{err}: {text}");
+        assert_eq!(
+            read("rec.jsonl"),
+            "{\"id\":1,\"q\":\"x\"}\n{\"id\":2,\"q\":\"y\",\"keep\":1}\n",
+            "the undo takes both added fields out"
+        );
+    }
+
+    /// A record that names the corrected field twice is neither already right nor changed, so the
+    /// report counts it: a run that did nothing has to look like one that did nothing.
+    #[test]
+    fn repair_counts_a_record_that_named_a_field_twice() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(&d, "rec.jsonl", b"{\"id\":1,\"q\":\"a\",\"q\":\"b\"}\n");
+        let patch = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"c\"}\n");
+        let report = concat!(
+            "would repair 0 records of 1 (0 already said so, 0 not found, ",
+            "0 of several records, 1 record named a field twice)\n"
+        );
+        assert_eq!(
+            run_args(&["repair", &rec, "--patches", &patch, "--dry-run"]),
+            (1, report.into(), String::new())
+        );
+    }
+
+    /// A patch that renames a column by mistake adds a name to every record it touched, so the
+    /// report groups the move by name and stops naming them once the count carries the point.
+    #[test]
+    fn repair_names_the_fields_it_grew_and_not_all_of_them() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(&d, "rec.jsonl", b"{\"id\": 1, \"q\": \"x\"}\n");
+        let mut patch = String::from("{\"id\": 1");
+        for name in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+            patch.push_str(&format!(", \"{name}\": 1"));
+        }
+        patch.push_str("}\n");
+        let patch = file(&d, "p.jsonl", patch.as_bytes());
+        let (_code, text, _err) = run_args(&["repair", &rec, "--patches", &patch, "--in-place"]);
+        assert!(
+            text.contains(concat!(
+                "  +a in 1 record, +b in 1 record, +c in 1 record, ",
+                "+d in 1 record, +e in 1 record, +f in 1 record, +2 more\n"
+            )),
+            "{text}"
+        );
+        assert!(
+            !text.contains("+g in 1 record"),
+            "the seventh name is left to the count: {text}"
+        );
     }
 
     /// What a campaign asks once its rounds are merged: does the file still say what the
@@ -6643,10 +6887,12 @@ mod tests {
         assert_eq!(
             v["changes"],
             serde_json::json!([{"line": 1, "key": {"id": 1}, "fields": [
-                {"field": "q", "before": "old", "after": "new", "removed": false}
+                {"field": "q", "before": "old", "after": "new", "added": false, "removed": false}
             ]}]),
             "{v}"
         );
+        // A field the round refused is not a move the records made, so the shape stays as it was.
+        assert_eq!(v["added_fields"], serde_json::json!([]), "{v}");
         let (code, out, _) = run_args(&[
             "repair",
             &rec,

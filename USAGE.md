@@ -87,8 +87,8 @@ bigtext-cli ask FILE QUESTION... [--plan] [--json]            the AI assistant (
 command's part.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
 (`{file, line, offset, text}`, errors as `{"error": …}`); on `repair` it is the one record of the
-run, with its counts and every change; on `schema` it is one record per file, on `shapediff` one
-record for the pair.
+run, with its counts, the fields its records gained or lost, and every change; on `schema` it is one
+record per file, on `shapediff` one record for the pair.
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
@@ -129,7 +129,9 @@ nothing says otherwise): the patch file has the same shape as the records file, 
 lines rewrites only the fields it names in the record it matches, adding one at the end when the
 record lacks it. A patch says what a field should say, never that it should be gone — only an undo
 takes a field out. Nothing is guessed: a key two records share, a patch that says two things about
-one field and a record that names a field twice are left as they are and counted. `--in-place`
+one field and a record that names a field twice are left as they are, each counted, and the run
+says how many of them were left alone for naming it twice — a round that did less than it was told
+should not read as one that finished. `--in-place`
 reads the new bytes back and checks them against the corrections before it swaps the file, and
 refuses a file another program changed while it ran or one the system marks read-only
 (`--force` anyway, `--bak` keeps the old one); `-o OUT` leaves the target alone. `--ledger FILE`
@@ -148,8 +150,13 @@ matches the records file among the patches is refused with that file named. `--d
 writes nothing. `--no-add` keeps a patch from giving a record a field it never had, which is the
 shape a misspelling in a patch has: the record is repaired in the fields it does have and each
 refusal is named on stderr with the patch file and line that asked for it and, when one of the
-record's own fields is close in spelling, that name too. A record the rule leaves exactly as it
-stood is not counted as already said, because the patch did say more than the file
+record's own fields is close in spelling, that name too. The report names the fields a run gave to
+records and the ones it took out, `+answer in 5 records, -tmp in 2 records` — the same move that
+`--no-add` refuses, seen from the side where it is allowed. Past six names the rest are left to a
+count, because a wrong column says its wrong name everywhere. `--json` says them as `added_fields`
+and `removed_fields`, and marks every change `added` so a field the record never held is not read as
+one that held `null`, which looks the same once both are written as JSON. A record the rule leaves
+exactly as it stood is not counted as already said, because the patch did say more than the file
 does; a run whose every line was refused this way repairs nothing. `--verify` asks the question a
 merged campaign asks afterwards: does the file say what the corrections say? It writes nothing, names
 the keys that still disagree, the ones the file never held, and the ones whose record has gone since

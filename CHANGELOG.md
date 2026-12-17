@@ -146,6 +146,26 @@ All notable changes to BigText. Each release on
   `meta` rather than as its three paths — the same suppression `shapediff` applies to the fields it
   names as added, dropped and turned optional.
 
+- **Undoing a round that added two fields to one record restored nothing**: taking an entry out
+  means taking its comma with it, and two neighbours reaching for the same byte were read as two
+  corrections crossing, which the writer refuses. A patch cannot name two removals, so only an undo
+  met this, and it met it on every record a round had grown by two fields or more. The run reported
+  `restored 1 record of 3`, its own read-back found the fields still there, and the file stayed
+  repaired with no way back short of editing it by hand. Entries going to one place are now joined
+  into a single gap that takes one comma, so a round of any size is undone whole: 20 000 records
+  with up to five added fields each come back byte for byte in 0.16 s. A record left alone for
+  naming a corrected field twice is counted in the line that totals the run, since that count is
+  the only sign a round did less than it was told to.
+
+- **`repair --json` could not tell a new field from one that held `null`**: a record that never had
+  the field and a record whose value was `null` both wrote `"before": null`, so the one thing a
+  campaign reads out of that report — whether the round grew the corpus — was the thing it could
+  not see. Each change now carries `added`, the same word the ledger uses for the same difference,
+  and the run adds up the fields it gave to records and the ones an undo took out as `added_fields`
+  and `removed_fields`. The text report says them in the notation its record lines already use:
+  `+explaintion in 5 records, -tmp in 2 records`, one line naming up to six fields each way, since a
+  column invented by a misspelling says its wrong name in every record it touched.
+
 - **Chinese in file names was thin and blurred**: when the interface needed a system font for
   characters its built-in fonts lack, the Mac's list began with a font that is no longer there
   and fell through to its thinnest face, which reads as a smudge at interface sizes, and to

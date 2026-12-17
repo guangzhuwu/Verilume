@@ -565,10 +565,15 @@ keyboard shortcuts.
   only the fields it names in the record it names, so key order, escapes, numbers, the other
   fields, the lines that are not records and the file's own line breaks stay byte for byte. A key
   two records share, a patch that disagrees with itself and a record that names a field twice are
-  left alone and counted. The result is read back and checked before the file is swapped, a file
+  left alone, counted, and said in the line that counts the run. The result is read back and checked
+  before the file is swapped, a file
   the system marks read-only is not swapped at all unless `--force` says so,
   `--ledger FILE` records every change so `--revert LEDGER` puts the old values back, `--dry-run`
-  reports without writing, and running a repair again changes nothing.
+  reports without writing, and running a repair again changes nothing. The report names the shape a
+  round moved too: the fields it put into records that never held them, and the ones an undo took
+  out again, each with the records it happened in. `--json` says them as `added_fields` and
+  `removed_fields`, and marks every change `added` so a field the record lacked is not read as one
+  that held `null`.
   The rounds of a campaign can also be named at once: **`--patches` repeated for each patch file**
   merges them into one set of corrections before the records file is read, so five rounds cost one
   pass over a large file instead of five, and two patches that say different things about one field
