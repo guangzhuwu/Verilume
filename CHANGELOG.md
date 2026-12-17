@@ -188,6 +188,16 @@ All notable changes to BigText. Each release on
   ledger is written over only with `--force`. Reading a ledger, undoing from one and merging several
   now share a single reader, so all three agree about what an entry says and about which file each
   change belongs to.
+  **`ledger LEDGER… --files`** asks the question that reading the ledgers cannot, because a records file
+  is free to change after the round that recorded it: a hand edit, a replaced output, a file deleted with
+  its ledger left standing. The ledgers are read as the campaign they add up to, and each records file
+  they name is opened and asked whether it still says what the newest round that wrote each field left
+  there — one expectation per record, so two rounds that both corrected `{"id":1}` are checked against the
+  value the campaign ended with instead of twice, once per stale one. Each file gets a line of its
+  rounds, entries, records and changes, then either that it holds what its rounds left or the records that
+  say otherwise and the ones no longer in the file; a file that cannot be found, beside its own name or
+  the ledger's folder or here, is said not to be there rather than to be clean. It writes nothing, gives
+  `--json` one record per file, and exits 1 on drift or a missing file, 2 on a file it could not open.
 - **File → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and

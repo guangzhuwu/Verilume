@@ -71,7 +71,7 @@ bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
-bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force]
+bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force] [--files]
                                                                 a repair's undo records, read or folded into one
 bigtext-cli gaps FILE [--min 30s] [--top N]                    time gaps, with line numbers
 bigtext-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
@@ -252,6 +252,18 @@ is an error rather than an empty file. An `OUT` named as a packed file is writte
 the rounds of a finished campaign go into the archive with the records they repaired: a repair appends
 its rounds, so `--ledger` refuses a packed name, while `--revert` reads a packed merged ledger the
 same way it reads a plain one.
+`--files` answers the question an audit cannot, because an audit judges a round by what it recorded and
+a file can be edited, replaced or deleted after the round that recorded it. The ledgers are read as the
+campaign they add up to, and every records file they name is opened and asked whether it still says what
+the newest round that wrote each field left there — one expectation per record, which is why two rounds
+that both corrected `{"id":1}` are checked once rather than twice. Each file gets one line with its
+rounds, entries, records and changes, then either that it holds what its rounds left or the records that
+say otherwise and the ones no longer in the file, and a file that is not where the ledgers read it was —
+or beside the ledger that recorded it, or under its own name here — is said to be not there rather than
+clean. It writes nothing, and exits 1 when a file drifted or went missing and 2 when one could not be
+read; `--json` gives one record per file, and a run over one file prints no closing count. A round whose
+entries name no file is left out, as `--revert --all-files` leaves it out, so a folder of hand-written
+ledgers says so instead of reconciling nothing.
 `case CASE add` creates the case file when it is missing (`--title TEXT` names it) and adds `N`
 lines from `LINE` on; `check` reads only each file's start and the evidence's bytes, and
 `--relocate` moves the lines it finds again to where they are now and saves the case.
@@ -262,7 +274,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
 | 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
-| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `case check` (a line not in place or not checked) |
+| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
 The commands that write a converted or reordered file (`convert`, `sort`, `uniq`, `transform`,

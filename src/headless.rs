@@ -372,6 +372,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         --all-files, when a file the ledgers named could not be put back.
 
   ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force]
+        [--files]
         Reads what --ledger FILE recorded, without opening the records
         file: the file each round repaired (and whether it is there now) and
         the other files the same ledger holds rounds of, the key its records
@@ -388,7 +389,14 @@ COMMAND --help (or -h) prints only that command's part of this help;
         several files, the one command that puts them all back. The rounds it
         read are left alone, a OUT that already holds a ledger needs
         --force, and a round with nothing to undo is an error rather than an
-        empty file.
+        empty file. --files reads the ledgers as the campaign they add up to
+        and opens every records file they name to ask a question an audit
+        cannot: whether the file still says what its newest round left there.
+        Each file gets its rounds, entries, records and changes, then either
+        that it holds what its rounds left or the records that say otherwise
+        and the ones no longer in it, and a file that went away is said to be
+        not there. It writes nothing, and exits 1 when any file drifted or is
+        missing and 2 when one could not be read.
 
   ask FILE QUESTION... [--plan] [--json] [--provider ID] [--model M]
           [--url URL] [--workspace ID] [--steps N] [--settings FILE]
@@ -3397,13 +3405,16 @@ fn campaign_target(named: &Path, ledgers: &[PathBuf]) -> Option<PathBuf> {
 }
 
 /// Reads the ledgers a repair campaign wrote and says what each one holds, without opening the
-/// records file: a round is judged by what was recorded, not by what the file says now. With
+/// records file: an audit judges a round by what it recorded, not by what the file says now. With
 /// `--merge` the rounds add up into one ledger instead, which is what lets the files of a campaign
-/// that finished be archived together.
+/// that finished be archived together. With `--files` the ledgers are read as a campaign rather than
+/// as rounds, and each records file they name is opened and asked whether it still says what its
+/// newest round left there — which is the half an audit cannot see, because a file can be edited,
+/// replaced or deleted after the round that recorded it.
 fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--merge", "--force"],
+        &["--merge", "--force", "--files"],
         &["-o", "--output", "-r", "--recursive", "--names"],
     )?;
     let files = file_list(&a.rest, a.opt(&["-r", "--recursive"]), a.opt(&["--names"]))?;
@@ -3426,6 +3437,193 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
         )
     };
     let mut records = 0u64;
+    // The rounds of a campaign say what they left each records file saying, and a folder asks that
+    // question as a whole: a hand edit, a replaced output or a deleted file after the round that
+    // recorded it leaves the ledger standing as the only witness, which is what a reconciliation
+    // catches and no per-file check of one round's patches can see.
+    if a.flag(&["--files"]) {
+        if a.flag(&["--merge"]) {
+            return fail("--files reads the ledgers and --merge writes one: choose which");
+        }
+        if a.opt(&["-o", "--output"]).is_some() {
+            return fail("--files writes no file: -o OUT is for --merge");
+        }
+        let got = crate::repair::campaign_state(&files).map_err(Fail)?;
+        if got.files.is_empty() {
+            return fail("the ledgers name no records file, so there is nothing to reconcile");
+        }
+        let counts = |s: &crate::repair::FileState| {
+            format!(
+                "“{}”: {} {}, {} {}, {} {}, {} {}",
+                display_path(&s.file),
+                s.rounds,
+                word(s.rounds, "round", "rounds"),
+                s.entries,
+                word(s.entries, "entry", "entries"),
+                s.records,
+                word(s.records, "record", "records"),
+                s.changes,
+                word(s.changes, "change", "changes")
+            )
+        };
+        let mut settled = 0usize;
+        let mut drift = 0usize;
+        let mut gone = 0usize;
+        let mut refused = 0usize;
+        for state in &got.files {
+            let where_ = counts(state);
+            let Some(target) = campaign_target(&state.file, &files) else {
+                // A campaign that archived its outputs leaves the ledger as the record of a file no
+                // longer here. Saying so is the useful half of the report; the counts above it say
+                // what the rounds did there.
+                gone += 1;
+                if json() {
+                    writeln!(
+                        out,
+                        "{}",
+                        serde_json::json!({
+                            "file": display_path(&state.file),
+                            "rounds": state.rounds,
+                            "entries": state.entries,
+                            "records": state.records,
+                            "changes": state.changes,
+                            "there": false,
+                        })
+                    )?;
+                } else {
+                    writeln!(out, "{where_} — the file is not there")?;
+                }
+                continue;
+            };
+            // The ledger is what a round was willing to sign for, so the file is asked the newest
+            // value of every field the rounds wrote, under no rule: a run that was told not to add a
+            // field never recorded one, so nothing here blames the file for the run's choice.
+            let check = match crate::repair::verify(
+                &target,
+                &state.left,
+                &got.key,
+                crate::repair::Rule::default(),
+            ) {
+                Ok(check) => check,
+                Err(why) => {
+                    // A file this run cannot open is a file this run cannot vouch for, which is not
+                    // the same finding as a file that says something else.
+                    refused += 1;
+                    if json() {
+                        writeln!(
+                            out,
+                            "{}",
+                            serde_json::json!({
+                                "file": display_path(&state.file),
+                                "rounds": state.rounds,
+                                "entries": state.entries,
+                                "records": state.records,
+                                "changes": state.changes,
+                                "there": true,
+                                "refused": why,
+                            })
+                        )?;
+                    } else {
+                        writeln!(out, "{where_} — it cannot be read: {why}")?;
+                    }
+                    continue;
+                }
+            };
+            let bad = check.wrong.len();
+            let lost = check.absent.len();
+            if check.is_ok() {
+                settled += 1;
+                if json() {
+                    writeln!(
+                        out,
+                        "{}",
+                        serde_json::json!({
+                            "file": display_path(&state.file),
+                            "rounds": state.rounds,
+                            "entries": state.entries,
+                            "records": state.records,
+                            "changes": state.changes,
+                            "there": true,
+                            "ok": true,
+                        })
+                    )?;
+                } else {
+                    writeln!(out, "{where_} — holds what its rounds left")?;
+                }
+                continue;
+            }
+            drift += 1;
+            if json() {
+                writeln!(
+                    out,
+                    "{}",
+                    serde_json::json!({
+                        "file": display_path(&state.file),
+                        "rounds": state.rounds,
+                        "entries": state.entries,
+                        "records": state.records,
+                        "changes": state.changes,
+                        "there": true,
+                        "ok": false,
+                        "says_otherwise": check.wrong,
+                        "not_in_file": check.absent.iter().map(|f| &f.key_json).collect::<Vec<_>>(),
+                    })
+                )?;
+                continue;
+            }
+            // "1 record says otherwise" and "3 records say otherwise" are one sentence with two
+            // endings, and a report a campaign reads aloud should read as prose.
+            let says = |n: usize| {
+                format!(
+                    "{n} {} {} otherwise",
+                    word(n as u64, "record", "records"),
+                    if n == 1 { "says" } else { "say" }
+                )
+            };
+            let parts = match (bad, lost) {
+                (0, n) => format!("{n} not in the file"),
+                (n, 0) => says(n),
+                (n, m) => format!("{}, {m} not in the file", says(n)),
+            };
+            writeln!(out, "{where_} — {parts}")?;
+            let _ = named(
+                check.wrong.iter().map(|k| format!("says otherwise: {k}")),
+                bad,
+                "  ",
+                out,
+            );
+            let _ = named(
+                check
+                    .absent
+                    .iter()
+                    .map(|f| format!("not in the file: {}", f.key_json)),
+                lost,
+                "  ",
+                out,
+            );
+        }
+        if got.files.len() > 1 && !json() {
+            let mut line = format!(
+                "{} records files: {settled} hold what their rounds left",
+                got.files.len()
+            );
+            if drift > 0 {
+                line += &format!(", {drift} do not");
+            }
+            if gone > 0 {
+                line += &format!(", {gone} not there");
+            }
+            if refused > 0 {
+                line += &format!(", {refused} refused");
+            }
+            writeln!(out, "{line}")?;
+        }
+        return Ok(if refused > 0 {
+            2
+        } else {
+            i32::from(drift + gone > 0)
+        });
+    }
     if a.flag(&["--merge"]) {
         let Some(where_) = a.opt(&["-o", "--output"]) else {
             return fail("--merge writes a ledger, which -o OUT names");
@@ -8712,6 +8910,150 @@ mod tests {
             b"{\"id\":1,\"q\":\"OTHER\"}\n",
             "one undo writes one file"
         );
+    }
+
+    /// The campaign-scale question an audit of a round cannot ask, because a round is judged by what it
+    /// recorded: after every round ran, does each file still say what the last of them left there?
+    #[test]
+    fn ledger_files_asks_whether_each_file_still_says_that() {
+        let d = tempfile::tempdir().unwrap();
+        let a = file(
+            &d,
+            "a.jsonl",
+            b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n",
+        );
+        let b = file(&d, "b.jsonl", b"{\"id\":1,\"q\":\"c\"}\n");
+        let p1 = file(
+            &d,
+            "p1.jsonl",
+            b"{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"B\"}\n",
+        );
+        let l1 = file(&d, "l1.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &a,
+            &b,
+            "--patches",
+            &p1,
+            "--in-place",
+            "--ledger",
+            &l1,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        // A second round wrote the record the first one also wrote, so the file is asked the newer
+        // value: the older one is what an undo returns to, not what a reconciliation expects.
+        let p2 = file(&d, "p2.jsonl", b"{\"id\":1,\"q\":\"LAST\"}\n");
+        let l2 = file(&d, "l2.jsonl", b"");
+        let (code, _, err) = run_args(&[
+            "repair",
+            &a,
+            "--patches",
+            &p2,
+            "--in-place",
+            "--ledger",
+            &l2,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, _) = run_args(&["ledger", &l1, &l2, "--files"]);
+        assert_eq!(code, 0, "{out}");
+        for want in [
+            "a.jsonl”: 2 rounds, 3 entries, 2 records, 3 changes — holds what its rounds left",
+            "b.jsonl”: 1 round, 1 entry, 1 record, 1 change — holds what its rounds left",
+            "2 records files: 2 hold what their rounds left",
+        ] {
+            assert!(out.contains(want), "{out}");
+        }
+        // A hand edit after the campaign is drift, and a file that went away is not a clean round.
+        std::fs::write(
+            &a,
+            b"{\"id\":1,\"q\":\"LAST\"}\n{\"id\":2,\"q\":\"HACKED\"}\n",
+        )
+        .unwrap();
+        std::fs::remove_file(&b).unwrap();
+        let (code, out, _) = run_args(&["ledger", &l1, &l2, "--files"]);
+        assert_eq!(code, 1, "{out}");
+        for want in [
+            "a.jsonl”: 2 rounds, 3 entries, 2 records, 3 changes — 1 record says otherwise",
+            "  says otherwise: {\"id\":2}",
+            "b.jsonl”: 1 round, 1 entry, 1 record, 1 change — the file is not there",
+            "2 records files: 0 hold what their rounds left, 1 do not, 1 not there",
+        ] {
+            assert!(out.contains(want), "{out}");
+        }
+        // A record the rounds wrote is one the file may not be missing, even when what it holds now is
+        // a record of its own.
+        std::fs::write(&b, b"{\"id\":9,\"q\":\"c\"}\n").unwrap();
+        let (code, out, _) = run_args(&["ledger", &l1, &l2, "--files"]);
+        assert_eq!(code, 1, "{out}");
+        assert!(
+            out.contains("b.jsonl”: 1 round, 1 entry, 1 record, 1 change — 1 not in the file"),
+            "{out}"
+        );
+        assert!(out.contains("  not in the file: {\"id\":1}"), "{out}");
+        let rows: Vec<serde_json::Value> = run_args(&["ledger", &l1, &l2, "--files", "--json"])
+            .1
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("one record per file"))
+            .collect();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(
+            (
+                rows[0]["rounds"].as_u64(),
+                rows[0]["entries"].as_u64(),
+                rows[0]["records"].as_u64(),
+                rows[0]["changes"].as_u64()
+            ),
+            (Some(2), Some(3), Some(2), Some(3)),
+            "{rows:?}"
+        );
+        assert_eq!(rows[0]["says_otherwise"], serde_json::json!(["{\"id\":2}"]));
+        assert_eq!(rows[0]["not_in_file"], serde_json::json!([]));
+        assert_eq!(rows[1]["there"], serde_json::Value::Bool(true));
+        assert_eq!(rows[1]["ok"], serde_json::Value::Bool(false));
+        assert_eq!(rows[1]["says_otherwise"], serde_json::json!([]));
+        assert_eq!(rows[1]["not_in_file"], serde_json::json!(["{\"id\":1}"]));
+        // A file that went away keeps its counts and gets no verdict, because there is no file to ask.
+        std::fs::remove_file(&b).unwrap();
+        let rows: Vec<serde_json::Value> = run_args(&["ledger", &l1, &l2, "--files", "--json"])
+            .1
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("one record per file"))
+            .collect();
+        assert_eq!(rows[1]["there"], serde_json::Value::Bool(false));
+        assert!(rows[1].get("ok").is_none(), "{rows:?}");
+        // One file is not a folder: the counts line belongs to a run with several to compare, and the
+        // second round alone knows only the record it wrote, which the file still says.
+        let (code, out, _) = run_args(&["ledger", &l2, "--files"]);
+        assert_eq!(code, 0, "{out}");
+        assert!(
+            out.contains("1 round, 1 entry, 1 record, 1 change"),
+            "{out}"
+        );
+        assert!(!out.contains("records files:"), "{out}");
+        // A file that cannot be opened is a file this run cannot vouch for, which is a refusal rather
+        // than a finding about what it says.
+        std::fs::create_dir(&b).unwrap();
+        let (code, out, _) = run_args(&["ledger", &l1, &l2, "--files"]);
+        assert_eq!(code, 2, "{out}");
+        assert!(out.contains("it cannot be read"), "{out}");
+        assert!(out.contains(", 1 refused"), "{out}");
+        // A ledger whose entries name no file cannot be reconciled, which is what an undo of a whole
+        // campaign says too, and the two modes of this command are one or the other.
+        let rough = file(
+            &d,
+            "rough.jsonl",
+            b"{\"at\":1,\"line\":1,\"key\":{\"id\":1},\"changes\":[{\"field\":\"q\",\"before\":\"a\",\"after\":\"z\"}]}\n",
+        );
+        let (code, _, err) = run_args(&["ledger", &rough, "--files"]);
+        assert_eq!(
+            (code, err.contains("name no records file")),
+            (2, true),
+            "{err}"
+        );
+        let (code, _, err) = run_args(&["ledger", &l1, "--files", "--merge", "-o", &l2]);
+        assert_eq!((code, err.contains("choose which")), (2, true), "{err}");
+        let (code, _, err) = run_args(&["ledger", &l1, "--files", "-o", &l2]);
+        assert_eq!((code, err.contains("--merge")), (2, true), "{err}");
     }
 
     /// A shared ledger answers for the files its entries name and refuses the ones it never

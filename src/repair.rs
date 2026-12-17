@@ -205,6 +205,28 @@ impl Group {
             }
         }
     }
+
+    /// Folds a correction in with the newest value winning, which is what a record is expected to say
+    /// after the round that spoke of it last: an undo asks for the oldest value the campaign recorded,
+    /// and a reconciliation of the file asks for the newest, so a field two rounds wrote is checked
+    /// against the state the campaign left rather than against a value no round ended on.
+    fn fold_last(&mut self, from: &Fix) {
+        match self.index.get(&from.key) {
+            Some(&i) => {
+                let old = &mut self.fixes[i];
+                for (field, value) in &from.fields {
+                    match old.fields.iter_mut().find(|(n, _)| *n == *field) {
+                        Some(have) => *have = (field.clone(), value.clone()),
+                        None => old.fields.push((field.clone(), value.clone())),
+                    }
+                }
+            }
+            None => {
+                self.index.insert(from.key.clone(), self.fixes.len());
+                self.fixes.push(from.clone());
+            }
+        }
+    }
 }
 
 /// Whether a ledger's spelling of a records file names the file an undo was asked to put back. A
@@ -591,6 +613,91 @@ pub fn from_ledgers(ledgers: &[PathBuf]) -> Result<Undo, String> {
 /// to undo a whole campaign rather than the one file named on the command line.
 pub fn campaign_files(ledgers: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     Ok(named_files(&rounds(ledgers)?))
+}
+
+/// What [`campaign_state`] says about a campaign's ledgers: the one key its records were found by and
+/// what the campaign left each records file saying.
+#[derive(Debug)]
+pub struct Campaign {
+    /// The key's field names, shared by every round the ledgers described.
+    pub key: Vec<String>,
+    pub files: Vec<FileState>,
+}
+
+/// What [`campaign_state`] says about one records file a campaign's rounds spoke of: the counts its
+/// entries add up to and the state those entries left the file in.
+#[derive(Debug)]
+pub struct FileState {
+    /// The file as the oldest round that spoke of it spelled it.
+    pub file: PathBuf,
+    /// How many of the rounds wrote into it.
+    pub rounds: u64,
+    /// The entries those rounds held about it, counting a record again when a later round changed it.
+    pub entries: u64,
+    /// The records those entries spoke about, each counted once.
+    pub records: u64,
+    /// The field changes those entries recorded, counting a field again when a later round changed it.
+    pub changes: u64,
+    /// What the rounds left the file saying: every record they touched, with the value the newest
+    /// round that wrote the field gave it, which is what a reconciliation asks the file.
+    pub left: Vec<Fix>,
+}
+
+/// What a campaign's ledgers say about each records file they hold rounds of, oldest round first,
+/// which is the question [`audit`] does not ask: an audit judges a round by what it recorded, while a
+/// reconciliation asks what the rounds add up to and, in the caller, whether the file still says so.
+/// Two rounds that both wrote one field of one record leave one expectation, because the newer value
+/// is what the campaign ended with. Files whose entries name no file are left out, as an undo of the
+/// whole campaign leaves them out: the ledger cannot say which file it was run on.
+pub fn campaign_state(ledgers: &[PathBuf]) -> Result<Campaign, String> {
+    let rounds = rounds(ledgers)?;
+    let mut folds: Vec<Group> = Vec::new();
+    for round in &rounds {
+        for group in &round.left {
+            let here = Group::of(&mut folds, group.target.clone());
+            for fix in &group.fixes {
+                here.fold_last(fix);
+            }
+        }
+    }
+    let mut files: Vec<FileState> = Vec::new();
+    for group in folds {
+        let Some(file) = group.target else { continue };
+        let records = group.fixes.len() as u64;
+        files.push(FileState {
+            file,
+            rounds: 0,
+            entries: 0,
+            records,
+            changes: 0,
+            left: group.fixes,
+        });
+    }
+    // The counts come from the entries rather than from the fold, which states each record once: a
+    // campaign that corrected one record in three rounds is three entries about one record, and the
+    // number a person compares against the rounds they ran.
+    for round in &rounds {
+        for cell in &round.rows.cells {
+            let Some(want) = &cell.target else { continue };
+            let Some(have) = files.iter_mut().find(|s| same_target(&s.file, want)) else {
+                continue;
+            };
+            have.entries += 1;
+            have.changes += cell.changes.len() as u64;
+        }
+        for file in &round.rows.targets {
+            if let Some(have) = files.iter_mut().find(|s| same_target(&s.file, file)) {
+                have.rounds += 1;
+            }
+        }
+    }
+    Ok(Campaign {
+        key: rounds
+            .first()
+            .map(|r| r.rows.key.clone())
+            .unwrap_or_default(),
+        files,
+    })
 }
 
 /// The rounds several ledgers describe, oldest first and checked against each other, which is what
@@ -1141,6 +1248,10 @@ struct Round {
     /// The corrections of each file the entries named, which is what a revert reads and what a merge
     /// folds: a ledger is read once and answers both questions.
     groups: Vec<Group>,
+    /// What each file was left saying, which is the same entries read forward instead of back: the
+    /// value of a field from the last entry that spoke of it, so a record the rounds wrote twice is
+    /// asked about once. Only a reconciliation reads this, since an undo wants the old values.
+    left: Vec<Group>,
     /// The entries themselves, with the file each one named.
     rows: Rows,
 }
@@ -1163,8 +1274,10 @@ fn read_ledger(ledger: &Path) -> Result<Round, String> {
         return Err(format!("“{}” holds nothing to undo", ledger.display()));
     }
     let mut groups: Vec<Group> = Vec::new();
+    let mut left: Vec<Group> = Vec::new();
     for cell in &got.cells {
         let mut back = Vec::new();
+        let mut now = Vec::new();
         for want in &cell.changes {
             // A field the repair took out still has its old value recorded in `before`, which is
             // what an undo writes back; only one that was not there before has nothing to return.
@@ -1173,13 +1286,16 @@ fn read_ledger(ledger: &Path) -> Result<Round, String> {
                 _ => Value::Remove,
             };
             back.push((want.field.clone(), value));
+            let value = match (&want.after, want.gone) {
+                (_, true) => Value::Remove,
+                (Some(after), false) => Value::Set(after.clone()),
+                // An entry that recorded no value for a field left none behind, which is a field the
+                // record no longer holds.
+                (None, false) => Value::Remove,
+            };
+            now.push((want.field.clone(), value));
         }
-        // The entries of one file are folded together and no further, because the record `{"id":1}`
-        // of two files is two records: a campaign that keeps its rounds in one ledger across a folder
-        // of records files would otherwise have one file's old values written into another and be
-        // told the write had been checked.
-        let here = Group::of(&mut groups, cell.target.clone());
-        here.fold(&Fix {
+        let fix = |fields: Vec<(String, Value)>| Fix {
             line: cell.line,
             // A correction read out of a ledger names that ledger, so a report about it names a
             // file a person can open, which is what a patch file would have been.
@@ -1187,12 +1303,19 @@ fn read_ledger(ledger: &Path) -> Result<Round, String> {
             key: cell.tokens.clone(),
             key_json: cell.key_json.clone(),
             present: true,
-            fields: back,
-        });
+            fields,
+        };
+        // The entries of one file are folded together and no further, because the record `{"id":1}`
+        // of two files is two records: a campaign that keeps its rounds in one ledger across a folder
+        // of records files would otherwise have one file's old values written into another and be
+        // told the write had been checked.
+        Group::of(&mut groups, cell.target.clone()).fold(&fix(back));
+        Group::of(&mut left, cell.target.clone()).fold_last(&fix(now));
     }
     Ok(Round {
         stamp: got.first_at,
         groups,
+        left,
         rows: got,
     })
 }
@@ -3184,6 +3307,85 @@ mod tests {
         // `early` holds the older round, so its file comes first; `late` wrote of f before it wrote of
         // e, and e is named once although two of its rounds are in there.
         assert_eq!(names, vec!["g.jsonl", "f.jsonl", "e.jsonl"]);
+    }
+
+    /// What a campaign left each file saying, which is the same ledger read forward instead of back: the
+    /// newest round's value of a field wins, and a field a later round took out is expected to be gone
+    /// rather than to hold the value an earlier one wrote.
+    #[test]
+    fn campaign_state_folds_each_file_to_what_its_last_round_left() {
+        let d = dir();
+        let change = |at: u64, file: &str, key: u64, what: &str| {
+            format!(
+                "{{\"at\":{at},\"file\":\"{file}\",\"line\":{key},\"key\":{{\"id\":{key}}},\"changes\":[{{\"field\":{what},\"added\":false}}]}}\n"
+            )
+        };
+        let early = d.path().join("early.jsonl");
+        put(
+            &early,
+            &format!(
+                "{}{}",
+                change(
+                    1,
+                    "e.jsonl",
+                    1,
+                    "\"q\",\"before\":\"a\",\"after\":\"first\""
+                ),
+                change(
+                    2,
+                    "e.jsonl",
+                    2,
+                    "\"q\",\"before\":\"b\",\"after\":\"second\""
+                )
+            ),
+        );
+        let camp = d.path().join("camp.jsonl");
+        put(
+            &camp,
+            &format!(
+                "{}{}{}",
+                // One entry, two fields: the round rewrote `q` and added `tag` to the same record.
+                "{\"at\":5,\"file\":\"e.jsonl\",\"line\":1,\"key\":{\"id\":1},\"changes\":[\
+                 {\"field\":\"q\",\"before\":\"first\",\"after\":\"newest\",\"added\":false},\
+                 {\"field\":\"tag\",\"before\":null,\"after\":\"T\",\"added\":true}]}\n",
+                // A removal is a field the file is expected not to hold, which is the opposite of what
+                // an undo of the same entry writes back.
+                "{\"at\":6,\"file\":\"e.jsonl\",\"line\":2,\"key\":{\"id\":2},\"changes\":[\
+                 {\"field\":\"q\",\"before\":\"second\",\"after\":\"!\",\"added\":false,\"gone\":true}]}\n",
+                // A ledger written before the `gone` flag carried it marked the removal in `after`.
+                change(7, "f.jsonl", 9, "\"q\",\"before\":\"z\",\"after\":\"!\"")
+            ),
+        );
+        let got = campaign_state(&[camp.clone(), early.clone()]).unwrap();
+        assert_eq!(got.key, vec![String::from("id")]);
+        // `early` holds the older round although it was named second, so its files come first.
+        let names: Vec<String> = got
+            .files
+            .iter()
+            .map(|s| s.file.display().to_string())
+            .collect();
+        assert_eq!(names, vec!["e.jsonl", "f.jsonl"]);
+        let e = &got.files[0];
+        assert_eq!((e.rounds, e.entries, e.records, e.changes), (2, 4, 2, 5));
+        assert_eq!(e.left.len(), 2, "{:?}", e.left);
+        assert_eq!(e.left[0].key, vec![String::from("n1")]);
+        assert_eq!(
+            e.left[0].fields,
+            vec![
+                (String::from("q"), Value::Set(b"\"newest\"".to_vec())),
+                (String::from("tag"), Value::Set(b"\"T\"".to_vec())),
+            ],
+            "{:?}",
+            e.left[0]
+        );
+        assert_eq!(e.left[1].fields, vec![(String::from("q"), Value::Remove)]);
+        // The fold keeps the record the oldest round wrote and replaces its values, so a record two
+        // rounds spoke of names the first of them: no one ledger holds the whole of what the file is
+        // expected to say, which is why a reconciliation reports keys rather than sources.
+        assert_eq!(e.left[0].from.as_ref(), Some(&early));
+        let f = &got.files[1];
+        assert_eq!((f.rounds, f.entries, f.records, f.changes), (1, 1, 1, 1));
+        assert_eq!(f.left[0].fields, vec![(String::from("q"), Value::Remove)]);
     }
 
     /// Entries that name no file are the ledger of one repair, which belongs to whatever file the run

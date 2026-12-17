@@ -679,6 +679,18 @@ keyboard shortcuts.
   are left as they are; an OUT
   that is one of them, even under the other name a pattern gave it, is refused, and a file that
   already holds a ledger is written over only with `--force`.
+  **`ledger LEDGER… --files`** asks the question an audit of the rounds cannot, because an audit judges a
+  round by what it recorded while a records file is free to change afterwards: a hand edit, a replaced
+  output, a file deleted with its ledger left standing. The ledgers are read as the campaign they add up
+  to — each file they name, the rounds that wrote it, the records and changes those rounds add to — and
+  then every one of those files is opened and asked whether it still says what the newest round that
+  wrote each field left there. One expectation per record is what makes a folder readable: two rounds that
+  both corrected `{"id":1}` are one question about the value the campaign ended with, not two questions
+  whose older one is a guaranteed complaint. A file that drifted names the records that say otherwise and
+  the ones no longer in it, a file that is not where the ledger read it is — nor beside the ledger, nor
+  under its own name here — is said not to be there rather than to be clean, and the run exits 1 on any of
+  those, 2 on a file it could not open. It is the check a campaign ends with and the one a scheduled job
+  runs on a corpus: `--json` gives one record per file, so a folder's drift is a list rather than a page.
   The window agrees: **File → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,
   before and after) and writes nothing until asked, then repairs through a temp file with a ledger
