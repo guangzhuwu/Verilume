@@ -137,43 +137,106 @@ pub struct Kept {
     pub patch: Option<PathBuf>,
 }
 
-/// One field two patch lines said differently, in one file or across two. The rounds of a campaign are
-/// folded into one set of corrections, and a field two of them want differently is the run's refusal —
-/// the value it would have written is not knowable from the patches, and whichever it picked would be
-/// the order the files happened to be given in.
+/// One round's answer about a field: what it wants there and where it said so. The value travels with
+/// the place because a campaign settles a disagreement by choosing among the values, and a report that
+/// names only the files sends a reader to open every one of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Side {
+    /// The patch file that said it, or the file the walk was reading when a ledger wrote the fix.
+    pub patch: PathBuf,
+    /// The line of that file it was said on.
+    pub line: u64,
+    /// The raw JSON text it wanted, which is empty when the field is to go.
+    pub value: String,
+    /// Whether this round asked for the field to be taken out rather than written.
+    pub removes: bool,
+}
+
+/// One field of one record that the rounds would not agree about. Two rounds wanting different values is
+/// the common shape and three rounds wanting three is not rare, so the sides are a list: which field is
+/// unsettled is what a campaign counts, and a field said four ways is one field to settle, not three.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Disagree {
     /// The record whose field was said twice, as JSON text.
     pub key_json: String,
-    /// The field the two said differently.
+    /// The field the rounds said differently.
     pub field: String,
-    /// Where the field was said first, as the line and patch file.
-    pub was: (u64, PathBuf),
-    /// Where it was said again, with a value the first does not agree to.
-    pub now: (u64, PathBuf),
+    /// What each round wanted, in the order they said it, beginning with the value the run held.
+    pub sides: Vec<Side>,
 }
 
 impl Disagree {
-    /// The sentence that names both places the field was written, or both of them in one file when the
-    /// rounds disagreeing are lines of the same one.
+    /// The value a side wanted, said the way a report says the absence of one.
+    fn shown(side: &Side) -> String {
+        if side.removes {
+            "the field is to go".to_string()
+        } else {
+            side.value.clone()
+        }
+    }
+
+    /// The line that names the field and the record and counts the ways it was said, followed by one line
+    /// per side naming its file, its line and its value. A field of one record is the unit a reader fixes,
+    /// so it is the unit the report groups by, and the places alone would leave the choice unmade.
     pub fn said(&self) -> String {
         let field = name(&self.field);
-        let key = &self.key_json;
-        if self.was.1 == self.now.1 {
-            format!(
-                "“{}” says two different things about {field} of the record {key} (lines {} and {})",
-                self.was.1.display(),
-                self.was.0,
-                self.now.0
-            )
-        } else {
-            format!(
-                "“{}” line {} and “{}” line {} say two different things about {field} of the record {key}",
-                self.was.1.display(),
-                self.was.0,
-                self.now.1.display(),
-                self.now.0
-            )
+        let mut out = format!(
+            "{field} of the record {} was said {} different ways",
+            self.key_json,
+            how_many(self.sides.len())
+        );
+        for side in &self.sides {
+            out.push_str(&format!(
+                "\n    “{}” line {}: {}",
+                side.patch.display(),
+                side.line,
+                Self::shown(side)
+            ));
+        }
+        out
+    }
+}
+
+/// How many, in the word a sentence would use. Reports of a quarrel meet twos and threes daily and larger
+/// numbers rarely, and a reader scans "three different ways" faster than "3 different ways".
+fn how_many(n: usize) -> String {
+    match n {
+        2 => "two".to_string(),
+        3 => "three".to_string(),
+        4 => "four".to_string(),
+        5 => "five".to_string(),
+        _ => n.to_string(),
+    }
+}
+
+/// The disagreements one walk collected, in the order the rounds first quarrelled, with each field of each
+/// record found once so that a further round adds a side to it instead of a second entry. Grouping is what
+/// keeps the count a report leads with honest about the fields there are.
+#[derive(Default)]
+struct Apart {
+    groups: Vec<Disagree>,
+    at: HashMap<(String, String), usize>,
+}
+
+impl Apart {
+    fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+
+    /// Take note that `field` of this record was asked for in a way the held value does not agree to,
+    /// naming the value the run holds and the one this round wants.
+    fn note(&mut self, key_json: &str, field: &str, held: Side, wanted: Side) {
+        let id = (key_json.to_string(), field.to_string());
+        match self.at.get(&id) {
+            Some(&i) => self.groups[i].sides.push(wanted),
+            None => {
+                self.at.insert(id.clone(), self.groups.len());
+                self.groups.push(Disagree {
+                    key_json: id.0,
+                    field: id.1,
+                    sides: vec![held, wanted],
+                });
+            }
         }
     }
 }
@@ -186,9 +249,9 @@ pub enum Refusal {
     /// or a line of it that is not a patch. One bad line stops the run, because a patch read as though
     /// the line were not there corrects less than the round asked for and says nothing about it.
     Cannot(String),
-    /// Fields two patch lines said differently, in the order the rounds were read. All of them, not the
-    /// first: a campaign whose reader fixes one disagreement only to meet the next on the next run
-    /// spends an hour on what one report tells them about.
+    /// Fields the patch lines said differently, in the order the rounds first quarrelled, each naming
+    /// every value the rounds wanted. All of them, not the first: a campaign whose reader fixes one
+    /// disagreement only to meet the next on the next run spends an hour on what one report tells them.
     Disagree(Vec<Disagree>),
 }
 
@@ -202,8 +265,9 @@ impl Refusal {
     }
 
     /// The refusal in one sentence: a hard refusal says itself, and a disagreement counts the fields and
-    /// the records they belong to. This is what a run reports when it has already handed over every
-    /// disagreement in some other form, so that the count and the list cannot disagree with each other.
+    /// the records they belong to — fields, not pairs of rounds that disagree, because a field three rounds
+    /// want three ways is one thing to settle. This is what a run reports when it has already handed over
+    /// every disagreement in some other form, so that the count and the list cannot disagree with each other.
     pub fn head(&self) -> String {
         match self {
             Refusal::Cannot(e) => e.clone(),
@@ -215,7 +279,7 @@ impl Refusal {
                     .len();
                 let plural = |n: usize| if n == 1 { "" } else { "s" };
                 format!(
-                    "The patches say two different things about {} field{} of {} record{}: the run writes nothing",
+                    "The patches disagree about {} field{} of {} record{}: the run writes nothing",
                     v.len(),
                     plural(v.len()),
                     records,
@@ -652,19 +716,19 @@ pub fn load_many_removals(patches: &[PathBuf], key: &[String]) -> Result<Vec<Fix
 fn read_files(patches: &[PathBuf], key: &[String], removals: bool) -> Result<Vec<Fix>, Refusal> {
     let mut fixes = Vec::new();
     let mut index: BTreeMap<Vec<String>, usize> = BTreeMap::new();
-    let mut apart = Vec::new();
+    let mut apart = Apart::default();
     for one in patches {
         read_patch(one, key, removals, &mut fixes, &mut index, &mut apart)?;
     }
     if apart.is_empty() {
         return Ok(fixes);
     }
-    Err(Refusal::Disagree(apart))
+    Err(Refusal::Disagree(apart.groups))
 }
 
 fn read_one(patches: &Path, key: &[String], removals: bool) -> Result<Vec<Fix>, Refusal> {
     let mut fixes = Vec::new();
-    let mut apart = Vec::new();
+    let mut apart = Apart::default();
     read_patch(
         patches,
         key,
@@ -676,7 +740,7 @@ fn read_one(patches: &Path, key: &[String], removals: bool) -> Result<Vec<Fix>, 
     if apart.is_empty() {
         return Ok(fixes);
     }
-    Err(Refusal::Disagree(apart))
+    Err(Refusal::Disagree(apart.groups))
 }
 
 /// Reads one patch file into the corrections gathered so far. A field two lines of this one file, or
@@ -688,7 +752,7 @@ fn read_patch(
     removals: bool,
     fixes: &mut Vec<Fix>,
     index: &mut BTreeMap<Vec<String>, usize>,
-    apart: &mut Vec<Disagree>,
+    apart: &mut Apart,
 ) -> Result<(), String> {
     let mut file = lines(patches)?;
     let mut line = Vec::new();
@@ -775,7 +839,7 @@ fn add(
     index: &mut BTreeMap<Vec<String>, usize>,
     mut fix: Fix,
     where_: &Path,
-    apart: &mut Vec<Disagree>,
+    apart: &mut Apart,
 ) {
     match index.get(&fix.key) {
         None => {
@@ -797,22 +861,29 @@ fn add(
                         old.fields.push((field, want));
                     }
                     Some(slot) if slot.1 == want => {}
-                    Some(_) => apart.push(Disagree {
-                        key_json: fix.key_json.clone(),
-                        field,
-                        was: place(said, where_),
-                        now: place(asked, where_),
-                    }),
+                    Some(slot) => {
+                        let (was, now) = (told(said, where_, &slot.1), told(asked, where_, &want));
+                        apart.note(&fix.key_json, &field, was, now);
+                    }
                 }
             }
         }
     }
 }
 
-/// The line and patch file to name for a field, which is every mention but one a ledger wrote — a
-/// correction a ledger speaks of has no patch file, and the file the walk is reading stands in.
-fn place(said: (u64, Option<PathBuf>), where_: &Path) -> (u64, PathBuf) {
-    (said.0, said.1.unwrap_or_else(|| where_.to_path_buf()))
+/// The side one round makes about a field: the line and patch file it said it on, and the value it wanted
+/// there. A correction a ledger speaks of has no patch file of its own, so the file the walk is reading
+/// stands in, and a removal has no value to show beyond the fact of asking for it.
+fn told(said: (u64, Option<PathBuf>), where_: &Path, value: &Value) -> Side {
+    Side {
+        patch: said.1.unwrap_or_else(|| where_.to_path_buf()),
+        line: said.0,
+        value: match value {
+            Value::Set(raw) => String::from_utf8_lossy(raw).into_owned(),
+            Value::Remove => String::new(),
+        },
+        removes: matches!(value, Value::Remove),
+    }
 }
 
 /// The corrections that put a file back, read from the ledger of an earlier repair. A change
@@ -3764,14 +3835,14 @@ mod tests {
         let patches = d.path().join("p.jsonl");
         put(&patches, "{\"id\":1,\"q\":\"a\"}\n{\"id\":1,\"q\":\"b\"}\n");
         let e = load(&patches, &[DEFAULT_KEY.into()]).unwrap_err();
-        assert!(e.to_string().contains("two different things"), "{e}");
-        // Both mentions are of one file, so the report says which two lines of it.
+        assert!(e.to_string().contains("two different ways"), "{e}");
+        // The rounds disagreeing are lines of one file, and the report shows what each line wanted, which
+        // is the difference between a reader who settles it here and one who opens the file to find out.
         assert_eq!(e.disagreements().len(), 1);
-        assert!(
-            e.to_string().contains("(lines 1 and 2)"),
-            "{}",
-            e.summary(NAMED)
-        );
+        let said = e.summary(NAMED);
+        for want in ["p.jsonl” line 1: \"a\"", "p.jsonl” line 2: \"b\""] {
+            assert!(said.contains(want), "{want} missing from {said}");
+        }
     }
 
     /// The reason the walk does not stop at the first disagreement: a campaign that learns of one per
@@ -3794,10 +3865,11 @@ mod tests {
         assert_eq!(e.disagreements().len(), 3);
         let said = e.summary(NAMED);
         assert!(
-            said.starts_with("The patches say two different things about 3 fields of 2 records"),
+            said.starts_with("The patches disagree about 3 fields of 2 records"),
             "{said}"
         );
-        assert_eq!(said.lines().count(), 4, "{said}");
+        // Each field named is followed by the two sides it was said with, values included.
+        assert_eq!(said.lines().count(), 1 + 3 * 3, "{said}");
         for want in ["\"q\" of the record {\"id\":1}", "\"r\"", "{\"id\":2}"] {
             assert!(said.contains(want), "{want} missing from {said}");
         }
@@ -3807,6 +3879,55 @@ mod tests {
         assert!(short.contains("3 fields of 2 records"), "{short}");
         assert!(short.ends_with("… and 2 more"), "{short}");
         assert_eq!(short.matches("p1.jsonl").count(), 1, "{short}");
+    }
+
+    /// A field three rounds want three ways is one thing for a campaign to settle, not three, and the two
+    /// pairs that prove it would leave a reader counting fields that are not there. Every value the rounds
+    /// asked for is shown, because choosing among them is the work the report exists to enable.
+    #[test]
+    fn three_rounds_over_one_field_are_one_disagreement_with_three_sides() {
+        let d = dir();
+        let one = d.path().join("p1.jsonl");
+        let two = d.path().join("p2.jsonl");
+        let three = d.path().join("p3.jsonl");
+        put(&one, "{\"id\":1,\"q\":\"X\"}\n");
+        put(&two, "{\"id\":1,\"q\":\"Y\"}\n");
+        put(&three, "{\"id\":1,\"q\":\"Z\"}\n");
+        let e = load_many(&[one, two, three], &[DEFAULT_KEY.into()]).unwrap_err();
+        let apart = e.disagreements();
+        assert_eq!(
+            apart.len(),
+            1,
+            "one field, however many rounds want it differently"
+        );
+        assert_eq!(apart[0].sides.len(), 3, "{apart:?}");
+        let said = e.summary(NAMED);
+        assert!(
+            said.starts_with("The patches disagree about 1 field of 1 record"),
+            "{said}"
+        );
+        assert!(said.contains("three different ways"), "{said}");
+        for want in ["\"X\"", "\"Y\"", "\"Z\""] {
+            assert!(said.contains(want), "{want} missing from {said}");
+        }
+    }
+
+    /// A round that takes a field out and a round that writes a value into it are a disagreement like any
+    /// other, and the one that asks for the removal has no value to show — so it says what it asks for.
+    #[test]
+    fn a_round_that_removes_a_field_says_so_instead_of_showing_a_value() {
+        let d = dir();
+        let one = d.path().join("p1.jsonl");
+        let two = d.path().join("p2.jsonl");
+        put(&one, "{\"id\":1,\"note\":null}\n");
+        put(&two, "{\"id\":1,\"note\":\"kept\"}\n");
+        let e = load_many_removals(&[one, two], &[DEFAULT_KEY.into()]).unwrap_err();
+        let apart = e.disagreements();
+        assert_eq!(apart.len(), 1);
+        assert!(apart[0].sides[0].removes, "{apart:?}");
+        let said = e.summary(NAMED);
+        assert!(said.contains("line 1: the field is to go"), "{said}");
+        assert!(said.contains("line 1: \"kept\""), "{said}");
     }
 
     /// The gap a merge patch closes: a round that left a record holding less than it was asked to say
@@ -3925,9 +4046,12 @@ mod tests {
         let e = load_many_removals(&[first.clone(), second], &[DEFAULT_KEY.into()])
             .unwrap_err()
             .to_string();
-        assert!(e.contains("two different things"), "{e}");
+        assert!(e.contains("two different ways"), "{e}");
         assert!(e.contains("p1.jsonl"), "{e}");
         assert!(e.contains("p2.jsonl"), "{e}");
+        // The round that wants the field gone is named for what it asks rather than for a value.
+        assert!(e.contains("line 1: \"a\""), "{e}");
+        assert!(e.contains("line 1: the field is to go"), "{e}");
         // Read as values, the same two lines are the same disagreement about a field.
         assert!(load_many(&[first, d.path().join("p2.jsonl")], &[DEFAULT_KEY.into()]).is_err());
     }
@@ -4027,7 +4151,10 @@ mod tests {
             .to_string();
         assert!(e.contains("p1.jsonl” line 1"), "{e}");
         assert!(e.contains("p2.jsonl” line 1"), "{e}");
-        assert!(e.contains("two different things"), "{e}");
+        assert!(e.contains("two different ways"), "{e}");
+        // The values are the point of the report: a reader who has them decides there and then.
+        assert!(e.contains("line 1: \"A\""), "{e}");
+        assert!(e.contains("line 1: \"B\""), "{e}");
     }
 
     /// Two rounds of a campaign each leave a ledger, and the oldest one is the only one that

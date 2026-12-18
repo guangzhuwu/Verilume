@@ -682,17 +682,25 @@ fn fail<T>(msg: impl Into<String>) -> Res<T> {
     Err(Fail(msg.into()))
 }
 
-/// Which patch and which line of it a side of a disagreement came from, as JSON.
-fn patch_and_line(side: &(u64, std::path::PathBuf)) -> serde_json::Value {
-    serde_json::json!({"patch": side.1.display().to_string(), "line": side.0})
+/// One side of a disagreement, as JSON: where it was said and what it wanted, which for a removal is the
+/// fact that the field is to go rather than a value. A script settling a quarrel needs the values; places
+/// alone only say which files to open.
+fn side_of(side: &crate::repair::Side) -> serde_json::Value {
+    let patch = side.patch.display().to_string();
+    let line = side.line;
+    match side.removes {
+        true => serde_json::json!({"patch": patch, "line": line, "remove": true}),
+        false => serde_json::json!({"patch": patch, "line": line, "value": side.value}),
+    }
 }
 
-/// Turns a set of patches the loaders refused into the run's failure. Two rounds that want different
-/// values for one field of one record are the refusal a campaign can act on in a single sitting: the
-/// report names every one of them rather than the first the walk happened to find, and with `--json`
-/// each is a record of its own, which is how a script hands them back to the rounds that owe the fix.
-/// In prose the list is capped the way every other report of the run caps its lists, and it is told once
-/// however many files the run names, because the refusal belongs to the patches they were all handed.
+/// Turns a set of patches the loaders refused into the run's failure. Two rounds that want different values
+/// for one field of one record are the refusal a campaign can act on in a single sitting: the report names
+/// every field the rounds quarrel over, with all the values it was given, rather than the first the walk
+/// happened to find. With `--json` each field is a record of its own, which is how a script hands them back
+/// to the rounds that owe the fix. In prose the list of fields is capped the way every other report of the
+/// run caps its lists, and it is told once however many files the run names, because the refusal belongs to
+/// the patches they were all handed.
 fn refused(why: crate::repair::Refusal, out: &mut dyn Write) -> Fail {
     let apart = match why {
         crate::repair::Refusal::Cannot(msg) => return Fail(msg),
@@ -715,8 +723,7 @@ fn refused(why: crate::repair::Refusal, out: &mut dyn Write) -> Fail {
                     "key": serde_json::from_str(&one.key_json)
                         .unwrap_or_else(|_| serde_json::Value::String(one.key_json.clone())),
                     "field": one.field,
-                    "was": patch_and_line(&one.was),
-                    "now": patch_and_line(&one.now),
+                    "said": one.sides.iter().map(side_of).collect::<Vec<_>>(),
                 }
             })
         );
@@ -9570,7 +9577,7 @@ mod tests {
             "--in-place",
         ]);
         assert_eq!(code, 2, "{err}");
-        assert!(err.contains("two different things"), "{err}");
+        assert!(err.contains("two different ways"), "{err}");
         assert!(err.contains("p1.jsonl"), "{err}");
         assert!(err.contains("p3.jsonl"), "{err}");
         assert_eq!(
@@ -11220,7 +11227,7 @@ mod tests {
 
     /// Two rounds that want different values for the same fields: the run names every one of them, which
     /// is the difference between fixing a campaign's rounds in one sitting and rerunning to be told about
-    /// the next. With `--json` each disagreement is a record of its own, with both sides' file and line,
+    /// the next. With `--json` each field is a record of its own, with every side's file, line and value,
     /// and the error carries only the count the records already prove. The prose list is capped like every
     /// other list of the run and lifted by `--all-findings`, which is what a campaign of twenty-five
     /// records that all disagree needs in order to see that the whole folder is at fault.
@@ -11250,11 +11257,13 @@ mod tests {
         let (code, _, err) = asked(&[]);
         assert_eq!(code, 2, "{err}");
         assert!(
-            err.contains("The patches say two different things about 3 fields of 2 records"),
+            err.contains("The patches disagree about 3 fields of 2 records"),
             "{err}"
         );
         assert_eq!(err.matches("of the record {").count(), 3, "{err}");
         assert!(err.contains("\"r\" of the record {\"id\":1}"), "{err}");
+        // The prose names the value each side wanted, which is what a reader decides with.
+        assert!(err.contains("line 1: \"B\""), "{err}");
         let (code, out, err) = asked(&["--json"]);
         assert_eq!(code, 2, "{err}");
         let read: Vec<serde_json::Value> = out
@@ -11265,12 +11274,18 @@ mod tests {
             read.iter().filter_map(|v| v.get("disagree")).collect();
         assert_eq!(apart.len(), 3, "{out}");
         assert!(
-            apart.iter().all(
-                |x| x["was"]["patch"].as_str().unwrap().ends_with("p1.jsonl")
-                    && x["now"]["patch"].as_str().unwrap().ends_with("p2.jsonl")
-            ),
+            apart.iter().all(|x| {
+                let said = x["said"].as_array().expect("one entry per side");
+                said.len() == 2
+                    && said[0]["patch"].as_str().unwrap().ends_with("p1.jsonl")
+                    && said[1]["patch"].as_str().unwrap().ends_with("p2.jsonl")
+            }),
             "{out}"
         );
+        // Both values are in the record, so a script settles the field without opening either round.
+        assert_eq!(apart[0]["said"][0]["value"], serde_json::json!("\"B\""));
+        assert_eq!(apart[0]["said"][1]["value"], serde_json::json!("\"C\""));
+        assert_eq!(apart[1]["said"][0]["value"], serde_json::json!("\"y\""));
         assert_eq!(
             apart
                 .iter()
@@ -11282,7 +11297,7 @@ mod tests {
         );
         assert_eq!(
             read.last().unwrap()["error"].as_str().unwrap(),
-            "The patches say two different things about 3 fields of 2 records: the run writes nothing"
+            "The patches disagree about 3 fields of 2 records: the run writes nothing"
         );
 
         // A campaign whose rounds disagree on every record of it: prose names twenty of them and counts
@@ -11355,11 +11370,14 @@ mod tests {
         ]);
         assert_eq!(code, 2, "{err}");
         assert_eq!(
-            err.matches("The patches say two different things").count(),
+            err.matches("The patches disagree about").count(),
             1,
             "{err}"
         );
         assert_eq!(err.matches("of the record {").count(), 2, "{err}");
+        // The named sides go with the headline, once: two hundred files handed one patch set is one
+        // refusal of that set, not two hundred copies of the same list.
+        assert_eq!(err.matches("line 1: \"B\"").count(), 1, "{err}");
         assert!(out.contains("refused"), "{out}");
         // The machine form is told once too: a script reading the folder's records gets each disagreement
         // once, not once per file it never reached.
@@ -11660,7 +11678,7 @@ mod tests {
             "--in-place",
         ]);
         assert_eq!(code, 2, "{err}");
-        assert!(err.contains("two different things"), "{err}");
+        assert!(err.contains("two different ways"), "{err}");
         assert_eq!(
             std::fs::read(d.path().join("a.jsonl")).unwrap(),
             old.as_slice(),

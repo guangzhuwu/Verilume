@@ -596,9 +596,11 @@ keyboard shortcuts.
   pass over a large file instead of five, and two patches that say different things about one field
   of one record are refused with both files and both lines named instead of settled by the order
   they were read in. The refusal reports the whole set rather than the first the read came to: the
-  count of the fields and the records they belong to, up to twenty of them quoted with both sides'
-  file and line, all of them under `--all-findings`, and with `--json` one `{"disagree": …}` record
-  each. **`--revert` repeated for each ledger** undoes all of those rounds of a file with a single
+  count of the fields and the records they belong to, up to twenty of them quoted with each side's
+  file, line and the value it wanted, all of them under `--all-findings`, and with `--json` one
+  `{"disagree": …}` record each, its `said` array holding every value the rounds asked for. A field
+  three rounds want three ways is one entry naming three sides, because it is one field to settle.
+  **`--revert` repeated for each ledger** undoes all of those rounds of a file with a single
   write, oldest recorded value first, and refuses ledgers written with another key, since one
   write cannot find the records of both. A campaign that keeps its rounds in the ledger it chose,
   rather than in one each file owns, has an undo that answers for one records file: the entries say

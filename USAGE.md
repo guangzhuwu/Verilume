@@ -90,7 +90,8 @@ command's part.
 (`{file, line, offset, text}`, errors as `{"error": …}`); on `repair` it is the one record of
 the run, with its counts, the fields its records gained or lost, and every change — except that a
 repair refused by rounds that disagree writes one `{"disagree": …}` record for every field the rounds
-said differently, and then the error that counts them; on `schema` it is one record per file, on
+said differently, its `said` array naming each round's file, line and value (a round that takes the
+field out says `remove`), and then the error that counts them; on `schema` it is one record per file, on
 `shapediff` one record for the pair, on `keydiff` one record for each finding and then the totals.
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
@@ -176,7 +177,9 @@ records file is read, so a campaign of five rounds is one pass over a big file i
 of five, and two patches about one field of one record are refused with both files named rather
 than resolved by the order they were read in. That refusal names every disagreement the read found
 rather than the first it tripped over: it counts the fields and the records they belong to, quotes
-twenty of them at most with both sides' file and line, and `--all-findings` quotes all. A campaign
+twenty of them at most with each side's file, line and the value it wanted, and `--all-findings` quotes
+all. A field three rounds want three ways is one line naming three sides, since it is one field to
+settle and not three. A campaign
 told of three disagreements in one report fixes three rounds in one sitting instead of rerunning to
 learn of the second. `--revert` is repeated the same way, which puts every
 round of one file back with a single write, oldest recorded value first — ledgers written with a
