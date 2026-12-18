@@ -31,6 +31,7 @@ pub mod file_ops;
 pub mod filter_panel;
 pub mod find_in_files;
 pub mod fold;
+pub mod folder_compare;
 pub mod folder_tree;
 pub mod follow_id;
 pub mod fonts;
@@ -580,6 +581,9 @@ pub struct BigTextApp {
     /// Search → Replace in files…: the files a folder sweep would write, counted before it does, so
     /// the count is what a person agrees to.
     pub repl: replace_in_files::ReplaceUi,
+    /// File → Compare folders…: the names two folders do not agree about, with the row that opens
+    /// the pair, and the one name the other folder lacks.
+    pub cmp: folder_compare::CompareUi,
     /// File → Reconcile a campaign against its ledgers…: what a campaign's rounds left its records
     /// files saying, and the patches that answer the drift.
     pub recon: reconcile::ReconUi,
@@ -1138,6 +1142,7 @@ impl BigTextApp {
             json_fields: json_fields_window::JsonFieldsUi::default(),
             repair: repair_window::RepairUi::default(),
             repl: replace_in_files::ReplaceUi::default(),
+            cmp: folder_compare::CompareUi::default(),
             recon: reconcile::ReconUi::default(),
             json_diff: json_diff_panel::JsonDiffUi::default(),
             diff_pending: None,
@@ -3654,6 +3659,7 @@ impl eframe::App for BigTextApp {
         self.run_command_window(&ctx);
         self.find_in_files_window(&ctx);
         self.replace_in_files_window(&ctx);
+        self.folder_compare_window(&ctx);
         self.switcher_window(&ctx);
         self.portable_window(&ctx);
         self.id_patterns_window(&ctx);

@@ -392,6 +392,20 @@ keyboard shortcuts.
   Archives and compressed files are compared as they are on disk, not unpacked. The Compare two
   texts window switches to it when a file opened on a side looks binary, and File → Compare
   with… does it for a file in the hex view. `bigtext-cli diff-bytes A B [-l]`.
+- **Compare folders** (File → Compare folders…, `Ctrl+Alt+D`, or **Compare folders…** on a folder
+  in the side bar): two folders, and the list of names they do not agree about — different bytes,
+  only in the first, only in the second, a folder where the other has a file, and names neither
+  side could answer for. Names that match are counted and never listed, and a folder one side holds
+  alone is one row saying how many files and bytes it holds, so a `node_modules` left out of a
+  release is a row rather than a screenful. Sizes answer before bytes: a pair that disagrees on
+  length is settled without reading it, and **Sizes only** settles everything that way, so two huge
+  folders answer in seconds having read nothing. A file-name mask, hidden names and the case of
+  names widen or narrow what is paired; the walk is a task in the status bar with its count and
+  Cancel, and a run that stopped for its row limit, its depth limit or its Cancel says which.
+  Click a row to open the pair
+  in the comparison above (bytes when the files hold no text); **Copy across** puts one name the
+  other folder lacks where it belongs, and says so instead of making a second file if the target
+  appeared in the meantime.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other
@@ -965,7 +979,8 @@ keyboard shortcuts.
   click opens a file or expands a folder; a folder is read only when it is expanded, on a worker, so
   a folder of a million files or a slow network drive never stalls the window, and only the rows on
   screen are drawn. **Filter names** narrows the tree to matching names in the folders read so far.
-  Right-click: Find in files here, Replace in files here, Open terminal here, Show in folder, Copy
+  Right-click: Find in files here, Replace in files here, Compare folders (this folder goes in as
+  the first one), Open terminal here, Show in folder, Copy
   path, Open with the default app, and **New file…**, **New folder…**, **Rename…** (the name is
   selected without its extension) and **Move to the Recycle Bin** (the Trash on macOS and Linux,
   after asking), so a mistake can be undone there. A new file opens in a tab; the tabs of renamed

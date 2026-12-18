@@ -8928,6 +8928,120 @@ r-2
             }),
         );
         s(
+            "compare folders lists the names two folders disagree about and copies one across",
+            Box::new(|app, c| {
+                use bigtext::folder_diff::Kind;
+                let root = c.file("fcmp");
+                let one = root.join("one");
+                let two = root.join("two");
+                let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+                let late = c.waited() > Duration::from_secs(20);
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = (|| {
+                            std::fs::create_dir_all(one.join("sub"))?;
+                            std::fs::create_dir_all(two.join("empty"))?;
+                            std::fs::write(one.join("same.txt"), "a\n")?;
+                            std::fs::write(two.join("same.txt"), "a\n")?;
+                            std::fs::write(one.join("diff.txt"), "one\n")?;
+                            std::fs::write(two.join("diff.txt"), "twenty\n")?;
+                            std::fs::write(one.join("bytes.txt"), "aaaa\n")?;
+                            std::fs::write(two.join("bytes.txt"), "aaab\n")?;
+                            std::fs::write(one.join("only1.txt"), "mine\n")?;
+                            std::fs::write(two.join("only2.txt"), "yours\n")?;
+                            std::fs::write(one.join("sub").join("deep.txt"), "d\n")
+                        })();
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_folder_compare();
+                        app.cmp.a = bigtext::file::display_path(&one);
+                        app.cmp.b = bigtext::file::display_path(&two);
+                        app.start_folder_compare();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    // The walk is on a worker, so the answer arrives when it arrives.
+                    1 => {
+                        if app.cmp.busy || app.cmp.done.is_none() {
+                            return if late {
+                                Step::Fail("the comparison did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let d = app.cmp.done.as_ref().unwrap();
+                        let r = &d.rep;
+                        let got = (r.rows.len(), r.differ, r.same, r.only_a, r.only_b, r.read);
+                        // `sub`, which only one folder holds, is one counted row and not two, and
+                        // `same.txt` is answered without leaving a row at all. The two files whose
+                        // sizes agree are the only ones read.
+                        if got != (6, 2, 1, 2, 2, 2) {
+                            return Step::Fail(format!(
+                                "rows/differ/same/only-a/only-b/read {got:?}"
+                            ));
+                        }
+                        if r.cancelled || r.capped {
+                            return Step::Fail(format!(
+                                "the run said it stopped: {:?}",
+                                r.rows.len()
+                            ));
+                        }
+                        if r.clash != 0 || r.unknown != 0 || !r.errors.is_empty() {
+                            return Step::Fail(format!(
+                                "clash {} unknown {} errors {:?}",
+                                r.clash, r.unknown, r.errors
+                            ));
+                        }
+                        if app.cmp.note.contains("Nothing differs") {
+                            return Step::Fail("a note denied the differences it listed".into());
+                        }
+                        app.cmp.filter = Some(Kind::OnlyA);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    // The one name the second folder lacks is copied into it, where it belongs. The
+                    // copy is a file job, so it lands when its worker is done.
+                    2 => {
+                        app.copy_across(&one.join("only1.txt"), &two);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let into = two.join("only1.txt");
+                        if !into.is_file() {
+                            return if late {
+                                Step::Fail("the copy never arrived".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if read(&into) != "mine\n" {
+                            return Step::Fail(format!("{:?} holds {:?}", into, read(&into)));
+                        }
+                        // Asked again, it says so instead of making a second file: the folder changed
+                        // after the list was made, and the row no longer describes it.
+                        app.copy_across(&one.join("only1.txt"), &two);
+                        let said = app.test_error().is_some_and(|e| e.contains("only1.txt"));
+                        app.test_dismiss();
+                        let names = std::fs::read_dir(&two)
+                            .map(|rd| rd.filter_map(|e| e.ok()).count())
+                            .unwrap_or(0);
+                        let _ = std::fs::remove_dir_all(&root);
+                        app.cmp.open = false;
+                        app.cmp.done = None;
+                        app.cmp.filter = None;
+                        check(
+                            said && names == 6,
+                            format!("the repeat said so: {said}, the folder holds {names} names"),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
             "go to file (Ctrl+P): a few letters of a name in the folder open it, at :line",
             Box::new(|app, c| {
                 let tree = c.file("tree");

@@ -45,6 +45,18 @@ All notable changes to BigText. Each release on
   written — and an archive such as a rotated `.gz` is passed over, because putting plain text where
   compressed bytes were leaves a file nothing opens. `--bak` leaves the text that was there beside
   each file it changed, and the next run passes those copies over instead of spending the way back.
+- **Compare folders** (`Ctrl+Alt+D`, or **Compare folders…** on a folder in the side bar): two
+  folders and the list of names they do not agree about — a file with different bytes, a name one
+  folder holds alone, a folder where the other has a file, and a name neither side could answer for.
+  The walk is a task in the status bar with its count and Cancel, and a folder one side holds alone
+  is one counted row rather than a listing of everything inside it. Sizes answer before bytes, so a
+  pair that disagrees on length is never read, and **Sizes only** stops there — two folders of huge
+  files answer in seconds and nothing is read at all. Links are not climbed, and a run that hit its
+  row limit, its depth limit or its Cancel says which instead of returning a short list. Nothing is
+  written by the comparison: **Open both** sends a pair to the side-by-side comparison (bytes for
+  files whose lines make no sense), and **Copy across** puts one missing name into the folder that
+  lacks it — and refuses when the target turned up in the meantime, because that row no longer
+  describes the folders on disk.
 - **A write asks about a file that changed in silence**: an unedited piece of an open file is an
   offset into that file, so saving, Replace on disk, a sort, a column fill or a CSV rewrite all
   replace bytes another program may have written since. Every one of them now checks the file

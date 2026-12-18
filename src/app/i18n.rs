@@ -208,6 +208,7 @@ mod tests {
         "app" / "find_in_files.rs",
         "app" / "replace_in_files.rs",
         "app" / "file_ops.rs",
+        "app" / "folder_compare.rs",
         "app" / "folder_tree.rs",
         "app" / "quick_open.rs",
         "app" / "remote.rs",
@@ -434,6 +435,13 @@ mod tests {
         "Show in folder",
         "Open terminal here",
         "Open with the default app",
+        // What a row of the folder comparison says the name is (folder_compare::kind_word).
+        "Same",
+        "Different",
+        "Only in the first",
+        "Only in the second",
+        "Folder against a file",
+        "Could not be told",
     ];
 
     /// String literals in `span` (escapes resolved).

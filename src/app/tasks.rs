@@ -57,6 +57,8 @@ pub enum TaskOutcome {
     SweepFound(Box<super::replace_in_files::Found>),
     /// What a folder sweep wrote, including the run that was stopped before it finished.
     SweepWritten(Box<super::replace_in_files::Swept>),
+    /// What two folders turned out not to agree about.
+    Folders(Box<super::folder_compare::Done>),
     /// A paste of files and folders into a folder: what it did, and which tabs and listings the
     /// side bar still owes their new places.
     FileJob(Box<super::file_ops::FileJob>),
@@ -166,7 +168,7 @@ impl BigTextApp {
             .map(|t| t.label.clone())
             .unwrap_or_default();
         self.tasks.retain(|t| t.id != id);
-        // A run that ended without an answer of its own still ended. Both of the windows below wait on
+        // A run that ended without an answer of its own still ended. Each of the windows below waits on
         // a worker the status bar can cancel, and a window that disabled its buttons for a run that was
         // cancelled would stay disabled with nothing left to enable it.
         if self.repair.task == Some(id) {
@@ -180,6 +182,10 @@ impl BigTextApp {
         if self.repl.task == Some(id) {
             self.repl.busy = super::replace_in_files::Busy::Idle;
             self.repl.task = None;
+        }
+        if self.cmp.task == Some(id) {
+            self.cmp.busy = false;
+            self.cmp.task = None;
         }
         match outcome {
             TaskOutcome::Done { message, open } => self.notify(message, open),
@@ -204,6 +210,7 @@ impl BigTextApp {
             TaskOutcome::FileJob(j) => self.on_file_job(*j),
             TaskOutcome::SweepFound(f) => self.on_sweep_found(*f),
             TaskOutcome::SweepWritten(s) => self.on_sweep_written(*s),
+            TaskOutcome::Folders(d) => self.on_folders_done(*d),
         }
     }
 

@@ -41,6 +41,7 @@ pub enum Cmd {
     Compare,
     CompareTexts,
     CompareBytes,
+    CompareFolders,
     CompareSideBySide,
     Properties,
     ColumnarInfo,
@@ -227,7 +228,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 153] = [
+    pub const ALL: [Cmd; 154] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -252,6 +253,7 @@ impl Cmd {
         Cmd::Compare,
         Cmd::CompareTexts,
         Cmd::CompareBytes,
+        Cmd::CompareFolders,
         Cmd::CompareSideBySide,
         Cmd::Properties,
         Cmd::ColumnarInfo,
@@ -450,6 +452,7 @@ impl Cmd {
             Cmd::Compare => "Compare with…",
             Cmd::CompareTexts => "Compare two texts…",
             Cmd::CompareBytes => "Compare binary files…",
+            Cmd::CompareFolders => "Compare folders…",
             Cmd::CompareSideBySide => "Compare side by side",
             Cmd::Properties => "Properties…",
             Cmd::ColumnarInfo => "Parquet / Arrow file info…",
@@ -616,6 +619,7 @@ impl Cmd {
             | Cmd::Compare
             | Cmd::CompareTexts
             | Cmd::CompareBytes
+            | Cmd::CompareFolders
             | Cmd::CompareSaved
             | Cmd::CompareBackup
             | Cmd::ApplyPatch
@@ -743,6 +747,7 @@ impl Cmd {
             Cmd::Filter => key(CTRL_SHIFT, Key::F),
             Cmd::FindInFiles => key(CTRL_ALT, Key::F),
             Cmd::ReplaceInFiles => key(CTRL_ALT, Key::H),
+            Cmd::CompareFolders => key(CTRL_ALT, Key::D),
             Cmd::NextLevel => key(Modifiers::NONE, Key::F8),
             Cmd::PrevLevel => key(Modifiers::SHIFT, Key::F8),
             Cmd::FollowId => key(CTRL_SHIFT, Key::I),
@@ -989,6 +994,7 @@ impl BigTextApp {
                 self.compare_texts.open = true;
             }
             Cmd::CompareBytes => self.compare_bytes_dialog(),
+            Cmd::CompareFolders => self.open_folder_compare(),
             Cmd::CompareSaved => self.start_diff_with(super::extras::DiffOther::Saved),
             Cmd::ApplyPatch => self.apply_patch_dialog(),
             Cmd::RepairRecords => self.repair_records(),
@@ -1616,6 +1622,7 @@ impl BigTextApp {
                     Cmd::Compare,
                     Cmd::CompareTexts,
                     Cmd::CompareBytes,
+                    Cmd::CompareFolders,
                 ] {
                     run = run.or(self.item(ui, c));
                 }
