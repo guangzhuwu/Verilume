@@ -25,6 +25,15 @@ All notable changes to BigText. Each release on
   cancelling stops between the items, what already moved stays moved, a cut that did not finish keeps
   its clipboard so it can be pasted again, and the notice says how much was done. The clipboard is
   BigText's own, because a list of files cannot ride in the system's text clipboard.
+- **Replace in files** (`bigtext-cli replace PATTERN REPLACEMENT -r DIR --in-place [--names
+  '*.log;*.gz'] [--bak] [--force]`): one search, every file of a folder that holds a match, and one
+  atomic swap each. A file is read in its own encoding and its new text is streamed to a temp beside
+  it, so a folder of UTF-8 logs and UTF-16 exports is done in one run and no file is ever
+  part-rewritten. A file another program wrote while the run worked is left as that program left it
+  rather than written back over — a sweep of a thousand logs takes minutes, and a log is being
+  written — and an archive such as a rotated `.gz` is passed over, because putting plain text where
+  compressed bytes were leaves a file nothing opens. `--bak` leaves the text that was there beside
+  each file it changed, and the next run passes those copies over instead of spending the way back.
 - **A write asks about a file that changed in silence**: an unedited piece of an open file is an
   offset into that file, so saving, Replace on disk, a sort, a column fill or a CSV rewrite all
   replace bytes another program may have written since. Every one of them now checks the file

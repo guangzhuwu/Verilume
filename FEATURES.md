@@ -468,6 +468,14 @@ keyboard shortcuts.
   The status bar shows **Δ** since the previous timestamped line for the caret's line.
 - **Find in files** (Search, Ctrl+Alt+F): the pattern in every `*.log` (or any pattern) file of a
   folder and its sub-folders, listed as `file:line`; click to open the file there.
+- **Replace in files** (`bigtext-cli replace PATTERN REPLACEMENT -r DIR --in-place [--names
+  '*.log;*.gz'] [--bak] [--force]`): the same Replace All over every file of a folder whose name fits,
+  each read in its own encoding and swapped in with one rename, so a run that stops halfway leaves
+  every file either as it was or as the run made it. A file it will not write is named and passed
+  over rather than written: one that is not text, an archive such as a rotated `.gz`, one its owner
+  marked read-only, and one another program changed while the run worked — a sweep of a thousand logs
+  takes minutes, and a log is being written. `--bak` leaves the text that was there beside each file
+  it changed, and the next run passes those copies over instead of spending the way back.
 - **Saved searches** (★ in the search bar): a pattern with its options, `!` and column under a
   name, applied as a filter with one click.
 - **Brackets and quotes pair themselves in code** (and JSON): `(`, `[`, `{`, `"`, `'` and, where

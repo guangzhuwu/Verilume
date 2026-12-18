@@ -176,11 +176,15 @@ COMMAND --help (or -h) prints only that command's part of this help;
         than the count holds is said on stderr, since its rows per value are
         then a part of the file.
   replace [-i] [-w] [-E] PATTERN REPLACEMENT FILE [-o OUT | --in-place [--bak] [--force]]
+  replace [-i] [-w] [-E] PATTERN REPLACEMENT -r DIR --in-place [--names '*.log;*.gz'] [--bak] [--force]
         Every match replaced by REPLACEMENT as written (with -E: $1, ${name},
         \\n and \\t in it), streamed, keeping the encoding and line breaks;
         --in-place swaps the file atomically (--bak keeps the old one) and
         refuses a file another program changed while it ran or one marked
-        read-only (--force anyway).
+        read-only (--force anyway). -r DIR does the same in every file of a
+        folder whose name fits --names, one swap per file and nothing written
+        of a file it refuses, which it names and passes over; a file another
+        program wrote while the run worked is left as that program left it.
         Exit code 1 when nothing matched.
   saved [--settings FILE]
         The searches saved in BigText (the search bar's star menu);
@@ -188,7 +192,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         are none, 2 when FILE is not a BigText settings file.
   --json on filter, levels, grep, count, stats, replace (with -o or
     --in-place), repair, ledger, saved, keydiff and csv stats gives one JSON
-    record per line ({file, line, offset, text, context}; errors as {\"error\": …}).
+    record per line ({file, line, offset, text, context}; replace --in-place
+    gives {file, replaced}, and with -r one per file it passed over too);
+    errors as {\"error\": …}.
   -- ends the options: a pattern after it may start with a dash.
 
   grep [-i] [-w] [-E] PATTERN FILES... | -r DIR [--names '*.log;*.gz']
@@ -2578,8 +2584,11 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
             "--bak",
             "--force",
         ],
-        &["-o", "--output"],
+        &["-o", "--output", "-r", "--recursive", "--names"],
     )?;
+    if let Some(dir) = a.opt(&["-r", "--recursive"]) {
+        return replace_under(&a, dir, out);
+    }
     let [pattern, replacement, file] = &a.rest[..] else {
         return fail("needs PATTERN, REPLACEMENT and FILE");
     };
@@ -2660,6 +2669,123 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
         writeln!(out, "{count} replaced")?;
     }
     Ok(if count > 0 { 0 } else { 1 })
+}
+
+/// `replace PATTERN REPLACEMENT -r DIR`: the swap one file gets, done in every file of a folder
+/// whose name fits `--names`. Which files, what each one cost and what a refusal means for the exit
+/// code are the command line's; the writing itself is [`crate::replace_files`]'s, shared with the
+/// window, so a file is refused for the same reason in both.
+fn replace_under(a: &Args, dir: &str, out: &mut dyn Write) -> Res<i32> {
+    let [pattern, replacement] = &a.rest[..] else {
+        return fail("needs PATTERN and REPLACEMENT, and the folder with -r DIR");
+    };
+    if !a.flag(&["--in-place"]) {
+        return fail(
+            "-r replaces inside the files it finds: add --in-place, or use grep -r to look first",
+        );
+    }
+    if a.opt(&["-o", "--output"]).is_some() {
+        return fail("-r with -o OUT has no meaning: each file of the folder keeps its own place");
+    }
+    let files = file_list(&[], Some(dir), a.opt(&["--names"]))?;
+    if files.is_empty() {
+        return fail(format!("{dir} holds no file to replace in"));
+    }
+    let q = query(a, pattern);
+    let tpl = if q.regex {
+        crate::replace::Template::new(replacement, true)
+    } else {
+        crate::replace::Template::verbatim(replacement)
+    };
+    let cancel = CancelToken::new();
+    let run = crate::replace_files::replace_paths(
+        &files,
+        &q,
+        &tpl,
+        a.flag(&["--bak"]),
+        a.flag(&["--force"]),
+        &cancel,
+        None,
+    );
+    for c in &run.changes {
+        if json() {
+            writeln!(
+                out,
+                "{}",
+                serde_json::json!({"file": c.path, "replaced": c.hits})
+            )?;
+        } else {
+            writeln!(out, "{} replaced in {}", c.hits, display_path(&c.path))?;
+        }
+    }
+    // The search itself not compiling is the command's mistake rather than the folder's, so it is
+    // said once instead of once per file.
+    let bad = run
+        .passed
+        .iter()
+        .find(|(_, why)| matches!(why, crate::replace_files::Pass::Pattern(_)))
+        .map(|(_, why)| pass_words(why, Path::new("")));
+    for (path, why) in &run.passed {
+        if matches!(why, crate::replace_files::Pass::Pattern(_)) {
+            continue;
+        }
+        if json() {
+            writeln!(
+                out,
+                "{}",
+                serde_json::json!({"file": path, "passed": pass_kind(why)})
+            )?;
+        } else {
+            writeln!(out, "{}", pass_words(why, path))?;
+        }
+    }
+    if let Some(e) = bad {
+        return fail(e);
+    }
+    if run.cancelled {
+        return fail(format!(
+            "stopped after {} {} replaced",
+            run.changes.len(),
+            if run.changes.len() == 1 {
+                "file"
+            } else {
+                "files"
+            }
+        ));
+    }
+    Ok(if run.replacements > 0 { 0 } else { 1 })
+}
+
+/// The machine's word for a reason a run passed a file over with, for `--json`.
+fn pass_kind(why: &crate::replace_files::Pass) -> &'static str {
+    use crate::replace_files::Pass::*;
+    match why {
+        Binary => "binary",
+        Packed => "packed",
+        ReadOnly => "read-only",
+        Pattern(_) => "pattern",
+        Io(_) => "io",
+        Changed(_) => "changed",
+        Cancelled => "cancelled",
+    }
+}
+
+/// Why a file was left as it was, in the words the command line says it in. The engine keeps the
+/// reason as a type; a single file's form of two of these sentences already exists, and a folder is
+/// no place to invent a second one.
+fn pass_words(why: &crate::replace_files::Pass, path: &Path) -> String {
+    use crate::replace_files::Pass::*;
+    match why {
+        Binary => format!("{} is not text; left as it is", display_path(path)),
+        Packed => format!(
+            "{} is an archive BigText unpacks to read; -r writes text, so it is left as it is",
+            display_path(path)
+        ),
+        ReadOnly => read_only_guard(path, false).unwrap_or_default(),
+        Pattern(e) | Io(e) => e.clone(),
+        Changed(stale) => in_place_words(*stale, path),
+        Cancelled => "the run was stopped".into(),
+    }
 }
 
 /// The fields a round moved in one direction: each name with the records it moved in, most-changed
@@ -8142,6 +8268,123 @@ mod tests {
             let words = in_place_words(stale, &path);
             assert!(words.contains("--force"), "{stale:?}: {words}");
         }
+    }
+
+    #[test]
+    fn replace_in_a_folder_writes_every_file_that_holds_a_match() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let a = file(&d, "a.log", b"ERROR one\nERROR two\n");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let b = root.join("sub/b.log");
+        std::fs::write(&b, b"quiet\nERROR three\n").unwrap();
+        let q = file(&d, "quiet.log", b"nothing here\n");
+        let (code, out, err) = run_args(&[
+            "replace",
+            "ERROR",
+            "WARN",
+            "-r",
+            &root.to_string_lossy(),
+            "--names",
+            "*.log",
+            "--in-place",
+        ]);
+        assert_eq!((code, err), (0, String::new()));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert!(lines[0].starts_with("2 replaced in "), "{lines:?}");
+        assert!(lines[1].starts_with("1 replaced in "), "{lines:?}");
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "WARN one\nWARN two\n");
+        assert_eq!(
+            std::fs::read_to_string(&b).unwrap(),
+            "quiet\nWARN three\n",
+            "a folder the walk reached is part of the folder"
+        );
+        // A file without a match is left alone: no write, no backup, nothing new beside it.
+        assert_eq!(std::fs::read_to_string(&q).unwrap(), "nothing here\n");
+        assert_eq!(std::fs::read_dir(root).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn replace_in_a_folder_is_told_twice_before_it_writes() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let a = file(&d, "a.log", b"ERROR\n");
+        // Looking over a folder is grep's job. A run that changes a hundred files has to say so.
+        let (code, out, err) =
+            run_args(&["replace", "ERROR", "WARN", "-r", &root.to_string_lossy()]);
+        assert_eq!(
+            (code, out.as_str(), err.contains("--in-place")),
+            (2, "", true)
+        );
+        // One output for a hundred files has nowhere useful to go.
+        let out_file = root.join("o.txt");
+        let (code, _, err) = run_args(&[
+            "replace",
+            "ERROR",
+            "WARN",
+            "-r",
+            &root.to_string_lossy(),
+            "--in-place",
+            "-o",
+            &out_file.to_string_lossy(),
+        ]);
+        assert_eq!((code, err.contains("-o OUT")), (2, true));
+        // Names that fit nothing are said, rather than answered with a clean run over no file.
+        let (code, _, err) = run_args(&[
+            "replace",
+            "ERROR",
+            "WARN",
+            "-r",
+            &root.to_string_lossy(),
+            "--names",
+            "*.csv",
+            "--in-place",
+        ]);
+        assert_eq!((code, err.contains("no file")), (2, true));
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "ERROR\n");
+        assert!(!out_file.exists());
+    }
+
+    #[test]
+    fn a_folder_run_reports_each_file_in_json_and_leaves_an_archive_be() {
+        use std::io::Write;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let a = file(&d, "a.log", b"ERROR\n");
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        e.write_all(b"ERROR packed\n").unwrap();
+        let gz = file(&d, "old.log.gz", &e.finish().unwrap());
+        let packed = std::fs::read(&gz).unwrap();
+        let (code, out, err) = run_args(&[
+            "replace",
+            "ERROR",
+            "WARN",
+            "-r",
+            &root.to_string_lossy(),
+            "--in-place",
+            "--bak",
+            "--json",
+        ]);
+        assert_eq!((code, err), (0, String::new()));
+        let recs: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 2, "{out}");
+        assert_eq!(recs[0]["replaced"].as_u64(), Some(1));
+        assert_eq!(recs[1]["passed"].as_str(), Some("packed"));
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "WARN\n");
+        assert_eq!(
+            std::fs::read_to_string(format!("{a}.bak")).unwrap(),
+            "ERROR\n",
+            "--bak keeps what the folder held before the run"
+        );
+        assert_eq!(
+            std::fs::read(&gz).unwrap(),
+            packed,
+            "the archive the walk reached is the archive it left"
+        );
     }
 
     #[test]

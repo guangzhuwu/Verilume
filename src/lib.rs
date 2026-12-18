@@ -57,6 +57,7 @@ pub mod redact;
 pub mod remote;
 pub mod repair;
 pub mod replace;
+pub mod replace_files;
 #[cfg(test)]
 mod robustness;
 pub mod s3;

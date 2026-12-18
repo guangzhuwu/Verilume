@@ -45,7 +45,9 @@ bigtext-cli split (--size 100MB | --lines N) FILE [--out-dir DIR] [--csv] [--rep
                                                                 parts; a CSV between records
 bigtext-cli grep [-i] [-w] [-E] PATTERN FILES... | -r DIR      find in files (file:line:text)
 bigtext-cli head [-n N] FILE / tail [-n N] FILE                the first / last N lines
-bigtext-cli replace [-E] PATTERN REPLACEMENT FILE [--in-place [--bak] [--force]]   Replace All, streamed
+bigtext-cli replace [-E] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--in-place [--bak] [--force]]
+                                                                Replace All, streamed; -r does every file
+                                                                of a folder, one atomic swap each
 bigtext-cli saved / filter --saved NAME [--settings FILE]     searches saved in the app
 bigtext-cli slice FILE --lines A-B | --bytes A-B | --from T --to T [--with-header]   a part, by binary search
 bigtext-cli diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q]    a unified diff
@@ -87,7 +89,9 @@ bigtext-cli ask FILE QUESTION... [--plan] [--json]            the AI assistant (
 `bigtext-cli --help` lists every command; `bigtext-cli COMMAND --help` (or `-h`) prints only that
 command's part.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
-(`{file, line, offset, text}`, errors as `{"error": …}`); on `repair` it is the one record of
+(`{file, line, offset, text}`, errors as `{"error": …}`); `replace --in-place` instead gives
+`{file, replaced}`, and with `-r` one record for each file it passed over too, its `passed` naming why
+(`binary`, `packed`, `read-only`, `io`, `changed`); on `repair` it is the one record of
 the run, with its counts, the fields its records gained or lost, and every change — except that a
 repair refused by rounds that disagree writes one `{"disagree": …}` record for every field the rounds
 said differently, its `said` array naming each round's file, line and value (a round that takes the
@@ -103,6 +107,16 @@ the command runs in and its files come back as typed, so `L*.jsonl` and `./L*.js
 rather than two. A name that begins with a dot is skipped the way a shell and the side
 bar skip it, so `.*` or the folder's own name is how a person asks for one; a name that matches no
 file is said as a mistake rather than read as an empty list.
+`replace -r DIR --in-place` does Replace All over a folder rather than in one file: each file whose
+name fits `--names` is read in its own encoding, written to a temp beside it and swapped in with one
+rename, so a run that stops halfway leaves every file either exactly as it was or exactly as the run
+made it. What it will not write is reported and passed over: a file that is not text, an archive such
+as a rotated `.gz` (its bytes are not the text inside them, and plain text put there opens as nothing),
+a file its owner marked read-only, and a file another program changed while the run worked — a sweep
+of a thousand logs takes minutes, and a log is being written. `--bak` leaves `file.bak` beside each
+file it changed, and a later run passes those copies over, since a second sweep that edited them would
+spend the only way back. `--force` writes over the mark and over the newer text alike. Each changed
+file prints one line (`N replaced in FILE`); exit code 1 means nothing matched anywhere.
 `ask` uses the provider set up in the app (or `--provider ID --model M --url URL`, the key from
 the provider's environment variable such as `ANTHROPIC_API_KEY`, or the keychain; `--workspace ID`
 or `ANTHROPIC_WORKSPACE_ID` for an Anthropic organization key not scoped to a workspace): the model plans
