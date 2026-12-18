@@ -19,6 +19,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::codec::json_escape;
+use crate::file::display_path;
 use crate::jobs::{CancelToken, Progress};
 use crate::json::{object_fields, unescape};
 
@@ -1306,6 +1307,291 @@ impl Files {
 /// What a campaign's ledgers say about each records file they hold rounds of, oldest round first.
 pub fn campaign_state(ledgers: &[PathBuf]) -> Result<Campaign, String> {
     Ok(Rounds::read(ledgers)?.state())
+}
+
+/// Where a file the ledger names can still be found: where the ledger spelled it, then under the
+/// folder of the ledger that recorded its rounds, then by its own name in the folder the command runs
+/// in. A ledger written from the root of a repository is read back from beside the records it logged
+/// more often than not, and one write can only name the file it is sure of.
+pub fn campaign_target(named: &Path, ledgers: &[PathBuf]) -> Option<PathBuf> {
+    if named.exists() {
+        return Some(named.to_path_buf());
+    }
+    let base = named.file_name()?;
+    for ledger in ledgers {
+        if let Some(dir) = ledger.parent().filter(|d| !d.as_os_str().is_empty()) {
+            let beside = dir.join(base);
+            if beside.exists() {
+                return Some(beside);
+            }
+        }
+    }
+    let here = Path::new(base);
+    here.exists().then(|| here.to_path_buf())
+}
+
+/// The name a records file is answered by: its own file name without its extension, or the name of the
+/// records inside it when it is kept packed. The patch folder writes a patch under this name and the
+/// repair run reads a folder back by it, so a campaign's patch folder needs no list saying which
+/// patch belongs to which file.
+pub(crate) fn patch_stem(named: &Path) -> String {
+    let inner = match crate::decompress::detect(named) {
+        Some(_) => crate::decompress::inner_name(named),
+        None => named
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    };
+    Path::new(&inner)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The name a patch takes in the folder: the records file's own name with `patch` in it, so `e.jsonl`
+/// gives `e.patch.jsonl`. A records file kept packed gives a plain patch rather than a file whose name
+/// promises a container it does not hold, and two records files of one name in two folders are two
+/// records files, so the second gets `-2` instead of writing over the first.
+fn patch_name(named: &Path, used: &mut std::collections::HashSet<String>) -> String {
+    let stem = patch_stem(named);
+    let mut name = format!("{stem}.patch.jsonl");
+    let mut k = 2;
+    while !used.insert(name.to_lowercase()) {
+        name = format!("{stem}.patch-{k}.jsonl");
+        k += 1;
+    }
+    name
+}
+
+/// The records a campaign left behind, as the patch file that would put them right: the key the record
+/// is found by, and each field spelled as the newest round that wrote it spelled it. The spelling is
+/// kept rather than parsed and written again because a patch is checked against the file byte for byte,
+/// and a value that reads alike but is spelled otherwise (`1.5` for `1.50`) would be a finding the next
+/// audit makes again. A field the rounds took out of the record is left off, because a patch says what
+/// a field should say and never that it should be gone, and a line with nothing left to say is no line
+/// at all.
+fn patch_line(key_json: &str, fields: &[(String, Vec<u8>)]) -> Option<Vec<u8>> {
+    let inner = key_json.trim().strip_prefix('{')?.strip_suffix('}')?.trim();
+    let mut parts: Vec<Vec<u8>> = Vec::new();
+    for (name, raw) in fields {
+        let raw = raw.as_slice().trim_ascii();
+        if raw.is_empty() {
+            continue;
+        }
+        let mut one = serde_json::to_string(name).unwrap_or_default().into_bytes();
+        one.extend_from_slice(b":");
+        one.extend_from_slice(raw);
+        parts.push(one);
+    }
+    // A patch line of nothing but a key is a line --patch refuses, and it would say nothing anyway.
+    if parts.is_empty() {
+        return None;
+    }
+    if !inner.is_empty() {
+        parts.insert(0, inner.as_bytes().to_vec());
+    }
+    let mut line = Vec::from(&b"{"[..]);
+    for (at, part) in parts.iter().enumerate() {
+        if at > 0 {
+            line.push(b',');
+        }
+        line.extend_from_slice(part);
+    }
+    line.push(b'}');
+    Some(line)
+}
+
+/// What [`cut_patch`] wrote about one drifted file, with the two counts that say how much narrower the
+/// patch is than the rounds: the fields it held back because an ordinary patch cannot say a field is to
+/// go, and the nulls it carries for the run told to read them as taking one out.
+pub struct Patch {
+    pub at: PathBuf,
+    pub records: usize,
+    pub held_back: usize,
+    pub removals: usize,
+}
+
+/// The patch a drifted records file needs, written into the folder: one record for each the file
+/// disagrees about, saying what the newest round that wrote the field left there, and — when `merge` was
+/// asked — taking out the fields the rounds took out by naming each with a null, which is the reading
+/// `repair --patches P --merge-patch` gives those bytes. Two counts come back with the file: the fields
+/// the patch holds back because an ordinary patch has no way to say them, and the nulls it carries. A
+/// record the file no longer holds is beyond any patch, which finds its record by key, so a file whose
+/// drift is made of nothing a patch can carry gets no patch file.
+pub fn cut_patch(
+    dir: &Path,
+    state: &crate::repair::FileState,
+    wrong: &[String],
+    used: &mut std::collections::HashSet<String>,
+    force: bool,
+    merge: bool,
+) -> Result<Option<Patch>, String> {
+    let wanted: std::collections::HashSet<&str> = wrong.iter().map(String::as_str).collect();
+    let mut lines: Vec<Vec<u8>> = Vec::new();
+    let mut mute = 0usize;
+    let mut nulls = 0usize;
+    for fix in state
+        .left
+        .iter()
+        .filter(|f| wanted.contains(f.key_json.as_str()))
+    {
+        let mut held: Vec<(String, Vec<u8>)> = Vec::new();
+        for (field, value) in &fix.fields {
+            match value {
+                crate::repair::Value::Set(raw) => held.push((field.clone(), raw.clone())),
+                crate::repair::Value::Remove if merge => {
+                    held.push((field.clone(), b"null".to_vec()));
+                    nulls += 1;
+                }
+                crate::repair::Value::Remove => mute += 1,
+            }
+        }
+        if let Some(line) = patch_line(&fix.key_json, &held) {
+            lines.push(line);
+        }
+    }
+    if lines.is_empty() {
+        return Ok(None);
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("“{}”: {e}", display_path(dir)))?;
+    let at = dir.join(patch_name(&state.file, used));
+    if at.exists() && !force {
+        return Err(format!(
+            "“{}” is already there, which --force writes over",
+            display_path(&at)
+        ));
+    }
+    let temp = crate::save::temp_path_for(&at);
+    let wrote = (|| -> Result<(), String> {
+        let file = crate::save::create_temp(&temp, &at)
+            .map_err(|e| format!("creating “{}”: {e}", display_path(&at)))?;
+        let mut file = std::io::BufWriter::new(file);
+        for line in &lines {
+            file.write_all(line)
+                .and_then(|()| file.write_all(b"\n"))
+                .map_err(|e| format!("writing “{}”: {e}", display_path(&at)))?;
+        }
+        file.flush()
+            .map_err(|e| format!("writing “{}”: {e}", display_path(&at)))
+    })();
+    let moved = wrote.and_then(|()| crate::save::finalize(&temp, &at, false));
+    // A patch cut short corrects some of the records and reads as the whole of them.
+    let _ = std::fs::remove_file(&temp);
+    moved.map_err(|e| format!("writing “{}”: {e}", display_path(&at)))?;
+    Ok(Some(Patch {
+        at,
+        records: lines.len(),
+        held_back: mute,
+        removals: nulls,
+    }))
+}
+
+/// What asking one records file of a campaign about its rounds came to, which is the finding a report
+/// is written from: the file the walk found, whether it still says what its rounds left, whether what
+/// it says instead is what the rounds *found* there, and the patch cut from the drift when a folder was
+/// named to cut into.
+pub struct Recon {
+    /// The file as it was found, which is where [`campaign_target`] put it, or None when the records
+    /// file is not there at all — a campaign that archived its outputs leaves its ledger behind.
+    pub target: Option<PathBuf>,
+    /// Why the file could not be asked, which is a different finding from a file that answers
+    /// differently: a file this run cannot open is a file this run cannot vouch for.
+    pub refused: Option<String>,
+    /// What the file says against what its newest round left, once it was read. None when there was no
+    /// file to read or it could not be opened.
+    pub check: Option<Check>,
+    /// Whether the file says what the rounds found there rather than what they left, which is what an
+    /// undo leaves. Asked only of a file that drifted, because it means reading the file a second time.
+    pub undone: bool,
+    /// The patch cut from the drift, absent when no folder was asked for. `Err` says why nothing was
+    /// written and `Ok(None)` that the drift is made of nothing a patch carries — a record the file
+    /// lost, or the fields an ordinary patch has no way to name.
+    pub patch: Option<Result<Option<Patch>, String>>,
+}
+
+/// What a walk of a campaign asks of each of its records files: the ledgers the rounds came from, the
+/// key their records are found by, and the three rules that decide how much of the finding is named and
+/// what a cut patch may do. One value of it serves every file of the campaign, which is why the
+/// question is asked through it rather than through eight arguments that a window would rebuild per file.
+pub struct ReconAsk<'a> {
+    pub ledgers: &'a [PathBuf],
+    pub key: &'a [String],
+    /// Cut a patch of the drift into this folder, when one was named.
+    pub into: Option<&'a Path>,
+    /// Write a patch over the one already in the folder of that name.
+    pub force: bool,
+    /// Say a removed field with a null, which is the patch a merge run reads back as taking it out.
+    pub merge: bool,
+    /// Name every record that drifted rather than the first few of them.
+    pub every: bool,
+}
+
+/// Ask one records file of a campaign whether it still says what its newest round left there, cutting
+/// the patch that answers the drift into the folder the ask names. Split out of the walk that reports a
+/// whole campaign so that a window can ask the files one at a time, with the progress and the cancelling
+/// of a task of its own, and so that both readings of a campaign's drift go through the one question
+/// rather than through two that may drift apart. `used` holds the patch names the folder has taken, so
+/// that two records files of one name get two patches instead of one written over the other.
+pub fn reconcile_file(
+    state: &FileState,
+    ask: &ReconAsk<'_>,
+    used: &mut std::collections::HashSet<String>,
+) -> Recon {
+    let ReconAsk {
+        ledgers,
+        key,
+        into,
+        force,
+        merge,
+        every,
+    } = *ask;
+    let none = |target: Option<PathBuf>, refused: Option<String>| Recon {
+        target,
+        refused,
+        check: None,
+        undone: false,
+        patch: None,
+    };
+    let Some(at) = campaign_target(&state.file, ledgers) else {
+        return none(None, None);
+    };
+    // The ledger is what a round was willing to sign for, so the file is asked the newest value of
+    // every field the rounds wrote, under no rule: a run that was told not to add a field never
+    // recorded one, so nothing here blames the file for the run's choice.
+    let rule = Rule::default();
+    let check = match if every {
+        verify_every(&at, &state.left, key, rule)
+    } else {
+        verify(&at, &state.left, key, rule)
+    } {
+        Ok(check) => check,
+        Err(why) => return none(Some(at), Some(why)),
+    };
+    if check.is_ok() {
+        return Recon {
+            target: Some(at),
+            refused: None,
+            check: Some(check),
+            undone: false,
+            patch: None,
+        };
+    }
+    // A file that says what the oldest round found rather than what the newest left is a campaign
+    // someone undid, which is a different finding from a value nobody wrote: knowing which of the two
+    // it is decides whether the rounds need rerunning or the ledger needs trusting.
+    let undone = !state.before.is_empty()
+        && verify(&at, &state.before, key, rule).is_ok_and(|earlier| earlier.is_ok());
+    // Asked for, the drift comes with its correction: the newest value of every field of every drifting
+    // record, in the shape a patch takes, so a file whose edits were thrown away can be put back
+    // without reading the ledger by hand.
+    let patch = into.map(|dir| cut_patch(dir, state, &check.wrong, used, force, merge));
+    Recon {
+        target: Some(at),
+        refused: None,
+        check: Some(check),
+        undone,
+        patch,
+    }
 }
 
 /// The rounds several ledgers describe, oldest first and checked against each other, which is what
