@@ -3632,18 +3632,10 @@ fn repair_one(
     // What the run left unwritten because its records disagree with what it was handed. A field the
     // rules held back is missing from this: that is the run doing what it was told, not the patch
     // asking for something the file cannot answer.
-    let unwritten = outcome.novel.len()
-        + outcome.ambiguous.len()
-        + outcome.repeated as usize
-        + match handed {
-            // A key one file of several does not hold is a sibling's record, and only the whole run can
-            // say whether any file of it holds it at all.
-            true => 0,
-            false => outcome.missing.len(),
-        };
+    let unwritten = outcome.unwritten(handed);
     // A file whose every line was refused, or that found no key to write, has nothing to show for the
     // run; one that wrote its changes and refused a field has the changes.
-    let nothing = outcome.applied.is_empty() && outcome.already == 0;
+    let nothing = outcome.took_nothing();
     Ok(Run {
         code: if nothing || (strict && unwritten > 0) {
             1

@@ -351,6 +351,21 @@ All notable changes to BigText. Each release on
   of the status bar, and a cancel caught in its middle says how many files were asked and leaves the window
   free to be asked again. One implementation stands behind both the window and `bigtext-cli repair`, which
   is what keeps a campaign from reading one way on screen and another in a script.
+- **The same window writes a campaign as well as reading it**: **Put the whole campaign back** and
+  **Replay the campaign forward** are `bigtext-cli repair LEDGER… --revert --all-files --in-place` and its
+  `--replay` twin behind two buttons, so the forty files one campaign reached go back or forward without a
+  command per file. The list of files comes out of the rounds themselves, in the order the rounds first
+  named them, and every file is reported on its own row: the records it changed, the ones its round had
+  already left standing, the lines no round spoke of, and the corrections it would not take — named a few
+  at a time with the patch each came from, because a record with no such field, a key standing for two
+  records and a key no longer in the file are three different things to go and correct. A file that is not
+  where its ledgers read it was is counted as missing and a file that cannot be read as refused, which are
+  the two the command line counts apart as well, and a refusal is printed in the engine's own sentence
+  rather than a paraphrase of it, so one folder cannot tell the terminal one story and the window another.
+  A file another program moved while the run worked on it is refused rather than swapped.
+  The run is a worker with the status bar's progress and Cancel, and one caught in its middle reports the
+  files it reached and says that it was cut short. Every open tab holding a file the run moved is read again,
+  and the walk is asked again when anything moved, so the window does not go on showing a drift it wrote away.
 - **A refusal that runs to a page is read where it happened**: the error dialog keeps a long report
   inside itself. Its width is fixed, because a report is laid out by indentation; its text scrolls
   inside a column bounded by the window it opened in, so a short window reads a shorter column with

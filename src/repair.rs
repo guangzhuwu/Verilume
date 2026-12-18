@@ -344,6 +344,33 @@ pub struct Outcome {
     pub kept: Vec<Kept>,
 }
 
+impl Outcome {
+    /// The corrections this file would not take because its records disagree with them: a field the
+    /// record never had, a key that stands for more than one record, a key the file does not hold, and a
+    /// line that named one of the corrected fields twice. A field the run's own rule held back is not
+    /// one of these — holding it is what the rule asked for. `handed` says a key this file does not hold
+    /// was left for a wider run to answer, which is the one case where a missing key is not this file's
+    /// finding: a campaign reading several files at once cannot call a sibling's record a defect of this
+    /// one.
+    pub fn unwritten(&self, handed: bool) -> usize {
+        self.novel.len()
+            + self.ambiguous.len()
+            + self.repeated as usize
+            + match handed {
+                true => 0,
+                false => self.missing.len(),
+            }
+    }
+
+    /// Whether the run has nothing to show for this file: it wrote no change, and it found nothing
+    /// already saying what the corrections say. A file of a campaign is counted by what it did rather
+    /// than by the code its run returned, because a run that wrote its corrections and refused one of
+    /// them is not one that took nothing.
+    pub fn took_nothing(&self) -> bool {
+        self.applied.is_empty() && self.already == 0
+    }
+}
+
 /// What a run takes from its ledgers: the corrections to write and the key they were made with, read back
 /// for an undo and forward for a replay.
 #[derive(Debug)]

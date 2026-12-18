@@ -867,6 +867,22 @@ keyboard shortcuts.
   above on that patch with the records file and the key, so the run a report prints for copying is a click.
   The walk is a worker with the status bar's progress and Cancel: a cancel caught in its middle says how
   many files were asked and leaves the window free to be asked again.
+- **Put the whole campaign back** and **Replay the campaign forward** are that window's two writes, the
+  folder-wide twins of **Put the rounds back**: `repair LEDGER… --revert --all-files --in-place` and its
+  `--replay` behind two buttons, so the forty files one campaign reached go back or on without a command per
+  file. The plan is the rounds', in the order they first named each file, and each file keeps its own row of
+  what the run did to it — records changed, records already standing where the rounds left them, lines no
+  round spoke of, and the corrections the file would not take, named a few at a time with the patch each came
+  from, since a record with no such field, a key of two records and a key no longer in the file are three
+  different things to correct. A file not where its ledgers read it was is counted missing and a file that
+  cannot be read is counted refused, which are the two counts a folder-wide run must not blur into a write,
+  and a refusal is shown in the engine's own sentence rather than a paraphrase, so one folder cannot tell the
+  terminal one story and the screen another. A file another program wrote while its corrections were folded is
+  refused rather than swapped. The run is a worker with progress and Cancel, so a campaign across a folder can
+  be stopped between two files rather than after all of them, and a stopped run names the files it reached and
+  says it was cut short rather than reporting the whole campaign as done. Afterwards a tab holding a file the
+  run moved is re-read and the walk is asked again when anything moved, because the answer the window holds
+  from before the run describes the campaign the run just changed.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold
   it, nulls, number ranges and examples; a line saying how many fields the records do not agree on
   with **Show only those** to list just them, plus the same shape check as `bigtext-cli schema`

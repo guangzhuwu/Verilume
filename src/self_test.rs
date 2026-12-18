@@ -15124,6 +15124,679 @@ r-2
                 Step::Wait
             }),
         );
+        // Both ways a campaign is written from the window. The walk above only reads, and a person who
+        // reconciles a campaign means to put it back or to run it forward again, so the report of a write
+        // answers a different question: what each file took, what it would not swallow, and which file was
+        // not there to be written at all. The counts are the engine's own, which is what lets the command
+        // line walk the same folder in one of the marks below and agree with the window file by file.
+        let mut caught = 0u32;
+        let mut cancel = 0u64;
+        s(
+            "write a campaign from the window: the whole of it back and forward again, the file that went away, the file nobody can read, the file that took nothing, a tab it moved, and a run a cancel cut short",
+            Box::new(move |app, c| {
+                use crate::app::i18n::{set_lang, Lang};
+                use crate::app::reconcile::{written_counts, Did, Direction};
+                use crate::app::same_path;
+                use std::path::{Path, PathBuf};
+
+                // The step reads the window's own sentences, which are the translated ones, so it asks
+                // for the language it quotes rather than the one the machine it runs on happens to speak.
+                set_lang(Lang::En);
+
+                const A0: &str = "{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n";
+                const B0: &str = "{\"id\":1,\"q\":\"c\"}\n";
+                /// What the rounds left, which is what a forward run writes back and a walk calls clean.
+                const A1: &str = "{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"B\"}\n";
+                const B1: &str = "{\"id\":1,\"q\":\"C\"}\n";
+                const P1: &str = "{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"B\"}\n";
+                const P2: &str = "{\"id\":1,\"q\":\"C\"}\n";
+                /// A file of records the campaign's key has no answer for, which is a file that took
+                /// nothing rather than a file that was refused: the difference is what a person fixes.
+                const FOREIGN: &str = "{\"id\":9,\"q\":\"z\"}\n";
+                /// Enough files that a run over them has a middle for the Cancel to be caught in.
+                const WIDE: usize = 300;
+
+                /// One round, run the way the command line runs it, so the ledgers the window reads are
+                /// the ones a campaign really leaves behind rather than a shape the test guessed at.
+                fn round(files: &[PathBuf], patch: &Path, ledger: &Path) -> Result<(), String> {
+                    let mut args: Vec<String> = vec!["repair".into()];
+                    for f in files {
+                        args.push(f.to_string_lossy().into_owned());
+                    }
+                    args.push("--patches".into());
+                    args.push(patch.to_string_lossy().into_owned());
+                    args.push("--ledger".into());
+                    args.push(ledger.to_string_lossy().into_owned());
+                    args.push("--in-place".into());
+                    let (mut out, mut err) = (Vec::new(), Vec::new());
+                    match bigtext::headless::run(&args, &mut out, &mut err) {
+                        0 => Ok(()),
+                        code => Err(format!(
+                            "the round of {} files exited {code}: {}",
+                            files.len(),
+                            String::from_utf8_lossy(&err)
+                        )),
+                    }
+                }
+
+                fn write(path: &Path, text: &str) -> Result<(), String> {
+                    std::fs::write(path, text)
+                        .map_err(|e| format!("writing “{}”: {e}", path.display()))
+                }
+
+                fn said(path: &Path) -> String {
+                    std::fs::read_to_string(path).unwrap_or_default()
+                }
+
+                fn name(path: &Path) -> String {
+                    path.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                }
+
+                /// The active tab's text, once its read has landed. A tab that still shows the old bytes
+                /// is a tab the run did not reach, which is the whole of what the re-read binds.
+                fn shown(app: &mut BigTextApp) -> Option<String> {
+                    let d = doc(app);
+                    (!d.reloading && d.is_ready()).then(|| text(app))
+                }
+
+                /// Which of the three answers a file got, as the counts add them up.
+                fn kind(did: &Did) -> &'static str {
+                    match did {
+                        Did::Missing => "not there",
+                        Did::Refused(_) => "refused",
+                        Did::Wrote(_) => "wrote",
+                    }
+                }
+
+                /// The words one file's refusal was reported in, which are the engine's rather than the
+                /// window's, and None when the run wrote the file instead of being turned away from it.
+                fn refusal(app: &BigTextApp, i: usize) -> Option<String> {
+                    let steps = app.recon.written.as_ref()?.result.as_ref().ok()?;
+                    match &steps.get(i)?.did {
+                        Did::Refused(why) => Some(why.clone()),
+                        _ => None,
+                    }
+                }
+
+                /// One file of the campaign report: what the ledger called it, which of the four answers
+                /// the run gave it, how much of it the run took, and where it was found.
+                type Row = (String, &'static str, usize, Option<PathBuf>);
+
+                /// The report a mark is asserting on: the counts sentence the run closed with, and its
+                /// files in the order the campaign named them, each with how much of it they took. Fails
+                /// the mark that asked for the other direction, so a step cannot read a stale report as
+                /// its own answer.
+                fn report(app: &BigTextApp, want: Direction) -> Result<(String, Vec<Row>), String> {
+                    let got = match app.recon.written.as_ref() {
+                        Some(got) => got,
+                        None => return Err("no campaign run answered".to_string()),
+                    };
+                    if got.direction != want {
+                        return Err(format!("the report left is of {:?}", got.direction));
+                    }
+                    let steps = match &got.result {
+                        Ok(steps) => steps
+                            .iter()
+                            .map(|s| {
+                                let took = match &s.did {
+                                    Did::Wrote(o) => o.applied.len(),
+                                    _ => 0,
+                                };
+                                (name(&s.named), kind(&s.did), took, s.at.clone())
+                            })
+                            .collect(),
+                        Err(e) => return Err(format!("the run was refused whole: {e}")),
+                    };
+                    Ok((written_counts(got), steps))
+                }
+
+                let dir = c.file("camp");
+                let (a, b) = (dir.join("a.jsonl"), dir.join("b.jsonl"));
+                let (p1, p2) = (dir.join("p1.jsonl"), dir.join("p2.jsonl"));
+                let (l1, l2) = (dir.join("l1.jsonl"), dir.join("l2.jsonl"));
+                let ledgers = vec![l1.clone(), l2.clone()];
+                let wide = c.file("campwide");
+                let many: Vec<PathBuf> = (0..WIDE).map(|n| wide.join(format!("f{n}.jsonl"))).collect();
+                let (wl, wp) = (wide.join("l.jsonl"), wide.join("p.jsonl"));
+                // The frames of a run are asked one at a time, so every mark below is entered with the
+                // window free — except the one that catches a run in flight to cancel it.
+                if app.recon.busy && c.mark != 11 {
+                    return if c.over(Duration::from_secs(40)) {
+                        Step::Fail(format!(
+                            "the window is still waiting on “{}”",
+                            app.recon.doing
+                        ))
+                    } else {
+                        Step::Wait
+                    };
+                }
+                if c.first() {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    let _ = std::fs::remove_dir_all(&wide);
+                    let made = std::fs::create_dir_all(&dir)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| write(&a, A0))
+                        .and_then(|()| write(&b, B0))
+                        .and_then(|()| write(&p1, P1))
+                        .and_then(|()| write(&p2, P2));
+                    let rounds = made
+                        .and_then(|()| round(&[a.clone(), b.clone()], &p1, &l1))
+                        .and_then(|()| round(std::slice::from_ref(&b), &p2, &l2));
+                    if let Err(e) = rounds {
+                        return Step::Fail(e);
+                    }
+                    // The fixture is only a campaign if the rounds left what the marks below read.
+                    if (said(&a), said(&b)) != (A1.to_string(), B1.to_string()) {
+                        return Step::Fail(format!(
+                            "the campaign left {} and {}",
+                            said(&a).replace('\n', "|"),
+                            said(&b).replace('\n', "|")
+                        ));
+                    }
+                    app.open_reconcile(ledgers);
+                    c.mark_now();
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                match c.mark {
+                    // The campaign is clean before anyone writes it, and both of the write buttons are
+                    // within reach. Then the folder is taken away, which is the state the run has to
+                    // refuse rather than write nothing and say so blandly.
+                    1 => {
+                        let t = app.recon.totals.unwrap_or_default();
+                        if (t.files, t.holds, t.drift, t.gone, t.refused) != (2, 2, 0, 0, 0) {
+                            return Step::Fail(format!("a campaign nobody wrote read as {t:?}"));
+                        }
+                        if app.recon.written.is_some() {
+                            return Step::Fail("a window that was only opened reports a run".into());
+                        }
+                        if app.recon.seen.back.is_none() || app.recon.seen.on.is_none() {
+                            return Step::Fail(format!(
+                                "the campaign buttons drew {:?} back and {:?} forward",
+                                app.recon.seen.back, app.recon.seen.on
+                            ));
+                        }
+                        if app.recon.ledgers.len() != 2 {
+                            return Step::Fail(format!("the window holds {:?}", app.recon.ledgers));
+                        }
+                        app.recon.ledgers = Vec::new();
+                        c.mark_now();
+                        c.mark = 2;
+                    }
+                    // Asked with no ledgers, the run says which question it could not answer, and the
+                    // window is left free to be asked again rather than waiting on nothing.
+                    2 => {
+                        let here = match app.recon.seen.back {
+                            Some(r) => r,
+                            None => {
+                                return if c.over(Duration::from_secs(8)) {
+                                    Step::Fail("the window drew no campaign button".into())
+                                } else {
+                                    Step::Wait
+                                };
+                            }
+                        };
+                        c.click(here.center(), NONE);
+                        c.mark_now();
+                        c.mark = 3;
+                    }
+                    3 => {
+                        let words = match app.test_error() {
+                            Some(e) => e,
+                            None => {
+                                return if c.over(Duration::from_secs(8)) {
+                                    Step::Fail("a run with no ledgers stayed out of the dialog".into())
+                                } else {
+                                    Step::Wait
+                                };
+                            }
+                        };
+                        if !words.contains("Choose the ledgers of the campaign first.") {
+                            return Step::Fail(format!("the run without ledgers said: {words}"));
+                        }
+                        if app.recon.busy || app.recon.task.is_some() || app.recon.written.is_some() {
+                            return Step::Fail(format!(
+                                "the refused run left busy {} on task {:?}",
+                                app.recon.busy, app.recon.task
+                            ));
+                        }
+                        app.test_dismiss();
+                        app.recon.ledgers = ledgers;
+                        // A tab on one of the campaign's files, which the write has to follow: the file
+                        // moves under a table that is showing it, and the report says it was written.
+                        app.open_path(b.clone());
+                        c.mark_now();
+                        c.mark = 4;
+                    }
+                    // The whole campaign back: what the rounds found, in every file they name.
+                    4 => {
+                        if shown(app).is_none() {
+                            return if c.over(Duration::from_secs(20)) {
+                                Step::Fail("the tab on the campaign's file never opened".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if text(app) != B1 {
+                            return Step::Fail(format!("the tab opened on {}", text(app).replace('\n', "|")));
+                        }
+                        let here = match app.recon.seen.back {
+                            Some(r) => r,
+                            None => {
+                                return if c.over(Duration::from_secs(8)) {
+                                    Step::Fail("the campaign buttons moved out of reach".into())
+                                } else {
+                                    Step::Wait
+                                };
+                            }
+                        };
+                        c.click(here.center(), NONE);
+                        c.mark_now();
+                        c.mark = 5;
+                    }
+                    5 => {
+                        let (words, steps) = match report(app, Direction::Back) {
+                            Ok(got) => got,
+                            Err(e) => return Step::Fail(e),
+                        };
+                        let want = bigtext::repair::CampaignCounts {
+                            settled: 2,
+                            nothing: 0,
+                            missing: 0,
+                            refused: 0,
+                            unwritten: 0,
+                        };
+                        if app.recon.written.as_ref().unwrap().counts != want {
+                            return Step::Fail(format!(
+                                "a campaign put back counts itself {:?}",
+                                app.recon.written.as_ref().unwrap().counts
+                            ));
+                        }
+                        if !words.contains("2 put back")
+                            || !words.contains("0 took nothing")
+                            || !words.contains("0 are not there")
+                            || !words.contains("0 refused")
+                        {
+                            return Step::Fail(format!("the counts of a put back: {words}"));
+                        }
+                        if steps
+                            != vec![
+                                ("a.jsonl".to_string(), "wrote", 2, Some(a.clone())),
+                                ("b.jsonl".to_string(), "wrote", 1, Some(b.clone())),
+                            ]
+                        {
+                            return Step::Fail(format!("the files of a put back: {steps:?}"));
+                        }
+                        if (said(&a), said(&b)) != (A0.to_string(), B0.to_string()) {
+                            return Step::Fail(format!(
+                                "the disk says {} and {}",
+                                said(&a).replace('\n', "|"),
+                                said(&b).replace('\n', "|")
+                            ));
+                        }
+                        // The status bar's notice is the run's own sentence, and it outlives the walk the
+                        // run asked for, which takes the window's note over with its answer about now.
+                        if !app
+                            .announcement
+                            .as_deref()
+                            .is_some_and(|told| told == words)
+                        {
+                            return Step::Fail(format!(
+                                "the notice says {:?}",
+                                app.announcement.as_deref().unwrap_or_default()
+                            ));
+                        }
+                        if app.recon.note == words {
+                            return Step::Fail("the run's report was never asked about again".into());
+                        }
+                        // The file it wrote is the file a tab is showing, and the tab read it again.
+                        if shown(app).as_deref() != Some(B0) {
+                            return Step::Fail(format!(
+                                "the tab still says {}",
+                                shown(app).unwrap_or_default().replace('\n', "|")
+                            ));
+                        }
+                        // What the files say now that they are back is that they were put back, which is
+                        // the answer a walk gives apart from a hand edit.
+                        let undone: Vec<bool> = app
+                            .recon
+                            .rows
+                            .iter()
+                            .map(|r| r.found.undone && r.found.target.is_some())
+                            .collect();
+                        if undone != vec![true, true] {
+                            return Step::Fail(format!("a campaign put back walks as {undone:?}"));
+                        }
+                        let here = match app.recon.seen.on {
+                            Some(r) => r,
+                            None => return Step::Fail("the forward button vanished".into()),
+                        };
+                        c.click(here.center(), NONE);
+                        c.mark_now();
+                        c.mark = 6;
+                    }
+                    // And forward again, which is the other half of the pair and the one a replay reads.
+                    6 => {
+                        let (words, steps) = match report(app, Direction::Forward) {
+                            Ok(got) => got,
+                            Err(e) => return Step::Fail(e),
+                        };
+                        if !words.contains("2 replayed") {
+                            return Step::Fail(format!("the counts of a replay: {words}"));
+                        }
+                        if steps.iter().map(|s| (s.1, s.2)).collect::<Vec<_>>()
+                            != vec![("wrote", 2), ("wrote", 1)]
+                        {
+                            return Step::Fail(format!("the files of a replay: {steps:?}"));
+                        }
+                        if (said(&a), said(&b)) != (A1.to_string(), B1.to_string()) {
+                            return Step::Fail("a forward run did not leave the campaign standing".into());
+                        }
+                        if shown(app).as_deref() != Some(B1) {
+                            return Step::Fail("the tab did not follow the file forward".into());
+                        }
+                        let id = doc(app).id;
+                        app.close_tab(id, true);
+                        // A file of the campaign that has been archived away: the run still says which
+                        // one it could not write, and still writes the other.
+                        if let Err(e) = std::fs::remove_file(&b).map_err(|e| e.to_string()) {
+                            return Step::Fail(e);
+                        }
+                        let here = match app.recon.seen.back {
+                            Some(r) => r,
+                            None => return Step::Fail("the back button vanished".into()),
+                        };
+                        c.click(here.center(), NONE);
+                        c.mark_now();
+                        c.mark = 7;
+                    }
+                    7 => {
+                        let (words, steps) = match report(app, Direction::Back) {
+                            Ok(got) => got,
+                            Err(e) => return Step::Fail(e),
+                        };
+                        if steps != vec![
+                            ("a.jsonl".to_string(), "wrote", 2, Some(a.clone())),
+                            ("b.jsonl".to_string(), "not there", 0, None),
+                        ] {
+                            return Step::Fail(format!("a file that went away: {steps:?}"));
+                        }
+                        if !words.contains("1 put back") || !words.contains("1 are not there") {
+                            return Step::Fail(format!("the counts of a gone file: {words}"));
+                        }
+                        if app.recon.written.as_ref().unwrap().counts.missing != 1 {
+                            return Step::Fail("a file nobody could write was not counted as missing".into());
+                        }
+                        if said(&a) != A0 || b.exists() {
+                            return Step::Fail("the run wrote the file that was there anyway wrongly".into());
+                        }
+                        // The file put back is the file the ledger still names, so the plan is unchanged;
+                        // now the other answer: a file that is there and cannot be read at all.
+                        let broke = std::fs::remove_dir(&a)
+                            .or_else(|_| std::fs::remove_file(&a))
+                            .map_err(|e| e.to_string())
+                            .and_then(|()| std::fs::create_dir(&a).map_err(|e| e.to_string()))
+                            .and_then(|()| write(&b, B1));
+                        if let Err(e) = broke {
+                            return Step::Fail(e);
+                        }
+                        let here = match app.recon.seen.back {
+                            Some(r) => r,
+                            None => return Step::Fail("the back button vanished again".into()),
+                        };
+                        c.click(here.center(), NONE);
+                        c.mark_now();
+                        c.mark = 8;
+                    }
+                    // A refusal is the engine's own sentence, kept whole, and the command line walks the
+                    // same folder in the mark below and prints the same words for the same file.
+                    8 => {
+                        let (words, steps) = match report(app, Direction::Back) {
+                            Ok(got) => got,
+                            Err(e) => return Step::Fail(e),
+                        };
+                        if steps.first().map(|s| (&s.1, &s.3)) != Some((&"refused", &Some(a.clone()))) {
+                            return Step::Fail(format!("the unreadable file: {steps:?}"));
+                        }
+                        let why = match refusal(app, 0) {
+                            Some(why) => why,
+                            None => return Step::Fail("the unreadable file was not refused".to_string()),
+                        };
+                        if !why.contains("a.jsonl") || !why.contains("directory") {
+                            return Step::Fail(format!("the refusal of a folder: {why}"));
+                        }
+                        if !words.contains("1 put back") || !words.contains("1 refused") {
+                            return Step::Fail(format!("the counts of a refusal: {words}"));
+                        }
+                        if app.recon.written.as_ref().unwrap().counts.refused != 1 {
+                            return Step::Fail("a refused file is not in the refused count".into());
+                        }
+                        if steps.get(1).map(|s| (s.1, s.2)) != Some(("wrote", 1)) {
+                            return Step::Fail(format!("the other file of a refusal: {steps:?}"));
+                        }
+                        if said(&b) != B0 {
+                            return Step::Fail("a run that refused one file wrote the other wrongly".into());
+                        }
+                        // The same folder, the same engine: the command line names the file the same way
+                        // and counts it the same way, which is the point of keeping the decision there.
+                        let (mut out, mut err) = (Vec::new(), Vec::new());
+                        let code = bigtext::headless::run(
+                            &[
+                                "repair".to_string(),
+                                "--revert".to_string(),
+                                l1.to_string_lossy().into_owned(),
+                                "--revert".to_string(),
+                                l2.to_string_lossy().into_owned(),
+                                "--all-files".to_string(),
+                                "--verify".to_string(),
+                            ],
+                            &mut out,
+                            &mut err,
+                        );
+                        let printed = String::from_utf8_lossy(&err).into_owned();
+                        let line = why.lines().next().unwrap_or_default();
+                        if code != 2 || !printed.contains(line) {
+                            return Step::Fail(format!(
+                                "the command line walked the refusal as {code}: {printed} / window: {line}"
+                            ));
+                        }
+                        let tidy = std::fs::remove_dir(&a)
+                            .map_err(|e| e.to_string())
+                            .and_then(|()| write(&a, A0))
+                            .and_then(|()| write(&b, FOREIGN));
+                        if let Err(e) = tidy {
+                            return Step::Fail(e);
+                        }
+                        let here = match app.recon.seen.back {
+                            Some(r) => r,
+                            None => return Step::Fail("the back button vanished twice".into()),
+                        };
+                        c.click(here.center(), NONE);
+                        c.mark_now();
+                        c.mark = 9;
+                    }
+                    // The third answer: a file that was reached and took nothing, said apart from the one
+                    // that took all of it. Nothing moved anywhere, so no walk was asked afterwards and the
+                    // window's note is still the run's own sentence.
+                    9 => {
+                        let (words, steps) = match report(app, Direction::Back) {
+                            Ok(got) => got,
+                            Err(e) => return Step::Fail(e),
+                        };
+                        if steps != vec![
+                            ("a.jsonl".to_string(), "wrote", 0, Some(a.clone())),
+                            ("b.jsonl".to_string(), "wrote", 0, Some(b.clone())),
+                        ] {
+                            return Step::Fail(format!("a run that took nothing: {steps:?}"));
+                        }
+                        let held: Vec<usize> = app
+                            .recon
+                            .written
+                            .as_ref()
+                            .unwrap()
+                            .result
+                            .as_ref()
+                            .unwrap()
+                            .iter()
+                            .map(|s| match &s.did {
+                                Did::Wrote(o) => o.unwritten(false),
+                                _ => 0,
+                            })
+                            .collect();
+                        if held != vec![0, 1] {
+                            return Step::Fail(format!("what each file would not take: {held:?}"));
+                        }
+                        if !words.contains("1 took nothing") || !words.contains("1 put back") {
+                            return Step::Fail(format!("the counts of a file that took nothing: {words}"));
+                        }
+                        // The correction the file would not swallow is counted for the campaign, not only
+                        // in its own report, because the one line a person reads is the campaign's.
+                        if app.recon.written.as_ref().unwrap().counts.unwritten != 1 {
+                            return Step::Fail(format!(
+                                "the campaign counts its held corrections as {:?}",
+                                app.recon.written.as_ref().unwrap().counts
+                            ));
+                        }
+                        if app.recon.note != words {
+                            return Step::Fail(format!(
+                                "a run that moved nothing asked the walk anyway: {}",
+                                app.recon.note
+                            ));
+                        }
+                        // The campaign a cancel is caught on: one round over many records files, which is
+                        // what writing a whole campaign actually looks like.
+                        let made = std::fs::create_dir_all(&wide).map_err(|e| e.to_string()).and_then(
+                            |()| {
+                                for (n, f) in many.iter().enumerate() {
+                                    write(f, &format!("{{\"id\":1,\"q\":\"{n}\"}}\n"))?;
+                                }
+                                write(&wp, "{\"id\":1,\"q\":\"X\"}\n")
+                            },
+                        );
+                        if let Err(e) = made.and_then(|()| round(&many, &wp, &wl)) {
+                            return Step::Fail(e);
+                        }
+                        app.recon.ledgers = vec![wl.clone()];
+                        c.mark_now();
+                        c.mark = 10;
+                    }
+                    // A fresh frame, because one ledger and two draw the window at different heights.
+                    10 => {
+                        if app.recon.seen.back.is_none() {
+                            return if c.over(Duration::from_secs(8)) {
+                                Step::Fail("the window drew no button to write the wide campaign".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.mark = 11;
+                    }
+                    11 => {
+                        let here = match app.recon.seen.back {
+                            Some(r) => r,
+                            None => return Step::Fail("the wide campaign drew no button".into()),
+                        };
+                        if !app.recon.busy {
+                            if caught >= 6 {
+                                return Step::Fail(format!(
+                                    "none of the {caught} cancels reached a run over {WIDE} files in flight"
+                                ));
+                            }
+                            caught += 1;
+                            c.click(here.center(), NONE);
+                            c.mark_now();
+                            return Step::Wait;
+                        }
+                        let id = match app.recon.task {
+                            Some(id) => id,
+                            None => return Step::Fail("a run left the window busy with no task".into()),
+                        };
+                        cancel = id;
+                        if !app.recon.doing.contains("campaign") {
+                            return Step::Fail(format!("the status bar calls it “{}”", app.recon.doing));
+                        }
+                        let Some(task) = app.tasks.iter().find(|t| t.id == id) else {
+                            return Step::Fail(format!("run {id} was not in the status bar to cancel"));
+                        };
+                        task.cancel.cancel();
+                        c.mark_now();
+                        c.mark = 12;
+                    }
+                    // The cut short run is the report that has to say so: how far it got, which files it
+                    // left alone, and the window given back to whoever asked.
+                    12 => {
+                        let got = match app.recon.written.as_ref() {
+                            Some(got) => got,
+                            None => return Step::Fail("the cancelled run left no report".into()),
+                        };
+                        if !got.partial {
+                            return Step::Fail("a run cut short reports itself as finished".into());
+                        }
+                        let steps = match &got.result {
+                            Ok(steps) => steps,
+                            Err(e) => return Step::Fail(format!("the cancelled run: {e}")),
+                        };
+                        let n = steps.len();
+                        if n == 0 || n >= WIDE {
+                            return Step::Fail(format!("a run of {WIDE} files reached {n} of them"));
+                        }
+                        let want = bigtext::repair::CampaignCounts {
+                            settled: n,
+                            nothing: 0,
+                            missing: 0,
+                            refused: 0,
+                            unwritten: 0,
+                        };
+                        if got.counts != want {
+                            return Step::Fail(format!("the counts of a cancelled run {:?}", got.counts));
+                        }
+                        // The report is the plan's first n files, because a run that was stopped writes no
+                        // file it had not been told about and names no file it did not reach.
+                        if steps
+                            .iter()
+                            .enumerate()
+                            .any(|(i, s)| name(&s.named) != format!("f{i}.jsonl"))
+                        {
+                            return Step::Fail("a cancelled run reported files the plan had not reached".into());
+                        }
+                        if app.recon.busy
+                            || app.recon.task.is_some()
+                            || app.tasks.iter().any(|t| t.id == cancel)
+                        {
+                            return Step::Fail(format!(
+                                "cancelling run {cancel} left the window waiting on {:?}",
+                                app.recon.task
+                            ));
+                        }
+                        // Half a campaign is the state a person has to be able to find: the files it wrote
+                        // say what the rounds found, and the next one still says what they left.
+                        if !said(&many[n]).contains("\"X\"")
+                            || !said(&many[0]).contains("\"q\":\"0\"")
+                        {
+                            return Step::Fail(format!(
+                                "the run reached {n} files: {} says {}, {} says {}",
+                                name(&many[0]),
+                                said(&many[0]).replace('\n', "|"),
+                                name(&many[n]),
+                                said(&many[n]).replace('\n', "|")
+                            ));
+                        }
+                        if !same_path(steps[0].at.as_ref().unwrap(), &many[0]) {
+                            return Step::Fail("the run wrote a file other than the one the ledger named".into());
+                        }
+                        app.recon.open = false;
+                        return check(
+                            app.test_error().is_none() && app.repair.landed.is_none(),
+                            "the campaign run left a dialog or a landing behind",
+                        );
+                    }
+                    other => return Step::Fail(format!("ran past its marks to {other}")),
+                }
+                Step::Wait
+            }),
+        );
         s(
             "light theme off",
             Box::new(|_app, c| {

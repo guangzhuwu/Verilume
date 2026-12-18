@@ -552,3 +552,20 @@ someone undid. **Patch folder** cuts one patch per drifted file, which **Repair 
 the window above with the records file and the key the rounds used; **Show patch** opens the folder where
 it lies. The walk shows its progress in the status bar and can be cancelled there, which stops it where it
 stands and says how many files were asked.
+
+The same window writes the campaign too. **Put the whole campaign back** runs every file its ledgers name
+through the undo their rounds describe, and **Replay the campaign forward** runs them to what those rounds left, so a
+folder of records files goes back or on without one command per file. The files come from the rounds, in the order the
+rounds first named them. Each one gets its own row: how many records the run changed, how many the file already said,
+how many lines no round spoke of, and how many corrections the file would not take — the last named a few at a time,
+with the patch each came from, because a record with no such field, a key standing for two records and a key no
+longer in the file are three different things to go and correct. A file that is not where its ledgers read it was
+counts as missing and a file that cannot be read as refused, and the refusal is printed in the words the engine
+itself uses, which are the words `bigtext-cli` prints for the same folder. A file another program wrote while its
+corrections were being folded is refused rather than swapped, so nothing of it is guessed at.
+
+The run is a worker with the progress bar and the Cancel button of the status bar: a cancel caught in its middle
+reports the files it reached and says the run was cut short. Afterwards every open tab holding a file the run moved
+is read again, and the window asks the walk again when anything moved, so it does not go on showing a drift it has
+just written away. Pressing either button before any ledger is chosen writes nothing and says to choose the
+ledgers of the campaign first, because a run over an empty folder of rounds would report a campaign it never ran.

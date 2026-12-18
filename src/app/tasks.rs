@@ -51,6 +51,8 @@ pub enum TaskOutcome {
     Repair(Box<super::repair_window::Run>),
     /// A walk of a campaign's ledgers: what its records files say now, and what patches were cut.
     Reconcile(Box<super::reconcile::Walk>),
+    /// A campaign run over every file of its ledgers: what it did to each one, file by file.
+    CampaignWritten(Box<super::reconcile::Written>),
 }
 
 pub struct TempTable {
@@ -187,6 +189,7 @@ impl BigTextApp {
             TaskOutcome::Remote(r) => self.open_remote_done(*r),
             TaskOutcome::Repair(r) => self.on_repair_done(*r),
             TaskOutcome::Reconcile(w) => self.on_reconcile_done(*w),
+            TaskOutcome::CampaignWritten(w) => self.on_campaign_written(*w),
         }
     }
 
