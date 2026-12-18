@@ -176,15 +176,18 @@ COMMAND --help (or -h) prints only that command's part of this help;
         than the count holds is said on stderr, since its rows per value are
         then a part of the file.
   replace [-i] [-w] [-E] PATTERN REPLACEMENT FILE [-o OUT | --in-place [--bak] [--force]]
-  replace [-i] [-w] [-E] PATTERN REPLACEMENT -r DIR --in-place [--names '*.log;*.gz'] [--bak] [--force]
+  replace [-i] [-w] [-E] PATTERN REPLACEMENT -r DIR --in-place
+          [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--bak] [--force]
         Every match replaced by REPLACEMENT as written (with -E: $1, ${name},
         \\n and \\t in it), streamed, keeping the encoding and line breaks;
         --in-place swaps the file atomically (--bak keeps the old one) and
         refuses a file another program changed while it ran or one marked
         read-only (--force anyway). -r DIR does the same in every file of a
-        folder whose name fits --names, one swap per file and nothing written
-        of a file it refuses, which it names and passes over; a file another
-        program wrote while the run worked is left as that program left it.
+        folder whose name fits --names and no --except rule holds back, one swap
+        per file and nothing written of a file it refuses, which it names and
+        passes over; a file another program wrote while the run worked is left as
+        that program left it. A folder named in --except is not entered, which is
+        how a vendor tree stays out of a sweep.
         Exit code 1 when nothing matched.
   saved [--settings FILE]
         The searches saved in BigText (the search bar's star menu);
@@ -197,13 +200,15 @@ COMMAND --help (or -h) prints only that command's part of this help;
     errors as {\"error\": …}.
   -- ends the options: a pattern after it may start with a dash.
 
-  grep [-i] [-w] [-E] PATTERN FILES... | -r DIR [--names '*.log;*.gz']
+  grep [-i] [-w] [-E] PATTERN FILES... | -r DIR [--names '*.log'] [--except 'vendor']
         Find in files without a window: file:line:text for every line with a
         match, over files, *.log patterns or a folder (compressed files are
-        unpacked on the way).
+        unpacked on the way). --names picks the folder's files and --except
+        keeps names out of the walk, a folder named there not being entered.
   filter, count and levels take several FILES, *.log names and -r DIR
-    [--names] too (file: before each output line; count gives each file's
-    count and a total), and --out-dir DIR for one name.filtered.ext per input.
+    [--names] [--except] too (file: before each output line; count gives each
+    file's count and a total), and --out-dir DIR for one name.filtered.ext per
+    input.
 
   head [-n N] FILE [-o OUT]
   tail [-n N] FILE [-o OUT]
@@ -468,8 +473,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         them holds, or, under --all-files, when a file the ledgers named could not be
         put back.
 
-  ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force]
-        [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
+  ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']]
+        [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings]
+        [--patch-dir DIR] [--merge-patch]
         Reads what --ledger FILE recorded, without opening the records
         file: the file each round repaired (and whether it is there now) and
         the other files the same ledger holds rounds of, the key its records
@@ -2588,7 +2594,7 @@ fn cmd_replace(args: &[String], out: &mut dyn Write) -> Res<i32> {
             "--bak",
             "--force",
         ],
-        &["-o", "--output", "-r", "--recursive", "--names"],
+        &["-o", "--output", "-r", "--recursive", "--names", "--except"],
     )?;
     if let Some(dir) = a.opt(&["-r", "--recursive"]) {
         return replace_under(&a, dir, out);
@@ -2691,7 +2697,7 @@ fn replace_under(a: &Args, dir: &str, out: &mut dyn Write) -> Res<i32> {
     if a.opt(&["-o", "--output"]).is_some() {
         return fail("-r with -o OUT has no meaning: each file of the folder keeps its own place");
     }
-    let files = file_list(&[], Some(dir), a.opt(&["--names"]))?;
+    let files = file_list(&[], Some(dir), a.opt(&["--names"]), a.opt(&["--except"]))?;
     if files.is_empty() {
         return fail(format!("{dir} holds no file to replace in"));
     }
@@ -3014,6 +3020,7 @@ fn repair_one(
         &sources.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
         None,
         None,
+        None,
     )?;
     // A patch file cannot prove that a field the record lacks was meant as a new one, which is how a
     // misspelling quietly grows the schema of a campaign. Refusing to add is the run's rule, not
@@ -3108,7 +3115,7 @@ fn repair_one(
     }
     // The records files the command names, read the way the patch files of a campaign are read: `*`
     // and `?` expanded, and a file two names both match taken once.
-    let targets = file_list(&a.rest, None, None)?;
+    let targets = file_list(&a.rest, None, None, None)?;
     // The folder a reconciliation wrote, applied as one command: every file is asked about its own patch,
     // so a record the file does not hold is a finding about that file rather than a key the run folds
     // away as a sibling's, and a campaign of two thousand files is read in the time its three patches
@@ -3251,6 +3258,7 @@ fn repair_one(
             .into_iter()
             .map(str::to_string)
             .collect::<Vec<_>>(),
+        None,
         None,
         None,
     )?;
@@ -4270,6 +4278,7 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
             "-r",
             "--recursive",
             "--names",
+            "--except",
             "--patch-dir",
         ],
     )?;
@@ -4277,7 +4286,12 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write) -> Res<i32> {
     // The patches a walk writes are read by the repair run the report prints, so what a null of one
     // means has to be decided once, here, rather than left to whoever applies the folder.
     let merge = a.flag(&["--merge-patch"]);
-    let files = file_list(&a.rest, a.opt(&["-r", "--recursive"]), a.opt(&["--names"]))?;
+    let files = file_list(
+        &a.rest,
+        a.opt(&["-r", "--recursive"]),
+        a.opt(&["--names"]),
+        a.opt(&["--except"]),
+    )?;
     if files.is_empty() {
         return fail("needs LEDGER, the file --ledger wrote");
     }
@@ -6893,13 +6907,18 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
 }
 
 /// The files a command reads: `positionals` with `*` and `?` expanded and `-r DIR` searched for
-/// `--names`, as the search commands do, with a file that came twice — by its own name and by a
-/// pattern — kept once. A campaign's rounds are a folder of files, and reading one ledger twice
-/// would count its round twice.
-fn file_list(positionals: &[String], dir: Option<&str>, names: Option<&str>) -> Res<Vec<PathBuf>> {
+/// `--names` and cleared of `--except`, as the search commands do, with a file that came twice — by
+/// its own name and by a pattern — kept once. A campaign's rounds are a folder of files, and reading
+/// one ledger twice would count its round twice.
+fn file_list(
+    positionals: &[String],
+    dir: Option<&str>,
+    names: Option<&str>,
+    except: Option<&str>,
+) -> Res<Vec<PathBuf>> {
     let mut out = Vec::new();
     let mut held = std::collections::HashSet::new();
-    for one in expand_inputs(positionals, dir, names)? {
+    for one in expand_inputs(positionals, dir, names, except)? {
         let path = Path::new(&one);
         let same = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         if held.insert(same) {
@@ -6963,8 +6982,8 @@ fn walk(out: &mut Vec<PathBuf>, dir: &Path, parts: &[String], cancel: &CancelTok
     }
     let Some((head, rest)) = parts.split_first() else {
         // Nothing left but what `**` asked for: every file below here, as a folder listing shows them.
-        if let Ok(mut under) = crate::find_files::list_files(dir, &[], true, cancel) {
-            out.append(&mut under);
+        if let Ok(mut under) = crate::find_files::list_files(dir, &[], &[], true, cancel) {
+            out.append(&mut under.files);
         }
         return;
     };
@@ -7018,11 +7037,17 @@ fn walk(out: &mut Vec<PathBuf>, dir: &Path, parts: &[String], cancel: &CancelTok
 }
 
 /// The files of `positionals` (with `*` and `?` expanded, as Windows shells do not, and reaching into
-/// folders — see `expand_pattern`) and of `-r DIR` limited to `--names`.
+/// folders — see `expand_pattern`) and of `-r DIR` limited to `--names` and cleared of `--except`.
+///
+/// The leaving-out rule belongs to the walk and not to the spelling: a name written out in a pattern
+/// was asked for by hand, while `-r DIR` stands for everything in a folder whether anyone meant it or
+/// not. So `logs/**/*.log --except secret.log` reaches the file it names, and `-r logs --names
+/// '*.log' --except secret.log` does not.
 fn expand_inputs(
     positionals: &[String],
     dir: Option<&str>,
     names: Option<&str>,
+    except: Option<&str>,
 ) -> Res<Vec<String>> {
     let cancel = CancelToken::new();
     let mut out = Vec::new();
@@ -7044,8 +7069,10 @@ fn expand_inputs(
     }
     if let Some(d) = dir {
         let pats = names.map(crate::find_files::patterns).unwrap_or_default();
-        let mut found = crate::find_files::list_files(Path::new(d), &pats, true, &cancel)
-            .map_err(|e| Fail(format!("{d}: {e}")))?;
+        let skip = except.map(crate::find_files::patterns).unwrap_or_default();
+        let mut found = crate::find_files::list_files(Path::new(d), &pats, &skip, true, &cancel)
+            .map_err(|e| Fail(format!("{d}: {e}")))?
+            .files;
         found.sort();
         out.extend(found.into_iter().map(|f| f.to_string_lossy().into_owned()));
     }
@@ -7087,10 +7114,10 @@ fn run_batch(cmd: &str, rest: &[String], out: &mut dyn Write, err: &mut dyn Writ
         ),
         _ => return None,
     };
-    const BATCH: [&str; 4] = ["-r", "--recursive", "--names", "--out-dir"];
+    const BATCH: [&str; 5] = ["-r", "--recursive", "--names", "--except", "--out-dir"];
     // Split the arguments into the command's own and the positionals.
     let (mut own, mut positionals) = (Vec::new(), Vec::new());
-    let (mut dir, mut names, mut out_dir) = (None, None, None);
+    let (mut dir, mut names, mut except, mut out_dir) = (None, None, None, None);
     let mut it = rest.iter();
     while let Some(x) = it.next() {
         if x == "--" {
@@ -7101,6 +7128,7 @@ fn run_batch(cmd: &str, rest: &[String], out: &mut dyn Write, err: &mut dyn Writ
             let v = it.next().cloned();
             match x.as_str() {
                 "--names" => names = v,
+                "--except" => except = v,
                 "--out-dir" => out_dir = v,
                 _ => dir = v,
             }
@@ -7129,7 +7157,12 @@ fn run_batch(cmd: &str, rest: &[String], out: &mut dyn Write, err: &mut dyn Writ
     if positionals.len() < lead {
         return None;
     }
-    let files = match expand_inputs(&positionals[lead..], dir.as_deref(), names.as_deref()) {
+    let files = match expand_inputs(
+        &positionals[lead..],
+        dir.as_deref(),
+        names.as_deref(),
+        except.as_deref(),
+    ) {
         Ok(f) => f,
         Err(Fail(e)) => {
             let _ = writeln!(err, "bigtext {cmd}: {e}");
@@ -8493,6 +8526,23 @@ mod tests {
         assert_eq!(code, 0);
         assert!(
             out.contains("a.log:2:ERROR one\n") && out.contains("c.log.gz:1:ERROR packed\n"),
+            "{out}"
+        );
+        // The same walk told to leave a folder alone does not enter it, which is the only way a
+        // campaign's `--except vendor` keeps a tree out of a sweep rather than merely quiet about it.
+        let (code, out, _) = run_args(&[
+            "grep",
+            "ERROR",
+            "-r",
+            &dir,
+            "--names",
+            "*.log;*.gz",
+            "--except",
+            "old",
+        ]);
+        assert_eq!(code, 0);
+        assert!(
+            out.contains("a.log:2:ERROR one\n") && !out.contains("c.log.gz"),
             "{out}"
         );
         assert_eq!(run_args(&["grep", "nothing", &a]).0, 1);

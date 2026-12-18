@@ -522,10 +522,15 @@ keyboard shortcuts.
   seconds later — or earlier, when the clock went back — largest first; click one to go there.
   The status bar shows **Δ** since the previous timestamped line for the caret's line.
 - **Find in files** (Search, Ctrl+Alt+F): the pattern in every `*.log` (or any pattern) file of a
-  folder and its sub-folders, listed as `file:line`; click to open the file there.
+  folder and its sub-folders, listed as `file:line`; click to open the file there. **Except** keeps
+  names out of the walk in the same spelling — `node_modules; *.min.js` — and a folder named there is
+  not entered at all. The results say how many names were left out, and a rule that left out nothing is
+  named on a line of its own, because a folder whose name was typed one letter wrong looks exactly like
+  a folder that was searched.
 - **Replace in files** (Search, Ctrl+Alt+H): the pattern and its replacement over every file of a
-  folder whose name fits. *Preview* counts the matches and lists the files, because the work of a
-  sweep is deciding what it lists: take a file out of the list and it keeps its bytes, its date and
+  folder whose name fits and which no **Except** rule holds back. *Preview* counts the matches and
+  lists the files, because the work of a sweep is deciding what it lists: take a file out of the list
+  and it keeps its bytes, its date and
   its owner, and a file open here with changes you have not saved is locked out — its text on disk is
   not the text you are looking at, and its own Save would write over the sweep. *Replace in these
   files* then swaps in each one through a temporary file and one rename, so a run that stops halfway
@@ -538,9 +543,9 @@ keyboard shortcuts.
   the files it changed are read again, so the text on screen is what the sweep wrote and not what it
   replaced.
 - **Replace in files from a script** (`bigtext-cli replace PATTERN REPLACEMENT -r DIR --in-place
-  [--names '*.log;*.gz'] [--bak] [--force]`): the same engine with the same passes reported per file,
-  in prose or as `--json` records, and `--bak` copies that the next run passes over instead of
-  spending the way back.
+  [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--bak] [--force]`): the same engine with the same
+  passes reported per file, in prose or as `--json` records, and `--bak` copies that the next run passes
+  over instead of spending the way back.
 - **Saved searches** (★ in the search bar): a pattern with its options, `!` and column under a
   name, applied as a filter with one click.
 - **Brackets and quotes pair themselves in code** (and JSON): `(`, `[`, `{`, `"`, `'` and, where

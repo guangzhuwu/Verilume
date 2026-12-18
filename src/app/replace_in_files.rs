@@ -67,6 +67,9 @@ pub struct ReplaceUi {
     pub open: bool,
     pub dir: String,
     pub names: String,
+    /// Names to keep out of the sweep. A folder has no Undo, so the rule that keeps a vendor tree away
+    /// from a thousand writes belongs next to the rule that picks the files to write.
+    pub except: String,
     pub recursive: bool,
     /// Put the old text of each written file in `<file>.bak` beside it. On: a folder has no Undo, and
     /// a copy that is not wanted is worth less than one that was.
@@ -87,6 +90,7 @@ impl Default for ReplaceUi {
             open: false,
             dir: String::new(),
             names: "*.log *.txt".into(),
+            except: String::new(),
             recursive: true,
             backup: true,
             plan: None,
@@ -192,6 +196,7 @@ impl BigTextApp {
             .collect();
         self.search.remember();
         let names = find_files::patterns(&self.repl.names);
+        let except = find_files::patterns(&self.repl.except);
         let recursive = self.repl.recursive;
         // The old list speaks of another search or another folder.
         self.repl.plan = None;
@@ -202,9 +207,16 @@ impl BigTextApp {
         self.repl.task = Some(self.spawn_task(
             tr("Replace in files").into(),
             move |progress, cancel| {
-                let scan =
-                    replace_files::scan(&walk, &ask, &names, recursive, cancel, Some(progress))
-                        .map_err(|e| super::friendly_io(&e, &walk));
+                let scan = replace_files::scan(
+                    &walk,
+                    &ask,
+                    &names,
+                    &except,
+                    recursive,
+                    cancel,
+                    Some(progress),
+                )
+                .map_err(|e| super::friendly_io(&e, &walk));
                 TaskOutcome::SweepFound(Box::new(Found {
                     dir,
                     query,
@@ -437,6 +449,16 @@ impl BigTextApp {
                                 .hint_text(tr("*.log *.txt (empty: all files)")),
                         );
                         ui.end_row();
+                        ui.label(tr("Except"));
+                        ui.add(
+                            TextEdit::singleline(&mut self.repl.except)
+                                .desired_width(360.0)
+                                .hint_text(tr("node_modules; *.min.js (empty: nothing kept out)")),
+                        )
+                        .on_hover_text(tr(
+                            "Names to keep out, in the same way. A folder named here is not entered at all, which is how a vendor tree is left alone.",
+                        ));
+                        ui.end_row();
                         ui.label("");
                         ui.horizontal(|ui| {
                             ui.checkbox(&mut self.repl.recursive, tr("Include sub-folders"));
@@ -524,6 +546,17 @@ impl BigTextApp {
                     ("dir", &bigtext::file::display_path(&plan.dir)),
                 ],
             ));
+            if s.excluded > 0 {
+                ui.weak(trf(
+                    "{n} names were left out",
+                    &[("n", &fmt_count(s.excluded as u64))],
+                ));
+            }
+            // The point of the field is the folder it kept away; a rule that fits nothing has to say
+            // so, because the sweep otherwise looks like it read the whole tree and chose to skip none.
+            for p in s.unused.iter().take(3) {
+                ui.weak(trf("“{p}” took nothing away.", &[("p", p)]));
+            }
             if !plan.locked.is_empty() {
                 ui.colored_label(
                     ui.visuals().error_fg_color,

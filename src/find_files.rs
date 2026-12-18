@@ -64,15 +64,37 @@ pub fn patterns(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// What a walk of a folder answers: the names to work on, and what each leaving-out rule took away.
+/// A search that says it found three files says nothing about the ones it was told to ignore, and a
+/// rule that took nothing at all is the mistake worth showing: a folder name typed one letter wrong
+/// leaves a hundred thousand files in the answer, and the count of them looks like a folder searched.
+#[derive(Debug)]
+pub struct Listing {
+    pub files: Vec<PathBuf>,
+    /// How many names each pattern of `except` took away, in the order the patterns were given. A name
+    /// that two rules both fit is counted for the first of them, and a name the walk was not going to
+    /// carry anyway is counted for neither, so these numbers are a saving and not a tally of matches.
+    pub excluded: Vec<usize>,
+}
+
+impl Listing {
+    /// Every name the leaving-out rules took away, which is what a line about the walk has room for.
+    pub fn left_out(&self) -> usize {
+        self.excluded.iter().sum()
+    }
+}
+
 /// The files under `dir` (in sub-folders too with `recursive`, skipping hidden ones like `.git`)
-/// whose names fit one of `patterns`, sorted by path.
+/// whose names fit one of `patterns` and none of `except`, sorted by path.
 pub fn list_files(
     dir: &Path,
     patterns: &[String],
+    except: &[String],
     recursive: bool,
     cancel: &CancelToken,
-) -> io::Result<Vec<PathBuf>> {
+) -> io::Result<Listing> {
     let mut out = Vec::new();
+    let mut excluded = vec![0usize; except.len()];
     let mut dirs = vec![dir.to_path_buf()];
     let mut first = true;
     while let Some(d) = dirs.pop() {
@@ -89,13 +111,23 @@ pub fn list_files(
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             let Ok(t) = e.file_type() else { continue };
-            if t.is_dir() {
-                if recursive && !name.starts_with('.') {
+            let asked = || patterns.is_empty() || patterns.iter().any(|p| wildcard(p, &name));
+            // The leaving-out rule is asked before the name's kind, because `node_modules` and
+            // `*.min.js` are both names of something a person does not want in the answer. A rule is
+            // only credited with a name the walk would otherwise have carried: a folder it was never
+            // going to enter — a hidden one, or any of them with sub-folders off — and a file the name
+            // patterns did not ask for are all names that were not in the answer either way. A folder
+            // that was going to be entered counts once for itself, because what is inside it was
+            // never looked at and cannot be reported one by one.
+            let walked = recursive && !name.starts_with('.');
+            let fits = except.iter().position(|p| wildcard(p, &name));
+            if let Some(k) = fits.filter(|_| if t.is_dir() { walked } else { asked() }) {
+                excluded[k] += 1;
+            } else if t.is_dir() {
+                if walked {
                     dirs.push(e.path());
                 }
-            } else if t.is_file()
-                && (patterns.is_empty() || patterns.iter().any(|p| wildcard(p, &name)))
-            {
+            } else if t.is_file() && asked() {
                 out.push(e.path());
                 if out.len() >= MAX_FILES {
                     break;
@@ -104,7 +136,10 @@ pub fn list_files(
         }
     }
     out.sort();
-    Ok(out)
+    Ok(Listing {
+        files: out,
+        excluded,
+    })
 }
 
 /// Opens a file for searching: its text with the detected encoding, or `None` for a binary file.
@@ -218,15 +253,16 @@ mod tests {
         std::fs::write(root.join(".git").join("d.log"), "ERROR\n").unwrap();
         std::fs::write(root.join("bin.log"), b"ERROR\0\0\0\x01\x02binary").unwrap();
         let c = CancelToken::new();
-        let flat = list_files(root, &patterns("*.log"), false, &c).unwrap();
+        let flat = list_files(root, &patterns("*.log"), &[], false, &c).unwrap();
         assert_eq!(
-            flat.iter()
+            flat.files
+                .iter()
                 .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
                 .collect::<Vec<_>>(),
             vec!["a.log", "bin.log"]
         );
-        let deep = list_files(root, &patterns("*.log"), true, &c).unwrap();
-        assert_eq!(deep.len(), 3);
+        let deep = list_files(root, &patterns("*.log"), &[], true, &c).unwrap();
+        assert_eq!(deep.files.len(), 3);
         assert!(open_text(&root.join("bin.log")).unwrap().is_none());
 
         let buf = open_text(&root.join("a.log")).unwrap().unwrap();
@@ -256,7 +292,63 @@ mod tests {
         );
         assert_eq!(&hits[0].text[hits[0].mark.0..hits[0].mark.1], "ERROR");
         assert_eq!((hits[1].line, hits[1].text.as_str()), (4, " ERROR again"));
-        assert!(list_files(&root.join("missing"), &[], false, &c).is_err());
+        assert!(list_files(&root.join("missing"), &[], &[], false, &c).is_err());
+    }
+
+    #[test]
+    fn leaving_out_names_what_it_took_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("app.log"), "ERROR\n").unwrap();
+        for (d, f) in [
+            ("node_modules", "x.log"),
+            ("node_modules", "y.log"),
+            ("build", "z.log"),
+            (".cache", "w.log"),
+        ] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+            std::fs::write(root.join(d).join(f), "ERROR\n").unwrap();
+        }
+        std::fs::create_dir_all(root.join("build/node_modules")).unwrap();
+        std::fs::write(root.join("build/node_modules").join("deep.log"), "ERROR\n").unwrap();
+        std::fs::write(root.join("old.min.js"), "ERROR\n").unwrap();
+        let c = CancelToken::new();
+        let names = |l: &Listing| -> Vec<String> {
+            l.files
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        let rules = patterns("node_modules; *.min.js; build");
+        let deep = list_files(root, &patterns("*.log"), &rules, true, &c).unwrap();
+        // One folder stands for everything inside it, because those names were never looked at, and a
+        // folder that was left out is not asked what holds. `*.min.js` fits a file the name patterns
+        // did not ask for, so it is credited with nothing — a number here would promise a saving the
+        // walk never had to make.
+        assert_eq!(names(&deep), ["app.log"]);
+        assert_eq!(deep.excluded, [1, 0, 1]);
+        assert_eq!(deep.left_out(), 2);
+
+        // With sub-folders off, a folder the walk was never going to enter is not something the rule
+        // took away — the answer would not have held it either way.
+        let flat = list_files(root, &patterns("*.log"), &rules, false, &c).unwrap();
+        assert_eq!(names(&flat), ["app.log"]);
+        assert_eq!(flat.excluded, [0, 0, 0]);
+
+        // A hidden folder was passed over before any rule was asked, so a rule naming it is credited
+        // with nothing — which is the case a person should hear about rather than one to hide in a sum.
+        let hidden = list_files(root, &[], &patterns(".cache"), true, &c).unwrap();
+        assert_eq!(hidden.excluded, [0]);
+        // Two rules over one name leave it counted once, which is what makes the numbers add up.
+        let twice = list_files(root, &patterns("*.log"), &patterns("*.log; a*"), true, &c).unwrap();
+        assert!(names(&twice).iter().all(|n| n != "app.log"));
+        assert_eq!(twice.excluded, [5, 0]);
+        // Nothing asked for leaves every name in, and the report holds no numbers at all. The hidden
+        // folder is the one thing passed over without a rule being named.
+        let all = list_files(root, &[], &[], true, &c).unwrap();
+        assert!(all.excluded.is_empty());
+        assert_eq!(all.left_out(), 0);
+        assert_eq!(all.files.len(), 6);
     }
 
     #[test]

@@ -62,6 +62,12 @@ pub struct Scan {
     pub cancelled: bool,
     /// The walk reached [`MAX_FILES`] files, so the folder holds more than were searched.
     pub capped: bool,
+    /// Names the leaving-out rules kept out of the walk. A sweep is the one action here that cannot be
+    /// undone in bulk, so a folder that was meant to be skipped has to be visible in the answer.
+    pub excluded: usize,
+    /// The rules that took nothing away, in the words they were typed in. A folder name one letter
+    /// wrong is the mistake that leaves a vendor tree in the list of files to rewrite.
+    pub unused: Vec<String>,
 }
 
 /// One file the run rewrote.
@@ -109,7 +115,8 @@ fn packed(path: &Path) -> bool {
     crate::decompress::detect(path).is_some()
 }
 
-/// Every file under `dir` whose name fits `globs`, with how many matches of `query` each one holds.
+/// Every file under `dir` whose name fits `globs` and fits none of `except`, with how many matches of
+/// `query` each one holds.
 ///
 /// Each file is read with its own encoding, so a folder of UTF-8 and UTF-16 logs is searched in one
 /// run, and nothing is written. A file that does not look like text, that cannot be read, or whose
@@ -120,13 +127,24 @@ pub fn scan(
     dir: &Path,
     query: &Query,
     globs: &[String],
+    except: &[String],
     recursive: bool,
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Scan> {
-    let files = list_files(dir, globs, recursive, cancel)?;
+    let found = list_files(dir, globs, except, recursive, cancel)?;
+    let excluded = found.left_out();
+    let unused = except
+        .iter()
+        .zip(&found.excluded)
+        .filter(|(_, taken)| **taken == 0)
+        .map(|(p, _)| p.clone())
+        .collect();
+    let files = found.files;
     let mut out = Scan {
         capped: files.len() >= MAX_FILES,
+        excluded,
+        unused,
         ..Default::default()
     };
     if cancel.is_cancelled() {
@@ -397,7 +415,16 @@ mod tests {
         put(root, "sub/c.log", b"ERROR\nquiet\nERROR again\n");
         put(root, "quiet.log", b"nothing to see\n");
         let c = CancelToken::new();
-        let scan = scan(root, &query("ERROR"), &patterns("*.log"), true, &c, None).unwrap();
+        let scan = scan(
+            root,
+            &query("ERROR"),
+            &patterns("*.log"),
+            &[],
+            true,
+            &c,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             counted(&scan),
             vec![("a.log".to_string(), 2), ("c.log".to_string(), 2)]
@@ -416,13 +443,59 @@ mod tests {
     }
 
     #[test]
+    fn a_leaving_out_rule_holds_a_folder_out_of_the_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        put(root, "a.log", b"ERROR\n");
+        put(root, "vendor/b.log", b"ERROR ERROR\n");
+        put(root, "vendor/c.log", b"ERROR\n");
+        let c = CancelToken::new();
+        let kept = scan(
+            root,
+            &query("ERROR"),
+            &[],
+            &patterns("vendor"),
+            true,
+            &c,
+            None,
+        )
+        .unwrap();
+        assert_eq!(counted(&kept), vec![("a.log".to_string(), 1)]);
+        // The folder is one name left out, not two, because what was inside it was never read.
+        assert_eq!(kept.excluded, 1);
+        assert!(kept.unused.is_empty());
+        // A rule that fits nothing is the mistake worth telling the person about, since the count of
+        // files it leaves in looks exactly like a folder that was searched.
+        let mistyped = scan(
+            root,
+            &query("ERROR"),
+            &[],
+            &patterns("vendr"),
+            true,
+            &c,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            counted(&mistyped),
+            vec![
+                ("a.log".to_string(), 1),
+                ("b.log".to_string(), 2),
+                ("c.log".to_string(), 1),
+            ]
+        );
+        assert_eq!(mistyped.excluded, 0);
+        assert_eq!(mistyped.unused, vec!["vendr".to_string()]);
+    }
+
+    #[test]
     fn rewrites_the_files_that_hold_matches_and_leaves_the_rest() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let a = put(root, "a.log", b"x ERROR y\nERROR\n");
         let q = put(root, "q.log", b"nothing\n");
         let c = CancelToken::new();
-        let scan = scan(root, &query("ERROR"), &[], false, &c, None).unwrap();
+        let scan = scan(root, &query("ERROR"), &[], &[], false, &c, None).unwrap();
         let out = replace_paths(
             &paths(&scan.tallies),
             &query("ERROR"),
@@ -507,7 +580,7 @@ mod tests {
         let c = CancelToken::new();
         let mut q = query("(ERROR");
         q.regex = true;
-        let scan = scan(root, &q, &[], false, &c, None).unwrap();
+        let scan = scan(root, &q, &[], &[], false, &c, None).unwrap();
         assert!(scan.tallies.is_empty());
         assert_eq!(scan.passed.len(), 2);
         assert!(scan
@@ -561,7 +634,7 @@ mod tests {
         let gz = put(root, "old.log.gz", &e.finish().unwrap());
         let was = std::fs::read(&gz).unwrap();
         let c = CancelToken::new();
-        let scan = scan(root, &query("ERROR"), &[], false, &c, None).unwrap();
+        let scan = scan(root, &query("ERROR"), &[], &[], false, &c, None).unwrap();
         assert!(scan.tallies.is_empty());
         assert!(matches!(scan.passed.as_slice(), [(_, Pass::Packed)]));
         // `--force` answers the question about a file another program changed, not about a file
@@ -628,7 +701,7 @@ mod tests {
         // only file here whose text says what the folder used to hold.
         put(root, "old.txt.bak", b"ERROR\n");
         let c = CancelToken::new();
-        let scan = scan(root, &query("ERROR"), &[], true, &c, None).unwrap();
+        let scan = scan(root, &query("ERROR"), &[], &[], true, &c, None).unwrap();
         assert_eq!(counted(&scan), vec![("notes.txt".to_string(), 1)]);
         assert_eq!(scan.read, 1);
         assert!(!scan.capped);
@@ -705,7 +778,7 @@ mod tests {
         assert!(out.cancelled);
         assert_eq!(out.changes, vec![]);
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "ERROR\n");
-        let scan = scan(root, &query("ERROR"), &[], false, &c, None).unwrap();
+        let scan = scan(root, &query("ERROR"), &[], &[], false, &c, None).unwrap();
         assert!(scan.cancelled);
         assert!(scan.tallies.is_empty());
     }

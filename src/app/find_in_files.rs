@@ -33,6 +33,10 @@ pub struct FilesData {
     pub total: usize,
     pub searched: usize,
     pub binary: usize,
+    /// Names the leaving-out rule kept out of the walk.
+    pub excluded: usize,
+    /// The rules that took nothing away, in the words they were typed in.
+    pub unused: Vec<String>,
     pub errors: Vec<String>,
     pub capped: bool,
     pub done: bool,
@@ -52,6 +56,8 @@ pub struct FilesUi {
     pub open: bool,
     pub dir: String,
     pub names: String,
+    /// Names to keep out of the search, which is how a folder of logs says "not the vendor tree".
+    pub except: String,
     pub recursive: bool,
     pub results: Option<FilesResults>,
     /// The hit opened last (F4 goes on from it).
@@ -67,6 +73,7 @@ impl Default for FilesUi {
             open: false,
             dir: String::new(),
             names: "*.log *.txt".into(),
+            except: String::new(),
             recursive: true,
             results: None,
             current: None,
@@ -105,6 +112,7 @@ impl Matchers {
 struct Job {
     dir: PathBuf,
     names: Vec<String>,
+    except: Vec<String>,
     recursive: bool,
     matchers: Matchers,
     /// Open tabs (searched with their unsaved edits).
@@ -119,6 +127,7 @@ fn search_job(job: Job) {
     let Job {
         dir,
         names,
+        except,
         recursive,
         mut matchers,
         open,
@@ -128,7 +137,7 @@ fn search_job(job: Job) {
         waker,
     } = job;
     let started = Instant::now();
-    let files = match find_files::list_files(&dir, &names, recursive, &cancel) {
+    let found = match find_files::list_files(&dir, &names, &except, recursive, &cancel) {
         Ok(f) => f,
         Err(e) => {
             let mut g = data.lock().unwrap();
@@ -139,7 +148,22 @@ fn search_job(job: Job) {
             return;
         }
     };
-    data.lock().unwrap().total = files.len();
+    let left = found.left_out();
+    // A rule that took nothing is the one worth naming: the count of files cannot tell a folder that
+    // was skipped from a folder whose name was typed one letter wrong.
+    let unused = except
+        .iter()
+        .zip(&found.excluded)
+        .filter(|(_, taken)| **taken == 0)
+        .map(|(p, _)| p.clone())
+        .collect();
+    let files = found.files;
+    {
+        let mut g = data.lock().unwrap();
+        g.total = files.len();
+        g.excluded = left;
+        g.unused = unused;
+    }
     progress.set_total(files.len() as u64);
     let mut throttle = Throttle::new(Duration::from_millis(100));
     let mut count = 0usize;
@@ -271,11 +295,13 @@ impl BigTextApp {
         });
         self.files.open = false;
         let names = find_files::patterns(&self.files.names);
+        let except = find_files::patterns(&self.files.except);
         let recursive = self.files.recursive;
         let waker = self.waker.clone();
         let job = Job {
             dir,
             names,
+            except,
             recursive,
             matchers: Matchers {
                 query,
@@ -388,7 +414,20 @@ impl BigTextApp {
                             TextEdit::singleline(&mut self.files.names)
                                 .desired_width(300.0)
                                 .hint_text(tr("*.log *.txt (empty: all files)")),
-                        );
+                        )
+                        .on_hover_text(tr(
+                            "The names to search, with * and ? standing in for what you leave out. Separate several with a space, a comma or a semicolon.",
+                        ));
+                        ui.end_row();
+                        ui.label(tr("Except"));
+                        ui.add(
+                            TextEdit::singleline(&mut self.files.except)
+                                .desired_width(300.0)
+                                .hint_text(tr("node_modules; *.min.js (empty: nothing kept out)")),
+                        )
+                        .on_hover_text(tr(
+                            "Names to keep out, in the same way. A folder named here is not entered at all, which is how a vendor tree is left alone.",
+                        ));
                         ui.end_row();
                         ui.label("");
                         ui.checkbox(&mut self.files.recursive, tr("Include sub-folders"));
@@ -451,6 +490,12 @@ impl BigTextApp {
                         &[("n", &g.binary.to_string())],
                     ));
                 }
+                if g.excluded > 0 {
+                    ui.weak(trf(
+                        "{n} names were left out",
+                        &[("n", &fmt_count(g.excluded as u64))],
+                    ));
+                }
                 if !g.done {
                     let f = r.progress.fraction();
                     ui.add(
@@ -476,6 +521,11 @@ impl BigTextApp {
             });
             for e in g.errors.iter().take(3) {
                 ui.colored_label(ui.visuals().error_fg_color, e);
+            }
+            // A rule that fits nothing is worth a line of its own: the search looks like it ran, and
+            // the folder it was meant to skip is in the answer.
+            for p in g.unused.iter().take(3) {
+                ui.weak(trf("“{p}” took nothing away.", &[("p", p)]));
             }
             let row_h = ui.ctx().fonts_mut(|f| f.row_height(&font)) + 2.0;
             let n = g.hits.len();

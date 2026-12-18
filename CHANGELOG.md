@@ -104,6 +104,14 @@ All notable changes to BigText. Each release on
   where it stands — what is written stays, what is not keeps its name, and the notice says how many
   were done. Nothing is written by the preview, and Undo of a run is not offered: renames are the one
   edit a person reads the list for first.
+- **Leaving folders out of a folder search** (the **Except** field of **Find in files** and of
+  **Replace in files**, and `--except 'node_modules; *.min.js'` on the commands that take `-r DIR`):
+  the same `*` and `?` names as the file masks, asked of every name the walk meets and folder names
+  too — a folder named there is not entered at all, which is how a vendor tree, a build output or a
+  folder of private exports stays out of a sweep that has no Undo. What the rule did is part of the
+  answer: the results say how many names were left out, and a rule that left out nothing is named on a
+  line of its own, because a folder whose name was typed one letter wrong otherwise looks exactly like
+  a folder that was searched.
 - **A write asks about a file that changed in silence**: an unedited piece of an open file is an
   offset into that file, so saving, Replace on disk, a sort, a column fill or a CSV rewrite all
   replace bytes another program may have written since. Every one of them now checks the file

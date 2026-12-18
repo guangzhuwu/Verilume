@@ -45,7 +45,7 @@ bigtext-cli split (--size 100MB | --lines N) FILE [--out-dir DIR] [--csv] [--rep
                                                                 parts; a CSV between records
 bigtext-cli grep [-i] [-w] [-E] PATTERN FILES... | -r DIR      find in files (file:line:text)
 bigtext-cli head [-n N] FILE / tail [-n N] FILE                the first / last N lines
-bigtext-cli replace [-E] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--in-place [--bak] [--force]]
+bigtext-cli replace [-E] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--in-place [--bak] [--force]]
                                                                 Replace All, streamed; -r does every file
                                                                 of a folder, one atomic swap each
 bigtext-cli saved / filter --saved NAME [--settings FILE]     searches saved in the app
@@ -74,7 +74,7 @@ bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--
                                                                 JSON Lines records corrected by key, the other bytes untouched
 bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
-bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl'] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
+bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
                                                                 a repair's undo records, read or folded into one
 bigtext-cli gaps FILE [--min 30s] [--top N]                    time gaps, with line numbers
 bigtext-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
@@ -100,6 +100,11 @@ field out says `remove`), and then the error that counts them; on `schema` it is
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
+`--except 'vendor; *.bak'` keeps names out of that walk, folder names among them, and a folder named
+there is not entered at all. The rule belongs to the walk rather than to the spelling: `-r DIR` stands
+for a whole folder whether anyone meant it or not, while a name written out in a pattern was asked for
+by hand — `grep ERROR -r logs --except access.log` passes those files over, and `grep ERROR
+'logs/*/*.log'` reads them.
 A pattern reaches into folders, because campaigns and log trees are not one flat drawer: `*` and `?`
 match inside a folder name too (`logs/*/access.log`, `rounds/w?/*.jsonl`), and `**` stands for any
 depth (`data/**/rec.jsonl`). A name with no folder in front of it, `L*.jsonl`, is read in the folder
@@ -108,7 +113,8 @@ rather than two. A name that begins with a dot is skipped the way a shell and th
 bar skip it, so `.*` or the folder's own name is how a person asks for one; a name that matches no
 file is said as a mistake rather than read as an empty list.
 `replace -r DIR --in-place` does Replace All over a folder rather than in one file: each file whose
-name fits `--names` is read in its own encoding, written to a temp beside it and swapped in with one
+name fits `--names` and no `--except` rule is read in its own encoding, written to a temp beside it and
+swapped in with one
 rename, so a run that stops halfway leaves every file either exactly as it was or exactly as the run
 made it. What it will not write is reported and passed over: a file that is not text, an archive such
 as a rotated `.gz` (its bytes are not the text inside them, and plain text put there opens as nothing),

@@ -8449,6 +8449,94 @@ r-2
             }),
         );
         s(
+            "find in files: a name kept out is a folder not entered, and a rule that fits nothing says so",
+            Box::new(|app, c| {
+                let root = c.file("except");
+                let listed = |app: &mut BigTextApp| -> (Vec<String>, usize, Vec<String>) {
+                    let Some(r) = app.files.results.as_ref() else {
+                        return (Vec::new(), 0, Vec::new());
+                    };
+                    let g = r.data.lock().unwrap();
+                    (
+                        g.files
+                            .iter()
+                            .map(|p| {
+                                p.file_name()
+                                    .unwrap_or_default()
+                                    .to_string_lossy()
+                                    .into_owned()
+                            })
+                            .collect(),
+                        g.excluded,
+                        g.unused.clone(),
+                    )
+                };
+                match c.mark {
+                    0 => {
+                        let made = (|| -> std::io::Result<()> {
+                            let _ = std::fs::remove_dir_all(&root);
+                            std::fs::create_dir_all(root.join("vendor"))?;
+                            std::fs::write(root.join("keep.log"), "one\nNEEDLE here\n")?;
+                            std::fs::write(root.join("vendor").join("deep.log"), "NEEDLE there\n")?;
+                            Ok(())
+                        })();
+                        if let Err(e) = made {
+                            return Step::Fail(format!("fixture: {e}"));
+                        }
+                        app.files.dir = root.to_string_lossy().into_owned();
+                        app.files.names = "*.log".into();
+                        app.files.except = "vendor".into();
+                        app.files.recursive = true;
+                        app.search.query = bigtext::search::Query {
+                            pattern: "NEEDLE".into(),
+                            case_sensitive: true,
+                            ..Default::default()
+                        };
+                        app.start_find_in_files();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 | 2 => {
+                        let Some(r) = app.files.results.as_ref() else {
+                            return Step::Fail("no results".into());
+                        };
+                        if !r.data.lock().unwrap().done {
+                            return if c.waited() > Duration::from_secs(5) {
+                                Step::Fail("still searching".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let (got, left, unused) = listed(app);
+                        if c.mark == 1 {
+                            // The folder stands for everything inside it, so one name is left out and
+                            // the match it holds is never read.
+                            let ok = got == ["keep.log"] && left == 1 && unused.is_empty();
+                            if !ok {
+                                return Step::Fail(format!(
+                                    "files {got:?}, {left} left out, {unused:?}"
+                                ));
+                            }
+                            app.files.except = "vendr".into();
+                            app.start_find_in_files();
+                            c.mark = 2;
+                            return Step::Wait;
+                        }
+                        // A rule typed one letter wrong brings the folder back into the answer, and has
+                        // to say that it did nothing: the count alone cannot tell the two apart.
+                        let out = check(
+                            got == ["keep.log", "deep.log"] && left == 0 && unused == ["vendr"],
+                            format!("files {got:?}, {left} left out, {unused:?}"),
+                        );
+                        app.files = crate::app::find_in_files::FilesUi::default();
+                        let _ = std::fs::remove_dir_all(&root);
+                        out
+                    }
+                    _ => Step::Fail("mark ran past the last stage".into()),
+                }
+            }),
+        );
+        s(
             "folder side bar: a click expands a sub-folder, another opens its file",
             Box::new(|app, c| {
                 let tree = c.file("tree");
