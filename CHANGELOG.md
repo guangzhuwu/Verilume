@@ -333,11 +333,13 @@ All notable changes to BigText. Each release on
   makes about a ledger are its refusals too, restated for the direction the values are being read.
 - **A refusal that runs to a page is read where it happened**: the error dialog keeps a long report
   inside itself. Its width is fixed, because a report is laid out by indentation; its text scrolls
-  instead of pushing the dialog past the window; **Copy** takes the whole report to the clipboard,
-  which also puts it in Edit → Paste from history; and **OK**, Escape or a click beside the dialog
-  answers it. Before, a disagreement about twenty fields was cut to the head and tail of it, so the
-  fields there were to settle were the part nobody could read. The status bar still keeps only the
-  sentence that counts them, and the dialog is what the whole report is read in.
+  inside a column bounded by the window it opened in, so a short window reads a shorter column with
+  **OK** still inside it rather than a full one with the answer below what the screen shows; **Copy**
+  takes the whole report to the clipboard, which also puts it in Edit → Paste from history; and
+  **OK**, Escape or a click beside the dialog answers it. Before, a disagreement about twenty fields
+  was cut to the head and tail of it, so the fields still to settle were in the part nobody could
+  read. The status bar still keeps only the sentence that counts them, and the dialog is what the
+  whole report is read in.
 - **`bigtext-cli keydiff BEFORE AFTER`** answers what a repair round actually changed, record by
   record, the way `diff-table` does it to a CSV table. Both files are bucketed on the field their
   records are keyed on, so a corrected file that came out in another order, or with the fields of a

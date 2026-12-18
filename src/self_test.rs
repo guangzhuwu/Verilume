@@ -97,6 +97,8 @@ pub struct Ctx {
     idle0: u64,
     pub mark: u64,
     mark_pos: Option<Pos2>,
+    /// A size a step holds across frames: the window it had before a check made it smaller.
+    mark_size: egui::Vec2,
     mark_time: Instant,
     /// The patient clock as of `mark_time`, for the budgets a step counts from a mark of its own.
     mark_idle: u64,
@@ -370,6 +372,7 @@ impl Ctx {
             idle0: 0,
             mark: 0,
             mark_pos: None,
+            mark_size: egui::Vec2::ZERO,
             mark_time: Instant::now(),
             mark_idle: 0,
             log: Vec::new(),
@@ -1137,6 +1140,54 @@ fn line_start_before(d: &Document, off: u64) -> u64 {
 /// Demo recording: whether the scene started at `mark_time` should stay on screen longer.
 fn held(c: &Ctx, ms: u64) -> bool {
     c.mark_time.elapsed() < Duration::from_millis(ms)
+}
+
+/// The error dialog in a window `seen.win` points tall has to leave it: the report takes the room
+/// that is left of the dialog's chrome, the box stays within the window, and the answer sits inside
+/// the box. The column is checked against the room named, not against a bound like "shorter than
+/// before", because a dialog sized from the room inside its own box settles on its floor in a window
+/// of any height — a shape no bound on the height alone tells apart from a good one.
+fn dialog_in_window(seen: &crate::app::ErrorSeen, lines: usize) -> Result<(), String> {
+    let (Some(text), Some(rect), Some(ok)) = (seen.text, seen.rect, seen.ok) else {
+        return Err(format!(
+            "the dialog drew nothing in a {:.0} window",
+            seen.win
+        ));
+    };
+    let win = seen.win;
+    let tall = (win - crate::app::ERROR_CHROME_HEIGHT)
+        .clamp(crate::app::ERROR_TEXT_MIN, crate::app::ERROR_TEXT_HEIGHT);
+    ensure(
+        seen.lines == lines,
+        format!("{} lines, not {lines}", seen.lines),
+    )?;
+    ensure(
+        (text.height() - tall).abs() < 2.0,
+        format!(
+            "a {:.0} column in a {win:.0} window, which has room for {tall:.0}",
+            text.height()
+        ),
+    )?;
+    ensure(
+        seen.need.y > text.height() + 1.0,
+        format!(
+            "{} of report fits in {:.0} without scrolling",
+            seen.need.y,
+            text.height()
+        ),
+    )?;
+    ensure(
+        rect.height() <= win + 1.0,
+        format!("a {:.0} dialog in a {win:.0} window", rect.height()),
+    )?;
+    ensure(
+        ok.center().y <= win && ok.center().y >= 0.0,
+        format!("the answer is at {:.0} of a {win:.0} window", ok.center().y),
+    )?;
+    ensure(
+        seen.reachable,
+        "the dialog said its buttons were out of reach",
+    )
 }
 
 /// Demo recording: the start of the log that [`live_log`] keeps writing.
@@ -14314,46 +14365,90 @@ r-2
                                 Step::Wait
                             };
                         }
+                        c.mark_pos = None;
                         c.mark = 14;
                         Step::Wait
                     }
-                    14 => {
-                        let seen = &app.error_seen;
-                        // The report is capped in both directions: the column is as wide as the
-                        // dialog says and no taller than its window, so it scrolls to what the rest
-                        // of it needs instead of growing the dialog past the screen.
-                        let (Some(text), Some(ok)) = (seen.text, seen.ok) else {
-                            return Step::Fail("the dialog drew nothing".into());
+                    14 | 21 | 23 | 24 => {
+                        let Some(ctx) = app.test_ctx() else {
+                            return Step::Fail("no context".into());
                         };
-                        if !(seen.lines == 62
-                            && seen.need.y > text.height() + 1.0
-                            && text.height() <= crate::app::ERROR_TEXT_HEIGHT + 2.0
-                            && text.width() <= crate::app::ERROR_WIDTH + 2.0
-                            && seen.reachable
-                            && ok.bottom() < text.bottom() + 80.0)
+                        let seen = &app.error_seen;
+                        // A dialog is laid out against the box it drew last frame and the window it
+                        // was given last frame, and it takes a few repaints to reach the room it is
+                        // allowed: wait for the answer to stop moving and the layout to agree with
+                        // the window, asking for those frames rather than hoping the app sends them.
+                        let at = match seen.ok {
+                            Some(ok) => ok.center(),
+                            None => {
+                                ctx.request_repaint();
+                                return if c.waited() > Duration::from_secs(10) {
+                                    Step::Fail("the dialog drew nothing".into())
+                                } else {
+                                    Step::Wait
+                                };
+                            }
+                        };
+                        if c.mark_pos != Some(at)
+                            || (seen.win - ctx.content_rect().height()).abs() > 1.0
                         {
-                            return Step::Fail(format!(
-                                "{} lines in {}x{} needing {},{} capped at {},{}: buttons {}, in reach {}",
-                                seen.lines,
-                                text.width(),
-                                text.height(),
-                                seen.need.x,
-                                seen.need.y,
-                                crate::app::ERROR_WIDTH,
-                                crate::app::ERROR_TEXT_HEIGHT,
-                                ok.bottom() - text.bottom(),
-                                seen.reachable
-                            ));
-                        }
-                        // The dialog moves the frame after the report lands, so the click waits
-                        // until its place stops changing.
-                        let at = ok.center();
-                        if seen.copy.is_none() || c.mark_pos != Some(at) {
                             c.mark_pos = Some(at);
+                            ctx.request_repaint();
                             return Step::Wait;
                         }
-                        c.click(at, NONE);
-                        c.mark = 15;
+                        if let Err(m) = dialog_in_window(seen, 62) {
+                            return Step::Fail(m);
+                        }
+                        match c.mark {
+                            // The window the run starts in is tall enough for the whole cap, so the
+                            // column is the cap and not whatever the dialog happened to keep for it,
+                            // and the report is as wide as the dialog says with its buttons under it.
+                            14 => {
+                                let (Some(text), Some(ok)) = (seen.text, seen.ok) else {
+                                    return Step::Fail("the dialog drew nothing".into());
+                                };
+                                if !(text.width() <= crate::app::ERROR_WIDTH + 2.0
+                                    && ok.bottom() < text.bottom() + 80.0)
+                                {
+                                    return Step::Fail(format!(
+                                        "{} lines in a {}x{} column needing {},{}: {} of room beside it",
+                                        seen.lines,
+                                        text.width(),
+                                        text.height(),
+                                        seen.need.x,
+                                        seen.need.y,
+                                        ok.bottom() - text.bottom()
+                                    ));
+                                }
+                                // The same report in windows too short for the whole dialog.
+                                c.mark_size = ctx.content_rect().size();
+                                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                    c.mark_size.x,
+                                    300.0,
+                                )));
+                                c.mark_pos = None;
+                                c.mark = 21;
+                            }
+                            21 => {
+                                // Short enough that the report no longer fits and only a line of it
+                                // stays in the dialog, which is where the dialog's own floor holds.
+                                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                                    c.mark_size.x,
+                                    90.0,
+                                )));
+                                c.mark_pos = None;
+                                c.mark = 23;
+                            }
+                            23 => {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(c.mark_size));
+                                c.mark_pos = None;
+                                c.mark = 24;
+                            }
+                            _ => {
+                                c.click(at, NONE);
+                                c.mark = 15;
+                            }
+                        }
                         Step::Wait
                     }
                     15 => {

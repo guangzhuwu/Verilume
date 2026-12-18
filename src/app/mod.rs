@@ -418,10 +418,19 @@ enum ConfirmAction {
     Trash(PathBuf),
 }
 
-/// How wide the error dialog is, and how tall its text: a report longer than this scrolls. The
-/// self-test reads them: they are the bound the dialog is checked against.
+/// How wide the error dialog is, and how tall its text at most: a report longer than this scrolls.
+/// The self-test reads them: they are the bound the dialog is checked against. A window shorter than
+/// this gives the text only the room the window has left, since buttons nobody can reach answer
+/// nothing, whatever the report needs.
 pub(crate) const ERROR_WIDTH: f32 = 560.0;
 pub(crate) const ERROR_TEXT_HEIGHT: f32 = 320.0;
+/// The heading, the space above the buttons and the row of buttons, with the frame and the scroll
+/// bars around them: what the text leaves room for in the window. Measured, not guessed — a report
+/// of its own height needs this much more than it has, so the dialog of a 300-point window that
+/// gives the text 230 points is the 295 points the window holds.
+pub(crate) const ERROR_CHROME_HEIGHT: f32 = 70.0;
+/// However short the window, the text keeps a line of the report rather than nothing.
+pub(crate) const ERROR_TEXT_MIN: f32 = 24.0;
 
 /// What the error dialog put on screen this frame, for the self-test to click and to check
 /// that a long report leaves the buttons in the dialog.
@@ -436,6 +445,10 @@ pub(crate) struct ErrorSeen {
     pub ok: Option<egui::Rect>,
     /// The dialog's own box, frame and all.
     pub rect: Option<egui::Rect>,
+    /// How tall the window was when the dialog sized its text: a frame after a resize the window is
+    /// already the new height while the dialog is still the old layout, and a check that reads one
+    /// and predicts the other would fail on the frames in between.
+    pub win: f32,
     /// Both the answer buttons sit where a click reaches them, and the text's own box is shorter
     /// than the window, so nothing of the dialog is left off screen.
     pub reachable: bool,
@@ -2530,14 +2543,28 @@ impl BigTextApp {
                 ui.set_max_width(ERROR_WIDTH);
                 ui.heading(i18n::tr("Error"));
                 let lines = e.lines().count();
+                // The bound is the window's, asked of the context rather than of this UI: the room
+                // left inside the dialog is measured against the box the dialog made for itself, so
+                // text that shrinks because the box is short shrinks the box in turn and the pair
+                // settles on the floor however tall the window is.
+                let left = box_rect.height() - ERROR_CHROME_HEIGHT;
+                let tall = left.clamp(ERROR_TEXT_MIN, ERROR_TEXT_HEIGHT);
+                // The room is a ceiling rather than an allocation: the scroll area takes the smaller
+                // of what this UI has left and this, and the room left inside the dialog comes from
+                // the box it drew last frame, so a short window has to be given a few repaints before
+                // the report has grown or shrunk into the room the window offers it.
                 let out = egui::ScrollArea::both()
-                    .max_height(ERROR_TEXT_HEIGHT)
+                    // A scroll area keeps 64 points of content unless it is told otherwise, which is
+                    // more than a short window has: this is the dialog's own floor, not egui's.
+                    .min_scrolled_height(ERROR_TEXT_MIN)
+                    .max_height(tall)
                     .show(ui, |ui| match lines {
                         // A report is laid out by indentation, which only a fixed width keeps.
                         1 => ui.label(e.clone()),
                         _ => ui.monospace(e.clone()),
                     });
                 seen.lines = lines;
+                seen.win = box_rect.height();
                 seen.text = Some(out.inner_rect);
                 seen.need = out.content_size;
                 ui.add_space(6.0);
