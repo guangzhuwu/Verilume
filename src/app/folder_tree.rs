@@ -532,6 +532,7 @@ enum Act {
     Shell(PathBuf, ShellAction),
     CopyPath(PathBuf),
     FindIn(PathBuf),
+    ReplaceIn(PathBuf),
     Refresh,
     CollapseAll,
     /// Orders the files.
@@ -1031,6 +1032,10 @@ impl BigTextApp {
                 self.files.dir = display_path(&dir);
                 self.open_find_in_files();
             }
+            Some(Act::ReplaceIn(dir)) => {
+                self.repl.dir = display_path(&dir);
+                self.open_replace_in_files();
+            }
             Some(Act::Refresh) => self.refresh_folder(),
             Some(Act::CollapseAll) => {
                 let f = &mut self.folder;
@@ -1097,6 +1102,9 @@ fn folder_menu(
     ui.separator();
     if ui.button(tr("Find in files…")).clicked() {
         *act = Some(Act::FindIn(dir.to_path_buf()));
+    }
+    if ui.button(tr("Replace in files…")).clicked() {
+        *act = Some(Act::ReplaceIn(dir.to_path_buf()));
     }
     if ui.button(tr("Open terminal here")).clicked() {
         *act = Some(Act::Shell(dir.to_path_buf(), ShellAction::Terminal));

@@ -79,6 +79,7 @@ pub mod reconcile;
 pub mod recovery;
 pub mod remote;
 pub mod repair_window;
+pub mod replace_in_files;
 pub mod run_command;
 pub mod saved_searches;
 pub mod search_panel;
@@ -576,6 +577,9 @@ pub struct BigTextApp {
     pub json_check: json_validate::JsonCheckUi,
     pub json_fields: json_fields_window::JsonFieldsUi,
     pub repair: repair_window::RepairUi,
+    /// Search → Replace in files…: the files a folder sweep would write, counted before it does, so
+    /// the count is what a person agrees to.
+    pub repl: replace_in_files::ReplaceUi,
     /// File → Reconcile a campaign against its ledgers…: what a campaign's rounds left its records
     /// files saying, and the patches that answer the drift.
     pub recon: reconcile::ReconUi,
@@ -1133,6 +1137,7 @@ impl BigTextApp {
             json_check: json_validate::JsonCheckUi::default(),
             json_fields: json_fields_window::JsonFieldsUi::default(),
             repair: repair_window::RepairUi::default(),
+            repl: replace_in_files::ReplaceUi::default(),
             recon: reconcile::ReconUi::default(),
             json_diff: json_diff_panel::JsonDiffUi::default(),
             diff_pending: None,
@@ -3648,6 +3653,7 @@ impl eframe::App for BigTextApp {
         self.merge_window(&ctx);
         self.run_command_window(&ctx);
         self.find_in_files_window(&ctx);
+        self.replace_in_files_window(&ctx);
         self.switcher_window(&ctx);
         self.portable_window(&ctx);
         self.id_patterns_window(&ctx);

@@ -327,6 +327,12 @@ fn write_one(
         let _ = std::fs::remove_file(&temp);
         return Err(Pass::Changed(stale));
     }
+    // The swap moves the temp file into the old one's place, so the old file's own marks are gone
+    // unless they are carried across: a sweep of a folder of 0600 exports must not return a folder
+    // anyone on the machine can read.
+    if let Ok(md) = std::fs::metadata(path) {
+        let _ = std::fs::set_permissions(&temp, md.permissions());
+    }
     save::finalize(&temp, path, backup).map_err(Pass::Io)?;
     Ok(Some(Change {
         path: path.to_path_buf(),
@@ -458,6 +464,37 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(root.join("a.log.bak")).unwrap(),
             "ERROR\n"
+        );
+    }
+
+    /// A save renames a fresh file over the target, so the marks the target had are not there after
+    /// it unless the run carries them across.
+    #[cfg(unix)]
+    #[test]
+    fn a_rewritten_file_keeps_the_permissions_it_had() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let a = put(root, "secret.log", b"ERROR\n");
+        std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let c = CancelToken::new();
+        let out = replace_paths(
+            std::slice::from_ref(&a),
+            &query("ERROR"),
+            &Template::verbatim("WARN"),
+            true,
+            false,
+            &c,
+            None,
+        );
+        assert_eq!(out.changes.len(), 1);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "WARN\n");
+        assert_eq!(mode(&a), 0o600, "the swap made the file world-readable");
+        assert_eq!(
+            mode(&root.join("secret.log.bak")),
+            0o600,
+            "the copy of what was there is open to everyone"
         );
     }
 

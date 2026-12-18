@@ -8744,6 +8744,190 @@ r-2
             }),
         );
         s(
+            "replace in files writes the files that stay in its list, and not the ones that do not",
+            Box::new(|app, c| {
+                use crate::app::replace_in_files::Busy;
+                let root = c.file("raf");
+                let a = root.join("a.log");
+                let b = root.join("b.log");
+                let keep = root.join("keep.log");
+                let bak = root.join("a.log.bak");
+                let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+                let late = c.waited() > Duration::from_secs(25);
+                // The list is a table of rows, so a file is named by the row it landed on.
+                let row = |app: &BigTextApp, p: &Path| {
+                    app.repl
+                        .plan
+                        .as_ref()
+                        .and_then(|pl| pl.scan.tallies.iter().position(|t| t.path == p))
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&root)
+                            .and_then(|_| std::fs::write(&a, "old one\nold two\n"))
+                            .and_then(|_| std::fs::write(&b, "old three\n"))
+                            .and_then(|_| std::fs::write(&keep, "old four\n"));
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_replace_in_files();
+                        app.repl.dir = bigtext::file::display_path(&root);
+                        app.repl.names = "*.log".into();
+                        app.search.query = bigtext::search::Query {
+                            pattern: "old".into(),
+                            case_sensitive: true,
+                            ..Default::default()
+                        };
+                        app.search.replace_with = "new".into();
+                        app.start_replace_preview();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    // The count comes first and names every file that holds a match.
+                    1 => {
+                        if app.repl.busy != Busy::Idle {
+                            return Step::Wait;
+                        }
+                        let (files, hits) = app
+                            .repl
+                            .plan
+                            .as_ref()
+                            .map(|p| (p.scan.tallies.len(), p.scan.matches))
+                            .unwrap_or((0, 0));
+                        if files < 3 || hits != 4 {
+                            return if late {
+                                Step::Fail(format!("counted {hits} matches in {files} files"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let k = match row(app, &keep) {
+                            Some(i) => i,
+                            None => return Step::Fail("the third file was not counted".into()),
+                        };
+                        if let Some(p) = app.repl.plan.as_mut() {
+                            p.off.insert(k);
+                        }
+                        app.start_replace_sweep();
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.repl.busy != Busy::Idle || app.repl.result.is_none() {
+                            return if late {
+                                Step::Fail("the sweep did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // What stayed in the list was written, with its old text left beside it; what
+                        // was taken out of the list keeps its bytes, its date and no copy of itself.
+                        let wrote = read(&a) == "new one\nnew two\n"
+                            && read(&b) == "new three\n"
+                            && read(&bak) == "old one\nold two\n";
+                        let held =
+                            read(&keep) == "old four\n" && !root.join("keep.log.bak").exists();
+                        if !wrote || !held {
+                            return Step::Fail(format!(
+                                "a {:?}, b {:?}, its .bak {:?}, keep {:?} with a .bak {}",
+                                read(&a),
+                                read(&b),
+                                read(&bak),
+                                read(&keep),
+                                root.join("keep.log.bak").exists()
+                            ));
+                        }
+                        app.open_path(a.clone());
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let ready = app.active_doc().is_some_and(|d| {
+                            d.path.as_deref() == Some(a.as_path()) && d.is_ready()
+                        });
+                        if !ready {
+                            return if late {
+                                Step::Fail("the tab did not open".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        doc(app).insert_text(" and mine");
+                        app.search.query = bigtext::search::Query {
+                            pattern: "new".into(),
+                            case_sensitive: true,
+                            ..Default::default()
+                        };
+                        app.search.replace_with = "NEW".into();
+                        app.start_replace_preview();
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    // A tab with unsaved changes is the one file whose text on disk is not the text in
+                    // use, so its row comes back locked and the sweep is held off it.
+                    4 => {
+                        if app.repl.busy != Busy::Idle {
+                            return Step::Wait;
+                        }
+                        let locked = match row(app, &a) {
+                            Some(i) => app
+                                .repl
+                                .plan
+                                .as_ref()
+                                .is_some_and(|p| p.locked.contains(&i)),
+                            None if late => {
+                                return Step::Fail("the edited file is not in the list".into())
+                            }
+                            None => return Step::Wait,
+                        };
+                        if !locked {
+                            return Step::Fail(
+                                "the file open with unsaved changes was sweepable".into(),
+                            );
+                        }
+                        app.start_replace_sweep();
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    _ => {
+                        if app.repl.busy != Busy::Idle || app.repl.result.is_none() {
+                            return if late {
+                                Step::Fail("the second sweep did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // Neither the file nor the copy the first sweep made was touched: a locked row
+                        // writes nothing, not even a newer .bak.
+                        let held =
+                            read(&a) == "new one\nnew two\n" && read(&bak) == "old one\nold two\n";
+                        // The step's own tab and folder go, so no later step runs with a document
+                        // holding edits it never made.
+                        use crate::app::same_path;
+                        let mine: Vec<u64> = app
+                            .docs
+                            .iter()
+                            .filter(|d| {
+                                d.path.as_deref().is_some_and(|p| same_path(p, &a))
+                                    || d.path.as_deref().is_some_and(|p| same_path(p, &b))
+                            })
+                            .map(|d| d.id)
+                            .collect();
+                        for id in mine {
+                            app.close_tab(id, true);
+                        }
+                        let _ = std::fs::remove_dir_all(&root);
+                        app.repl.open = false;
+                        check(
+                            held,
+                            format!("the edited file stayed as its tab has it: {held}"),
+                        )
+                    }
+                }
+            }),
+        );
+        s(
             "go to file (Ctrl+P): a few letters of a name in the folder open it, at :line",
             Box::new(|app, c| {
                 let tree = c.file("tree");

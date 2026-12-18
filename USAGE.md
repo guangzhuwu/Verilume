@@ -489,6 +489,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | F3 / Shift+F3 | Find next / previous |
 | Ctrl+Shift+F | Filter: show only the lines with a match |
 | Ctrl+Alt+F | Find in files |
+| Ctrl+Alt+H | Replace in files |
 | F8 / Shift+F8 | Next / previous error line (or line of the levels shown) |
 | Ctrl+Shift+H | Time histogram |
 | Ctrl+Shift+I | Follow the id at the caret (or the selected text) |

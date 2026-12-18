@@ -25,11 +25,22 @@ All notable changes to BigText. Each release on
   cancelling stops between the items, what already moved stays moved, a cut that did not finish keeps
   its clipboard so it can be pasted again, and the notice says how much was done. The clipboard is
   BigText's own, because a list of files cannot ride in the system's text clipboard.
-- **Replace in files** (`bigtext-cli replace PATTERN REPLACEMENT -r DIR --in-place [--names
-  '*.log;*.gz'] [--bak] [--force]`): one search, every file of a folder that holds a match, and one
-  atomic swap each. A file is read in its own encoding and its new text is streamed to a temp beside
-  it, so a folder of UTF-8 logs and UTF-16 exports is done in one run and no file is ever
-  part-rewritten. A file another program wrote while the run worked is left as that program left it
+- **Replace in files** (`Ctrl+Alt+H`, or **Replace in files here** on a folder in the side bar):
+  the pattern, what to put in its place, a folder and its file-name masks, and the list of every
+  file that holds a match with how many it holds in it. The list is asked for before anything is
+  written and is where the choice is made: take a file out of it and its bytes are not touched at
+  all, leave it in and it is rewritten in its own encoding with the text it had left beside it as a
+  `.bak`, unless that toggle is off. A file open in a tab with unsaved changes comes back locked,
+  because the sweep cannot see the text in the tab, and the tabs of the files it did write are read
+  again, so what is on screen is what is on disk. The run is a task in the status bar with its
+  count and Cancel: cancelling stops between the files and leaves one it was partway through as it
+  was, and the files it finished stay finished. Each file keeps the permissions it had, so a sweep of
+  a folder of private exports does not come back a folder anyone on the machine can read.
+- **Replace in files from a script** (`bigtext-cli replace PATTERN REPLACEMENT -r DIR --in-place
+  [--names '*.log;*.gz'] [--bak] [--force]`): one search, every file of a folder that holds a
+  match, and one atomic swap each. A file is read in its own encoding and its new text is streamed
+  to a temp beside it, so a folder of UTF-8 logs and UTF-16 exports is done in one run and no file
+  is ever part-rewritten. A file another program wrote while the run worked is left as that program left it
   rather than written back over — a sweep of a thousand logs takes minutes, and a log is being
   written — and an archive such as a rotated `.gz` is passed over, because putting plain text where
   compressed bytes were leaves a file nothing opens. `--bak` leaves the text that was there beside

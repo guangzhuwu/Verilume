@@ -90,6 +90,7 @@ pub enum Cmd {
     Filter,
     FilterWithin,
     FindInFiles,
+    ReplaceInFiles,
     NextLevel,
     PrevLevel,
     NextDiff,
@@ -226,7 +227,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 152] = [
+    pub const ALL: [Cmd; 153] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -300,6 +301,7 @@ impl Cmd {
         Cmd::Filter,
         Cmd::FilterWithin,
         Cmd::FindInFiles,
+        Cmd::ReplaceInFiles,
         Cmd::NextLevel,
         Cmd::PrevLevel,
         Cmd::NextDiff,
@@ -497,6 +499,7 @@ impl Cmd {
             Cmd::Filter => "Filter lines",
             Cmd::FilterWithin => "Narrow the filter by the search text",
             Cmd::FindInFiles => "Find in files…",
+            Cmd::ReplaceInFiles => "Replace in files…",
             Cmd::NextLevel => "Next error line",
             Cmd::PrevLevel => "Previous error line",
             Cmd::NextDiff => "Next difference",
@@ -666,6 +669,7 @@ impl Cmd {
             | Cmd::Filter
             | Cmd::FilterWithin
             | Cmd::FindInFiles
+            | Cmd::ReplaceInFiles
             | Cmd::NextLevel
             | Cmd::PrevLevel
             | Cmd::FollowId
@@ -738,6 +742,7 @@ impl Cmd {
             Cmd::FindPrev => key(Modifiers::SHIFT, Key::F3),
             Cmd::Filter => key(CTRL_SHIFT, Key::F),
             Cmd::FindInFiles => key(CTRL_ALT, Key::F),
+            Cmd::ReplaceInFiles => key(CTRL_ALT, Key::H),
             Cmd::NextLevel => key(Modifiers::NONE, Key::F8),
             Cmd::PrevLevel => key(Modifiers::SHIFT, Key::F8),
             Cmd::FollowId => key(CTRL_SHIFT, Key::I),
@@ -1080,6 +1085,7 @@ impl BigTextApp {
             }
             Cmd::FilterWithin => self.filter_within(),
             Cmd::FindInFiles => self.open_find_in_files(),
+            Cmd::ReplaceInFiles => self.open_replace_in_files(),
             Cmd::NextLevel => self.next_level(true),
             Cmd::PrevLevel => self.next_level(false),
             Cmd::NextDiff => self.step_diff(true),
@@ -1688,7 +1694,7 @@ impl BigTextApp {
                 run = run.or(self.item(ui, Cmd::ReadOnly));
             });
             ui.menu_button(tr("Search"), |ui| {
-                for c in [Cmd::Find, Cmd::Replace, Cmd::FindNext, Cmd::FindPrev, Cmd::FindAll, Cmd::Filter, Cmd::FilterWithin, Cmd::NextResult, Cmd::PrevResult, Cmd::FindInFiles, Cmd::NextLevel, Cmd::PrevLevel, Cmd::FollowId, Cmd::IdPatterns] {
+                for c in [Cmd::Find, Cmd::Replace, Cmd::FindNext, Cmd::FindPrev, Cmd::FindAll, Cmd::Filter, Cmd::FilterWithin, Cmd::NextResult, Cmd::PrevResult, Cmd::FindInFiles, Cmd::ReplaceInFiles, Cmd::NextLevel, Cmd::PrevLevel, Cmd::FollowId, Cmd::IdPatterns] {
                     run = run.or(self.item(ui, c));
                 }
                 ui.separator();

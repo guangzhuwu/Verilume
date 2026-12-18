@@ -468,14 +468,24 @@ keyboard shortcuts.
   The status bar shows **Δ** since the previous timestamped line for the caret's line.
 - **Find in files** (Search, Ctrl+Alt+F): the pattern in every `*.log` (or any pattern) file of a
   folder and its sub-folders, listed as `file:line`; click to open the file there.
-- **Replace in files** (`bigtext-cli replace PATTERN REPLACEMENT -r DIR --in-place [--names
-  '*.log;*.gz'] [--bak] [--force]`): the same Replace All over every file of a folder whose name fits,
-  each read in its own encoding and swapped in with one rename, so a run that stops halfway leaves
-  every file either as it was or as the run made it. A file it will not write is named and passed
-  over rather than written: one that is not text, an archive such as a rotated `.gz`, one its owner
-  marked read-only, and one another program changed while the run worked — a sweep of a thousand logs
-  takes minutes, and a log is being written. `--bak` leaves the text that was there beside each file
-  it changed, and the next run passes those copies over instead of spending the way back.
+- **Replace in files** (Search, Ctrl+Alt+H): the pattern and its replacement over every file of a
+  folder whose name fits. *Preview* counts the matches and lists the files, because the work of a
+  sweep is deciding what it lists: take a file out of the list and it keeps its bytes, its date and
+  its owner, and a file open here with changes you have not saved is locked out — its text on disk is
+  not the text you are looking at, and its own Save would write over the sweep. *Replace in these
+  files* then swaps in each one through a temporary file and one rename, so a run that stops halfway
+  leaves every file either as it was or as the run made it; each keeps its own encoding and the
+  permissions it had — a sweep of a folder of private exports does not come back a folder anyone on
+  the machine can read — and its old text goes to `<file>.bak` beside it unless that is unchecked.
+  Files it will not write are named and passed over rather than guessed at: one that is not text, an
+  archive such as a rotated `.gz`, one its owner marked read-only, and one another program changed
+  while the run worked — a sweep of a thousand logs takes minutes, and a log is being written. Tabs of
+  the files it changed are read again, so the text on screen is what the sweep wrote and not what it
+  replaced.
+- **Replace in files from a script** (`bigtext-cli replace PATTERN REPLACEMENT -r DIR --in-place
+  [--names '*.log;*.gz'] [--bak] [--force]`): the same engine with the same passes reported per file,
+  in prose or as `--json` records, and `--bak` copies that the next run passes over instead of
+  spending the way back.
 - **Saved searches** (★ in the search bar): a pattern with its options, `!` and column under a
   name, applied as a filter with one click.
 - **Brackets and quotes pair themselves in code** (and JSON): `(`, `[`, `{`, `"`, `'` and, where
@@ -952,15 +962,15 @@ keyboard shortcuts.
 - **Folder side bar** (File → Open folder…, Ctrl+Shift+O; View → Side bar, Ctrl+Shift+E): a
   folder's files as a tree on the left, as in Sublime Text — folders first, names in natural
   order (`file2` before `file10`), each file's size, the open file and every chosen row marked. A
-  click opens a file
-  or expands a folder; a folder is read only when it is expanded, on a worker, so a folder of a
-  million files or a slow network drive never stalls the window, and only the rows on screen
-  are drawn. **Filter names** narrows the tree to matching names in the folders read so far.
-  Right-click: Find in files here, Open terminal here, Show in folder, Copy path, Open with the
-  default app, and **New file…**, **New folder…**, **Rename…** (the name is selected without
-  its extension) and **Move to the Recycle Bin** (the Trash on macOS and Linux, after asking),
-  so a mistake can be undone there. A new file opens in a tab; the tabs of renamed files move
-  with them; a file with unsaved changes stops a rename or a move until it is saved or closed.
+  click opens a file or expands a folder; a folder is read only when it is expanded, on a worker, so
+  a folder of a million files or a slow network drive never stalls the window, and only the rows on
+  screen are drawn. **Filter names** narrows the tree to matching names in the folders read so far.
+  Right-click: Find in files here, Replace in files here, Open terminal here, Show in folder, Copy
+  path, Open with the default app, and **New file…**, **New folder…**, **Rename…** (the name is
+  selected without its extension) and **Move to the Recycle Bin** (the Trash on macOS and Linux,
+  after asking), so a mistake can be undone there. A new file opens in a tab; the tabs of renamed
+  files move with them; a file with unsaved changes stops a rename or a move until it is saved or
+  closed.
 - **Working on the files themselves, in the side bar**: **Cut**, **Copy**, **Duplicate** and
   **Paste** on the right-click menu, and a **drag** of one row or of the whole choice onto a folder
   to move it there — hold Alt (Option) and the same drag copies instead. Several rows are chosen

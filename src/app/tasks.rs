@@ -53,6 +53,10 @@ pub enum TaskOutcome {
     Reconcile(Box<super::reconcile::Walk>),
     /// A campaign run over every file of its ledgers: what it did to each one, file by file.
     CampaignWritten(Box<super::reconcile::Written>),
+    /// The counted files of a folder the Replace in files window was shown, or why it has none.
+    SweepFound(Box<super::replace_in_files::Found>),
+    /// What a folder sweep wrote, including the run that was stopped before it finished.
+    SweepWritten(Box<super::replace_in_files::Swept>),
     /// A paste of files and folders into a folder: what it did, and which tabs and listings the
     /// side bar still owes their new places.
     FileJob(Box<super::file_ops::FileJob>),
@@ -173,6 +177,10 @@ impl BigTextApp {
             self.recon.busy = false;
             self.recon.task = None;
         }
+        if self.repl.task == Some(id) {
+            self.repl.busy = super::replace_in_files::Busy::Idle;
+            self.repl.task = None;
+        }
         match outcome {
             TaskOutcome::Done { message, open } => self.notify(message, open),
             TaskOutcome::Cancelled => self.notify(
@@ -194,6 +202,8 @@ impl BigTextApp {
             TaskOutcome::Reconcile(w) => self.on_reconcile_done(*w),
             TaskOutcome::CampaignWritten(w) => self.on_campaign_written(*w),
             TaskOutcome::FileJob(j) => self.on_file_job(*j),
+            TaskOutcome::SweepFound(f) => self.on_sweep_found(*f),
+            TaskOutcome::SweepWritten(s) => self.on_sweep_written(*s),
         }
     }
 
