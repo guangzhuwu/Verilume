@@ -1330,6 +1330,93 @@ pub fn campaign_target(named: &Path, ledgers: &[PathBuf]) -> Option<PathBuf> {
     here.exists().then(|| here.to_path_buf())
 }
 
+/// One records file a campaign's ledgers hold rounds of, with where it stands now. The name the ledger
+/// spelled is kept beside the file it resolves to, because a report of a campaign has to say which file
+/// it means even about the one nobody can open.
+#[derive(Debug)]
+pub struct CampaignFile {
+    /// The file as the oldest round that spoke of it spelled it.
+    pub named: PathBuf,
+    /// The file to write, found the way [`campaign_target`] finds it. `None` is a campaign that archived
+    /// or deleted its output: the rounds still stand in the ledger, and there is nothing to write back.
+    pub at: Option<PathBuf>,
+}
+
+/// The files a campaign's ledgers hold rounds of, in the order they were first named, each with where it
+/// stands. Both the command line's `--all-files` walk and the window's campaign run read this one plan,
+/// so a folder of rounds cannot be put back one way in a terminal and another way in a window — which is
+/// the difference between a campaign and a campaign someone believes they undid.
+pub fn campaign_plan(rounds: &Rounds) -> Vec<CampaignFile> {
+    let ledgers = rounds.ledgers();
+    rounds
+        .files()
+        .iter()
+        .map(|named| CampaignFile {
+            named: named.clone(),
+            at: campaign_target(named, &ledgers),
+        })
+        .collect()
+}
+
+/// The corrections one file of a campaign takes, read in the direction the run reads its rounds. A
+/// campaign's ledgers name the file each round was written on, so the pairing of a round with a file is
+/// never a guess: the leniency a lone ledger name is given in [`Rounds::undo_written`] is refused here,
+/// which is also what the command line does when it named both itself.
+pub fn campaign_corrections(rounds: &Rounds, at: &Path, forward: bool) -> Result<Undo, String> {
+    match forward {
+        true => rounds.replay(at, false),
+        false => rounds.undo(at, false),
+    }
+}
+
+/// What a run over a whole campaign came to, counted in files rather than in records. A folder of rounds
+/// leaves a person with one question — is the campaign settled — and forty per-file reports answer it only
+/// by example, so the rule lives here and both the exit code and the window's sentence read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CampaignCounts {
+    /// Files that took a change or already said what the rounds said.
+    pub settled: usize,
+    /// Files that were reached and took nothing.
+    pub nothing: usize,
+    /// Files the ledgers name that nobody can open.
+    pub missing: usize,
+    /// Files whose repair refused what it was handed.
+    pub refused: usize,
+    /// The corrections the files would not take because their records disagree with them, summed over the
+    /// files rather than counted once for the campaign.
+    pub unwritten: usize,
+}
+
+impl CampaignCounts {
+    /// Whether the campaign is left standing after the walk. A write and a check read a per-file answer
+    /// the other way round: a write says nothing about a file that had nothing left to change, where the
+    /// files it did put back outvote that, while a check says nothing about a file that still disagrees,
+    /// where one of those is enough for the campaign not to be clean. Either way a file the ledgers name
+    /// and nobody can find leaves its rounds standing, and a file that would not take a correction is a
+    /// campaign only a `--strict` run calls unfinished.
+    pub fn stands(&self, checking: bool, strict: bool) -> bool {
+        if checking {
+            self.nothing + self.missing > 0
+        } else {
+            self.settled == 0 || self.missing > 0 || (strict && self.unwritten > 0)
+        }
+    }
+
+    /// What the walk says the campaign is: 2 when a file refused what it was handed, 1 when the campaign
+    /// is left standing, 0 when every file of it was settled.
+    pub fn code(&self, checking: bool, strict: bool) -> i32 {
+        if self.refused > 0 {
+            return 2;
+        }
+        i32::from(self.stands(checking, strict))
+    }
+
+    /// How many files the walk was asked about, which is the denominator its counts are read against.
+    pub fn total(&self) -> usize {
+        self.settled + self.nothing + self.missing + self.refused
+    }
+}
+
 /// The name a records file is answered by: its own file name without its extension, or the name of the
 /// records inside it when it is kept packed. The patch folder writes a patch under this name and the
 /// repair run reads a folder back by it, so a campaign's patch folder needs no list saying which
@@ -4689,6 +4776,99 @@ mod tests {
         // `early` holds the older round, so its file comes first; `late` wrote of f before it wrote of
         // e, and e is named once although two of its rounds are in there.
         assert_eq!(names, vec!["g.jsonl", "f.jsonl", "e.jsonl"]);
+    }
+
+    /// The plan a campaign walk is run over: one step per file the ledgers name, in the order the rounds
+    /// named them, each with where the file stands now — under the name the ledger spelled, beside the
+    /// ledger that recorded its rounds, or nowhere at all. The walk itself is the command line's and the
+    /// window's, so this is where the two can no longer disagree about which files a campaign has.
+    #[test]
+    fn a_campaign_plan_names_each_file_once_with_where_it_stands_now() {
+        let d = dir();
+        let logs = d.path().join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let led = |name: &str, body: &str| {
+            let at = logs.join(name);
+            put(&at, body);
+            at
+        };
+        // A file that is still where the round said it was, a file whose folder moved out from under the
+        // name the ledger spells but which is sitting beside the ledger itself, and a file that is gone.
+        let here = d.path().join("f.jsonl");
+        put(&here, "{\"id\":1,\"q\":\"now\"}\n");
+        put(&logs.join("e.jsonl"), "{\"id\":1,\"q\":\"now\"}\n");
+        let stale = d.path().join("gone").join("e.jsonl");
+        let lost = d.path().join("gone").join("z.jsonl");
+        let entry = |at: u64, file: &Path, key: u64| {
+            format!(
+                "{{\"at\":{at},\"file\":\"{}\",\"line\":1,\"key\":{{\"id\":{key}}},\"changes\":[{{\"field\":\"q\",\"before\":\"was\",\"after\":\"now\",\"added\":false}}]}}\n",
+                file.display()
+            )
+        };
+        // Read oldest round first, which is the order a person watching the campaign worked in — and the
+        // later ledger names its files in the other order, so the sort cannot come from the arguments.
+        let late = led(
+            "late.jsonl",
+            &format!("{}{}", entry(7, &lost, 1), entry(5, &here, 1)),
+        );
+        let early = led(
+            "early.jsonl",
+            &format!("{}{}", entry(1, &stale, 1), entry(3, &here, 2)),
+        );
+        let rounds = Rounds::read(&[late, early]).unwrap();
+        let plan = campaign_plan(&rounds);
+        let named: Vec<&Path> = plan.iter().map(|f| f.named.as_path()).collect();
+        assert_eq!(named, vec![stale.as_path(), here.as_path(), lost.as_path()]);
+        // The moved file is the one beside the ledger that recorded its rounds, the file still in place
+        // keeps its own name, and the file nobody can open is named without being written.
+        assert_eq!(
+            plan[0].at.as_deref(),
+            Some(logs.join("e.jsonl").as_path()),
+            "a ledger's rounds are found beside the ledger"
+        );
+        assert_eq!(plan[1].at.as_deref(), Some(here.as_path()));
+        assert_eq!(
+            plan[2].at, None,
+            "an archived output leaves its rounds in the ledger and nothing to write"
+        );
+    }
+
+    /// The rule that says whether a campaign is settled, which both the exit code and the window's
+    /// sentence read: a write and a check count a file that took nothing the other way round, a file
+    /// nobody can reach leaves its rounds standing either way, and a refusal is its own answer rather
+    /// than a 1 that reads as an unfinished run.
+    #[test]
+    fn the_campaign_verdict_says_what_leaves_a_campaign_standing() {
+        let counts = |settled, nothing, missing, refused, unwritten| CampaignCounts {
+            settled,
+            nothing,
+            missing,
+            refused,
+            unwritten,
+        };
+        // A write: every file put back, or already saying what its rounds left, settles the campaign, and
+        // a file that had nothing to take is outvoted by the files that did.
+        assert_eq!(counts(4, 0, 0, 0, 0).code(false, false), 0);
+        assert_eq!(counts(3, 1, 0, 0, 0).code(false, false), 0);
+        // Nothing put back anywhere is the whole campaign undone in none of its files.
+        assert_eq!(counts(0, 2, 0, 0, 0).code(false, false), 1);
+        // A file the ledgers name and nobody can find is left standing, however many others were written.
+        assert_eq!(counts(3, 0, 1, 0, 0).code(false, false), 1);
+        // Corrections the records would not take are a finding a plain run reports and a `--strict` one
+        // refuses to call success.
+        assert_eq!(counts(2, 0, 0, 0, 3).code(false, false), 0);
+        assert_eq!(counts(2, 0, 0, 0, 3).code(false, true), 1);
+        // A check: one file still disagreeing is enough for the campaign not to be clean, and a file that
+        // agrees is what the run was asking about, so it counts for nothing either way.
+        assert_eq!(counts(3, 1, 0, 0, 0).code(true, false), 1);
+        assert_eq!(counts(3, 0, 0, 0, 0).code(true, false), 0);
+        assert_eq!(counts(0, 0, 1, 0, 0).code(true, true), 1);
+        // A refusal is not an unfinished run: it says the walk was handed something it would not do.
+        assert_eq!(counts(2, 0, 0, 1, 0).code(false, false), 2);
+        assert_eq!(counts(0, 0, 0, 1, 0).code(true, true), 2);
+        // The denominator the counts line is read against, which is the plan's length rather than a fifth
+        // counter the walk has to remember to grow.
+        assert_eq!(counts(2, 1, 1, 1, 4).total(), 5);
     }
 
     /// The entries of a campaign are gathered by file once, and a file two rounds spelled two ways is

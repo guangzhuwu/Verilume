@@ -3071,12 +3071,12 @@ fn repair_one(
                 &read
             }
         };
-        // The direction decides which end of the campaign the entries are read from. Which file's entries
-        // they are is decided the same way either way, and so is the leniency a command line that named
-        // both files keeps.
-        let folds = |want: &Path, lenient: bool| match forward {
-            true => rounds.replay(want, lenient),
-            false => rounds.undo(want, lenient),
+        // The direction decides which end of the campaign the entries are read from, and this is the
+        // lenient read: a lone ledger name speaking for the file asked about, which puts a renamed
+        // records file back.
+        let folds = |want: &Path| match forward {
+            true => rounds.replay(want, true),
+            false => rounds.undo(want, true),
         };
         Some(match &asked {
             // A run naming several files asks of each one the question the ledger answers by name;
@@ -3084,8 +3084,14 @@ fn repair_one(
             // records file that never held it. One file is the command's own pairing of a ledger with a
             // records file, which a script types and the window does not, so the command line keeps the
             // leniency that puts a renamed file back and the window refuses it — see
-            // [`crate::repair::undo_written`].
-            Some(want) => folds(want, !whole).map_err(Fail)?,
+            // [`crate::repair::undo_written`]. A campaign walk is neither: its ledgers name the file
+            // every round was written on, so the pairing is the engine's decision, read the same way by
+            // the window that puts the same campaign back — see
+            // [`crate::repair::campaign_corrections`].
+            Some(want) => match whole {
+                true => crate::repair::campaign_corrections(rounds, want, forward).map_err(Fail)?,
+                false => folds(want).map_err(Fail)?,
+            },
             None => rounds.whole(forward),
         })
     };
@@ -3798,15 +3804,17 @@ fn repair_targets(
 /// say which file each one counts, and the run closes with the count of files it settled against the ones it
 /// could not reach. It refuses outright with 2 when one of its files cannot be read at all; otherwise it
 /// exits 1 when a file was left standing, which is the whole campaign undone in none of them, and 0
-/// otherwise.
+/// otherwise. Which files the campaign is, and what leaves it standing, are the engine's answers —
+/// [`crate::repair::campaign_plan`] and [`crate::repair::CampaignCounts`] — because the window puts the
+/// same folder of rounds back over the same plan and must not disagree with the terminal about its
+/// verdict; what lives here is the printing of it.
 fn walk_campaign(
     rounds: &crate::repair::Rounds,
     args: &[String],
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Res<i32> {
-    let files = rounds.files();
-    let ledgers = rounds.ledgers();
+    let plan = crate::repair::campaign_plan(rounds);
     let each: Vec<String> = args
         .iter()
         .filter(|arg| *arg != "--all-files")
@@ -3818,48 +3826,47 @@ fn walk_campaign(
     // ledgers name but nobody can find leaves its rounds standing either way.
     let checking = each.iter().any(|arg| arg == "--verify");
     let strict = each.iter().any(|arg| arg == "--strict");
-    let mut tally = Tally {
-        strict,
-        ..Default::default()
-    };
-    for named in files {
-        let Some(f) = crate::repair::campaign_target(named, &ledgers) else {
+    let mut counts = crate::repair::CampaignCounts::default();
+    for step in &plan {
+        let Some(f) = step.at.clone() else {
             // A campaign whose outputs were archived or deleted leaves the ledger standing as the
             // record of what was done there, and which file cannot be reached is its useful half.
-            let _ = writeln!(err, "skipped: {} is not there", display_path(named));
-            tally.gone += 1;
+            let _ = writeln!(err, "skipped: {} is not there", display_path(&step.named));
+            counts.missing += 1;
             continue;
         };
         let mut run = each.clone();
         run.push(f.display().to_string());
         match repair_one(&run, out, err, true, None, Some(rounds)) {
             Ok(one) => {
-                tally.unwritten += one.unwritten;
+                counts.unwritten += one.unwritten;
                 // Sorted by what the file did, not by its code: under --strict a file that wrote its
                 // corrections and refused one of them is not one that took nothing.
                 if one.nothing {
-                    tally.none += 1;
+                    counts.nothing += 1;
                 } else {
-                    tally.ok += 1;
+                    counts.settled += 1;
                 }
             }
             Err(Fail(m)) => {
                 let _ = writeln!(err, "bigtext repair: {m}");
-                tally.refused += 1;
+                counts.refused += 1;
             }
         }
     }
-    tally.tell(out, checking, files.len());
-    let incomplete = if checking {
-        tally.none + tally.gone > 0
-    } else {
-        tally.ok == 0 || tally.gone > 0 || (strict && tally.unwritten > 0)
+    // The engine counts the files and this prints them: a run of forty reports needs the one line that
+    // says what the forty came to, and the words are the command line's own.
+    let tally = Tally {
+        ok: counts.settled,
+        none: counts.nothing,
+        gone: counts.missing,
+        refused: counts.refused,
+        unwritten: counts.unwritten,
+        strict,
+        ..Default::default()
     };
-    Ok(if tally.refused > 0 {
-        2
-    } else {
-        i32::from(incomplete)
-    })
+    tally.tell(out, checking, plan.len());
+    Ok(counts.code(checking, strict))
 }
 
 /// Applies the folder of patches a reconciliation cut: `--patch-dir DIR` pairs each patch in DIR with the
@@ -12833,6 +12840,49 @@ mod tests {
         let (code, out, err) = run_args(&["repair", "--revert", &all, "--all-files", "--in-place"]);
         assert_eq!(code, 0, "{err}");
         assert!(out.contains("f.jsonl: restored 1 record"), "{out}");
+        assert_eq!(read("f.jsonl"), "{\"id\":1,\"q\":\"second\"}\n");
+    }
+
+    /// A file of the campaign that cannot be read at all is a refusal rather than a finding: the walk
+    /// writes the files it can reach, names the one it could not, and comes back with 2 — the code that
+    /// says the run was handed something it would not do, which is a different thing from a campaign with
+    /// work left, and the counts line has to say both.
+    #[test]
+    fn a_campaign_walk_refuses_a_file_it_cannot_read() {
+        let d = tempfile::tempdir().unwrap();
+        let read = |name: &str| std::fs::read_to_string(d.path().join(name)).unwrap();
+        let here = |name: &str| format!("{}/{}", d.path().display(), name);
+        let e = file(&d, "e.jsonl", b"{\"id\":1,\"q\":\"first\"}\n");
+        let f = file(&d, "f.jsonl", b"{\"id\":1,\"q\":\"second\"}\n");
+        let pe = file(&d, "pe.jsonl", b"{\"id\":1,\"q\":\"E\"}\n");
+        let pf = file(&d, "pf.jsonl", b"{\"id\":1,\"q\":\"F\"}\n");
+        let camp = here("camp.jsonl");
+        for (rec, patch) in [(&e, &pe), (&f, &pf)] {
+            let (code, _, err) = run_args(&[
+                "repair",
+                rec,
+                "--patches",
+                patch,
+                "--ledger",
+                &camp,
+                "--in-place",
+            ]);
+            assert_eq!(code, 0, "{err}");
+        }
+        // One output was replaced by a folder of its own name, which is what an archive unpacked over a
+        // campaign leaves behind. The ledger still names the file, so the walk still tries it.
+        std::fs::remove_file(&e).unwrap();
+        std::fs::create_dir(d.path().join("e.jsonl")).unwrap();
+        let (code, out, err) =
+            run_args(&["repair", "--revert", &camp, "--all-files", "--in-place"]);
+        assert_eq!(code, 2, "{out} {err}");
+        assert!(out.contains("f.jsonl: restored 1 record"), "{out}");
+        assert!(
+            out.contains("2 records files: 1 took a change or already had it, 1 refused"),
+            "{out}"
+        );
+        assert!(err.contains("bigtext repair:"), "{err}");
+        // The file it could reach went back all the same, which is the half a refusal must not undo.
         assert_eq!(read("f.jsonl"), "{\"id\":1,\"q\":\"second\"}\n");
     }
 
