@@ -943,7 +943,8 @@ keyboard shortcuts.
   Markdown or Excel (.xlsx).
 - **Folder side bar** (File → Open folder…, Ctrl+Shift+O; View → Side bar, Ctrl+Shift+E): a
   folder's files as a tree on the left, as in Sublime Text — folders first, names in natural
-  order (`file2` before `file10`), each file's size, the open file marked. A click opens a file
+  order (`file2` before `file10`), each file's size, the open file and every chosen row marked. A
+  click opens a file
   or expands a folder; a folder is read only when it is expanded, on a worker, so a folder of a
   million files or a slow network drive never stalls the window, and only the rows on screen
   are drawn. **Filter names** narrows the tree to matching names in the folders read so far.
@@ -952,6 +953,19 @@ keyboard shortcuts.
   its extension) and **Move to the Recycle Bin** (the Trash on macOS and Linux, after asking),
   so a mistake can be undone there. A new file opens in a tab; the tabs of renamed files move
   with them; a file with unsaved changes stops a rename or a move until it is saved or closed.
+- **Working on the files themselves, in the side bar**: **Cut**, **Copy**, **Duplicate** and
+  **Paste** on the right-click menu, and a **drag** of one row or of the whole choice onto a folder
+  to move it there — hold Alt (Option) and the same drag copies instead. Several rows are chosen
+  with Command/Ctrl-click (add one) or Shift-click (the run of rows to the last one clicked). A
+  name already in the folder is stepped over — `report.txt` lands as `report 2.txt`, and the file
+  that was there is not touched — and a folder refuses to go inside itself or inside one of its own
+  folders. A move onto another disk or a share copies the file and then removes it, which is what
+  the system's own move does there. The tabs of moved or renamed files follow them to the new path
+  and are read again there; a tab with unsaved changes refuses the whole run before anything is
+  written, rather than leaving an edit behind on a path that no longer exists. A large move or copy
+  runs as a task with the count of files, the bytes and **Cancel**; cancelling stops between the
+  items, says how much was done, and leaves a cut still in the clipboard to be pasted again. The
+  file clipboard is BigText's own: a list of files cannot be carried in the system's text clipboard.
   `bigtext FOLDER`, dropping a folder on the window or opening one from another launch shows it
   there; the folder, the expanded folders and whether the side bar shows are
   kept with the session, and the folders are read again when BigText comes back to the front.

@@ -12,6 +12,19 @@ All notable changes to BigText. Each release on
   natural order inside a group (`2.txt` before `10.txt`), and the choice is kept with the session.
   A folder listed once is ordered again in the same frame when it is small and re-read in the
   background when it is not, so the rows never disappear while the order changes.
+- **The side bar works on files the way Finder and Explorer's windows do**: right-click a row for
+  **Cut**, **Copy**, **Duplicate** and **Paste**, or drag rows onto a folder to move them there and
+  hold Alt (Option) to copy instead. Several rows go at once — Command/Ctrl-click adds a row to the
+  choice and Shift-click takes the run of rows down to the last one clicked, and every chosen row is
+  marked. A name already in the folder is stepped over (`report 2.txt`, then `report 3.txt`) and the
+  file standing there keeps its bytes; a folder refuses to go inside itself or into one of its own
+  folders; a move across disks copies and then removes, as the system's own move does. The tabs of
+  moved files follow the files to where they went and are read again there, and a tab with unsaved
+  changes refuses the whole run before a byte is written, so a move never quietly leaves an edit
+  behind on a path that is gone. A large copy is a task with its own count, bytes and Cancel:
+  cancelling stops between the items, what already moved stays moved, a cut that did not finish keeps
+  its clipboard so it can be pasted again, and the notice says how much was done. The clipboard is
+  BigText's own, because a list of files cannot ride in the system's text clipboard.
 - **A write asks about a file that changed in silence**: an unedited piece of an open file is an
   offset into that file, so saving, Replace on disk, a sort, a column fill or a CSV rewrite all
   replace bytes another program may have written since. Every one of them now checks the file

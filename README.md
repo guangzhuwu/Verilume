@@ -79,7 +79,9 @@ OS cache; how they were measured is under [Measured performance](#measured-perfo
   opens and follows as it grows — no `docker logs -f … | bigtext -` to type.
 - **Also a comfortable code editor.** Python, JavaScript, TypeScript, Java, C#, C/C++, Go, Rust,
   PHP, shell scripts, YAML and more are highlighted in One Dark, Monokai, GitHub or Solarized
-  colours with indent guides; a folder side bar works as in Sublime Text; **Ctrl+P** finds a
+  colours with indent guides; a folder side bar works as in Sublime Text and works on the files
+  themselves there — rename, duplicate, cut, copy, paste and drag to move, with no Finder or
+  Explorer window to open; **Ctrl+P** finds a
   file, **Ctrl+R** lists functions and classes, **Ctrl+/** comments lines out, and brackets close
   themselves. Only the rows on screen are coloured, so a huge file stays just as fast.
 - **Ask in your own words (optional AI).** **Ctrl+K** opens **Ask BigText**: "find all errors"

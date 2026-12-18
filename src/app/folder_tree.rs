@@ -93,6 +93,13 @@ pub struct FolderUi {
     was_focused: bool,
     /// Where each row was drawn last frame (the self-test clicks them).
     pub drawn: Vec<(PathBuf, egui::Rect)>,
+    /// The rows a person chose. Cut, Copy, Paste and Duplicate work on all of them at once, and a
+    /// drag carries them together.
+    pub selected: Vec<PathBuf>,
+    /// The row a plain click chose last: Shift+click takes everything between it and there.
+    anchor: Option<PathBuf>,
+    /// The paths a drag is carrying, from the frame it started in until the pointer is let go.
+    drag: Option<Vec<PathBuf>>,
 }
 
 impl Default for FolderUi {
@@ -112,6 +119,9 @@ impl Default for FolderUi {
             rx,
             was_focused: true,
             drawn: Vec::new(),
+            selected: Vec::new(),
+            anchor: None,
+            drag: None,
         }
     }
 }
@@ -380,6 +390,74 @@ impl FolderUi {
         v.truncate(EXPANDED_MAX);
         v
     }
+
+    /// Chooses rows, as a click in the side bar does. `rows` is the whole tree as it is drawn, which
+    /// is the order a person extends a choice through — not the order of the choice itself, which
+    /// stays the order the rows were taken in.
+    pub fn pick(&mut self, path: &Path, how: How, rows: &[Row]) {
+        let p = path.to_path_buf();
+        match how {
+            How::One => {
+                self.selected = vec![p.clone()];
+                self.anchor = Some(p);
+            }
+            How::Add => {
+                match self.selected.iter().position(|q| super::same_path(q, &p)) {
+                    Some(i) => {
+                        self.selected.remove(i);
+                    }
+                    None => self.selected.push(p.clone()),
+                }
+                self.anchor = Some(p);
+            }
+            How::Range => {
+                let (Some(from), Some(to)) = (
+                    self.anchor.as_deref().and_then(|q| row_at(rows, q)),
+                    row_at(rows, &p),
+                ) else {
+                    self.pick(&p, How::One, rows);
+                    return;
+                };
+                let (lo, hi) = (from.min(to), from.max(to));
+                self.selected = rows[lo..=hi]
+                    .iter()
+                    .filter_map(|r| row_path(r).map(PathBuf::from))
+                    .collect();
+            }
+        }
+    }
+
+    /// Forgets the chosen rows (a folder closed, or opened again somewhere else).
+    pub fn clear_selection(&mut self) {
+        self.selected.clear();
+        self.anchor = None;
+        self.drag = None;
+    }
+}
+
+/// How a click in the side bar changes which rows are chosen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum How {
+    /// This row alone.
+    One,
+    /// This row added to the choice, or taken out of it.
+    Add,
+    /// Everything between the anchor and this row.
+    Range,
+}
+
+/// The file or folder a row names.
+fn row_path(row: &Row) -> Option<&Path> {
+    match row {
+        Row::Entry { entry, .. } => Some(&entry.path),
+        _ => None,
+    }
+}
+
+/// Which row of the tree names `path`, if the tree shows it at all.
+fn row_at(rows: &[Row], path: &Path) -> Option<usize> {
+    rows.iter()
+        .position(|r| row_path(r).is_some_and(|q| super::same_path(q, path)))
 }
 
 /// The rows of `dir`'s files at `depth`, and of its expanded folders below each. With a filter,
@@ -464,6 +542,14 @@ enum Act {
     NewFolder(PathBuf),
     Rename(PathBuf),
     Trash(PathBuf),
+    /// Cut / Copy: the side bar's own clipboard, of one row or of the whole choice.
+    Cut(Vec<PathBuf>),
+    Copy(Vec<PathBuf>),
+    Duplicate(Vec<PathBuf>),
+    PasteInto(PathBuf),
+    /// A drag let go over a folder, which takes the rows there — or copies them, with Alt held.
+    MoveTo(Vec<PathBuf>, PathBuf),
+    CopyTo(Vec<PathBuf>, PathBuf),
 }
 
 impl BigTextApp {
@@ -492,6 +578,7 @@ impl BigTextApp {
             f.expanded.clear();
             f.filter.clear();
             f.root = Some(root.clone());
+            f.clear_selection();
         }
         f.visible = true;
         f.expanded.insert(root.clone());
@@ -533,6 +620,7 @@ impl BigTextApp {
         f.listings.clear();
         f.expanded.clear();
         f.filter.clear();
+        f.clear_selection();
         f.dirty = true;
         self.persist_state();
     }
@@ -573,10 +661,27 @@ impl BigTextApp {
             return;
         };
         let mut act = None;
+        // What the clipboard holds and whether a paste is running decide which menu items mean
+        // anything this frame.
+        let clip = self
+            .file_ops
+            .clip
+            .as_ref()
+            .map(|c| (c.paths.clone(), c.cut));
+        let busy = self.file_ops.busy.is_some() || self.file_ops.trashing > 0;
+        // The chosen rows and the drag in flight are worked on through the frame and written back at
+        // its end: the rows themselves are borrowed out of the side bar to be drawn.
+        let chosen = std::mem::take(&mut self.folder.selected);
+        let mut drag = self.folder.drag.take();
+        // The folders a drag could be let go on, with where each one was drawn: the answer comes
+        // after the loop, when the last frame's places are all known.
+        let mut drops: Vec<(PathBuf, egui::Rect)> = Vec::new();
+        let mut pick: Option<(PathBuf, How)> = None;
         let name = root
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| display_path(&root));
+        let mut drawn = Vec::new();
         super::fonts::note_ui(ui, &name);
         ui.horizontal(|ui| {
             let head = ui
@@ -586,7 +691,20 @@ impl BigTextApp {
                         .sense(egui::Sense::click()),
                 )
                 .on_hover_text(display_path(&root));
-            head.context_menu(|ui| folder_menu(ui, &root, true, &mut act));
+            head.context_menu(|ui| {
+                folder_menu(
+                    ui,
+                    &root,
+                    true,
+                    std::slice::from_ref(&root),
+                    &clip,
+                    busy,
+                    &mut act,
+                )
+            });
+            // The folder itself is a place a drag can be let go on, as every folder row is.
+            drops.push((root.clone(), head.rect));
+            drawn.push((root.clone(), head.rect));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .small_button("×")
@@ -665,7 +783,6 @@ impl BigTextApp {
         if rows.is_empty() && !self.folder.filter.trim().is_empty() {
             ui.weak(tr("No names match the filter in the folders read so far."));
         }
-        let mut drawn = Vec::new();
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show_rows(ui, row_h, rows.len(), |ui, range| {
@@ -735,13 +852,18 @@ impl BigTextApp {
                                     );
                                 }
                                 let width = ui.available_width();
-                                let selected = !entry.dir
+                                let in_sel =
+                                    chosen.iter().any(|q| super::same_path(q, &entry.path));
+                                // The file this tab is showing keeps its mark; so does every row
+                                // the person chose, which is what a paste will take.
+                                let on_tab = !entry.dir
                                     && active
                                         .as_deref()
                                         .is_some_and(|a| super::same_path(a, &entry.path));
-                                let b = egui::Button::selectable(selected, entry.name.as_str())
-                                    .truncate()
-                                    .min_size(egui::vec2(width, row_h));
+                                let b =
+                                    egui::Button::selectable(in_sel || on_tab, entry.name.as_str())
+                                        .truncate()
+                                        .min_size(egui::vec2(width, row_h));
                                 // The size on the right (and, for a folder, nothing: the name stays on the left).
                                 let b = b.shortcut_text(if entry.dir {
                                     String::new()
@@ -749,18 +871,54 @@ impl BigTextApp {
                                     human_bytes(entry.size)
                                 });
                                 let r = ui.add(b).on_hover_text(display_path(&entry.path));
-                                if r.clicked() {
-                                    act = Some(if entry.dir {
-                                        Act::Toggle(entry.path.clone())
+                                // The same rectangle asked for a drag as well, so that a row can be
+                                // both clicked and carried.
+                                let d = ui.interact(r.rect, r.id, egui::Sense::DRAG);
+                                let (cmd, shift) =
+                                    ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+                                if d.drag_started() {
+                                    // A row outside the choice is chosen by the drag that takes it,
+                                    // as it is before a paste; the rows already chosen ride along.
+                                    if in_sel {
+                                        drag = Some(chosen.clone());
                                     } else {
-                                        Act::Open(entry.path.clone())
-                                    });
+                                        pick = Some((entry.path.clone(), How::One));
+                                        drag = Some(vec![entry.path.clone()]);
+                                    }
                                 }
+                                if entry.dir {
+                                    drops.push((entry.path.clone(), r.rect));
+                                }
+                                if r.clicked() && drag.is_none() {
+                                    if cmd {
+                                        pick = Some((entry.path.clone(), How::Add));
+                                    } else if shift {
+                                        pick = Some((entry.path.clone(), How::Range));
+                                    } else {
+                                        pick = Some((entry.path.clone(), How::One));
+                                        act = Some(if entry.dir {
+                                            Act::Toggle(entry.path.clone())
+                                        } else {
+                                            Act::Open(entry.path.clone())
+                                        });
+                                    }
+                                }
+                                // A right-click on one of the chosen rows keeps the choice, which is
+                                // what the menu then works on; anywhere else it chooses that row.
+                                if r.secondary_clicked() && !in_sel {
+                                    pick = Some((entry.path.clone(), How::One));
+                                }
+                                let paths: Vec<PathBuf> = if in_sel && chosen.len() > 1 {
+                                    chosen.clone()
+                                } else {
+                                    vec![entry.path.clone()]
+                                };
+                                let at = entry.path.clone();
                                 r.context_menu(|ui| {
                                     if entry.dir {
-                                        folder_menu(ui, &entry.path, false, &mut act);
+                                        folder_menu(ui, &at, false, &paths, &clip, busy, &mut act);
                                     } else {
-                                        file_menu(ui, &entry.path, &mut act);
+                                        file_menu(ui, &at, &paths, &clip, busy, &mut act);
                                     }
                                 });
                                 drawn.push((entry.path.clone(), r.rect));
@@ -796,6 +954,60 @@ impl BigTextApp {
                 }
             });
         self.folder.rows = rows;
+        // The folder the pointer is over is where a drag goes, whether the button is still down or
+        // came up this frame. Asking the rows themselves would miss the release: egui reports a
+        // release as stopped rather than dragged, so the folder under the pointer would go unnoticed
+        // exactly in the frame the answer is needed.
+        let (held, alt, at) =
+            ui.input(|i| (i.pointer.any_down(), i.modifiers.alt, i.pointer.hover_pos()));
+        let over = drag.as_ref().and_then(|_| {
+            at.and_then(|p| {
+                drops
+                    .iter()
+                    .rev()
+                    .find(|(_, r)| r.contains(p))
+                    .map(|(d, r)| (d.clone(), *r))
+            })
+        });
+        if let Some((_, r)) = &over {
+            ui.painter().rect_stroke(
+                r.shrink(1.0),
+                4.0,
+                egui::Stroke::new(1.5, ui.visuals().selection.stroke.color),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if let Some(paths) = drag.take() {
+            if held {
+                drag = Some(paths);
+            } else if let Some((dir, _)) = &over {
+                // A folder cannot go into itself; everything else the drag carries can. The engine
+                // refuses the rest, such as a folder into one of its own folders.
+                let into: Vec<PathBuf> = paths
+                    .iter()
+                    .filter(|p| !super::same_path(p, dir))
+                    .cloned()
+                    .collect();
+                if !into.is_empty() {
+                    act = Some(if alt {
+                        Act::CopyTo(into, dir.clone())
+                    } else {
+                        Act::MoveTo(into, dir.clone())
+                    });
+                }
+            }
+        }
+        if drag.is_some() {
+            ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grabbing);
+        }
+        self.folder.drag = drag;
+        self.folder.selected = chosen;
+        if let Some((p, how)) = pick {
+            // The rows are borrowed back out for the choice, which reaches for the ones beside it.
+            let rows = std::mem::take(&mut self.folder.rows);
+            self.folder.pick(&p, how, &rows);
+            self.folder.rows = rows;
+        }
         self.folder.drawn = drawn;
         match act {
             Some(Act::Toggle(dir)) => {
@@ -840,20 +1052,41 @@ impl BigTextApp {
             Some(Act::NewFolder(dir)) => self.ask_name(super::file_ops::NameKind::NewFolder, dir),
             Some(Act::Rename(p)) => self.ask_name(super::file_ops::NameKind::Rename, p),
             Some(Act::Trash(p)) => self.ask_trash(p),
+            Some(Act::Cut(p)) => self.set_clip(p, true),
+            Some(Act::Copy(p)) => self.set_clip(p, false),
+            Some(Act::Duplicate(p)) => self.duplicate(p),
+            Some(Act::PasteInto(d)) => self.paste_files(d),
+            Some(Act::MoveTo(p, d)) => self.file_job(super::file_ops::Job::Move, Some(d), p, false),
+            Some(Act::CopyTo(p, d)) => self.file_job(super::file_ops::Job::Copy, Some(d), p, false),
             None => {}
         }
     }
 }
 
-/// The right-click menu of a folder in the side bar.
-fn folder_menu(ui: &mut egui::Ui, dir: &Path, root: bool, act: &mut Option<Act>) {
+/// The right-click menu of a folder in the side bar. `paths` are the rows it works on — the whole
+/// choice when the folder is part of it — and `dir` is where a paste puts them.
+fn folder_menu(
+    ui: &mut egui::Ui,
+    dir: &Path,
+    root: bool,
+    paths: &[PathBuf],
+    clip: &Option<(Vec<PathBuf>, bool)>,
+    busy: bool,
+    act: &mut Option<Act>,
+) {
     if ui.button(tr("New file…")).clicked() {
         *act = Some(Act::NewFile(dir.to_path_buf()));
     }
     if ui.button(tr("New folder…")).clicked() {
         *act = Some(Act::NewFolder(dir.to_path_buf()));
     }
+    ui.separator();
+    // Cutting the open folder would move it out from under the side bar that shows it, so the root
+    // is only ever offered as something to copy.
+    let own: &[PathBuf] = if root { &[] } else { paths };
+    clip_items(ui, own, dir, paths, clip, busy, act);
     if !root {
+        ui.separator();
         if ui.button(tr("Rename…")).clicked() {
             *act = Some(Act::Rename(dir.to_path_buf()));
         }
@@ -883,8 +1116,54 @@ fn folder_menu(ui: &mut egui::Ui, dir: &Path, root: bool, act: &mut Option<Act>)
     }
 }
 
+/// Cut, Copy, Duplicate and Paste: what the side bar's own clipboard does. The three take the rows
+/// the menu was opened on, which is a whole choice when the row is part of one; Paste puts them
+/// into the folder the menu was opened in. A run that has not answered yet disables all four, since
+/// two of them rewriting the same listings leave nobody the wiser which folder holds what.
+fn clip_items(
+    ui: &mut egui::Ui,
+    paths: &[PathBuf],
+    into: &Path,
+    all: &[PathBuf],
+    clip: &Option<(Vec<PathBuf>, bool)>,
+    busy: bool,
+    act: &mut Option<Act>,
+) {
+    ui.add_enabled_ui(!busy, |ui| {
+        if !paths.is_empty() {
+            if ui.button(tr("Cut")).clicked() {
+                *act = Some(Act::Cut(paths.to_vec()));
+                ui.close();
+            }
+            if ui.button(tr("Copy")).clicked() {
+                *act = Some(Act::Copy(paths.to_vec()));
+                ui.close();
+            }
+            if ui.button(tr("Duplicate")).clicked() {
+                *act = Some(Act::Duplicate(paths.to_vec()));
+                ui.close();
+            }
+        } else if ui.button(tr("Copy")).clicked() {
+            // The open folder itself: only ever something to copy elsewhere.
+            *act = Some(Act::Copy(all.to_vec()));
+            ui.close();
+        }
+        if clip.is_some() && ui.button(tr("Paste")).clicked() {
+            *act = Some(Act::PasteInto(into.to_path_buf()));
+            ui.close();
+        }
+    });
+}
+
 /// The right-click menu of a file in the side bar.
-fn file_menu(ui: &mut egui::Ui, file: &Path, act: &mut Option<Act>) {
+fn file_menu(
+    ui: &mut egui::Ui,
+    file: &Path,
+    paths: &[PathBuf],
+    clip: &Option<(Vec<PathBuf>, bool)>,
+    busy: bool,
+    act: &mut Option<Act>,
+) {
     if ui.button(tr("Open")).clicked() {
         *act = Some(Act::Open(file.to_path_buf()));
     }
@@ -900,6 +1179,10 @@ fn file_menu(ui: &mut egui::Ui, file: &Path, act: &mut Option<Act>) {
     if ui.button(tr("Copy path")).clicked() {
         *act = Some(Act::CopyPath(file.to_path_buf()));
     }
+    ui.separator();
+    // A file has no folder of its own to paste into, so its own is the place.
+    let into = file.parent().unwrap_or(file).to_path_buf();
+    clip_items(ui, paths, &into, paths, clip, busy, act);
     ui.separator();
     if ui.button(tr("Rename…")).clicked() {
         *act = Some(Act::Rename(file.to_path_buf()));

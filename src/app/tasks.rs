@@ -53,6 +53,9 @@ pub enum TaskOutcome {
     Reconcile(Box<super::reconcile::Walk>),
     /// A campaign run over every file of its ledgers: what it did to each one, file by file.
     CampaignWritten(Box<super::reconcile::Written>),
+    /// A paste of files and folders into a folder: what it did, and which tabs and listings the
+    /// side bar still owes their new places.
+    FileJob(Box<super::file_ops::FileJob>),
 }
 
 pub struct TempTable {
@@ -190,6 +193,7 @@ impl BigTextApp {
             TaskOutcome::Repair(r) => self.on_repair_done(*r),
             TaskOutcome::Reconcile(w) => self.on_reconcile_done(*w),
             TaskOutcome::CampaignWritten(w) => self.on_campaign_written(*w),
+            TaskOutcome::FileJob(j) => self.on_file_job(*j),
         }
     }
 

@@ -510,6 +510,9 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Double / triple click | Select word / line |
 | Alt+drag, Shift+Alt+arrows | Column (block) selection |
 | Right click | Menu for the text, a line number, a table cell or a row number |
+| Right click (side bar) | Menu of the file or folder: New file / New folder, Cut, Copy, Duplicate, Paste, Rename, Move to the Recycle Bin |
+| Ctrl/Cmd+click, Shift+click (side bar) | Add a row to the choice / take the rows down to it |
+| Drag onto a folder (side bar) | Move the row, or the whole choice; Alt+drag copies instead of moving |
 | F12 | Performance overlay (frame time, private memory, index size) |
 
 View → Hex view (File → Open in hex view… opens a file in it; there Shift+arrows or a drag

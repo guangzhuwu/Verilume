@@ -427,6 +427,10 @@ impl Ctx {
         );
     }
     fn drag(&mut self, a: Pos2, b: Pos2) {
+        self.drag_with(a, b, NONE);
+    }
+    /// Presses at `a`, moves to `b` and lets go there, with the modifiers held throughout.
+    fn drag_with(&mut self, a: Pos2, b: Pos2, m: Modifiers) {
         self.push(
             vec![
                 Event::PointerMoved(a),
@@ -434,27 +438,27 @@ impl Ctx {
                     pos: a,
                     button: PointerButton::Primary,
                     pressed: true,
-                    modifiers: NONE,
+                    modifiers: m,
                 },
             ],
-            NONE,
+            m,
         );
         self.push(
             vec![Event::PointerMoved(Pos2::new(
                 (a.x + b.x) / 2.0,
                 (a.y + b.y) / 2.0,
             ))],
-            NONE,
+            m,
         );
-        self.push(vec![Event::PointerMoved(b)], NONE);
+        self.push(vec![Event::PointerMoved(b)], m);
         self.push(
             vec![Event::PointerButton {
                 pos: b,
                 button: PointerButton::Primary,
                 pressed: false,
-                modifiers: NONE,
+                modifiers: m,
             }],
-            NONE,
+            m,
         );
     }
     fn key(&mut self, k: Key, m: Modifiers) {
@@ -8333,10 +8337,13 @@ r-2
                             }
                         }
                         // Folders first, then files by name; the open file's row is the selected one.
+                        // The folder's own head row is left out: it is the first thing in the list,
+                        // and a drag onto it is what copies a sub-folder back to the top.
                         let order: Vec<String> = app
                             .folder
                             .drawn
                             .iter()
+                            .filter(|(p, _)| p != &tree)
                             .map(|(p, _)| {
                                 p.strip_prefix(&tree)
                                     .unwrap_or(p)
@@ -8453,6 +8460,287 @@ r-2
                 );
                 app.close_folder();
                 check(ok && app.folder.root.is_none(), got)
+            }),
+        );
+        s(
+            "a drag in the side bar moves a file, and its open tab goes with it",
+            Box::new(|app, c| {
+                // Its own fixture folder, so that these moves cannot upset the other side-bar steps.
+                let root = c.file("dragtree");
+                let file = root.join("note.txt");
+                let dest = root.join("in");
+                let moved = dest.join("note.txt");
+                let copy = root.join("in 2");
+                let late = c.waited() > Duration::from_secs(20);
+                let rect = |app: &BigTextApp, p: &Path| {
+                    app.folder
+                        .drawn
+                        .iter()
+                        .find(|(q, _)| q == p)
+                        .map(|(_, r)| *r)
+                };
+                let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&dest)
+                            .and_then(|_| std::fs::write(&file, "alpha\n"))
+                            .and_then(|_| std::fs::write(dest.join("keep.txt"), "keep\n"));
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_folder(root.clone());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    // The file opens in a tab first, so that a move has a tab to follow.
+                    1 => {
+                        let Some(r) = rect(app, &file) else {
+                            return if late {
+                                Step::Fail(format!("no row for {file:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(r.center(), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let open = app
+                            .active_doc()
+                            .is_some_and(|d| d.path.as_deref() == Some(file.as_path()));
+                        let (Some(from), Some(to)) = (rect(app, &file), rect(app, &dest)) else {
+                            return if late {
+                                Step::Fail("the rows went away".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        if !open {
+                            return if late {
+                                Step::Fail("the file did not open".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.drag(from.center(), to.center());
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        if read(&moved) != "alpha\n" || file.exists() {
+                            return if late {
+                                Step::Fail(format!(
+                                    "{moved:?} holds {:?}, {file:?} still there: {}",
+                                    std::fs::read_to_string(&moved).ok(),
+                                    file.exists()
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    // The tab the move closed is opened again where the file now is.
+                    4 => {
+                        let followed = app.active_doc().is_some_and(|d| {
+                            d.path.as_deref() == Some(moved.as_path()) && d.is_ready()
+                        });
+                        if !followed {
+                            return if late {
+                                Step::Fail(format!(
+                                    "the tab is at {:?}",
+                                    app.active_doc().and_then(|d| d.path.clone())
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // And the folder itself goes back to the root as a copy, named past the one
+                        // that is already there — which is what an Alt drag means.
+                        let (Some(from), Some(to)) = (rect(app, &dest), rect(app, &root)) else {
+                            return if late {
+                                Step::Fail(format!("no row for {dest:?} or the folder"))
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.drag_with(from.center(), to.center(), ALT);
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    _ => {
+                        if read(&copy.join("note.txt")) != "alpha\n" {
+                            return if late {
+                                Step::Fail(format!("nothing was copied into {copy:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let kept =
+                            read(&moved) == "alpha\n" && read(&copy.join("keep.txt")) == "keep\n";
+                        let idle = app.file_ops.busy.is_none();
+                        app.close_folder();
+                        check(
+                            kept && idle,
+                            format!("the copy carried the folder: {kept}, idle: {idle}"),
+                        )
+                    }
+                }
+            }),
+        );
+        s(
+            "the side bar's choice, its clipboard and a paste onto a name already there",
+            Box::new(|app, c| {
+                let root = c.file("cliptree");
+                let a = root.join("a.txt");
+                let b = root.join("b.log");
+                let dest = root.join("in");
+                let cut = dest.join("a 2.txt");
+                let inb = dest.join("b.log");
+                let late = c.waited() > Duration::from_secs(20);
+                let rect = |app: &BigTextApp, p: &Path| {
+                    app.folder
+                        .drawn
+                        .iter()
+                        .find(|(q, _)| q == p)
+                        .map(|(_, r)| *r)
+                };
+                let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = std::fs::create_dir_all(&dest)
+                            .and_then(|_| std::fs::write(&a, "alpha\n"))
+                            .and_then(|_| std::fs::write(&b, "bravo\n"))
+                            .and_then(|_| std::fs::write(dest.join("a.txt"), "old\n"));
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_folder(root.clone());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let Some(r) = rect(app, &a) else {
+                            return if late {
+                                Step::Fail(format!("no row for {a:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(r.center(), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    // The row beside it joins the choice without opening a tab of its own.
+                    2 => {
+                        let Some(r) = rect(app, &b) else {
+                            return if late {
+                                Step::Fail(format!("no row for {b:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(r.center(), CTRL);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let chose = app.folder.selected == vec![a.clone(), b.clone()];
+                        if !chose {
+                            return Step::Fail(format!("choice {:?}", app.folder.selected));
+                        }
+                        if app
+                            .docs
+                            .iter()
+                            .any(|d| d.path.as_deref() == Some(b.as_path()))
+                        {
+                            return Step::Fail(
+                                "the click that joined the choice opened a tab".into(),
+                            );
+                        }
+                        // Cut of the whole choice, then Paste into the folder the menu was in.
+                        app.set_clip(vec![a.clone(), b.clone()], true);
+                        let held = app
+                            .file_ops
+                            .clip
+                            .as_ref()
+                            .is_some_and(|cl| cl.cut && cl.paths.len() == 2);
+                        if !held {
+                            return Step::Fail("the clipboard did not take the choice".into());
+                        }
+                        app.paste_files(dest.clone());
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        if read(&cut) != "alpha\n" || b.exists() {
+                            return if late {
+                                Step::Fail(format!(
+                                    "{cut:?} holds {:?}, {b:?} still there: {}",
+                                    std::fs::read_to_string(&cut).ok(),
+                                    b.exists()
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // The name it landed on was taken, so it went to the next free one, and the
+                        // file already there was left exactly as it was.
+                        let kept = read(&dest.join("a.txt")) == "old\n"
+                            && read(&inb) == "bravo\n"
+                            && !a.exists();
+                        let used_up = app.file_ops.clip.is_none();
+                        // A folder is not pasted into itself, and nothing is written when it tries.
+                        app.file_job(
+                            crate::app::file_ops::Job::Move,
+                            Some(dest.clone()),
+                            vec![dest.clone()],
+                            false,
+                        );
+                        let refused = app.test_error().is_some() && read(&cut) == "alpha\n";
+                        app.test_dismiss();
+                        if !kept || !used_up || !refused {
+                            return Step::Fail(format!(
+                                "kept {kept}, clipboard used up {used_up}, refused {refused}"
+                            ));
+                        }
+                        app.open_path(inb.clone());
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    _ => {
+                        let ready = app.active_doc().is_some_and(|d| {
+                            d.path.as_deref() == Some(inb.as_path()) && d.is_ready()
+                        });
+                        if !ready {
+                            return if late {
+                                Step::Fail("the tab did not open".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // A tab with unsaved changes is worth more than a paste: the whole run is
+                        // refused before a byte is written.
+                        doc(app).insert_text(" edited");
+                        app.file_job(
+                            crate::app::file_ops::Job::Move,
+                            Some(root.clone()),
+                            vec![inb.clone()],
+                            false,
+                        );
+                        let stayed = app.test_error().is_some() && read(&inb) == "bravo\n";
+                        app.test_dismiss();
+                        app.close_folder();
+                        check(
+                            stayed,
+                            format!("the unsaved file stayed where it was: {stayed}"),
+                        )
+                    }
+                }
             }),
         );
         s(

@@ -31,6 +31,7 @@ pub mod fields;
 pub mod file;
 pub mod filter;
 pub mod find_files;
+pub mod fsops;
 pub mod gaps;
 pub mod headless;
 pub mod histogram;
