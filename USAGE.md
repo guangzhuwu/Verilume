@@ -101,7 +101,9 @@ field out says `remove`), and then the error that counts them; on `schema` it is
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
 `--except 'vendor; *.bak'` keeps names out of that walk, folder names among them, and a folder named
-there is not entered at all. The rule belongs to the walk rather than to the spelling: `-r DIR` stands
+there is not entered at all; a rule that took nothing away is said on stderr, since the answer on its
+own cannot tell a folder the run skipped from a folder whose name was typed a letter wrong. The rule
+belongs to the walk rather than to the spelling: `-r DIR` stands
 for a whole folder whether anyone meant it or not, while a name written out in a pattern was asked for
 by hand — `grep ERROR -r logs --except access.log` passes those files over, and `grep ERROR
 'logs/*/*.log'` reads them.
