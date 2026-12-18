@@ -88,6 +88,8 @@ pub struct Persisted {
     pub show_ws_code: Option<bool>,
     /// View → Show line breaks and end of file.
     pub show_breaks: Option<bool>,
+    /// View → ANSI colours.
+    pub ansi_colors: Option<bool>,
     pub code_theme: Option<super::theme::CodeTheme>,
     /// Paths of pinned tabs.
     pub pinned: Vec<PathBuf>,
@@ -456,6 +458,7 @@ pub(super) fn parse(text: &str) -> Persisted {
             "show_ws" => p.show_ws = Some(v == "1"),
             "show_ws_code" => p.show_ws_code = Some(v == "1"),
             "show_breaks" => p.show_breaks = Some(v == "1"),
+            "ansi_colors" => p.ansi_colors = Some(v == "1"),
             "code_theme" => p.code_theme = super::theme::CodeTheme::from_id(v),
             "id_keys" => {
                 p.id_keys = Some(
@@ -596,6 +599,9 @@ pub(super) fn serialize(p: &Persisted) -> String {
     }
     if let Some(d) = p.show_breaks {
         s.push_str(&format!("show_breaks={}\n", b(d)));
+    }
+    if let Some(d) = p.ansi_colors {
+        s.push_str(&format!("ansi_colors={}\n", b(d)));
     }
     if let Some(d) = p.level_bar {
         s.push_str(&format!("level_bar={}\n", b(d)));
@@ -1128,6 +1134,7 @@ pub(super) fn show_side_by_side(
             lang: env.lang,
             pane: 0,
             show_ws: env.show_ws,
+            ansi: env.ansi,
             show_gutter: env.show_gutter,
             column_ruler: env.column_ruler,
             wrap_column: env.wrap_column,
@@ -1167,6 +1174,7 @@ pub(super) fn show_side_by_side(
             lang,
             pane: 1,
             show_ws: env.show_ws,
+            ansi: env.ansi,
             show_gutter: env.show_gutter,
             column_ruler: env.column_ruler,
             wrap_column: env.wrap_column,
@@ -1315,6 +1323,7 @@ impl BigTextApp {
             show_ws: Some(self.settings.show_ws),
             show_ws_code: Some(self.settings.show_ws_code),
             show_breaks: Some(self.settings.show_breaks),
+            ansi_colors: Some(self.settings.ansi_colors),
             code_theme: Some(self.settings.code_theme),
             filter_ctx: Some((self.settings.filter_context, self.settings.filter_entries)),
             id_keys: self.settings.id_keys.clone(),
@@ -2423,6 +2432,7 @@ mod tests {
             show_ws: Some(true),
             show_ws_code: Some(false),
             show_breaks: Some(true),
+            ansi_colors: Some(true),
             code_theme: Some(super::super::theme::CodeTheme::Monokai),
             filter_ctx: Some((3, true)),
             id_keys: Some(vec!["rid".into(), "trace_id".into()]),

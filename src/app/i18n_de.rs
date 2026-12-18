@@ -2095,4 +2095,7 @@ pub static DE: &[(&str, &str)] = &[
     ("Find duplicate files…", "Doppelte Dateien finden…"),
     ("names of one file", "Namen einer Datei"),
     ("names of the same bytes", "Namen derselben Bytes"),
+    // ANSI colours.
+    ("ANSI colours", "ANSI-Farben"),
+    ("Strip ANSI escapes", "ANSI-Codes entfernen"),
 ];

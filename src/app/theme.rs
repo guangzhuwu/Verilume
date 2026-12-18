@@ -703,6 +703,34 @@ pub fn cvd_syntax(kind: crate::view::highlight::Kind, dark: bool) -> (u8, u8, u8
     }
 }
 
+/// The terminal's eight hues read apart by a colour-blind eye: the same Okabe-Ito set the code
+/// colours use, by the name of the colour rather than its number, because red and green are the
+/// pair the file's author least expected anyone to confuse. A colour the file picked by number
+/// (256 or true colour) is left as it was written: it is the file's own meaning, not a convention.
+pub fn cvd_ansi(i: u8, dark: bool) -> (u8, u8, u8) {
+    let (d, l) = match i % 8 {
+        0 => ((20, 20, 20), (102, 102, 102)),
+        1 => ((213, 94, 0), (180, 60, 0)),
+        2 => ((0, 158, 115), (0, 115, 80)),
+        3 => ((240, 228, 66), (130, 110, 0)),
+        4 => ((0, 114, 178), (0, 100, 170)),
+        5 => ((204, 121, 167), (160, 60, 120)),
+        6 => ((86, 180, 233), (0, 128, 128)),
+        _ => ((229, 229, 229), (128, 128, 128)),
+    };
+    let base = if dark { d } else { l };
+    if i < 8 {
+        base
+    } else {
+        // The bright eight: the same hue with more light behind it, which is the one part of the
+        // pair a hue-only palette would otherwise drop. Away from the background, so a bright name
+        // stays the stronger of the two on a light theme too.
+        let to = if dark { 255 } else { 0 };
+        let mix = |v: u8| (v as i32 + (to - v as i32) * 3 / 10) as u8;
+        (mix(base.0), mix(base.1), mix(base.2))
+    }
+}
+
 /// egui's faint accent over the view's own background, always opaque. In the light theme the
 /// accent alone is additive (it adds a little light to what is under it), and the document area
 /// has no panel fill under it, only the dark clear colour: a bar filled with it was near black,
@@ -714,6 +742,36 @@ pub fn faint_fill(v: &Visuals) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_accessible_terminal_colours_differ_and_keep_their_two_levels() {
+        for dark in [true, false] {
+            let eight: Vec<(u8, u8, u8)> = (0..8).map(|i| cvd_ansi(i, dark)).collect();
+            for (a, x) in eight.iter().enumerate() {
+                for (b, y) in eight.iter().enumerate() {
+                    if a != b {
+                        assert_ne!(x, y, "hues {a} and {b} are the same colour");
+                    }
+                }
+            }
+            for i in 0..8u8 {
+                let (n, br) = (cvd_ansi(i, dark), cvd_ansi(i + 8, dark));
+                assert_ne!(n, br, "bright {i} is the plain colour again");
+                let sum = |c: (u8, u8, u8)| c.0 as i32 + c.1 as i32 + c.2 as i32;
+                if dark {
+                    assert!(
+                        sum(br) > sum(n),
+                        "bright {i} is not the stronger of the two"
+                    );
+                } else {
+                    assert!(
+                        sum(br) < sum(n),
+                        "bright {i} is not the stronger of the two"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_faint_fill_is_opaque_and_follows_the_theme() {

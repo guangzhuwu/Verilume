@@ -76,6 +76,9 @@ pub struct ViewEnv<'a> {
     pub pane: u8,
     /// Spaces and tabs shown as `·` and `→`, line breaks as `↓` / `↵` / `←`, the end as `[EOF]`.
     pub show_ws: ShowWs,
+    /// View → ANSI colours: escape sequences colour the text they cover instead of standing in it
+    /// as their placeholder glyph.
+    pub ansi: bool,
     /// Line numbers in the gutter.
     pub show_gutter: bool,
     /// View → Wrap at: a fixed column (`None`: the pane's width).
@@ -664,6 +667,10 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
         ),
     };
 
+    // What the rows of this frame were painted in, kept only while the colours are on (a test reads
+    // it, the way it reads the indent guides).
+    doc.view.painted.clear();
+    let ansi_on = env.ansi;
     let (mut line, line_exact) = rows
         .first()
         .map(|r| doc.buf.line_of(r.start))
@@ -743,7 +750,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
             }
             end_cell = c.cell + c.width;
             if c.cell + c.width <= first_cell {
-                if stateful && c.kind != CellKind::Hidden {
+                if (stateful || env.ansi) && c.kind != CellKind::Hidden {
                     pre.push(c.ch);
                 }
                 return true;
@@ -786,7 +793,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
                         ink = Some(c.cell);
                     }
                     if c.cell + c.width <= first_cell {
-                        if stateful && c.kind != CellKind::Hidden {
+                        if (stateful || env.ansi) && c.kind != CellKind::Hidden {
                             pre.push(c.ch);
                         }
                         continue;
@@ -965,8 +972,30 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
             src: &src,
             map: &map,
         };
+        let mut spans: Vec<bigtext::ansi::Piece> = Vec::new();
+        if ansi_on && !src.is_empty() {
+            // A row can start in the middle of a colour the line opened, and the part of it left of
+            // the screen says which: the row is read from the style that prefix ended in.
+            let lead = bigtext::ansi::Style::default();
+            let from = if pre.is_empty() {
+                lead
+            } else {
+                let mut gone = Vec::new();
+                bigtext::ansi::pieces(&pre, lead, &mut gone)
+            };
+            bigtext::ansi::pieces(&src, from, &mut spans);
+        }
         build_job(
-            &mut job, &text, env.lang, st, &font, text_color, weak, &look,
+            &mut job,
+            &text,
+            env.lang,
+            st,
+            &font,
+            text_color,
+            weak,
+            &look,
+            &spans,
+            ansi_on.then_some(&mut doc.view.painted),
         );
         if code {
             // A wrapped row goes on with its line's indentation.
@@ -1564,9 +1593,80 @@ struct Shown<'a> {
     map: &'a [(usize, usize)],
 }
 
-/// Turns the visible text of a row into layout sections: syntax colours (of the text as it is
-/// in the file, starting in state `st`), with placeholder glyphs (controls, invalid bytes)
-/// always dimmed.
+/// How a byte of a row is painted: the colour of its glyphs, the block behind them, and the lines
+/// through them. One of these per byte is what a row costs, and the sections of the layout job are
+/// cut wherever one differs from the byte before it.
+#[derive(Clone, Copy, PartialEq)]
+struct Ink {
+    color: Color32,
+    back: Color32,
+    under: bool,
+    strike: bool,
+    italic: bool,
+}
+
+impl Ink {
+    fn plain(color: Color32) -> Ink {
+        Ink {
+            color,
+            back: Color32::TRANSPARENT,
+            under: false,
+            strike: false,
+            italic: false,
+        }
+    }
+
+    /// What an escape sequence asked for, in the colours of this pane. The palette is the
+    /// terminal's; bold lifts the standard eight to their bright forms the way a terminal does;
+    /// inverse is a swap of the two, so it answers with the pane's own colours where the line
+    /// named none; and hidden leaves the place of the text empty. A blink is not shown at all.
+    fn styled(st: &bigtext::ansi::Style, normal: Color32, look: &Look) -> Ink {
+        let rgb = |c: bigtext::ansi::Color| {
+            // The named eight are a convention, so the accessibility palette may answer for them; a
+            // colour the file chose by number is the file's own and is shown as written.
+            let (r, g, b) = match c {
+                bigtext::ansi::Color::Ansi(i) if crate::app::theme::cvd() => {
+                    crate::app::theme::cvd_ansi(i, look.dark)
+                }
+                c => bigtext::ansi::rgb(c, look.dark).into(),
+            };
+            let c = Color32::from_rgb(r, g, b);
+            if crate::app::theme::high_contrast_on() {
+                crate::app::theme::contrast(c, look.dark)
+            } else {
+                c
+            }
+        };
+        let bright = |c: bigtext::ansi::Color| match c {
+            bigtext::ansi::Color::Ansi(i) if i < 8 => bigtext::ansi::Color::Ansi(i + 8),
+            c => c,
+        };
+        let fg = st.fg.map(|c| rgb(if st.bold { bright(c) } else { c }));
+        let bg = st.bg.map(rgb);
+        let fg = match (fg, st.faint) {
+            (Some(f), true) => Some(f.gamma_multiply(0.6)),
+            (f, _) => f,
+        };
+        let (color, back) = if st.hidden {
+            (Color32::TRANSPARENT, Color32::TRANSPARENT)
+        } else if st.inverse {
+            (bg.unwrap_or(look.bg), fg.unwrap_or(normal))
+        } else {
+            (fg.unwrap_or(normal), bg.unwrap_or(Color32::TRANSPARENT))
+        };
+        Ink {
+            color,
+            back,
+            under: st.underline,
+            strike: st.strike,
+            italic: st.italic,
+        }
+    }
+}
+
+/// Turns the visible text of a row into layout sections: the syntax colours of the text as it is
+/// in the file (starting in state `st`), the colours its ANSI sequences asked for, and placeholder
+/// glyphs (controls, invalid bytes) always dimmed.
 #[allow(clippy::too_many_arguments)]
 fn build_job(
     job: &mut LayoutJob,
@@ -1577,72 +1677,121 @@ fn build_job(
     normal: Color32,
     weak: Color32,
     look: &Look,
+    ansi: &[bigtext::ansi::Piece],
+    mut painted: Option<&mut Vec<(String, Color32, Color32)>>,
 ) {
     let text = shown.run;
     if text.is_empty() {
         return;
     }
-    let mut colors = vec![normal; text.len()];
-    if lang != super::highlight::Lang::Plain && !shown.src.is_empty() {
-        let mut spans = Vec::new();
-        super::highlight::spans_from(lang, st, shown.src, false, &mut spans);
-        let mut src_colors = vec![normal; shown.src.len()];
-        for (a, b, k) in spans {
-            let c = look.token(k);
-            for x in &mut src_colors[a.min(shown.src.len())..b.min(shown.src.len())] {
-                *x = c;
+    let src = shown.src;
+    let base = Ink::plain(normal);
+    let mut ink = vec![base; text.len()];
+    // Both the syntax and the sequences are keyed on the file's own characters, which is not what
+    // the screen shows (a tab is an arrow and its places, a control is a placeholder); the map
+    // carries what was decided across, so a row reads the same however it is shown.
+    if !src.is_empty() && (lang != super::highlight::Lang::Plain || !ansi.is_empty()) {
+        let mut file = vec![base; src.len()];
+        if lang != super::highlight::Lang::Plain {
+            let mut spans = Vec::new();
+            super::highlight::spans_from(lang, st, src, false, &mut spans);
+            for (a, b, k) in spans {
+                let c = look.token(k);
+                for x in &mut file[a.min(src.len())..b.min(src.len())] {
+                    x.color = c;
+                }
             }
+        }
+        for p in ansi {
+            let (a, b) = (p.at.start.min(src.len()), p.at.end.min(src.len()));
+            if a >= b {
+                continue;
+            }
+            let want = if p.code {
+                Ink {
+                    color: weak,
+                    ..base
+                }
+            } else {
+                Ink::styled(&p.style, normal, look)
+            };
+            file[a..b].fill(want);
         }
         for (n, &(s, r)) in shown.map.iter().enumerate() {
             let end = shown.map.get(n + 1).map_or(text.len(), |m| m.1);
-            for x in &mut colors[r..end] {
-                *x = src_colors[s];
+            for x in &mut ink[r..end] {
+                *x = file[s];
             }
         }
     }
     for &(a, b) in shown.specials {
-        for x in &mut colors[a..b] {
-            *x = weak;
+        for x in &mut ink[a..b] {
+            x.color = weak;
         }
     }
     for &(a, b) in shown.ws_marks {
-        for x in &mut colors[a..b] {
-            *x = look.marks;
+        for x in &mut ink[a..b] {
+            x.color = look.marks;
         }
     }
     let mut start = 0;
-    let mut cur = colors[0];
+    let mut cur = ink[0];
     for (i, _) in text.char_indices().skip(1) {
-        if colors[i] != cur {
-            job.append(
-                &text[start..i],
-                0.0,
-                TextFormat {
-                    font_id: font.clone(),
-                    color: cur,
-                    ..Default::default()
-                },
-            );
+        if ink[i] != cur {
+            section(job, &mut painted, font, &text[start..i], cur, normal);
             start = i;
-            cur = colors[i];
+            cur = ink[i];
+        }
+    }
+    section(job, &mut painted, font, &text[start..], cur, normal);
+}
+
+/// One section of a row: as it goes into the layout job, and into the frame's record of what was
+/// painted in a colour of its own, which is what a test asks the view about.
+fn section(
+    job: &mut LayoutJob,
+    painted: &mut Option<&mut Vec<(String, Color32, Color32)>>,
+    font: &FontId,
+    text: &str,
+    ink: Ink,
+    normal: Color32,
+) {
+    if ink.color != normal || ink.back != Color32::TRANSPARENT {
+        if let Some(p) = painted.as_deref_mut() {
+            p.push((text.to_string(), ink.color, ink.back));
         }
     }
     job.append(
-        &text[start..],
+        text,
         0.0,
         TextFormat {
             font_id: font.clone(),
-            color: cur,
+            color: ink.color,
+            background: ink.back,
+            underline: if ink.under {
+                egui::Stroke::new(1.0, ink.color)
+            } else {
+                Default::default()
+            },
+            strikethrough: if ink.strike {
+                egui::Stroke::new(1.0, ink.color)
+            } else {
+                Default::default()
+            },
+            italics: ink.italic,
             ..Default::default()
         },
     );
 }
 
+/// The picture a control character gets in the text. The built-in font has no control-picture
+/// glyph (`⎋`, `␛`), so the escape of a coloured log is written the way `cat -v` writes it: a
+/// caret that, with the bytes after it, spells the sequence out (`^[31m`).
 fn control_glyph(c: char) -> char {
     match c as u32 {
         0 => '∅',
         0x0D => '←',
-        0x1B => '⎋',
+        0x1B => '^',
         _ => '·',
     }
 }

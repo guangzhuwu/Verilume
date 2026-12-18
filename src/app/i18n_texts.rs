@@ -2367,4 +2367,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Find duplicate files…", "Найти дубликаты файлов…", "Fayl dublikatlarini qidirish…"],
     ["names of one file", "имена одного файла", "bitta faylning nomlari"],
     ["names of the same bytes", "имена одинаковых байтов", "bir xil baytlarning nomlari"],
+    // ANSI colours.
+    ["ANSI colours", "Цвета ANSI", "ANSI ranglari"],
+    ["Strip ANSI escapes", "Удалить последовательности ANSI", "ANSI ketma-ketliklarini olib tashlash"],
 ];

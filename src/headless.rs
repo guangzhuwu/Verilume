@@ -221,9 +221,10 @@ COMMAND --help (or -h) prints only that command's part of this help;
         and a merge).
   uniq [-c] FILE [-o OUT]
         Each line once, sorted; with -c, count<TAB>line, most frequent first.
-  transform --op upper|lower|trim|tabs|untabs FILE [-o OUT]
+  transform --op upper|lower|trim|ansi|tabs|untabs FILE [-o OUT]
         The file in UPPERCASE or lowercase, with trailing white space trimmed,
-        tabs as spaces or leading spaces as tabs (width 4), streamed.
+        ANSI colour escapes removed, tabs as spaces or leading spaces as tabs
+        (width 4), streamed.
   format FILE [--style pretty|minify] [-o OUT]
         JSON (or JSON Lines, a value per line) indented by two spaces (pretty,
         the default) or with all insignificant white space removed (minify);
@@ -5112,13 +5113,14 @@ fn cmd_transform(args: &[String], out: &mut dyn Write) -> Res<i32> {
         Some("lower") => Op::Lower,
         Some("trim") => Op::TrimTrailing,
         Some("tabs") => Op::TabsToSpaces,
+        Some("ansi") => Op::StripAnsi,
         Some("untabs") => Op::SpacesToTabs,
         Some(o) => {
             return fail(format!(
-                "unknown --op {o} (upper, lower, trim, tabs, untabs)"
+                "unknown --op {o} (upper, lower, trim, ansi, tabs, untabs)"
             ))
         }
-        None => return fail("give --op upper|lower|trim|tabs|untabs"),
+        None => return fail("give --op upper|lower|trim|ansi|tabs|untabs"),
     };
     text_op(file, op, a.opt(&["-o", "--output"]), out)
 }

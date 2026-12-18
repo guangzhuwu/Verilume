@@ -304,6 +304,19 @@ keyboard shortcuts.
   span lines are followed: each row starts in the state the row above left (remembered while
   you scroll), and after a jump the 64 KB above the screen are read to find it, starting at a
   line that begins a declaration.
+- **ANSI colours** (View → ANSI colours): a log a program coloured as it wrote it reads the way
+  its author saw it — the failed line red, the passed one green, a 256-colour field standing on
+  the yellow it asked for. The escape sequences themselves stay on the screen, dimmed: a row whose
+  letters vanished where a code had been would no longer line up with the column ruler, a
+  selection or the matches beside it. The standard sixteen colours follow **colour-blind-safe
+  colours** and the high-contrast themes; a 256-colour or truecolour line was chosen by the
+  program that wrote it and is shown as written. Bold lifts the eight dim names to their bright
+  pair, and faint, italic, underline, strike, inverse and hidden are drawn as asked. A row starts
+  in no colour at all, so a line that forgot to switch itself off does not paint the rest of the
+  file, and a row scrolled sideways still carries the colour its own line began with. The other
+  answer is **Edit → Convert the selection → Strip ANSI escapes** (and
+  `bigtext-cli transform --op ansi FILE`): the codes go, the words and the line breaks stay, and
+  one undo brings the colours back.
 - **Code looks like it does in a code editor**: One Dark colours (One Light on the light theme)
   on a softer background, slightly taller rows, the caret's line number lit, and thin indent
   guides at each level instead of whitespace marks (the step — 2 or 4 spaces, or tabs — is

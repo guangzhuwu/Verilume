@@ -764,6 +764,15 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
         dir.join("app.log"),
         "2026-10-24 10:00:00.000 [ERROR] failed\n2026-10-24 10:00:01.000 [INFO] ok\n",
     )?;
+    // A log a program coloured as it wrote it: the words, the codes that coloured them and a
+    // background a 256-colour line asks for.
+    std::fs::write(
+        dir.join("color.log"),
+        "\x1b[31mfail\x1b[0m db timeout\n\
+         \x1b[1;32mok\x1b[0m service up\n\
+         \x1b[36mnote\x1b[0m \x1b[48;5;220mhigh\x1b[0m\n\
+         plain line\n",
+    )?;
     let base: String = (0..2000).map(|i| format!("row {i}\n")).collect();
     std::fs::write(dir.join("diff-a.txt"), &base)?;
     std::fs::write(dir.join("patch-me.txt"), &base)?;
@@ -4228,6 +4237,142 @@ impl SelfTest {
         s(
             "screenshot: code in Monokai",
             shot_step("selftest-code-monokai.png"),
+        );
+        s(
+            "ANSI colours: the words take the colour their own sequences asked for, the sequences stay visible but dimmed",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                let lit = |rgb: [u8; 3]| egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                let (red, green, cyan, block) = (
+                    lit([205, 49, 49]),
+                    lit([35, 211, 72]),
+                    lit([17, 168, 205]),
+                    lit([255, 215, 0]),
+                );
+                if c.first() {
+                    app.open_path(c.file("color.log"));
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let painted = doc(app).view.painted.clone();
+                if c.mark == 0 {
+                    let asked = |p: &(String, egui::Color32, egui::Color32)| {
+                        p.1 == red || p.1 == green || p.2 == block
+                    };
+                    if painted.iter().any(asked) {
+                        return Step::Fail(format!("coloured while switched off: {painted:?}"));
+                    }
+                    app.run(&ctx, Cmd::AnsiColours);
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let weak = ctx.global_style().visuals.weak_text_color();
+                let word = |t: &str, c32: egui::Color32| {
+                    painted.iter().any(|p| p.0 == t && p.1 == c32)
+                };
+                let dim = |code: &str| {
+                    painted
+                        .iter()
+                        .any(|p| p.0.ends_with(code) && p.1 == weak && p.2 == egui::Color32::TRANSPARENT)
+                };
+                let saved = app.test_state_round_trip().ansi_colors;
+                let ok = word("fail", red)
+                    && word("ok", green)
+                    && word("note", cyan)
+                    && painted.iter().any(|p| p.0 == "high" && p.2 == block)
+                    && dim("[31m")
+                    && dim("[1;32m")
+                    && dim("[48;5;220m")
+                    && saved == Some(true);
+                check(ok, format!("painted {painted:?} weak {weak:?} saved {saved:?}"))
+            }),
+        );
+        s("screenshot: ANSI colours", shot_step("selftest-ansi.png"));
+        let mut tries: u32 = 0;
+        s(
+            "Strip ANSI escapes: the menu leaves the words, the file on disk keeps its colours and undo gives them back",
+            Box::new(move |app, c| {
+                use crate::app::commands::Cmd;
+                if c.first() {
+                    let len = doc(app).buf.len();
+                    doc(app).select(0, len);
+                    let p = pos(app, 0, 2.0);
+                    c.right_click(p);
+                    return Step::Wait;
+                }
+                let at = |label: &str| {
+                    app.context_entries
+                        .iter()
+                        .find(|e| e.label == label)
+                        .map(|e| e.rect.center())
+                };
+                if c.mark == 0 {
+                    // A submenu shows its items once the pointer rests on its parent, which the
+                    // harness reaches a frame after the click that moved it there.
+                    if let Some(p) = at("Strip ANSI escapes") {
+                        c.click(p, NONE);
+                        c.mark = 1;
+                    } else if tries == 0 {
+                        match at("Convert the selection") {
+                            Some(p) => c.click(p, NONE),
+                            None => {
+                                let p = pos(app, 0, 2.0);
+                                c.right_click(p);
+                            }
+                        }
+                    } else if tries < 12 {
+                        if let Some(p) = at("Convert the selection") {
+                            c.push(vec![Event::PointerMoved(p)], NONE);
+                        }
+                    } else {
+                        return Step::Fail(format!(
+                            "the submenu never listed the op: {:?}",
+                            menu_labels(app)
+                        ));
+                    }
+                    tries += 1;
+                    return Step::Wait;
+                }
+                if c.mark == 1 {
+                    c.mark = 2;
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    let on_disk = std::fs::read(c.file("color.log")).unwrap_or_default();
+                    let t = text(app);
+                    if t.contains('\x1b') {
+                        return Step::Fail(format!("codes left: {t:?}"));
+                    }
+                    let want = ["fail db timeout", "ok service up", "note high", "plain line"];
+                    if !t.lines().eq(want) {
+                        return Step::Fail(format!("stripped to {t:?}"));
+                    }
+                    if !on_disk.starts_with(b"\x1b[31m") {
+                        return Step::Fail(format!("the view changed the file: {on_disk:?}"));
+                    }
+                    c.mark = 3;
+                    c.key(Key::Z, CTRL);
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    c.mark = 4;
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                let want = std::fs::read_to_string(c.file("color.log")).unwrap_or_default();
+                if text(app) != want {
+                    return Step::Fail(format!("undo gave {:?}", text(app)));
+                }
+                app.run(&ctx, Cmd::AnsiColours);
+                check(!app.settings.ansi_colors, "the switch did not go back")
+            }),
         );
         s(
             "a script the built-in fonts lack (Thai) gets a system font, loaded on a worker",

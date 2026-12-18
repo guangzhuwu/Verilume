@@ -2092,4 +2092,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("Find duplicate files…", "查找重复文件…"),
     ("names of one file", "同一个文件的名称"),
     ("names of the same bytes", "相同字节的名称"),
+    // ANSI colours.
+    ("ANSI colours", "ANSI 颜色"),
+    ("Strip ANSI escapes", "删除 ANSI 转义序列"),
 ];

@@ -119,6 +119,9 @@ pub struct ViewState {
     pub indent_unit: Option<(u64, u32)>,
     /// Indent guides painted in the last frame (tests read it).
     pub guides: usize,
+    /// Sections painted in the last frame in a colour the line asked for rather than one the
+    /// language did, with the block behind them (tests read it).
+    pub painted: Vec<(String, egui::Color32, egui::Color32)>,
     /// What an input method is composing, drawn at the caret.
     pub preedit: crate::view::text_view::Preedit,
     /// Where the input method's window was asked to go in the last frame (tests read it).
@@ -172,6 +175,7 @@ impl Default for ViewState {
             folds_version: 0,
             indent_unit: None,
             guides: 0,
+            painted: Vec::new(),
             preedit: Default::default(),
             ime_rect: None,
         }

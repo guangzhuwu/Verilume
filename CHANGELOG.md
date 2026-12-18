@@ -71,6 +71,20 @@ All notable changes to BigText. Each release on
   gives the digest, the size and the whole path of every name, and a row's **Move to the Trash** asks
   the same question the side bar asks, so the group keeps its bytes under the name it keeps. A run that
   reached its group limit, its depth limit or its Cancel says which and keeps the groups it had found.
+- **ANSI colours** (**View → ANSI colours**, kept with the session): a log a program coloured as it
+  wrote it is read the way its author saw it — the failed line red, the passed one green, the field
+  a test wanted looked at standing on the yellow it asked for. The sequences themselves stay on the
+  screen, dimmed, rather than being swallowed: a colour is a fact about the text written *beside*
+  another colour, and a row whose letters vanished where a code had been would no longer line up
+  with the column ruler, a selection or the search matches beside it. The standard sixteen colours
+  are the ones the accessibility settings may redden or thicken (colour-blind palette, high
+  contrast); a 256-colour or truecolour line was chosen by the program that wrote it and is shown
+  as written. Bold lifts the eight dim names to their bright pair, faint and hidden and inverted and
+  underlined and struck through and italic are drawn as asked. A row begins in no colour at all, so
+  a line that forgot to switch itself back off does not paint the rest of the file, and a row scrolled
+  sideways still carries the colour its own line began with. **Strip ANSI escapes** (**Edit →
+  Convert the selection → Strip ANSI escapes**, or `bigtext-cli transform --op ansi FILE`) is the other
+  answer: the codes go, the words and the line breaks stay, and an undo brings the colours back.
 - **A write asks about a file that changed in silence**: an unedited piece of an open file is an
   offset into that file, so saving, Replace on disk, a sort, a column fill or a CSV rewrite all
   replace bytes another program may have written since. Every one of them now checks the file

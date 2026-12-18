@@ -45,6 +45,7 @@ fn shareable(p: &Persisted) -> Persisted {
         show_ws: p.show_ws,
         show_ws_code: p.show_ws_code,
         show_breaks: p.show_breaks,
+        ansi_colors: p.ansi_colors,
         code_theme: p.code_theme,
         status: p.status,
         gutter: p.gutter,
@@ -101,6 +102,9 @@ impl BigTextApp {
         }
         if let Some(v) = p.show_breaks {
             s.show_breaks = v;
+        }
+        if let Some(v) = p.ansi_colors {
+            s.ansi_colors = v;
         }
         if let Some(v) = p.status {
             s.status = v;

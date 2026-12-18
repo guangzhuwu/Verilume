@@ -56,7 +56,7 @@ bigtext-cli only-in A B [-t] [--mask RE]                       lines of A nowher
 bigtext-cli diff-table A B --on COL                            tables compared by key
 bigtext-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT]   JSON Lines records compared by key
 bigtext-cli sort [-r] [-n] [-i] [-u] FILE / uniq [-c] FILE     any size, through temp runs
-bigtext-cli transform --op upper|lower|trim|tabs FILE          text operations, streamed
+bigtext-cli transform --op upper|lower|trim|ansi|tabs FILE     text operations, streamed
 bigtext-cli format FILE [--style pretty|minify]                JSON formatting, streamed
 bigtext-cli stats FILE...                                      size, lines, encoding, first/last time
 bigtext-cli merge FILE FILE... [-o OUT]                        logs merged by time
@@ -534,10 +534,19 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 
 View → Hex view (File → Open in hex view… opens a file in it; there Shift+arrows or a drag
 select bytes and Ctrl+C copies them as hex), View → Follow (tail), View → Syntax highlighting,
-View → Right-to-left text in reading order, File → Open recent,
+View → ANSI colours, View → Right-to-left text in reading order, File → Open recent,
 File → Compare with…, File → Compare folders…, File → Find duplicate files…, File → Repair records from a patch file…,
 File → Reopen with encoding, File → Line endings on save,
 File → Keep backup (.bak) on save, Edit → Read-only, Help → About.
+
+**View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
+the green the line asked for, and the escape sequences that asked for them stay on the screen,
+dimmed, so the letters keep their columns — the unprintable escape stands as the caret `cat -v`
+writes it with, so the line reads `^[31m` rather than hiding a byte. It is a way of *looking*, and
+it changes nothing: the file on disk keeps every byte. **Edit → Convert the selection → Strip ANSI
+escapes** is the answer when the codes are the junk to get rid of — the words and the line breaks
+stay and one undo brings the sequences back; `bigtext-cli transform --op ansi FILE -o OUT` does the
+same to a file, and `--op` there also takes `upper`, `lower`, `trim` and `tabs`.
 
 File → Repair records from a patch file… opens the window that answers before it writes (see
 [FEATURES.md](FEATURES.md)); its dialog picks several patch files, and **Add files…** joins more

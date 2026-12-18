@@ -22,6 +22,8 @@ pub enum Op {
     Upper,
     Lower,
     TrimTrailing,
+    /// ANSI escape sequences: the colour a log was written with, and the junk it leaves as text.
+    StripAnsi,
     TabsToSpaces,
     /// Leading spaces only (indentation).
     SpacesToTabs,
@@ -42,7 +44,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 23] = [
+    pub const ALL: [Op; 24] = [
         Op::SortAsc,
         Op::SortDesc,
         Op::SortNumeric,
@@ -52,6 +54,7 @@ impl Op {
         Op::Upper,
         Op::Lower,
         Op::TrimTrailing,
+        Op::StripAnsi,
         Op::TabsToSpaces,
         Op::SpacesToTabs,
         Op::JsonPretty,
@@ -79,6 +82,7 @@ impl Op {
             Op::Upper => "UPPERCASE",
             Op::Lower => "lowercase",
             Op::TrimTrailing => "Trim trailing whitespace",
+            Op::StripAnsi => "Strip ANSI escapes",
             Op::TabsToSpaces => "Tabs to spaces",
             Op::SpacesToTabs => "Indentation spaces to tabs",
             Op::JsonPretty => "Format JSON (pretty)",
@@ -236,6 +240,14 @@ pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
             &lines
                 .iter()
                 .map(|l| l.trim_end_matches([' ', '\t']))
+                .collect::<Vec<_>>(),
+            eol,
+            trailing,
+        ),
+        Op::StripAnsi => join(
+            &lines
+                .iter()
+                .map(|l| crate::ansi::strip(l))
                 .collect::<Vec<_>>(),
             eol,
             trailing,
@@ -668,6 +680,19 @@ mod tests {
             "a\nb\nc\n"
         );
         assert_eq!(apply(Op::TrimTrailing, "a  \nb\t\n", 4).unwrap(), "a\nb\n");
+    }
+
+    #[test]
+    fn strip_ansi_leaves_the_words_and_the_breaks() {
+        assert_eq!(
+            apply(Op::StripAnsi, "\x1b[31mfail\x1b[0m\r\n\x1b[1mok\r\n", 4).unwrap(),
+            "fail\r\nok\r\n"
+        );
+        assert_eq!(apply(Op::StripAnsi, "plain\n", 4).unwrap(), "plain\n");
+        assert_eq!(
+            apply(Op::StripAnsi, "a\x1b]8;;u\x1b\\b\x1b]8;;\x07", 4).unwrap(),
+            "ab"
+        );
     }
 
     #[test]

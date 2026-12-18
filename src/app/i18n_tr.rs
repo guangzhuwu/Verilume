@@ -2095,4 +2095,7 @@ pub static TR: &[(&str, &str)] = &[
     ("Find duplicate files…", "Yinelenen dosyaları bul…"),
     ("names of one file", "tek dosyanın adları"),
     ("names of the same bytes", "aynı baytların adları"),
+    // ANSI colours.
+    ("ANSI colours", "ANSI renkleri"),
+    ("Strip ANSI escapes", "ANSI kaçış dizilerini kaldır"),
 ];

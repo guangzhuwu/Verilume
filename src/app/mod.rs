@@ -300,6 +300,9 @@ pub struct Settings {
     pub show_ws_code: bool,
     /// View → Show line breaks and end of file.
     pub show_breaks: bool,
+    /// View → ANSI colours: read the escape sequences a program wrote its colours with, and show
+    /// the text they cover in them.
+    pub ansi_colors: bool,
     /// View → Theme → Code colours.
     pub code_theme: theme::CodeTheme,
     /// Filter view: lines shown before and after each match, and whole log entries.
@@ -1062,6 +1065,7 @@ impl BigTextApp {
                 show_ws: false,
                 show_ws_code: false,
                 show_breaks: false,
+                ansi_colors: false,
                 code_theme: Default::default(),
                 filter_context: 0,
                 filter_entries: false,
@@ -1268,6 +1272,7 @@ impl BigTextApp {
             app.settings.show_breaks = state
                 .show_breaks
                 .unwrap_or(app.settings.show_ws || app.settings.show_ws_code);
+            app.settings.ansi_colors = state.ansi_colors.unwrap_or(false);
             if let Some(root) = state.folder.take() {
                 app.restore_folder(
                     root,
@@ -3443,6 +3448,7 @@ impl eframe::App for BigTextApp {
             code: self.settings.show_ws_code,
             breaks: self.settings.show_breaks,
         };
+        let ansi = self.settings.ansi_colors;
         let show_gutter = self.settings.show_gutter;
         let column_ruler = self.settings.column_ruler;
         let (wrap_column, ruler) = (
@@ -3480,6 +3486,7 @@ impl eframe::App for BigTextApp {
                         lang,
                         pane: 0,
                         show_ws,
+                        ansi,
                         show_gutter,
                         column_ruler,
                         wrap_column,
@@ -3545,6 +3552,7 @@ impl eframe::App for BigTextApp {
                                 lang,
                                 pane: 0,
                                 show_ws,
+                                ansi,
                                 show_gutter,
                                 column_ruler,
                                 wrap_column,
@@ -3564,6 +3572,7 @@ impl eframe::App for BigTextApp {
                                 lang,
                                 pane: 0,
                                 show_ws,
+                                ansi,
                                 show_gutter,
                                 column_ruler,
                                 wrap_column,
@@ -3600,6 +3609,7 @@ impl eframe::App for BigTextApp {
                                     lang,
                                     pane: 0,
                                     show_ws,
+                                    ansi,
                                     show_gutter,
                                     column_ruler,
                                     wrap_column,
@@ -3620,6 +3630,7 @@ impl eframe::App for BigTextApp {
                                     lang,
                                     pane: 1,
                                     show_ws,
+                                    ansi,
                                     show_gutter,
                                     column_ruler,
                                     wrap_column,
