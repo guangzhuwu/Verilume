@@ -406,6 +406,21 @@ keyboard shortcuts.
   in the comparison above (bytes when the files hold no text); **Copy across** puts one name the
   other folder lacks where it belongs, and says so instead of making a second file if the target
   appeared in the meantime.
+- **Find duplicate files** (File → Find duplicate files…, `Ctrl+Alt+U`, or **Find duplicate files
+  here** on a folder in the side bar): one folder and the names inside it that hold the same bytes,
+  the groups that waste most first, each saying what giving the copies up frees. The listing answers
+  what it can: a size that occurs once belongs to a file that is never read, and names whose size
+  repeats are settled by their front page before the rest of any of them is looked at, so the run
+  costs the copies instead of the folder. The last word is a full SHA-256 of the bytes, so a group is
+  a group of copies and not of files that merely begin alike. Two names of one file (a hard link) are
+  grouped but priced at *nothing to gain*, since freeing one frees no disk; a link to a file is read
+  as that file and a link to a folder is not climbed. Empty files wait to be asked for, and a size
+  floor (`4 KB`, `10 MB`) with file-name masks narrows the list to the copies worth the trip. Nothing
+  is written by the walk: click a name to open it, **Compare with the first** to see two of them side
+  by side, **Copy the list** for the digest, size and whole path of every name, and **Move to the
+  Recycle Bin** (the Trash on macOS and Linux, after asking) to free a copy and leave the bytes under
+  the name the group keeps. A run that reached its group limit, its depth limit or its Cancel says
+  which, and keeps the groups it had already found.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other
@@ -980,7 +995,8 @@ keyboard shortcuts.
   a folder of a million files or a slow network drive never stalls the window, and only the rows on
   screen are drawn. **Filter names** narrows the tree to matching names in the folders read so far.
   Right-click: Find in files here, Replace in files here, Compare folders (this folder goes in as
-  the first one), Open terminal here, Show in folder, Copy
+  the first one), Find duplicate files here (this folder is the one that gets walked), Open terminal
+  here, Show in folder, Copy
   path, Open with the default app, and **New file…**, **New folder…**, **Rename…** (the name is
   selected without its extension) and **Move to the Recycle Bin** (the Trash on macOS and Linux,
   after asking), so a mistake can be undone there. A new file opens in a tab; the tabs of renamed

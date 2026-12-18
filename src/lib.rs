@@ -24,6 +24,7 @@ pub mod csv_pivot;
 pub mod csv_rows;
 pub mod decompress;
 pub mod diff;
+pub mod duplicates;
 pub mod encoding;
 pub mod extract;
 pub mod extsort;

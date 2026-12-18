@@ -42,6 +42,7 @@ pub enum Cmd {
     CompareTexts,
     CompareBytes,
     CompareFolders,
+    FindDuplicates,
     CompareSideBySide,
     Properties,
     ColumnarInfo,
@@ -228,7 +229,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 154] = [
+    pub const ALL: [Cmd; 155] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -254,6 +255,7 @@ impl Cmd {
         Cmd::CompareTexts,
         Cmd::CompareBytes,
         Cmd::CompareFolders,
+        Cmd::FindDuplicates,
         Cmd::CompareSideBySide,
         Cmd::Properties,
         Cmd::ColumnarInfo,
@@ -453,6 +455,7 @@ impl Cmd {
             Cmd::CompareTexts => "Compare two texts…",
             Cmd::CompareBytes => "Compare binary files…",
             Cmd::CompareFolders => "Compare folders…",
+            Cmd::FindDuplicates => "Find duplicate files…",
             Cmd::CompareSideBySide => "Compare side by side",
             Cmd::Properties => "Properties…",
             Cmd::ColumnarInfo => "Parquet / Arrow file info…",
@@ -620,6 +623,7 @@ impl Cmd {
             | Cmd::CompareTexts
             | Cmd::CompareBytes
             | Cmd::CompareFolders
+            | Cmd::FindDuplicates
             | Cmd::CompareSaved
             | Cmd::CompareBackup
             | Cmd::ApplyPatch
@@ -748,6 +752,7 @@ impl Cmd {
             Cmd::FindInFiles => key(CTRL_ALT, Key::F),
             Cmd::ReplaceInFiles => key(CTRL_ALT, Key::H),
             Cmd::CompareFolders => key(CTRL_ALT, Key::D),
+            Cmd::FindDuplicates => key(CTRL_ALT, Key::U),
             Cmd::NextLevel => key(Modifiers::NONE, Key::F8),
             Cmd::PrevLevel => key(Modifiers::SHIFT, Key::F8),
             Cmd::FollowId => key(CTRL_SHIFT, Key::I),
@@ -995,6 +1000,7 @@ impl BigTextApp {
             }
             Cmd::CompareBytes => self.compare_bytes_dialog(),
             Cmd::CompareFolders => self.open_folder_compare(),
+            Cmd::FindDuplicates => self.open_duplicates(),
             Cmd::CompareSaved => self.start_diff_with(super::extras::DiffOther::Saved),
             Cmd::ApplyPatch => self.apply_patch_dialog(),
             Cmd::RepairRecords => self.repair_records(),
@@ -1623,6 +1629,7 @@ impl BigTextApp {
                     Cmd::CompareTexts,
                     Cmd::CompareBytes,
                     Cmd::CompareFolders,
+                    Cmd::FindDuplicates,
                 ] {
                     run = run.or(self.item(ui, c));
                 }

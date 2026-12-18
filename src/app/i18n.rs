@@ -201,6 +201,7 @@ mod tests {
         "app" / "csv_tools.rs",
         "app" / "derive_column.rs",
         "app" / "document.rs",
+        "app" / "duplicates.rs",
         "app" / "export.rs",
         "app" / "extras.rs",
         "app" / "fields_panel.rs",

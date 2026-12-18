@@ -491,6 +491,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Ctrl+Alt+F | Find in files |
 | Ctrl+Alt+H | Replace in files |
 | Ctrl+Alt+D | Compare folders |
+| Ctrl+Alt+U | Find duplicate files |
 | F8 / Shift+F8 | Next / previous error line (or line of the levels shown) |
 | Ctrl+Shift+H | Time histogram |
 | Ctrl+Shift+I | Follow the id at the caret (or the selected text) |
@@ -534,7 +535,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 View → Hex view (File → Open in hex view… opens a file in it; there Shift+arrows or a drag
 select bytes and Ctrl+C copies them as hex), View → Follow (tail), View → Syntax highlighting,
 View → Right-to-left text in reading order, File → Open recent,
-File → Compare with…, File → Compare folders…, File → Repair records from a patch file…,
+File → Compare with…, File → Compare folders…, File → Find duplicate files…, File → Repair records from a patch file…,
 File → Reopen with encoding, File → Line endings on save,
 File → Keep backup (.bak) on save, Edit → Read-only, Help → About.
 

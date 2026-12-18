@@ -57,6 +57,20 @@ All notable changes to BigText. Each release on
   files whose lines make no sense), and **Copy across** puts one missing name into the folder that
   lacks it — and refuses when the target turned up in the meantime, because that row no longer
   describes the folders on disk.
+- **Find duplicate files** (`Ctrl+Alt+U`, or **Find duplicate files here** on a folder in the side
+  bar): one folder and the names inside it that hold the same bytes, the copies that waste most first,
+  each with what giving them up would free. The folder's own listing answers what it can — a size that
+  appears once is a file that is never read — and files whose size repeats are settled by their front
+  page before any of their rest is looked at, so a run costs the copies rather than the folder. The
+  last word is a full SHA-256 of the bytes, so the list holds copies and not merely files that begin
+  alike. Two names of one file (a hard link) are grouped but priced at *nothing to gain*, because
+  freeing one frees no disk; a link to a file is read as the file it points at and a link to a folder
+  is not walked into. Empty files wait until someone asks for them, and a size floor (`4 KB`, `10 MB`)
+  with file-name masks keeps the one-line junk out of the way. Nothing is written by the walk: a name
+  opens, **Compare with the first** puts two of them in the side-by-side comparison, **Copy the list**
+  gives the digest, the size and the whole path of every name, and a row's **Move to the Trash** asks
+  the same question the side bar asks, so the group keeps its bytes under the name it keeps. A run that
+  reached its group limit, its depth limit or its Cancel says which and keeps the groups it had found.
 - **A write asks about a file that changed in silence**: an unedited piece of an open file is an
   offset into that file, so saving, Replace on disk, a sort, a column fill or a CSV rewrite all
   replace bytes another program may have written since. Every one of them now checks the file

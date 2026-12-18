@@ -1,0 +1,560 @@
+//! File → Find duplicate files…: one folder and the names inside it that hold the same bytes. The
+//! engine ([`bigtext::duplicates`]) walks the folder and answers which names are copies, what they
+//! weigh and what they are worth; this window shows that answer, opens a pair of the names in the
+//! file comparison, puts the digest on the clipboard, and asks before it moves anything to the trash.
+//!
+//! Nothing here writes over a file. The one action that changes the disk is the trash, which goes
+//! through the same question the side bar asks and can be undone from where the file lands.
+
+use std::path::{Path, PathBuf};
+
+use egui::text::{LayoutJob, TextFormat};
+use egui::{Color32, FontId, TextEdit};
+
+use bigtext::duplicates::{self, Group, Opts, Report};
+use bigtext::file::display_path;
+use bigtext::find_files;
+use bigtext::jobs::human_bytes;
+
+use super::filter_panel::fmt_count;
+use super::i18n::{tr, trf};
+use super::tasks::TaskOutcome;
+use super::{shell, BigTextApp};
+
+/// Groups the list shows, and names of one group. A folder can hold tens of thousands of both, and
+/// the window is for the top of that pile: the copies that waste the most.
+const SHOWN: usize = 300;
+const SHOWN_NAMES: usize = 200;
+
+/// The answer of a run, kept with the folder it was about: a name is only a place in a folder, and
+/// the window has to know which folder to add it back to.
+pub struct Done {
+    pub dir: PathBuf,
+    pub rep: Report,
+}
+
+/// What a row asks for.
+enum Act {
+    /// Open one file as a tab.
+    Open(PathBuf),
+    /// Open two of a group's names in the side-by-side comparison.
+    Both(PathBuf, PathBuf),
+    Reveal(PathBuf),
+    Trash(PathBuf),
+}
+
+#[derive(Default)]
+pub struct DupesUi {
+    pub open: bool,
+    pub dir: String,
+    /// Masks a file's name must fit. Empty means every name.
+    pub names: String,
+    /// Smallest file to ask about, written the way the command line writes it: `4k`, `1 MB`.
+    pub min: String,
+    /// Walk into `.git` and the rest.
+    pub hidden: bool,
+    pub task: Option<u64>,
+    pub busy: bool,
+    pub note: String,
+    pub done: Option<Done>,
+    focus: bool,
+}
+
+impl BigTextApp {
+    pub(crate) fn open_duplicates(&mut self) {
+        self.dupes.open = true;
+        self.dupes.focus = true;
+        if self.dupes.dir.is_empty() {
+            self.dupes.dir = self
+                .folder
+                .root
+                .as_deref()
+                .or(self
+                    .docs
+                    .get(self.active)
+                    .and_then(|d| d.unpacked_from.as_deref().or(d.path.as_deref()))
+                    .and_then(Path::parent))
+                .map(display_path)
+                .unwrap_or_default();
+        }
+    }
+
+    /// Walks the folder on a worker. A file is read once its size has repeated and its front page has
+    /// agreed, so the run costs the copies rather than the folder.
+    pub(crate) fn start_duplicates(&mut self) {
+        if self.dupes.busy {
+            return;
+        }
+        let dir = PathBuf::from(self.dupes.dir.trim());
+        if dir.as_os_str().is_empty() {
+            self.error = Some(tr("Name a folder first.").into());
+            return;
+        }
+        if !dir.is_dir() {
+            self.error = Some(trf(
+                "“{dir}” is not a folder.",
+                &[("dir", &display_path(&dir))],
+            ));
+            return;
+        }
+        let min_size = match self.dupes.min.trim() {
+            "" => 1,
+            t => {
+                let Some(n) = bigtext::headless::parse_size(t) else {
+                    self.error = Some(trf(
+                        "“{size}” is not a size. Try 4 KB or 10 MB.",
+                        &[("size", t)],
+                    ));
+                    return;
+                };
+                n
+            }
+        };
+        let opts = Opts {
+            min_size,
+            hidden: self.dupes.hidden,
+            patterns: find_files::patterns(&self.dupes.names),
+        };
+        // The old list speaks of another folder.
+        self.dupes.done = None;
+        self.dupes.note = String::new();
+        self.dupes.busy = true;
+        let ask = dir.clone();
+        self.dupes.task = Some(self.spawn_task(
+            tr("Find duplicate files").into(),
+            move |progress, cancel| match duplicates::find(&ask, &opts, cancel, Some(progress)) {
+                Ok(rep) => TaskOutcome::Dupes(Box::new(Done {
+                    dir: ask.clone(),
+                    rep,
+                })),
+                Err(e) => TaskOutcome::Failed(super::friendly_io(&e, &ask)),
+            },
+        ));
+    }
+
+    pub(crate) fn on_dupes_done(&mut self, d: Done) {
+        self.dupes.busy = false;
+        self.dupes.task = None;
+        let r = &d.rep;
+        let mut note = if r.groups.is_empty() {
+            trf(
+                "Nothing here is a copy of anything else: {n} files were looked at.",
+                &[("n", &fmt_count(r.files))],
+            )
+        } else {
+            String::new()
+        };
+        if r.cancelled {
+            add(
+                &mut note,
+                &trf(
+                    "Stopped while it walked: the list holds the {n} groups it had found by then.",
+                    &[("n", &fmt_count(r.groups.len() as u64))],
+                ),
+            );
+        } else if r.capped {
+            add(
+                &mut note,
+                &trf(
+                    "The folder holds more copies than this lists: it stopped at {n} groups.",
+                    &[("n", &fmt_count(r.groups.len() as u64))],
+                ),
+            );
+        }
+        if r.too_deep > 0 {
+            add(
+                &mut note,
+                &trf(
+                    "{n} folders are deeper than the walk goes and stay uncounted.",
+                    &[("n", &fmt_count(r.too_deep))],
+                ),
+            );
+        }
+        self.dupes.note = note;
+        let said = !self.dupes.note.is_empty();
+        self.dupes.done = Some(d);
+        if said {
+            let note = self.dupes.note.clone();
+            self.notify(note, None);
+        }
+    }
+
+    pub(super) fn duplicates_window(&mut self, ctx: &egui::Context) {
+        if !self.dupes.open {
+            return;
+        }
+        let mut open = true;
+        let mut run = false;
+        let mut stop = false;
+        let mut browse = false;
+        let font = FontId::monospace(self.settings.font_size.min(14.0));
+        // Whether there is a list to copy, which is all the frame needs: the text itself is built when
+        // the button is pressed, because tens of thousands of names are not worth a line each frame.
+        let has_list = self
+            .dupes
+            .done
+            .as_ref()
+            .is_some_and(|d| !d.rep.groups.is_empty());
+        egui::Window::new(tr("Find duplicate files"))
+            .id(egui::Id::new("duplicates-window"))
+            .open(&mut open)
+            .default_size([760.0, 520.0])
+            .show(ctx, |ui| {
+                egui::Grid::new("duplicates")
+                    .num_columns(3)
+                    .spacing([8.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label(tr("Folder"));
+                        let r = ui.add(
+                            TextEdit::singleline(&mut self.dupes.dir)
+                                .desired_width(470.0)
+                                .hint_text(tr("a folder")),
+                        );
+                        if self.dupes.focus {
+                            r.request_focus();
+                            self.dupes.focus = false;
+                        }
+                        if r.lost_focus() && ui.input(|x| x.key_pressed(egui::Key::Enter)) {
+                            run = true;
+                        }
+                        if ui.button(tr("Browse…")).clicked() {
+                            browse = true;
+                        }
+                        ui.end_row();
+                        ui.label(tr("File names"));
+                        ui.add(
+                            TextEdit::singleline(&mut self.dupes.names)
+                                .desired_width(470.0)
+                                .hint_text(tr("*.log *.txt (empty: all files)")),
+                        );
+                        ui.end_row();
+                        ui.label(tr("Smallest file"));
+                        ui.add(
+                            TextEdit::singleline(&mut self.dupes.min)
+                                .desired_width(120.0)
+                                .hint_text(tr("1 MB (empty: every file)")),
+                        )
+                        .on_hover_text(tr(
+                            "Files smaller than this are left out of the answer. A folder is full of empty and one-line files that are copies of nothing anyone cares about.",
+                        ));
+                        ui.end_row();
+                        ui.label("");
+                        ui.checkbox(&mut self.dupes.hidden, tr("Include hidden names"))
+                            .on_hover_text(tr(
+                                "Look inside .git and at names beginning with a dot, which are left out by default.",
+                            ));
+                        ui.end_row();
+                    });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    let idle = !self.dupes.busy;
+                    if ui
+                        .add_enabled(
+                            idle && !self.dupes.dir.trim().is_empty(),
+                            egui::Button::new(tr("Find")),
+                        )
+                        .clicked()
+                    {
+                        run = true;
+                    }
+                    if self.dupes.busy {
+                        if ui.button(tr("Cancel")).clicked() {
+                            stop = true;
+                        }
+                        ui.spinner();
+                    }
+                    if has_list
+                        && ui
+                            .add_enabled(idle, egui::Button::new(tr("Copy the list")))
+                            .on_hover_text(tr(
+                                "The digest, the size and the whole path of every name, one line each",
+                            ))
+                            .clicked()
+                    {
+                        if let Some(text) = self.copy_all() {
+                            ui.ctx().copy_text(text);
+                        }
+                    }
+                });
+                if !self.dupes.note.is_empty() {
+                    ui.weak(&self.dupes.note);
+                }
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        self.duplicates_list(ui, &font);
+                    });
+            });
+        if browse {
+            let mut dlg = crate::app::native_dialog::file().set_title(tr("Folder"));
+            if !self.dupes.dir.is_empty() {
+                dlg = dlg.set_directory(&self.dupes.dir);
+            }
+            if let Some(d) = dlg.pick_folder() {
+                self.dupes.dir = display_path(&d);
+            }
+        }
+        if run {
+            self.start_duplicates();
+        }
+        if stop {
+            if let Some(id) = self.dupes.task {
+                if let Some(t) = self.tasks.iter().find(|t| t.id == id) {
+                    t.cancel.cancel();
+                }
+            }
+        }
+        if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.dupes.open = false;
+        }
+    }
+
+    /// The whole answer as text, for a script or a note: one line per name, groups in the order the
+    /// list shows them. `None` when there is nothing to copy yet.
+    pub(crate) fn copy_all(&self) -> Option<String> {
+        let d = self.dupes.done.as_ref()?;
+        if d.rep.groups.is_empty() {
+            return None;
+        }
+        let mut out = String::new();
+        for g in d.rep.groups.iter().take(SHOWN) {
+            for f in &g.files {
+                out.push_str(&format!(
+                    "{} {}  {}\n",
+                    g.hash,
+                    human_bytes(g.size),
+                    display_path(&d.dir.join(&f.rel))
+                ));
+            }
+        }
+        Some(out)
+    }
+
+    /// The counts of an answer and then the groups, the ones that waste most first.
+    fn duplicates_list(&mut self, ui: &mut egui::Ui, font: &FontId) {
+        let Some(done) = &self.dupes.done else {
+            ui.weak(tr(
+                "Name a folder and press Find. Nothing is written: the list is the answer.",
+            ));
+            return;
+        };
+        let r = &done.rep;
+        if r.groups.is_empty() {
+            return;
+        }
+        ui.strong(trf(
+            "{groups} groups hold {names} names that could go, worth {size}.",
+            &[
+                ("groups", &fmt_count(r.groups.len() as u64)),
+                ("names", &fmt_count(r.dupes)),
+                ("size", &human_bytes(r.wasted)),
+            ],
+        ));
+        ui.weak(trf(
+            "{files} files in the folder, {bytes} of them; {read} of them read, {cost} of bytes.",
+            &[
+                ("files", &fmt_count(r.files)),
+                ("bytes", &human_bytes(r.bytes)),
+                ("read", &fmt_count(r.hashed)),
+                ("cost", &human_bytes(r.read_bytes)),
+            ],
+        ));
+        if r.groups.len() > SHOWN {
+            ui.weak(trf(
+                "The list shows the {n} groups that waste most of the {total}.",
+                &[
+                    ("n", &fmt_count(SHOWN as u64)),
+                    ("total", &fmt_count(r.groups.len() as u64)),
+                ],
+            ));
+        }
+        ui.separator();
+        let (dir, busy) = (done.dir.clone(), self.dupes.busy);
+        let mut act: Option<Act> = None;
+        for (i, g) in r.groups.iter().enumerate().take(SHOWN) {
+            egui::CollapsingHeader::new(group_head(g, font, ui.visuals()))
+                .id_salt(("dupe-group", i))
+                .default_open(i < 3)
+                .show(ui, |ui| {
+                    group_names(ui, g, &dir, font, busy, &mut act);
+                });
+        }
+        if !r.errors.is_empty() {
+            let n = r.errors.len();
+            ui.collapsing(format!("{} ({n})", tr("Could not be read")), |ui| {
+                for (rel, why) in r.errors.iter().take(400) {
+                    ui.horizontal(|ui| {
+                        ui.label(trf("{name}:", &[("name", rel.to_string_lossy().as_ref())]));
+                        ui.weak(why.clone());
+                    });
+                }
+            });
+        }
+        match act {
+            Some(Act::Open(p)) => self.open_path(p),
+            Some(Act::Both(x, y)) => self.open_pair(&x, &y),
+            Some(Act::Reveal(p)) => self.shell_file(&p, shell::ShellAction::Reveal),
+            Some(Act::Trash(p)) => self.ask_trash(p),
+            None => {}
+        }
+    }
+}
+
+/// A run has a few things to say, so each of them adds a sentence to the note.
+fn add(note: &mut String, said: &str) {
+    if !note.is_empty() {
+        note.push(' ');
+    }
+    note.push_str(said);
+}
+
+/// One group's line: what it weighs, how many names hold it, what giving the rest up frees, and the
+/// digest that says what the bytes are.
+fn group_head(g: &Group, font: &FontId, v: &egui::Visuals) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    let mut text = |s: String, color: Color32| {
+        job.append(
+            &s,
+            0.0,
+            TextFormat {
+                font_id: font.clone(),
+                color,
+                ..Default::default()
+            },
+        );
+    };
+    text(human_bytes(g.size), v.strong_text_color());
+    text(
+        format!(
+            "  {} {}",
+            fmt_count(g.files.len() as u64),
+            tr(if g.unique() == 1 {
+                "names of one file"
+            } else {
+                "names of the same bytes"
+            })
+        ),
+        v.text_color(),
+    );
+    let wasted = g.wasted();
+    text(
+        if wasted == 0 {
+            format!("  {}", tr("nothing to gain"))
+        } else {
+            format!(
+                "  {}",
+                trf("frees {size}", &[("size", &human_bytes(wasted))])
+            )
+        },
+        if wasted == 0 {
+            v.weak_text_color()
+        } else {
+            v.text_color()
+        },
+    );
+    text(
+        format!("  {}", g.hash.chars().take(12).collect::<String>()),
+        v.weak_text_color(),
+    );
+    job
+}
+
+/// The names of one group, the first of them the one the list keeps.
+fn group_names(
+    ui: &mut egui::Ui,
+    g: &Group,
+    dir: &Path,
+    font: &FontId,
+    busy: bool,
+    act: &mut Option<Act>,
+) {
+    let first = dir.join(&g.files[0].rel);
+    for (n, f) in g.files.iter().enumerate().take(SHOWN_NAMES) {
+        let path = dir.join(&f.rel);
+        ui.horizontal(|ui| {
+            let name = ui
+                .add(
+                    egui::Label::new(name_job(&f.rel, font, ui.visuals(), n == 0))
+                        .sense(egui::Sense::click()),
+                )
+                .on_hover_text(trf(
+                    "{path} — {size}. The first name of a group is the one this list keeps.",
+                    &[
+                        ("path", &display_path(&path)),
+                        ("size", &human_bytes(f.size)),
+                    ],
+                ));
+            if name.clicked() {
+                *act = Some(Act::Open(path.clone()));
+            }
+            if n > 0
+                && ui
+                    .small_button(tr("Compare with the first"))
+                    .on_hover_text(tr(
+                        "Open these two files side by side with the differences marked",
+                    ))
+                    .clicked()
+            {
+                *act = Some(Act::Both(first.clone(), path.clone()));
+            }
+            if busy {
+                return;
+            }
+            if ui
+                .small_button(tr("Show in folder"))
+                .on_hover_text(display_path(&path))
+                .clicked()
+            {
+                *act = Some(Act::Reveal(path.clone()));
+            }
+            if ui
+                .small_button(super::file_ops::trash_label())
+                .on_hover_text(if n == 0 {
+                    tr("This name is the one the list would keep, so the group would lose its bytes")
+                } else {
+                    tr("Move this copy away; the folder keeps the bytes under the other names")
+                })
+                .clicked()
+            {
+                *act = Some(Act::Trash(path));
+            }
+        });
+    }
+    if g.files.len() > SHOWN_NAMES {
+        ui.weak(trf(
+            "{n} more names of the same bytes are not listed here",
+            &[("n", &fmt_count((g.files.len() - SHOWN_NAMES) as u64))],
+        ));
+    }
+}
+
+/// One name: its folders weak so the name itself is what the eye stops on, and a mark on the name the
+/// sweep would leave in place.
+fn name_job(rel: &Path, font: &FontId, v: &egui::Visuals, kept: bool) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    let rel = rel.to_string_lossy().into_owned();
+    let (dir, name) = match rel.rfind('/') {
+        Some(i) => (rel[..i + 1].to_string(), rel[i + 1..].to_string()),
+        None => (String::new(), rel),
+    };
+    let fmt = |color: Color32| TextFormat {
+        font_id: font.clone(),
+        color,
+        ..Default::default()
+    };
+    job.append(&dir, 0.0, fmt(v.weak_text_color()));
+    job.append(
+        &name,
+        0.0,
+        fmt(if kept {
+            v.strong_text_color()
+        } else {
+            v.text_color()
+        }),
+    );
+    if kept {
+        job.append(&format!("  {}", tr("kept")), 0.0, fmt(v.weak_text_color()));
+    }
+    job
+}

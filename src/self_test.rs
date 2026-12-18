@@ -9042,6 +9042,177 @@ r-2
             }),
         );
         s(
+            "find duplicate files groups the names of one content and prices what the copies waste",
+            Box::new(|app, c| {
+                use bigtext::duplicates::HEAD;
+                let root = c.file("dupes");
+                let late = c.waited() > Duration::from_secs(20);
+                // Two names of one file are a group whose bytes are already there once, which only
+                // a filesystem with hard links can show.
+                let links = cfg!(unix);
+                let (big, big2, small, deep) = (HEAD + 2, HEAD + 3, 8usize, 10);
+                let body = |n: usize, last: u8| {
+                    let mut v = vec![7u8; n];
+                    *v.last_mut().unwrap() = last;
+                    v
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(root.join("sub"))?;
+                            std::fs::write(root.join("a.bin"), body(big, 1))?;
+                            std::fs::write(root.join("b.bin"), body(big, 1))?;
+                            // The same beginning and the same length, but not the same file.
+                            std::fs::write(root.join("c.bin"), body(big2, 2))?;
+                            std::fs::write(root.join("d.bin"), body(big2, 3))?;
+                            std::fs::write(root.join("small1.txt"), "copy me\n")?;
+                            std::fs::write(root.join("small2.txt"), "copy me\n")?;
+                            std::fs::write(root.join("sub").join("deep1.txt"), "deep copy\n")?;
+                            std::fs::write(root.join("sub").join("deep2.txt"), "deep copy\n")?;
+                            std::fs::write(root.join("solo.txt"), "unique\n")?;
+                            std::fs::write(root.join("e1"), "")?;
+                            std::fs::write(root.join("e2"), "")?;
+                            if links {
+                                std::fs::write(root.join("hard.txt"), "hard\n")?;
+                                std::fs::hard_link(root.join("hard.txt"), root.join("hard2.txt"))?;
+                            }
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.dupes.min.clear();
+                        app.dupes.names.clear();
+                        app.dupes.hidden = false;
+                        app.dupes.open = true;
+                        app.dupes.dir = bigtext::file::display_path(&root);
+                        app.start_duplicates();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    // The walk is on a worker, so the answer arrives when it arrives.
+                    1 => {
+                        if app.dupes.busy || app.dupes.done.is_none() {
+                            return if late {
+                                Step::Fail("the walk did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let r = &app.dupes.done.as_ref().unwrap().rep;
+                        // One size that occurs once (the solo file) is an answer the listing gave for
+                        // free, so it is the only file of the eleven that was never opened.
+                        let got = (
+                            r.groups.len(),
+                            r.dupes as usize,
+                            r.files as usize,
+                            r.skipped as usize,
+                            r.candidates as usize,
+                            r.heads as usize,
+                            r.hashed as usize,
+                        );
+                        let want = (
+                            3 + links as usize,
+                            3 + links as usize,
+                            11 + 2 * links as usize,
+                            2,
+                            8 + 2 * links as usize,
+                            8 + 2 * links as usize,
+                            8 + 2 * links as usize,
+                        );
+                        if got != want {
+                            return Step::Fail(format!(
+                                "groups/dupes/files/skipped/candidates/heads/hashed {got:?}, want {want:?}"
+                            ));
+                        }
+                        if r.wasted != (big + small + deep) as u64 {
+                            return Step::Fail(format!("wasted {}", r.wasted));
+                        }
+                        if r.groups.first().map(|g| g.size) != Some(big as u64) {
+                            return Step::Fail(format!(
+                                "the biggest waste was not first: {:?}",
+                                r.groups.iter().map(|g| g.size).collect::<Vec<_>>()
+                            ));
+                        }
+                        if r.cancelled || r.capped || r.too_deep != 0 || !r.errors.is_empty() {
+                            return Step::Fail(format!(
+                                "cancelled {} capped {} deep {} errors {:?}",
+                                r.cancelled, r.capped, r.too_deep, r.errors
+                            ));
+                        }
+                        if let Some(g) = r.groups.iter().find(|g| g.size == 5) {
+                            if g.unique() != 1 || g.wasted() != 0 {
+                                return Step::Fail(format!(
+                                    "two names of one file cost {:?}",
+                                    g.wasted()
+                                ));
+                            }
+                        }
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    // The list is text a script can use: one line per name, with the digest that says
+                    // what the bytes are.
+                    2 => {
+                        let list = app.copy_all().unwrap_or_default();
+                        let lines = list.lines().count();
+                        if lines != 6 + 2 * links as usize {
+                            return Step::Fail(format!(
+                                "{lines} lines of the list, want {}",
+                                6 + 2 * links as usize
+                            ));
+                        }
+                        let joined = list.contains("a.bin")
+                            && list.contains("b.bin")
+                            && list.contains("deep1.txt")
+                            && !list.contains("solo.txt")
+                            && !list.contains("c.bin");
+                        if !joined {
+                            return Step::Fail(format!("the list holds {list:?}"));
+                        }
+                        // The digest of the group, and the same one on both of its lines.
+                        let hash = app
+                            .dupes
+                            .done
+                            .as_ref()
+                            .unwrap()
+                            .rep
+                            .groups
+                            .iter()
+                            .find(|g| g.size == small as u64)
+                            .map(|g| g.hash.clone())
+                            .unwrap_or_default();
+                        if hash.len() != 64
+                            || list.matches(hash.as_str()).count() != 2
+                            || !app.dupes.note.is_empty()
+                        {
+                            return Step::Fail(format!(
+                                "digest {hash:?}, note {:?}",
+                                app.dupes.note
+                            ));
+                        }
+                        // Freeing a copy asks the same question the side bar asks, and a refusal
+                        // writes nothing.
+                        let gone = root.join("b.bin");
+                        app.ask_trash(gone.clone());
+                        let asks = app.test_confirm_title();
+                        app.test_cancel_confirm();
+                        let still = std::fs::read(&gone).is_ok_and(|b| b.len() == big);
+                        let _ = std::fs::remove_dir_all(&root);
+                        app.dupes.open = false;
+                        app.dupes.done = None;
+                        app.dupes.note.clear();
+                        check(
+                            asks.as_deref() == Some(crate::app::file_ops::trash_label()) && still,
+                            format!("confirm {asks:?}, the copy stayed: {still}"),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
             "go to file (Ctrl+P): a few letters of a name in the folder open it, at :line",
             Box::new(|app, c| {
                 let tree = c.file("tree");

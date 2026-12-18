@@ -507,7 +507,7 @@ impl BigTextApp {
 
     /// Opens a pair the comparison found in the side-by-side comparison of two files: bytes for
     /// files whose lines make no sense, lines for everything else.
-    fn open_pair(&mut self, a: &Path, b: &Path) {
+    pub(crate) fn open_pair(&mut self, a: &Path, b: &Path) {
         let bytes = super::bin_compare::looks_binary(a) || super::bin_compare::looks_binary(b);
         self.compare_texts.bytes = bytes;
         for (i, f) in [a, b].into_iter().enumerate() {

@@ -1279,7 +1279,10 @@ fn cmd_levels(args: &[String], out: &mut dyn Write) -> Res<i32> {
 
 /// "100MB", "1.5G", "500k" or a number of bytes.
 /// "100MB", "100M" or "100MiB" (all 100 × 1,048,576 bytes; KB, GB and TB likewise).
-fn parse_size(s: &str) -> Option<u64> {
+/// A size written the way a person writes it: `4k`, `10 MB`, `512`, `1mib`. The size fields of the
+/// windows take the same spelling, so what a script passes `--size` is what the same run looks like
+/// with the folder typed into a box.
+pub fn parse_size(s: &str) -> Option<u64> {
     let t = s.trim().to_ascii_lowercase();
     let t = t.trim_end_matches('b');
     let t = t.strip_suffix('i').unwrap_or(t);

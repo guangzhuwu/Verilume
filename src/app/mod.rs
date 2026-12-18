@@ -23,6 +23,7 @@ pub mod copy_as;
 pub mod csv_tools;
 pub mod derive_column;
 pub mod document;
+pub mod duplicates;
 pub mod export;
 pub mod extras;
 pub mod fields_panel;
@@ -584,6 +585,9 @@ pub struct BigTextApp {
     /// File → Compare folders…: the names two folders do not agree about, with the row that opens
     /// the pair, and the one name the other folder lacks.
     pub cmp: folder_compare::CompareUi,
+    /// File → Find duplicate files…: the names of one folder that hold the same bytes, with the pair
+    /// that opens in the comparison and the copy that goes to the trash.
+    pub dupes: duplicates::DupesUi,
     /// File → Reconcile a campaign against its ledgers…: what a campaign's rounds left its records
     /// files saying, and the patches that answer the drift.
     pub recon: reconcile::ReconUi,
@@ -1143,6 +1147,7 @@ impl BigTextApp {
             repair: repair_window::RepairUi::default(),
             repl: replace_in_files::ReplaceUi::default(),
             cmp: folder_compare::CompareUi::default(),
+            dupes: duplicates::DupesUi::default(),
             recon: reconcile::ReconUi::default(),
             json_diff: json_diff_panel::JsonDiffUi::default(),
             diff_pending: None,
@@ -3660,6 +3665,7 @@ impl eframe::App for BigTextApp {
         self.find_in_files_window(&ctx);
         self.replace_in_files_window(&ctx);
         self.folder_compare_window(&ctx);
+        self.duplicates_window(&ctx);
         self.switcher_window(&ctx);
         self.portable_window(&ctx);
         self.id_patterns_window(&ctx);

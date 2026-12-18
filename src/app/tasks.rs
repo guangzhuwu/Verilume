@@ -59,6 +59,8 @@ pub enum TaskOutcome {
     SweepWritten(Box<super::replace_in_files::Swept>),
     /// What two folders turned out not to agree about.
     Folders(Box<super::folder_compare::Done>),
+    /// Which names of one folder turned out to hold the same bytes.
+    Dupes(Box<super::duplicates::Done>),
     /// A paste of files and folders into a folder: what it did, and which tabs and listings the
     /// side bar still owes their new places.
     FileJob(Box<super::file_ops::FileJob>),
@@ -187,6 +189,10 @@ impl BigTextApp {
             self.cmp.busy = false;
             self.cmp.task = None;
         }
+        if self.dupes.task == Some(id) {
+            self.dupes.busy = false;
+            self.dupes.task = None;
+        }
         match outcome {
             TaskOutcome::Done { message, open } => self.notify(message, open),
             TaskOutcome::Cancelled => self.notify(
@@ -211,6 +217,7 @@ impl BigTextApp {
             TaskOutcome::SweepFound(f) => self.on_sweep_found(*f),
             TaskOutcome::SweepWritten(s) => self.on_sweep_written(*s),
             TaskOutcome::Folders(d) => self.on_folders_done(*d),
+            TaskOutcome::Dupes(d) => self.on_dupes_done(*d),
         }
     }
 

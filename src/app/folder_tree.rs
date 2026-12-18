@@ -535,6 +535,8 @@ enum Act {
     ReplaceIn(PathBuf),
     /// The other half of a folder comparison: this folder goes in as the first one.
     CompareFolders(PathBuf),
+    /// This folder is the one to walk for names that hold the same bytes.
+    Dupes(PathBuf),
     Refresh,
     CollapseAll,
     /// Orders the files.
@@ -1042,6 +1044,10 @@ impl BigTextApp {
                 self.cmp.a = display_path(&dir);
                 self.open_folder_compare();
             }
+            Some(Act::Dupes(dir)) => {
+                self.dupes.dir = display_path(&dir);
+                self.open_duplicates();
+            }
             Some(Act::Refresh) => self.refresh_folder(),
             Some(Act::CollapseAll) => {
                 let f = &mut self.folder;
@@ -1114,6 +1120,9 @@ fn folder_menu(
     }
     if ui.button(tr("Compare folders…")).clicked() {
         *act = Some(Act::CompareFolders(dir.to_path_buf()));
+    }
+    if ui.button(tr("Find duplicate files here")).clicked() {
+        *act = Some(Act::Dupes(dir.to_path_buf()));
     }
     if ui.button(tr("Open terminal here")).clicked() {
         *act = Some(Act::Shell(dir.to_path_buf(), ShellAction::Terminal));
