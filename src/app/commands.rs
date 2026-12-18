@@ -43,6 +43,7 @@ pub enum Cmd {
     CompareBytes,
     CompareFolders,
     FindDuplicates,
+    RenameAll,
     CompareSideBySide,
     Properties,
     ColumnarInfo,
@@ -232,7 +233,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 156] = [
+    pub const ALL: [Cmd; 157] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -259,6 +260,7 @@ impl Cmd {
         Cmd::CompareBytes,
         Cmd::CompareFolders,
         Cmd::FindDuplicates,
+        Cmd::RenameAll,
         Cmd::CompareSideBySide,
         Cmd::Properties,
         Cmd::ColumnarInfo,
@@ -460,6 +462,7 @@ impl Cmd {
             Cmd::CompareBytes => "Compare binary files…",
             Cmd::CompareFolders => "Compare folders…",
             Cmd::FindDuplicates => "Find duplicate files…",
+            Cmd::RenameAll => "Rename files…",
             Cmd::CompareSideBySide => "Compare side by side",
             Cmd::Properties => "Properties…",
             Cmd::ColumnarInfo => "Parquet / Arrow file info…",
@@ -629,6 +632,7 @@ impl Cmd {
             | Cmd::CompareBytes
             | Cmd::CompareFolders
             | Cmd::FindDuplicates
+            | Cmd::RenameAll
             | Cmd::CompareSaved
             | Cmd::CompareBackup
             | Cmd::ApplyPatch
@@ -758,6 +762,7 @@ impl Cmd {
             Cmd::ReplaceInFiles => key(CTRL_ALT, Key::H),
             Cmd::CompareFolders => key(CTRL_ALT, Key::D),
             Cmd::FindDuplicates => key(CTRL_ALT, Key::U),
+            Cmd::RenameAll => key(CTRL_ALT, Key::R),
             Cmd::NextLevel => key(Modifiers::NONE, Key::F8),
             Cmd::PrevLevel => key(Modifiers::SHIFT, Key::F8),
             Cmd::FollowId => key(CTRL_SHIFT, Key::I),
@@ -1006,6 +1011,10 @@ impl BigTextApp {
             Cmd::CompareBytes => self.compare_bytes_dialog(),
             Cmd::CompareFolders => self.open_folder_compare(),
             Cmd::FindDuplicates => self.open_duplicates(),
+            Cmd::RenameAll => {
+                let chosen = self.folder.selected.clone();
+                self.open_rename_all(chosen);
+            }
             Cmd::CompareSaved => self.start_diff_with(super::extras::DiffOther::Saved),
             Cmd::ApplyPatch => self.apply_patch_dialog(),
             Cmd::RepairRecords => self.repair_records(),
@@ -1641,6 +1650,7 @@ impl BigTextApp {
                     Cmd::CompareBytes,
                     Cmd::CompareFolders,
                     Cmd::FindDuplicates,
+                    Cmd::RenameAll,
                 ] {
                     run = run.or(self.item(ui, c));
                 }

@@ -117,11 +117,7 @@ pub fn bad_name(name: &str) -> Option<&'static str> {
     if n.is_empty() {
         return Some("Type a name.");
     }
-    if n == "."
-        || n == ".."
-        || n.contains(['/', '\\'])
-        || (cfg!(windows) && n.contains(['<', '>', ':', '"', '|', '?', '*']))
-    {
+    if !bigtext::fsops::name_ok(n) {
         return Some("This name cannot be used for a file.");
     }
     None
@@ -192,7 +188,7 @@ impl BigTextApp {
     }
 
     /// The tabs of files at or under `path`; an error naming one with unsaved changes.
-    fn tabs_under(&self, path: &Path) -> Result<Vec<(u64, PathBuf)>, String> {
+    pub(crate) fn tabs_under(&self, path: &Path) -> Result<Vec<(u64, PathBuf)>, String> {
         let mut v = Vec::new();
         for d in &self.docs {
             let Some(p) = d.path.as_deref().filter(|p| under(p, path)) else {
@@ -210,7 +206,7 @@ impl BigTextApp {
     }
 
     /// The side bar shows `dir` again with what changed in it.
-    fn reread(&mut self, dir: &Path) {
+    pub(crate) fn reread(&mut self, dir: &Path) {
         self.folder.expanded.insert(dir.to_path_buf());
         self.refresh_folder();
     }
@@ -445,7 +441,7 @@ impl BigTextApp {
     /// Keeps the tree open where it was open when a folder moved. Only folders answer here, and the
     /// rewrite is lexical: the old paths are gone by the time it runs, and a file's path holds no
     /// expanded folder anyway.
-    fn move_expanded(&mut self, moved: &[(PathBuf, PathBuf)]) {
+    pub(crate) fn move_expanded(&mut self, moved: &[(PathBuf, PathBuf)]) {
         for (from, to) in moved {
             let under: Vec<PathBuf> = self
                 .folder

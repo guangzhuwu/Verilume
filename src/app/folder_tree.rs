@@ -537,6 +537,8 @@ enum Act {
     CompareFolders(PathBuf),
     /// This folder is the one to walk for names that hold the same bytes.
     Dupes(PathBuf),
+    /// Rename these names by one rule: the whole choice, taken when the menu was on more than one row.
+    RenameAll(Vec<PathBuf>),
     Refresh,
     CollapseAll,
     /// Orders the files.
@@ -1048,6 +1050,7 @@ impl BigTextApp {
                 self.dupes.dir = display_path(&dir);
                 self.open_duplicates();
             }
+            Some(Act::RenameAll(paths)) => self.open_rename_all(paths),
             Some(Act::Refresh) => self.refresh_folder(),
             Some(Act::CollapseAll) => {
                 let f = &mut self.folder;
@@ -1123,6 +1126,18 @@ fn folder_menu(
     }
     if ui.button(tr("Find duplicate files here")).clicked() {
         *act = Some(Act::Dupes(dir.to_path_buf()));
+    }
+    // One name has a Rename… of its own; a rule is only worth a window once there is more than one.
+    if paths.len() > 1
+        && ui
+            .button(tr("Rename these…"))
+            .on_hover_text(trf(
+                "{n} names are chosen.",
+                &[("n", &paths.len().to_string())],
+            ))
+            .clicked()
+    {
+        *act = Some(Act::RenameAll(paths.to_vec()));
     }
     if ui.button(tr("Open terminal here")).clicked() {
         *act = Some(Act::Shell(dir.to_path_buf(), ShellAction::Terminal));
@@ -1212,6 +1227,17 @@ fn file_menu(
     ui.separator();
     if ui.button(tr("Rename…")).clicked() {
         *act = Some(Act::Rename(file.to_path_buf()));
+    }
+    if paths.len() > 1
+        && ui
+            .button(tr("Rename these…"))
+            .on_hover_text(trf(
+                "{n} names are chosen.",
+                &[("n", &paths.len().to_string())],
+            ))
+            .clicked()
+    {
+        *act = Some(Act::RenameAll(paths.to_vec()));
     }
     if ui.button(super::file_ops::trash_label()).clicked() {
         *act = Some(Act::Trash(file.to_path_buf()));

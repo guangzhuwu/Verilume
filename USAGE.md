@@ -492,6 +492,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Ctrl+Alt+H | Replace in files |
 | Ctrl+Alt+D | Compare folders |
 | Ctrl+Alt+U | Find duplicate files |
+| Ctrl+Alt+R | Rename files… |
 | F8 / Shift+F8 | Next / previous error line (or line of the levels shown) |
 | Ctrl+Shift+H | Time histogram |
 | Ctrl+Shift+I | Follow the id at the caret (or the selected text) |
@@ -535,7 +536,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 View → Hex view (File → Open in hex view… opens a file in it; there Shift+arrows or a drag
 select bytes and Ctrl+C copies them as hex), View → Follow (tail), View → Syntax highlighting,
 View → ANSI colours, View → Right-to-left text in reading order, File → Open recent,
-File → Compare with…, File → Compare folders…, File → Find duplicate files…, File → Repair records from a patch file…,
+File → Compare with…, File → Compare folders…, File → Find duplicate files…, File → Rename files…, File → Repair records from a patch file…,
 File → Reopen with encoding, File → Line endings on save,
 File → Keep backup (.bak) on save, Edit → Read-only, Help → About.
 
@@ -547,6 +548,25 @@ it changes nothing: the file on disk keeps every byte. **Edit → Convert the se
 escapes** is the answer when the codes are the junk to get rid of — the words and the line breaks
 stay and one undo brings the sequences back; `bigtext-cli transform --op ansi FILE -o OUT` does the
 same to a file, and `--op` there also takes `upper`, `lower`, `trim` and `tabs`.
+
+**File → Rename files…** (Ctrl+Alt+R) renames the rows chosen in the side bar — two of them or two
+thousand — and shows the whole plan before it touches the folder. *Take out* and *Put in* are the
+middle of a name: with **Pattern** off, *Take out* is the text itself and every place it occurs goes;
+with it on, *Put in* may write `$1` to `$99` for the groups of the match and `$$` for a dollar sign.
+*Before* and *After* stand at the ends, and *After* stops short of the extension unless **Whole name**
+is asked for, so a hundred photos do not come back as `.JPG`, `.jpg` and `.Jpg` side by side. **Number
+them** counts the files from *from* by *by*, filled with zeros to *digits*; `{n}` in any of the four
+boxes writes the number where the rule wants it (`{n}` in *After* gives `clip-01.mp4`, and a *Put in*
+of `$1 {n}` keeps a name and adds its place in the batch), and with no other rule to write it into,
+the number goes after the name. **Letters** leaves the case as written or makes it lower, upper or each
+word. A row that cannot be written stays out of the run and carries its reason on the row: two names
+wanting one place, a name the folder already holds for something the batch does not give up, a rule
+that wrote a path instead of a name, a pattern that could not be read, or a swap of two names, which is
+refused rather than done through a temporary name. The names that can be written go in the order that
+leaves each one free before the next claims it, so renaming a folder and a file inside it in one run
+arrives with both; a tab open on one of the names comes back where the file now stands. A name the
+system itself refuses stops the run there, and the notice says how many were written — the list, not
+the run, is where a mistake is meant to be caught.
 
 File → Repair records from a patch file… opens the window that answers before it writes (see
 [FEATURES.md](FEATURES.md)); its dialog picks several patch files, and **Add files…** joins more

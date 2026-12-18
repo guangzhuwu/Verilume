@@ -434,6 +434,19 @@ keyboard shortcuts.
   Recycle Bin** (the Trash on macOS and Linux, after asking) to free a copy and leave the bytes under
   the name the group keeps. A run that reached its group limit, its depth limit or its Cancel says
   which, and keeps the groups it had already found.
+- **Rename files** (File → Rename files…, `Ctrl+Alt+R`, or **Rename these…** on a choice of rows in
+  the side bar): one rule over the chosen names, with every old name and its new one in the list before
+  anything is written. Take out and Put in (with **Pattern** for a regular expression, `$1`…`$99` for
+  its groups and `$$` for a dollar sign), Before and After, **Whole name** to include what follows the
+  last dot, **Number them** with a start, a step and a digit count and `{n}` to put the number where
+  the rule wants it, and **Letters** for the case of the name. A row that cannot be written stays out
+  of the run and says why: two names wanting one place, a name the folder holds for something the
+  batch does not give up, a rule that wrote a path instead of a name, a pattern that cannot be read, or
+  a swap of two names — refused rather than carried out through a temporary name. The run goes in the
+  order that makes each name free before it is claimed, so a batch that renames a folder and a file
+  inside it arrives with both names, and a tab open on one of them comes back at the place the file
+  now has. A name the system refuses stops the run, which then says how many were written; the preview
+  itself writes nothing.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other
@@ -1008,7 +1021,8 @@ keyboard shortcuts.
   a folder of a million files or a slow network drive never stalls the window, and only the rows on
   screen are drawn. **Filter names** narrows the tree to matching names in the folders read so far.
   Right-click: Find in files here, Replace in files here, Compare folders (this folder goes in as
-  the first one), Find duplicate files here (this folder is the one that gets walked), Open terminal
+  the first one), Find duplicate files here (this folder is the one that gets walked), **Rename these…**
+  (the chosen rows, from two of them up), Open terminal
   here, Show in folder, Copy
   path, Open with the default app, and **New file…**, **New folder…**, **Rename…** (the name is
   selected without its extension) and **Move to the Recycle Bin** (the Trash on macOS and Linux,

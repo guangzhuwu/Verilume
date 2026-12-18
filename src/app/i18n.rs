@@ -215,6 +215,7 @@ mod tests {
         "app" / "remote.rs",
         "app" / "repair_window.rs",
         "app" / "reconcile.rs",
+        "app" / "rename_all.rs",
         "app" / "symbols.rs",
         "app" / "fold.rs",
         "app" / "follow_id.rs",

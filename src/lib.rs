@@ -58,6 +58,7 @@ pub mod patterns;
 pub mod pipe;
 pub mod redact;
 pub mod remote;
+pub mod rename;
 pub mod repair;
 pub mod replace;
 pub mod replace_files;

@@ -1117,6 +1117,39 @@ fn offer_step(method: bigtext::update::Method, file: &'static str) -> StepFn {
     })
 }
 
+/// The batch-rename fixture: three files and a folder holding one, with a rule over the folder and
+/// its contents together. That pair is the case a run only gets through by ordering the names, so
+/// the fixture is written once here and read by both the preview and the run itself.
+fn rename_batch(app: &mut BigTextApp, root: &Path) -> Result<(), String> {
+    let made = (|| -> std::io::Result<()> {
+        let _ = std::fs::remove_dir_all(root);
+        std::fs::create_dir_all(root.join("docs"))?;
+        std::fs::write(root.join("photo 1.jpg"), b"one")?;
+        std::fs::write(root.join("photo 2.jpg"), b"two")?;
+        std::fs::write(root.join("notes.txt"), b"three\n")?;
+        std::fs::write(root.join("docs").join("inner.md"), b"inner\n")?;
+        Ok(())
+    })();
+    made.map_err(|e| format!("fixture: {e}"))?;
+    app.ren = crate::app::rename_all::RenameUi::default();
+    app.ren.spec.suffix = "-x".into();
+    app.open_folder(root.to_path_buf());
+    app.open_rename_all(vec![
+        root.join("photo 1.jpg"),
+        root.join("photo 2.jpg"),
+        root.join("notes.txt"),
+        root.join("docs"),
+        root.join("docs").join("inner.md"),
+    ]);
+    Ok(())
+}
+
+/// Where the file a step opened stands, once it is ready: the tab a run had to carry along.
+fn rename_tab(app: &mut BigTextApp, name: &Path) -> bool {
+    app.active_doc()
+        .is_some_and(|d| d.is_ready() && d.path.as_deref().is_some_and(|p| p.ends_with(name)))
+}
+
 fn shot_step(file: &'static str) -> StepFn {
     Box::new(move |_app, c| {
         let Some(path) = c.shot.clone().map(|d| d.join(file)) else {
@@ -9354,6 +9387,208 @@ r-2
                         )
                     }
                     _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
+            "rename files: one rule over the chosen names, with the order the run takes",
+            Box::new(|app, c| {
+                let root = c.file("many");
+                let late = c.waited() > Duration::from_secs(8);
+                match c.mark {
+                    0 => match rename_batch(app, &root) {
+                        Ok(()) => {
+                            c.mark = 1;
+                            Step::Wait
+                        }
+                        Err(e) => Step::Fail(e),
+                    },
+                    1 if app.ren.rows.len() == 5 => {
+                        let got: Vec<&str> = app.ren.rows.iter().map(|r| r.to.as_str()).collect();
+                        let want = [
+                            "photo 1-x.jpg",
+                            "photo 2-x.jpg",
+                            "notes-x.txt",
+                            "docs-x",
+                            "inner-x.md",
+                        ];
+                        if got != want {
+                            return Step::Fail(format!("names {got:?}, want {want:?}"));
+                        }
+                        let refused: Vec<&str> = app
+                            .ren
+                            .rows
+                            .iter()
+                            .filter(|r| r.why.is_some())
+                            .map(|r| r.to.as_str())
+                            .collect();
+                        if !refused.is_empty() {
+                            return Step::Fail(format!("rows refused: {refused:?}"));
+                        }
+                        // The folder is written before the file inside it is asked for, which is the
+                        // only order in which both names are free when the run comes to them.
+                        let at = app.ren.todo();
+                        if at != [0, 1, 2, 3, 4] {
+                            return Step::Fail(format!("run order {at:?}"));
+                        }
+                        Step::Next
+                    }
+                    _ if late => Step::Fail(format!("step {} rows {}", c.mark, app.ren.rows.len())),
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s("screenshot: rename files", shot_step("selftest-rename.png"));
+        s(
+            "rename files: the run writes the folder, carries the file inside a renamed folder with it and brings the tab back",
+            Box::new(|app, c| {
+                let root = c.file("many");
+                let late = c.waited() > Duration::from_secs(8);
+                match c.mark {
+                    0 => match rename_batch(app, &root) {
+                        Ok(()) => {
+                            app.open_path(root.join("docs").join("inner.md"));
+                            c.mark = 1;
+                            Step::Wait
+                        }
+                        Err(e) => Step::Fail(e),
+                    },
+                    1 if app.ren.rows.len() == 5 => {
+                        app.apply_rename_all();
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let new = ["photo 1-x.jpg", "photo 2-x.jpg", "notes-x.txt", "docs-x"];
+                        let gone = ["photo 1.jpg", "photo 2.jpg", "notes.txt", "docs"];
+                        let wrote = new.iter().all(|n| root.join(n).exists());
+                        let moved = gone.iter().all(|n| !root.join(n).exists());
+                        let deep = root.join("docs-x").join("inner-x.md").is_file();
+                        let tab = rename_tab(app, &Path::new("many").join("docs-x").join("inner-x.md"));
+                        let listed = app
+                            .ren
+                            .rows
+                            .first()
+                            .is_some_and(|r| r.from == root.join("photo 1-x.jpg"));
+                        let said = app.test_error();
+                        let _ = std::fs::remove_dir_all(&root);
+                        if let Some(id) = app.active_doc().map(|d| d.id) {
+                            app.close_tab(id, true);
+                        }
+                        app.close_folder();
+                        app.ren = crate::app::rename_all::RenameUi::default();
+                        check(
+                            wrote && moved && deep && tab && listed && said.is_none(),
+                            format!("wrote {wrote}, moved {moved}, inside {deep}, tab {tab}, list {listed}, error {said:?}"),
+                        )
+                    }
+                    _ if late => Step::Fail(format!("step {} rows {}", c.mark, app.ren.rows.len())),
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
+            "rename files: a name two files want, one the folder holds, one a folder cannot carry and one that cannot be read are refused without moving anything",
+            Box::new(|app, c| {
+                use bigtext::rename::Why;
+                let root = c.file("refused");
+                let late = c.waited() > Duration::from_secs(8);
+                let clash = |spec: &mut bigtext::rename::Spec| {
+                    spec.regex = true;
+                    spec.find = "^[ab]".into();
+                    spec.with = String::new();
+                };
+                match c.mark {
+                    0 => {
+                        let made = (|| -> std::io::Result<()> {
+                            let _ = std::fs::remove_dir_all(&root);
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("a1.txt"), b"one\n")?;
+                            std::fs::write(root.join("b1.txt"), b"two\n")?;
+                            std::fs::write(root.join("taken.txt"), b"three\n")?;
+                            Ok(())
+                        })();
+                        if let Err(e) = made {
+                            return Step::Fail(format!("fixture: {e}"));
+                        }
+                        app.ren = crate::app::rename_all::RenameUi::default();
+                        clash(&mut app.ren.spec);
+                        app.open_folder(root.clone());
+                        app.open_rename_all(vec![root.join("a1.txt"), root.join("b1.txt")]);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    // Two names ask for one place: only one of them may be written.
+                    1 if app.ren.rows.len() == 2 => {
+                        let at = app.ren.todo();
+                        let why = app.ren.rows[1].why.clone();
+                        if at != [0] || why != Some(Why::Clashes) {
+                            return Step::Fail(format!("order {at:?}, second row {why:?}"));
+                        }
+                        app.ren.spec.regex = false;
+                        app.ren.spec.find = "a1".into();
+                        app.ren.spec.with = "taken".into();
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    // The name is in the folder already and nothing in the batch gives it up.
+                    2 if app.ren.rows[0].why.is_some() => {
+                        let why = app.ren.rows[0].why.clone();
+                        let at = app.ren.todo();
+                        if why != Some(Why::Exists) || !at.is_empty() {
+                            return Step::Fail(format!("first row {why:?}, order {at:?}"));
+                        }
+                        app.ren.spec.with = "sub/x".into();
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    // A rule can write a place rather than a name, which is not a name at all.
+                    3 if app.ren.rows[0].why.is_some() => {
+                        let why = app.ren.rows[0].why.clone();
+                        let at = app.ren.todo();
+                        if why != Some(Why::Illegal) || !at.is_empty() {
+                            return Step::Fail(format!("first row {why:?}, order {at:?}"));
+                        }
+                        app.ren.spec.regex = true;
+                        app.ren.spec.find = "(".into();
+                        app.ren.spec.with = String::new();
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    // A pattern that cannot be read is said on every row rather than half applied.
+                    4 if app.ren.rows.iter().all(|r| r.why.is_some()) => {
+                        let why = app.ren.rows[0].why.clone();
+                        let at = app.ren.todo();
+                        if !matches!(why, Some(Why::Pattern(_))) || !at.is_empty() {
+                            return Step::Fail(format!("rows {why:?}, order {at:?}"));
+                        }
+                        clash(&mut app.ren.spec);
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    5 if app.ren.rows.len() == 2 => {
+                        app.apply_rename_all();
+                        c.mark = 6;
+                        Step::Wait
+                    }
+                    6 => {
+                        let wrote = root.join("1.txt").is_file() && !root.join("a1.txt").exists();
+                        let left = root.join("b1.txt").is_file() && root.join("taken.txt").is_file();
+                        let still = app.ren.rows[1].why.is_some();
+                        let _ = std::fs::remove_dir_all(&root);
+                        app.close_folder();
+                        app.ren = crate::app::rename_all::RenameUi::default();
+                        check(
+                            wrote && left && still,
+                            format!("wrote {wrote}, left {left}, refused on the list {still}"),
+                        )
+                    }
+                    _ if late => Step::Fail(format!(
+                        "step {} rows {:?}",
+                        c.mark,
+                        app.ren.rows.iter().map(|r| r.why.clone()).collect::<Vec<_>>()
+                    )),
+                    _ => Step::Wait,
                 }
             }),
         );

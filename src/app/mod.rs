@@ -80,6 +80,7 @@ pub mod raise;
 pub mod reconcile;
 pub mod recovery;
 pub mod remote;
+pub mod rename_all;
 pub mod repair_window;
 pub mod replace_in_files;
 pub mod run_command;
@@ -593,6 +594,7 @@ pub struct BigTextApp {
     pub dupes: duplicates::DupesUi,
     /// File → Reconcile a campaign against its ledgers…: what a campaign's rounds left its records
     /// files saying, and the patches that answer the drift.
+    pub ren: rename_all::RenameUi,
     pub recon: reconcile::ReconUi,
     pub json_diff: json_diff_panel::JsonDiffUi,
     /// A comparison to start once its document is ready: (document, other file).
@@ -1152,6 +1154,7 @@ impl BigTextApp {
             repl: replace_in_files::ReplaceUi::default(),
             cmp: folder_compare::CompareUi::default(),
             dupes: duplicates::DupesUi::default(),
+            ren: rename_all::RenameUi::default(),
             recon: reconcile::ReconUi::default(),
             json_diff: json_diff_panel::JsonDiffUi::default(),
             diff_pending: None,
@@ -3677,6 +3680,7 @@ impl eframe::App for BigTextApp {
         self.replace_in_files_window(&ctx);
         self.folder_compare_window(&ctx);
         self.duplicates_window(&ctx);
+        self.rename_all_window(&ctx);
         self.switcher_window(&ctx);
         self.portable_window(&ctx);
         self.id_patterns_window(&ctx);

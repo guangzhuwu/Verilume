@@ -88,6 +88,17 @@ fn stem_ext(name: &str) -> (&str, &str) {
     }
 }
 
+/// Whether a folder can hold `name` as one entry: it says a thing rather than a place, and carries
+/// no character this system keeps for itself. The caller who asks about an empty string gets `false`
+/// — a name has to be there to be one.
+pub fn name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\'])
+        && !(cfg!(windows) && name.contains(['<', '>', ':', '"', '|', '?', '*']))
+}
+
 /// `name`'s place in `dir`: itself when nothing there has it, else `notes 2.txt`, `notes 3.txt`
 /// — the number after the name and before the extension, so the kind of the file stays readable.
 /// A folder whose every numbered name is taken (a thousand of them) is left to the file system to
@@ -347,6 +358,17 @@ mod tests {
     fn write(p: &Path, s: &str) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn a_name_a_folder_cannot_carry() {
+        assert!(name_ok("notes.txt"));
+        assert!(name_ok(".gitignore"));
+        assert!(!name_ok(""));
+        assert!(!name_ok("."));
+        assert!(!name_ok(".."));
+        assert!(!name_ok("a/b"));
+        assert_eq!(name_ok("a:b"), !cfg!(windows));
     }
 
     #[test]

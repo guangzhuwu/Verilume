@@ -85,6 +85,25 @@ All notable changes to BigText. Each release on
   sideways still carries the colour its own line began with. **Strip ANSI escapes** (**Edit →
   Convert the selection → Strip ANSI escapes**, or `bigtext-cli transform --op ansi FILE`) is the other
   answer: the codes go, the words and the line breaks stay, and an undo brings the colours back.
+- **Rename files** (`Ctrl+Alt+R`, **File → Rename files…**, or **Rename these…** on a choice of rows
+  in the side bar): the names a folder holds, the names a rule would give them, and the reasons a
+  name stands out of the run — all of it read before a byte is written. Take out and Put in, with
+  **Pattern** for a regular expression and `$1`…`$99` for its groups (`$$` writes the dollar sign
+  itself); Before and After for the ends of a name; **Whole name** to touch what follows the last dot
+  as well; **Number them** with a start, a step and a digit count, where `{n}` in a rule writes the
+  number where the person wants it and, with nothing else to write it into, it goes after the name;
+  and **Letters** to leave the case as written or make it lower, upper or each word. The list is the
+  whole point: every row shows the name beside the name it would take, and a row that cannot be
+  written says why in its own colour — two names wanting one place, a name the folder already holds
+  for something the batch does not give up, a rule that wrote a path rather than a name, a pattern
+  that could not be read, or a swap of two names, which is refused rather than half-done through a
+  temporary name. What the list can do, the run does in that order: a folder is renamed before the
+  names inside it are asked for, so a batch that renames a folder and a file in it arrives with both.
+  A file of the choice that is open in a tab goes with the tab: the tabs close, the names are written,
+  and each tab comes back at the place its file now has. A name the system refuses stops the run
+  where it stands — what is written stays, what is not keeps its name, and the notice says how many
+  were done. Nothing is written by the preview, and Undo of a run is not offered: renames are the one
+  edit a person reads the list for first.
 - **A write asks about a file that changed in silence**: an unedited piece of an open file is an
   offset into that file, so saving, Replace on disk, a sort, a column fill or a CSV rewrite all
   replace bytes another program may have written since. Every one of them now checks the file
