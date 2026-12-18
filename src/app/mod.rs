@@ -418,6 +418,29 @@ enum ConfirmAction {
     Trash(PathBuf),
 }
 
+/// How wide the error dialog is, and how tall its text: a report longer than this scrolls. The
+/// self-test reads them: they are the bound the dialog is checked against.
+pub(crate) const ERROR_WIDTH: f32 = 560.0;
+pub(crate) const ERROR_TEXT_HEIGHT: f32 = 320.0;
+
+/// What the error dialog put on screen this frame, for the self-test to click and to check
+/// that a long report leaves the buttons in the dialog.
+#[derive(Default)]
+pub(crate) struct ErrorSeen {
+    /// Lines of the message.
+    pub lines: usize,
+    /// The text's viewport, and the size it would need: larger in either axis means it scrolls.
+    pub text: Option<egui::Rect>,
+    pub need: egui::Vec2,
+    pub copy: Option<egui::Rect>,
+    pub ok: Option<egui::Rect>,
+    /// The dialog's own box, frame and all.
+    pub rect: Option<egui::Rect>,
+    /// Both the answer buttons sit where a click reaches them, and the text's own box is shorter
+    /// than the window, so nothing of the dialog is left off screen.
+    pub reachable: bool,
+}
+
 #[derive(Default)]
 pub struct FrameStats {
     times: VecDeque<f32>,
@@ -555,6 +578,11 @@ pub struct BigTextApp {
     raiser: raise::Raiser,
     pub(crate) tab_bar_seen: tabs::TabBarSeen,
     pub(crate) status_seen: status_bar::StatusSeen,
+    /// What the error dialog drew last frame.
+    pub(crate) error_seen: ErrorSeen,
+    /// A tool run the user must not see: [`crate::veil_windows`] keeps its windows off the desktop.
+    #[cfg(target_os = "macos")]
+    pub(crate) unseen: bool,
     pub clips: clipboard::ClipHistory,
     pub files: find_in_files::FilesUi,
     /// File → Open folder: the side bar's tree.
@@ -1102,6 +1130,9 @@ impl BigTextApp {
             },
             tab_bar_seen: tabs::TabBarSeen::default(),
             status_seen: status_bar::StatusSeen::default(),
+            error_seen: ErrorSeen::default(),
+            #[cfg(target_os = "macos")]
+            unseen: false,
             clips: clipboard::ClipHistory::default(),
             files: find_in_files::FilesUi::default(),
             folder: folder_tree::FolderUi::default(),
@@ -2491,13 +2522,59 @@ impl BigTextApp {
         }
 
         if let Some(e) = self.error.clone() {
-            egui::Modal::new(egui::Id::new("error")).show(ctx, |ui| {
+            // A refusal names every disputed field with the file, line and value of each side,
+            // which runs to dozens of lines: the text scrolls so the buttons stay in reach.
+            let mut seen = ErrorSeen::default();
+            let box_rect = ctx.content_rect();
+            let modal = egui::Modal::new(egui::Id::new("error")).show(ctx, |ui| {
+                ui.set_max_width(ERROR_WIDTH);
                 ui.heading(i18n::tr("Error"));
-                ui.label(e);
-                if ui.button(i18n::tr("OK")).clicked() {
-                    self.error = None;
-                }
+                let lines = e.lines().count();
+                let out = egui::ScrollArea::both()
+                    .max_height(ERROR_TEXT_HEIGHT)
+                    .show(ui, |ui| match lines {
+                        // A report is laid out by indentation, which only a fixed width keeps.
+                        1 => ui.label(e.clone()),
+                        _ => ui.monospace(e.clone()),
+                    });
+                seen.lines = lines;
+                seen.text = Some(out.inner_rect);
+                seen.need = out.content_size;
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let copy = ui.button(i18n::tr("Copy"));
+                    if copy.clicked() {
+                        ctx.copy_text(e.clone());
+                    }
+                    let ok = ui.button(i18n::tr("OK"));
+                    // Keyboard and screen reader users land in the dialog, on its safe choice.
+                    if ui.memory(|m| m.focused().is_none()) {
+                        ok.request_focus();
+                    }
+                    if ok.clicked() {
+                        self.error = None;
+                    }
+                    seen.copy = Some(copy.rect);
+                    seen.ok = Some(ok.rect);
+                });
             });
+            // Clicking beside the dialog or pressing Escape answers it the same way OK does; the
+            // topmost modal is the one that takes Escape, so a question above this one keeps it.
+            if modal.should_close() {
+                self.error = None;
+            }
+            seen.rect = Some(modal.response.rect);
+            if let (Some(text), Some(ok), Some(rect)) = (seen.text, seen.ok, seen.rect) {
+                // The answer sits inside the dialog and the dialog inside the window it was opened
+                // in, however many lines the report has: nothing of it is left out of reach.
+                seen.reachable = rect.contains(ok.center())
+                    && rect.height() <= box_rect.height()
+                    && rect.width() <= box_rect.width()
+                    && text.height() < rect.height();
+            }
+            self.error_seen = seen;
+        } else {
+            self.error_seen = ErrorSeen::default();
         }
 
         if self.show_about {
@@ -2995,6 +3072,12 @@ impl eframe::App for BigTextApp {
     /// next `ui` opens the file.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         bigtext::text::bidi::set_enabled(self.settings.bidi);
+        // Before anything else: the frames this run counts are worth nothing if the user is watching
+        // their desktop change.
+        #[cfg(target_os = "macos")]
+        if self.unseen {
+            crate::veil_windows();
+        }
         if self.to_front.swap(false, Ordering::AcqRel) {
             // To the front, as far as the system lets it.
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));

@@ -202,6 +202,13 @@ BIGTEXT_FUZZ_ROUNDS=50 cargo test --release --lib robustness
 target/release/bigtext --self-test --report report.txt [--screenshot shots/x.png]
                                      # GUI checks with synthetic mouse/keyboard/clipboard input; PASS/FAIL per check in the report,
                                      # the count on stdout, and a non-zero exit when any check failed
+BIGTEXT_SELFTEST_ONLY="repair records" \
+target/release/bigtext --self-test ...
+                                     # one check (with the setup that makes its files) instead of the whole suite,
+                                     # for repeating it while it is being written — the report says the run
+                                     # was filtered, and only an unfiltered one proves the suite
+BIGTEXT_WINDOW=1 target/release/bigtext --self-test ...
+                                     # put the window on the desktop, to watch the run with your own eyes
 scripts/gen-testfiles.ps1            # or scripts/gen-testfiles.sh; -SkipBig / --skip-big avoids the 10 GB file
 BIGTEXT_SSH_CONFIG=test/ssh_config BIGTEXT_SELFTEST_SSH=root@test-host:/var/log/app/big.log \
 target/release/bigtext --self-test ... # also reads a file in place over SSH and searches it on the server
@@ -256,6 +263,22 @@ and returns `Step::Fail` or `Step::Wait` on its own, or its remaining marks are 
 the check passes on the strength of the first frame alone. The `close-search` / `close-replace`
 scenarios close the window mid-job: the process exits within a second, no temp file is left and the
 original file's hash is unchanged.
+
+`--self-test` and `--bench-ui` run without getting in the developer's way. On macOS the process
+tells the window server it may never be activated, so it has no Dock tile, no menu bar and cannot
+take the keyboard from the application the user is working in, and every window it opens is drawn
+at zero opacity and passes the mouse through to what is behind it. Winit would answer for an
+un-bundled binary and make it a regular application again, which is why `stay_unseen` claims the
+policy first (`vendor/README.md`, change 4). The window is still an ordinary
+live window of its usual size, which is what the checks that count frames and resize it need —
+hiding it instead would have the desktop paint it on a slow timer and make half the suite time out.
+The suite checks its own manners: the step `the run itself is off the desktop` reads the process's
+activation policy and every window AppKit knows for it, and goes red when either could reach the
+developer, so an isolated run is proved by the same gate as the features are.
+`BIGTEXT_WINDOW=1` gives the plain visible window back, and a run that takes pictures
+(`--screenshot`, `--screenshots`, `--demo`) is meant to be seen and stays untouched. One self-test
+runs at a time: every check works in `target/selftest`, so a second one deletes the fixtures the
+first is testing with, and the report of either says nothing about the build.
 
 The generator writes `random-lines-1g.txt`, `random-lines-10g.txt`, `single-line-2g.txt`,
 `utf16le.txt`, `cp1251.txt`, `binary.bin`, `mixed-eol.txt`, `short-lines-100m.txt` and small

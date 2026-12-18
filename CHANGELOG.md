@@ -331,6 +331,13 @@ All notable changes to BigText. Each release on
   the road ends, a campaign's own ledger is enough to put an open document back, and what it writes is
   itself undoable, because the ledger it read still holds the values from before. The refusals an undo
   makes about a ledger are its refusals too, restated for the direction the values are being read.
+- **A refusal that runs to a page is read where it happened**: the error dialog keeps a long report
+  inside itself. Its width is fixed, because a report is laid out by indentation; its text scrolls
+  instead of pushing the dialog past the window; **Copy** takes the whole report to the clipboard,
+  which also puts it in Edit → Paste from history; and **OK**, Escape or a click beside the dialog
+  answers it. Before, a disagreement about twenty fields was cut to the head and tail of it, so the
+  fields there were to settle were the part nobody could read. The status bar still keeps only the
+  sentence that counts them, and the dialog is what the whole report is read in.
 - **`bigtext-cli keydiff BEFORE AFTER`** answers what a repair round actually changed, record by
   record, the way `diff-table` does it to a CSV table. Both files are bucketed on the field their
   records are keyed on, so a corrected file that came out in another order, or with the fields of a
@@ -380,6 +387,20 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **The GUI self-test leaves the desktop alone**: `bigtext --self-test` opened a real window in front
+  of whatever the developer was working in, took the menu bar to itself, and kept the keyboard until
+  it finished, so a run nobody asked to watch could not be run while anything else was open. The
+  process now says before its event loop starts that the window server may never activate it, which
+  leaves it without a Dock tile, a menu bar or a keyboard, and every window it opens is drawn at zero
+  opacity and passes the mouse through to what is behind it. The window is still an ordinary live one
+  of its usual size and it is placed where no display reaches: a window the toolkit considers hidden
+  is painted on a slow timer instead, and half the suite waits on frames and resizes.
+  `BIGTEXT_WINDOW=1` gives the plain visible window back for the run someone wants to watch, and a
+  run that takes pictures was meant to be seen and stays as it was. One of the first steps proves the
+  isolation on every run, reading the process's activation policy and every window AppKit knows for
+  it. Measured over a full 406-step run with the window server watched the whole time: 2725 samples,
+  the run never active, never frontmost, never with one window a display could show, and the
+  application front at the start still front at the end.
 - **A busy machine no longer spends a step's time in the GUI self-test**: every step of
   `bigtext --self-test` has a 20 s budget, and it was counted on the wall clock, so a box running a
   compile, a backup or anything else failed steps that had used nothing. The sort of the 69 MB test

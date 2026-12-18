@@ -128,6 +128,8 @@ pub static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 pub struct SelfTest {
     steps: Vec<(&'static str, StepFn)>,
     idx: usize,
+    /// When set, only steps whose title contains it run; see `BIGTEXT_SELFTEST_ONLY`.
+    only: Option<String>,
     settle: u32,
     ctx: Ctx,
     report: PathBuf,
@@ -516,6 +518,32 @@ fn wait_ready(app: &mut BigTextApp) -> bool {
         && d.view.first_paint.is_some()
         && d.view.text_rect.is_some()
         && d.buf.index.is_done()
+}
+
+/// The macOS desktop as an unseen tool run leaves it: every window AppKit knows for the process, and
+/// the ones a user could still see or click through. Other platforms have no desktop that a
+/// `--self-test` disturbs, so the step says so instead of passing for nothing.
+#[cfg(target_os = "macos")]
+fn veil_state(app: &mut BigTextApp) -> Step {
+    if !app.unseen {
+        return Step::Skip("this run is meant to be seen".into());
+    }
+    // 2 is `Prohibited`: the window server will not hand this process the menu bar or the keyboard,
+    // so the run cannot pull the focus away from whatever the developer is typing into.
+    let policy = crate::activation_policy();
+    let (all, left) = crate::desktop_windows();
+    if all == 0 {
+        return Step::Fail("no window of this process was known to AppKit".into());
+    }
+    check(
+        policy == 2 && left.is_empty(),
+        format!("policy {policy} instead of 2, {left:?} of {all} window(s) left on the desktop"),
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn veil_state(_app: &mut BigTextApp) -> Step {
+    Step::Skip("only the macOS desktop is disturbed by a tool run".into())
 }
 
 fn setup_files(dir: &Path) -> std::io::Result<()> {
@@ -1384,6 +1412,10 @@ impl SelfTest {
                 Ok(()) => Step::Next,
                 Err(e) => Step::Fail(e.to_string()),
             }),
+        );
+        s(
+            "the run itself is off the desktop: not activatable, no window drawn or clicked",
+            Box::new(|app, _c| veil_state(app)),
         );
         s(
             "first start: the page over the empty document, gone while it has text",
@@ -13923,7 +13955,7 @@ r-2
             }),
         );
         s(
-            "repair records: merge the patches, refuse the records as a patch, write, verify, undo, refuse to add, protect a field, write only one, put the rounds back",
+            "repair records: merge the patches, refuse the records as a patch, write, verify, undo, refuse to add, protect a field, write only one, put the rounds back, read a long refusal in the dialog",
             Box::new(|app, c| {
                 const RECORDS: &str = concat!(
                     "{\"id\": 1, \"q\": \"old\", \"n\": 7}\n",
@@ -13970,9 +14002,20 @@ r-2
                     app.open_path(rec.clone());
                     return Step::Wait;
                 }
-                if doc(app).title != "repair-records.jsonl" || !wait_ready(app) {
+                // The open is checked until the first mark runs, and not after: some of what the
+                // marks do opens a document of its own, and the step would fail its own precondition.
+                if c.mark == 0 && (doc(app).title != "repair-records.jsonl" || !wait_ready(app)) {
                     return if c.waited() > Duration::from_secs(10) {
-                        Step::Fail("repair-records.jsonl did not open".into())
+                        let d = doc(app);
+                        Step::Fail(format!(
+                            "repair-records.jsonl did not open: the view is {:?} of {:?}, painted {} \
+                             over a {} index {}",
+                            d.title,
+                            d.state,
+                            d.view.first_paint.is_some(),
+                            d.view.text_rect.is_some(),
+                            d.buf.index.is_done()
+                        ))
                     } else {
                         Step::Wait
                     };
@@ -14021,6 +14064,8 @@ r-2
                         if !guarded {
                             return Step::Fail(format!("the records as a patch: {words}"));
                         }
+                        // The refusal is on screen too, and the later steps want a dialog of their own.
+                        app.test_dismiss();
                         app.repair.patches.pop();
                         app.repair_run(Kind::Applied);
                         c.mark = 3;
@@ -14219,16 +14264,173 @@ r-2
                         c.mark = 12;
                         Step::Wait
                     }
-                    _ => {
+                    12 => {
                         let back = std::fs::read_to_string(&rec).unwrap_or_default();
+                        if !(back == RECORDS && app.repair.landed.is_none()) {
+                            return Step::Fail(format!("the replay is undoable too: {back:?}"));
+                        }
+                        // One round that cannot agree with itself about 21 fields: the report names
+                        // twenty of them and counts the last, which is far more than a dialog of
+                        // plain text can hold.
+                        let pat3 = c.file("repair-round3.jsonl");
+                        let mut rounds = String::new();
+                        for said in ["first", "second"] {
+                            for i in 1..=21 {
+                                rounds.push_str(&format!("{{\"id\": 1, \"f{i}\": \"{said}\"}}\n"));
+                            }
+                        }
+                        if let Err(e) = std::fs::write(&pat3, rounds) {
+                            return Step::Fail(format!("writing the round: {e}"));
+                        }
+                        app.repair.patches = vec![pat3];
+                        app.repair_run(Kind::Applied);
+                        c.mark = 13;
+                        Step::Wait
+                    }
+                    13 => {
+                        let Some(e) = app.test_error() else {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail(format!("no dialog: {}", app.repair.note))
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        // Every field is told at once, the note keeps only the sentence that counts
+                        // them, and nothing was written.
+                        let words = app.repair.note.clone();
+                        if !(e.starts_with("The patches disagree about 21 fields of 1 record")
+                            && words.starts_with("The patches disagree about 21 fields")
+                            && e.matches("was said two different ways").count() == 20
+                            && e.contains("… and 1 more")
+                            && std::fs::read_to_string(&rec).unwrap_or_default() == RECORDS)
+                        {
+                            return Step::Fail(format!("the long refusal: {e}"));
+                        }
+                        // The dialog is drawn in the frame after the run answers.
+                        if app.error_seen.lines != e.lines().count() {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail(format!("the dialog drew {} lines", app.error_seen.lines))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.mark = 14;
+                        Step::Wait
+                    }
+                    14 => {
+                        let seen = &app.error_seen;
+                        // The report is capped in both directions: the column is as wide as the
+                        // dialog says and no taller than its window, so it scrolls to what the rest
+                        // of it needs instead of growing the dialog past the screen.
+                        let (Some(text), Some(ok)) = (seen.text, seen.ok) else {
+                            return Step::Fail("the dialog drew nothing".into());
+                        };
+                        if !(seen.lines == 62
+                            && seen.need.y > text.height() + 1.0
+                            && text.height() <= crate::app::ERROR_TEXT_HEIGHT + 2.0
+                            && text.width() <= crate::app::ERROR_WIDTH + 2.0
+                            && seen.reachable
+                            && ok.bottom() < text.bottom() + 80.0)
+                        {
+                            return Step::Fail(format!(
+                                "{} lines in {}x{} needing {},{} capped at {},{}: buttons {}, in reach {}",
+                                seen.lines,
+                                text.width(),
+                                text.height(),
+                                seen.need.x,
+                                seen.need.y,
+                                crate::app::ERROR_WIDTH,
+                                crate::app::ERROR_TEXT_HEIGHT,
+                                ok.bottom() - text.bottom(),
+                                seen.reachable
+                            ));
+                        }
+                        // The dialog moves the frame after the report lands, so the click waits
+                        // until its place stops changing.
+                        let at = ok.center();
+                        if seen.copy.is_none() || c.mark_pos != Some(at) {
+                            c.mark_pos = Some(at);
+                            return Step::Wait;
+                        }
+                        c.click(at, NONE);
+                        c.mark = 15;
+                        Step::Wait
+                    }
+                    15 => {
+                        if app.test_error().is_some() {
+                            return Step::Fail(format!(
+                                "OK at {:?} left the dialog open",
+                                app.error_seen.ok
+                            ));
+                        }
+                        app.repair_run(Kind::Applied);
+                        c.mark = 16;
+                        Step::Wait
+                    }
+                    16 => {
+                        let Some(e) = app.test_error() else {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail("the refusal did not come back".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        // The dialog is drawn the frame after the run answers, so both the line
+                        // count and the buttons have to catch up before either is clicked.
+                        if app.error_seen.lines != e.lines().count() {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail(format!("the second dialog drew {} lines", app.error_seen.lines))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // What Copy sends is the whole report, since the point of opening the dialog
+                        // is to read the fields the note had to leave out.
+                        let Some(copy) = app.error_seen.copy else {
+                            return Step::Fail("no Copy button".into());
+                        };
+                        let at = copy.center();
+                        if c.mark_pos != Some(at) {
+                            c.mark_pos = Some(at);
+                            return Step::Wait;
+                        }
+                        c.click(at, NONE);
+                        c.mark = 17;
+                        Step::Wait
+                    }
+                    17 => {
+                        let Some(e) = app.test_error() else {
+                            return Step::Fail("Copy closed the dialog".into());
+                        };
+                        match app.clips.items.front() {
+                            Some(front) if *front == e => {}
+                            other => {
+                                return Step::Fail(format!(
+                                    "the copy at {:?} left the front at {} lines of {}",
+                                    app.error_seen.copy,
+                                    other.map_or(0, |t| t.lines().count()),
+                                    e.lines().count()
+                                ))
+                            }
+                        }
+                        c.key(Key::Escape, NONE);
+                        c.mark = 18;
+                        Step::Wait
+                    }
+                    18 => {
+                        if app.test_error().is_some() {
+                            return Step::Fail("Escape left the dialog open".into());
+                        }
                         let id = doc(app).id;
                         app.close_tab(id, true);
                         app.repair.open = false;
-                        check(
-                            back == RECORDS && app.repair.landed.is_none(),
-                            format!("the replay is undoable too: {back:?}"),
-                        )
+                        c.mark = 19;
+                        Step::Wait
                     }
+                    _ => check(
+        app.error_seen.lines == 0 && app.repair.landed.is_none(),
+        "the dialog left nothing behind",
+    )
                 }
             }),
         );
@@ -14784,6 +14986,11 @@ r-2
         SelfTest {
             steps,
             idx: 0,
+            // `BIGTEXT_SELFTEST_ONLY=repair` runs the setup and the repair steps alone, which is how
+            // one step is repeated without paying for the whole suite.
+            only: std::env::var("BIGTEXT_SELFTEST_ONLY")
+                .ok()
+                .filter(|s| !s.is_empty()),
             settle: 0,
             ctx: Ctx::new(dir, shot_dir),
             report,
@@ -14899,7 +15106,15 @@ r-2
         self.ctx.frames += 1;
         let (name, f) = &mut self.steps[self.idx];
         let name = *name;
-        let r = f(app, &mut self.ctx);
+        // The first step makes the test files, so it runs whatever the filter says.
+        let r = if self.idx > 0 && self.only.as_deref().is_some_and(|o| !name.contains(o)) {
+            Step::Skip(format!(
+                "not matching {}",
+                self.only.as_deref().unwrap_or_default()
+            ))
+        } else {
+            f(app, &mut self.ctx)
+        };
         let res = match r {
             Step::Next => Some(("PASS", String::new())),
             Step::Fail(m) => Some(("FAIL", m)),
@@ -15043,8 +15258,14 @@ r-2
         let fail = self.results.iter().filter(|r| r.1 == "FAIL").count();
         let skip = self.results.iter().filter(|r| r.1 == "SKIP").count();
         let patient = self.patient;
+        // A run that left steps out is not the suite passing; say so where both lines are read.
+        let filtered = self
+            .only
+            .as_deref()
+            .map(|o| format!(" (filtered to {o})"))
+            .unwrap_or_default();
         let mut out = format!(
-            "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped in {:.1}s (max frame {:.2} ms, {patient} steps over {STEP_SECS} s of wall)\n\n",
+            "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped{filtered} in {:.1}s (max frame {:.2} ms, {patient} steps over {STEP_SECS} s of wall)\n\n",
             self.started.elapsed().as_secs_f64(),
             self.max_frame_ms,
         );
@@ -15069,7 +15290,7 @@ r-2
         // script needs that without reading anything.
         FAILED.store(fail > 0, std::sync::atomic::Ordering::Relaxed);
         println!(
-            "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped in {:.1}s",
+            "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped{filtered} in {:.1}s",
             self.started.elapsed().as_secs_f64()
         );
         // Restore the read-only test file so the directory can be cleaned up.

@@ -66,6 +66,98 @@ fn attach_console() {
     }
 }
 
+/// Keeps a tool run off the desktop it was started from: the process is not an application the
+/// window server lets activate, so it has no Dock tile, no menu bar and no keyboard, and the user's
+/// own frontmost application is never disturbed. Must run before the event loop starts, which is
+/// what reads the policy, and says through [`winit::platform::macos::claim_activation_policy`]
+/// that the policy it just set is the one to keep — otherwise winit answers for an un-bundled
+/// binary and makes it a regular application again.
+#[cfg(target_os = "macos")]
+fn stay_unseen() {
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+    use objc2_foundation::MainThreadMarker;
+    winit::platform::macos::claim_activation_policy();
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+}
+
+/// Blots the windows of an unseen tool run out of the user's sight: the window server composites
+/// nothing of them, so the desktop looks exactly as it did, and the mouse reaches whatever is
+/// behind them. The window itself stays visible to the application and where it was put, so it is
+/// still painted at the rate a live window is: the checks resize it and count frames, and a window
+/// the toolkit considers hidden is painted on a slow timer instead. Every window of the process is
+/// taken, every frame, because a window can appear after the first one.
+#[cfg(target_os = "macos")]
+pub(crate) fn veil_windows() {
+    use objc2_app_kit::{NSApplication, NSWindow};
+    use objc2_foundation::MainThreadMarker;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+        let Ok(window) = window.downcast::<NSWindow>() else {
+            continue;
+        };
+        if window.alphaValue() != 0.0 {
+            window.setAlphaValue(0.0);
+        }
+        if !window.ignoresMouseEvents() {
+            window.setIgnoresMouseEvents(true);
+        }
+    }
+}
+
+/// The activation policy AppKit answers for this process: 0 is `Regular`, 1 `Accessory` and 2
+/// `Prohibited`. Only a prohibited one is out of the window server's reach for the menu bar and the
+/// keyboard, which is the other half of [`veil_windows`]'s job, and the half that winit decides
+/// unless [`stay_unseen`] claimed the policy first.
+#[cfg(target_os = "macos")]
+pub(crate) fn activation_policy() -> isize {
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::MainThreadMarker;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return -1;
+    };
+    NSApplication::sharedApplication(mtm).activationPolicy().0
+}
+
+/// Every window AppKit knows for this process and the ones a user could still see or click instead
+/// of their own: none of the latter means [`veil_windows`] did its job. For the self-test step that
+/// proves a tool run stays off the desktop.
+#[cfg(target_os = "macos")]
+pub(crate) fn desktop_windows() -> (usize, Vec<String>) {
+    use objc2_app_kit::{NSApplication, NSWindow};
+    use objc2_foundation::MainThreadMarker;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return (0, Vec::new());
+    };
+    let mut all = 0usize;
+    let mut left = Vec::new();
+    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+        let Ok(window) = window.downcast::<NSWindow>() else {
+            continue;
+        };
+        all += 1;
+        if window.alphaValue() == 0.0 && window.ignoresMouseEvents() {
+            continue;
+        }
+        let f = window.frame();
+        left.push(format!(
+            "{:.0}x{:.0} at {:.0},{:.0}: alpha {:.2}, click-through {}",
+            f.size.width,
+            f.size.height,
+            f.origin.x,
+            f.origin.y,
+            window.alphaValue(),
+            window.ignoresMouseEvents()
+        ));
+    }
+    (all, left)
+}
+
 fn main() -> eframe::Result {
     // `bigtext --filter …` and the other script commands run without a window.
     let raw: Vec<String> = std::env::args().skip(1).collect();
@@ -267,6 +359,15 @@ fn main() -> eframe::Result {
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")) {
         viewport = viewport.with_icon(icon);
     }
+    // A tool run that takes no pictures has no business on the desktop it was started from. Its
+    // window is placed where no display reaches rather than hidden: the checks resize it and count
+    // frames, and a hidden window is painted on a slow timer and is not resized by the desktop.
+    let unseen = (bench.is_some() || self_test.is_some())
+        && screenshot.is_none()
+        && std::env::var_os("BIGTEXT_WINDOW").is_none();
+    if unseen {
+        viewport = viewport.with_position(egui::pos2(-30_000.0, -30_000.0));
+    }
     let mut options = eframe::NativeOptions {
         viewport,
         ..Default::default()
@@ -283,6 +384,10 @@ fn main() -> eframe::Result {
     if !tools {
         open_docs::start();
     }
+    #[cfg(target_os = "macos")]
+    if unseen {
+        stay_unseen();
+    }
     let result = eframe::run_native(
         "BigText",
         options,
@@ -290,6 +395,14 @@ fn main() -> eframe::Result {
             let persist =
                 bench.is_none() && self_test.is_none() && tour.is_none() && demo.is_none();
             let mut app = app::BigTextApp::new(cc, start, process_start, persist);
+            #[cfg(target_os = "macos")]
+            {
+                app.unseen = unseen;
+                // The window exists by now; blot it out before it is first painted.
+                if unseen {
+                    veil_windows();
+                }
+            }
             if persist {
                 if let Some(lock) = instance::lock_path() {
                     app.start_instance_server(lock);

@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::mem;
 use std::path::PathBuf;
 use std::rc::Weak;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -106,6 +107,14 @@ pub(crate) fn set_open_documents_handler(handler: Option<fn(Vec<PathBuf>)>) {
     *OPEN_DOCUMENTS.lock().unwrap() = handler;
 }
 
+/// Whether the application chose its activation policy itself, see
+/// [`claim_activation_policy`][crate::platform::macos::claim_activation_policy].
+static POLICY_CLAIMED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn claim_activation_policy() {
+    POLICY_CLAIMED.store(true, Ordering::Relaxed);
+}
+
 impl ApplicationDelegate {
     pub(super) fn new(
         mtm: MainThreadMarker,
@@ -160,14 +169,22 @@ impl ApplicationDelegate {
             // - https://github.com/rust-windowing/winit/issues/3958
             let is_bundled =
                 unsafe { NSRunningApplication::currentApplication().bundleIdentifier().is_some() };
-            if !is_bundled {
+            // An un-bundled binary starts out `Prohibited`, which is why it is promoted here; a
+            // program that claimed a policy of its own before the event loop began, such as one
+            // that means to stay off the desktop, keeps the one it asked for.
+            if !is_bundled && !POLICY_CLAIMED.load(Ordering::Relaxed) {
                 app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
             }
         }
 
         window_activation_hack(&app);
-        #[allow(deprecated)]
-        app.activateIgnoringOtherApps(self.ivars().activate_ignoring_other_apps);
+        // Asking the window server to activate an application that may never be activated hands the
+        // menu bar to it and back, which the user sees; there is nothing to gain by asking.
+        // SAFETY: a getter of the shared application's state, on the main thread.
+        if unsafe { app.activationPolicy() } != NSApplicationActivationPolicy::Prohibited {
+            #[allow(deprecated)]
+            app.activateIgnoringOtherApps(self.ivars().activate_ignoring_other_apps);
+        }
 
         if self.ivars().default_menu {
             // The menubar initialization should be before the `NewEvents` event, to allow

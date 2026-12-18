@@ -105,11 +105,14 @@ winit = "0.30"
 # The icons of file kinds in the side bar (NSWorkspace, already built for the open dialog).
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = [
+    # The unseen tool run: the policy of the application and the opacity of its windows.
+    "NSApplication",
     "NSBitmapImageRep",
     "NSGraphics",
     "NSGraphicsContext",
     "NSImage",
     "NSImageRep",
+    "NSWindow",
     "NSWorkspace",
 ] }
 objc2-foundation = { version = "0.3", features = [

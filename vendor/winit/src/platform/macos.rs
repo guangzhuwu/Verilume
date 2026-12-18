@@ -548,3 +548,22 @@ pub fn set_open_documents_handler(handler: Option<fn(Vec<std::path::PathBuf>)>) 
     #[cfg(not(macos_platform))]
     let _ = handler;
 }
+
+/// Leaves the application's activation policy alone instead of giving the process one of its own.
+///
+/// An application that is not a bundle has no policy to start from, so winit answers for it: it
+/// makes the process a regular one and asks the window server to bring it forward, which puts the
+/// window on the desktop, the name in the menu bar and the keyboard in its hands. A program that
+/// would rather work without any of that sets its own policy first, usually
+/// `NSApplicationActivationPolicyProhibited`, and calls this to say the value it set is the one it
+/// wants; winit then neither replaces it nor asks for the activation.
+///
+/// Call it before the event loop runs, since the policy is read while the application finishes
+/// launching, and pair it with a window the user cannot see or reach — a prohibited process draws
+/// its windows too. The claim belongs to the process, not to one window, and cannot be taken back.
+pub fn claim_activation_policy() {
+    // This module is compiled for documentation builds on other systems as well, where there is no
+    // AppKit activation policy to leave alone.
+    #[cfg(macos_platform)]
+    crate::platform_impl::claim_activation_policy();
+}
