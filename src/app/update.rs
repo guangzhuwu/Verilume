@@ -131,7 +131,14 @@ impl UpdateUi {
     pub(crate) fn test_offer(&mut self, method: Method) {
         let Version(a, b, c) = Version::current();
         let version = Version(a, b, c + 1);
-        let notes = vec![(version, update::parse_notes("- **A note**: what changed."))];
+        // Long enough to reach the box's ceiling, which is the shape whose answer has to stay in the
+        // window: a release with a dozen lines is what an update note really looks like.
+        let long = (1..=12)
+            .map(|i| {
+                format!("- **Change number {i}**: what a line of release notes says about it, in a sentence or two about the thing the version now does.\n")
+            })
+            .collect::<String>();
+        let notes = vec![(version, update::parse_notes(&long))];
         self.stage = Stage::Offer(Box::new(Offer {
             version,
             page: update::RELEASES_PAGE.into(),
@@ -143,6 +150,11 @@ impl UpdateUi {
     /// Self-test: closes the dialog.
     pub(crate) fn test_close(&mut self) {
         self.stage = Stage::Idle;
+    }
+
+    /// Self-test: whether the dialog showing is the one offering a version.
+    pub(crate) fn is_offering(&self) -> bool {
+        matches!(self.stage, Stage::Offer(_))
     }
 }
 
@@ -573,19 +585,38 @@ impl BigTextApp {
 }
 
 fn notes_ui(ui: &mut egui::Ui, o: &Offer) {
-    versions_ui(ui, &o.notes, 360.0);
+    versions_ui(ui, &o.notes, 360.0, OFFER_CHROME);
     ui.hyperlink_to(tr("Full release notes on GitHub"), &o.page);
 }
 
-/// "What's new in X.Y.Z" and its notes for each version, newest first, in a scrolling box.
-pub(super) fn versions_ui(ui: &mut egui::Ui, notes: &[(Version, Vec<Block>)], max_height: f32) {
+/// What the dialog after an update keeps for itself around the notes: the heading, the line saying
+/// which version, the link under the notes and the row that answers. Measured as the 528 points that
+/// a box of 360 points of notes comes to, of which 168 are not notes.
+pub(crate) const OFFER_CHROME: f32 = 175.0;
+
+/// What the "what's new" dialog keeps for itself: the links under the notes and the row that closes
+/// it, measured as the 483 points a box of 420 points of notes comes to, of which 63 are not notes.
+pub(crate) const WHATS_NEW_CHROME: f32 = 70.0;
+
+/// "What's new in X.Y.Z" and its notes for each version, newest first, in a scrolling box that leaves
+/// its dialog's own `chrome` points of the window, so that the row answering it stays where it shows.
+pub(super) fn versions_ui(
+    ui: &mut egui::Ui,
+    notes: &[(Version, Vec<Block>)],
+    max_height: f32,
+    chrome: f32,
+) {
+    let tall = crate::app::dialog_room(ui.ctx(), chrome, max_height);
     egui::Frame::new()
         .fill(ui.visuals().extreme_bg_color)
         .corner_radius(4.0)
         .inner_margin(10.0)
         .show(ui, |ui| {
             egui::ScrollArea::vertical()
-                .max_height(max_height)
+                // The dialog's own floor: a scroll area keeps 64 points of content unless it is told
+                // otherwise, which a short window does not have.
+                .min_scrolled_height(crate::app::DIALOG_TEXT_MIN)
+                .max_height(tall)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     for (v, blocks) in notes {

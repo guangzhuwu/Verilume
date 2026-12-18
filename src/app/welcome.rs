@@ -381,7 +381,7 @@ impl BigTextApp {
         let mut close = false;
         let modal = egui::Modal::new(egui::Id::new("whats-new")).show(ctx, |ui| {
             ui.set_width(560.0);
-            super::update::versions_ui(ui, notes, 420.0);
+            super::update::versions_ui(ui, notes, 420.0, super::update::WHATS_NEW_CHROME);
             ui.add_space(8.0);
             // One version: its release; several: the list of releases.
             let page = match notes.as_slice() {

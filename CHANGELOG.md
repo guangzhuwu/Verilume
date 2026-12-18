@@ -389,6 +389,17 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **Release notes are read in the window they opened in**: both dialogs that show them — the note
+  after an update and the one Help's check makes when a newer version is out — sized their notes by
+  the number of lines there are to read rather than the room there is to read them in, so in a short
+  window the box kept its full column of notes and the row that answers it, links and Close included,
+  hung below what the screen shows. Each dialog now keeps what the window has left once its own
+  heading, links and answer row are counted, and where the window is too short even for those it
+  keeps a line of notes rather than none, because a scroll area with nothing to scroll is the one
+  thing a reader cannot do anything about. Measured rather than assumed: the offer of a version holds
+  168 points of itself around its notes, the post-update note 63, which is why the two take different
+  allowances from the same window. The self-test reads both dialogs from the area's own rect at three
+  heights, so neither dialog carries anything for the test to check.
 - **The GUI self-test leaves the desktop alone**: `bigtext --self-test` opened a real window in front
   of whatever the developer was working in, took the menu bar to itself, and kept the keyboard until
   it finished, so a run nobody asked to watch could not be run while anything else was open. The

@@ -1156,7 +1156,7 @@ fn dialog_in_window(seen: &crate::app::ErrorSeen, lines: usize) -> Result<(), St
     };
     let win = seen.win;
     let tall = (win - crate::app::ERROR_CHROME_HEIGHT)
-        .clamp(crate::app::ERROR_TEXT_MIN, crate::app::ERROR_TEXT_HEIGHT);
+        .clamp(crate::app::DIALOG_TEXT_MIN, crate::app::ERROR_TEXT_HEIGHT);
     ensure(
         seen.lines == lines,
         format!("{} lines, not {lines}", seen.lines),
@@ -1188,6 +1188,34 @@ fn dialog_in_window(seen: &crate::app::ErrorSeen, lines: usize) -> Result<(), St
         seen.reachable,
         "the dialog said its buttons were out of reach",
     )
+}
+
+/// A dialog has to be answered where it is drawn: its box, frame and answer row included, stays
+/// inside the window it opened in, however short the window is.
+fn box_in_window(vp: egui::Rect, r: egui::Rect, id: &str) -> Result<(), String> {
+    ensure(
+        r.bottom() <= vp.bottom() + 1.0,
+        format!(
+            "{id}: a {:.0}x{:.0} box ending at {:.0} of a window that ends at {:.0}",
+            r.width(),
+            r.height(),
+            r.bottom(),
+            vp.bottom()
+        ),
+    )?;
+    ensure(
+        r.top() >= vp.top() - 1.0,
+        format!("{id}: the box starts at {:.0}, above the window", r.top()),
+    )
+}
+
+/// Ends a step that reshaped the window: the size it stored comes back and both dialogs of notes are
+/// closed, so that one step going wrong does not decide the shape of every step measured after it.
+fn restored(app: &mut BigTextApp, c: &mut Ctx, ctx: &egui::Context, what: String) -> Step {
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(c.mark_size));
+    app.welcome.whats_new = None;
+    app.update.test_close();
+    Step::Fail(what)
 }
 
 /// Demo recording: the start of the log that [`live_log`] keeps writing.
@@ -1588,6 +1616,171 @@ impl SelfTest {
         s(
             "screenshot: what's new after an update",
             shot_step("selftest-whats-new.png"),
+        );
+        s(
+            "the notes dialogs take the room the window has and no more",
+            Box::new(|app, c| {
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                // The two dialogs that show notes, each read in the window the run starts with, in one
+                // too short for the whole column, and in one too short for even a line of notes beside
+                // their own heading and answer row. A height of 0 keeps the window as it was, which is
+                // the case the ceiling governs: only there is the box as tall as the notes it allows,
+                // so only there is it a box that a short window has to shrink.
+                const RUNGS: [(&str, f32, f32, f32); 6] = [
+                    (
+                        "whats-new",
+                        0.0,
+                        420.0,
+                        crate::app::update::WHATS_NEW_CHROME,
+                    ),
+                    (
+                        "whats-new",
+                        300.0,
+                        420.0,
+                        crate::app::update::WHATS_NEW_CHROME,
+                    ),
+                    (
+                        "whats-new",
+                        90.0,
+                        420.0,
+                        crate::app::update::WHATS_NEW_CHROME,
+                    ),
+                    ("update", 0.0, 360.0, crate::app::update::OFFER_CHROME),
+                    ("update", 300.0, 360.0, crate::app::update::OFFER_CHROME),
+                    ("update", 90.0, 360.0, crate::app::update::OFFER_CHROME),
+                ];
+                let vp = ctx.content_rect();
+                if c.mark_size.y == 0.0 {
+                    c.mark_size = vp.size();
+                }
+                let room = |app: &mut BigTextApp, c: &mut Ctx, what: String| -> Step {
+                    if c.waited() > Duration::from_secs(10) {
+                        restored(app, c, &ctx, format!("rung {}: {what}", c.mark))
+                    } else {
+                        ctx.request_repaint();
+                        Step::Wait
+                    }
+                };
+                let Some(&(id, rung, cap, chrome)) = RUNGS.get(c.mark as usize) else {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(c.mark_size));
+                    app.welcome.whats_new = None;
+                    app.update.test_close();
+                    return Step::Next;
+                };
+                let want = if rung > 0.0 { rung } else { c.mark_size.y };
+                // Both dialogs are opened by this step rather than left to the ones before, so that it
+                // says what it needs whatever the run has already done with them.
+                if id == "whats-new" {
+                    app.update.test_close();
+                    if app.welcome.whats_new.is_none() {
+                        app.welcome.after_start(true, Some("0.7.0"));
+                    }
+                } else {
+                    app.welcome.whats_new = None;
+                    if !app.update.is_offering() {
+                        app.update.test_offer(bigtext::update::Method::Manual);
+                    }
+                }
+                if (vp.height() - want).abs() > 1.0 {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                        c.mark_size.x,
+                        want,
+                    )));
+                    c.mark_pos = None;
+                    return room(
+                        app,
+                        c,
+                        format!("the window stayed at {:.0} of {}", vp.height(), want),
+                    );
+                }
+                // Only a box the frame drew counts: the rect of a closed dialog outlives it by a frame.
+                let lid = egui::LayerId::new(egui::Order::Foreground, egui::Id::new(id));
+                let Some(r) = ctx.memory(|m| {
+                    m.areas()
+                        .visible_last_frame(&lid)
+                        .then(|| m.area_rect(egui::Id::new(id)))
+                        .flatten()
+                }) else {
+                    return room(app, c, format!("{id} was not drawn"));
+                };
+                // A dialog is laid out against the window of the frame before, so the box is read once
+                // it has stopped moving rather than as soon as the window reached its height.
+                let at = egui::pos2(r.bottom(), r.height());
+                if c.mark_pos != Some(at) {
+                    c.mark_pos = Some(at);
+                    return room(
+                        app,
+                        c,
+                        format!("{id} was still moving at {:.0} tall", r.height()),
+                    );
+                }
+                let short = rung > 0.0;
+                if !short {
+                    // A window that cannot hold the whole column is not the one that shows what the
+                    // ceiling does, and the rung would pass on a box that was never allowed to grow.
+                    if vp.height() < cap + chrome {
+                        return restored(
+                            app,
+                            c,
+                            &ctx,
+                            format!(
+                "{id}: a {cap:.0} ceiling needs a window taller than {:.0}, this one is {:.0}",
+                cap + chrome,
+                vp.height()
+            ),
+                        );
+                    }
+                    if r.height() < cap {
+                        return restored(
+                            app,
+                            c,
+                            &ctx,
+                            format!(
+                                "{id}: only {:.0} of a {cap:.0} box of notes in a {:.0} window",
+                                r.height(),
+                                vp.height()
+                            ),
+                        );
+                    }
+                } else if rung > 100.0 {
+                    if let Err(m) = box_in_window(vp, r, id) {
+                        return restored(app, c, &ctx, m);
+                    }
+                    // The window is shorter than the notes the dialog was offered, so the box has to
+                    // have come down to it rather than kept the column and hung its answer below.
+                    if r.height() > rung {
+                        return restored(
+                            app,
+                            c,
+                            &ctx,
+                            format!(
+                                "{id}: a {:.0} box kept its notes in a {rung:.0} window",
+                                r.height()
+                            ),
+                        );
+                    }
+                } else {
+                    // No dialog fits a window shorter than its own heading and answer row, and none
+                    // should pretend otherwise: what it owes is to have kept a line of notes and no
+                    // more than that line beside its chrome.
+                    let least = chrome + crate::app::DIALOG_TEXT_MIN;
+                    if r.height() > least + 1.0 {
+                        return restored(
+                            app,
+                            c,
+                            &ctx,
+                            format!(
+                                "{id}: {:.0} of notes left in a {rung:.0} window that holds {least:.0}",
+                                r.height()
+                            ),
+                        );
+                    }
+                }
+                c.mark += 1;
+                room(app, c, format!("rung {id} at {want:.0} never settled"))
+            }),
         );
         s(
             "what's new closes",
