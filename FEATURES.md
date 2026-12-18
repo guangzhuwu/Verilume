@@ -852,6 +852,21 @@ keyboard shortcuts.
   is gone from the patches as well. It takes the file the ledger box names, so an undo is not where the
   road ends, a campaign's own ledger is enough to put an open document back, and the run it writes is
   itself undoable, because the ledger it read still holds what was there before.
+- **File → Reconcile a campaign against its ledgers…** is that walk behind a dialog rather than behind a
+  command line: several ledgers are chosen at once, their rounds fold into one answer per records file, and
+  every file the campaign names is given one of the four answers a campaign has — it holds what its rounds
+  left, it says otherwise, it could not be read, it is not there — with the counts above the rows, because
+  the count is what says whether anything is to do, and with the key the rounds used below them, because
+  that is what a repair run has to be told and no patch file says it about itself. A file that disagrees
+  names each record with the field and the value on each side, and a file saying what the *oldest* round
+  found is marked as put back rather than as edited, which is one finding rather than the other. Naming a
+  **Patch folder** answers the drift as well as finding it, one patch per drifted file under the name
+  `--patch-dir` would have given it, with the fields a patch cannot carry counted beside the records it
+  does carry; a name already in the folder is refused until **Write over a patch already there**, and a
+  folder that is a file is refused before any records file is read. **Repair this file** opens the window
+  above on that patch with the records file and the key, so the run a report prints for copying is a click.
+  The walk is a worker with the status bar's progress and Cancel: a cancel caught in its middle says how
+  many files were asked and leaves the window free to be asked again.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold
   it, nulls, number ranges and examples; a line saying how many fields the records do not agree on
   with **Show only those** to list just them, plus the same shape check as `bigtext-cli schema`

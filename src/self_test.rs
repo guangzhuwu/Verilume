@@ -14722,6 +14722,408 @@ r-2
                 }
             }),
         );
+        // A walk the status bar cancels has to give the window back. The only honest way to ask that of
+        // a real cancellation is to catch a walk in flight, so the wide campaign below is what the cancel
+        // reaches, and an attempt whose walk finished first is tried again rather than passed off.
+        let mut caught = 0u32;
+        let mut walk = 0u64;
+        s(
+            "reconcile a campaign: the four answers, the patch folder and its refusal, the hand-off to repair, the undo reading, and a cancelled walk freeing the window",
+            Box::new(move |app, c| {
+                use crate::app::same_path;
+                use std::path::{Path, PathBuf};
+
+                const A0: &str = "{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n";
+                const B0: &str = "{\"id\":1,\"q\":\"c\"}\n";
+                /// One round over two files: a patch finds its record by key in each of them.
+                const P1: &str = "{\"id\":1,\"q\":\"A\"}\n{\"id\":2,\"q\":\"B\"}\n";
+                const P2: &str = "{\"id\":1,\"q\":\"C\"}\n";
+                /// A newer round over one record, which is what makes the older value what an undo
+                /// leaves rather than what a reconciliation asks the file for.
+                const P3: &str = "{\"id\":1,\"q\":\"LAST\"}\n";
+                /// A hand edit after the campaign, on the record its newest round never touched.
+                const DRIFT: &str = "{\"id\":1,\"q\":\"LAST\"}\n{\"id\":2,\"q\":\"HACKED\"}\n";
+                /// How many records files the campaign a cancel is caught on has: enough that the walk
+                /// is a job with a middle rather than the three reads of the campaign above.
+                const WIDE: usize = 300;
+
+                /// One round, run the way the command line runs it, so the ledgers the window reads are
+                /// the ones a campaign really leaves behind rather than a shape the test guessed at.
+                fn round(files: &[PathBuf], patch: &Path, ledger: &Path) -> Result<(), String> {
+                    let mut args: Vec<String> = vec!["repair".into()];
+                    for f in files {
+                        args.push(f.to_string_lossy().into_owned());
+                    }
+                    args.push("--patches".into());
+                    args.push(patch.to_string_lossy().into_owned());
+                    args.push("--ledger".into());
+                    args.push(ledger.to_string_lossy().into_owned());
+                    args.push("--in-place".into());
+                    let (mut out, mut err) = (Vec::new(), Vec::new());
+                    match bigtext::headless::run(&args, &mut out, &mut err) {
+                        0 => Ok(()),
+                        code => Err(format!(
+                            "the round of {} files exited {code}: {}",
+                            files.len(),
+                            String::from_utf8_lossy(&err)
+                        )),
+                    }
+                }
+
+                fn write(path: &Path, text: &str) -> Result<(), String> {
+                    std::fs::write(path, text)
+                        .map_err(|e| format!("writing “{}”: {e}", path.display()))
+                }
+
+                /// Starts a walk and cancels it while the window is still waiting on it, which is the
+                /// one moment the status bar's Cancel has to work at. Answers with the task it cancelled.
+                fn walk_then_cancel(app: &mut BigTextApp, ledgers: Vec<PathBuf>) -> Result<u64, String> {
+                    app.open_reconcile(ledgers);
+                    let Some(id) = app.recon.task else {
+                        return Err("opening the campaign left no walk to cancel".into());
+                    };
+                    // The result of a walk can only be delivered on this thread, so a task the window
+                    // only started is in flight here by construction rather than by luck.
+                    if !app.recon.busy {
+                        return Err(format!("walk {id} started with the window not waiting"));
+                    }
+                    let Some(task) = app.tasks.iter().find(|t| t.id == id) else {
+                        return Err(format!("walk {id} was not in the status bar to cancel"));
+                    };
+                    task.cancel.cancel();
+                    Ok(id)
+                }
+
+                let dir = c.file("cmp");
+                let (a, b) = (dir.join("a.jsonl"), dir.join("b.jsonl"));
+                let (p1, p2, p3) = (dir.join("p1.jsonl"), dir.join("p2.jsonl"), dir.join("p3.jsonl"));
+                let (l1, l2, l3) = (dir.join("l1.jsonl"), dir.join("l2.jsonl"), dir.join("l3.jsonl"));
+                let ledgers = vec![l1.clone(), l2.clone(), l3.clone()];
+                let patches = dir.join("patch");
+                let cut = patches.join("a.patch.jsonl");
+                let wide = c.file("wide");
+                let many: Vec<PathBuf> = (0..WIDE).map(|n| wide.join(format!("f{n}.jsonl"))).collect();
+                let (wl, wp) = (wide.join("l.jsonl"), wide.join("p.jsonl"));
+                /// The row of the file the campaign's drift is in, read by name because the rows
+                /// arrive in the order the rounds first named their files.
+                fn drifted(app: &BigTextApp) -> Option<&crate::app::reconcile::Row> {
+                    app.recon
+                        .rows
+                        .iter()
+                        .find(|r| r.file.to_string_lossy().ends_with("a.jsonl"))
+                }
+                if c.first() {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    let _ = std::fs::remove_dir_all(&wide);
+                    let made = std::fs::create_dir_all(&dir)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| write(&a, A0))
+                        .and_then(|()| write(&b, B0))
+                        .and_then(|()| write(&p1, P1))
+                        .and_then(|()| write(&p2, P2))
+                        .and_then(|()| write(&p3, P3));
+                    let rounds = round(&[a.clone(), b.clone()], &p1, &l1)
+                        .and_then(|()| round(std::slice::from_ref(&b), &p2, &l2))
+                        .and_then(|()| round(std::slice::from_ref(&a), &p3, &l3));
+                    if let Err(e) = made.and(rounds) {
+                        return Step::Fail(e);
+                    }
+                    app.open_reconcile(ledgers);
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if app.recon.busy {
+                    return if c.over(Duration::from_secs(15)) {
+                        Step::Fail("the walk neither finished nor answered the cancel".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                match c.mark {
+                    // Before anyone edited anything the campaign holds: both files say what their
+                    // newest round left them saying, and with no folder named nothing was cut.
+                    0 => {
+                        let t = app.recon.totals.unwrap_or_default();
+                        if (t.files, t.holds, t.drift, t.refused, t.gone, t.patched)
+                            != (2, 2, 0, 0, 0, 0)
+                        {
+                            return Step::Fail(format!("a campaign nobody edited read as {t:?}"));
+                        }
+                        if app.recon.key != ["id".to_string()] || app.recon.rows.len() != 2 {
+                            return Step::Fail(format!(
+                                "the rounds keyed by {:?} over {} rows",
+                                app.recon.key,
+                                app.recon.rows.len()
+                            ));
+                        }
+                        if !app.recon.note.contains("hold what their rounds left") {
+                            return Step::Fail(format!(
+                                "the note of a campaign that holds: {}",
+                                app.recon.note
+                            ));
+                        }
+                        let Some(here) = app.recon.seen.action else {
+                            return Step::Fail("the walk button drew no box to click".into());
+                        };
+                        // A hand edit on the record the newest round did not touch, one file of the
+                        // campaign gone, and a patch folder that is a file. The refusal is asked first
+                        // because a walk that cannot write should say so before it reads anything.
+                        let broke = write(&a, DRIFT)
+                            .and_then(|()| std::fs::remove_file(&b).map_err(|e| e.to_string()));
+                        if let Err(e) = broke {
+                            return Step::Fail(e);
+                        }
+                        app.recon.into = p1.clone();
+                        app.reconcile_run();
+                        if app.recon.busy || app.recon.task.is_some() {
+                            return Step::Fail("a patch folder that is a file still started a walk".into());
+                        }
+                        let words = app.recon.note.clone();
+                        if !words.contains("is a file, not a folder") || !words.contains("p1.jsonl") {
+                            return Step::Fail(format!("the patch folder refusal: {words}"));
+                        }
+                        if app.test_error().is_none() {
+                            return Step::Fail("the patch folder refusal stayed out of the dialog".into());
+                        }
+                        app.test_dismiss();
+                        if let Err(e) = std::fs::create_dir_all(&patches).map_err(|e| e.to_string()) {
+                            return Step::Fail(e);
+                        }
+                        app.recon.into = patches.clone();
+                        c.click(here.center(), NONE);
+                        c.mark_now();
+                        c.mark = 1;
+                    }
+                    // Two of the four answers at once, and the patch the folder was asked for.
+                    1 => {
+                        let t = app.recon.totals.unwrap_or_default();
+                        if (t.files, t.holds, t.drift, t.gone, t.refused, t.patched, t.wrong)
+                            != (2, 0, 1, 1, 0, 1, 1)
+                        {
+                            return Step::Fail(format!("the drifted campaign read as {t:?}"));
+                        }
+                        if !app.recon.note.contains("say otherwise")
+                            || !app.recon.note.contains("patches were cut")
+                        {
+                            return Step::Fail(format!("the note of a drifted campaign: {}", app.recon.note));
+                        }
+                        let Some(row) = drifted(app) else {
+                            return Step::Fail("the drifted file is not among the rows".into());
+                        };
+                        if !row.found.target.as_ref().is_some_and(|p| same_path(p, &a)) {
+                            return Step::Fail("the drifted file was not found where the rounds left it".into());
+                        }
+                        let Some(check) = row.found.check.as_ref() else {
+                            return Step::Fail("the drifted file was never read".into());
+                        };
+                        if check.wrong != [r#"{"id":2}"#.to_string()] || !check.absent.is_empty() {
+                            return Step::Fail(format!(
+                                "the drift was in {:?}, with {:?} the file lost",
+                                check.wrong,
+                                check.absent.iter().map(|f| f.key_json.clone()).collect::<Vec<_>>()
+                            ));
+                        }
+                        // Named with the value on each side, which is what tells a hand edit from an
+                        // older copy of the file.
+                        let got = check.drifted.first().map(|d| {
+                            (d.key.as_str(), d.field.as_str(), d.says.as_str(), d.meant.as_str())
+                        });
+                        if got != Some((r#"{"id":2}"#, "q", "\"HACKED\"", "\"B\"")) {
+                            return Step::Fail(format!("the named drift was {got:?}"));
+                        }
+                        match app
+                            .recon
+                            .rows
+                            .iter()
+                            .find(|r| r.file.to_string_lossy().ends_with("b.jsonl"))
+                        {
+                            // The rounds still speak of a file that is gone, so the walk still says so.
+                            None => {
+                                return Step::Fail("the file that went away left no row".into());
+                            }
+                            Some(r)
+                                if r.found.target.is_some() || r.found.refused.is_some() =>
+                            {
+                                return Step::Fail(
+                                    "the file that went away was not answered as gone".into(),
+                                );
+                            }
+                            Some(_) => {}
+                        }
+                        let (at, records, held, nulls) = match row.found.patch.as_ref() {
+                            Some(Ok(Some(p))) => {
+                                (p.at.clone(), p.records, p.held_back, p.removals)
+                            }
+                            other => {
+                                return Step::Fail(format!(
+                                    "no patch for the drift: {}",
+                                    match other {
+                                        Some(Err(e)) => e.clone(),
+                                        Some(Ok(None)) => "the drift held nothing a patch carries".into(),
+                                        Some(Ok(Some(_))) => "a patch was cut elsewhere".into(),
+                                        None => "the folder was never asked".into(),
+                                    }
+                                ))
+                            }
+                        };
+                        if !same_path(&at, &cut) || (records, held, nulls) != (1, 0, 0) {
+                            return Step::Fail(format!(
+                                "the patch was {} with {records} records, {held} held back, {nulls} nulls",
+                                at.display()
+                            ));
+                        }
+                        let bytes = std::fs::read(&cut).unwrap_or_default();
+                        if bytes != b"{\"id\":2,\"q\":\"B\"}\n" {
+                            return Step::Fail(format!("the patch bytes: {bytes:?}"));
+                        }
+                        // The button is drawn the frame after the walk answers, so a row whose drift
+                        // was answered has to be waited for once before it can be clicked.
+                        let Some(here) = app.recon.seen.repair else {
+                            return if c.over(Duration::from_secs(8)) {
+                                Step::Fail("a patched drift drew no hand-off to the repair window".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(here.center(), NONE);
+                        c.mark = 2;
+                    }
+                    // The patch is the file a repair run reads, handed over with the records file it
+                    // corrects and the key the rounds used.
+                    2 => {
+                        if !(app.repair.open
+                            && same_path(&app.repair.target, &a)
+                            && app.repair.patches.iter().any(|p| same_path(p, &cut))
+                            && app.repair.key == "id")
+                        {
+                            return Step::Fail(format!(
+                                "the hand-off opened {} with {:?} keyed {}",
+                                app.repair.target.display(),
+                                app.repair.patches,
+                                app.repair.key
+                            ));
+                        }
+                        app.repair.open = false;
+                        // What the rounds *found* rather than what they left is a campaign someone
+                        // undid, which is said apart from a hand edit — and with no folder named, the
+                        // walk reports it without cutting an answer.
+                        if let Err(e) = write(&a, A0) {
+                            return Step::Fail(e);
+                        }
+                        app.recon.into = PathBuf::new();
+                        let Some(here) = app.recon.seen.action else {
+                            return if c.over(Duration::from_secs(8)) {
+                                Step::Fail("the walk button vanished from the window".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(here.center(), NONE);
+                        c.mark_now();
+                        c.mark = 3;
+                    }
+                    3 => {
+                        let t = app.recon.totals.unwrap_or_default();
+                        if (t.files, t.drift, t.gone, t.patched) != (2, 1, 1, 0) {
+                            return Step::Fail(format!("the undid campaign read as {t:?}"));
+                        }
+                        let undone = drifted(app).map(|r| (r.found.undone, r.found.patch.is_none()));
+                        if undone != Some((true, true)) {
+                            return Step::Fail(format!(
+                                "a file put back was read as {undone:?} rather than as an undo"
+                            ));
+                        }
+                        // The campaign a cancel is caught on: one round over many records files, which
+                        // is what a walk of a whole campaign actually looks like.
+                        let made = std::fs::create_dir_all(&wide).map_err(|e| e.to_string()).and_then(
+                            |()| {
+                                for (n, f) in many.iter().enumerate() {
+                                    write(f, &format!("{{\"id\":1,\"q\":\"{n}\"}}\n"))?;
+                                }
+                                write(&wp, "{\"id\":1,\"q\":\"X\"}\n")
+                            },
+                        );
+                        if let Err(e) = made.and_then(|()| round(&many, &wp, &wl)) {
+                            return Step::Fail(e);
+                        }
+                        match walk_then_cancel(app, vec![wl.clone()]) {
+                            Ok(id) => {
+                                walk = id;
+                                caught += 1;
+                            }
+                            Err(e) => return Step::Fail(e),
+                        }
+                        c.mark_now();
+                        c.mark = 4;
+                    }
+                    // The cancelled walk is over and the window is free: that is the whole of the
+                    // bound, and a walk that finished before the cancel reached it is caught below
+                    // rather than passed as an answer.
+                    4 => {
+                        if app.recon.busy || app.recon.task.is_some() {
+                            return Step::Fail(format!(
+                                "cancelling walk {walk} left the window waiting on {:?}",
+                                app.recon.task
+                            ));
+                        }
+                        if app.tasks.iter().any(|t| t.id == walk) {
+                            return Step::Fail(format!("walk {walk} is still in the status bar"));
+                        }
+                        let t = app.recon.totals.unwrap_or_default();
+                        if t.files >= WIDE {
+                            if caught >= 6 {
+                                return Step::Fail(format!(
+                                    "none of the {caught} cancels reached a walk of {WIDE} files in flight"
+                                ));
+                            }
+                            match walk_then_cancel(app, vec![wl.clone()]) {
+                                Ok(id) => {
+                                    walk = id;
+                                    caught += 1;
+                                }
+                                Err(e) => return Step::Fail(e),
+                            }
+                            c.mark_now();
+                            return Step::Wait;
+                        }
+                        if !app.recon.note.contains("cancelled") {
+                            return Step::Fail(format!(
+                                "a walk cut short at {} files did not say so: {}",
+                                t.files, app.recon.note
+                            ));
+                        }
+                        // Asked again, the same window walks the whole campaign and says so with the
+                        // count rather than with a half list of findings.
+                        let Some(here) = app.recon.seen.action else {
+                            return if c.over(Duration::from_secs(8)) {
+                                Step::Fail("the window drew no button to ask the campaign again".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        c.click(here.center(), NONE);
+                        c.mark_now();
+                        c.mark = 5;
+                    }
+                    5 => {
+                        let t = app.recon.totals.unwrap_or_default();
+                        if (t.files, t.holds, t.drift, t.gone) != (WIDE, WIDE, 0, 0) {
+                            return Step::Fail(format!("the wide campaign read as {t:?}"));
+                        }
+                        if !app.recon.note.contains("all hold what their rounds left") {
+                            return Step::Fail(format!("the note of the wide campaign: {}", app.recon.note));
+                        }
+                        app.recon.open = false;
+                        return check(
+                            app.test_error().is_none() && app.repair.landed.is_none(),
+                            "the reconciliation left a dialog or a landing behind",
+                        );
+                    }
+                    other => return Step::Fail(format!("ran past its marks to {other}")),
+                }
+                Step::Wait
+            }),
+        );
         s(
             "light theme off",
             Box::new(|_app, c| {

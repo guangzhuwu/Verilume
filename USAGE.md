@@ -542,3 +542,13 @@ back** reads that same ledger the other way, taking the values its rounds *left*
 they found, which is the run no patch list can be: a field a round took out of a record is missing from
 the patches too. It reads the file the ledger box names, so an undo is not where the road ends, and a
 ledger a campaign left behind is enough to put an open document back.
+
+File → Reconcile a campaign against its ledgers… asks the campaign, rather than one file, what its
+files say now: its ledgers are picked together, their rounds fold into one answer per records file, and
+each file is answered as holding what its rounds left, saying otherwise, not being readable, or not
+being there. A file that disagrees names the record, the field and the value on each side, so a hand edit
+is told from an older copy put back, and a file saying what the oldest round found is marked as one
+someone undid. **Patch folder** cuts one patch per drifted file, which **Repair this file** then hands to
+the window above with the records file and the key the rounds used; **Show patch** opens the folder where
+it lies. The walk shows its progress in the status bar and can be cancelled there, which stops it where it
+stands and says how many files were asked.

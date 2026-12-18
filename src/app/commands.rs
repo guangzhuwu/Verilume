@@ -48,6 +48,7 @@ pub enum Cmd {
     CompareBackup,
     ApplyPatch,
     RepairRecords,
+    ReconcileCampaign,
     ColumnEditor,
     PasteHistory,
     CopyMarkdown,
@@ -225,7 +226,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 151] = [
+    pub const ALL: [Cmd; 152] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -257,6 +258,7 @@ impl Cmd {
         Cmd::CompareBackup,
         Cmd::ApplyPatch,
         Cmd::RepairRecords,
+        Cmd::ReconcileCampaign,
         Cmd::ColumnEditor,
         Cmd::PasteHistory,
         Cmd::CopyMarkdown,
@@ -453,6 +455,7 @@ impl Cmd {
             Cmd::CompareBackup => "Compare with the backup (.bak)",
             Cmd::ApplyPatch => "Apply patch…",
             Cmd::RepairRecords => "Repair records from a patch file…",
+            Cmd::ReconcileCampaign => "Reconcile a campaign against its ledgers…",
             Cmd::ColumnEditor => "Column editor…",
             Cmd::PasteHistory => "Paste from history…",
             Cmd::CopyMarkdown => "Copy as Markdown",
@@ -614,6 +617,7 @@ impl Cmd {
             | Cmd::CompareBackup
             | Cmd::ApplyPatch
             | Cmd::RepairRecords
+            | Cmd::ReconcileCampaign
             | Cmd::Properties
             | Cmd::ColumnarInfo
             | Cmd::RevealFile
@@ -983,6 +987,7 @@ impl BigTextApp {
             Cmd::CompareSaved => self.start_diff_with(super::extras::DiffOther::Saved),
             Cmd::ApplyPatch => self.apply_patch_dialog(),
             Cmd::RepairRecords => self.repair_records(),
+            Cmd::ReconcileCampaign => self.reconcile_campaign(),
             Cmd::ColumnEditor => self.open_column_editor(),
             Cmd::PasteHistory => self.open_paste_history(),
             Cmd::CopyMarkdown => self.copy_as(ctx, super::copy_as::CopyAs::Markdown),
@@ -1627,7 +1632,7 @@ impl BigTextApp {
                         }
                     });
                 });
-                for c in [Cmd::CompareSaved, Cmd::CompareBackup, Cmd::ApplyPatch, Cmd::RepairRecords, Cmd::Properties, Cmd::ColumnarInfo] {
+                for c in [Cmd::CompareSaved, Cmd::CompareBackup, Cmd::ApplyPatch, Cmd::RepairRecords, Cmd::ReconcileCampaign, Cmd::Properties, Cmd::ColumnarInfo] {
                     run = run.or(self.item(ui, c));
                 }
                 ui.separator();

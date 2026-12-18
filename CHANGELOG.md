@@ -331,6 +331,26 @@ All notable changes to BigText. Each release on
   the road ends, a campaign's own ledger is enough to put an open document back, and what it writes is
   itself undoable, because the ledger it read still holds the values from before. The refusals an undo
   makes about a ledger are its refusals too, restated for the direction the values are being read.
+- **File → Reconcile a campaign against its ledgers…** asks the campaign the question
+  `repair … --patch-dir` answers, with the ledgers picked from a dialog instead of typed: their rounds
+  fold into one answer per records file, and every file the campaign names gets one of four answers —
+  it still says what its rounds left, it says otherwise, it could not be read, it is not there — counted
+  first, because the count is what says whether anything is to do. A file that disagrees names each record
+  it disagrees about with the field and the value the file holds there against the one the rounds left, and
+  the corrections whose key the file no longer holds are counted apart from them, so a hand edit and an
+  older copy put back stay the two findings they are; a file saying what the *oldest* round found is marked
+  as one someone undid rather than one someone edited, which is a different answer to a different problem.
+  **Patch folder** cuts an answer for each drifted file, a name of its own per file with `-2` when two
+  records files share one, and a patch already there is refused until **Write over a patch already there**;
+  **Carry the fields a round took out as nulls (--merge-patch)** writes what an ordinary patch cannot say,
+  and the fields it still has to hold back are counted in the row. A folder that is a file is refused before
+  a single records file is read, because a walk with nowhere to write should say so rather than report a
+  drift it cannot answer. **Repair this file** hands that patch, the records file and the key the rounds
+  used to the repair window above, so the run the command line prints for copying is a click here; **Show
+  patch** opens the folder where the patch lies. The walk runs on a worker with the progress and the Cancel
+  of the status bar, and a cancel caught in its middle says how many files were asked and leaves the window
+  free to be asked again. One implementation stands behind both the window and `bigtext-cli repair`, which
+  is what keeps a campaign from reading one way on screen and another in a script.
 - **A refusal that runs to a page is read where it happened**: the error dialog keeps a long report
   inside itself. Its width is fixed, because a report is laid out by indentation; its text scrolls
   inside a column bounded by the window it opened in, so a short window reads a shorter column with

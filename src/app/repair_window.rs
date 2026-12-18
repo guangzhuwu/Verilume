@@ -76,8 +76,10 @@ pub struct RepairUi {
     pub write_only: String,
     /// Where the undo record goes.
     pub ledger: PathBuf,
-    /// A run in flight: the buttons wait, and the window says what it is waiting for.
+    /// A run in flight: the buttons wait, and the window says what it is waiting for. The task that
+    /// owns it frees the window when the run is cancelled instead of answering with a result.
     pub busy: Option<Kind>,
+    pub task: Option<u64>,
     /// What the last preview found.
     pub preview: Option<Outcome>,
     /// The ledger of a run that landed, which is all an undo needs.
@@ -373,7 +375,7 @@ impl BigTextApp {
                 Err(e) => failed(e),
             }
         };
-        self.spawn_task(label, run);
+        self.repair.task = Some(self.spawn_task(label, run));
     }
 
     /// Says why a run did not start: in the window, beside the files it was asked about, and in the

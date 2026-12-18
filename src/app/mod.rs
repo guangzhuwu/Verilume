@@ -75,6 +75,7 @@ pub mod problems_panel;
 pub mod properties;
 pub mod quick_open;
 pub mod raise;
+pub mod reconcile;
 pub mod recovery;
 pub mod remote;
 pub mod repair_window;
@@ -575,6 +576,9 @@ pub struct BigTextApp {
     pub json_check: json_validate::JsonCheckUi,
     pub json_fields: json_fields_window::JsonFieldsUi,
     pub repair: repair_window::RepairUi,
+    /// File → Reconcile a campaign against its ledgers…: what a campaign's rounds left its records
+    /// files saying, and the patches that answer the drift.
+    pub recon: reconcile::ReconUi,
     pub json_diff: json_diff_panel::JsonDiffUi,
     /// A comparison to start once its document is ready: (document, other file).
     pub diff_pending: Option<(u64, PathBuf)>,
@@ -1129,6 +1133,7 @@ impl BigTextApp {
             json_check: json_validate::JsonCheckUi::default(),
             json_fields: json_fields_window::JsonFieldsUi::default(),
             repair: repair_window::RepairUi::default(),
+            recon: reconcile::ReconUi::default(),
             json_diff: json_diff_panel::JsonDiffUi::default(),
             diff_pending: None,
             diff_switches: extras::DiffSwitches::default(),
@@ -3668,6 +3673,7 @@ impl eframe::App for BigTextApp {
         self.derive_window(&ctx);
         self.json_fields_window(&ctx);
         self.repair_window(&ctx);
+        self.reconcile_window(&ctx);
         self.palette_window(&ctx);
         self.quick_open_window(&ctx);
         self.file_ops_window(&ctx);

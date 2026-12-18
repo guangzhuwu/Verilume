@@ -49,6 +49,8 @@ pub enum TaskOutcome {
     Command(Box<super::run_command::CommandOutput>),
     /// A batch repair of the document's file: what it changed, and where its undo went.
     Repair(Box<super::repair_window::Run>),
+    /// A walk of a campaign's ledgers: what its records files say now, and what patches were cut.
+    Reconcile(Box<super::reconcile::Walk>),
 }
 
 pub struct TempTable {
@@ -119,12 +121,14 @@ pub fn write_via_temp(
 }
 
 impl BigTextApp {
-    /// Runs `f` on a worker with its own progress and cancel button in the status bar.
+    /// Runs `f` on a worker with its own progress and cancel button in the status bar, and says which
+    /// task it is: a window that disabled its buttons for the run needs the id to know that the run it
+    /// is waiting on is the one that ended, rather than some other one that finished first.
     pub(crate) fn spawn_task(
         &mut self,
         label: String,
         f: impl FnOnce(&Progress, &CancelToken) -> TaskOutcome + Send + 'static,
-    ) {
+    ) -> u64 {
         self.next_task += 1;
         let id = self.next_task;
         let progress = Progress::default();
@@ -142,6 +146,7 @@ impl BigTextApp {
             let _ = tx.send(Msg::TaskDone { id, outcome });
             waker();
         });
+        id
     }
 
     pub(super) fn on_task_done(&mut self, id: u64, outcome: TaskOutcome) {
@@ -152,6 +157,17 @@ impl BigTextApp {
             .map(|t| t.label.clone())
             .unwrap_or_default();
         self.tasks.retain(|t| t.id != id);
+        // A run that ended without an answer of its own still ended. Both of the windows below wait on
+        // a worker the status bar can cancel, and a window that disabled its buttons for a run that was
+        // cancelled would stay disabled with nothing left to enable it.
+        if self.repair.task == Some(id) {
+            self.repair.busy = None;
+            self.repair.task = None;
+        }
+        if self.recon.task == Some(id) {
+            self.recon.busy = false;
+            self.recon.task = None;
+        }
         match outcome {
             TaskOutcome::Done { message, open } => self.notify(message, open),
             TaskOutcome::Cancelled => self.notify(
@@ -170,6 +186,7 @@ impl BigTextApp {
             TaskOutcome::Patch(p) => self.on_patch_done(*p),
             TaskOutcome::Remote(r) => self.open_remote_done(*r),
             TaskOutcome::Repair(r) => self.on_repair_done(*r),
+            TaskOutcome::Reconcile(w) => self.on_reconcile_done(*w),
         }
     }
 
