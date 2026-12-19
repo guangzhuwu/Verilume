@@ -21,6 +21,8 @@ pub enum Op {
     Unique,
     Upper,
     Lower,
+    /// Each word's first letter upper and the rest lower, the title casing Multi-Rename offers.
+    TitleCase,
     TrimTrailing,
     /// ANSI escape sequences: the colour a log was written with, and the junk it leaves as text.
     StripAnsi,
@@ -44,7 +46,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 24] = [
+    pub const ALL: [Op; 25] = [
         Op::SortAsc,
         Op::SortDesc,
         Op::SortNumeric,
@@ -53,6 +55,7 @@ impl Op {
         Op::CountDuplicates,
         Op::Upper,
         Op::Lower,
+        Op::TitleCase,
         Op::TrimTrailing,
         Op::StripAnsi,
         Op::TabsToSpaces,
@@ -81,6 +84,7 @@ impl Op {
             Op::CountDuplicates => "Count duplicate lines…",
             Op::Upper => "UPPERCASE",
             Op::Lower => "lowercase",
+            Op::TitleCase => "Capitalise words",
             Op::TrimTrailing => "Trim trailing whitespace",
             Op::StripAnsi => "Strip ANSI escapes",
             Op::TabsToSpaces => "Tabs to spaces",
@@ -236,6 +240,7 @@ pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
         }
         Op::Upper => text.to_uppercase(),
         Op::Lower => text.to_lowercase(),
+        Op::TitleCase => crate::rename::Case::Title.apply(text),
         Op::TrimTrailing => join(
             &lines
                 .iter()
@@ -506,6 +511,7 @@ impl Op {
             self,
             Op::Upper
                 | Op::Lower
+                | Op::TitleCase
                 | Op::TrimTrailing
                 | Op::TabsToSpaces
                 | Op::SpacesToTabs
@@ -724,6 +730,12 @@ mod tests {
             "STRASSE ПРИВЕТ"
         );
         assert_eq!(apply(Op::Lower, "ÄB", 4).unwrap(), "äb");
+        // Word bounds are every non-alphanumeric letter, the same rule Multi-Rename's Title uses.
+        assert_eq!(
+            apply(Op::TitleCase, "macOS hello-world 42x", 4).unwrap(),
+            "Macos Hello-World 42x"
+        );
+        assert_eq!(apply(Op::TitleCase, "straße", 4).unwrap(), "Straße");
         assert_eq!(
             apply(Op::TabsToSpaces, "\tx\n ab\tc", 4).unwrap(),
             "    x\n ab c"

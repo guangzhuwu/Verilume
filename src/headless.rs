@@ -5688,16 +5688,17 @@ fn cmd_transform(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let op = match a.opt(&["--op"]) {
         Some("upper") => Op::Upper,
         Some("lower") => Op::Lower,
+        Some("title") => Op::TitleCase,
         Some("trim") => Op::TrimTrailing,
         Some("tabs") => Op::TabsToSpaces,
         Some("ansi") => Op::StripAnsi,
         Some("untabs") => Op::SpacesToTabs,
         Some(o) => {
             return fail(format!(
-                "unknown --op {o} (upper, lower, trim, ansi, tabs, untabs)"
+                "unknown --op {o} (upper, lower, title, trim, ansi, tabs, untabs)"
             ))
         }
-        None => return fail("give --op upper|lower|trim|ansi|tabs|untabs"),
+        None => return fail("give --op upper|lower|title|trim|ansi|tabs|untabs"),
     };
     text_op(file, op, a.opt(&["-o", "--output"]), out)
 }

@@ -110,6 +110,7 @@ pub static ES: &[(&str, &str)] = &[
     ("Remove duplicate lines", "Quitar líneas duplicadas"),
     ("UPPERCASE", "MAYÚSCULAS"),
     ("lowercase", "minúsculas"),
+    ("Capitalise words", "Mayúscula en cada palabra"),
     ("Trim trailing whitespace", "Quitar espacios finales"),
     ("Tabs to spaces", "Tabulaciones a espacios"),
     ("Indentation spaces to tabs", "Espacios de sangría a tabulaciones"),

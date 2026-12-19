@@ -7,6 +7,14 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Capitalise words** (**Edit → Text → Capitalise words**, *Convert the selection* on the
+  right-click menu, and `bigtext-cli transform --op title` on a file): the title casing
+  Multi-Rename already applies to names — each word's first letter upper, the rest lower —
+  run over the selection or the whole document through the same streaming worker as
+  UPPERCASE and lowercase, which is where UltraEdit and EmEditor keep theirs beside the two
+  case changes. One word rule for names and text means the same string comes out the same
+  either way. Two library assertions cover the ASCII and the `ß` fixtures, and a self-test
+  step runs the op over a file and takes it back with one undo.
 - **Hash of selection** (**Edit → Hash of selection…**): the SHA-2 digests of the selected
   bytes — SHA-224 through SHA-512 in lowercase hex, each on its own line with its own copy
   button, which is the pair to the moment someone reads a checksum out and the digits have to

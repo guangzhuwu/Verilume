@@ -107,6 +107,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("Remove duplicate lines", "删除重复行"),
     ("UPPERCASE", "大写"),
     ("lowercase", "小写"),
+    ("Capitalise words", "单词首字母大写"),
     ("Trim trailing whitespace", "删除行尾空白"),
     ("Tabs to spaces", "制表符转空格"),
     ("Indentation spaces to tabs", "缩进空格转制表符"),

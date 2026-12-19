@@ -110,6 +110,7 @@ pub static DE: &[(&str, &str)] = &[
     ("Remove duplicate lines", "Doppelte Zeilen entfernen"),
     ("UPPERCASE", "GROSSBUCHSTABEN"),
     ("lowercase", "kleinbuchstaben"),
+    ("Capitalise words", "Anfangsbuchstaben groß"),
     ("Trim trailing whitespace", "Leerzeichen am Zeilenende entfernen"),
     ("Tabs to spaces", "Tabulatoren in Leerzeichen"),
     ("Indentation spaces to tabs", "Einrückungs-Leerzeichen in Tabulatoren"),

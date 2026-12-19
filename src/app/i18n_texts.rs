@@ -141,6 +141,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Remove duplicate lines", "Удалить повторяющиеся строки", "Takroriy satrlarni o'chirish"],
     ["UPPERCASE", "ВЕРХНИЙ РЕГИСТР", "KATTA HARFLAR"],
     ["lowercase", "нижний регистр", "kichik harflar"],
+    ["Capitalise words", "Слова с заглавных букв", "So'zlar bosh harf bilan"],
     ["Trim trailing whitespace", "Удалить пробелы в конце строк", "Satr oxiridagi bo'shliqlarni olib tashlash"],
     ["Tabs to spaces", "Табуляции в пробелы", "Tablarni bo'shliqqa"],
     ["Indentation spaces to tabs", "Отступы из пробелов в табуляции", "Chekinish bo'shliqlarini tabga"],
