@@ -8729,6 +8729,142 @@ r-2
             }),
         );
         s(
+            "a project file keeps the folder with its files and brings the whole work back",
+            Box::new(|app, c| {
+                use crate::app::sessions::EXTENSION;
+                // Its own folder, written here, because the step both closes and reopens what it
+                // finds, and no other step may be holding a file of it.
+                let root = c.file("project");
+                let (a, b) = (root.join("one.txt"), root.join("two.txt"));
+                let work = root.join(format!("work.{EXTENSION}"));
+                let open = |app: &BigTextApp, p: &Path| {
+                    app.docs.iter().any(|d| d.path.as_deref() == Some(p))
+                };
+                let ready = |app: &BigTextApp, p: &Path| {
+                    app.docs
+                        .iter()
+                        .any(|d| d.path.as_deref() == Some(p) && d.is_ready())
+                };
+                // Back the way the step found the window: its files closed, no folder of the run in
+                // the side bar, no project named in its title. Steps after this one inherit an app
+                // they do not have to guess about.
+                let leave = |app: &mut BigTextApp| {
+                    for p in [&a, &b] {
+                        let ids: Vec<u64> = app
+                            .docs
+                            .iter()
+                            .filter(|d| d.path.as_deref() == Some(p.as_path()))
+                            .map(|d| d.id)
+                            .collect();
+                        for id in ids {
+                            app.test_close(id);
+                        }
+                    }
+                    app.close_folder();
+                    app.workspace_recent.retain(|w| w != &work);
+                    app.detach_workspace();
+                    app.test_take_error();
+                };
+                let late = c.waited() > Duration::from_secs(30);
+                match c.mark {
+                    0 => {
+                        let made = std::fs::remove_dir_all(&root)
+                            .or_else(|e| {
+                                if e.kind() == std::io::ErrorKind::NotFound {
+                                    Ok(())
+                                } else {
+                                    Err(e)
+                                }
+                            })
+                            .and_then(|_| std::fs::create_dir_all(root.join("sub")))
+                            .and_then(|_| std::fs::write(&a, "one\n"))
+                            .and_then(|_| std::fs::write(&b, "two\n"));
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_folder(root.clone());
+                        app.open_path(a.clone());
+                        app.open_path(b.clone());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if !ready(app, &a) || !ready(app, &b) {
+                            return if late {
+                                leave(app);
+                                Step::Fail("the two files of the project never opened".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if let Err(e) = app.save_workspace(&work) {
+                            leave(app);
+                            return Step::Fail(format!("keeping the project: {e}"));
+                        }
+                        // The file says what it is and names the work: the folder of the side bar and
+                        // both files, which is what a person carries to another machine.
+                        let text = std::fs::read_to_string(&work).unwrap_or_default();
+                        let said = text.starts_with("# BigText session")
+                            && text.contains(&format!("folder={}\n", root.display()))
+                            && text.contains("one.txt")
+                            && text.contains("two.txt");
+                        if !said {
+                            leave(app);
+                            let head: String = text.chars().take(240).collect();
+                            return Step::Fail(format!("the file holds {head:?}"));
+                        }
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        // A file that is not one of these is refused rather than guessed at, and the
+                        // window keeps the tabs it had.
+                        let before = app.docs.len();
+                        app.test_take_error();
+                        app.open_workspace(&a);
+                        let refused = app.test_take_error().is_some();
+                        let same = before == app.docs.len() && app.workspace.is_none();
+                        leave(app);
+                        if !refused || !same {
+                            return Step::Fail(format!(
+                                "a text file as a project: refused {refused}, {before} tabs became {}",
+                                app.docs.len()
+                            ));
+                        }
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        app.open_workspace(&work);
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    _ => {
+                        let st = app.test_state_round_trip();
+                        let back = app.folder.root.as_deref() == Some(root.as_path())
+                            && ready(app, &a)
+                            && ready(app, &b)
+                            && app.workspace.as_deref() == Some(work.as_path())
+                            && st.workspace.as_deref() == Some(work.as_path())
+                            && st.workspace_recent.first() == Some(&work);
+                        if !back && !late {
+                            return Step::Wait;
+                        }
+                        let got = format!(
+                            "folder {:?}, tabs {} and {}, named {:?}, the state says {:?}",
+                            app.folder.root,
+                            open(app, &a),
+                            open(app, &b),
+                            app.workspace,
+                            st.workspace
+                        );
+                        leave(app);
+                        check(back, got)
+                    }
+                }
+            }),
+        );
+        s(
             "a drag in the side bar moves a file, and its open tab goes with it",
             Box::new(|app, c| {
                 // Its own fixture folder, so that these moves cannot upset the other side-bar steps.

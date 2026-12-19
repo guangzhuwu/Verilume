@@ -1,11 +1,11 @@
 //! Named sessions (File → Sessions): the open files with their positions, bookmarks and pins,
-//! each tab's filter, and the highlights, saved under a name such as "Incident 2026-10-28" and
-//! opened again later. And Edit → Copy file:line, a `path:line` reference that
-//! `bigtext path:line` opens at that line.
+//! each tab's filter, the highlights, and the folder the side bar was showing, saved under a name
+//! such as "Incident 2026-10-28" and opened again later. A session can be kept in a file beside the
+//! folder it works on instead, which is what makes a project a person can carry, version and hand
+//! to someone else: one file says which folder, which files, and how each was being read.
+//! And Edit → Copy file:line, a `path:line` reference that `bigtext path:line` opens at that line.
 
-#[cfg(test)]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bigtext::file;
 use bigtext::loglevel::Levels;
@@ -13,6 +13,7 @@ use bigtext::search::Query;
 
 use super::document::Restore;
 use super::extras::{self, TabState};
+use super::folder_tree::{Order, Sort, EXPANDED_MAX};
 use super::i18n::{tr, trf};
 use super::marks::Mark;
 use super::BigTextApp;
@@ -27,6 +28,18 @@ pub struct SavedFilter {
     pub terms: Vec<(Query, bool)>,
 }
 
+/// The side bar as the work was left in: which folder, whether it showed, what was open inside it
+/// and how its files were ordered. A session without one leaves the tree where it stands, which is
+/// right for "the three files I was reading" and wrong for "the project I came back to".
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FolderView {
+    pub path: PathBuf,
+    /// The side bar shows the folder (it stays open when hidden).
+    pub visible: bool,
+    pub expanded: Vec<PathBuf>,
+    pub order: Order,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Session {
     pub tabs: Vec<(TabState, bool, Option<SavedFilter>)>,
@@ -34,6 +47,8 @@ pub struct Session {
     pub opts: Vec<extras::FileOpts>,
     pub active: usize,
     pub marks: Vec<Mark>,
+    /// The folder of the side bar, kept with the files so that a project opens whole.
+    pub folder: Option<FolderView>,
 }
 
 #[derive(Default)]
@@ -41,15 +56,21 @@ pub struct SessionsUi {
     pub name: String,
 }
 
+/// The line that says a file is one of these, which both readers and the writer agree on.
+const HEADER: &str = "# BigText session\n";
+/// The extension a project file is kept under, which is what a session file has always used.
+pub const EXTENSION: &str = "session";
+/// Projects remembered in the menu, which is a run of places to get back to rather than a history.
+const RECENT_SHOWN: usize = 6;
+
 /// The folder sessions are kept in (next to the state file).
 pub fn sessions_dir() -> Option<PathBuf> {
     Some(extras::state_file()?.parent()?.join("sessions"))
 }
 
-/// A file name for a session name (letters, digits, spaces, `-`, `_` and `.` kept).
-fn file_for(name: &str) -> Option<PathBuf> {
-    let safe: String = name
-        .trim()
+/// A name a file can hold: letters, digits, spaces, `-`, `_` and `.` kept, the rest stepped over.
+fn safe_name(name: &str) -> String {
+    name.trim()
         .chars()
         .map(|c| {
             if c.is_alphanumeric() || " -_.".contains(c) {
@@ -58,11 +79,24 @@ fn file_for(name: &str) -> Option<PathBuf> {
                 '_'
             }
         })
-        .collect();
-    let safe = safe.trim_matches(['.', ' ']).to_string();
+        .collect::<String>()
+        .trim_matches(['.', ' '])
+        .to_string()
+}
+
+/// A file for a session name, in BigText's own folder.
+fn file_for(name: &str) -> Option<PathBuf> {
+    let safe = safe_name(name);
     (!safe.is_empty())
-        .then(|| sessions_dir().map(|d| d.join(format!("{safe}.session"))))
+        .then(|| sessions_dir().map(|d| d.join(format!("{safe}.{EXTENSION}"))))
         .flatten()
+}
+
+/// The name a file is called by in a report, without its extension.
+fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
 }
 
 /// Saved sessions by name, newest first.
@@ -93,7 +127,7 @@ pub fn list() -> Vec<String> {
 }
 
 pub fn serialize(s: &Session) -> String {
-    let mut out = String::from("# BigText session\n");
+    let mut out = String::from(HEADER);
     for (i, (t, pinned, filter)) in s.tabs.iter().enumerate() {
         out.push_str(&format!("tab={}\n", extras::tab_line(t)));
         out.push_str(&extras::note_lines(i, t));
@@ -130,6 +164,27 @@ pub fn serialize(s: &Session) -> String {
     }
     for m in &s.marks {
         out.push_str(&format!("mark={}\n", extras::mark_line(m)));
+    }
+    if let Some(f) = &s.folder {
+        out.push_str(&format!("folder={}\n", f.path.display()));
+        out.push_str(&format!("folder_open={}\n", u8::from(f.visible)));
+        // In order, because the set it comes from is a hash set and a file whose lines shuffle
+        // every time it is written says nothing in a diff of it.
+        let mut expanded: Vec<PathBuf> = f.expanded.clone();
+        expanded.sort();
+        for x in expanded
+            .into_iter()
+            .filter(|x| x.starts_with(&f.path))
+            .take(EXPANDED_MAX)
+        {
+            out.push_str(&format!("folder_expand={}\n", x.display()));
+        }
+        if f.order.sort != Sort::default() {
+            out.push_str(&format!("folder_sort={}\n", f.order.sort.id()));
+        }
+        if f.order.desc {
+            out.push_str("folder_desc=1\n");
+        }
     }
     out.push_str(&format!("active={}\n", s.active));
     out
@@ -195,6 +250,37 @@ pub fn parse(text: &str) -> Session {
             }
             "mark" => s.marks.extend(extras::parse_mark(v)),
             "fileopt" => s.opts.extend(extras::parse_file_opts(v)),
+            "folder" => {
+                if !v.is_empty() {
+                    s.folder = Some(FolderView {
+                        path: PathBuf::from(v),
+                        visible: true,
+                        ..Default::default()
+                    });
+                }
+            }
+            "folder_open" => {
+                if let Some(f) = s.folder.as_mut() {
+                    f.visible = v == "1";
+                }
+            }
+            "folder_expand" => {
+                if let Some(f) = s.folder.as_mut() {
+                    if f.expanded.len() < EXPANDED_MAX && !v.is_empty() {
+                        f.expanded.push(PathBuf::from(v));
+                    }
+                }
+            }
+            "folder_sort" => {
+                if let Some(f) = s.folder.as_mut() {
+                    f.order.sort = Sort::from_id(v).unwrap_or_default();
+                }
+            }
+            "folder_desc" => {
+                if let Some(f) = s.folder.as_mut() {
+                    f.order.desc = v == "1";
+                }
+            }
             "active" => s.active = v.parse().unwrap_or(0),
             _ => {}
         }
@@ -207,6 +293,13 @@ impl BigTextApp {
     pub(crate) fn current_session(&self) -> Session {
         let mut s = Session {
             marks: self.settings.marks.clone(),
+            // The tree as it stands, so that a project's file carries the folder it looks at.
+            folder: self.folder.root.clone().map(|root| FolderView {
+                path: root,
+                visible: self.folder.visible,
+                expanded: self.folder.expanded.iter().cloned().collect(),
+                order: self.folder.order,
+            }),
             ..Default::default()
         };
         for (i, d) in self.docs.iter().enumerate() {
@@ -272,6 +365,10 @@ impl BigTextApp {
     }
 
     pub(crate) fn apply_session(&mut self, s: Session) {
+        // The folder first, so that its listing job is already running while the files open.
+        if let Some(f) = s.folder.as_ref() {
+            self.restore_folder(f.path.clone(), f.visible, f.expanded.clone(), f.order);
+        }
         for o in s.opts.into_iter().rev() {
             extras::merge_opts(&mut self.file_opts, o);
         }
@@ -381,7 +478,105 @@ impl BigTextApp {
         }
     }
 
-    /// File → Sessions: save the current one, open or delete saved ones.
+    /// Writes this session to `path`. The text is what a named session keeps; the difference is who
+    /// owns the file: the project's folder does, so the work travels with the data and can be
+    /// versioned beside it.
+    pub(crate) fn save_workspace(&self, path: &Path) -> Result<(), String> {
+        let text = serialize(&self.current_session());
+        let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
+        if let Some(dir) = dir {
+            std::fs::create_dir_all(dir).map_err(|e| super::friendly_io(&e, dir))?;
+        }
+        extras::write_atomic(path, text.as_bytes()).map_err(|e| super::friendly_io(&e, path))
+    }
+
+    /// Binds the window to a session file, which the title bar names and Update writes to.
+    pub(crate) fn attach_workspace(&mut self, path: &Path) {
+        let p = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        self.workspace = Some(p.clone());
+        self.workspace_recent.retain(|r| !super::same_path(r, &p));
+        self.workspace_recent.insert(0, p);
+        self.workspace_recent.truncate(extras::WORKSPACE_RECENT_MAX);
+        self.persist_state();
+    }
+
+    /// Stops working on a project file. The open files stay open: what goes is the name in the title
+    /// bar and the file that Update writes to, which is what a person means by "not this project".
+    pub(crate) fn detach_workspace(&mut self) {
+        self.workspace = None;
+        self.persist_state();
+    }
+
+    /// Opens a project file: its files at their places with their choices, its folder in the side
+    /// bar and its highlights, and the window works on that file from then on.
+    pub(crate) fn open_workspace(&mut self, path: &Path) {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => {
+                self.error = Some(super::friendly_io(&e, path));
+                return;
+            }
+        };
+        // The first line says what the file is. Without that word a file of another program that
+        // happens to be named like a session would be read as a list of files to open, and what it
+        // holds is nobody's guess.
+        if !text.starts_with(HEADER.trim_end()) {
+            self.error = Some(tr("That file is not a BigText session file.").into());
+            return;
+        }
+        self.apply_session(parse(&text));
+        self.attach_workspace(path);
+        self.notify(
+            trf("Opened the project “{name}”.", &[("name", &stem(path))]),
+            None,
+        );
+    }
+
+    /// Writes what stands open now back to the project's file.
+    pub(crate) fn update_workspace(&mut self) {
+        let Some(path) = self.workspace.clone() else {
+            return;
+        };
+        if let Err(e) = self.save_workspace(&path) {
+            self.error = Some(e);
+            return;
+        }
+        self.notify(trf("Updated “{name}”.", &[("name", &stem(&path))]), None);
+    }
+
+    /// The dialog for a project file to open, stopped means nothing picked.
+    fn pick_project_file(&self) -> Option<PathBuf> {
+        let mut dlg = super::native_dialog::file()
+            .set_title(tr("Open a project"))
+            .add_filter(tr("BigText project"), &[EXTENSION]);
+        if let Some(dir) = self.folder.root.clone() {
+            dlg = dlg.set_directory(dir);
+        }
+        dlg.pick_file()
+    }
+
+    /// The dialog for where to keep this session, named for the folder it works on.
+    fn pick_project_place(&self) -> Option<PathBuf> {
+        let name = self
+            .folder
+            .root
+            .as_deref()
+            .and_then(|r| r.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| tr("session").into());
+        let mut dlg = super::native_dialog::file()
+            .set_title(tr("Keep this session in a file"))
+            .set_file_name(format!("{}.{EXTENSION}", safe_name(&name)))
+            .add_filter(tr("BigText project"), &[EXTENSION]);
+        let dir = self.workspace.clone().or_else(|| self.folder.root.clone());
+        if let Some(dir) = dir {
+            dlg = dlg.set_directory(dir);
+        }
+        dlg.save_file()
+    }
+
+    /// File → Sessions: save the current one, open or delete saved ones, and keep one in a file
+    /// beside the folder it works on.
     pub(super) fn sessions_menu(&mut self, ui: &mut egui::Ui) {
         ui.set_min_width(280.0);
         ui.horizontal(|ui| {
@@ -408,6 +603,94 @@ impl BigTextApp {
                     delete = Some(n.clone());
                 }
             });
+        }
+        // A session of the window's own, kept where the work is rather than in BigText's folder.
+        ui.separator();
+        let (mut opened, mut kept) = (None, None);
+        ui.horizontal(|ui| {
+            if ui
+                .button(tr("Open a project file…"))
+                .on_hover_text(tr(
+                    "Opens the files, the folder and the choices a project file kept",
+                ))
+                .clicked()
+            {
+                opened = self.pick_project_file();
+            }
+            if ui
+                .button(tr("Keep in a file…"))
+                .on_hover_text(tr(
+                    "Writes this session to a file of a folder, which the project then carries",
+                ))
+                .clicked()
+            {
+                kept = self.pick_project_place();
+            }
+        });
+        let (mut update, mut forget) = (false, false);
+        if let Some(p) = self.workspace.clone() {
+            ui.horizontal(|ui| {
+                ui.label(trf("On “{name}”", &[("name", &stem(&p))]));
+                if ui
+                    .small_button(tr("Update"))
+                    .on_hover_text(trf(
+                        "Writes what is open now to {file}",
+                        &[("file", &p.display().to_string())],
+                    ))
+                    .clicked()
+                {
+                    update = true;
+                }
+                if ui
+                    .small_button(tr("Forget"))
+                    .on_hover_text(tr(
+                        "Stops naming the window for this file; the files stay open",
+                    ))
+                    .clicked()
+                {
+                    forget = true;
+                }
+            });
+        }
+        // Files a person worked on that are where they left them: a project file that has gone
+        // cannot be opened, so it is not offered as a way to get there.
+        let recent = self.workspace_recent.clone();
+        for p in recent.iter().take(RECENT_SHOWN) {
+            if self
+                .workspace
+                .as_ref()
+                .is_some_and(|w| super::same_path(w, p))
+                || !p.exists()
+            {
+                continue;
+            }
+            if ui
+                .button(stem(p))
+                .on_hover_text(p.display().to_string())
+                .clicked()
+            {
+                opened = Some(p.clone());
+            }
+        }
+        if forget {
+            self.detach_workspace();
+        }
+        if let Some(p) = opened {
+            ui.close();
+            self.open_workspace(&p);
+        }
+        if let Some(p) = kept {
+            ui.close();
+            match self.save_workspace(&p) {
+                Ok(()) => {
+                    self.attach_workspace(&p);
+                    self.notify(trf("Kept in “{name}”.", &[("name", &stem(&p))]), None);
+                }
+                Err(e) => self.error = Some(e),
+            }
+        }
+        if update {
+            self.update_workspace();
         }
         if let Some(n) = open {
             ui.close();
@@ -539,6 +822,7 @@ mod tests {
                 color: 2,
                 enabled: true,
             }],
+            folder: None,
         };
         let back = parse(&serialize(&s));
         assert_eq!(back.tabs.len(), 2);
@@ -553,6 +837,63 @@ mod tests {
         );
         assert_eq!((back.active, back.marks.clone()), (1, s.marks.clone()));
         assert_eq!(back.opts, s.opts);
+        // A session of files only says nothing about the side bar, so none of its lines appear.
+        assert_eq!(back.folder, None);
+        assert!(!serialize(&s).contains("folder="));
+    }
+
+    #[test]
+    fn folder_round_trip() {
+        let root = PathBuf::from(r"D:\projects\app|x");
+        let s = Session {
+            folder: Some(FolderView {
+                path: root.clone(),
+                visible: false,
+                // Unsorted, because the tree holds them in a hash set, and one outside the root,
+                // which belongs to no folder the file describes.
+                expanded: vec![
+                    root.join("src"),
+                    PathBuf::from("/elsewhere/deep"),
+                    root.join("logs|old"),
+                ],
+                order: Order {
+                    sort: Sort::Size,
+                    desc: true,
+                },
+            }),
+            ..Default::default()
+        };
+        let text = serialize(&s);
+        assert!(text.starts_with(HEADER), "{text:?}");
+        let back = parse(&text).folder.clone().expect("a folder");
+        assert_eq!(back.path, root);
+        assert!(!back.visible);
+        assert_eq!(
+            back.expanded,
+            vec![root.join("logs|old"), root.join("src")],
+            "kept in order, with the foreign path dropped"
+        );
+        assert_eq!((back.order.sort, back.order.desc), (Sort::Size, true));
+
+        // The defaults are left out, so an unchanged folder reads back as the tree's own defaults.
+        let plain = Session {
+            folder: Some(FolderView {
+                path: root.clone(),
+                visible: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let text = serialize(&plain);
+        assert!(!text.contains("folder_sort=") && !text.contains("folder_desc="));
+        let back = parse(&text).folder.expect("a folder");
+        assert_eq!((back.visible, back.expanded.is_empty()), (true, true));
+        assert_eq!(back.order, Order::default());
+
+        // Lines about a folder that came before the folder itself have nothing to attach to.
+        let cut = "folder_expand=x\nfolder_open=1\nfolder=/tmp/a\n";
+        let back = parse(cut).folder.expect("a folder");
+        assert_eq!((back.visible, back.expanded.is_empty()), (true, true));
     }
 
     #[test]

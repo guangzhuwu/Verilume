@@ -16,6 +16,8 @@ use super::BigTextApp;
 use crate::view::text_view::{self, DiffOverlay, ViewEnv};
 
 pub const RECENT_MAX: usize = 15;
+/// Session files a person opened from disk, remembered as the projects they work on.
+pub const WORKSPACE_RECENT_MAX: usize = 8;
 pub const DIFF_CAP: usize = 100_000;
 
 // ---------------------------------------------------------------------------------------------
@@ -142,6 +144,10 @@ pub struct Persisted {
     pub folder_sort: Option<Sort>,
     /// That order turned around; none means the way it starts.
     pub folder_desc: Option<bool>,
+    /// The session file the window was working on, which a project keeps beside its folder.
+    pub workspace: Option<PathBuf>,
+    /// Session files opened from disk, newest first.
+    pub workspace_recent: Vec<PathBuf>,
     /// AI → AI settings: the `ai_*` lines as they are (see `ai_settings::AiConfig`).
     pub ai: Vec<String>,
     /// The window's place when BigText closed.
@@ -546,6 +552,10 @@ pub(super) fn parse(text: &str) -> Persisted {
             "folder_expand" => p.folder_expanded.push(PathBuf::from(v)),
             "folder_sort" => p.folder_sort = super::folder_tree::Sort::from_id(v),
             "folder_desc" => p.folder_desc = Some(v == "1"),
+            "workspace" => {
+                p.workspace = Some(PathBuf::from(v)).filter(|w| !w.as_os_str().is_empty())
+            }
+            "workspace_recent" => p.workspace_recent.push(PathBuf::from(v)),
             k if k.starts_with("ai_") => p.ai.push(format!("{k}={v}")),
             _ => {}
         }
@@ -684,6 +694,12 @@ pub(super) fn serialize(p: &Persisted) -> String {
         if p.folder_desc == Some(true) {
             s.push_str(&format!("folder_desc={}\n", b(true)));
         }
+    }
+    if let Some(w) = &p.workspace {
+        s.push_str(&format!("workspace={}\n", w.display()));
+    }
+    for w in &p.workspace_recent {
+        s.push_str(&format!("workspace_recent={}\n", w.display()));
     }
     for l in p.ai.iter().filter(|l| !l.contains(['\n', '\r'])) {
         s.push_str(l);
@@ -1351,6 +1367,8 @@ impl BigTextApp {
                 list
             },
             window: self.window_place,
+            workspace: self.workspace.clone(),
+            workspace_recent: self.workspace_recent.clone(),
         }
     }
 
@@ -1436,6 +1454,8 @@ impl BigTextApp {
             self.settings.syntax = s;
         }
         self.recent = p.recent;
+        self.workspace = p.workspace;
+        self.workspace_recent = p.workspace_recent;
         for t in p.tabs {
             let pinned = p.pinned.contains(&t.path);
             self.open_path_member(t.path.clone(), t.member.clone());
@@ -2424,6 +2444,11 @@ mod tests {
             ],
             folder_sort: Some(Sort::Size),
             folder_desc: Some(true),
+            workspace: Some(PathBuf::from(r"D:\projects\app|x\work.session")),
+            workspace_recent: vec![
+                PathBuf::from(r"D:\projects\app|x\work.session"),
+                PathBuf::from("/home/me/old|project.session"),
+            ],
             ai: vec![
                 "ai_provider=ollama".into(),
                 "ai_conf=ollama|0|qwen3:8b|http://localhost:11434/v1".into(),
@@ -2569,6 +2594,14 @@ mod tests {
             )
         );
         assert_eq!(parse(&serialize(&p)).filter_ctx, Some((3, true)));
+        assert_eq!(
+            (q0.workspace.as_deref(), q0.workspace_recent.clone()),
+            (
+                Some(std::path::Path::new(r"D:\projects\app|x\work.session")),
+                p.workspace_recent.clone()
+            ),
+            "the project file the window works on, and the ones it worked on before"
+        );
         assert_eq!(parse(&serialize(&p)).id_keys, p.id_keys);
         assert_eq!(parse(&serialize(&p)).pinned, p.pinned);
         assert_eq!(parse(&serialize(&p)).font, p.font);

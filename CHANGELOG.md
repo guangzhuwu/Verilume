@@ -505,6 +505,16 @@ All notable changes to BigText. Each release on
   record with one column too many. Up to 64 MB the whole column is one undo step; a bigger table is
   asked about first and then written as a new file that atomically replaces it, which is how the other
   table rewrites handle size too.
+- **A project: the session kept in a file of the folder it works on** (**File → Sessions → Keep in a
+  file…**): the open files with their positions, bookmarks, pins and filters, the highlights, and the
+  side bar's folder with what was open inside it and how its rows were ordered are written to one
+  `.session` file where the work is, rather than to a name in BigText's own folder. The file is plain
+  text in the same keys the program's own state uses, one line each, so it reads, corrects and versions
+  beside the data it describes, and **Open a project file…** gives the whole of it back at once — the
+  folder starts listing while its files are still opening, and a file that is not one of these says so
+  instead of guessing at what its lines mean. The window is named for the file in its title bar, which
+  **Update** writes again and **Forget** stops from naming it without closing anything, and the last six
+  projects whose files are still where they were are offered in the menu to get back to.
 
 ### Changed
 

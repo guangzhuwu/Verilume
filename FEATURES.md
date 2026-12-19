@@ -1119,8 +1119,11 @@ keyboard shortcuts.
   tabs to the right, drag to move; after the last tab (at the right end once the tabs do not
   fit) **+** opens a new tab (Ctrl+N) and **▾** lists every open tab (opened on the active one)
   to pick one with the mouse; **File → Sessions** saves the open files with positions,
-  bookmarks, pins, filters and highlights under a name; **Edit → Copy file:line**
-  (Ctrl+Shift+C) for `bigtext path:line`.
+  bookmarks, pins, filters and highlights under a name; **Open a project file…** and **Keep in a
+  file…** there keep the same thing in a `.session` file of the folder being worked on instead, so a
+  project travels with its data, can be versioned beside it and opens from the file manager — the
+  window then names itself for that file and **Update** writes what is open now back into it;
+  **Edit → Copy file:line** (Ctrl+Shift+C) for `bigtext path:line`.
 - **Recent files and session restore**: tabs, positions, bookmarks and settings come back on
   the next start (state in `%APPDATA%\BigText\state.txt` / `~/.config/bigtext`). **Portable
   mode** keeps them in a `BigText-data` folder next to the program instead (Help → Portable

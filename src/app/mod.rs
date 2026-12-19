@@ -520,6 +520,11 @@ pub struct BigTextApp {
     window_title: String,
     pub show_about: bool,
     pub recent: Vec<PathBuf>,
+    /// The session file this window is working on, which a project keeps beside its folder: a name
+    /// in the title bar, and what File → Sessions → Update writes to.
+    pub workspace: Option<PathBuf>,
+    /// Session files opened from disk, newest first.
+    pub workspace_recent: Vec<PathBuf>,
     /// Session state is saved and restored (off for benchmarks and the self-test).
     pub persist: bool,
     pub diff: Option<extras::DiffResults>,
@@ -1100,6 +1105,8 @@ impl BigTextApp {
             window_title: String::new(),
             show_about: false,
             recent: Vec::new(),
+            workspace: None,
+            workspace_recent: Vec::new(),
             persist,
             diff: None,
             search: search_panel::SearchUi::default(),
@@ -3061,6 +3068,11 @@ impl BigTextApp {
     pub(crate) fn test_close(&mut self, id: u64) {
         self.close_tab(id, true);
     }
+    /// Takes the message the window would put in a dialog, which is how a step learns that a file was
+    /// refused without leaving the dialog of it standing for the steps after it.
+    pub(crate) fn test_take_error(&mut self) -> Option<String> {
+        self.error.take()
+    }
     /// The settings as the next start reads them back.
     pub(crate) fn test_state_round_trip(&self) -> extras::Persisted {
         extras::parse(&extras::serialize(&self.persisted()))
@@ -3731,13 +3743,26 @@ impl eframe::App for BigTextApp {
         self.perf_overlay(&ctx);
         self.record_copies(&ctx);
 
-        let title = match self.docs.get(self.active) {
-            Some(d) => format!(
+        // A project's file names the window next to the document: two windows open on one log are
+        // told apart by the work they are for.
+        let work = self
+            .workspace
+            .as_deref()
+            .and_then(|p| p.file_stem())
+            .map(|s| s.to_string_lossy().into_owned());
+        let title = match (self.docs.get(self.active), &work) {
+            (Some(d), Some(w)) => format!(
+                "{}{} — {w} — BigText",
+                d.title,
+                if d.is_modified() { " ●" } else { "" }
+            ),
+            (Some(d), None) => format!(
                 "{}{} — BigText",
                 d.title,
                 if d.is_modified() { " ●" } else { "" }
             ),
-            None => "BigText".into(),
+            (None, Some(w)) => format!("{w} — BigText"),
+            (None, None) => "BigText".into(),
         };
         // Only when it changes: every viewport command asks for another frame, so sending the
         // title each frame kept an idle window repainting as fast as it could.

@@ -615,6 +615,68 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Type a name for the session.", "Введите имя сеанса.", "Sessiya nomini kiriting."],
     ["Saved the session “{name}”.", "Сеанс «{name}» сохранён.", "“{name}” sessiyasi saqlandi."],
     ["Opened the session “{name}”.", "Сеанс «{name}» открыт.", "“{name}” sessiyasi ochildi."],
+    // Projects: a session kept in a file beside the folder it works on.
+    ["Open a project", "Открыть проект", "Loyihani ochish"],
+    ["BigText project", "Проект BigText", "BigText loyihasi"],
+    ["session", "сеанс", "seans"],
+    ["Update", "Обновить", "Yangilash"],
+    ["Forget", "Забыть", "Unutish"],
+    ["On “{name}”", "Привязан к «{name}»", "“{name}” bilan bog'langan"],
+    [
+        "Open a project file…",
+        "Открыть файл проекта…",
+        "Loyiha faylini ochish…",
+    ],
+    [
+        "Opens the files, the folder and the choices a project file kept",
+        "Открывает файлы, папку и настройки, которые сохранил файл проекта",
+        "Loyiha fayli saqlagan fayllarni, papkani va tanlovni ochadi",
+    ],
+    [
+        "Keep in a file…",
+        "Сохранить в файл…",
+        "Faylga saqlash…",
+    ],
+    [
+        "Writes this session to a file of a folder, which the project then carries",
+        "Записывает сеанс в файл в папке проекта и дальше носит его вместе с ней",
+        "Sessiyani papkadagi faylga yozadi, loyiha uni keyin o'zi bilan oladi",
+    ],
+    [
+        "Keep this session in a file",
+        "Сохранить этот сеанс в файле",
+        "Bu sessiyani faylga saqlash",
+    ],
+    [
+        "Writes what is open now to {file}",
+        "Записывает открытое сейчас в {file}",
+        "Hozir ochiq turgan fayllarni {file} ga yozadi",
+    ],
+    [
+        "Stops naming the window for this file; the files stay open",
+        "Окно больше не называется этим файлом; файлы останутся открытыми",
+        "Oyna bu fayl nomini olmaydi, fayllar ochiq qoladi",
+    ],
+    [
+        "Updated “{name}”.",
+        "Файл «{name}» обновлён.",
+        "“{name}” yangilandi.",
+    ],
+    [
+        "Kept in “{name}”.",
+        "Сеанс сохранён в «{name}».",
+        "“{name}” da saqlandi.",
+    ],
+    [
+        "Opened the project “{name}”.",
+        "Проект «{name}» открыт.",
+        "“{name}” loyihasi ochildi.",
+    ],
+    [
+        "That file is not a BigText session file.",
+        "Этот файл не является файлом сеанса BigText.",
+        "Bu fayl BigText sessiya fayli emas.",
+    ],
     ["Copy file:line", "Копировать файл:строку", "Fayl:satrni nusxalash"],
     ["Save the document first: it has no file.", "Сначала сохраните документ: у него нет файла.", "Avval hujjatni saqlang: uning fayli yo'q."],
     ["Copied {text}", "Скопировано: {text}", "Nusxalandi: {text}"],
