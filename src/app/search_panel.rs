@@ -504,6 +504,7 @@ impl BigTextApp {
         let mut do_close = false;
         let mut do_replace = false;
         let mut do_replace_all = false;
+        let mut do_replace_every = false;
         let mut do_preview = false;
         let mut do_filter = false;
         let mut do_mark = false;
@@ -636,6 +637,25 @@ impl BigTextApp {
                 if ui.button(tr("Replace All")).clicked() {
                     do_replace_all = true;
                 }
+                // The same question asked of the other tabs; the row greys until two would take it,
+                // which is when Replace All on this one is the whole answer already.
+                let takers = self
+                    .docs
+                    .iter()
+                    .filter(|d| d.editable() && d.is_ready() && d.save_job.is_none())
+                    .count();
+                if ui
+                    .add_enabled(takers >= 2, egui::Button::new(tr("Every tab")))
+                    .on_disabled_hover_text(tr(
+                        "Two tabs that take edits are needed to replace on every tab",
+                    ))
+                    .on_hover_text(tr(
+                        "Replace every match in every tab that takes edits, one undo step per tab",
+                    ))
+                    .clicked()
+                {
+                    do_replace_every = true;
+                }
                 if ui.button(tr("Preview")).clicked() {
                     do_preview = true;
                 }
@@ -660,6 +680,9 @@ impl BigTextApp {
         }
         if do_replace_all {
             self.replace_all();
+        }
+        if do_replace_every {
+            self.replace_every_tab();
         }
         if do_preview {
             self.replace_preview();

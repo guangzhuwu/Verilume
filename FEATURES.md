@@ -69,6 +69,10 @@ keyboard shortcuts.
   whole word, multiline (dot matches newline), search in the selected block — with that toggle on,
   Find next / previous, Find All, Replace All and the match counter all work inside the block that
   was selected, which is what UltraEdit's *Find in selection* and EmEditor's block-limited search do.
+  **Every tab** asks the panel's Replace All of every tab that takes edits — read-only tabs, tabs
+  still loading and tabs mid-save are passed over, each changed tab keeps its own undo step, and the
+  closing notice counts matches and tabs separately, the way UltraEdit's *Replace in all open
+  documents* and EmEditor's replace across all views do.
   Streams over the mmap on a
   worker with a live counter and cancel; F3 / Shift+F3 work before any full search finishes;
   "Find All" results in a virtualized list (capped at 1,000,000 with a "more exist" note), with

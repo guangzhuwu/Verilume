@@ -7,6 +7,27 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Replace all in every tab** (**Search → Replace all in every tab**, and the **Every tab** button
+  beside the panel's Replace All): Replace All asked of every open tab at once, which is the sweep
+  UltraEdit's *Replace in all open documents* and EmEditor's replace across all views make for a batch
+  of files opened to fix one mistake shared between them — clicking into each tab to run Replace All is
+  a round of clicks per file, and a tab quietly missed is a wrong file shipped. The sweep takes the
+  panel's query and replacement and asks them of the tabs that accept edits: a read-only tab, one still
+  loading, or one mid-save is passed over rather than waited on, the way the macro played on every tab
+  passes them over. Each tab gets its own worker and its own undo step, so Ctrl+Z on a tab takes that
+  tab's replacement back and leaves its neighbours replaced. A pattern that will not compile is refused
+  before a single worker starts, because a run that found on the third tab it could not read the
+  pattern would leave the first two changed. A tab whose matches are more than the undo stack will hold
+  goes on to the same on-disk path its own Replace All would have taken, and counts as answered in the
+  tally. The closing notice separates the matches from the tabs that held them and says where the undo
+  stands ("Replaced 12 matches on 3 tabs (Ctrl+Z on each tab takes its part back)"); when no tab held a
+  match that is a status line rather than a notice. The command carries no default key, and it is left
+  out of what a macro can record, because a sweep over every tab is not a step to capture by surprise.
+  The self-test step opens three tabs, makes the last read-only, and reads the sweep four ways: the
+  summary counts four matches on two tabs while the read-only tab is holding a fifth `foo` the sweep
+  must not see, both edited tabs come out as the template promised, the read-only tab keeps its bytes,
+  and one Ctrl+Z takes exactly its own tab back — with the expected numbers counted over whatever tabs
+  the steps before it left open, so the sweep stays honest about its real denominator.
 - **One line per value** (`sort -u -k FIELD`, and the **Drop lines repeating the column's value**
   tick in Sort by column…): with a column named, `unique` reads a line by that field rather than by
   its bytes, which is the pass that wants one line per customer id out of a month of orders — the

@@ -618,6 +618,17 @@ cannot take the run — closed, read-only, opened as hex, or still loading — i
 waited on, and the message at the end says how many tabs took it. The row is greyed until two tabs are
 open that will take edits, because one tab is what **Play macro** already does.
 
+**Replace all in every tab** (the **Every tab** button beside Replace All, or **Search → Replace all in
+every tab**) runs the panel's find and replace over every tab that takes edits, one tab at a time on its
+own worker. A tab that is read-only, still loading, or mid-save is passed over rather than waited on, and
+the sweep touches whole files — the Sel toggle narrows the tab you stand on, not this. A pattern that will
+not compile is refused before any tab is touched, so no half of the tabs come back changed while the rest
+stand; a tab with more matches than the undo stack holds goes on to the disk path its own Replace All
+would have taken. The message at the end separates the matches replaced from the tabs that held them
+("Replaced 12 matches on 3 tabs"), and Ctrl+Z on any one tab takes only that tab's replacement back, the
+same per-tab undo every other edit here keeps. The button is greyed until two tabs take edits, because for
+one tab Replace All is already the whole of it.
+
 **Edit → Complete word** (**Ctrl+Space**) writes the rest of the word the caret stands at the end of, taken
 from the words this file already holds — the name you have typed the same way in a dozen lines. The list is
 the distinct words of the file, the most used first and words of the same count by name, and a run longer

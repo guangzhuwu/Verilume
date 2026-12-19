@@ -108,6 +108,9 @@ pub enum Cmd {
     FindNext,
     FindPrev,
     FindAll,
+    /// Search → Replace all in every tab: the panel's Replace All asked of every tab at once,
+    /// each tab its own undo step, the way a macro plays on every tab.
+    ReplaceEveryTab,
     Filter,
     FilterWithin,
     FindInFiles,
@@ -261,7 +264,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 168] = [
+    pub const ALL: [Cmd; 169] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -347,6 +350,7 @@ impl Cmd {
         Cmd::FilterWithin,
         Cmd::FindInFiles,
         Cmd::ReplaceInFiles,
+        Cmd::ReplaceEveryTab,
         Cmd::NextLevel,
         Cmd::PrevLevel,
         Cmd::NextDiff,
@@ -560,6 +564,7 @@ impl Cmd {
             Cmd::FilterWithin => "Narrow the filter by the search text",
             Cmd::FindInFiles => "Find in files…",
             Cmd::ReplaceInFiles => "Replace in files…",
+            Cmd::ReplaceEveryTab => "Replace all in every tab",
             Cmd::NextLevel => "Next error line",
             Cmd::PrevLevel => "Previous error line",
             Cmd::NextDiff => "Next difference",
@@ -748,6 +753,7 @@ impl Cmd {
             | Cmd::FilterWithin
             | Cmd::FindInFiles
             | Cmd::ReplaceInFiles
+            | Cmd::ReplaceEveryTab
             | Cmd::NextLevel
             | Cmd::PrevLevel
             | Cmd::FollowId
@@ -1260,6 +1266,7 @@ impl BigTextApp {
             Cmd::FilterWithin => self.filter_within(),
             Cmd::FindInFiles => self.open_find_in_files(),
             Cmd::ReplaceInFiles => self.open_replace_in_files(),
+            Cmd::ReplaceEveryTab => self.replace_every_tab(),
             Cmd::NextLevel => self.next_level(true),
             Cmd::PrevLevel => self.next_level(false),
             Cmd::NextDiff => self.step_diff(true),
@@ -1670,6 +1677,17 @@ impl BigTextApp {
             }
             // The dialog only writes, so a document that takes no edit has nothing to ask it for.
             Cmd::SortColumn => d.is_some_and(|d| d.editable()),
+            // The words to replace come from the panel and the second tab from the person; until
+            // both stand there is nothing for the command to do but grey itself out.
+            Cmd::ReplaceEveryTab => {
+                !self.search.query.pattern.is_empty()
+                    && self
+                        .docs
+                        .iter()
+                        .filter(|d| d.editable() && d.is_ready())
+                        .count()
+                        >= 2
+            }
             // Stopping a recording is always within reach; starting one wants a file to change, and a
             // play already in progress holds the document.
             Cmd::MacroRecord => {
@@ -1915,7 +1933,7 @@ impl BigTextApp {
                 run = run.or(self.item(ui, Cmd::ReadOnly));
             });
             ui.menu_button(tr("Search"), |ui| {
-                for c in [Cmd::Find, Cmd::Replace, Cmd::FindNext, Cmd::FindPrev, Cmd::FindAll, Cmd::Filter, Cmd::FilterWithin, Cmd::NextResult, Cmd::PrevResult, Cmd::FindInFiles, Cmd::ReplaceInFiles, Cmd::NextLevel, Cmd::PrevLevel, Cmd::FollowId, Cmd::IdPatterns] {
+                for c in [Cmd::Find, Cmd::Replace, Cmd::FindNext, Cmd::FindPrev, Cmd::FindAll, Cmd::Filter, Cmd::FilterWithin, Cmd::NextResult, Cmd::PrevResult, Cmd::FindInFiles, Cmd::ReplaceInFiles, Cmd::ReplaceEveryTab, Cmd::NextLevel, Cmd::PrevLevel, Cmd::FollowId, Cmd::IdPatterns] {
                     run = run.or(self.item(ui, c));
                 }
                 ui.separator();

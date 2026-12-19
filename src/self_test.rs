@@ -17058,6 +17058,182 @@ r-2
             }),
         );
         s(
+            "search: replace all in every tab rewrites the tabs that take edits once, gives each its own undo, and passes over the ones that do not",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use std::ffi::OsStr;
+                // Three tabs, the last one made read-only: an every-tab sweep has to answer not
+                // only "did the right tabs change" but "did the wrong one stay out of it". Four
+                // matches across the two tabs that take edits, so a summary counting lines rather
+                // than matches says 2, and one counting tabs rather than tabs says 3.
+                let (na, nb, nc) = ("every-a.txt", "every-b.txt", "every-c.txt");
+                let (fa, fb, fc) = ("foo bar foo\n", "one foo\ntwo foo three\n", "foo untouched\n");
+                let (ta, tb) = ("baz bar baz\n", "one baz\ntwo baz three\n");
+                let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                let at = |app: &BigTextApp, name: &str| -> Option<usize> {
+                    app.docs.iter().position(|d| {
+                        d.path.as_deref().and_then(|p| p.file_name()) == Some(OsStr::new(name))
+                    })
+                };
+                let text = |app: &BigTextApp, name: &str| -> Option<String> {
+                    let i = at(app, name)?;
+                    let d = &app.docs[i];
+                    let n = d.buf.len();
+                    let b = d.buf.read(0..n).map(|b| b.to_vec()).unwrap_or_default();
+                    Some(String::from_utf8_lossy(&b).to_string())
+                };
+                if c.first() {
+                    for (name, txt) in [(na, fa), (nb, fb), (nc, fc)] {
+                        std::fs::write(c.file(name), txt).ok();
+                        app.open_path(c.file(name));
+                    }
+                    app.notice = None;
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let ready = |app: &BigTextApp, name: &str| -> bool {
+                    at(app, name).is_some_and(|i| app.docs[i].is_ready())
+                };
+                if !(ready(app, na) && ready(app, nb) && ready(app, nc)) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    // The read-only tab is the third one opened, but the toggle asks of the active
+                    // document, so the tab is made active before it is refused its edits.
+                    if let Some(i) = at(app, nc) {
+                        app.active = i;
+                    }
+                    app.run(&ctx, Cmd::ReadOnly);
+                    app.search.query = Default::default();
+                    app.search.query.pattern = "foo".into();
+                    app.search.replace_with = "baz".into();
+                    // The sweep asks of every tab that takes edits, and earlier steps can leave
+                    // tabs open, so the summary is counted over what is really on the bar rather
+                    // than over this step's own fixtures: four matches on two tabs, plus each
+                    // other tab's non-overlapping reads of the word.
+                    let mut hits = 4usize;
+                    let mut tabs = 2usize;
+                    for d in app.docs.iter() {
+                        let name = d
+                            .path
+                            .as_deref()
+                            .and_then(|p| p.file_name())
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        if name == nc {
+                            if d.editable() {
+                                return Step::Fail("the read-only tab still took edits".into());
+                            }
+                            continue;
+                        }
+                        if name == na || name == nb {
+                            if !d.editable() || !d.is_ready() {
+                                return Step::Fail(format!("the step's own tab {name} was skipped"));
+                            }
+                            continue;
+                        }
+                        if !d.editable() || !d.is_ready() || d.save_job.is_some() {
+                            continue;
+                        }
+                        let n = d.buf.len();
+                        let b = d.buf.read(0..n).map(|b| b.to_vec()).unwrap_or_default();
+                        let h = String::from_utf8_lossy(&b).to_lowercase().matches("foo").count();
+                        hits += h;
+                        tabs += usize::from(h > 0);
+                    }
+                    app.replace_every_tab();
+                    if app.replace_every.is_none() {
+                        let why = app.notice.as_ref().map(|n| n.text.clone());
+                        return Step::Fail(format!("the sweep refused to start: {why:?}"));
+                    }
+                    c.copied.clear();
+                    c.copied.push(hits.to_string());
+                    c.copied.push(tabs.to_string());
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    let want = format!(
+                        "Replaced {} matches on {} tabs",
+                        c.copied.first().cloned().unwrap_or_default(),
+                        c.copied.get(1).cloned().unwrap_or_default()
+                    );
+                    match app.notice.as_ref().map(|n| n.text.clone()).as_deref() {
+                        None => {
+                            return if over(c, 15) {
+                                Step::Fail("the sweep never answered".into())
+                            } else {
+                                Step::Wait
+                            }
+                        }
+                        Some(s) if s.starts_with(&want) => {}
+                        Some(other) => return Step::Fail(format!("the summary said {other:?}")),
+                    }
+                    if let Some(e) = app.test_take_error() {
+                        return Step::Fail(format!("the sweep errored: {e}"));
+                    }
+                    if text(app, na).as_deref() != Some(ta) || text(app, nb).as_deref() != Some(tb) {
+                        return Step::Fail(format!(
+                            "the sweep left {:?} and {:?}",
+                            text(app, na),
+                            text(app, nb)
+                        ));
+                    }
+                    if text(app, nc).as_deref() != Some(fc) {
+                        return Step::Fail(format!(
+                            "the read-only tab was rewritten: {:?}",
+                            text(app, nc)
+                        ));
+                    }
+                    app.notice = None;
+                    // Each tab keeps its own undo step: taking one tab back has to leave its
+                    // neighbour replaced, which is what the next mark reads.
+                    if let Some(i) = at(app, na) {
+                        app.active = i;
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if text(app, na).as_deref() != Some(fa) {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the undo of a tab left {:?}", text(app, na)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if text(app, nb).as_deref() != Some(tb) {
+                        return Step::Fail(format!(
+                            "undoing one tab undid another: {:?}",
+                            text(app, nb)
+                        ));
+                    }
+                    // The tabs go away unmodified on disk, and the panel is left with no query,
+                    // so no step that runs after this one inherits the sweep or its search.
+                    for name in [na, nb, nc] {
+                        if let Some(i) = at(app, name) {
+                            let id = app.docs[i].id;
+                            app.close_tab(id, true);
+                        }
+                    }
+                    app.search.query = Default::default();
+                    app.search.replace_with.clear();
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    return check(
+                        error.is_none() && !confirm,
+                        format!("sweep error {error:?}, confirm {confirm}"),
+                    );
+                }
+                Step::Fail(format!("mark {}", c.mark))
+            }),
+        );
+        s(
             "search in a block: the Sel toggle keeps Find next, the counter, Find All and Replace All inside the region that was selected",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

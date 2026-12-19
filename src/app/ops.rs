@@ -228,6 +228,15 @@ pub(crate) fn stale_words(stale: Stale, file: &str) -> String {
     }
 }
 
+/// The on-every-tab replace that is waiting on its workers: the tabs still owed an answer, what
+/// the answered ones replaced, and how many of them did anything.
+#[derive(Default)]
+pub struct ReplaceEvery {
+    pub docs: Vec<u64>,
+    pub hits: usize,
+    pub tabs: usize,
+}
+
 impl BigTextApp {
     pub(crate) fn save(&mut self, save_as: bool) {
         self.save_with(save_as, None);
@@ -698,6 +707,7 @@ impl BigTextApp {
     }
 
     pub(super) fn on_job_failed(&mut self, doc: u64, msg: Option<String>) {
+        self.every_answered(doc, 0);
         if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
             d.save_job = None;
             d.close_after_save = false;
@@ -811,18 +821,142 @@ impl BigTextApp {
         });
     }
 
-    pub(super) fn on_replace_batch(&mut self, doc: u64, version: u64, batch: Batch, count: usize) {
-        let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
+    /// Search → Replace all in every tab: the panel's pattern and replacement asked of every tab
+    /// that takes edits, each through the same worker, guard and undo step that Replace All uses.
+    /// The block of the Sel toggle belongs to the tab the person is standing on, so the run goes
+    /// over every tab whole, which is what doing one cleanup to a dozen files at once means.
+    pub(crate) fn replace_every_tab(&mut self) {
+        if self.search.query.pattern.is_empty() {
+            self.search.status = tr("Type what to find first.").into();
             return;
+        }
+        // Every matcher is compiled and every tab measured before a worker is asked, because a
+        // pattern that cannot be read found on the third tab would leave the first two changed.
+        let mut jobs = Vec::new();
+        for i in 0..self.docs.len() {
+            let d = &self.docs[i];
+            if !d.editable() || !d.is_ready() || d.save_job.is_some() {
+                continue;
+            }
+            match self.search.matcher(d.buf.codec) {
+                Ok(m) => jobs.push((i, d.id, m)),
+                Err(e) => {
+                    self.search.status = e;
+                    return;
+                }
+            }
+        }
+        if jobs.len() < 2 {
+            self.notify(
+                tr("Two tabs that take edits are needed to replace on every tab.").to_string(),
+                None,
+            );
+            return;
+        }
+        self.replace_every = Some(ReplaceEvery {
+            docs: jobs.iter().map(|(_, id, _)| *id).collect(),
+            ..Default::default()
+        });
+        self.search.status = tr("Replacing on every tab…").into();
+        for (i, id, m) in jobs {
+            let d = &mut self.docs[i];
+            let tpl = Template::new(&self.search.replace_with, self.search.query.regex);
+            let range = 0..d.buf.len();
+            let version = d.version;
+            let cancel = CancelToken::new();
+            let progress = Progress::new(d.buf.len());
+            d.save_job = Some(SaveJob {
+                cancel: cancel.clone(),
+                progress: progress.clone(),
+                label: tr("Counting matches").into(),
+            });
+            let snap = d.buf.snapshot();
+            let tx = self.tx.clone();
+            let waker = self.waker.clone();
+            let (lo, hi) = (range.start, range.end);
+            jobs::spawn("replace-collect", move || {
+                let msg = match replace::collect(
+                    &snap,
+                    &m,
+                    &tpl,
+                    lo..hi,
+                    UNDO_THRESHOLD,
+                    &cancel,
+                    Some(&progress),
+                ) {
+                    Collected::Edits(edits) => {
+                        let count = edits.len();
+                        Msg::ReplaceBatch {
+                            doc: id,
+                            version,
+                            batch: snap.build_batch(&edits),
+                            count,
+                        }
+                    }
+                    Collected::TooMany => Msg::ReplaceTooMany {
+                        doc: id,
+                        version,
+                        matcher: m,
+                        template: tpl,
+                        range: lo..hi,
+                    },
+                    Collected::Cancelled => Msg::JobFailed { doc: id, msg: None },
+                };
+                let _ = tx.send(msg);
+                waker();
+            });
+        }
+    }
+
+    /// Takes one tab's answer to the on-every-tab run: the batch the tab gave, or nothing when the
+    /// tab changed, was cancelled or went to the disk path on its own. The last answer closes the
+    /// run with the count the tabs made between them.
+    fn every_answered(&mut self, doc: u64, n: usize) {
+        let Some(run) = &mut self.replace_every else {
+            return;
+        };
+        let Some(pos) = run.docs.iter().position(|d| *d == doc) else {
+            return;
+        };
+        run.docs.swap_remove(pos);
+        run.hits += n;
+        if n > 0 {
+            run.tabs += 1;
+        }
+        if !run.docs.is_empty() {
+            return;
+        }
+        let ReplaceEvery { hits, tabs, .. } = self.replace_every.take().unwrap_or_default();
+        if hits == 0 {
+            self.search.status = tr("No matches on any tab").into();
+        } else {
+            let msg = trf(
+                "Replaced {n} matches on {m} tabs (Ctrl+Z on each tab takes its part back)",
+                &[("n", &hits.to_string()), ("m", &tabs.to_string())],
+            );
+            self.notify(msg, None);
+        }
+    }
+
+    pub(super) fn on_replace_batch(&mut self, doc: u64, version: u64, batch: Batch, count: usize) {
+        let n = self.replace_batch(doc, version, batch, count);
+        self.every_answered(doc, n);
+    }
+
+    /// The batch as it lands on its tab; the answer is the count the tab took, so the tab-wide run
+    /// can add it up.
+    fn replace_batch(&mut self, doc: u64, version: u64, batch: Batch, count: usize) -> usize {
+        let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
+            return 0;
         };
         d.save_job = None;
         if d.version != version || d.buf.add_len() != batch.add_len() {
             self.search.status = tr("Document changed during replace; nothing replaced").into();
-            return;
+            return 0;
         }
         if count == 0 {
             self.search.status = tr("No matches").into();
-            return;
+            return 0;
         }
         let (s, _) = d.selection();
         let before = d.buf.len();
@@ -838,6 +972,7 @@ impl BigTextApp {
             "Replaced {n} matches (undo with Ctrl+Z)",
             &[("n", &count.to_string())],
         );
+        count
     }
 
     pub(super) fn on_replace_too_many(
@@ -848,6 +983,9 @@ impl BigTextApp {
         template: Template,
         range: std::ops::Range<u64>,
     ) {
+        // The tab-wide count closes on this answer even though the tab's own work goes on through
+        // the disk path, which keeps its own notice.
+        self.every_answered(doc, 0);
         let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
             return;
         };

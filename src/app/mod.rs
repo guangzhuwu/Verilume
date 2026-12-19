@@ -558,6 +558,8 @@ pub struct BigTextApp {
     pub insert_time: insert_date::InsertTimeUi,
     /// Edit → Text → Sort by column…: which field of the line decides the order.
     pub sort_col: sort_column::SortColUi,
+    /// Search → Replace all in every tab: the run waiting on its workers, if one is going.
+    pub replace_every: Option<ops::ReplaceEvery>,
     pub saved_ui: saved_searches::SavedUi,
     /// Edit → Macros: what the recorder gathered and how often a play runs it.
     pub macro_ui: macros::Recorder,
@@ -1149,6 +1151,7 @@ impl BigTextApp {
             run_cmd: Default::default(),
             insert_time: Default::default(),
             sort_col: Default::default(),
+            replace_every: None,
             saved_ui: saved_searches::SavedUi::default(),
             macro_ui: macros::Recorder::default(),
             text_job: 0,
