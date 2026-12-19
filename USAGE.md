@@ -63,7 +63,7 @@ bigtext-cli diff-dir A B [--by content|size] [--names '*.c;*.h'] [-i] [--hidden]
 bigtext-cli only-in A B [-t] [--mask RE]                       lines of A nowhere in B
 bigtext-cli diff-table A B --on COL                            tables compared by key
 bigtext-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT]   JSON Lines records compared by key
-bigtext-cli sort [-r] [-n] [-i] [-u] FILE / uniq [-c] FILE     any size, through temp runs
+bigtext-cli sort [-r] [-n] [-i] [-u] [-k FIELD [-t SEP]] FILE / uniq [-c] FILE    any size, through temp runs; -k orders by one column
 bigtext-cli transform --op upper|lower|trim|ansi|tabs FILE     text operations, streamed
 bigtext-cli format FILE [--style pretty|minify]                JSON formatting, streamed
 bigtext-cli stats FILE...                                      size, lines, encoding, first/last time

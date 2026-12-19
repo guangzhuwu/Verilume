@@ -7,6 +7,20 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **A sort that reads one column** (`bigtext-cli sort -k FIELD [-t SEP]`): the lines of a log, a
+  `df`-style listing or a comma file are ordered by the field that matters rather than by their first
+  byte, which is what `sort -k` has always meant and what the whole-line sort cannot answer — a column
+  of sizes comes out 10, 2, 33 because the names lead. Fields count from 1 and are cut at `-t SEP` (one
+  character, `tab` for a tab), or at runs of blanks when no separator is given, so an aligned listing
+  sorts the way it looks; `-n` reads the column for a number, `-r` and `-i` keep their meaning, and
+  equal fields fall back to the line as a whole so that rerunning the command answers the same way. A
+  line the column was never found in stands at the end whichever way the run goes, the same answer a
+  numeric sort gives a line without a number, because putting the lines that answer no question at the
+  top is how a triage list gets read wrong. The rule is read through temporary runs as every other sort
+  is, so the column order of a file that does not fit in memory is the same order. A unit test takes a
+  comma column, the same column read for numbers, an aligned listing, a line with no such column and a
+  batch merged from runs of one line each; the command's own test covers the flags, `-k 0`, a separator
+  with nothing in it and a `-t` given on its own.
 - **The batch that went wrong goes back** (**File → Undo the last rename**): the names a run of Rename
   files… wrote are remembered with the name each file stood under before, and this command walks them
   back in the reverse order, so a file inside a folder the batch renamed comes out of it before the

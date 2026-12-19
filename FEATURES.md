@@ -237,7 +237,12 @@ keyboard shortcuts.
 - **Sorting files of any size**: with nothing selected, Sort lines and Remove duplicate lines on a
   document over 64 MB sort it through temporary runs and a k-way merge and replace it on disk;
   **Count duplicate lines…** opens each line with its count, most frequent first, as a table.
-  `bigtext-cli sort [-r] [-n] [-i] [-u]` and `uniq [-c]` do the same.
+  `bigtext-cli sort [-r] [-n] [-i] [-u] [-k FIELD [-t SEP]]` and `uniq [-c]` do the same. **-k** orders
+  each line by one column instead of by its first byte, which is the whole point of sorting a log or a
+  `df`-style listing: fields count from 1, they are cut at **-t** (a single character, `tab` for a tab,
+  and blanks otherwise, where a run of spaces or tabs separates one field from the next), `-n` reads the
+  column for a number so ten comes after three, and a line without that column stands at the end of the
+  run whichever way it goes.
 - **Run a command on the text** (Edit → Run command on selection…, Ctrl+Shift+R): `sort | uniq
   -c`, `jq .` or `python fix.py` gets the selection or the document on its standard input, and
   its output replaces the selection (one undo step), opens in a new tab or only its exit code is

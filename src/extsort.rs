@@ -28,6 +28,16 @@ pub enum SortMode {
     Count,
 }
 
+/// The one field of a line that a batch is ordered by, counted the way `sort -k` counts it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Key {
+    /// Which field, from 1.
+    pub field: usize,
+    /// The character lines are cut at. A space or a tab cuts at runs of itself, so a column-aligned
+    /// listing and a line with doubled separators both give the same field.
+    pub sep: char,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SortSpec {
     pub reverse: bool,
@@ -37,6 +47,48 @@ pub struct SortSpec {
     pub mode: SortMode,
     /// Counts as UTF-8 CSV (`count,line` with a header) rather than `count<TAB>line`.
     pub counts_csv: bool,
+    /// By one field of each line rather than by the whole line, which is what turns a sort of log and
+    /// listing text into ordering by the column that matters. Equal keys still fall back to the whole
+    /// line, and a line that has no such field goes last rather than being guessed at.
+    pub key: Option<Key>,
+}
+
+/// The field a [`Key`] asks for, with its blanks taken off the ends.
+fn field_of(s: &str, k: Key) -> Option<&str> {
+    // Field one is what `sort -k1` means; a number below it is refused where the request is read.
+    let nth = k.field.checked_sub(1)?;
+    let blank = k.sep == ' ' || k.sep == '\t';
+    s.split(k.sep)
+        .filter(|p| !blank || !p.trim().is_empty())
+        .nth(nth)
+        .map(str::trim)
+}
+
+/// How two key texts order under the rest of the rule, and whether that answer is already final: a
+/// field with no number belongs at the end of the run reversed or not, which is what the numeric read
+/// of a whole line already says, and reversing it would put the lines that answer no question first.
+fn key_order(spec: &SortSpec, a: &str, b: &str) -> (Ordering, bool) {
+    if !spec.numeric {
+        return (text_order(a, b, spec.ignore_case), false);
+    }
+    match (leading_number(a), leading_number(b)) {
+        (Some(p), Some(q)) => (
+            p.total_cmp(&q)
+                .then_with(|| text_order(a, b, spec.ignore_case)),
+            false,
+        ),
+        (Some(_), None) => (Ordering::Less, true),
+        (None, Some(_)) => (Ordering::Greater, true),
+        (None, None) => (text_order(a, b, spec.ignore_case), false),
+    }
+}
+
+fn text_order(a: &str, b: &str, ignore_case: bool) -> Ordering {
+    if ignore_case {
+        a.to_lowercase().cmp(&b.to_lowercase())
+    } else {
+        a.cmp(b)
+    }
 }
 
 fn leading_number(s: &str) -> Option<f64> {
@@ -52,17 +104,33 @@ fn leading_number(s: &str) -> Option<f64> {
 /// How two lines (raw bytes in `codec`) compare under `spec`.
 fn compare(codec: &Codec, spec: &SortSpec, a: &[u8], b: &[u8]) -> Ordering {
     let rev = |o: Ordering| if spec.reverse { o.reverse() } else { o };
-    if codec.enc == crate::encoding::Encoding::Utf8 && !spec.numeric && !spec.ignore_case {
+    if codec.enc == crate::encoding::Encoding::Utf8
+        && !spec.numeric
+        && !spec.ignore_case
+        && spec.key.is_none()
+    {
         return rev(a.cmp(b));
     }
     let (x, y) = (codec.decode_lossy(a), codec.decode_lossy(b));
-    let by_text = || {
-        if spec.ignore_case {
-            x.to_lowercase().cmp(&y.to_lowercase())
-        } else {
-            x.cmp(&y)
-        }
-    };
+    let by_text = || text_order(&x, &y, spec.ignore_case);
+    // One field decides the order, and the line as a whole settles what that field cannot.
+    if let Some(k) = spec.key {
+        return match (field_of(&x, k), field_of(&y, k)) {
+            (None, None) => rev(by_text()),
+            // A line the field was never found in stands at the end whichever way the run goes, which
+            // is the answer a line without a number gets from a numeric sort.
+            (None, Some(_)) => Ordering::Greater,
+            (Some(_), None) => Ordering::Less,
+            (Some(p), Some(q)) => {
+                let (o, fixed) = key_order(spec, p, q);
+                let o = if fixed { o } else { rev(o) };
+                match o {
+                    Ordering::Equal => rev(by_text()),
+                    settled => settled,
+                }
+            }
+        };
+    }
     if !spec.numeric {
         return rev(by_text());
     }
@@ -539,6 +607,126 @@ mod tests {
         assert_eq!(
             sort_runs(&b, SortSpec::default(), b"\n", &mut Vec::new(), &c, None, 8).unwrap(),
             None
+        );
+    }
+
+    /// Ordered by one column of each line, which is what makes a log or a listing sortable at all.
+    #[test]
+    fn a_sort_can_take_its_order_from_one_field_of_the_line() {
+        let text = "bob,3,x\nann,10,y\ncid,1,z\n";
+        let by = |spec: SortSpec| -> Vec<String> {
+            sorted(text, spec, usize::MAX)
+                .lines()
+                .map(str::to_string)
+                .collect()
+        };
+        let col = |field: usize| Key { field, sep: ',' };
+        // Without a column the line is read from its first byte, so this is an order of names.
+        assert_eq!(by(SortSpec::default()), ["ann,10,y", "bob,3,x", "cid,1,z"]);
+        assert_eq!(
+            by(SortSpec {
+                key: Some(col(2)),
+                ..Default::default()
+            }),
+            ["cid,1,z", "ann,10,y", "bob,3,x"]
+        );
+        // The column read as a number, so ten is after three rather than before it.
+        assert_eq!(
+            by(SortSpec {
+                key: Some(col(2)),
+                numeric: true,
+                ..Default::default()
+            }),
+            ["cid,1,z", "bob,3,x", "ann,10,y"]
+        );
+        assert_eq!(
+            by(SortSpec {
+                key: Some(col(2)),
+                numeric: true,
+                reverse: true,
+                ..Default::default()
+            }),
+            ["ann,10,y", "bob,3,x", "cid,1,z"]
+        );
+        // Equal fields are settled by the line itself, which is what makes the run repeatable.
+        let same = "zed,4,b\nann,4,a\nmike,4,c\n";
+        assert_eq!(
+            sorted(
+                same,
+                SortSpec {
+                    key: Some(col(2)),
+                    ..Default::default()
+                },
+                usize::MAX
+            )
+            .lines()
+            .collect::<Vec<_>>(),
+            ["ann,4,a", "mike,4,c", "zed,4,b"]
+        );
+        // A line with no such field is not guessed at: it stands at the end, reversed or not.
+        let short = "a,9\nb\nc,1\n";
+        for rev in [false, true] {
+            let got = sorted(
+                short,
+                SortSpec {
+                    key: Some(col(2)),
+                    reverse: rev,
+                    ..Default::default()
+                },
+                usize::MAX,
+            );
+            let lines: Vec<&str> = got.lines().collect();
+            assert_eq!(
+                lines.last(),
+                Some(&"b"),
+                "reverse {rev} put the short line elsewhere"
+            );
+            assert_eq!(lines.len(), 3);
+        }
+        // A column-aligned listing, where runs of blanks rather than one character divide the fields:
+        // the blanks a line starts with do not shift the count, and a heading with no number in the
+        // column is a line the column says nothing about.
+        let wide = "  30  beta\n 9 alpha\n  20 gamma\n size name\n";
+        assert_eq!(
+            sorted(
+                wide,
+                SortSpec {
+                    key: Some(Key { field: 1, sep: ' ' }),
+                    numeric: true,
+                    ..Default::default()
+                },
+                usize::MAX,
+            )
+            .lines()
+            .collect::<Vec<_>>(),
+            [" 9 alpha", "  20 gamma", "  30  beta", " size name"]
+        );
+        assert_eq!(
+            sorted(
+                wide,
+                SortSpec {
+                    key: Some(Key { field: 2, sep: ' ' }),
+                    ..Default::default()
+                },
+                usize::MAX,
+            )
+            .lines()
+            .collect::<Vec<_>>(),
+            [" 9 alpha", "  30  beta", "  20 gamma", " size name"]
+        );
+        // The same rule through temporary runs of one line each, which merges rather than sorts.
+        assert_eq!(
+            sorted(
+                text,
+                SortSpec {
+                    key: Some(col(2)),
+                    ..Default::default()
+                },
+                1
+            )
+            .lines()
+            .collect::<Vec<_>>(),
+            ["cid,1,z", "ann,10,y", "bob,3,x"]
         );
     }
 }

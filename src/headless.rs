@@ -275,10 +275,14 @@ COMMAND --help (or -h) prints only that command's part of this help;
         without a date is on --from's day), found by binary search in a time-
         ordered log; --with-header puts line 1 first. Exit code 1 when nothing
         is in the range.
-  sort [-r] [-n] [-i] [-u] FILE [-o OUT]
+  sort [-r] [-n] [-i] [-u] [-k FIELD [-t SEP]] FILE [-o OUT]
         The lines sorted (-r reversed, -n by the number at their start, -i
         ignoring case, -u each once), of a file of any size (temporary runs
-        and a merge).
+        and a merge). -k orders by one column of each line rather than by the
+        line as a whole, counting fields from 1 and cutting at -t SEP (blanks
+        when it is not given, which stand for a run of spaces or tabs); equal
+        fields fall back to the whole line and a line without that field
+        comes last.
   uniq [-c] FILE [-o OUT]
         Each line once, sorted; with -c, count<TAB>line, most frequent first.
   transform --op upper|lower|trim|ansi|tabs|untabs FILE [-o OUT]
@@ -5589,8 +5593,12 @@ fn cmd_slice(args: &[String], out: &mut dyn Write) -> Res<i32> {
 }
 
 fn cmd_sort(args: &[String], out: &mut dyn Write, uniq: bool) -> Res<i32> {
-    use crate::extsort::{SortMode, SortSpec};
-    let a = Args::parse(args, &["-r", "-n", "-i", "-u", "-c"], &["-o", "--output"])?;
+    use crate::extsort::{Key, SortMode, SortSpec};
+    let a = Args::parse(
+        args,
+        &["-r", "-n", "-i", "-u", "-c"],
+        &["-o", "--output", "-k", "--column", "-t", "--sep"],
+    )?;
     let [file] = &a.rest[..] else {
         return fail("needs FILE");
     };
@@ -5599,12 +5607,38 @@ fn cmd_sort(args: &[String], out: &mut dyn Write, uniq: bool) -> Res<i32> {
         (true, false, _) | (false, _, true) => SortMode::Unique,
         _ => SortMode::Sort,
     };
+    // One column of each line rather than the line as a whole, counted the way `sort -k` counts it and
+    // cut at blanks unless a separator is given, because the columns of a listing are made of spaces.
+    let column = match (a.opt(&["-k", "--column"]), a.opt(&["-t", "--sep"])) {
+        (None, None) => None,
+        (None, Some(v)) => {
+            return fail(format!(
+                "-t is only read with a field to cut: give -k, as in -k 2 -t {v}"
+            ))
+        }
+        (Some(v), sep) => {
+            let field: usize = match v.trim().parse() {
+                Ok(n) if n > 0 => n,
+                _ => return fail(format!("-k wants a field number from 1: {v}")),
+            };
+            let sep = match sep {
+                None => ' ',
+                Some("") => return fail("-t wants the character lines are cut at"),
+                Some(s) => match s.trim() {
+                    "\\t" | "tab" => '\t',
+                    c => c.chars().next().unwrap_or(' '),
+                },
+            };
+            Some(Key { field, sep })
+        }
+    };
     let spec = SortSpec {
         reverse: a.flag(&["-r"]),
         numeric: a.flag(&["-n"]),
         ignore_case: a.flag(&["-i"]),
         mode,
         counts_csv: false,
+        key: column,
     };
     let (buf, det) = open(Path::new(file))?;
     let snap = buf.snapshot();
@@ -9929,6 +9963,31 @@ mod tests {
             run_args(&["uniq", "-c", &f]).1,
             "2\tapple\n1\t10\n1\t9\n1\tpear\n"
         );
+        // One column of each line, with the separator given and, for a listing, without one.
+        let t = file(&d, "c.txt", b"bob,3,x\nann,10,y\ncid,1,z\n");
+        assert_eq!(
+            run_args(&["sort", "-k", "2", "-t", ",", &t]).1,
+            "cid,1,z\nann,10,y\nbob,3,x\n"
+        );
+        assert_eq!(
+            run_args(&["sort", "-k", "2", "-t", ",", "-n", &t]).1,
+            "cid,1,z\nbob,3,x\nann,10,y\n"
+        );
+        let w = file(&d, "w.txt", b"   30  beta\n    9  alpha\n");
+        assert_eq!(
+            run_args(&["sort", "-k", "1", "-n", &w]).1,
+            "    9  alpha\n   30  beta\n"
+        );
+        // A field counted from zero, a separator with nothing in it and a column asked for on its own
+        // are refused rather than guessed at.
+        for bad in [
+            vec!["sort", "-k", "0", "-t", ",", &t],
+            vec!["sort", "-k", "x", &t],
+            vec!["sort", "-t", ",", &t],
+            vec!["sort", "-k", "2", "-t", "", &t],
+        ] {
+            assert_eq!(run_args(&bad).0, 2, "{bad:?}");
+        }
     }
 
     #[test]
