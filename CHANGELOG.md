@@ -769,6 +769,16 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **Windows did not offer BigText for the project files it opens**: the installer registered `.txt`,
+  `.log`, `.csv`, `.sql` and `.json` under "Open with", but not `.session` — the one extension whose
+  double-click BigText answers differently from every other file, opening the folder, the tabs, the
+  positions and the filters the project kept instead of showing the file as text. Explorer therefore
+  hid the program that wrote the file from exactly the files a person most wants to reopen, reachable
+  only through the optional all-files context menu entry. `.session` is registered beside the other
+  types now, in both the application's own `SupportedTypes` and the extension's `OpenWithProgids`, and
+  the value is removed on uninstall like the others. The added lines differ from the registered ones
+  in the extension only; Inno Setup's compiler does not run on macOS, so the file was not machine
+  checked here, and the Windows installer job verifies it at the next build.
 - **A batch of renames could not be run twice over the same folder**: the answer to "where does this file
   stand after that run" was built by joining the rest of the old path onto the new name, and for the
   renamed file itself that rest is nothing — which `join` writes as a separator hanging off the end.

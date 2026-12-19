@@ -52,9 +52,12 @@ Root: HKA; Subkey: "Software\Classes\Applications\bigtext.exe\SupportedTypes"; V
 Root: HKA; Subkey: "Software\Classes\Applications\bigtext.exe\SupportedTypes"; ValueType: string; ValueName: ".csv"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\bigtext.exe\SupportedTypes"; ValueType: string; ValueName: ".sql"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\bigtext.exe\SupportedTypes"; ValueType: string; ValueName: ".json"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\bigtext.exe\SupportedTypes"; ValueType: string; ValueName: ".session"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: string; ValueName: "Applications\bigtext.exe"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.log\OpenWithProgids"; ValueType: string; ValueName: "Applications\bigtext.exe"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.csv\OpenWithProgids"; ValueType: string; ValueName: "Applications\bigtext.exe"; ValueData: ""; Flags: uninsdeletevalue
+; A .session file is not text to open but the project itself, so it belongs in "Open with" next to the formats the program reads.
+Root: HKA; Subkey: "Software\Classes\.session\OpenWithProgids"; ValueType: string; ValueName: "Applications\bigtext.exe"; ValueData: ""; Flags: uninsdeletevalue
 ; Explorer context menu for any file
 Root: HKA; Subkey: "Software\Classes\*\shell\BigText"; ValueType: string; ValueData: "Open with BigText"; Tasks: contextmenu; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\*\shell\BigText"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\bigtext.exe"; Tasks: contextmenu

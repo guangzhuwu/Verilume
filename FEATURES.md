@@ -1222,7 +1222,7 @@ keyboard shortcuts.
   bookmarks, pins, filters and highlights under a name; **Open a project file…** and **Keep in a
   file…** there keep the same thing in a `.session` file of the folder being worked on instead, so a
   project travels with its data, can be versioned beside it and opens with
-  `bigtext path/to/work.session` — the
+  `bigtext path/to/work.session` or a double-click in the file manager — the
   window then names itself for that file and **Update** writes what is open now back into it;
   **Edit → Copy file:line** (Ctrl+Shift+C) for `bigtext path:line`.
 - **Recent files and session restore**: tabs, positions, bookmarks and settings come back on
