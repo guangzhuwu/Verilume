@@ -15908,6 +15908,145 @@ r-2
             }),
         );
         s(
+            "macros: playing on every tab runs the steps on each file that takes edits, as one undo step per file, and returns to the tab the person was on",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use bigtext::textops::Op;
+                let names = ["macro-all-a.txt", "macro-all-b.txt", "macro-all-c.txt"];
+                let fixture = "alpha\nbravo\ncharlie\ndelta\n";
+                // The whole document with its lines upside down, which is what the steps of this
+                // macro leave on a file that held the fixture, and what they take back again.
+                let rev = "delta\ncharlie\nbravo\nalpha\n";
+                let id_of = |app: &BigTextApp, name: &str| {
+                    app.docs
+                        .iter()
+                        .find(|d| {
+                            d.path.as_deref().and_then(|p| p.file_name())
+                                == Some(std::ffi::OsStr::new(name))
+                        })
+                        .map(|d| d.id)
+                };
+                let text_of = |app: &mut BigTextApp, name: &str| -> Option<String> {
+                    let id = id_of(app, name)?;
+                    let d = app.docs.iter().find(|d| d.id == id)?;
+                    let n = d.buf.len();
+                    let b = d.buf.read(0..n).map(|b| b.to_vec()).unwrap_or_default();
+                    Some(String::from_utf8_lossy(&b).to_string())
+                };
+                let groups_of = |app: &BigTextApp, name: &str| -> Option<usize> {
+                    let id = id_of(app, name)?;
+                    Some(app.docs.iter().find(|d| d.id == id)?.undo.len())
+                };
+                if c.first() {
+                    for n in names {
+                        std::fs::write(c.file(n), fixture).ok();
+                    }
+                    for n in names {
+                        app.open_path(c.file(n));
+                    }
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    // Three files to work on, the last of them the tab the person is standing on.
+                    let took = app.docs.iter().filter(|d| d.editable()).count();
+                    let texts = names.map(|n| text_of(app, n).unwrap_or_default());
+                    if took < 3 || texts.iter().any(|t| t != fixture) {
+                        return Step::Fail(format!("took {took} of {texts:?}"));
+                    }
+                    app.run(&ctx, Cmd::MacroRecord);
+                    app.run(&ctx, Cmd::SelectAll);
+                    app.run(&ctx, Cmd::Text(Op::Reverse));
+                    c.mark = 2;
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if text_of(app, names[2]).as_deref() != Some(rev) {
+                        return Step::Fail(format!(
+                            "the recorded step left {:?}",
+                            text_of(app, names[2])
+                        ));
+                    }
+                    app.run(&ctx, Cmd::MacroRecord);
+                    let steps = app.macro_ui.draft.len();
+                    app.run(&ctx, Cmd::MacroPlayAll);
+                    let began = app.macro_ui.playing();
+                    let home = id_of(app, names[2]);
+                    if steps != 2 || !began || home.is_none() {
+                        return Step::Fail(format!("steps {steps}, began {began}"));
+                    }
+                    c.mark = 3;
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if app.macro_ui.playing() {
+                        return Step::Wait;
+                    }
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    // The two files the run came to were reversed off their fixture, and the file the
+                    // person was on was reversed a second time, which takes its own lines back.
+                    let texts = names.map(|n| text_of(app, n).unwrap_or_default());
+                    let groups = names.map(|n| groups_of(app, n).unwrap_or(0));
+                    let back = app.active_doc().and_then(|d| {
+                        d.path
+                            .as_deref()
+                            .and_then(|p| p.file_name())
+                            .map(|n| n.to_string_lossy().to_string())
+                    });
+                    // Every tab that takes edits at this moment is one the run was asked of, which
+                    // includes the files earlier steps left open in the same window.
+                    let tabs = app.docs.iter().filter(|d| d.editable()).count();
+                    let said = crate::app::i18n::trf(
+                        "Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.",
+                        &[("count", "2"), ("tabs", &tabs.to_string())],
+                    )
+                    .to_string();
+                    let told = app.announcement.as_deref() == Some(said.as_str());
+                    if texts != [rev.to_string(), rev.to_string(), fixture.to_string()]
+                        || groups != [1, 1, 2]
+                        || back.as_deref() != Some(names[2])
+                        || !told
+                        || error.is_some()
+                        || confirm
+                    {
+                        return Step::Fail(format!(
+                            "{texts:?}, groups {groups:?}, back {back:?}, told {told} of {:?}, error {error:?}, confirm {confirm}",
+                            app.announcement
+                        ));
+                    }
+                    // One Ctrl+Z takes the run of the tab it stands on back, and no other file's.
+                    app.run(&ctx, Cmd::Undo);
+                    let left = doc(app).undo.len();
+                    if left != 1 {
+                        return Step::Fail(format!("the undo left {left} groups"));
+                    }
+                    c.mark = 4;
+                    return Step::Wait;
+                }
+                // The file the person was on is back to what the run of the recording left it with,
+                // while the two the run came from keep the play one Ctrl+Z away.
+                let texts = names.map(|n| text_of(app, n).unwrap_or_default());
+                let groups = names.map(|n| groups_of(app, n).unwrap_or(0));
+                for name in names {
+                    if let Some(id) = id_of(app, name) {
+                        app.close_tab(id, true);
+                    }
+                }
+                app.macro_ui = crate::app::macros::Recorder::default();
+                check(
+                    texts == [rev.to_string(), rev.to_string(), rev.to_string()]
+                        && groups == [1, 1, 1],
+                    format!("{texts:?} of {groups:?}"),
+                )
+            }),
+        );
+        s(
             "large copy (6 MB) runs on a worker",
             Box::new(|app, c| {
                 if c.first() {

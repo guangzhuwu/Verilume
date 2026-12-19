@@ -2232,4 +2232,9 @@ pub static ES: &[(&str, &str)] = &[
     ("{key} plays “{name}”.", "{key} reproduce «{name}»."),
     ("“{name}” has no key of its own.", "«{name}» no tiene tecla propia."),
     ("A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "La tecla de una macro es una función o una combinación con Ctrl o Alt, para que escribir siga escribiendo."),
+    ("Play on every tab", "Reproducir en todas las pestañas"),
+    ("Runs the steps on each tab that takes edits, as one undo step per tab", "Ejecuta los pasos en cada pestaña editable como un solo paso de deshacer por pestaña"),
+    ("Two tabs that take edits are needed to play a macro on every tab.", "Hacen falta dos pestañas editables para reproducir un macro en todas."),
+    ("Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.", "Reproducidos {count} pasos en {tabs} pestañas. Un Ctrl+Z deshace cada ejecución."),
+    ("Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.", "Reproducidos {count} pasos en {tabs} de {all} pestañas; las demás no lo admiten. Un Ctrl+Z deshace cada ejecución."),
 ];

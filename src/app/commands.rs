@@ -178,6 +178,8 @@ pub enum Cmd {
     MacroRecord,
     /// Edit → Macros: runs the steps gathered, once for each play counted in the submenu (F10).
     MacroPlay,
+    /// Edit → Macros: runs the steps gathered on every tab that takes them, as one undo step each.
+    MacroPlayAll,
     Theme(super::theme::Theme),
     CodeTheme(super::theme::CodeTheme),
     ColourBlind,
@@ -237,7 +239,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 159] = [
+    pub const ALL: [Cmd; 160] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -378,6 +380,7 @@ impl Cmd {
         Cmd::RunCommand,
         Cmd::MacroRecord,
         Cmd::MacroPlay,
+        Cmd::MacroPlayAll,
         Cmd::Highlights,
         Cmd::LevelBar,
         Cmd::ZoomIn,
@@ -545,6 +548,7 @@ impl Cmd {
             Cmd::RunCommand => "Run command on selection…",
             Cmd::MacroRecord => "Record macro",
             Cmd::MacroPlay => "Play macro",
+            Cmd::MacroPlayAll => "Play on every tab",
             Cmd::Timeline => "Time histogram",
             Cmd::TimeGaps => "Find time gaps…",
             Cmd::Patterns => "Message patterns…",
@@ -687,6 +691,7 @@ impl Cmd {
             | Cmd::RunCommand
             | Cmd::MacroRecord
             | Cmd::MacroPlay
+            | Cmd::MacroPlayAll
             | Cmd::Text(_) => "Edit",
             Cmd::Find
             | Cmd::Replace
@@ -1390,6 +1395,7 @@ impl BigTextApp {
             Cmd::UnpackDir => self.unpack_dir_open = true,
             Cmd::MacroRecord => self.toggle_recording(),
             Cmd::MacroPlay => self.play_draft(ctx),
+            Cmd::MacroPlayAll => self.play_all_tabs(ctx),
             Cmd::Text(op) => self.text_op(op),
         }
     }
@@ -1599,6 +1605,14 @@ impl BigTextApp {
             }
             Cmd::MacroPlay => {
                 !self.macro_ui.on && !self.macro_ui.playing() && !self.macro_ui.draft.is_empty()
+            }
+            // The run wants a second file to work on: one tab is what plain play already does, and
+            // a tab that is read-only, opened as hex or still loading takes no play at all.
+            Cmd::MacroPlayAll => {
+                !self.macro_ui.on
+                    && !self.macro_ui.playing()
+                    && !self.macro_ui.draft.is_empty()
+                    && self.docs.iter().filter(|d| d.editable()).count() > 1
             }
             _ => true,
         }

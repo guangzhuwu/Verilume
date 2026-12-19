@@ -607,6 +607,15 @@ waits for is taken from it, as rebinding a command does, and the message names w
 with the macro, so deleting the macro (or **Reset all** in the shortcuts window) takes it back, and
 the keys are kept with the macros in the settings file.
 
+**Play on every tab** takes the steps you recorded and runs them on each tab that accepts edits, in the
+order of the tab bar, then returns you to the tab you were standing on — the same cleanup on this log
+file, the next one and the one after it, without clicking through them first. The count beside the
+command is per tab, so three tabs at `times` 2 get two plays each. Every tab's run is one undo step of
+its own: Ctrl+Z on a tab takes that tab's run back and leaves the other files where they are. A tab that
+cannot take the run — closed, read-only, opened as hex, or still loading — is passed over rather than
+waited on, and the message at the end says how many tabs took it. The row is greyed until two tabs are
+open that will take edits, because one tab is what **Play macro** already does.
+
 **View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,
 dimmed, so the letters keep their columns — the unprintable escape stands as the caret `cat -v`

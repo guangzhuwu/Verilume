@@ -2232,4 +2232,9 @@ pub static TR: &[(&str, &str)] = &[
     ("{key} plays “{name}”.", "{key}, “{name}” makrosunu çalıştırır."),
     ("“{name}” has no key of its own.", "“{name}” kendi tuşuna sahip değil."),
     ("A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "Bir makro tuşu ya bir işlev tuşudur ya da Ctrl/Alt içerir; böylece yazı yazmaya devam eder."),
+    ("Play on every tab", "Her sekmede oynat"),
+    ("Runs the steps on each tab that takes edits, as one undo step per tab", "Adımları düzenlenebilir her sekmede, sekme başına bir geri al adımı olarak çalıştırır"),
+    ("Two tabs that take edits are needed to play a macro on every tab.", "Bir makroyu tüm sekmelerde oynatmak için düzenlenebilir iki sekme gerekir."),
+    ("Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.", "{count} adım {tabs} sekmede oynatıldı. Her çalıştırmayı tek bir Ctrl+Z geri alır."),
+    ("Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.", "{count} adım {all} sekmenin {tabs} tanesinde oynatıldı; diğerleri kabul etmedi. Her çalıştırmayı tek bir Ctrl+Z geri alır."),
 ];

@@ -2229,4 +2229,9 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("{key} plays “{name}”.", "{key} 播放「{name}」。"),
     ("“{name}” has no key of its own.", "「{name}」沒有自己的按鍵。"),
     ("A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "巨集的按鍵須為功能鍵，或含 Ctrl/Alt 的組合鍵，這樣正常輸入仍然有效。"),
+    ("Play on every tab", "在所有分頁上播放"),
+    ("Runs the steps on each tab that takes edits, as one undo step per tab", "在每個可編輯的分頁上執行這些步驟，每個分頁算作一次復原"),
+    ("Two tabs that take edits are needed to play a macro on every tab.", "在所有分頁上播放巨集需要至少兩個可編輯的分頁。"),
+    ("Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.", "已在 {tabs} 個分頁上播放 {count} 個步驟。按一次 Ctrl+Z 復原各自的一次執行。"),
+    ("Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.", "已在 {all} 個分頁中的 {tabs} 個上播放 {count} 個步驟；其餘分頁無法接受。按一次 Ctrl+Z 復原各自的一次執行。"),
 ];

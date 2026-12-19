@@ -28,6 +28,12 @@ All notable changes to BigText. Each release on
   with. The key gives way to the macro the way it gives way to another command, with a message
   naming what lost it, `Backspace` at the prompt leaves the macro unbound, and the key goes with the
   macro when it is deleted; the bindings are kept with the macros in the settings file.
+  **Play on every tab** runs the recorded steps on each tab that takes edits, in the order of the tab
+  bar, and returns to the tab the person was on: the same cleanup on this log file, the next one and
+  the one after it, without clicking through them. The count of plays is per tab, and each tab's run
+  is one undo step of its own, so Ctrl+Z on a tab takes that tab's run back and leaves the others
+  alone. A tab that cannot take the run — closed, read-only, opened as hex, or still loading — is
+  passed over rather than waited on, and the message at the end says how many tabs took it.
 - **Sorting of the side bar's file tree** (the arrows button above it, next to the collapse one):
   by name, kind, size or date, with reverse order. Folders stay above files, names keep their
   natural order inside a group (`2.txt` before `10.txt`), and the choice is kept with the session.

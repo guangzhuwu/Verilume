@@ -2229,4 +2229,9 @@ pub static ZH: &[(&str, &str)] = &[
     ("{key} plays “{name}”.", "{key} 播放“{name}”。"),
     ("“{name}” has no key of its own.", "“{name}”没有自己的按键。"),
     ("A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "宏命令的按键须是功能键，或带 Ctrl/Alt 的组合键，这样正常输入仍然有效。"),
+    ("Play on every tab", "在所有标签页上播放"),
+    ("Runs the steps on each tab that takes edits, as one undo step per tab", "在每个可编辑的标签页上运行这些步骤，每个标签页算作一次撤销"),
+    ("Two tabs that take edits are needed to play a macro on every tab.", "在所有标签页上播放宏命令需要至少两个可编辑的标签页。"),
+    ("Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.", "已在 {tabs} 个标签页上播放 {count} 个步骤。按一次 Ctrl+Z 撤销各自的一次运行。"),
+    ("Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.", "已在 {all} 个标签页中的 {tabs} 个上播放 {count} 个步骤；其余标签页无法接受。按一次 Ctrl+Z 撤销各自的一次运行。"),
 ];

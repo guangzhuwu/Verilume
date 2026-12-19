@@ -2540,4 +2540,10 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["{key} plays “{name}”.", "{key} проигрывает «{name}».", "{key} makrosi '{name}' ni ijro etadi."],
     ["“{name}” has no key of its own.", "У «{name}» своей клавиши нет.", "{name} makrosining o'z klavishi yo'q."],
     ["A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "Клавиша макроса — функциональная или с Ctrl/Alt, чтобы обычный ввод оставался вводом.", "Makros klavishi funksional klavish yoki Ctrl/Alt bilan bo'ladi, shunda oddiy yozish ishlaydi."],
+    // Playing the recorded steps on every tab at once.
+    ["Play on every tab", "Выполнить на всех вкладках", "Barcha oynalarda ijro etish"],
+    ["Runs the steps on each tab that takes edits, as one undo step per tab", "Выполняет шаги на каждой редактируемой вкладке как одно действие отмены", "Qadamlarni tahrirlanadigan har bir oyna uchun bitta bekor qilish qadami sifatida bajaradi"],
+    ["Two tabs that take edits are needed to play a macro on every tab.", "Чтобы выполнить макрос на всех вкладках, нужны хотя бы две редактируемые вкладки.", "Makrosni barcha oynalarda ijro etish uchun tahrirlanadigan kamida ikki oyna kerak."],
+    ["Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.", "Проиграно шагов: {count} на вкладках: {tabs}. Один Ctrl+Z отменяет каждый прогон.", "{count} qadam {tabs} oynada ijro etildi. Har bir bajarilishni bitta Ctrl+Z ortga qaytaradi."],
+    ["Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.", "Проиграно шагов: {count} на {tabs} из {all} вкладок; остальные не приняли их. Один Ctrl+Z отменяет каждый прогон.", "{count} qadam {all} oynadan {tabs} tasida ijro etildi; qolganlari qabul qilmadi. Har bir bajarilishni bitta Ctrl+Z ortga qaytaradi."],
 ];

@@ -14,6 +14,8 @@
 //! when they were sent — the document would take the first of them and refuse the rest as stale, so
 //! a macro of two plays would have changed the file once.
 
+use std::collections::VecDeque;
+
 use egui::{Key, KeyboardShortcut, RichText};
 
 use super::commands::{capture_modifiers, key_from_string, key_text, pressed_key, Cmd, Keymap};
@@ -68,29 +70,46 @@ struct Run {
     steps: Vec<Cmd>,
     /// Which step of `steps` comes next, wrapping at the end of the sequence.
     at: usize,
-    /// The steps left in the play, counting its repeats.
+    /// The steps left on the tab playing now.
     left: usize,
-    /// Plays, for the notice at the end of the run.
+    /// Plays per tab, for the notice at the end of the run.
     times: i32,
-    /// The undo groups the document had when the play began.
+    /// The undo groups the tab had when its own run began.
     before: usize,
     /// The text operation the run waits an answer for, or None while it may take the next step.
     waiting: Option<u64>,
+    /// The tabs still to take the run, in the order of the tab bar.
+    queue: VecDeque<u64>,
+    /// The tab the steps run on now, which the run switches the view to.
+    doc: Option<u64>,
+    /// The tab the person was on when the run began, which it returns to.
+    home: Option<u64>,
+    /// Tabs played and tabs passed over, for the notice of a run over the open files.
+    played: usize,
+    skipped: usize,
+    /// Whether the run was asked of every tab rather than of the one in front.
+    all: bool,
 }
 
 impl Run {
-    fn new(steps: &[Cmd], times: i32, before: usize) -> Self {
+    fn new(steps: &[Cmd], times: i32, tabs: VecDeque<u64>, home: Option<u64>, all: bool) -> Self {
         Self {
             steps: steps.to_vec(),
             at: 0,
-            left: steps.len() * times as usize,
+            left: 0,
             times,
-            before,
+            before: 0,
             waiting: None,
+            queue: tabs,
+            doc: None,
+            home,
+            played: 0,
+            skipped: 0,
+            all,
         }
     }
 
-    /// The step to run now, or None when the play is through its repeats.
+    /// The step to run now, or None when the tab is through its repeats.
     fn next(&mut self) -> Option<Cmd> {
         if self.left == 0 {
             return None;
@@ -229,6 +248,7 @@ enum Act {
     Save(String),
     Times(i32),
     PlaySaved(usize),
+    PlayAll,
     Delete(usize),
     Bind(String),
 }
@@ -438,6 +458,33 @@ impl BigTextApp {
         self.play(ctx, &m.steps, 1);
     }
 
+    /// Plays the draft on every tab that takes it, which is what the recorded run is for: the same
+    /// operations on this file, the next one and the one after it. The count of plays in the submenu
+    /// is kept per tab, so a tab gets the run of steps as many times as it says.
+    pub(crate) fn play_all_tabs(&mut self, ctx: &egui::Context) {
+        let (steps, times) = (self.macro_ui.draft.clone(), self.macro_ui.times);
+        if steps.is_empty() || !(1..=MAX_PLAYS).contains(&times) || self.macro_ui.playing() {
+            return;
+        }
+        let tabs: VecDeque<u64> = self
+            .docs
+            .iter()
+            .filter(|d| d.editable())
+            .map(|d| d.id)
+            .collect();
+        if tabs.len() < 2 {
+            self.notify(
+                tr("Two tabs that take edits are needed to play a macro on every tab.").to_string(),
+                None,
+            );
+            return;
+        }
+        let home = self.docs.get(self.active).map(|d| d.id);
+        self.macro_ui.playing = true;
+        self.macro_ui.run = Some(Run::new(&steps, times, tabs, home, true));
+        self.tick_play(ctx);
+    }
+
     /// Runs `steps` in order, `times` over, as one undo step. A step whose own conditions are not
     /// met does nothing, as it would from the menu, and the run goes on with the next one.
     fn play(&mut self, ctx: &egui::Context, steps: &[Cmd], times: i32) {
@@ -463,9 +510,9 @@ impl BigTextApp {
             );
             return;
         }
-        let before = self.docs[self.active].undo.len();
+        let id = self.docs[self.active].id;
         self.macro_ui.playing = true;
-        self.macro_ui.run = Some(Run::new(steps, times, before));
+        self.macro_ui.run = Some(Run::new(steps, times, [id].into(), Some(id), false));
         self.tick_play(ctx);
     }
 
@@ -485,13 +532,29 @@ impl BigTextApp {
             run.waiting = None;
         }
         let mut stopped = false;
-        while let Some(cmd) = run.next() {
-            if !self.docs.get(self.active).is_some_and(|d| d.editable()) {
-                // The file went away or turned read-only partway through, so the run stops where it
-                // stands instead of claiming plays it did not make.
+        loop {
+            let on_tab = run
+                .doc
+                .and_then(|id| self.docs.iter().position(|d| d.id == id));
+            let i = match on_tab {
+                Some(i) if run.left > 0 => i,
+                // The tab is through its repeats, or was closed while the run went on, so the run
+                // moves to the next one the queue holds.
+                _ => {
+                    if self.step_tab(&mut run) {
+                        continue;
+                    }
+                    break;
+                }
+            };
+            self.active = i;
+            if !self.docs[i].editable() {
+                // The file went away, turned read-only or began loading partway through the run, so
+                // the run stops where it stands instead of claiming plays it did not make.
                 stopped = true;
                 break;
             }
+            let Some(cmd) = run.next() else { continue };
             self.run(ctx, cmd);
             if self.text_job > self.text_landed {
                 // The step reads and writes the text on a worker, so the one after it waits for the
@@ -505,25 +568,82 @@ impl BigTextApp {
             return;
         }
         self.macro_ui.playing = false;
-        // The run's undo steps are the groups added since it began, however many a step of it made.
-        if let Some(d) = self.docs.get_mut(self.active) {
-            let added = d.undo.len().saturating_sub(run.before);
-            d.merge_undo(added);
+        // The last tab of a run is closed off by the step that found the queue empty, so only a run
+        // that stopped with steps still on the tab it stands on is left to settle here.
+        self.end_tab(&mut run, false);
+        if let Some(h) = run
+            .home
+            .and_then(|id| self.docs.iter().position(|d| d.id == id))
+        {
+            // The person came back to the tab they were on, whichever one the run last touched.
+            self.active = h;
         }
-        if stopped {
-            return;
-        }
-        self.notify(
+        let count = run.steps.len().to_string();
+        let said = if run.all {
+            let tabs = run.played.to_string();
+            if run.skipped == 0 {
+                trf(
+                    "Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.",
+                    &[("count", &count), ("tabs", &tabs)],
+                )
+            } else {
+                let all = (run.played + run.skipped).to_string();
+                trf(
+                    "Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.",
+                    &[("count", &count), ("tabs", &tabs), ("all", &all)],
+                )
+            }
+        } else if run.played == 0 {
+            // The one tab the run had took no step at all, which is what the play refused on.
+            tr("The document is read-only (Edit → Read-only).").to_string()
+        } else {
             trf(
                 "Played {count} steps {times} times. One Ctrl+Z takes the run back.",
-                &[
-                    ("count", &run.steps.len().to_string()),
-                    ("times", &run.times.to_string()),
-                ],
+                &[("count", &count), ("times", &run.times.to_string())],
             )
-            .to_string(),
-            None,
-        );
+        };
+        self.notify(said, None);
+    }
+
+    /// Closes the run's place on the tab it was using: the steps it made there become one undo step,
+    /// and the tab counts as played only when it took the whole of them.
+    fn end_tab(&mut self, run: &mut Run, whole: bool) {
+        let Some(id) = run.doc else { return };
+        run.doc = None;
+        if let Some(i) = self.docs.iter().position(|d| d.id == id) {
+            let added = self.docs[i].undo.len().saturating_sub(run.before);
+            self.docs[i].merge_undo(added);
+        }
+        if whole {
+            run.played += 1;
+        } else {
+            run.skipped += 1;
+        }
+    }
+
+    /// Moves the run onto the next tab of its queue: the tab it was on has its steps merged into one
+    /// undo step, and a tab that was closed, turned read-only or is still loading is passed over
+    /// rather than waited on. False when the queue holds nothing more, which ends the play.
+    fn step_tab(&mut self, run: &mut Run) -> bool {
+        self.end_tab(run, run.left == 0);
+        run.left = 0;
+        run.at = 0;
+        while let Some(id) = run.queue.pop_front() {
+            let Some(i) = self.docs.iter().position(|d| d.id == id) else {
+                run.skipped += 1;
+                continue;
+            };
+            if !self.docs[i].editable() {
+                run.skipped += 1;
+                continue;
+            }
+            run.doc = Some(id);
+            run.before = self.docs[i].undo.len();
+            run.left = run.steps.len() * run.times as usize;
+            self.active = i;
+            return true;
+        }
+        false
     }
     /// Edit → Macros: the recorder, the plays of the steps gathered, and the macros kept by name.
     pub(super) fn macros_menu(&mut self, ui: &mut egui::Ui) {
@@ -588,6 +708,19 @@ impl BigTextApp {
             }
             ui.label(tr("times"));
         });
+        let tabs = self.docs.iter().filter(|d| d.editable()).count();
+        if ui
+            .add_enabled(
+                steps > 0 && !recording && !playing && tabs > 1,
+                egui::Button::new(tr("Play on every tab")),
+            )
+            .on_hover_text(tr(
+                "Runs the steps on each tab that takes edits, as one undo step per tab",
+            ))
+            .clicked()
+        {
+            act = Some(Act::PlayAll);
+        }
         if steps > 0
             && ui
                 .button(tr("Forget the steps"))
@@ -674,6 +807,7 @@ impl BigTextApp {
         match act {
             Act::Toggle => self.toggle_recording(),
             Act::Play => self.play_draft(&ctx),
+            Act::PlayAll => self.play_all_tabs(&ctx),
             Act::Clear => self.macro_ui.draft.clear(),
             Act::Save(name) => self.save_macro(&name),
             Act::Times(n) => self.macro_ui.times = n,
@@ -717,6 +851,7 @@ mod tests {
             Cmd::Paste,
             Cmd::MacroRecord,
             Cmd::MacroPlay,
+            Cmd::MacroPlayAll,
         ] {
             assert!(!recordable(cmd), "{cmd:?} is not a step");
         }
@@ -746,9 +881,24 @@ mod tests {
 
     #[test]
     fn a_play_runs_the_steps_in_order_as_many_times_as_asked() {
-        let mut run = Run::new(&[Cmd::SelectAll, Cmd::DeleteLine], 3, 0);
-        assert_eq!(run.left, 6, "three plays of a macro of two steps");
-        let got: Vec<Cmd> = std::iter::from_fn(|| run.next()).take(4).collect();
+        let run = |times: i32| {
+            Run::new(
+                &[Cmd::SelectAll, Cmd::DeleteLine],
+                times,
+                [1].into(),
+                Some(1),
+                false,
+            )
+        };
+        let mut run = run(3);
+        assert_eq!(run.left, 0, "the tab is taken by the step that opens it");
+        let app_steps = |run: &mut Run| {
+            run.left = run.steps.len() * run.times as usize;
+            std::iter::from_fn(|| run.next())
+                .take(4)
+                .collect::<Vec<Cmd>>()
+        };
+        let got = app_steps(&mut run);
         assert_eq!(
             got,
             vec![
@@ -763,6 +913,30 @@ mod tests {
         assert!(run.next().is_some());
         assert_eq!(run.left, 0);
         assert!(run.next().is_none(), "a finished play takes no more steps");
+    }
+
+    #[test]
+    fn a_run_over_tabs_opens_its_first_tab_before_it_takes_a_step() {
+        // The queue is the tab bar's order, and a tab is opened onto its own count of plays rather
+        // than sharing the one the run began with.
+        let mut run = Run::new(
+            &[Cmd::SelectAll, Cmd::DeleteLine],
+            2,
+            [7, 8, 9].into(),
+            Some(7),
+            true,
+        );
+        assert_eq!(run.queue.len(), 3);
+        assert_eq!(run.played, 0);
+        assert!(
+            run.doc.is_none(),
+            "the first step of the run opens the first tab"
+        );
+        assert_eq!(
+            run.next(),
+            None,
+            "no tab is playing yet, so there is no step to run"
+        );
     }
 
     #[test]
