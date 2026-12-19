@@ -82,6 +82,7 @@ pub mod recovery;
 pub mod remote;
 pub mod rename_all;
 pub mod repair_window;
+pub mod replace_column;
 pub mod replace_in_files;
 pub mod run_command;
 pub mod saved_searches;
@@ -579,6 +580,7 @@ pub struct BigTextApp {
     pub table_compare: Option<table_compare::CompareTablesDialog>,
     pub pivot: Option<pivot::PivotDialog>,
     pub derive: Option<derive_column::DeriveDialog>,
+    pub replace_col: Option<replace_column::ColumnReplaceDialog>,
     pub chart: column_chart::ChartUi,
     pub json_check: json_validate::JsonCheckUi,
     pub json_fields: json_fields_window::JsonFieldsUi,
@@ -1147,6 +1149,7 @@ impl BigTextApp {
             table_compare: None,
             pivot: None,
             derive: None,
+            replace_col: None,
             chart: column_chart::ChartUi::default(),
             json_check: json_validate::JsonCheckUi::default(),
             json_fields: json_fields_window::JsonFieldsUi::default(),
@@ -3704,6 +3707,7 @@ impl eframe::App for BigTextApp {
         self.paste_history_window(&ctx);
         self.pivot_window(&ctx);
         self.derive_window(&ctx);
+        self.replace_col_window(&ctx);
         self.json_fields_window(&ctx);
         self.repair_window(&ctx);
         self.reconcile_window(&ctx);

@@ -628,7 +628,12 @@ impl BigTextApp {
                         if let bigtext::csv::Rewrite::Swap(a, b) = rw {
                             d.table_state.columns_swapped(*a, *b);
                         }
-                        super::i18n::trf("Rewrote all {n} lines; wrote {size} in {secs}s.", &[("n", &f.stats.count.to_string()), ("size", &human_bytes(f.stats.bytes_out)), ("secs", &format!("{secs:.2}"))])
+                        // A column's replace counts the cells it changed, not the lines it copied.
+                        if matches!(rw, bigtext::csv::Rewrite::ReplaceColumn { .. }) {
+                            super::i18n::trf("Replaced in {n} cells; wrote {size} in {secs}s.", &[("n", &f.stats.count.to_string()), ("size", &human_bytes(f.stats.bytes_out)), ("secs", &format!("{secs:.2}"))])
+                        } else {
+                            super::i18n::trf("Rewrote all {n} lines; wrote {size} in {secs}s.", &[("n", &f.stats.count.to_string()), ("size", &human_bytes(f.stats.bytes_out)), ("secs", &format!("{secs:.2}"))])
+                        }
                     }
                     // A Unicode target counts the unreadable bytes, written as U+FFFD; another
                     // counts the characters it lacks, written as '?' (see Transform::Transcode).

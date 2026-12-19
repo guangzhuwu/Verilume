@@ -1011,6 +1011,11 @@ keyboard shortcuts.
   or month), columns by another, counts or sums in the cells (`bigtext-cli pivot`).
 - **Add column…** from an expression over the row (`{price} * {qty}`, `substr({ts}, 0, 10)`,
   `if(…)`, `regex(…)`), previewed as you type (`bigtext-cli derive`).
+- **Replace in this column…** (a column's menu): a pattern's matches inside one column's values become
+  the replacement text and the other columns keep their bytes. Each value is the whole text it is, so
+  `^`, `$` and a whole word are the cell's own edges and `$1` its own group; an empty cell takes a
+  fill. Previewed on the rows on screen, counted in cells changed rather than lines, and written back
+  through the quoting rules, so a value with a comma inside it stays one field.
 - **Chart…** of a column: the distribution of its numbers, times or most frequent texts as bars
   under the table; a bar filters the rows to it.
 - **Check rows…** (a column's menu, or View → Check table rows…): every record with another field

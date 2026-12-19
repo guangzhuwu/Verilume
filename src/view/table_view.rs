@@ -314,6 +314,11 @@ pub enum TableAction {
         col: usize,
         name: String,
     },
+    /// Replace a pattern in this column's values only, in a dialog that shows what it would change.
+    ReplaceInColumn {
+        col: usize,
+        name: String,
+    },
     /// Exchange column `col` with its neighbour.
     Move {
         col: usize,
@@ -1382,6 +1387,15 @@ pub(crate) fn column_menu(
         editable,
         tr("Rename…"),
         TableAction::Rename {
+            col,
+            name: name.to_string(),
+        },
+    );
+    act(
+        ui,
+        editable,
+        tr("Replace in this column…"),
+        TableAction::ReplaceInColumn {
             col,
             name: name.to_string(),
         },

@@ -36,8 +36,9 @@ impl BigTextApp {
         });
     }
 
-    /// The fields of up to [`PREVIEW_ROWS`] data rows from the top of the view.
-    fn preview_rows(&self) -> Vec<Vec<String>> {
+    /// The fields of up to [`PREVIEW_ROWS`] data rows from the top of the view, `header` meaning
+    /// the first record names the columns and is not one of the rows.
+    pub(crate) fn preview_rows(&self, header: bool) -> Vec<Vec<String>> {
         let Some(d) = self.docs.get(self.active) else {
             return Vec::new();
         };
@@ -48,7 +49,7 @@ impl BigTextApp {
         let len = d.buf.len();
         let start = dialect.first(&d.buf).max(d.min_caret());
         let mut from = d.view.top.max(start);
-        if d.table_state.header && from == start {
+        if header && from == start {
             // After the header record, which may span lines.
             let Some(b) = d.buf.read(start..(start + 64 * 1024).min(len)) else {
                 return Vec::new();
@@ -77,7 +78,11 @@ impl BigTextApp {
         if self.derive.is_none() {
             return;
         }
-        let rows = self.preview_rows();
+        let header = self
+            .docs
+            .get(self.active)
+            .is_some_and(|d| d.table_state.header);
+        let rows = self.preview_rows(header);
         let Some(dlg) = self.derive.as_mut() else {
             return;
         };

@@ -576,6 +576,18 @@ arrives with both; a tab open on one of the names comes back where the file now 
 system itself refuses stops the run there, and the notice says how many were written — the list, not
 the run, is where a mistake is meant to be caught.
 
+**Replace in this column…** (right-click a table header) rewrites one column's values and leaves the
+rest of the table as it stands. The pattern is the find bar's, and the cell is the whole text it is:
+`^` and `$` stand at the ends of the value rather than of its line, **W** (whole word) will not reach
+into a longer word beside it, and `$1` is the group of that cell's own match — so `$` fills a column
+from its suffix, `^$` gives every empty cell a value, and `(\w+)\s+(\w+)` with `$2 $1` turns a column
+of names inside-out. **Aa** takes case, and **.* makes the pattern a regular expression; without it it
+is plain text, while `\n` and `\t` in the replacement are a line break and a tab. The dialog lists what
+the rows on screen would become, `before → after`, before anything is written, and it counts the cells
+it changed rather than the lines: a column the pattern finds nothing in is said so, because a count of
+none in a table of thousands would otherwise read as work done. A change to a table up to 64 MB is one
+undo (Ctrl+Z); a bigger file is asked about first and then rewritten as a new file that takes its place.
+
 File → Repair records from a patch file… opens the window that answers before it writes (see
 [FEATURES.md](FEATURES.md)); its dialog picks several patch files, and **Add files…** joins more
 rounds to the list, which merge into one set of corrections as `--patches` does. **Verify the file**

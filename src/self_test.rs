@@ -13004,6 +13004,122 @@ r-2
                 check(t == SALES, format!("after undo {t:?}"))
             }),
         );
+        s(
+            "replace inside the values of one column, then undo it",
+            Box::new(|app, c| {
+                use crate::app::i18n::{tr, trf};
+                const SALES: &str = "city,qty\nTashkent,3\nBukhara,5\nTashkent,7\n";
+                const DONE: &str = "city,qty\nToshkent,3\nBukhara,5\nToshkent,7\n";
+                if c.first() {
+                    app.open_replace_in_column(0, "city");
+                    let Some(d) = app.replace_col.as_mut() else {
+                        return Step::Fail("the dialog did not open".into());
+                    };
+                    // The find bar's pattern is a starting point, not an answer, so the step sets its
+                    // own query rather than trusting what an earlier step left there.
+                    d.query = bigtext::search::Query {
+                        pattern: "Tashkent".into(),
+                        ..Default::default()
+                    };
+                    d.with = "Toshkent".into();
+                    let (col, query, with) = (d.col, d.query.clone(), d.with.clone());
+                    let header = doc(app).table_state.header;
+                    let rows = app.preview_rows(header);
+                    let m = bigtext::search::Matcher::new(&query, bigtext::encoding::Codec::utf8())
+                        .expect("a literal pattern");
+                    let cells = crate::app::replace_column::changed_cells(
+                        &m,
+                        &with,
+                        query.regex,
+                        col,
+                        &rows,
+                    );
+                    c.mark = 1;
+                    // The preview holds the rows on screen, and a window shows as many rows as fits
+                    // it, so the number to expect is read from those rows and not from the file. The
+                    // whole table is what the rewrite answers for, checked after it has run.
+                    let shown = rows
+                        .iter()
+                        .filter(|r| r.get(col).map(|v| v == "Tashkent").unwrap_or(false))
+                        .count();
+                    let city = cells
+                        .iter()
+                        .all(|(b, a)| b == "Tashkent" && a == "Toshkent");
+                    if cells.is_empty()
+                        || !city
+                        || cells.len() != shown.min(crate::app::replace_column::PREVIEW_CELLS)
+                    {
+                        app.replace_col = None;
+                        return Step::Fail(format!("preview {cells:?} of {shown} on screen"));
+                    }
+                    return Step::Wait;
+                }
+                if doc(app).save_job.is_some() {
+                    return Step::Wait;
+                }
+                let (t, banner) = (text(app), doc(app).banner.clone());
+                match c.mark {
+                    1 => {
+                        app.apply_replace_in_column();
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let said = trf(
+                            "{what}: {n} cells changed. Undo with Ctrl+Z.",
+                            &[
+                                (
+                                    "what",
+                                    &trf("Replaced in column “{name}”", &[("name", "city")]),
+                                ),
+                                ("n", &crate::app::filter_panel::fmt_count(2)),
+                            ],
+                        );
+                        if t != DONE || banner != Some(Banner::Info(said.clone())) {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail(format!("text {t:?}, banner {banner:?}, want {said:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.key(Key::Z, CTRL);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        if t != SALES {
+                            return if c.waited() > Duration::from_secs(10) {
+                                Step::Fail(format!("after undo {t:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // A column that holds no match says so instead of reporting a change.
+                        app.ask_rewrite(bigtext::csv::Rewrite::ReplaceColumn {
+                            col: 0,
+                            query: bigtext::search::Query {
+                                pattern: "Samarkand".into(),
+                                ..Default::default()
+                            },
+                            with: "X".into(),
+                            header: true,
+                        });
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    _ => {
+                        let want: String =
+                            tr("Nothing matched in that column; nothing changed.").into();
+                        let ok = t == SALES && banner == Some(Banner::Info(want.clone()));
+                        c.mark = 0;
+                        check(
+                            ok,
+                            format!("no match: text {t:?}, banner {banner:?}, want {want:?}"),
+                        )
+                    }
+                }
+            }),
+        );
         s("open cities.csv", open_step("cities.csv"));
         s(
             "join two tables by a key into a new table",

@@ -13,7 +13,7 @@ use std::ops::Range;
 use crate::encoding::{Codec, Encoding, NlByte};
 use crate::file::Bytes;
 use crate::jobs::{CancelToken, Progress};
-use crate::replace::ReplaceStats;
+use crate::replace::{replace_bytes, ReplaceStats, Template};
 use crate::text::TextBuf;
 
 /// The delimiters [`detect`] chooses from.
@@ -1398,6 +1398,20 @@ pub enum Rewrite {
         names: Vec<String>,
         header: bool,
     },
+    /// Replace `query` with `with` (whose `$1` and `\n` mean what they do in the find bar) in the
+    /// values of column `col` only, `header` meaning the first record names the columns and keeps
+    /// its words.
+    ///
+    /// A cell is searched as the whole text it is, so `^`, `$` and a whole word speak of the value
+    /// rather than of the line around it, and its spelling in the file — the quotes around it, a
+    /// quote doubled inside them — is written back from the value, not carried along. For this
+    /// rewrite [`rewrite_to`] counts the cells that changed rather than the records.
+    ReplaceColumn {
+        col: usize,
+        query: crate::search::Query,
+        with: String,
+        header: bool,
+    },
 }
 
 /// A field value written so it reads back as `v`: quoted when it holds the delimiter, a
@@ -1412,8 +1426,9 @@ pub fn quote_field(v: &str, d: Dialect) -> String {
 }
 
 /// Streams the document rewritten by `rw` to `out` (with its byte order mark). `count` in the
-/// result is the number of records. Sorting holds every row's key in memory. Returns
-/// `Ok(None)` if cancelled.
+/// result is the number of records, except in [`Rewrite::ReplaceColumn`], where it is the number of
+/// cells whose value changed. Sorting holds every row's key in memory. Returns `Ok(None)` if
+/// cancelled.
 pub fn rewrite_to<W: Write>(
     buf: &TextBuf,
     d: Dialect,
@@ -1458,7 +1473,9 @@ pub fn rewrite_to<W: Write>(
                         .collect(),
                     Rewrite::Swap(..) => (0..r.fields.len()).collect(),
                     Rewrite::Select(cols) => cols.clone(),
-                    Rewrite::Sort { .. } | Rewrite::Derive { .. } => unreachable!(),
+                    Rewrite::Sort { .. }
+                    | Rewrite::Derive { .. }
+                    | Rewrite::ReplaceColumn { .. } => unreachable!(),
                 };
                 // Keep blank lines blank.
                 if !(r.content.is_empty() && r.fields.len() == 1) {
@@ -1524,6 +1541,64 @@ pub fn rewrite_to<W: Write>(
                     Ok(())
                 })();
                 stats.count += 1;
+                match res {
+                    Ok(()) => true,
+                    Err(x) => {
+                        err = Some(x);
+                        false
+                    }
+                }
+            })
+        }
+        Rewrite::ReplaceColumn {
+            col,
+            query,
+            with,
+            header,
+        } => {
+            // A cell's value is text of its own by the time it is reached, so the pattern is asked
+            // of UTF-8 whatever the file is written in, and the field is spelled from the value
+            // again — which is why a quote in a replacement cannot corrupt the record.
+            let m = crate::search::Matcher::new(query, Codec::utf8()).map_err(io::Error::other)?;
+            let tpl = Template::new(with, query.regex);
+            let mut head = *header;
+            for_each_record(buf, d, cancel, progress, |r| {
+                let res = (|| -> io::Result<()> {
+                    // The header names the columns instead of being one of them, and a blank line
+                    // stays blank.
+                    if head || (r.content.is_empty() && r.fields.len() == 1) {
+                        head = false;
+                        emit(
+                            &buf.read(r.content.clone()).ok_or_else(read_err)?,
+                            &mut stats,
+                        )?;
+                    } else {
+                        for (i, f) in r.fields.iter().enumerate() {
+                            if i > 0 {
+                                emit(&delim, &mut stats)?;
+                            }
+                            let raw = buf.read(f.clone()).ok_or_else(read_err)?;
+                            if i != *col {
+                                emit(&raw, &mut stats)?;
+                                continue;
+                            }
+                            let value = field_str(&codec, d, &raw);
+                            let (new, n) = replace_bytes(&m, &tpl, value.as_bytes());
+                            if n == 0 {
+                                emit(&raw, &mut stats)?;
+                                continue;
+                            }
+                            let text = String::from_utf8_lossy(&new);
+                            emit(&codec.encode(&quote_field(&text, d)), &mut stats)?;
+                            stats.count += 1;
+                        }
+                    }
+                    emit(
+                        &buf.read(r.content.end..r.next).ok_or_else(read_err)?,
+                        &mut stats,
+                    )?;
+                    Ok(())
+                })();
                 match res {
                     Ok(()) => true,
                     Err(x) => {
@@ -2217,20 +2292,29 @@ mod rewrite_tests {
     use std::sync::Arc;
 
     fn buf_with(data: &[u8]) -> (tempfile::NamedTempFile, TextBuf) {
+        buf_in(data, Codec::utf8())
+    }
+
+    fn buf_in(data: &[u8], codec: Codec) -> (tempfile::NamedTempFile, TextBuf) {
         let mut f = tempfile::NamedTempFile::new().unwrap();
         f.write_all(data).unwrap();
         f.flush().unwrap();
         let src = Arc::new(Source::open(f.path(), OpenMode::Auto).unwrap());
-        let idx = index::build_blocking(&src, Codec::utf8());
-        let mut t = TextBuf::new(src, idx, Codec::utf8());
+        let idx = index::build_blocking(&src, codec);
+        let mut t = TextBuf::new(src, idx, codec);
         t.blocking = true;
         (f, t)
     }
 
     fn rewrite(data: &str, rw: Rewrite) -> String {
+        rewrite_count(data, rw).0
+    }
+
+    /// The rewrite and its count, which for a column is the cells whose value changed.
+    fn rewrite_count(data: &str, rw: Rewrite) -> (String, u64) {
         let (_f, t) = buf_with(data.as_bytes());
         let mut out = Vec::new();
-        rewrite_to(
+        let stats = rewrite_to(
             &t,
             Dialect::new(b','),
             &rw,
@@ -2240,7 +2324,7 @@ mod rewrite_tests {
         )
         .unwrap()
         .unwrap();
-        String::from_utf8(out).unwrap()
+        (String::from_utf8(out).unwrap(), stats.count)
     }
 
     const DATA: &str = "name,qty,note\r\nb,10,\"x\r\ny\"\r\na,9,\r\nC,,z\r\nd,100,last";
@@ -2314,6 +2398,109 @@ mod rewrite_tests {
             rewrite("a,b,c\n1,\"2,x\",3\n", Rewrite::Select(vec![2, 1])),
             "c,b\n3,\"2,x\"\n"
         );
+    }
+
+    fn q(pattern: &str, regex: bool) -> crate::search::Query {
+        crate::search::Query {
+            pattern: pattern.into(),
+            regex,
+            case_sensitive: true,
+            ..Default::default()
+        }
+    }
+
+    fn in_column(col: usize, query: crate::search::Query, with: &str, header: bool) -> Rewrite {
+        Rewrite::ReplaceColumn {
+            col,
+            query,
+            with: with.into(),
+            header,
+        }
+    }
+
+    /// One column and no more: the other values, the header's words and the case the pattern was
+    /// not given all stay as they were.
+    #[test]
+    fn replacing_in_one_column_only() {
+        let (out, n) = rewrite_count(
+            "city,note\nRome,go to Rome\nParis,rome isn't here\n",
+            in_column(0, q("Rome", false), "Roma", true),
+        );
+        assert_eq!(
+            (out.as_str(), n),
+            ("city,note\nRoma,go to Rome\nParis,rome isn't here\n", 1)
+        );
+        // A quoted field that holds a line break is still one record afterwards, and the field
+        // beside it is carried as the file spelled it.
+        let (out, n) = rewrite_count(
+            "city,note\nRome,\"see\nRome\"\n",
+            in_column(0, q("Rome", false), "Roma", true),
+        );
+        assert_eq!((out.as_str(), n), ("city,note\nRoma,\"see\nRome\"\n", 1));
+        // Nothing matched, so nothing was rewritten and the count says so.
+        let (out, n) = rewrite_count("a\nb\n", in_column(0, q("zzz", false), "x", true));
+        assert_eq!((out.as_str(), n), ("a\nb\n", 0));
+        // A column past the record's last has no value to change.
+        let (out, n) = rewrite_count("a,b\n1,2\n", in_column(5, q("1", false), "x", true));
+        assert_eq!((out.as_str(), n), ("a,b\n1,2\n", 0));
+    }
+
+    /// The cell's spelling is written from its value, so a replacement holding the delimiter or
+    /// a quote arrives as the value it reads back as — and a quote the file doubled is not seen
+    /// twice on the way out.
+    #[test]
+    fn replacing_writes_the_cells_own_spelling() {
+        let (out, n) = rewrite_count(
+            "a,b\n\"x,\"\"q\"\"\",2\n",
+            in_column(0, q("q", false), ";", false),
+        );
+        assert_eq!((out.as_str(), n), ("a,b\n\"x,\"\";\"\"\",2\n", 1));
+        // A value that needs no quotes does not get them.
+        let (out, n) = rewrite_count("a\nnet\n", in_column(0, q("net", false), "com", true));
+        assert_eq!((out.as_str(), n), ("a\ncom\n", 1));
+        // Blank lines stay blank, and an empty value is a value a pattern can fill.
+        let (out, n) = rewrite_count("a,b\n1,\n\n2,3\n", in_column(1, q("^$", true), "-", true));
+        assert_eq!((out.as_str(), n), ("a,b\n1,-\n\n2,3\n", 1));
+    }
+
+    /// A cell is the whole text there is: `^`, `$` and a whole word are the value's own edges, and
+    /// `$1` is its own group.
+    #[test]
+    fn a_column_replaces_within_each_value() {
+        let (out, n) = rewrite_count(
+            "v\nabc\n42\n",
+            in_column(0, q(r"^(\w+)$", true), "[$1]", true),
+        );
+        assert_eq!((out.as_str(), n), ("v\n[abc]\n[42]\n", 2));
+        let (out, n) = rewrite_count(
+            "t\ncat\ncatfish\na cat b\n",
+            in_column(
+                0,
+                crate::search::Query {
+                    whole_word: true,
+                    ..q("cat", false)
+                },
+                "dog",
+                true,
+            ),
+        );
+        assert_eq!((out.as_str(), n), ("t\ndog\ncatfish\na dog b\n", 2));
+        // The file's own encoding is kept on the way out of a UTF-16 table.
+        let codec = Codec::new(Encoding::Utf16Le, NlByte::Lf, 0);
+        let (_f, t) = buf_in(&codec.encode("city\nRome\n"), codec);
+        let mut out = Vec::new();
+        let st = rewrite_to(
+            &t,
+            Dialect::new(b','),
+            &in_column(0, q("Rome", false), "Roma", true),
+            &mut out,
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(st.count, 1);
+        assert_eq!(out, codec.encode("city\nRoma\n"));
     }
 
     #[test]

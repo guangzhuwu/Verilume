@@ -494,6 +494,17 @@ All notable changes to BigText. Each release on
   icon Finder shows for it, so a tree of mixed kinds reads at a glance. An icon is looked up once
   per kind rather than per file, and a few per frame at most, so a folder of a hundred thousand
   files costs a handful of lookups and no frame waits for one.
+- **Replace in this column…** (a table header's menu): the matches of a pattern inside one column's
+  values become the replacement text while every other column keeps the bytes it had. A value is
+  searched as the whole text it is, which is what makes its edges its own: `^`, `$` and a whole word
+  answer for the cell rather than for the line around it, `$1` is the cell's own group, an empty cell
+  takes a fill, and a suffix lands at the end of each value rather than at the end of the file. The
+  dialog previews the pairs on the rows that are on screen, and a column the pattern finds nothing in
+  says that nothing matched instead of reporting a change of none. A cell is written back through the
+  quoting rules, so a value with a comma, a quote or a line break inside it cannot come out as a
+  record with one column too many. Up to 64 MB the whole column is one undo step; a bigger table is
+  asked about first and then written as a new file that atomically replaces it, which is how the other
+  table rewrites handle size too.
 
 ### Changed
 

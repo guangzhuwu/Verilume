@@ -62,7 +62,17 @@ pub struct CondDialog {
 /// Groups shown in the results window.
 const GROUPS_SHOWN: usize = 500;
 
-fn describe(rw: &Rewrite) -> String {
+/// The name of the column a rewrite of one column works on, which the reports call it by.
+fn column_name(rw: &Rewrite, names: &[String]) -> Option<String> {
+    match rw {
+        Rewrite::ReplaceColumn { col, .. } => names.get(*col).cloned(),
+        _ => None,
+    }
+}
+
+/// What a rewrite is called in the reports: the question of the confirmation and the first words
+/// of the banner. `name` is the column's name, which only a column's rewrite reports.
+fn describe(rw: &Rewrite, name: Option<&str>) -> String {
     match rw {
         Rewrite::Sort { col, desc, .. } => trf(
             if *desc {
@@ -78,6 +88,10 @@ fn describe(rw: &Rewrite) -> String {
         ),
         Rewrite::Select(_) => tr("Columns exported").into(),
         Rewrite::Derive { name, .. } => trf("Added the column “{name}”", &[("name", name)]),
+        Rewrite::ReplaceColumn { col, .. } => match name {
+            Some(n) => trf("Replaced in column “{name}”", &[("name", n)]),
+            None => trf("Replaced in column {n}", &[("n", &(col + 1).to_string())]),
+        },
     }
 }
 
@@ -204,6 +218,7 @@ impl BigTextApp {
                     focus: true,
                 })
             }
+            TableAction::ReplaceInColumn { col, name } => self.open_replace_in_column(col, &name),
             TableAction::Export { cols } => self.export_columns(cols),
             TableAction::ExportAs { cols, format } => self.export_table(cols, format),
             TableAction::GroupBy { col } => {
@@ -493,9 +508,10 @@ impl BigTextApp {
             self.error = Some(tr("Save the document to a file first; large tables are changed by rewriting the file.").into());
             return;
         }
+        let what = describe(&rw, column_name(&rw, &self.column_names()).as_deref());
         let message = trf(
             "{what}?\n\n“{file}” is {size}, so the result is written to a new file that atomically replaces it. Undo will not be available.",
-            &[("what", &describe(&rw)), ("file", &d.title), ("size", &human_bytes(len))],
+            &[("what", &what), ("file", &d.title), ("size", &human_bytes(len))],
         );
         self.confirm = Some(Confirm {
             title: tr("Rewrite the table").into(),
@@ -542,7 +558,7 @@ impl BigTextApp {
         d.save_job = Some(SaveJob {
             cancel: cancel.clone(),
             progress: progress.clone(),
-            label: describe(&rw),
+            label: describe(&rw, None),
         });
         let (snap, version) = (d.buf.snapshot(), d.version);
         let (tx, waker) = (self.tx.clone(), self.waker.clone());
@@ -572,6 +588,14 @@ impl BigTextApp {
     }
 
     pub(super) fn on_csv_rewritten(&mut self, c: CsvRewritten) {
+        let name = match &c.rewrite {
+            Rewrite::ReplaceColumn { col, .. } => self
+                .docs
+                .iter()
+                .position(|d| d.id == c.doc)
+                .and_then(|i| self.column_names_of(i).into_iter().nth(*col)),
+            _ => None,
+        };
         let Some(d) = self.docs.iter_mut().find(|d| d.id == c.doc) else {
             return;
         };
@@ -600,13 +624,24 @@ impl BigTextApp {
         if let Rewrite::Swap(a, b) = c.rewrite {
             d.table_state.columns_swapped(a, b);
         }
-        d.banner = Some(Banner::Info(trf(
-            "{what}: {n} lines. Undo with Ctrl+Z.",
-            &[
-                ("what", &describe(&c.rewrite)),
-                ("n", &fmt_count(c.records)),
-            ],
-        )));
+        // A column's replace counts the cells it changed, so a count of none says the pattern found
+        // nothing rather than that the table has no lines.
+        let what = describe(&c.rewrite, name.as_deref());
+        let one_column = matches!(c.rewrite, Rewrite::ReplaceColumn { .. });
+        let text = if one_column && c.records == 0 {
+            tr("Nothing matched in that column; nothing changed.").into()
+        } else if one_column {
+            trf(
+                "{what}: {n} cells changed. Undo with Ctrl+Z.",
+                &[("what", &what), ("n", &fmt_count(c.records))],
+            )
+        } else {
+            trf(
+                "{what}: {n} lines. Undo with Ctrl+Z.",
+                &[("what", &what), ("n", &fmt_count(c.records))],
+            )
+        };
+        d.banner = Some(Banner::Info(text));
     }
 
     fn start_column_stats(&mut self, col: usize) {

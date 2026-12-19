@@ -4,10 +4,12 @@
 use std::io::{self, Write};
 use std::ops::Range;
 
+use crate::encoding::Codec;
 use crate::jobs::{CancelToken, Progress};
 use crate::search::{self, Matcher, SearchEnd};
 use crate::text::TextBuf;
 use regex_automata::util::captures::Captures;
+use regex_automata::Input;
 
 /// Replacement text with escape sequences resolved.
 #[derive(Clone, Debug)]
@@ -198,6 +200,83 @@ pub fn preview(
     out
 }
 
+/// Replaces every match inside `hay`, a slice the caller holds rather than a document, and
+/// returns the new bytes with how many matches went.
+///
+/// A column of a table is changed this way: a cell's value arrives already decoded and unquoted,
+/// so there is no [`TextBuf`] to search, and the cell is all the text there is. That makes its
+/// edges its own — `\b`, `^` and `$` speak of the value rather than of the line around it — and
+/// takes a match that consumes nothing at the slice's end, where the search of a range of a
+/// document stops short of it because the byte after the range belongs to the next window. The end
+/// of a value being the end of its text is how a column gains a suffix from `$` and an empty cell
+/// gains a value; a `$1` is the cell's own group for the same reason.
+///
+/// `hay` is in the encoding `m` searches, which for a value already decoded is UTF-8.
+pub fn replace_bytes(m: &Matcher, tpl: &Template, hay: &[u8]) -> (Vec<u8>, u64) {
+    debug_assert_eq!(m.codec(), Codec::utf8(), "a cell is searched as text");
+    let plain = m.codec().encode(&tpl.text);
+    // As in [`Expander`]: a replacement no match can change is encoded once, and one capture
+    // buffer serves all of them.
+    let mut caps = tpl
+        .interpolate
+        .then(|| m.regex().map(|r| r.create_captures()))
+        .flatten();
+    let mut out = Vec::with_capacity(hay.len());
+    let mut pos = 0usize;
+    let mut count = 0u64;
+    let mut last_end = None;
+    m.find_in(
+        hay,
+        0,
+        0,
+        hay.len() + 1,
+        hay.len(),
+        &mut last_end,
+        &mut |s, e| {
+            let (s, e) = (s as usize, e as usize);
+            out.extend_from_slice(&hay[pos..s]);
+            if !expand_groups(m, tpl, hay, s, e, &mut caps, &mut out) {
+                out.extend_from_slice(&plain);
+            }
+            pos = e;
+            count += 1;
+            true
+        },
+    );
+    out.extend_from_slice(&hay[pos..]);
+    (out, count)
+}
+
+/// Appends the group expansion of the match `s..e` of `hay` to `out` and says that it did, or says
+/// that it did not, leaving the caller to write the replacement as written. Nothing to expand when
+/// the template references no group, or when the pattern is not a regex to take groups from.
+fn expand_groups(
+    m: &Matcher,
+    tpl: &Template,
+    hay: &[u8],
+    s: usize,
+    e: usize,
+    caps: &mut Option<Captures>,
+    out: &mut Vec<u8>,
+) -> bool {
+    let Some((caps, re)) = caps.as_mut().zip(m.regex()) else {
+        return false;
+    };
+    // The match is looked for again, anchored where the search put it, to have its groups; the
+    // search of the slice itself gave the span, which is what is cut out of `hay`.
+    re.search_captures(
+        &Input::new(hay)
+            .range(s..e)
+            .anchored(regex_automata::Anchored::Yes),
+        caps,
+    );
+    if !caps.is_match() {
+        return false;
+    }
+    caps.interpolate_bytes_into(hay, tpl.text.as_bytes(), out);
+    true
+}
+
 /// Streams the whole document to `out`, replacing every match in `range`.
 /// Returns `Ok(None)` if cancelled.
 pub fn replace_all_to<W: Write>(
@@ -281,7 +360,6 @@ pub fn replace_all_to<W: Write>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::encoding::Codec;
     use crate::file::{OpenMode, Source};
     use crate::index;
     use crate::search::Query;
@@ -564,5 +642,71 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    fn in_slice(data: &str, q: &Query, rep: &str) -> (String, u64) {
+        let m = Matcher::new(q, Codec::utf8()).unwrap();
+        let tpl = Template::new(rep, q.regex);
+        let (out, n) = replace_bytes(&m, &tpl, data.as_bytes());
+        (String::from_utf8(out).unwrap(), n)
+    }
+
+    fn pat(pattern: &str) -> Query {
+        Query {
+            pattern: pattern.into(),
+            case_sensitive: true,
+            ..Default::default()
+        }
+    }
+
+    fn rex(pattern: &str) -> Query {
+        Query {
+            regex: true,
+            ..pat(pattern)
+        }
+    }
+
+    /// A slice is replaced in as the whole text there is: nothing outside it is read, and the
+    /// count says how much of it went.
+    #[test]
+    fn replacing_a_slice_of_its_own() {
+        assert_eq!(in_slice("banana", &pat("a"), "o"), ("bonono".into(), 3));
+        assert_eq!(in_slice("xyz", &pat("q"), "o"), ("xyz".into(), 0));
+        // Empty matches, which is how a column gets a prefix on every value.
+        assert_eq!(in_slice("ab", &rex("^"), "> "), ("> ab".into(), 1));
+        assert_eq!(in_slice("abc", &rex("x*"), "-"), ("-a-b-c-".into(), 4));
+        // Case folds over the slice's own characters.
+        let ci = Query {
+            case_sensitive: false,
+            ..pat("ok")
+        };
+        assert_eq!(in_slice("OK here ok", &ci, "no"), ("no here no".into(), 2));
+    }
+
+    /// `$1` of a cell is the cell's own group, and a match that would need a byte beyond the
+    /// cell's edge — which is what a column has — is not a match here.
+    #[test]
+    fn a_slice_sees_only_its_own_edges() {
+        assert_eq!(
+            in_slice("foo-bar baz", &rex(r"(\w+)-(\w+)"), "$2 $1"),
+            ("bar foo baz".into(), 1)
+        );
+        // `^` and `$` are the cell's edges, not the line's.
+        assert_eq!(in_slice("42", &rex(r"^(\d+)$"), "[$1]"), ("[42]".into(), 1));
+        assert_eq!(
+            in_slice("x42", &rex(r"(\d+)$"), "[$1]"),
+            ("x[42]".into(), 1)
+        );
+        // A whole word is a word the cell holds all of.
+        let ww = Query {
+            whole_word: true,
+            ..pat("cat")
+        };
+        assert_eq!(in_slice("cat", &ww, "dog"), ("dog".into(), 1));
+        assert_eq!(in_slice("catfish", &ww, "dog"), ("catfish".into(), 0));
+        // A reference to a group a literal search cannot fill writes the text as written.
+        let lit = Matcher::new(&pat("a"), Codec::utf8()).unwrap();
+        let (out, n) = replace_bytes(&lit, &Template::new("[$1]", true), b"ba");
+        assert_eq!((String::from_utf8(out).unwrap(), n), ("b[$1]".into(), 1));
     }
 }
