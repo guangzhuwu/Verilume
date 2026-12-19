@@ -107,6 +107,7 @@ pub static TR: &[(&str, &str)] = &[
     ("The lines are ordered by the column you named", "Satırlar belirtilen sütuna göre sıralanır"),
     ("The lines are ordered by the column you named and repeats of a value drop out", "Satırlar belirtilen sütuna göre sıralanır ve bir değerin yinelenenleri elenir"),
     ("Reverse line order", "Satır sırasını ters çevir"),
+    ("Renumber lines 1, 2, 3…", "Satırları 1, 2, 3… numaralandır"),
     ("Remove duplicate lines", "Yinelenen satırları kaldır"),
     ("UPPERCASE", "BÜYÜK HARF"),
     ("lowercase", "küçük harf"),

@@ -23,6 +23,9 @@ pub enum Op {
     Lower,
     /// Each word's first letter upper and the rest lower, the title casing Multi-Rename offers.
     TitleCase,
+    /// Renumber the first number of each line as a rising series from the first line's own:
+    /// the column editor's increment of EmEditor and UltraEdit, one pass over the text.
+    FillNumbers,
     TrimTrailing,
     /// ANSI escape sequences: the colour a log was written with, and the junk it leaves as text.
     StripAnsi,
@@ -46,7 +49,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 25] = [
+    pub const ALL: [Op; 26] = [
         Op::SortAsc,
         Op::SortDesc,
         Op::SortNumeric,
@@ -56,6 +59,7 @@ impl Op {
         Op::Upper,
         Op::Lower,
         Op::TitleCase,
+        Op::FillNumbers,
         Op::TrimTrailing,
         Op::StripAnsi,
         Op::TabsToSpaces,
@@ -85,6 +89,7 @@ impl Op {
             Op::Upper => "UPPERCASE",
             Op::Lower => "lowercase",
             Op::TitleCase => "Capitalise words",
+            Op::FillNumbers => "Renumber lines 1, 2, 3…",
             Op::TrimTrailing => "Trim trailing whitespace",
             Op::StripAnsi => "Strip ANSI escapes",
             Op::TabsToSpaces => "Tabs to spaces",
@@ -132,6 +137,7 @@ impl Op {
                 | Op::Reverse
                 | Op::Unique
                 | Op::CountDuplicates
+                | Op::FillNumbers
         )
     }
 }
@@ -178,6 +184,47 @@ fn leading_number(s: &str) -> Option<f64> {
         .map(|x| x.0)
         .unwrap_or(t.len());
     t[..end].parse().ok()
+}
+
+/// The byte offsets of the first run of ASCII digits in a line, the number FillNumbers writes.
+fn first_digits(line: &str) -> Option<(usize, usize)> {
+    let s = line.find(|c: char| c.is_ascii_digit())?;
+    let e = line[s..]
+        .find(|c: char| !c.is_ascii_digit())
+        .map_or(line.len(), |k| s + k);
+    Some((s, e))
+}
+
+/// One line of `Op::FillNumbers`: its first number becomes the series value, and a number the
+/// line padded with zeroes keeps the width the list was written with. A line without a number
+/// — or with one too long to count — is left as it is, and a leading sign is not part of it.
+fn fill_number(line: &str, next: &mut Option<i64>) -> String {
+    let Some((s, e)) = first_digits(line) else {
+        return line.to_string();
+    };
+    let run = &line[s..e];
+    let Ok(value) = run.parse::<i64>() else {
+        return line.to_string();
+    };
+    let value = next.unwrap_or(value);
+    *next = Some(value.saturating_add(1));
+    let text = value.to_string();
+    let mut out = String::with_capacity(line.len() + text.len());
+    out.push_str(&line[..s]);
+    if run.starts_with('0') && run.len() > text.len() {
+        out.extend(std::iter::repeat_n('0', run.len() - text.len()));
+    }
+    out.push_str(&text);
+    out.push_str(&line[e..]);
+    out
+}
+
+/// `Op::FillNumbers` over a piece of text. The series value lives in `next` so a file processed
+/// a window at a time keeps counting where the last window stopped.
+fn fill_lines(text: &str, next: &mut Option<i64>) -> String {
+    let (lines, eol, trailing) = split_lines(text);
+    let v: Vec<String> = lines.iter().map(|l| fill_number(l, next)).collect();
+    join(&v, eol, trailing)
 }
 
 pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
@@ -241,6 +288,7 @@ pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
         Op::Upper => text.to_uppercase(),
         Op::Lower => text.to_lowercase(),
         Op::TitleCase => crate::rename::Case::Title.apply(text),
+        Op::FillNumbers => fill_lines(text, &mut None),
         Op::TrimTrailing => join(
             &lines
                 .iter()
@@ -513,6 +561,7 @@ impl Op {
                 | Op::Lower
                 | Op::TitleCase
                 | Op::TrimTrailing
+                | Op::FillNumbers
                 | Op::TabsToSpaces
                 | Op::SpacesToTabs
                 | Op::JsonPretty
@@ -582,7 +631,12 @@ fn text_op_window(
     }
     let mut written = copy_range(buf, 0..range.start, out)?;
     let mut json: Option<JsonFormatter> = None;
-    let whole_lines = matches!(op, Op::TrimTrailing | Op::TabsToSpaces | Op::SpacesToTabs);
+    // The series value Renumber carries from window to window, and the reason it needs whole lines.
+    let mut series: Option<i64> = None;
+    let whole_lines = matches!(
+        op,
+        Op::TrimTrailing | Op::TabsToSpaces | Op::SpacesToTabs | Op::FillNumbers
+    );
     let mut text_out = String::new();
     let mut pos = range.start;
     let mut first = true;
@@ -667,6 +721,7 @@ fn text_op_window(
                 f.feed(&text, &mut text_out).map_err(bad)?;
                 codec.encode(&text_out)
             }
+            None if op == Op::FillNumbers => codec.encode(&fill_lines(&text, &mut series)),
             None => codec.encode(&apply(op, &text, tab_width).map_err(bad)?),
         };
         out.write_all(&changed)?;
@@ -743,6 +798,34 @@ mod tests {
         assert_eq!(
             apply(Op::SpacesToTabs, "      x  y\n  z", 4).unwrap(),
             "\t  x  y\n  z"
+        );
+    }
+
+    #[test]
+    fn fill_numbers_follows_the_first_line() {
+        // The series starts from the first line's own number and the words stay where they are.
+        assert_eq!(
+            apply(Op::FillNumbers, "task 1: a\ntask 1: b\ntask 1: c", 4).unwrap(),
+            "task 1: a\ntask 2: b\ntask 3: c"
+        );
+        // A list padded with zeroes keeps the width it was written with.
+        assert_eq!(
+            apply(Op::FillNumbers, "001\n001\n010", 4).unwrap(),
+            "001\n002\n003"
+        );
+        // Only lines carrying a number join the series.
+        assert_eq!(
+            apply(Op::FillNumbers, "x\n5\ny\n5", 4).unwrap(),
+            "x\n5\ny\n6"
+        );
+        // A number too long to count is left out of the series rather than wrapped.
+        assert_eq!(
+            apply(Op::FillNumbers, "99999999999999999999\n5\n5", 4).unwrap(),
+            "99999999999999999999\n5\n6"
+        );
+        assert_eq!(
+            apply(Op::FillNumbers, "1\r\n1\r\n", 4).unwrap(),
+            "1\r\n2\r\n"
         );
     }
 
@@ -823,6 +906,30 @@ mod tests {
             None
         )
         .is_err());
+    }
+
+    #[test]
+    fn renumbering_keeps_counting_across_windows() {
+        let text = "task 1: a\ntask 1: b\nno number\ntask 1: d\n";
+        let want = "task 1: a\ntask 2: b\nno number\ntask 3: d\n";
+        assert_eq!(apply(Op::FillNumbers, text, 4).unwrap(), want);
+        let (_f, b) = buf(text.as_bytes());
+        for window in [1, 5, 11, 1000] {
+            let mut out = Vec::new();
+            text_op_window(
+                &b,
+                0..b.len(),
+                Op::FillNumbers,
+                4,
+                &mut out,
+                &CancelToken::new(),
+                None,
+                window,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(String::from_utf8(out).unwrap(), want, "at {window}");
+        }
     }
 
     #[test]

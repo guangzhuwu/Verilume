@@ -7,6 +7,18 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Renumber lines 1, 2, 3…** (**Edit → Text → Sort lines → Renumber lines 1, 2, 3…**, the
+  right-click menu's same group, and `bigtext-cli transform --op numbers` on a file): the
+  increment the column editors of EmEditor and UltraEdit offer, as a text op — each line's
+  first number is written as a series rising from the first line's own, so the list whose
+  lines all still read `task 1` comes out `task 1`, `task 2`, `task 3` with the rest of each
+  line untouched. A number the list padded with zeroes keeps the width it was written with;
+  lines without a number and numbers too long to count are passed over without stopping the
+  series. The counting carries across the streaming windows, so a file of any size is
+  renumbered piece by piece rather than refused for being big. Library assertions cover the
+  series, the padding, the skips and CRLF, a window test proves the piecewise answer is
+  byte-identical to the in-memory one, and a self-test step runs the op over a file and
+  takes it back with one undo.
 - **Capitalise words** (**Edit → Text → Capitalise words**, *Convert the selection* on the
   right-click menu, and `bigtext-cli transform --op title` on a file): the title casing
   Multi-Rename already applies to names — each word's first letter upper, the rest lower —

@@ -104,6 +104,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("The lines are ordered by the column you named", "這些行依您指定的欄位排序"),
     ("The lines are ordered by the column you named and repeats of a value drop out", "這些行依您指定的欄位排序，取值重複的行會被去掉"),
     ("Reverse line order", "反轉行順序"),
+    ("Renumber lines 1, 2, 3…", "行按 1、2、3… 重新編號"),
     ("Remove duplicate lines", "移除重複行"),
     ("UPPERCASE", "大寫"),
     ("lowercase", "小寫"),

@@ -17802,6 +17802,72 @@ r-2
             }),
         );
         s(
+            "text: renumber lines fills a rising series from the first line's own, undo back",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use bigtext::textops::Op;
+                let name = "renumber.txt";
+                let fixture = "task 1: a\ntask 1: b\ntask 1: c";
+                let want = "task 1: a\ntask 2: b\ntask 3: c";
+                // A failing mark must still hand the later steps back a screen without this tab,
+                // or they measure their own work on the wrong document.
+                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                    if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    leave(app, c.file(name).as_path());
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    // Nothing selected: the series fills the whole document, as UPPERCASE does.
+                    app.run(&ctx, Cmd::Text(Op::FillNumbers));
+                    c.mark = 2;
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if whole(app) != want {
+                        if c.over(Duration::from_secs(5)) {
+                            leave(app, c.file(name).as_path());
+                            return Step::Fail(format!("renumber left {:?}", whole(app)));
+                        }
+                        return Step::Wait;
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 3;
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    let (t, groups) = (whole(app), doc(app).undo.len());
+                    if t != fixture || groups != 0 {
+                        if c.over(Duration::from_secs(5)) {
+                            leave(app, c.file(name).as_path());
+                            return Step::Fail(format!("undo left {t:?} in {groups} groups"));
+                        }
+                        return Step::Wait;
+                    }
+                }
+                let id = doc(app).id;
+                app.close_tab(id, true);
+                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                check(
+                    error.is_none() && !confirm,
+                    format!("error {error:?}, confirm {confirm}"),
+                )
+            }),
+        );
+        s(
             "text: the smart order tick turns the byte order of versions over, putting 1.2.9 before 1.2.10 in the preview and in the file",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

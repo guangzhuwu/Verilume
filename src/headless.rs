@@ -287,10 +287,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         comes last.
   uniq [-c] FILE [-o OUT]
         Each line once, sorted; with -c, count<TAB>line, most frequent first.
-  transform --op upper|lower|title|trim|ansi|tabs|untabs FILE [-o OUT]
-        The file in UPPERCASE or lowercase, with each word capitalised,
-        trailing white space trimmed, ANSI colour escapes removed, tabs as
-        spaces or leading spaces as tabs (width 4), streamed.
+  transform --op upper|lower|title|numbers|trim|ansi|tabs|untabs FILE [-o OUT]
+        The file in UPPERCASE or lowercase, with each word capitalised, its
+        line numbers filled as a series rising from the first, trailing white
+        space trimmed, ANSI colour escapes removed, tabs as spaces or leading
+        spaces as tabs (width 4), streamed.
   hash [--algo sha224|sha256|sha384|sha512|all] FILE...
         The SHA-2 digest of each file as the tools write it: the hex, two
         spaces and the name, the shape shasum prints, so a quoted checksum
@@ -5696,16 +5697,17 @@ fn cmd_transform(args: &[String], out: &mut dyn Write) -> Res<i32> {
         Some("upper") => Op::Upper,
         Some("lower") => Op::Lower,
         Some("title") => Op::TitleCase,
+        Some("numbers") => Op::FillNumbers,
         Some("trim") => Op::TrimTrailing,
         Some("tabs") => Op::TabsToSpaces,
         Some("ansi") => Op::StripAnsi,
         Some("untabs") => Op::SpacesToTabs,
         Some(o) => {
             return fail(format!(
-                "unknown --op {o} (upper, lower, title, trim, ansi, tabs, untabs)"
+                "unknown --op {o} (upper, lower, title, numbers, trim, ansi, tabs, untabs)"
             ))
         }
-        None => return fail("give --op upper|lower|title|trim|ansi|tabs|untabs"),
+        None => return fail("give --op upper|lower|title|numbers|trim|ansi|tabs|untabs"),
     };
     text_op(file, op, a.opt(&["-o", "--output"]), out)
 }
@@ -10117,6 +10119,12 @@ mod tests {
         assert_eq!(
             run_args(&["transform", "--op", "tabs", &t]).1,
             "Hello   world  \nSecond\n"
+        );
+        // Numbers fills a series that rises from the first line's own.
+        let n = file(&d, "n.txt", b"task 1: a\ntask 1: b\ntask 1: c\n");
+        assert_eq!(
+            run_args(&["transform", "--op", "numbers", &n]).1,
+            "task 1: a\ntask 2: b\ntask 3: c\n"
         );
         assert_eq!(run_args(&["transform", "--op", "sort", &t]).0, 2);
         let j = file(&d, "j.json", b"{\"a\": [1, {\"b\": null}]}\n");
