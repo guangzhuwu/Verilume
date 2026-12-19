@@ -3409,17 +3409,35 @@ impl SelfTest {
                         NONE,
                     );
                 }
-                // Whether the caret, on the first line (one cell per byte), is on screen.
+                // Whether the caret, on the first line (one cell per byte), is on screen. The pointer is
+                // held past the edge on purpose, so the cell it is over is the one the line is cut at:
+                // a cell of slack, or the check would turn on where the line's cells happen to fall.
                 fn caret_shown(d: &Document) -> (bool, String) {
                     let (sx, cw) = (d.view.scroll_x, d.view.cell.x);
                     let w = d.view.text_rect.map_or(0.0, |r| r.width());
                     let x = d.view.caret as f32 * cw;
-                    let shown = x >= sx - 0.5 && x <= sx + w + 0.5;
+                    let shown = x >= sx - 0.5 && x <= sx + w + cw.max(1.0);
                     let state = format!(
                         "scroll_x {sx}, caret {} at x {x}, anchor {}, text width {w}",
                         d.view.caret, d.view.anchor
                     );
                     (shown, state)
+                }
+                // The wide file goes back the way it came, and the document the next steps want is the
+                // edited one: a step that ends in a failure leaves no tab behind for them to trip on.
+                fn leave_wide(app: &mut BigTextApp) {
+                    let Some(id) = app
+                        .docs
+                        .iter()
+                        .find(|d| d.title == "wide.txt")
+                        .map(|d| d.id)
+                    else {
+                        return;
+                    };
+                    app.close_tab(id, true);
+                    if let Some(i) = app.docs.iter().position(|d| d.title == "edit.txt") {
+                        app.active = i;
+                    }
                 }
                 if c.first() {
                     // Its first line is 300 cells, wider than the window.
@@ -3429,6 +3447,7 @@ impl SelfTest {
                 if c.mark == 0 {
                     if doc(app).title != "wide.txt" || !wait_ready(app) {
                         return if c.waited() > Duration::from_secs(5) {
+                            leave_wide(app);
                             Step::Fail("wide.txt did not open".into())
                         } else {
                             Step::Wait
@@ -3455,6 +3474,7 @@ impl SelfTest {
                     let d = doc(app);
                     let (shown, state) = caret_shown(d);
                     if d.view.scroll_x <= 0.0 || !shown || d.view.anchor != 2 {
+                        leave_wide(app);
                         return Step::Fail(format!("dragged right: {state}"));
                     }
                     c.mark = 3;
@@ -3465,11 +3485,7 @@ impl SelfTest {
                 let d = doc(app);
                 let (shown, state) = caret_shown(d);
                 let ok = d.view.scroll_x == 0.0 && shown && d.view.caret == 0 && d.view.anchor > 0;
-                let id = d.id;
-                app.close_tab(id, true);
-                if let Some(i) = app.docs.iter().position(|d| d.title == "edit.txt") {
-                    app.active = i;
-                }
+                leave_wide(app);
                 check(ok, format!("dragged left: {state}"))
             }),
         );
