@@ -1622,6 +1622,12 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["The lines contain bytes that are not valid in this encoding; commenting them would change them.", "В строках есть байты, недопустимые в этой кодировке; комментирование изменило бы их.", "Satrlarda bu kodlashda yaroqsiz baytlar bor; izohga olish ularni o'zgartirib yuborardi."],
     // Edit → Insert date/time.
     ["Insert date/time…", "Вставить дату/время…", "Sana/vaqtni joylashtirish…"],
+    ["Hash of selection…", "Хеш выделенного…", "Belgilanganning heshi…"],
+    ["Hash of selection", "Хеш выделенного", "Belgilanganning heshi"],
+    ["Select the bytes to hash first.", "Сначала выделите байты, для которых нужен хеш.", "Avval heshini hisoblash uchun baytlarni belgilang."],
+    ["Too large to hash here; see File → Properties… for the file's SHA-256.", "Слишком много байтов для хеша здесь; SHA-256 всего файла — в «Файл → Свойства…».", "Bu yerda heshlash uchun juda katta; faylning SHA-256 qiymatini Fayl → Xususiyatlar… da ko'ring."],
+    ["byte hashed", "байт захешировано", "baytning heshi olindi"],
+    ["bytes hashed", "байт захешировано", "baytning heshi olindi"],
     ["Insert date/time", "Вставить дату/время", "Sana/vaqtni joylashtirish"],
     ["The clock written into the text with the codes of strftime, over the selection or at the caret, or on every line the selection touches. Enter inserts it and one Ctrl+Z takes it back.", "Текущее время, записываемое в текст кодами strftime, — поверх выделения, на месте курсора или на каждой затронутой выделением строке. Enter вставляет его, а Ctrl+Z возвращает всё назад.", "Joriy vaqt strftime kodlari bilan matnga yoziladi — belgilangan matnning o'rniga, kursor turgan joyga yoki belgilangan qatorlarning har biriga. Enter uni joylashtiradi, Ctrl+Z esa ortga qaytaradi."],
     ["Ready formats", "Готовые форматы", "Tayyor formatlar"],

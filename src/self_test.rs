@@ -17650,6 +17650,92 @@ r-2
             }),
         );
         s(
+            "edit: hash of selection digests the bytes and refuses an empty one",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::document::Banner;
+                use sha2::{Digest, Sha224, Sha256, Sha384, Sha512};
+                // `abc` is the FIPS 180-4 message the four digests are published with, so the
+                // numbers are checked against the standard, not against the panel itself.
+                let name = "hashsel.txt";
+                let fixture = "abc\ndef\n";
+                // A failing mark must still hand the later steps back a screen without this tab,
+                // or they measure their own work on the wrong document.
+                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                    if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    leave(app, c.file(name).as_path());
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    doc(app).set_caret(0, false);
+                    app.run(&ctx, Cmd::HashSelection);
+                    let refused = matches!(
+                        &doc(app).banner,
+                        Some(Banner::Info(b))
+                            if b == "Select the bytes to hash first."
+                    );
+                    if !refused || app.hash_ui.open {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail("an empty selection did not refuse".into());
+                    }
+                    doc(app).view.anchor = 0;
+                    doc(app).view.caret = 3;
+                    c.mark = 2;
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    app.run(&ctx, Cmd::HashSelection);
+                    let hexa =
+                        |b: &[u8]| -> String { b.iter().map(|x| format!("{x:02x}")).collect() };
+                    let want = [
+                        hexa(&Sha224::digest(b"abc")),
+                        hexa(&Sha256::digest(b"abc")),
+                        hexa(&Sha384::digest(b"abc")),
+                        hexa(&Sha512::digest(b"abc")),
+                    ];
+                    let got = app.hash_ui.digests.clone();
+                    if !app.hash_ui.open || app.hash_ui.bytes != 3 || got.as_ref() != Some(&want) {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!(
+                            "got {got:?} open {} for {} bytes",
+                            app.hash_ui.open, app.hash_ui.bytes
+                        ));
+                    }
+                    c.mark = 3;
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    // Closing forgets the numbers, so the next open shows the next selection.
+                    app.close_hash();
+                    if app.hash_ui.digests.is_some() || app.hash_ui.open {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail("closing kept the old digests".into());
+                    }
+                }
+                let id = doc(app).id;
+                app.close_tab(id, true);
+                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                check(
+                    error.is_none() && !confirm,
+                    format!("error {error:?}, confirm {confirm}"),
+                )
+            }),
+        );
+        s(
             "text: the smart order tick turns the byte order of versions over, putting 1.2.9 before 1.2.10 in the preview and in the file",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

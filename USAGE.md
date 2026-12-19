@@ -691,6 +691,15 @@ with the cap named, and so is one whose lines hold bytes the document's own enco
 because writing into those would change the text you did not ask about; a block of nothing but blanks is
 refused too, with the dialog left open for you to change the selection.
 
+**Edit → Hash of selection…** gives the SHA-2 digests of the selected bytes — SHA-224, SHA-256,
+SHA-384 and SHA-512, in lowercase hex on a line each with its own **Copy** button, which is what
+the digest commands under UltraEdit's Advanced menu and EmEditor's Convert menu are for. The
+numbers are taken as the dialog opens, so the text can go on changing underneath while a checksum
+someone read out is being compared against them. A selection past 256 MB is refused with a line
+pointing at **File → Properties…**, where the whole file's SHA-256 is computed in the background
+instead of on the screen's own thread; MD5 and SHA-1 are not offered, because collisions for both
+are already built and a dialog should not make quoting them look like proof.
+
 **Edit → Text → Sort by column…** orders the lines of the selection, or of the whole document, by the
 field at one position in each line instead of by its first bytes — the column sorts of EmEditor and
 UltraEdit, and `sort -k` on the command line. *Column* counts the fields from 1 and *Separator* is the

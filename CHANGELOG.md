@@ -7,6 +7,18 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Hash of selection** (**Edit → Hash of selection…**): the SHA-2 digests of the selected
+  bytes — SHA-224 through SHA-512 in lowercase hex, each on its own line with its own copy
+  button, which is the pair to the moment someone reads a checksum out and the digits have to
+  be compared without a terminal round trip to `shasum`. EmEditor keeps the conversions under
+  Convert and UltraEdit under Advanced; here the numbers are taken when the dialog opens, so
+  the text can go on changing underneath while they are being looked at. A selection past
+  256 MB is refused with a line pointing at File → Properties…, where the whole file's
+  SHA-256 belongs to a background job rather than to the UI thread, and MD5 and SHA-1 are
+  deliberately absent: their collisions are already built, and a dialog that offers them as
+  integrity proof makes that mistake easy. A self-test step hashes the FIPS 180-4 message
+  `abc`, checks all four digests against values computed apart from the panel, refuses an
+  empty selection with the banner, and shows that closing forgets the numbers.
 - **Insert line above / below** (**Edit → Insert line above / Insert line below**,
   **Ctrl+Shift+Enter / Ctrl+Enter**): an empty line opened beside the one the caret stands on,
   carrying that line's own leading spaces and tabs — the VS Code pair, because writing one's way

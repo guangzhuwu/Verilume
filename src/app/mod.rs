@@ -40,6 +40,7 @@ pub mod fonts;
 pub mod form;
 pub mod gaps_panel;
 pub mod goto;
+pub mod hash_panel;
 pub mod i18n;
 mod i18n_de;
 mod i18n_es;
@@ -559,6 +560,8 @@ pub struct BigTextApp {
     pub run_cmd: run_command::RunCommandUi,
     /// Edit → Insert date/time…: the format to write the clock in, and whose clock.
     pub insert_time: insert_date::InsertTimeUi,
+    /// Edit → Hash of selection…: the SHA-2 digests of the bytes taken when it opened.
+    pub hash_ui: hash_panel::HashUi,
     /// Edit → Text → Sort by column…: which field of the line decides the order.
     pub sort_col: sort_column::SortColUi,
     /// Search → Replace all in every tab: the run waiting on its workers, if one is going.
@@ -1154,6 +1157,7 @@ impl BigTextApp {
             merge: merge_logs::MergeUi::default(),
             run_cmd: Default::default(),
             insert_time: Default::default(),
+            hash_ui: Default::default(),
             sort_col: Default::default(),
             replace_every: None,
             saved_ui: saved_searches::SavedUi::default(),
@@ -3796,6 +3800,7 @@ impl eframe::App for BigTextApp {
         self.merge_window(&ctx);
         self.run_command_window(&ctx);
         self.insert_time_window(&ctx);
+        self.hash_window(&ctx);
         self.sort_column_window(&ctx);
         self.find_in_files_window(&ctx);
         self.replace_in_files_window(&ctx);

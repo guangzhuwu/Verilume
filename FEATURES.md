@@ -680,6 +680,12 @@ keyboard shortcuts.
   leading spaces and tabs, with the caret left on it past the indent so typing starts there —
   VS Code's keys. One press is one undo step, and a bare last line ends the file bare after the
   new line rather than borrowing a break that is not there.
+- **Hash of selection** (**Edit → Hash of selection…**): the SHA-224 through SHA-512 digests of
+  the selected bytes in lowercase hex, a line and a copy button each — what the digest commands
+  under UltraEdit's Advanced and EmEditor's Convert menus are for, so a checksum read out is
+  compared by looking. The digests are taken when the dialog opens; past 256 MB the banner sends
+  you to **File → Properties…**, where the whole file's SHA-256 computes in the background.
+  MD5 and SHA-1 are absent on purpose: their collisions are already built.
 - **Right-click menus**: in the text, the clipboard commands, highlighting and filtering by the
   selection or the word at the caret, and submenus for the text tools, bookmarks and folding; on
   the line numbers, whole lines (cut, copy, delete, duplicate) and bookmarks. A click outside the

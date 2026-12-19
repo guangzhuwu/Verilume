@@ -223,6 +223,7 @@ mod tests {
         "app" / "follow_id.rs",
         "app" / "gaps_panel.rs",
         "app" / "insert_date.rs",
+        "app" / "hash_panel.rs",
         "app" / "fonts.rs",
         "app" / "join_tables.rs",
         "app" / "json_crumb.rs",

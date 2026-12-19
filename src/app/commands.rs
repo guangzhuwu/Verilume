@@ -90,6 +90,9 @@ pub enum Cmd {
     Complete,
     /// Edit → Insert date/time…: the clock written in a format of the person's own.
     InsertTime,
+    /// Edit → Hash of selection…: the SHA-2 digests of the selected bytes, the answer to a
+    /// checksum someone has just read out.
+    HashSelection,
     /// Edit → Text → Sort by column…: the order taken from one field of each line rather than from
     /// its first byte, which is `sort -k` for the file on screen.
     SortColumn,
@@ -278,7 +281,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 175] = [
+    pub const ALL: [Cmd; 176] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -344,6 +347,7 @@ impl Cmd {
         Cmd::ToggleComment,
         Cmd::Complete,
         Cmd::InsertTime,
+        Cmd::HashSelection,
         Cmd::SortColumn,
         Cmd::CopyFileLine,
         Cmd::ToggleBookmark,
@@ -564,6 +568,7 @@ impl Cmd {
             Cmd::ToggleComment => "Toggle comment",
             Cmd::Complete => "Complete word",
             Cmd::InsertTime => "Insert date/time…",
+            Cmd::HashSelection => "Hash of selection…",
             Cmd::SortColumn => "Sort by column…",
             Cmd::CopyFileLine => "Copy file:line",
             Cmd::ToggleBookmark => "Toggle bookmark",
@@ -773,6 +778,7 @@ impl Cmd {
             | Cmd::MacroPlayAll
             | Cmd::Complete
             | Cmd::InsertTime
+            | Cmd::HashSelection
             | Cmd::SortColumn
             | Cmd::Text(_) => "Edit",
             Cmd::Find
@@ -1282,6 +1288,7 @@ impl BigTextApp {
             Cmd::CopyFileLine => self.copy_file_line(ctx),
             Cmd::Complete => self.open_complete(),
             Cmd::InsertTime => self.open_insert_time(),
+            Cmd::HashSelection => self.open_hash(),
             Cmd::SortColumn => self.open_sort_column(),
             // Over a block, the mark lands on every line the selection touches.
             Cmd::ToggleBookmark => self.toggle_bookmark_lines(),
@@ -1698,6 +1705,9 @@ impl BigTextApp {
             }
             Cmd::PasteHistory => !self.clips.items.is_empty(),
             Cmd::CopyMarkdown | Cmd::CopyHtml => d.is_some_and(|d| d.has_selection()),
+            // The dialog wants a selection but says so with a banner; greying the row out before
+            // the person knows what it does teaches less than the refusal line does.
+            Cmd::HashSelection => d.is_some_and(|d| d.is_ready()),
             Cmd::Properties => d.is_some_and(|d| d.is_ready()),
             Cmd::ColumnarInfo => d.is_some_and(|d| d.columnar.is_some()),
             Cmd::Fold => self.foldable(),
@@ -1989,6 +1999,7 @@ impl BigTextApp {
                     Cmd::ToggleComment,
                     Cmd::Complete,
                     Cmd::InsertTime,
+                    Cmd::HashSelection,
                     Cmd::CopyFileLine,
                 ] {
                     run = run.or(self.item(ui, c));
