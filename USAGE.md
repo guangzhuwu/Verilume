@@ -685,6 +685,14 @@ arrives with both; a tab open on one of the names comes back where the file now 
 system itself refuses stops the run there, and the notice says how many were written — the list, not
 the run, is where a mistake is meant to be caught.
 
+A tick beside a row takes that one file out of the run and leaves it under the name it has, which is how
+a batch of two thousand with three names wrong is answered without losing the batch: the row goes dim
+but keeps the name the rule would have given it, so ticking it back puts the file in exactly the place
+the list showed it. Ticks are held by the name the file has, so editing the rule and reordering the list
+does not move a tick onto another file, and a run that renames a folder carries the tick of a file
+inside it to the folder's new name. The count under the buttons keeps the files a hand left out apart
+from the names the folder refused; when the ticks have emptied the run, it says so.
+
 **Replace in this column…** (right-click a table header) rewrites one column's values and leaves the
 rest of the table as it stands. The pattern is the find bar's, and the cell is the whole text it is:
 `^` and `$` stand at the ends of the value rather than of its line, **W** (whole word) will not reach

@@ -7,6 +7,21 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **One file out of the batch** (**File → Rename files…**): every row of the preview carries a tick
+  beside the name, and taking it off that row leaves the file under the name it has while the rest of
+  the run goes ahead. This is how the rename dialogs of Bulk Rename Utility and Directory Opus correct
+  a batch, and it answers the case the preview exists for: two thousand names are right and three are
+  not, and until now the choice was to fix the three by hand after the run or to throw the run away. A
+  tick is held by the name the file has rather than by its place in the list, so editing the rule and
+  watching the rows reorder does not move a tick onto another file, and a tick that stands on a name the
+  new rule leaves alone costs the batch nothing. Files stay ticked out across the run itself: a folder
+  the batch renamed moves the file inside it, and the tick goes with it, so the next pass of the same
+  rule does not rename what was left out on purpose. The line under the buttons counts the hand-picked
+  omissions beside the ones the folder refuses, and says plainly when the ticks have emptied the run.
+  A dimmed row still shows the name the rule would have given it, so a file can be put back with a
+  second click rather than from memory. Two unit tests take a file out of the run and put it back, and
+  a self-test step ticks a file and a file inside a folder the run renames, checks the order the run
+  takes and the count it says, writes the rest, and finds both ticks still standing afterwards.
 - **The bookmarks as lines** (**Edit → Bookmarks → Copy bookmarked lines**, **Extract bookmarked
   lines to a new document**, **Delete bookmarked lines**, **Delete lines without a bookmark**): the
   marked lines themselves, which is what the marks are put on a log for. The copy is the shortlist of

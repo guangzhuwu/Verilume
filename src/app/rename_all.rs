@@ -4,11 +4,14 @@
 //! The rules live in [`bigtext::rename`], which answers in types rather than words: what each file
 //! would be called and, where the folder cannot hold that, which of its reasons applies. This window
 //! shows that answer one row at a time — the name a file has, the name it would take, and the reason
-//! a row is left out — and then applies the rows that can stand in the order that makes the names
-//! free. Nothing is asked per file: the preview is the question, and Apply is the answer.
+//! a row stands out of the run — and then applies the rows that can stand in the order that makes the
+//! names free. A tick beside a name takes that one file out of the run by hand, which is how a batch of
+//! two thousand is corrected without throwing the batch away. Nothing is asked per file: the preview is
+//! the question, and Apply is the answer.
 //! `bigtext-cli rename` is the same rule and the same plan with no window and no Apply button, for the
 //! batch a script names rather than a person selects.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use egui::text::{LayoutJob, TextFormat};
@@ -40,6 +43,11 @@ pub struct RenameUi {
     /// The names chosen when the window was opened: a plan is only ever about these.
     pub files: Vec<PathBuf>,
     pub rows: Vec<Row>,
+    /// The files left out of the run by hand, kept by the name they have rather than by the place in
+    /// the list, because the list is read again whenever the rule is edited and a row would move under
+    /// the tick. A file the run renames is not in here; a file the run leaves alone still is, so the
+    /// tick stands where the person put it across every rule they try.
+    pub skip: HashSet<PathBuf>,
     /// The rule the rows were made from, which is all that says whether the list has gone stale.
     pub(crate) seen: Option<Spec>,
     focus: bool,
@@ -57,10 +65,30 @@ impl RenameUi {
         s
     }
 
+    /// Whether this file was ticked out of the run.
+    pub(crate) fn left_out(&self, from: &Path) -> bool {
+        self.skip.contains(from)
+    }
+
+    /// What a tick moving on a row means: the file stands out of the run, or joins it again.
+    pub(crate) fn leave_out(&mut self, from: &Path, out: bool) {
+        if out {
+            self.skip.insert(from.to_path_buf());
+        } else {
+            self.skip.remove(from);
+        }
+    }
+
     /// The rows a run would carry out, which is every name the rule changes and the folder can take,
-    /// in the order that makes each name free before it is claimed.
+    /// in the order that makes each name free before it is claimed, minus the ones ticked out by hand.
+    /// The order is read from the whole list on purpose: a name the batch refused because a rival of
+    /// itself wanted it stays refused when that rival is left out, because the folder is asked what it
+    /// holds now, and the rival is still standing in it.
     pub(crate) fn todo(&self) -> Vec<usize> {
         rename::order(&self.rows)
+            .into_iter()
+            .filter(|&i| !self.left_out(&self.rows[i].from))
+            .collect()
     }
 }
 
@@ -75,6 +103,8 @@ impl BigTextApp {
         self.ren.files = files;
         self.ren.open = true;
         self.ren.focus = true;
+        // A new batch is a new question; the ticks of the last one are about other files.
+        self.ren.skip.clear();
         // The list speaks of the names it was made from, and these are new ones.
         self.ren.seen = None;
     }
@@ -199,7 +229,10 @@ impl BigTextApp {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        self.rename_list(ui, &self.ren.rows, &font, base.as_deref());
+                        let moved = self.rename_list(ui, &self.ren.rows, &font, base.as_deref());
+                        for (from, in_run) in moved {
+                            self.ren.leave_out(&from, !in_run);
+                        }
                     });
             });
         if apply {
@@ -223,29 +256,58 @@ impl BigTextApp {
         }
     }
 
-    /// What the run would do, in one line: how many names change and how many cannot, with the
-    /// count of files when nothing changes at all.
-    fn rename_said(&self, rows: &[Row], at: &[usize]) -> String {
+    /// What the run would do, in one line: how many names change and how many cannot, how many a hand
+    /// took out of it, and the count of files when nothing changes at all.
+    pub(crate) fn rename_said(&self, rows: &[Row], at: &[usize]) -> String {
         let all = rows.len();
         let n = at.len();
-        if n == 0 {
-            return if rows.iter().all(|r| r.same()) {
-                trf(
-                    "Nothing changes: these {n} names already answer the rule.",
-                    &[("n", &all.to_string())],
-                )
-            } else {
-                tr("No name here can be written. The reasons are on the rows.").into()
-            };
+        // One row, one answer: a hand left it out, the run cannot do it, or the rule has it. A file
+        // that is left out has no reason to show, so the tick is said before the refusal.
+        let mut hand = 0;
+        let mut refused = 0;
+        for r in rows {
+            if self.ren.left_out(&r.from) {
+                hand += 1;
+            } else if r.why.is_some() {
+                refused += 1;
+            }
         }
-        let refused = rows.iter().filter(|r| r.why.is_some()).count();
-        let left = all - n - refused;
+        if n == 0 {
+            if refused > 0 {
+                let mut said =
+                    tr("No name here can be written. The reasons are on the rows.").to_string();
+                if hand > 0 {
+                    said.push_str(&trf(
+                        " {n} are left out by hand.",
+                        &[("n", &hand.to_string())],
+                    ));
+                }
+                return said;
+            }
+            if hand > 0 {
+                return trf(
+                    "Nothing will be written: {n} are left out by hand.",
+                    &[("n", &hand.to_string())],
+                );
+            }
+            return trf(
+                "Nothing changes: these {n} names already answer the rule.",
+                &[("n", &all.to_string())],
+            );
+        }
+        let left = all - n - refused - hand;
         let mut said = trf(
             "{n} of {all} names change.",
             &[("n", &n.to_string()), ("all", &all.to_string())],
         );
         if refused > 0 {
             said.push_str(&trf(" {n} cannot be done.", &[("n", &refused.to_string())]));
+        }
+        if hand > 0 {
+            said.push_str(&trf(
+                " {n} are left out by hand.",
+                &[("n", &hand.to_string())],
+            ));
         }
         if left > 0 {
             said.push_str(&trf(
@@ -256,19 +318,47 @@ impl BigTextApp {
         said
     }
 
-    /// The names, old and new on one line, with the reason a row stands out of the run.
-    fn rename_list(&self, ui: &mut egui::Ui, rows: &[Row], font: &FontId, base: Option<&Path>) {
+    /// The names, old and new on one line, with the reason a row stands out of the run and the tick
+    /// that takes a file out of it by hand. Returns the rows whose tick moved together with what the
+    /// tick now says, which the window answers once the list is drawn: the rows are read while the list
+    /// stands, and the ticks belong to the app.
+    fn rename_list(
+        &self,
+        ui: &mut egui::Ui,
+        rows: &[Row],
+        font: &FontId,
+        base: Option<&Path>,
+    ) -> Vec<(PathBuf, bool)> {
+        let mut moved = Vec::new();
         if rows.is_empty() {
             ui.weak(tr(
                 "No name to work on: choose the files in the folder list first.",
             ));
-            return;
+            return moved;
         }
         if self.ren.todo().is_empty() {
             ui.weak(tr("Nothing to apply."));
         }
+        ui.weak(tr("Take the tick off a name to leave that file as it is."));
         for r in rows.iter().take(SHOWN) {
-            ui.add(egui::Label::new(row_job(r, font, ui.visuals(), base)));
+            // The tick answers whether the file is in the run. The row under it keeps the name the
+            // rule would have given it even while it is ticked out, so a file can be put back in from
+            // what the list already shows rather than from memory.
+            let mut in_run = !self.ren.left_out(&r.from);
+            if ui
+                .checkbox(&mut in_run, "")
+                .on_hover_text(tr("Rename this file with the rest of them."))
+                .changed()
+            {
+                moved.push((r.from.clone(), in_run));
+            }
+            ui.add(egui::Label::new(row_job(
+                r,
+                font,
+                ui.visuals(),
+                base,
+                !in_run,
+            )));
         }
         if rows.len() > SHOWN {
             ui.weak(trf(
@@ -276,6 +366,7 @@ impl BigTextApp {
                 &[("n", &(rows.len() - SHOWN).to_string())],
             ));
         }
+        moved
     }
 
     /// Writes the plan to the folder, in the order the engine says the names come free. A name the
@@ -348,6 +439,15 @@ impl BigTextApp {
             .map(|p| rename::follow(p, &applied))
             .collect();
         self.ren.seen = None;
+        // A tick stands on a file, not on a place in the list: a folder this run renamed moved the
+        // file out from under the name the tick was put on. Without this a file left out on purpose
+        // is renamed by the next run because its parent folder is not where it was.
+        self.ren.skip = self
+            .ren
+            .skip
+            .iter()
+            .map(|p| rename::follow(p, &applied))
+            .collect();
         let n = applied.len();
         match stopped {
             Some(e) => {
@@ -405,12 +505,19 @@ fn why_text(w: &Why) -> String {
 }
 
 /// One row: the name it has, the name it would take, and the reason it may not. A row that changes
-/// nothing is weak, because a list of two thousand names is read for the ones that move.
-fn row_job(r: &Row, font: &FontId, v: &egui::Visuals, base: Option<&Path>) -> LayoutJob {
+/// nothing is weak, because a list of two thousand names is read for the ones that move. A row taken
+/// out of the run by hand is weak too, so the names that stand come first.
+fn row_job(
+    r: &Row,
+    font: &FontId,
+    v: &egui::Visuals,
+    base: Option<&Path>,
+    skipped: bool,
+) -> LayoutJob {
     let mut job = LayoutJob::default();
     let fmt = |color: Color32| TextFormat {
         font_id: font.clone(),
-        color,
+        color: if skipped { v.weak_text_color() } else { color },
         ..Default::default()
     };
     // The folder the whole batch sits in is said by the window, so a row names its folder only when
@@ -444,5 +551,62 @@ fn row_job(r: &Row, font: &FontId, v: &egui::Visuals, base: Option<&Path>) -> La
             job.append(&r.to, 0.0, fmt(v.strong_text_color()));
         }
     }
+    if skipped {
+        job.append("  ", 0.0, fmt(v.weak_text_color()));
+        job.append(tr("left out"), 0.0, fmt(v.weak_text_color()));
+    }
     job
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(from: &str, to: &str) -> Row {
+        Row {
+            from: PathBuf::from(from),
+            to: to.into(),
+            why: None,
+        }
+    }
+
+    fn plan() -> RenameUi {
+        RenameUi {
+            rows: vec![
+                row("a.txt", "x.txt"),
+                row("b.txt", "y.txt"),
+                row("c.txt", "z.txt"),
+            ],
+            ..Default::default()
+        }
+    }
+
+    /// A tick takes one file out of the run and leaves the order of the rest of them alone.
+    #[test]
+    fn a_file_left_out_by_hand_stays_where_it_is() {
+        let mut ui = plan();
+        assert_eq!(ui.todo(), vec![0, 1, 2]);
+        assert!(!ui.left_out(Path::new("b.txt")));
+        ui.leave_out(Path::new("b.txt"), true);
+        assert!(ui.left_out(Path::new("b.txt")));
+        assert_eq!(ui.todo(), vec![0, 2]);
+        // The tick goes back the way it came, and the run is the run it was before.
+        ui.leave_out(Path::new("b.txt"), false);
+        assert_eq!(ui.todo(), vec![0, 1, 2]);
+        assert!(!ui.left_out(Path::new("b.txt")));
+    }
+
+    /// The list is made again whenever the rule is edited, so a tick is held by the file's name and
+    /// not by its place: the same file under a new rule is still the file it was ticked out of.
+    #[test]
+    fn a_tick_follows_the_file_into_the_next_rule() {
+        let mut ui = plan();
+        ui.skip.insert(PathBuf::from("c.txt"));
+        ui.rows = vec![row("c.txt", "q.txt"), row("a.txt", "w.txt")];
+        assert_eq!(ui.todo(), vec![1]);
+        // A rule that leaves the ticked file under its own name has nothing there to take out of the
+        // run, and the tick that still stands on it costs the batch nothing.
+        ui.rows = vec![row("c.txt", "c.txt"), row("a.txt", "w.txt")];
+        assert_eq!(ui.todo(), vec![1]);
+    }
 }

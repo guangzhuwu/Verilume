@@ -9974,6 +9974,74 @@ r-2
             }),
         );
         s(
+            "rename files: a tick takes a file out of the run and follows it into a renamed folder",
+            Box::new(|app, c| {
+                use crate::app::i18n::trf;
+                let root = c.file("many");
+                let late = c.waited() > Duration::from_secs(8);
+                match c.mark {
+                    0 => match rename_batch(app, &root) {
+                        Ok(()) => {
+                            c.mark = 1;
+                            Step::Wait
+                        }
+                        Err(e) => Step::Fail(e),
+                    },
+                    1 if app.ren.rows.len() == 5 => {
+                        // Two files stand out of the run: one by its own name, one from inside the
+                        // folder the run renames, which is the case a tick kept by its old place in
+                        // the folder would get wrong.
+                        app.ren.leave_out(&root.join("photo 2.jpg"), true);
+                        app.ren.leave_out(&root.join("docs").join("inner.md"), true);
+                        let at = app.ren.todo();
+                        if at != [0, 2, 3] {
+                            return Step::Fail(format!("run order {at:?}"));
+                        }
+                        let said = app.rename_said(&app.ren.rows, &at);
+                        let want = format!(
+                            "{}{}",
+                            trf("{n} of {all} names change.", &[("n", "3"), ("all", "5")]),
+                            trf(" {n} are left out by hand.", &[("n", "2")]),
+                        );
+                        if said != want {
+                            return Step::Fail(format!("said {said:?}, want {want:?}"));
+                        }
+                        app.apply_rename_all();
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let held = root.join("photo 2.jpg").is_file()
+                            && !root.join("photo 2-x.jpg").exists();
+                        let inside = root.join("docs-x").join("inner.md").is_file()
+                            && !root.join("docs-x").join("inner-x.md").exists();
+                        let moved = ["photo 1-x.jpg", "notes-x.txt", "docs-x"]
+                            .iter()
+                            .all(|n| root.join(n).exists())
+                            && ["photo 1.jpg", "notes.txt", "docs"]
+                                .iter()
+                                .all(|n| !root.join(n).exists());
+                        // The ticks stand on the files where they are now, so the next run of the same
+                        // rule leaves these two alone as well.
+                        let ticks = app.ren.left_out(&root.join("photo 2.jpg"))
+                            && app.ren.left_out(&root.join("docs-x").join("inner.md"));
+                        let said = app.test_error();
+                        let _ = std::fs::remove_dir_all(&root);
+                        app.close_folder();
+                        app.ren = crate::app::rename_all::RenameUi::default();
+                        check(
+                            held && inside && moved && ticks && said.is_none(),
+                            format!(
+                                "held {held}, inside {inside}, moved {moved}, ticks {ticks}, error {said:?}"
+                            ),
+                        )
+                    }
+                    _ if late => Step::Fail(format!("step {} rows {}", c.mark, app.ren.rows.len())),
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "rename files: a name two files want, one the folder holds, one a folder cannot carry and one that cannot be read are refused without moving anything",
             Box::new(|app, c| {
                 use bigtext::rename::Why;
