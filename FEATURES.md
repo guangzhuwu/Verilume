@@ -239,9 +239,10 @@ keyboard shortcuts.
   first line's own, UPPER / lower
   case, trim trailing whitespace, tabs ↔ spaces, and JSON pretty-print / minify (token by
   token: key order, numbers and escapes stay as written; JSON Lines stay one value per line).
-  Runs on a worker and is one undo step. Above 64 MB, case, renumbering, trimming, tabs and JSON formatting
-  stream through the whole file instead and replace it on disk (optional `.bak`); the same code
-  runs as `bigtext-cli transform --op upper|lower|title|numbers|trim|tabs|untabs` and `format --json`.
+  Runs on a worker and is one undo step. Above 64 MB, case, renumbering, trimming, tabs and
+  JSON formatting stream through the whole file instead and replace it on disk (optional
+  `.bak`); the same code runs as `bigtext-cli transform --op` with one of upper, lower,
+  title, numbers, trim, tabs or untabs, and `format --json`.
 - **Sorting files of any size**: with nothing selected, Sort lines and Remove duplicate lines on a
   document over 64 MB sort it through temporary runs and a k-way merge and replace it on disk;
   **Count duplicate lines…** opens each line with its count, most frequent first, as a table.
