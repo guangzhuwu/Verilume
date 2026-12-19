@@ -175,6 +175,8 @@ pub fn recordable(cmd: Cmd) -> bool {
             | Cmd::DuplicateLine
             | Cmd::MoveLineUp
             | Cmd::MoveLineDown
+            | Cmd::InsertLineAbove
+            | Cmd::InsertLineBelow
             | Cmd::DeleteLine
             | Cmd::ToggleComment
     )

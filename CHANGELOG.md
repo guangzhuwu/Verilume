@@ -7,6 +7,21 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Insert line above / below** (**Edit → Insert line above / Insert line below**,
+  **Ctrl+Shift+Enter / Ctrl+Enter**): an empty line opened beside the one the caret stands on,
+  carrying that line's own leading spaces and tabs — the VS Code pair, because writing one's way
+  down an indented block is where a hand-built blank line is needed most, and retyping the indent
+  each time is what the copy is for. The caret is left on the new line, right past the indent, so
+  typing lands there at once; above and below take the same shape, and one press is one undo step
+  that also takes the caret back. A file whose last line has no break keeps its bareness: the line
+  below it borrows no break from nowhere, so the break that separates them is written first and
+  the new line ends the file bare the way the old one did, on the file's own break width, CRLF or
+  UTF-16 alike. Ctrl+Enter was free of any claim — the text view's own Enter never sees a
+  shortcut the dispatcher has already consumed — so the pair sits under the hands the editors
+  this comes from use. A self-test step opens a three-line fixture whose middle line is indented
+  and whose last is bare, runs below between lines and above with the indent copied and the caret
+  counted on the new line, runs below off the bare last line to show the break going before the
+  indent at the end of the file, and undoes each run back to the fixture.
 - **Reopen closed tab** (**File → Reopen closed tab**, **Alt+Shift+T**): every tab closed by its ×,
   by Ctrl+W or from the tab bar leaves its file on a thirty-deep stack, and the command takes the
   tabs back newest-first — the browser's safety net, because a mistabbed close is a moment's slip

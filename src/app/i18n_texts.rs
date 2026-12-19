@@ -41,6 +41,21 @@ pub static TEXTS: &[[&str; 3]] = &[
         "Satrni pastga ko‘chirish",
     ],
     [
+        "Insert line above",
+        "Вставить строку выше",
+        "Yuqoriga qator qo'shish",
+    ],
+    [
+        "Insert line below",
+        "Вставить строку ниже",
+        "Pastga qator qo'shish",
+    ],
+    [
+        "Line is too long to insert a line beside it",
+        "Строка слишком длинная, чтобы вставить рядом строку",
+        "Yoniga qator qo'shish uchun satr juda uzun",
+    ],
+    [
         "Line is too long to move with this command",
         "Строка слишком длинная, чтобы перемещать её этой командой",
         "Satr bu buyruq bilan ko‘chirish uchun juda uzun",

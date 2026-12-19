@@ -1467,6 +1467,61 @@ impl Document {
         }
     }
 
+    /// The line's own leading spaces and tabs within `from..to`, the same 256-byte cap the
+    /// auto-indent of a new line takes; unlike `indent_of_line` it does not stop at the caret.
+    fn leading_indent(&self, from: u64, to: u64) -> Vec<u8> {
+        let Some(b) = self.buf.read(from..to.min(from + 256)) else {
+            return Vec::new();
+        };
+        let codec = self.buf.codec;
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < b.len() {
+            let (c, l) = codec.decode_char(&b[i..]);
+            if c != ' ' && c != '\t' {
+                break;
+            }
+            out.extend_from_slice(&b[i..i + l]);
+            i += l;
+        }
+        out
+    }
+
+    /// An empty line carrying the caret line's own indent, inserted above or below it with the
+    /// caret left on the new line.
+    pub fn insert_line(&mut self, above: bool) {
+        if !self.editable() {
+            return;
+        }
+        let Some((ls, _ce, next)) = self.line_bounds(self.view.caret, LINE_CMD_LIMIT) else {
+            self.banner = Some(Banner::Info(
+                super::i18n::tr("Line is too long to insert a line beside it").into(),
+            ));
+            return;
+        };
+        let br = self.buf.codec.line_break(self.line_ending);
+        let ind = self.leading_indent(ls, next);
+        let (at, bytes, caret) = if above {
+            (ls, [ind.as_slice(), &br].concat(), ls + ind.len() as u64)
+        } else if next == self.buf.len() && !self.ends_with_nl() {
+            // A bare last line needs its own break before a line can follow it.
+            let len = self.buf.len();
+            (
+                len,
+                [br.as_slice(), ind.as_slice()].concat(),
+                len + br.len() as u64 + ind.len() as u64,
+            )
+        } else {
+            (
+                next,
+                [ind.as_slice(), &br].concat(),
+                next + ind.len() as u64,
+            )
+        };
+        self.edit(at..at, &bytes, EditKind::Other);
+        self.set_caret(caret, false);
+    }
+
     fn ends_with_nl(&self) -> bool {
         let len = self.buf.len();
         let u = self.buf.codec.nl_unit();

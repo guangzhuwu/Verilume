@@ -17511,6 +17511,145 @@ r-2
             }),
         );
         s(
+            "edit: insert line above and below copies the line's indent, one undo takes it back",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                // The last line has no break, so a below-run between lines, one at the bare end
+                // and the above-run all get tested on one fixture; the middle line's indent
+                // proves the new lines copy it.
+                let fixture = "aaa\n  indented bbb\n  ccc";
+                // A failing mark must still hand the later steps back a screen without this tab,
+                // or they measure their own work on the wrong document.
+                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                    if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                };
+                if c.first() {
+                    std::fs::write(c.file("inslines.txt"), fixture).ok();
+                    app.open_path(c.file("inslines.txt"));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    leave(app, c.file("inslines.txt").as_path());
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    doc(app).set_caret(0, false);
+                    app.run(&ctx, Cmd::InsertLineBelow);
+                    let text = whole(app);
+                    let (caret, groups) = {
+                        let d = doc(app);
+                        (d.view.caret, d.undo.len())
+                    };
+                    c.mark = 2;
+                    if text != "aaa\n\n  indented bbb\n  ccc" || caret != 4 || groups != 1 {
+                        leave(app, c.file("inslines.txt").as_path());
+                        return Step::Fail(format!(
+                            "below put {text:?} with caret {caret} in {groups} groups"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    app.run(&ctx, Cmd::Undo);
+                    let text = whole(app);
+                    let (caret, groups) = {
+                        let d = doc(app);
+                        (d.view.caret, d.undo.len())
+                    };
+                    c.mark = 3;
+                    if text != fixture || caret != 0 || groups != 0 {
+                        leave(app, c.file("inslines.txt").as_path());
+                        return Step::Fail(format!(
+                            "the undo left {text:?} with caret {caret} and {groups} groups"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    // Below the indented middle line: the new line takes the line's two spaces.
+                    doc(app).set_caret(6, false);
+                    app.run(&ctx, Cmd::InsertLineBelow);
+                    let text = whole(app);
+                    let (caret, groups) = {
+                        let d = doc(app);
+                        (d.view.caret, d.undo.len())
+                    };
+                    c.mark = 4;
+                    if text != "aaa\n  indented bbb\n  \n  ccc" || caret != 21 || groups != 1 {
+                        leave(app, c.file("inslines.txt").as_path());
+                        return Step::Fail(format!(
+                            "the indented run put {text:?} with caret {caret} in {groups} groups"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    app.run(&ctx, Cmd::Undo);
+                    doc(app).set_caret(6, false);
+                    app.run(&ctx, Cmd::InsertLineAbove);
+                    let text = whole(app);
+                    let (caret, groups) = {
+                        let d = doc(app);
+                        (d.view.caret, d.undo.len())
+                    };
+                    c.mark = 5;
+                    if text != "aaa\n  \n  indented bbb\n  ccc" || caret != 6 || groups != 1 {
+                        leave(app, c.file("inslines.txt").as_path());
+                        return Step::Fail(format!(
+                            "above put {text:?} with caret {caret} in {groups} groups"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    app.run(&ctx, Cmd::Undo);
+                    doc(app).set_caret(22, false);
+                    // The bare last line needs its own break first, so the break goes before the
+                    // new line's indent here and after it between lines.
+                    app.run(&ctx, Cmd::InsertLineBelow);
+                    let text = whole(app);
+                    let (caret, groups) = {
+                        let d = doc(app);
+                        (d.view.caret, d.undo.len())
+                    };
+                    c.mark = 6;
+                    if text != "aaa\n  indented bbb\n  ccc\n  " || caret != 27 || groups != 1 {
+                        leave(app, c.file("inslines.txt").as_path());
+                        return Step::Fail(format!(
+                            "the bare last line took {text:?} with caret {caret} in {groups} groups"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 6 {
+                    app.run(&ctx, Cmd::Undo);
+                    let (text, groups) = (whole(app), doc(app).undo.len());
+                    c.mark = 7;
+                    if text != fixture || groups != 0 {
+                        leave(app, c.file("inslines.txt").as_path());
+                        return Step::Fail(format!(
+                            "the last undo left {text:?} of {groups} groups"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                let id = doc(app).id;
+                app.close_tab(id, true);
+                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                check(
+                    error.is_none() && !confirm,
+                    format!("error {error:?}, confirm {confirm}"),
+                )
+            }),
+        );
+        s(
             "text: the smart order tick turns the byte order of versions over, putting 1.2.9 before 1.2.10 in the preview and in the file",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

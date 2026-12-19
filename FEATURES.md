@@ -270,8 +270,9 @@ keyboard shortcuts.
   caret. A result that is not text for the document (bytes, characters its encoding lacks) opens
   in a window with Copy and Open in a new tab instead of replacing anything.
 - **Keyboard macros** (**F9** to record, **F10** to play, or **Edit → Macros**): F9 gathers the text
-  commands run from there — the operations of Edit → Text, Select all, Duplicate line, Move line up and down, Delete line,
-  Toggle comment, Add next occurrence — and no others, because a macro that reopened a dialog would
+  commands run from there — the operations of Edit → Text, Select all, Duplicate line, Move line
+  up and down, Insert line above and below, Delete line, Toggle comment, Add next occurrence — and
+  no others, because a macro that reopened a dialog would
   stop at it and wait for an answer nobody means to give it. The submenu counts the plays, up to
   a thousand, and one Ctrl+Z takes a whole run back rather than only its last step. The steps run
   one after another, each after the answer before it came back, so a macro of two text operations
@@ -674,6 +675,11 @@ keyboard shortcuts.
   the language's line comment (`//`, `#`, `--`) at their common indentation, or lose it when
   they all have it; blank lines are left alone. XML and HTML get `<!-- … -->` around the lines.
   One undo step; the caret moves with the text.
+- **Insert line above / below** (**Edit → Insert line above / Insert line below**,
+  **Ctrl+Shift+Enter / Ctrl+Enter**): an empty line beside the caret's, carrying that line's own
+  leading spaces and tabs, with the caret left on it past the indent so typing starts there —
+  VS Code's keys. One press is one undo step, and a bare last line ends the file bare after the
+  new line rather than borrowing a break that is not there.
 - **Right-click menus**: in the text, the clipboard commands, highlighting and filtering by the
   selection or the word at the caret, and submenus for the text tools, bookmarks and folding; on
   the line numbers, whole lines (cut, copy, delete, duplicate) and bookmarks. A click outside the
