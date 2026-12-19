@@ -14,9 +14,9 @@
 //! when they were sent — the document would take the first of them and refuse the rest as stale, so
 //! a macro of two plays would have changed the file once.
 
-use egui::RichText;
+use egui::{Key, KeyboardShortcut, RichText};
 
-use super::commands::{key_text, Cmd};
+use super::commands::{capture_modifiers, key_from_string, key_text, pressed_key, Cmd, Keymap};
 use super::i18n::{tr, trf};
 use super::BigTextApp;
 
@@ -53,6 +53,9 @@ pub struct Recorder {
     playing: bool,
     /// The play in progress, which the app steps through one frame at a time in `tick_play`.
     run: Option<Run>,
+    /// The macro whose key is being captured, by its name. While it is set the keys of the frame
+    /// belong to the binding rather than to the commands, which is why the menu closes to ask.
+    pub binding: Option<String>,
 }
 
 /// One play in progress. A step that changes the text is answered by a worker a frame or two later,
@@ -111,6 +114,7 @@ impl Default for Recorder {
             name: String::new(),
             playing: false,
             run: None,
+            binding: None,
         }
     }
 }
@@ -170,6 +174,53 @@ pub fn to_ids(steps: &[Cmd]) -> Vec<String> {
     steps.iter().map(|c| c.id()).collect()
 }
 
+/// Whether `k` may be the key of a macro: one of the function keys, or a key with Ctrl or Alt held.
+/// Shift alone does not qualify, because it is the key a person holds to type a capital, and a bare
+/// letter would be typed into the document instead of reaching the macro. The capture refuses such a
+/// key and a binding read back from a settings file is dropped rather than honoured.
+pub fn bindable(k: KeyboardShortcut) -> bool {
+    let m = k.modifiers;
+    if m.command || m.ctrl || m.alt {
+        return true;
+    }
+    k.logical_key
+        .name()
+        .strip_prefix('F')
+        .is_some_and(|n| n.parse::<u8>().is_ok_and(|i| (1..=35).contains(&i)))
+}
+
+/// The settings id a macro's key is kept under. No command wears the prefix, so a version that does
+/// not know the feature drops the line instead of binding a key to nothing.
+pub fn key_id(name: &str) -> String {
+    format!("macro.{name}")
+}
+
+/// The macro a settings id binds, or None when the id names a command.
+pub fn key_id_of(id: &str) -> Option<&str> {
+    id.strip_prefix("macro.").filter(|n| !n.is_empty())
+}
+
+/// Routes one `key=` line of the settings file: to the keys of the macros when it names one, and to
+/// the bindings of the commands otherwise. An unreadable binding, a key a macro cannot wear and an
+/// id of another version are all left out, which is what a file from a newer program looks like.
+pub fn bind_key(keymap: &mut Keymap, id: &str, value: &str) {
+    let Some(k) = key_from_string(value) else {
+        return;
+    };
+    match key_id_of(id) {
+        Some(name) => {
+            if let Some(k) = k.filter(|k| bindable(*k)) {
+                keymap.macros.insert(name.to_string(), k);
+            }
+        }
+        None => {
+            if let Some(c) = Cmd::from_id(id) {
+                keymap.changed.insert(c, k);
+            }
+        }
+    }
+}
+
 /// What the Macros submenu asked for, done after its widgets let go of the app.
 enum Act {
     Toggle,
@@ -179,6 +230,7 @@ enum Act {
     Times(i32),
     PlaySaved(usize),
     Delete(usize),
+    Bind(String),
 }
 
 impl BigTextApp {
@@ -243,9 +295,133 @@ impl BigTextApp {
     }
 
     pub(crate) fn delete_macro(&mut self, i: usize) {
-        if i < self.settings.macros.len() {
+        if let Some(m) = self.settings.macros.get(i) {
+            let name = m.name.clone();
             self.settings.macros.remove(i);
+            self.keymap.macros.remove(&name);
+            if self.macro_ui.binding.as_deref() == Some(name.as_str()) {
+                self.macro_ui.binding = None;
+            }
             self.persist_state();
+        }
+    }
+
+    /// Edit → Macros → Bind a key: the next key the person presses becomes the key of this macro.
+    /// The menu closes to ask, because a menu keeps its keys to itself and the app would never hear
+    /// the one that is wanted.
+    pub(crate) fn start_bind(&mut self, name: String) {
+        self.macro_ui.binding = Some(name.clone());
+        self.shortcuts_ui.capturing = None;
+        self.notify(
+            trf("Press the key for “{name}”.", &[("name", &name)]).to_string(),
+            None,
+        );
+    }
+
+    /// Takes the key a binding waits for, which the frame holds when nothing else wanted it. Called
+    /// on every frame beside the stepping of a play, since the capture outlives the menu that began
+    /// it and the shortcuts of the commands are held back while it runs.
+    pub(crate) fn macro_capture(&mut self, ctx: &egui::Context) {
+        let Some(name) = self.macro_ui.binding.clone() else {
+            return;
+        };
+        let Some((key, m)) = pressed_key(ctx) else {
+            return;
+        };
+        if key == Key::Escape && m.is_none() {
+            self.macro_ui.binding = None;
+            return;
+        }
+        let norm = capture_modifiers(m);
+        if matches!(key, Key::Backspace | Key::Delete) && !(norm.command || norm.alt) {
+            // A key pressed at the prompt of a binding nobody wants means "leave it unbound", which
+            // is the answer a person looks for when the menu asked for a key they meant to give
+            // another macro.
+            self.keymap.macros.remove(&name);
+            self.macro_ui.binding = None;
+            self.persist_state();
+            self.notify(
+                trf("“{name}” has no key of its own.", &[("name", &name)]).to_string(),
+                None,
+            );
+            return;
+        }
+        let new = KeyboardShortcut::new(norm, key);
+        if !bindable(new) {
+            self.notify(
+                tr("A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.")
+                    .to_string(),
+                None,
+            );
+            return;
+        }
+        let owner = self.keymap.owner(new);
+        if let Some(o) = owner {
+            if o.fixed_key() {
+                self.notify(
+                    trf(
+                        "{key} is used by “{cmd}”, which cannot be changed.",
+                        &[("key", &key_text(new)), ("cmd", tr(o.label()))],
+                    )
+                    .to_string(),
+                    None,
+                );
+                return;
+            }
+        }
+        // The key gives way to the macro the way it gives way to another command, and the message
+        // names whatever lost it, because a key that went quiet on its own is what a person cannot
+        // find again.
+        let lost = match owner {
+            Some(o) => Some(tr(o.label()).to_string()),
+            None => self.keymap.macro_owner(new).filter(|other| *other != name),
+        };
+        if let Some(o) = owner {
+            self.keymap.changed.insert(o, None);
+        }
+        self.keymap.macros.insert(name.clone(), new);
+        self.macro_ui.binding = None;
+        self.persist_state();
+        let text = key_text(new);
+        let said = match lost {
+            Some(other) => trf(
+                "{key} was moved from “{cmd}”.",
+                &[("key", &text), ("cmd", &other)],
+            ),
+            None => trf("{key} plays “{name}”.", &[("key", &text), ("name", &name)]),
+        };
+        self.notify(said, None);
+    }
+
+    /// Plays the macro whose key was pressed. The commands are matched before this runs, so a key
+    /// that a command waits for — which a settings file from another machine can arrange — stays the
+    /// command's, and the macro that is played is the one of the name it is kept under.
+    pub(crate) fn macro_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.macro_ui.playing() {
+            return;
+        }
+        let mut bound = self.keymap.macro_bindings();
+        // More modifiers first, because egui matches a shortcut with extra modifiers held too:
+        // Ctrl+Shift+F7 has to win over the Ctrl+F7 of another macro.
+        let n = |m: egui::Modifiers| m.shift as u8 + m.alt as u8 + (m.command || m.ctrl) as u8;
+        bound.sort_by_key(|(_, k)| std::cmp::Reverse(n(k.modifiers)));
+        for (name, k) in bound {
+            if self.keymap.owner(k).is_some() {
+                continue;
+            }
+            if !ctx.input_mut(|i| i.consume_shortcut(&k)) {
+                continue;
+            }
+            match self.settings.macros.iter().position(|m| m.name == name) {
+                Some(i) => self.play_saved(ctx, i),
+                None => {
+                    // The macro is gone and only its key came back with the settings, so the key
+                    // goes too rather than sitting on a name that plays nothing.
+                    self.keymap.macros.remove(&name);
+                    self.persist_state();
+                }
+            }
+            return;
         }
     }
 
@@ -459,6 +635,23 @@ impl BigTextApp {
                 {
                     act = Some(Act::PlaySaved(i));
                 }
+                let name = m.name.clone();
+                let bound = self.keymap.macros.get(&name).copied();
+                let capturing = self.macro_ui.binding.as_deref() == Some(name.as_str());
+                let shown = match (&bound, capturing) {
+                    (_, true) => tr("press keys…").to_string(),
+                    (Some(k), false) => key_text(*k),
+                    (None, false) => tr("Bind a key").to_string(),
+                };
+                if ui
+                    .add(egui::Button::new(RichText::new(shown).monospace()).selected(capturing))
+                    .on_hover_text(tr(
+                        "A key that plays this macro. Esc cancels the capture and Backspace takes the key away",
+                    ))
+                    .clicked()
+                {
+                    act = Some(Act::Bind(name.clone()));
+                }
                 if ui
                     .button(RichText::new("×"))
                     .on_hover_text(tr("Delete the macro"))
@@ -469,7 +662,7 @@ impl BigTextApp {
                 let count = m.steps.len();
                 ui.label(trf(
                     "{name} ({count} steps)",
-                    &[("name", &m.name.clone()), ("count", &count.to_string())],
+                    &[("name", &name), ("count", &count.to_string())],
                 ));
             });
         }
@@ -489,6 +682,10 @@ impl BigTextApp {
                 ui.close();
             }
             Act::Delete(i) => self.delete_macro(i),
+            Act::Bind(name) => {
+                self.start_bind(name);
+                ui.close();
+            }
         }
     }
 }
@@ -580,6 +777,60 @@ mod tests {
             "a full macro refuses a step"
         );
         assert_eq!(r.draft.len(), MAX_STEPS);
+    }
+
+    #[test]
+    fn only_a_key_that_does_not_type_binds_a_macro() {
+        let m = |mods: egui::Modifiers, k: Key| KeyboardShortcut::new(mods, k);
+        let none = egui::Modifiers::NONE;
+        assert!(bindable(m(none, Key::F7)), "a function key binds");
+        assert!(bindable(m(none, Key::F24)));
+        assert!(bindable(m(egui::Modifiers::CTRL, Key::J)));
+        assert!(bindable(m(egui::Modifiers::ALT, Key::Num2)));
+        // A bare letter, a digit and Shift+A are what a person types, so they bind nothing.
+        for (mods, k) in [
+            (none, Key::A),
+            (none, Key::Num7),
+            (none, Key::Slash),
+            (egui::Modifiers::SHIFT, Key::A),
+        ] {
+            assert!(!bindable(m(mods, k)), "{mods:?}+{k:?} would eat typing");
+        }
+    }
+
+    #[test]
+    fn a_macro_key_line_is_not_a_command_key_line() {
+        assert_eq!(key_id("Rev odd"), "macro.Rev odd");
+        assert_eq!(key_id_of("macro.Rev odd"), Some("Rev odd"));
+        // A command id, however it is spelled, never names a macro.
+        assert_eq!(key_id_of("macro_record"), None);
+        assert_eq!(key_id_of("text.reverse"), None);
+        assert_eq!(key_id_of("macro."), None);
+        assert_eq!(key_id_of("open"), None);
+        let mut keymap = Keymap::default();
+        bind_key(&mut keymap, "macro.Rev odd", "ctrl+shift+F7");
+        bind_key(&mut keymap, &Cmd::MacroRecord.id(), "ctrl+F9");
+        bind_key(&mut keymap, &Cmd::Undo.id(), "none");
+        // A key a macro cannot wear, an id of another version and a binding that cannot be read are
+        // all dropped rather than bound to nothing.
+        bind_key(&mut keymap, "macro.Just A", "A");
+        bind_key(&mut keymap, "no_such_command", "ctrl+J");
+        bind_key(&mut keymap, "macro.Broken", "not a key");
+        bind_key(&mut keymap, "macro.Gone", "none");
+        assert_eq!(
+            keymap.macro_bindings(),
+            vec![(
+                "Rev odd".to_string(),
+                key_from_string("ctrl+shift+F7").unwrap().unwrap()
+            )]
+        );
+        let mut got: Vec<String> = keymap.changed.keys().map(|c| c.id()).collect();
+        got.sort();
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!(got.contains(&Cmd::MacroRecord.id()));
+        // A removed binding is kept as the removal, which is how `none` survives the file.
+        assert!(got.contains(&Cmd::Undo.id()));
+        assert_eq!(keymap.changed[&Cmd::Undo], None);
     }
 
     #[test]

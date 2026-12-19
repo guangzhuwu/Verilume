@@ -598,6 +598,15 @@ draft being made; the macros are kept with the rest of the session and go across
 settings, and a step a version does not know is dropped from the read-back so an older program still
 plays the rest.
 
+**Bind a key** in the row of a kept macro asks for one key, and the next key pressed becomes the key
+that plays it — from the Macros submenu or from the macro's row in **Help → Keyboard shortcuts**. It
+has to be a function key, or a key with Ctrl or Alt: a bare letter or Shift+A is what a person types,
+so BigText refuses it and leaves the capture open for another key. A key a command or another macro
+waits for is taken from it, as rebinding a command does, and the message names what lost it;
+**Esc** cancels the capture and **Backspace** at its prompt leaves the macro unbound. The key goes
+with the macro, so deleting the macro (or **Reset all** in the shortcuts window) takes it back, and
+the keys are kept with the macros in the settings file.
+
 **View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,
 dimmed, so the letters keep their columns — the unprintable escape stands as the caret `cat -v`

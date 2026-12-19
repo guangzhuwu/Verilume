@@ -1367,12 +1367,23 @@ impl BigTextApp {
                     )))
                 })
                 .collect(),
-            keys: self
-                .keymap
-                .changed
-                .iter()
-                .map(|(c, k)| (c.id(), super::commands::key_to_string(*k)))
-                .collect(),
+            keys: {
+                // The keys of the kept macros ride the same lines as the bindings of the commands,
+                // under an id no version reads as a command.
+                let mut v: Vec<(String, String)> = self
+                    .keymap
+                    .changed
+                    .iter()
+                    .map(|(c, k)| (c.id(), super::commands::key_to_string(*k)))
+                    .collect();
+                v.extend(self.keymap.macro_bindings().into_iter().map(|(n, k)| {
+                    (
+                        super::macros::key_id(&n),
+                        super::commands::key_to_string(Some(k)),
+                    )
+                }));
+                v
+            },
             file_opts: {
                 let mut list = self.file_opts.clone();
                 for d in self.docs.iter().rev() {

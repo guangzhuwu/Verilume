@@ -2222,4 +2222,11 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("The recording stopped with nothing in it.", "錄製已停止，裡面沒有任何步驟。"),
     ("Recorded {count} steps. Play them with F10, or keep them under a name.", "已錄製 {count} 個步驟。按 F10 播放，或取名儲存。"),
     ("A macro gathers at most {count} steps, so the recording stopped.", "一個巨集最多收集 {count} 個步驟，錄製已停止。"),
+    // 已儲存巨集的快捷鍵（巨集 → 綁定按鍵）。
+    ("Bind a key", "綁定按鍵"),
+    ("A key that plays this macro. Esc cancels the capture and Backspace takes the key away", "播放該巨集的按鍵。Esc 取消輸入，Backspace 解除綁定"),
+    ("Press the key for “{name}”.", "請為「{name}」按下按鍵。"),
+    ("{key} plays “{name}”.", "{key} 播放「{name}」。"),
+    ("“{name}” has no key of its own.", "「{name}」沒有自己的按鍵。"),
+    ("A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "巨集的按鍵須為功能鍵，或含 Ctrl/Alt 的組合鍵，這樣正常輸入仍然有效。"),
 ];

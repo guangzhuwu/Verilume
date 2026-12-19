@@ -2225,4 +2225,11 @@ pub static TR: &[(&str, &str)] = &[
     ("The recording stopped with nothing in it.", "Kayıt içinde hiçbir adım olmadan durdu."),
     ("Recorded {count} steps. Play them with F10, or keep them under a name.", "{count} adım kaydedildi. F10 ile oynatın veya bir adla saklayın."),
     ("A macro gathers at most {count} steps, so the recording stopped.", "Bir makro en fazla {count} adım toplar, bu yüzden kayıt durdu."),
+    // Saklanan bir makronun tuşu (Makrolar → Tuç ata).
+    ("Bind a key", "Tuç ata"),
+    ("A key that plays this macro. Esc cancels the capture and Backspace takes the key away", "Bu makroyu çalıştıran tuş. Esc girmeyi iptal eder, Backspace tuşu kaldırır"),
+    ("Press the key for “{name}”.", "“{name}” için tuşa basın."),
+    ("{key} plays “{name}”.", "{key}, “{name}” makrosunu çalıştırır."),
+    ("“{name}” has no key of its own.", "“{name}” kendi tuşuna sahip değil."),
+    ("A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "Bir makro tuşu ya bir işlev tuşudur ya da Ctrl/Alt içerir; böylece yazı yazmaya devam eder."),
 ];

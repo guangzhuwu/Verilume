@@ -2225,4 +2225,11 @@ pub static PT: &[(&str, &str)] = &[
     ("The recording stopped with nothing in it.", "A gravação parou sem nenhuma etapa."),
     ("Recorded {count} steps. Play them with F10, or keep them under a name.", "Foram gravadas {count} etapas. Reproduza-as com F10 ou salve-as com um nome."),
     ("A macro gathers at most {count} steps, so the recording stopped.", "Uma macro reúne no máximo {count} etapas, então a gravação foi interrompida."),
+    // A tecla de uma macro salva (Macros → Definir tecla).
+    ("Bind a key", "Definir tecla"),
+    ("A key that plays this macro. Esc cancels the capture and Backspace takes the key away", "Tecla que executa esta macro. Esc cancela a captura e Backspace remove a tecla"),
+    ("Press the key for “{name}”.", "Pressione a tecla de “{name}”."),
+    ("{key} plays “{name}”.", "{key} executa “{name}”."),
+    ("“{name}” has no key of its own.", "“{name}” não tem tecla própria."),
+    ("A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "A tecla de uma macro é uma função ou uma combinação com Ctrl ou Alt, para que digitar continue digitando."),
 ];

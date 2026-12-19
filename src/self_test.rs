@@ -15740,6 +15740,174 @@ r-2
             }),
         );
         s(
+            "macros: a key bound to a kept macro plays it, moves off the command that had it, and goes with the macro",
+            Box::new(|app, c| {
+                use crate::app::commands::{key_text, Cmd};
+                use egui::{KeyboardShortcut, Modifiers};
+                let said = |s: &'static str, args: &[(&str, &str)]| {
+                    crate::app::i18n::trf(s, args).to_string()
+                };
+                let text = |k: egui::Key, m: Modifiers| {
+                    key_text(KeyboardShortcut::new(m, k))
+                };
+                let flip = KeyboardShortcut::new(Modifiers::NONE, Key::F13);
+                let fixture = "one\ntwo\nthree\n";
+                let rev = "three\ntwo\none\n";
+                if c.first() {
+                    std::fs::write(c.file("macro3.txt"), fixture).ok();
+                    app.open_path(c.file("macro3.txt"));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    app.run(&ctx, Cmd::MacroRecord);
+                    app.run(&ctx, Cmd::SelectAll);
+                    app.run(&ctx, Cmd::Text(bigtext::textops::Op::Reverse));
+                    app.run(&ctx, Cmd::MacroRecord);
+                    app.save_macro("Flip");
+                    let kept = app.settings.macros.clone();
+                    app.start_bind("Flip".into());
+                    // Shift alone is the key a person holds to type a capital, so it binds nothing
+                    // and the capture stays open for another key.
+                    c.key(Key::A, Modifiers::SHIFT);
+                    c.mark = 2;
+                    if kept.len() != 1 || kept[0].name != "Flip" || app.macro_ui.binding.is_none() {
+                        return Step::Fail(format!("{kept:?}, binding {:?}", app.macro_ui.binding));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    let no_key = crate::app::i18n::tr(
+                        "A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.",
+                    );
+                    let refused = app.macro_ui.binding.as_deref() == Some("Flip")
+                        && app.keymap.macros.is_empty()
+                        && app.announcement.as_deref() == Some(no_key);
+                    c.key(Key::F13, Modifiers::NONE);
+                    c.mark = 3;
+                    if !refused {
+                        return Step::Fail(format!(
+                            "binding {:?}, keys {:?}, said {:?}",
+                            app.macro_ui.binding,
+                            app.keymap.macro_bindings(),
+                            app.announcement
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    let k = text(Key::F13, Modifiers::NONE);
+                    let plays = said("{key} plays “{name}”.", &[("key", &k), ("name", "Flip")]);
+                    let bound = app.keymap.macros.get("Flip") == Some(&flip)
+                        && app.macro_ui.binding.is_none()
+                        && app.announcement.as_deref() == Some(plays.as_str());
+                    c.key(Key::F13, Modifiers::NONE);
+                    c.mark = 4;
+                    if !bound {
+                        return Step::Fail(format!(
+                            "bound {:?}, binding {:?}, said {:?}",
+                            app.keymap.macros.get("Flip"),
+                            app.macro_ui.binding,
+                            app.announcement
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    // The key of the macro plays it: one play of the steps it keeps, which takes the
+                    // reversed file back to what the file on disk holds.
+                    if app.macro_ui.playing() {
+                        return Step::Wait;
+                    }
+                    let (got, groups) = (whole(app), doc(app).undo.len());
+                    app.start_bind("Flip".into());
+                    // F7 is a command's key. The macro takes it the way another command would, by
+                    // taking it away, and says so.
+                    c.key(Key::F7, Modifiers::NONE);
+                    c.mark = 5;
+                    if got != fixture || groups != 2 {
+                        return Step::Fail(format!("the bound key played into {got:?} of {groups}"));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    let moved = text(Key::F7, Modifiers::NONE);
+                    let diff = crate::app::i18n::tr(Cmd::NextDiff.label()).to_string();
+                    let was = said(
+                        "{key} was moved from “{cmd}”.",
+                        &[("key", &moved), ("cmd", &diff)],
+                    );
+                    let ok = app.keymap.get(Cmd::NextDiff).is_none()
+                        && app.keymap.macros.len() == 1
+                        && app.keymap.macros.get("Flip")
+                            == Some(&KeyboardShortcut::new(Modifiers::NONE, Key::F7))
+                        && app.macro_ui.binding.is_none()
+                        && app.announcement.as_deref() == Some(was.as_str());
+                    c.key(Key::F7, Modifiers::NONE);
+                    c.mark = 6;
+                    if !ok {
+                        return Step::Fail(format!(
+                            "moved: next diff {:?}, keys {:?}, said {:?}",
+                            app.keymap.get(Cmd::NextDiff),
+                            app.keymap.macro_bindings(),
+                            app.announcement
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 6 {
+                    if app.macro_ui.playing() {
+                        return Step::Wait;
+                    }
+                    let got = whole(app);
+                    app.start_bind("Flip".into());
+                    // The key pressed at a prompt that asks for one means "no key", which is the way
+                    // a person takes a binding back without deleting the macro it belongs to.
+                    c.key(Key::Backspace, Modifiers::NONE);
+                    c.mark = 7;
+                    if got != rev {
+                        return Step::Fail(format!("the moved key played into {got:?}"));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 7 {
+                    let none = said("“{name}” has no key of its own.", &[("name", "Flip")]);
+                    let cleared = app.keymap.macros.is_empty()
+                        && app.macro_ui.binding.is_none()
+                        && app.announcement.as_deref() == Some(none.as_str());
+                    c.key(Key::F7, Modifiers::NONE);
+                    c.mark = 8;
+                    if !cleared {
+                        return Step::Fail(format!(
+                            "unbound: keys {:?}, said {:?}",
+                            app.keymap.macro_bindings(),
+                            app.announcement
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                // With no key of its own the macro plays from the list only, and F7 is the command's
+                // again, so the file keeps the text the last play left.
+                let got = whole(app);
+                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                let kept = app.settings.macros.len();
+                app.delete_macro(0);
+                let rest = (app.settings.macros.len(), app.keymap.macros.len());
+                app.keymap.changed.remove(&Cmd::NextDiff);
+                app.macro_ui = crate::app::macros::Recorder::default();
+                check(
+                    got == rev && error.is_none() && !confirm && rest == (0, 0) && kept == 1,
+                    format!("unbound key left {got:?}, error {error:?}, confirm {confirm}, rest {rest:?}"),
+                )
+            }),
+        );
+        s(
             "large copy (6 MB) runs on a worker",
             Box::new(|app, c| {
                 if c.first() {

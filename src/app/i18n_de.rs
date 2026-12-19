@@ -2225,4 +2225,11 @@ pub static DE: &[(&str, &str)] = &[
     ("The recording stopped with nothing in it.", "Die Aufzeichnung endete ohne einen einzigen Schritt."),
     ("Recorded {count} steps. Play them with F10, or keep them under a name.", "{count} Schritte aufgezeichnet. Abspielen mit F10, oder unter einem Namen speichern."),
     ("A macro gathers at most {count} steps, so the recording stopped.", "Ein Makro sammelt höchstens {count} Schritte, daher endete die Aufzeichnung."),
+    // Die Taste eines gespeicherten Makros (Makros → Taste zuweisen).
+    ("Bind a key", "Taste zuweisen"),
+    ("A key that plays this macro. Esc cancels the capture and Backspace takes the key away", "Taste zum Abspielen dieses Makros. Esc bricht die Eingabe ab, Backspace entfernt die Taste"),
+    ("Press the key for “{name}”.", "Taste für „{name}“ drücken."),
+    ("{key} plays “{name}”.", "{key} spielt „{name}“ ab."),
+    ("“{name}” has no key of its own.", "„{name}“ hat keine eigene Taste."),
+    ("A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "Eine Makro-Taste ist eine Funktionstaste oder eine mit Strg/Alt, damit das Tippen weiter tippt."),
 ];

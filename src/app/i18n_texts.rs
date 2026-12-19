@@ -2533,4 +2533,11 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["The recording stopped with nothing in it.", "Запись остановлена, в ней ничего нет.", "Yozish to'xtadi, ichida hech narsa yo'q."],
     ["Recorded {count} steps. Play them with F10, or keep them under a name.", "Записано шагов: {count}. Проиграть — F10, сохранить — под именем.", "{count} qadam yozildi. Ularni F10 bilan ijro etish yoki nom bilan saqlash mumkin."],
     ["A macro gathers at most {count} steps, so the recording stopped.", "Макрос собирает не больше {count} шагов, поэтому запись остановлена.", "Makros eng ko'pi bilan {count} qadam yig'adi, shuning uchun yozish to'xtadi."],
+    // The key of a kept macro (Edit → Macros → Bind a key).
+    ["Bind a key", "Назначить клавишу", "Klaynish biriktirish"],
+    ["A key that plays this macro. Esc cancels the capture and Backspace takes the key away", "Клавиша проигрывания этого макроса. Esc отменяет ввод, Backspace снимает клавишу", "Ushbu makrosni ijro etadigan klavish. Esc kiritishni bekor qiladi, Backspace klavishni oladi"],
+    ["Press the key for “{name}”.", "Нажмите клавишу для «{name}».", "{name} uchun klavishni bosing."],
+    ["{key} plays “{name}”.", "{key} проигрывает «{name}».", "{key} makrosi '{name}' ni ijro etadi."],
+    ["“{name}” has no key of its own.", "У «{name}» своей клавиши нет.", "{name} makrosining o'z klavishi yo'q."],
+    ["A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "Клавиша макроса — функциональная или с Ctrl/Alt, чтобы обычный ввод оставался вводом.", "Makros klavishi funksional klavish yoki Ctrl/Alt bilan bo'ladi, shunda oddiy yozish ishlaydi."],
 ];

@@ -851,6 +851,9 @@ impl Cmd {
 pub struct Keymap {
     /// Changed bindings; `None` removes the default.
     pub changed: HashMap<Cmd, Option<KeyboardShortcut>>,
+    /// Keys that play a macro kept under a name (Edit → Macros), by that name. The commands are
+    /// matched before these, so a key a command waits for never plays a macro.
+    pub macros: HashMap<String, KeyboardShortcut>,
 }
 
 impl Keymap {
@@ -880,10 +883,66 @@ impl Keymap {
     pub fn owner(&self, k: KeyboardShortcut) -> Option<Cmd> {
         Cmd::all().find(|&c| self.get(c) == Some(k))
     }
+
+    /// The macro that `k` plays, if any.
+    pub fn macro_owner(&self, k: KeyboardShortcut) -> Option<String> {
+        self.macros
+            .iter()
+            .find(|(_, v)| **v == k)
+            .map(|(n, _)| n.clone())
+    }
+
+    /// The keys of the kept macros, by name, which is the order the shortcuts window lists them in.
+    pub fn macro_bindings(&self) -> Vec<(String, KeyboardShortcut)> {
+        let mut v: Vec<(String, KeyboardShortcut)> =
+            self.macros.iter().map(|(n, k)| (n.clone(), *k)).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    }
+
+    /// Takes `k` away from the macro that had it, which is what binding the key to a command does.
+    pub fn drop_macro_key(&mut self, k: KeyboardShortcut) {
+        if let Some(name) = self.macro_owner(k) {
+            self.macros.remove(&name);
+        }
+    }
 }
 
 pub fn key_text(k: KeyboardShortcut) -> String {
     k.format(&egui::ModifierNames::NAMES, cfg!(target_os = "macos"))
+}
+
+/// The key pressed this frame, with the modifiers it came with, and an empty queue after it, so
+/// that a capture takes the key once and the widgets of the frame do not see it too.
+pub(crate) fn pressed_key(ctx: &egui::Context) -> Option<(Key, Modifiers)> {
+    let hit = ctx.input(|i| {
+        i.events.iter().find_map(|e| match e {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => Some((*key, *modifiers)),
+            _ => None,
+        })
+    });
+    if hit.is_some() {
+        ctx.input_mut(|i| i.events.clear());
+    }
+    hit
+}
+
+/// The modifiers a binding is kept with: the command key of the platform counts as Ctrl, and the
+/// Control key itself is not carried over, so that a settings file means the same on a Mac and a
+/// Windows machine.
+pub(crate) fn capture_modifiers(m: Modifiers) -> Modifiers {
+    Modifiers {
+        alt: m.alt,
+        shift: m.shift,
+        command: m.command || m.ctrl,
+        ctrl: false,
+        mac_cmd: false,
+    }
 }
 
 /// Serialised binding: "ctrl+shift+F" style, as egui names keys. "ctrl" is the command key
@@ -1581,6 +1640,7 @@ impl BigTextApp {
                 self.run(ctx, cmd);
             }
         }
+        self.macro_shortcuts(ctx);
     }
 
     /// A menu entry for `cmd` with its shortcut; returns the command when clicked.
@@ -1987,30 +2047,11 @@ impl BigTextApp {
         }
         // A key pressed while capturing becomes the new binding.
         if let Some(cmd) = self.shortcuts_ui.capturing {
-            let pressed = ctx.input(|i| {
-                i.events.iter().find_map(|e| match e {
-                    egui::Event::Key {
-                        key,
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } => Some((*key, *modifiers)),
-                    _ => None,
-                })
-            });
-            if let Some((k, m)) = pressed {
-                ctx.input_mut(|i| i.events.clear());
+            if let Some((k, m)) = pressed_key(ctx) {
                 if k == Key::Escape && m.is_none() {
                     self.shortcuts_ui.capturing = None;
                 } else {
-                    let m = Modifiers {
-                        alt: m.alt,
-                        shift: m.shift,
-                        command: m.command || m.ctrl,
-                        ctrl: false,
-                        mac_cmd: false,
-                    };
-                    let new = KeyboardShortcut::new(m, k);
+                    let new = KeyboardShortcut::new(capture_modifiers(m), k);
                     match self.keymap.owner(new).filter(|&o| o != cmd) {
                         Some(o) if o.fixed_key() => {
                             self.shortcuts_ui.conflict = Some(trf(
@@ -2029,6 +2070,7 @@ impl BigTextApp {
                                 self.shortcuts_ui.conflict = None;
                             }
                             self.keymap.changed.insert(cmd, Some(new));
+                            self.keymap.drop_macro_key(new);
                             self.shortcuts_ui.capturing = None;
                             self.persist_state();
                         }
@@ -2064,6 +2106,7 @@ impl BigTextApp {
                             let text = if capturing { tr("press keys…").to_string() } else { current };
                             if ui.add(egui::Button::new(egui::RichText::new(text).monospace()).selected(capturing)).clicked() {
                                 self.shortcuts_ui.capturing = Some(c);
+                                self.macro_ui.binding = None;
                             }
                             ui.horizontal(|ui| {
                                 if self.keymap.get(c).is_some() && ui.small_button("×").on_hover_text(tr("Remove the shortcut")).clicked() {
@@ -2078,6 +2121,27 @@ impl BigTextApp {
                         }
                         ui.end_row();
                     }
+                    for (name, k) in self.keymap.macro_bindings() {
+                        let text = key_text(k);
+                        if !matches(&self.shortcuts_ui.filter, &format!("{name} {text}")) {
+                            continue;
+                        }
+                        ui.label(format!("{}: {}", tr("Kept macros"), name));
+                        let capturing = self.macro_ui.binding.as_deref() == Some(name.as_str());
+                        let shown = if capturing { tr("press keys…").to_string() } else { text };
+                        if ui.add(egui::Button::new(egui::RichText::new(shown).monospace()).selected(capturing)).clicked() {
+                            self.macro_ui.binding = Some(name.clone());
+                            self.shortcuts_ui.capturing = None;
+                        }
+                        ui.horizontal(|ui| {
+                            if ui.small_button("×").on_hover_text(tr("Remove the shortcut")).clicked() {
+                                self.keymap.macros.remove(&name);
+                                self.macro_ui.binding = None;
+                                self.persist_state();
+                            }
+                        });
+                        ui.end_row();
+                    }
                     for (k, v) in OTHER_KEYS {
                         ui.label(tr(v));
                         ui.monospace(*k);
@@ -2089,6 +2153,8 @@ impl BigTextApp {
         });
         if reset_all {
             self.keymap.changed.clear();
+            self.keymap.macros.clear();
+            self.macro_ui.binding = None;
             self.shortcuts_ui.conflict = None;
             self.persist_state();
         }

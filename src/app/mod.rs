@@ -1345,11 +1345,7 @@ impl BigTextApp {
                 }
             }
             for (id, k) in std::mem::take(&mut state.keys) {
-                if let (Some(c), Some(k)) =
-                    (commands::Cmd::from_id(&id), commands::key_from_string(&k))
-                {
-                    app.keymap.changed.insert(c, k);
-                }
+                macros::bind_key(&mut app.keymap, &id, &k);
             }
             if start.files.is_empty() && start.stdin.is_none() {
                 app.restore_session(state);
@@ -3253,6 +3249,7 @@ impl eframe::App for BigTextApp {
             || self.remote.open
             || self.symbols_open()
             || self.shortcuts_ui.capturing.is_some()
+            || self.macro_ui.binding.is_some()
             || self.confirm.is_some()
             || self.error.is_some()
             || self.update.dialog_open()
@@ -3277,6 +3274,7 @@ impl eframe::App for BigTextApp {
         // A play of a macro runs one step per answer it gets from a worker, so the run that started
         // on the key or the menu button is stepped through here rather than in that one frame.
         self.tick_play(&ctx);
+        self.macro_capture(&ctx);
         self.switcher_keys(&ctx);
         self.paste_history_keys(&ctx);
         self.track_mru();

@@ -7,7 +7,6 @@
 
 use std::path::{Path, PathBuf};
 
-use super::commands::{key_from_string, Cmd};
 use super::extras::{self, Persisted};
 use super::i18n::{self, tr, trf};
 use super::BigTextApp;
@@ -169,10 +168,9 @@ impl BigTextApp {
         }
         if !p.keys.is_empty() {
             self.keymap.changed.clear();
+            self.keymap.macros.clear();
             for (id, k) in p.keys {
-                if let (Some(c), Some(k)) = (Cmd::from_id(&id), key_from_string(&k)) {
-                    self.keymap.changed.insert(c, k);
-                }
+                super::macros::bind_key(&mut self.keymap, &id, &k);
             }
         }
         if let Some(l) = p.lang.as_deref().and_then(i18n::Lang::from_code) {

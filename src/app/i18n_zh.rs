@@ -2222,4 +2222,11 @@ pub static ZH: &[(&str, &str)] = &[
     ("The recording stopped with nothing in it.", "录制已停止，里面没有任何步骤。"),
     ("Recorded {count} steps. Play them with F10, or keep them under a name.", "已录制 {count} 个步骤。按 F10 播放，或起个名字保存。"),
     ("A macro gathers at most {count} steps, so the recording stopped.", "一个宏命令最多收集 {count} 个步骤，录制已停止。"),
+    // 已保存宏命令的快捷键（宏命令 → 绑定按键）。
+    ("Bind a key", "绑定按键"),
+    ("A key that plays this macro. Esc cancels the capture and Backspace takes the key away", "播放该宏命令的按键。Esc 取消输入，Backspace 解除绑定"),
+    ("Press the key for “{name}”.", "请为“{name}”按下按键。"),
+    ("{key} plays “{name}”.", "{key} 播放“{name}”。"),
+    ("“{name}” has no key of its own.", "“{name}”没有自己的按键。"),
+    ("A macro key is a function key, or a key with Ctrl or Alt, so that typing still types.", "宏命令的按键须是功能键，或带 Ctrl/Alt 的组合键，这样正常输入仍然有效。"),
 ];

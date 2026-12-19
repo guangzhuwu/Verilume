@@ -22,6 +22,12 @@ All notable changes to BigText. Each release on
   each with its steps in the hover text, and play once, are replaced by their name and forgotten
   with `×`. They are kept with the session and ride along in the portable settings, and a step an
   older version does not know is dropped when they are read back, so the file still plays the rest.
+  A kept macro can wear a key of its own: **Bind a key** in its row, or the row of it under
+  **Help → Keyboard shortcuts**, takes the next key pressed — a function key, or a key with Ctrl or
+  Alt, because a bare letter or Shift+A is what a person types rather than what a macro is called
+  with. The key gives way to the macro the way it gives way to another command, with a message
+  naming what lost it, `Backspace` at the prompt leaves the macro unbound, and the key goes with the
+  macro when it is deleted; the bindings are kept with the macros in the settings file.
 - **Sorting of the side bar's file tree** (the arrows button above it, next to the collapse one):
   by name, kind, size or date, with reverse order. Folders stay above files, names keep their
   natural order inside a group (`2.txt` before `10.txt`), and the choice is kept with the session.
