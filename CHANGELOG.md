@@ -7,6 +7,23 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **The bookmarks as lines** (**Edit → Bookmarks → Copy bookmarked lines**, **Extract bookmarked
+  lines to a new document**, **Delete bookmarked lines**, **Delete lines without a bookmark**): the
+  marked lines themselves, which is what the marks are put on a log for. The copy is the shortlist of
+  an incident on the clipboard in the order the file has it, each line with the break it arrived with,
+  so it goes into a ticket without a rewrite; the extract is EmEditor's extract command, for the case
+  where the marked lines are the work and the file is to stay as it was; the two deletes cut the same
+  file the other way round, and each cut is one batch, so a single Ctrl+Z brings the file back whole.
+  The marks and their notes move onto the lines that stay, so a kept shortlist arrives with what was
+  written about it. Only the marked lines are read, so a command on a 400 MB log costs its bookmarks and
+  not its size; lines whose bytes are not valid in the document's own encoding are refused rather than
+  sent on changed, a file that takes no edits is refused before anything is cut, and a file with no
+  marks says so instead of doing nothing. **Ctrl+F2 over a selection now marks every line it touches**,
+  as the same key does in UltraEdit and EmEditor, because the lines of interest come in runs; with
+  nothing selected it marks the caret's line as it did, and a click on the gutter marks the one line as
+  it did. A self-test step marks a block, copies its lines, cuts them, cuts the other way round,
+  extracts them into a tab of their own and takes each cut back with one undo, and is refused with no
+  marks and on a read-only file.
 - **Insert date/time** (**Ctrl+Shift+M**, or **Edit → Insert date/time…**): the machine's clock written
   into the text in the shape the person asks for, which is what the date menu of Notepad++, *Insert
   Current Date/Time* of UltraEdit and the insert-date command of EmEditor are for. The shape is given in

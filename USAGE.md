@@ -555,7 +555,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Home / End, Ctrl+Home / Ctrl+End | Line start (smart) / end, document start / end |
 | Ctrl+wheel, Ctrl+= / Ctrl+- / Ctrl+0 | Zoom |
 | Alt+Z | Toggle word wrap |
-| Ctrl+F2 / F2 / Shift+F2 | Toggle / next / previous bookmark |
+| Ctrl+F2 / F2 / Shift+F2 | Toggle bookmark on the line, or on every line of the selection / next / previous bookmark |
 | Ctrl+Shift+F2 | Note on this line (bookmarks it; Edit → Bookmarks… lists them) |
 | Ctrl+Alt+F2 | Add the line (or the selected lines) to the investigation case |
 | Ctrl+\\ | Split view |

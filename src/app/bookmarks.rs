@@ -1,11 +1,14 @@
 //! Edit → Bookmarks…: the bookmarked lines of the active document with their notes, to go to,
-//! annotate and hand on as Markdown (the findings of an investigation, for a ticket or a report).
+//! annotate and hand on as Markdown (the findings of an investigation, for a ticket or a report), and
+//! the same marks as whole lines — copied, extracted to a document of their own, deleted, or the file
+//! cut down to them — which is what the marks are put on a log for.
 
 use std::path::Path;
 
 use bigtext::file;
 use bigtext::text::TextBuf;
 
+use super::document::EditKind;
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::BigTextApp;
@@ -259,7 +262,7 @@ impl BigTextApp {
                     }
                 });
                 if d.bookmarks.is_empty() {
-                    ui.weak(tr("No bookmarks yet. Ctrl+F2 bookmarks the caret's line; Ctrl+Shift+F2 puts a note on it."));
+                    ui.weak(tr("No bookmarks yet. Ctrl+F2 bookmarks the caret's line, or every line the selection touches; Ctrl+Shift+F2 puts a note on it."));
                     return;
                 }
                 ui.weak(tr("A click on a line number goes there. The notes go along with the session and into the Markdown."));
@@ -335,6 +338,103 @@ impl BigTextApp {
             self.add_bookmarks_to_case();
         }
         self.bookmarks.open = open;
+    }
+
+    /// Edit → Bookmarks → Copy bookmarked lines: the marked lines in the order the file has them, on
+    /// the clipboard, which is how the shortlist of a log gets into a ticket without a rewrite.
+    pub(crate) fn copy_bookmark_lines(&mut self) {
+        let found = match self.docs.get(self.active) {
+            Some(d) => {
+                let marks = d.bookmarks.clone();
+                d.bookmark_lines_text(&marks)
+            }
+            None => return,
+        };
+        match found {
+            Ok((text, n)) => {
+                if let Some(ctx) = self.ctx_clone() {
+                    ctx.copy_text(text);
+                }
+                self.notify(trf("Copied {n} lines", &[("n", &n.to_string())]), None);
+            }
+            Err(why) => self.error = Some(tr(why).into()),
+        }
+    }
+
+    /// Edit → Bookmarks → Extract bookmarked lines to a new document: EmEditor's extract command, for
+    /// the case where the marked lines are the work and the file is to stay as it was.
+    pub(crate) fn extract_bookmark_lines(&mut self) {
+        let found = match self.docs.get(self.active) {
+            Some(d) => {
+                let marks = d.bookmarks.clone();
+                d.bookmark_lines_text(&marks)
+            }
+            None => return,
+        };
+        let (text, n) = match found {
+            Ok(v) => v,
+            Err(why) => {
+                self.error = Some(tr(why).into());
+                return;
+            }
+        };
+        self.new_doc();
+        let Some(d) = self.docs.last_mut() else {
+            return;
+        };
+        let bytes = d.buf.codec.encode(&text);
+        d.edit(0..0, &bytes, EditKind::Other);
+        self.persist_state();
+        self.notify(
+            trf(
+                "Extracted {n} lines into a new document",
+                &[("n", &n.to_string())],
+            ),
+            None,
+        );
+    }
+
+    /// Edit → Bookmarks → Delete bookmarked lines, and Delete lines without a bookmark: the cut is one
+    /// batch, so one Ctrl+Z brings the file back whole.
+    pub(crate) fn drop_bookmark_lines(&mut self, drop_marked: bool) {
+        let found = match self.docs.get_mut(self.active) {
+            Some(d) => {
+                let marks = d.bookmarks.clone();
+                d.drop_marked_lines(&marks, drop_marked)
+            }
+            None => return,
+        };
+        match found {
+            Ok(n) => {
+                let msg = if drop_marked {
+                    trf(
+                        "Deleted {n} lines (undo with Ctrl+Z).",
+                        &[("n", &n.to_string())],
+                    )
+                } else {
+                    trf(
+                        "Kept {n} bookmarked lines (undo with Ctrl+Z).",
+                        &[("n", &n.to_string())],
+                    )
+                };
+                self.notify(msg, None);
+                self.persist_state();
+            }
+            Err(why) => self.error = Some(tr(why).into()),
+        }
+    }
+
+    /// Ctrl+F2 over a block: every line the selection touches flips, which is how the interesting run of
+    /// a log gets its marks with one key press. The marks on the gutter are the answer; the command says
+    /// nothing, as the single-line mark never did.
+    pub(crate) fn toggle_bookmark_lines(&mut self) {
+        let found = match self.docs.get_mut(self.active) {
+            Some(d) => d.toggle_marked_lines(),
+            None => return,
+        };
+        if let Err(why) = found {
+            self.error = Some(tr(why).into());
+        }
     }
 }
 

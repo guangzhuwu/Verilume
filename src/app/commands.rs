@@ -86,6 +86,16 @@ pub enum Cmd {
     NoteOnLine,
     Bookmarks,
     ExportBookmarks,
+    /// Edit → Bookmarks → Copy bookmarked lines: the marked lines themselves, in the order the file has
+    /// them, which is how the shortlist of a log gets into a ticket without a rewrite.
+    CopyBookmarkLines,
+    /// Edit → Bookmarks → Extract bookmarked lines to a new document: the marks as a file of their own,
+    /// with the one being marked left as it was.
+    ExtractBookmarkLines,
+    /// Edit → Bookmarks → Delete bookmarked lines, and Delete lines without a bookmark: the same cut
+    /// made the other way round, for the case where the marks are what is kept.
+    DeleteBookmarkLines,
+    DeleteUnbookmarkedLines,
     AddToCase,
     Case,
     ReadOnly,
@@ -225,12 +235,16 @@ const CTRL_ALT: Modifiers = Modifiers {
 
 impl Cmd {
     /// The bookmark and folding commands, as the menus list them.
-    pub const BOOKMARKS: [Cmd; 8] = [
+    pub const BOOKMARKS: [Cmd; 12] = [
         Cmd::ToggleBookmark,
         Cmd::NoteOnLine,
         Cmd::NextBookmark,
         Cmd::PrevBookmark,
         Cmd::Bookmarks,
+        Cmd::CopyBookmarkLines,
+        Cmd::ExtractBookmarkLines,
+        Cmd::DeleteBookmarkLines,
+        Cmd::DeleteUnbookmarkedLines,
         Cmd::ExportBookmarks,
         Cmd::ClearBookmarks,
         Cmd::AddToCase,
@@ -243,7 +257,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 162] = [
+    pub const ALL: [Cmd; 166] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -311,6 +325,10 @@ impl Cmd {
         Cmd::NoteOnLine,
         Cmd::Bookmarks,
         Cmd::ExportBookmarks,
+        Cmd::CopyBookmarkLines,
+        Cmd::ExtractBookmarkLines,
+        Cmd::DeleteBookmarkLines,
+        Cmd::DeleteUnbookmarkedLines,
         Cmd::AddToCase,
         Cmd::Case,
         Cmd::ReadOnly,
@@ -518,6 +536,10 @@ impl Cmd {
             Cmd::NoteOnLine => "Note on this line…",
             Cmd::Bookmarks => "Bookmarks…",
             Cmd::ExportBookmarks => "Save bookmarks as Markdown…",
+            Cmd::CopyBookmarkLines => "Copy bookmarked lines",
+            Cmd::ExtractBookmarkLines => "Extract bookmarked lines to a new document",
+            Cmd::DeleteBookmarkLines => "Delete bookmarked lines",
+            Cmd::DeleteUnbookmarkedLines => "Delete lines without a bookmark",
             Cmd::AddToCase => "Add line to case",
             Cmd::Case => "Investigation case…",
             Cmd::ReadOnly => "Read-only",
@@ -690,6 +712,10 @@ impl Cmd {
             | Cmd::NoteOnLine
             | Cmd::Bookmarks
             | Cmd::ExportBookmarks
+            | Cmd::CopyBookmarkLines
+            | Cmd::ExtractBookmarkLines
+            | Cmd::DeleteBookmarkLines
+            | Cmd::DeleteUnbookmarkedLines
             | Cmd::AddToCase
             | Cmd::ColumnEditor
             | Cmd::PasteHistory
@@ -1185,13 +1211,18 @@ impl BigTextApp {
             Cmd::CopyFileLine => self.copy_file_line(ctx),
             Cmd::Complete => self.open_complete(),
             Cmd::InsertTime => self.open_insert_time(),
-            Cmd::ToggleBookmark => doc(self).into_iter().for_each(|d| d.toggle_bookmark()),
+            // Over a block, the mark lands on every line the selection touches.
+            Cmd::ToggleBookmark => self.toggle_bookmark_lines(),
             Cmd::NextBookmark => doc(self).into_iter().for_each(|d| d.goto_bookmark(true)),
             Cmd::PrevBookmark => doc(self).into_iter().for_each(|d| d.goto_bookmark(false)),
             Cmd::ClearBookmarks => doc(self).into_iter().for_each(|d| d.clear_bookmarks()),
             Cmd::NoteOnLine => self.note_on_line(),
             Cmd::Bookmarks => self.bookmarks.open = true,
             Cmd::ExportBookmarks => self.save_bookmarks_markdown(),
+            Cmd::CopyBookmarkLines => self.copy_bookmark_lines(),
+            Cmd::ExtractBookmarkLines => self.extract_bookmark_lines(),
+            Cmd::DeleteBookmarkLines => self.drop_bookmark_lines(true),
+            Cmd::DeleteUnbookmarkedLines => self.drop_bookmark_lines(false),
             Cmd::AddToCase => {
                 self.add_line_to_case();
             }
@@ -1604,8 +1635,14 @@ impl BigTextApp {
             Cmd::CheckRows => d.is_some_and(|d| d.table),
             Cmd::NavForward => !self.nav.forward.is_empty(),
             Cmd::Redo => d.is_some_and(|d| !d.redo.is_empty()),
-            Cmd::ClearBookmarks | Cmd::ExportBookmarks => {
-                d.is_some_and(|d| !d.bookmarks.is_empty())
+            Cmd::ClearBookmarks
+            | Cmd::ExportBookmarks
+            | Cmd::CopyBookmarkLines
+            | Cmd::ExtractBookmarkLines => d.is_some_and(|d| !d.bookmarks.is_empty()),
+            // Cutting lines wants a file that takes the cut; the mark itself is put on a read-only log
+            // too, which is what the reading of one is for.
+            Cmd::DeleteBookmarkLines | Cmd::DeleteUnbookmarkedLines => {
+                d.is_some_and(|d| d.editable() && !d.bookmarks.is_empty())
             }
             Cmd::NoteOnLine => d.is_some_and(|d| d.is_ready()),
             Cmd::AddToCase => {

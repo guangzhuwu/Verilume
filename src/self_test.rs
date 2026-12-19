@@ -3901,6 +3901,144 @@ impl SelfTest {
             }),
         );
         s(
+            "bookmarks: Ctrl+F2 marks the block, and the marked lines are copied, cut, kept and extracted",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let name = "bookmark-lines.txt";
+                // The marks a person puts on a log to get at those lines again: on the clipboard, in a
+                // document of their own, and with the rest of the file gone either way. The line that is
+                // not of interest sits between the marked ones, because the commands are judged by which
+                // lines they leave.
+                let fixture = "err one\nerr two\nkeep this\nerr three\n";
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    // One press on a caret marks its line; the same press over a block marks the block,
+                    // which is what UltraEdit and EmEditor do and what marking a run of a log means.
+                    doc(app).set_caret(2, false);
+                    app.run(&ctx, Cmd::ToggleBookmark);
+                    doc(app).select(8, 20);
+                    app.run(&ctx, Cmd::ToggleBookmark);
+                    let got = doc(app).bookmarks.clone();
+                    if got != vec![0, 8, 16] {
+                        return Step::Fail(format!("block toggle {got:?}"));
+                    }
+                    app.clips.items.clear();
+                    app.run(&ctx, Cmd::CopyBookmarkLines);
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    let clip = app.clips.items.front().cloned().unwrap_or_default();
+                    if clip != "err one\nerr two\nkeep this\n" {
+                        return Step::Fail(format!("clipboard {clip:?}"));
+                    }
+                    doc(app).set_bookmarks(vec![26, 0], vec![]);
+                    app.run(&ctx, Cmd::DeleteBookmarkLines);
+                    let why = app.test_take_error();
+                    let left = whole(app);
+                    if why.is_some() || left != "err two\nkeep this\n" || !doc(app).bookmarks.is_empty() {
+                        return Step::Fail(format!("delete marked {left:?} {why:?}"));
+                    }
+                    c.key(Key::Z, CTRL);
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if whole(app) != fixture {
+                        return Step::Fail(format!("undo of the cut {:?}", whole(app)));
+                    }
+                    // The same cut the other way round, with the note riding onto the line that stays.
+                    doc(app).set_bookmarks(vec![8, 26], vec![(26, "the retry".into())]);
+                    app.run(&ctx, Cmd::DeleteUnbookmarkedLines);
+                    let kept = doc(app).bookmarks.clone();
+                    let note = doc(app).bookmark_notes.get(&8).cloned();
+                    if kept != vec![0, 8] || note.as_deref() != Some("the retry") {
+                        return Step::Fail(format!("keep marked {kept:?} {note:?}"));
+                    }
+                    c.key(Key::Z, CTRL);
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if whole(app) != fixture {
+                        return Step::Fail(format!("undo of the keep {:?}", whole(app)));
+                    }
+                    doc(app).set_bookmarks(vec![8, 26], vec![(26, "the retry".into())]);
+                    let src_id = doc(app).id;
+                    let src_i = app.active;
+                    app.run(&ctx, Cmd::ExtractBookmarkLines);
+                    // An extract opens its own tab and goes to it; how many other tabs the run happens to
+                    // have open says nothing about that.
+                    if doc(app).id == src_id {
+                        let why = app.test_take_error();
+                        return Step::Fail(format!("extract stayed on the file: {why:?}"));
+                    }
+                    // The new document holds the marked lines and nothing else; the file being read keeps
+                    // every one of them, which is the point of extracting instead of cutting.
+                    let cut = whole(app);
+                    if cut != "err two\nerr three\n" {
+                        return Step::Fail(format!("extracted {cut:?}"));
+                    }
+                    let held = {
+                        let d = &app.docs[src_i];
+                        let n = d.buf.len();
+                        let b = d.buf.read(0..n).map(|b| b.to_vec()).unwrap_or_default();
+                        String::from_utf8_lossy(&b).to_string()
+                    };
+                    if held != fixture {
+                        return Step::Fail(format!("the file after the extract {held:?}"));
+                    }
+                    // The extracted tab is put away the way the person would close it with the answer
+                    // "discard", which is what an extract of a read-only look is.
+                    let extra = doc(app).id;
+                    app.close_tab(extra, true);
+                    if doc(app).id != src_id || whole(app) != fixture {
+                        return Step::Fail(format!("back on the file: {}", whole(app)));
+                    }
+                    c.mark = 5;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    // A command with nothing to work on says so instead of quietly doing nothing, and a
+                    // file that takes no edits is refused before anything is cut.
+                    app.clips.items.clear();
+                    doc(app).clear_bookmarks();
+                    app.run(&ctx, Cmd::CopyBookmarkLines);
+                    let why = app.test_take_error().unwrap_or_default();
+                    if why != "No line of this file carries a bookmark." || !app.clips.items.is_empty() {
+                        return Step::Fail(format!("copy without marks {why:?}"));
+                    }
+                    doc(app).set_bookmarks(vec![0], vec![]);
+                    app.run(&ctx, Cmd::ReadOnly);
+                    app.run(&ctx, Cmd::DeleteBookmarkLines);
+                    let why = app.test_take_error().unwrap_or_default();
+                    let still = whole(app);
+                    app.run(&ctx, Cmd::ReadOnly);
+                    if !why.starts_with("The document is read-only") || still != fixture {
+                        return Step::Fail(format!("cut of a read-only file {why:?} {still:?}"));
+                    }
+                    doc(app).clear_bookmarks();
+                    return check(true, String::new());
+                }
+                Step::Fail(format!("mark {}", c.mark))
+            }),
+        );
+        s(
             "split view: two panes, shared caret, independent scroll",
             Box::new(|app, c| {
                 if c.first() {

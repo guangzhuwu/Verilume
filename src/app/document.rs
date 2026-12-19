@@ -1161,12 +1161,7 @@ impl Document {
             .map(|b| b.0)
     }
 
-    /// Toggles a bookmark on the line containing the caret.
-    pub fn toggle_bookmark(&mut self) {
-        self.toggle_bookmark_at(self.view.caret);
-    }
-
-    /// Adds or removes the bookmark of the line holding `off`.
+    /// Adds or removes the bookmark of the line holding `off`, which is what a click on the gutter does.
     pub fn toggle_bookmark_at(&mut self, off: u64) {
         let Some((ls, _, _)) = self.line_bounds(off, LINE_CMD_LIMIT) else {
             return;
@@ -1678,6 +1673,169 @@ impl Document {
         Ok(stamped)
     }
 
+    /// Edit → Bookmarks → Copy bookmarked lines and Extract bookmarked lines: the text of the lines
+    /// the bookmarks sit on, each with the break it came with, in the order the file has them, beside
+    /// the count of the lines it holds. Only the marked lines are read, so a big file costs its
+    /// bookmarks and not its size. A line whose bytes the document's encoding cannot make back is
+    /// refused rather than sent on changed, because what comes back goes to the clipboard or into a
+    /// file of its own.
+    pub fn bookmark_lines_text(&self, marks: &[u64]) -> Result<(String, usize), &'static str> {
+        if marks.is_empty() {
+            return Err("No line of this file carries a bookmark.");
+        }
+        let codec = self.buf.codec;
+        let mut out = String::new();
+        let mut taken = 0usize;
+        let mut last = None;
+        for &b in marks {
+            let Some((ls, _, next)) = self.line_bounds(b, LINE_CMD_LIMIT) else {
+                return Err("Line is too long to copy with this command");
+            };
+            // Two bookmarks on one line copy that line once.
+            if last == Some(ls) {
+                continue;
+            }
+            last = Some(ls);
+            let raw = self.buf.read(ls..next).ok_or("Could not read the text.")?;
+            let text = codec.decode_lossy(&raw);
+            if codec.encode(&text) != *raw {
+                return Err("The bookmarked lines hold bytes that are not valid in this encoding; copying them would change them.");
+            }
+            out.push_str(&text);
+            taken += 1;
+        }
+        Ok((out, taken))
+    }
+
+    /// Edit → Bookmarks → Delete bookmarked lines (`drop_marked`) and Delete lines without a bookmark
+    /// (the other way round): the lines that go are cut as one batch, so a single Ctrl+Z brings the
+    /// file back whole, and the bookmarks and their notes move onto the lines that stay. The count is
+    /// the lines that were bookmarked, which is what each of the two commands speaks about.
+    pub fn drop_marked_lines(
+        &mut self,
+        marks: &[u64],
+        drop_marked: bool,
+    ) -> Result<usize, &'static str> {
+        if !self.editable() {
+            return Err("The document is read-only (Edit → Read-only).");
+        }
+        if marks.is_empty() {
+            return Err("No line of this file carries a bookmark.");
+        }
+        let len = self.buf.len();
+        // What stands before the first line (a byte-order mark) is not a line and stays where it is.
+        let bom = self.buf.codec.bom_len as u64;
+        // The lines the bookmarks sit on, each with its break, joined where they touch.
+        let mut marked: Vec<std::ops::Range<u64>> = Vec::new();
+        for &b in marks {
+            let Some((ls, _, next)) = self.line_bounds(b, LINE_CMD_LIMIT) else {
+                return Err("Line is too long to delete with this command; select it instead");
+            };
+            match marked.last_mut() {
+                Some(last) if last.end >= ls => last.end = last.end.max(next),
+                _ => marked.push(ls..next),
+            }
+        }
+        let mut gone: Vec<std::ops::Range<u64>> = Vec::new();
+        if drop_marked {
+            gone = marked.clone();
+        } else {
+            let mut pos = bom;
+            for m in &marked {
+                if m.start > pos {
+                    gone.push(pos..m.start);
+                }
+                pos = pos.max(m.end);
+            }
+            if pos < len {
+                gone.push(pos..len);
+            }
+        }
+        if gone.len() > super::ops::UNDO_THRESHOLD {
+            return Err("Too many separate lines to delete at once.");
+        }
+        let count = marked.len();
+        let notes = std::mem::take(&mut self.bookmark_notes);
+        let edits: Vec<(std::ops::Range<u64>, Vec<u8>)> =
+            gone.into_iter().map(|r| (r, Vec::new())).collect();
+        let batch = self.buf.snapshot().build_batch(&edits);
+        let (s, _) = self.selection();
+        let swap = self.buf.apply_batch(batch);
+        self.record(swap, (s, s));
+        let new_len = self.buf.len();
+        self.set_caret(s.min(new_len), false);
+        if drop_marked {
+            self.bookmarks.clear();
+        } else {
+            // The lines that stayed are the marked ones, in order, from where the mark of the file
+            // ends; their bookmarks and notes move with them.
+            let mut at = bom;
+            let mut kept = Vec::with_capacity(marked.len());
+            let mut kept_notes = Vec::new();
+            for m in &marked {
+                kept.push(at);
+                if let Some(n) = notes.get(&m.start) {
+                    kept_notes.push((at, n.clone()));
+                }
+                at += m.end - m.start;
+            }
+            self.bookmarks = kept;
+            self.bookmark_notes = kept_notes.into_iter().collect();
+        }
+        Ok(count)
+    }
+
+    /// The bookmarks of the lines the selection touches, flipped: Ctrl+F2 on a block marks the block,
+    /// as it does in UltraEdit and EmEditor, because the lines of interest are marked as a run and not
+    /// one at a time. The count is the lines that gained a mark.
+    pub fn toggle_marked_lines(&mut self) -> Result<usize, &'static str> {
+        let too_long = "Line is too long to bookmark with this command";
+        let Some(lines) = self.selected_lines() else {
+            return Err(too_long);
+        };
+        // The starts of the touched lines, gathered before anything changes, so that a refusal leaves
+        // the marks as they stood.
+        let mut starts: Vec<u64> = Vec::new();
+        let mut pos = lines.start;
+        while pos < lines.end {
+            let Some((start, _, next)) = self.line_bounds(pos, LINE_CMD_LIMIT) else {
+                return Err(too_long);
+            };
+            starts.push(start);
+            pos = next;
+            // Walking a whole huge file line by line, and remembering a mark for each of its lines, is
+            // the work that would hang the window; the count is known no cheaper than by walking.
+            if starts.len() > super::ops::UNDO_THRESHOLD {
+                return Err("Too many lines to bookmark at once.");
+            }
+        }
+        let taken = std::mem::take(&mut self.bookmarks);
+        let mut kept: Vec<u64> = Vec::with_capacity(taken.len() + starts.len());
+        let mut added = 0usize;
+        // The block flips and the rest of the file stays, which is the symmetric difference of two
+        // lists the file already holds in order.
+        let mut i = 0usize;
+        let mut j = 0usize;
+        while i < taken.len() || j < starts.len() {
+            let in_block = j < starts.len() && (i >= taken.len() || starts[j] <= taken[i]);
+            if in_block {
+                if i < taken.len() && taken[i] == starts[j] {
+                    self.bookmark_notes.remove(&starts[j]);
+                    i += 1;
+                } else {
+                    kept.push(starts[j]);
+                    added += 1;
+                }
+                j += 1;
+            } else {
+                kept.push(taken[i]);
+                i += 1;
+            }
+        }
+        self.bookmarks = kept;
+        Ok(added)
+    }
+
     /// Leading whitespace of the line containing `off` (for auto-indent).
     pub fn indent_of_line(&self, off: u64) -> Vec<u8> {
         let Ok(seg) = rows::seg_containing(&self.buf, off) else {
@@ -1869,12 +2027,73 @@ mod tests {
         d.set_bookmark_note(0, "start ");
         assert_eq!(notes(&d), (vec![0, 9], vec![(0, "start ".to_string())]));
         d.set_caret(2, false);
-        d.toggle_bookmark();
+        d.toggle_marked_lines().unwrap();
         assert_eq!(
             notes(&d),
             (vec![9], vec![]),
             "a removed bookmark takes its note"
         );
+    }
+
+    /// The bookmark line commands: the marked lines in the file's order, the cut made each way round
+    /// as one undo step, the marks riding onto the lines that stay, and a block getting its marks with
+    /// one press.
+    #[test]
+    fn bookmark_lines_are_copied_cut_and_marked_as_a_block() {
+        let (_t, mut d) = doc(b"alpha\nbravo\ncharlie\ndelta\n");
+        // Two marks on one line, and a note, on top of the line starts.
+        d.set_bookmarks(vec![13, 12, 0], vec![(12, "third".into())]);
+        let m = d.bookmarks.clone();
+        let (text, n) = d.bookmark_lines_text(&m).unwrap();
+        assert_eq!(
+            (text.as_str(), n),
+            ("alpha\ncharlie\n", 2),
+            "each marked line once, in the order the file has them"
+        );
+        d.clear_bookmarks();
+        assert_eq!(
+            d.bookmark_lines_text(&d.bookmarks.clone()),
+            Err("No line of this file carries a bookmark.")
+        );
+        d.set_bookmarks(vec![12, 0], vec![(12, "third".into())]);
+        // The marked lines go, and one Ctrl+Z brings the file back whole.
+        let m = d.bookmarks.clone();
+        assert_eq!(d.drop_marked_lines(&m, true), Ok(2));
+        assert_eq!(bytes(&d), b"bravo\ndelta\n");
+        assert!(d.bookmarks.is_empty() && d.bookmark_notes.is_empty());
+        d.undo();
+        assert_eq!(bytes(&d), b"alpha\nbravo\ncharlie\ndelta\n");
+        // The other way round keeps them, with the marks and the note moved onto what stayed — here
+        // onto lines that do not begin at the head of the file, so the offset of each is worth checking.
+        d.set_bookmarks(vec![20, 6], vec![(20, "last".into())]);
+        let m = d.bookmarks.clone();
+        assert_eq!(d.drop_marked_lines(&m, false), Ok(2));
+        assert_eq!(bytes(&d), b"bravo\ndelta\n");
+        assert_eq!(d.bookmarks, [0, 6]);
+        assert_eq!(d.bookmark_notes.get(&6).map(String::as_str), Some("last"));
+        // A read-only document refuses the cut.
+        d.read_only = true;
+        let m = d.bookmarks.clone();
+        assert_eq!(
+            d.drop_marked_lines(&m, true),
+            Err("The document is read-only (Edit → Read-only).")
+        );
+        d.read_only = false;
+        // Over a block, one press marks every line it touches, and the same press takes them back.
+        let (_t, mut e) = doc(b"one\ntwo\nthree\n");
+        e.select(0, 7);
+        assert_eq!(e.toggle_marked_lines(), Ok(2));
+        assert_eq!(e.bookmarks, [0, 4]);
+        e.select(2, 9);
+        assert_eq!(e.toggle_marked_lines(), Ok(1));
+        assert_eq!(
+            e.bookmarks,
+            [8],
+            "the block flips, the mark of the file stays out of it"
+        );
+        e.set_caret(10, false);
+        assert_eq!(e.toggle_marked_lines(), Ok(0));
+        assert!(e.bookmarks.is_empty(), "a caret marks only its own line");
     }
 
     /// A delimiter chosen on the CSV toolbar while the file loads waits for the dialect to be

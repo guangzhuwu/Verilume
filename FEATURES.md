@@ -335,7 +335,13 @@ keyboard shortcuts.
   edited in place, and **Copy as Markdown** / **Save as Markdown…** hand the findings on — a
   heading per bookmark with its line number and note, and the line in a code block. The notes
   are kept with the session (and named sessions), and **AI → Incident report from bookmarks**
-  reads them too.
+  reads them too. Over a selection, Ctrl+F2 marks every line the block touches, which is how the
+  run of interest in a log gets its marks with one press. The marks also work as whole lines:
+  **Edit → Bookmarks → Copy bookmarked lines** puts them on the clipboard in the order the file has
+  them, **Extract bookmarked lines to a new document** opens them in a tab of their own and leaves
+  the file as it was, and **Delete bookmarked lines** / **Delete lines without a bookmark** cut the
+  file the other way round as one batch, so one Ctrl+Z brings it back whole and the marks and notes
+  move onto the lines that stay.
 - **Investigation cases** (File → Investigation case…): the lines of an incident from several
   files (local, web, S3, SSH, inside an archive or a compressed file) in one `.bigtext-case` file
   to keep or hand on. **Edit → Add line to case** (Ctrl+Alt+F2) adds the caret's line or the
