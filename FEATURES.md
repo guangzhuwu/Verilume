@@ -66,7 +66,10 @@ keyboard shortcuts.
   soft-broken (`↪` in the gutter) so every row computation is bounded; horizontal
   virtualization renders only the visible slice.
 - **Search** (Ctrl+F): plain text or regex (linear-time `regex-automata`), case sensitive,
-  whole word, multiline (dot matches newline), search in selection. Streams over the mmap on a
+  whole word, multiline (dot matches newline), search in the selected block — with that toggle on,
+  Find next / previous, Find All, Replace All and the match counter all work inside the block that
+  was selected, which is what UltraEdit's *Find in selection* and EmEditor's block-limited search do.
+  Streams over the mmap on a
   worker with a live counter and cancel; F3 / Shift+F3 work before any full search finishes;
   "Find All" results in a virtualized list (capped at 1,000,000 with a "more exist" note), with
   **Top values…** (the different matched texts or a capture group counted, most frequent first,
@@ -115,7 +118,9 @@ keyboard shortcuts.
   them). Find next starts the count on a worker (about as fast as Find All, cancelled by a new
   pattern or an edit); typing starts nothing. A checkpoint every 4,096 matches (and every 4 MB)
   lets a match be numbered by searching at most that much. Complete Find All results give the
-  numbers with no count. Files read over SSH or the web are not counted.
+  numbers with no count. With the selected-block toggle on, the total is the matches of that block and
+  the tooltip says so; the block is the one that was selected, not the match the last step left, so
+  counting and stepping agree. Files read over SSH or the web are not counted.
 - **Replace** (Ctrl+H): replace current / replace all with `$1`, `${name}`, `\n`, `\t`. Up to
   50,000 matches are applied as one undoable piece-table edit; beyond that the result is
   streamed to a temp file and swapped in atomically (optional `.bak`), with bounded memory and

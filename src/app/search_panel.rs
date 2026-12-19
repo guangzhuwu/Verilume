@@ -166,7 +166,7 @@ impl BigTextApp {
             super::time_range::Window::Bytes(a, b) => Some(a..b),
             super::time_range::Window::All => None,
         };
-        let Some(d) = self.docs.get(self.active) else {
+        let Some(d) = self.docs.get_mut(self.active) else {
             return;
         };
         let m = match self.search.matcher(d.buf.codec) {
@@ -178,9 +178,8 @@ impl BigTextApp {
         };
         let range = if let Some(w) = window {
             w
-        } else if self.search.in_selection && d.has_selection() {
-            let (s, e) = d.selection();
-            s..e
+        } else if let Some(s) = d.scope_for(self.search.in_selection) {
+            s
         } else {
             0..d.buf.len()
         };
@@ -287,7 +286,7 @@ impl BigTextApp {
             self.open_search(false);
             return;
         }
-        let Some(d) = self.docs.get(self.active) else {
+        let Some(d) = self.docs.get_mut(self.active) else {
             return;
         };
         if !d.is_ready() {
@@ -301,19 +300,24 @@ impl BigTextApp {
             }
         };
         let (s, e) = d.selection();
+        // The block `Sel` stands on, which is the region that was selected and not the match the
+        // last step left: the step keys stay inside it, and outside it the whole file is searched.
+        let (lo, hi) = d
+            .scope_for(self.search.in_selection)
+            .map_or((0, d.buf.len()), |w| (w.start, w.end));
         let from = if forward { e } else { s };
         if self.search.history.first() != Some(&self.search.query.pattern) {
             self.search.remember();
         }
         let d = &self.docs[self.active];
-        // Fast path: complete results for the same query and version.
+        // Fast path: complete results for the same query, version and searched range.
         if let Some(r) = &d.results {
             let g = r.data.lock().unwrap();
             if g.done
                 && !g.capped
                 && r.query == self.search.query
                 && r.version == d.version
-                && r.range == (0..d.buf.len())
+                && r.range == (lo..hi)
             {
                 let v = &g.matches;
                 if v.is_empty() {
@@ -374,7 +378,6 @@ impl BigTextApp {
             let q = self.search.query.clone();
             jobs::spawn("find-next-server", move || {
                 use bigtext::remote::{grep_script, run_grep, ssh_script, Pick};
-                let len = snap.len();
                 let mut error = None;
                 let mut one = |range: (u64, u64), pick: Pick| {
                     let mut f = None;
@@ -392,14 +395,14 @@ impl BigTextApp {
                 };
                 let mut wrapped = false;
                 let found = if forward {
-                    one((from, len), Pick::First).or_else(|| {
+                    one((from, hi), Pick::First).or_else(|| {
                         wrapped = true;
-                        one((0, from), Pick::First)
+                        one((lo, from), Pick::First)
                     })
                 } else {
-                    one((0, from), Pick::Last).or_else(|| {
+                    one((lo, from), Pick::Last).or_else(|| {
                         wrapped = true;
-                        one((from, len), Pick::Last)
+                        one((from, hi), Pick::Last)
                     })
                 };
                 if cancel.is_cancelled() {
@@ -420,7 +423,6 @@ impl BigTextApp {
             return;
         }
         jobs::spawn("find-next", move || {
-            let len = snap.len();
             let mut wrapped = false;
             let found = if forward {
                 let first = |range: Range<u64>| {
@@ -435,14 +437,14 @@ impl BigTextApp {
                     });
                     f
                 };
-                first(from..len).or_else(|| {
+                first(from..hi).or_else(|| {
                     wrapped = true;
-                    first(0..(from + m.overlap()).min(len))
+                    first(lo..(from + m.overlap()).min(hi))
                 })
             } else {
-                search::search_backward(&snap, &m, 0, from, &cancel).or_else(|| {
+                search::search_backward(&snap, &m, lo, from, &cancel).or_else(|| {
                     wrapped = true;
-                    search::search_backward(&snap, &m, from, len, &cancel)
+                    search::search_backward(&snap, &m, from, hi, &cancel)
                 })
             };
             if !cancel.is_cancelled() {
@@ -559,7 +561,7 @@ impl BigTextApp {
             ui.toggle_value(&mut q.whole_word, RichText::new("W").monospace()).on_hover_text(tr("Whole word"));
             ui.toggle_value(&mut q.regex, RichText::new(".*").monospace()).on_hover_text(tr("Regular expression (linear time)"));
             ui.toggle_value(&mut q.dot_all, RichText::new("\\n").monospace()).on_hover_text(tr("Multiline: dot matches newline"));
-            ui.toggle_value(&mut self.search.in_selection, RichText::new("Sel").monospace()).on_hover_text(tr("Search in selection (Find All / Replace All)"));
+            ui.toggle_value(&mut self.search.in_selection, RichText::new("Sel").monospace()).on_hover_text(tr("Search in the selected block (Find next, Find All, Replace All)"));
             let tip = self.range_label().unwrap_or_else(|| tr("Search and filter only between two times").to_string());
             if ui.selectable_label(self.range.active.is_some(), RichText::new(tr("Time")).monospace()).on_hover_text(tip).clicked() {
                 self.range.open = true;

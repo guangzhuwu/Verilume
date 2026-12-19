@@ -133,7 +133,7 @@ pub static TR: &[(&str, &str)] = &[
     ("Whole word", "Tam sözcük"),
     ("Regular expression (linear time)", "Düzenli ifade (doğrusal zaman)"),
     ("Multiline: dot matches newline", "Çok satırlı: nokta satır sonuyla da eşleşir"),
-    ("Search in selection (Find All / Replace All)", "Seçimde ara (Tümünü bul / Tümünü değiştir)"),
+    ("Search in the selected block (Find next, Find All, Replace All)", "Seçili blokta ara (Sonrakini bul, Tümünü bul, Tümünü değiştir)"),
     ("Find previous (Shift+F3)", "Öncekini bul (Shift+F3)"),
     ("Find next (F3)", "Sonrakini bul (F3)"),
     ("Find All", "Tümünü bul"),
@@ -1610,6 +1610,7 @@ pub static TR: &[(&str, &str)] = &[
     ("All tabs", "Tüm sekmeler"),
     ("{i} of {n}", "{i} / {n}"),
     ("Matches of the pattern in the whole file, counted in the background", "Desenin tüm dosyadaki eşleşmeleri, arka planda sayıldı"),
+    ("Matches of the pattern in the selected block, counted in the background", "Desenin seçili bloktaki eşleşmeleri, arka planda sayıldı"),
     // AI assistant.
     ("1: the model plans one step; more: it can investigate (histogram, patterns, context…)", "1: model tek adım planlar; daha fazla: araştırabilir (histogram, kalıplar, bağlam…)"),
     ("AI", "Yapay zekâ"),

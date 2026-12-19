@@ -240,6 +240,12 @@ pub struct Document {
     pub match_count: Option<super::match_count::MatchCount>,
     /// The match Find next / previous selected last.
     pub last_found: Option<(u64, u64)>,
+    /// The block the find bar is confined to while its `Sel` toggle stands, remembered because the
+    /// step keys select the match they found and would otherwise narrow it to that one match.
+    pub(crate) search_scope: Option<std::ops::Range<u64>>,
+    /// Set by the find bar's own write (Replace current), which leaves the caret where the search
+    /// went on from rather than where the person pointed: the block stands over it.
+    pub(crate) scope_kept: bool,
     pub save_job: Option<super::ops::SaveJob>,
     pub close_after_save: bool,
     pub reload_prefix: Option<Vec<u64>>,
@@ -417,6 +423,18 @@ pub fn table_by_default(path: &std::path::Path) -> bool {
     )
 }
 
+/// An offset of the text before `range` (of `removed` bytes) moved to the text after it, which is
+/// how bookmarks keep their lines and the search window keep its ends across an edit.
+fn shift_over(range: &std::ops::Range<u64>, removed: u64, inserted: u64, b: u64) -> u64 {
+    if b >= range.end && (b > range.start || removed > 0) {
+        b - removed + inserted
+    } else if b > range.start {
+        range.start
+    } else {
+        b
+    }
+}
+
 impl Document {
     /// Shows the file in the hex view, now or once it has opened (over what was remembered for
     /// it).
@@ -491,6 +509,8 @@ impl Document {
             find_job: None,
             match_count: None,
             last_found: None,
+            search_scope: None,
+            scope_kept: false,
             save_job: None,
             close_after_save: false,
             reload_prefix: None,
@@ -756,6 +776,74 @@ impl Document {
         self.view.anchor != self.view.caret
     }
 
+    /// The block a search is confined to while the find bar's `Sel` toggle stands: the region that
+    /// was selected when it was set, and not whatever the caret sits on now — the step keys select
+    /// the match they found, which would otherwise narrow the block to that single match. A click
+    /// outside a match moves it to the new selection, collapsing the selection lets go of it, and
+    /// the toggle going off drops it.
+    pub fn scope_for(&mut self, in_selection: bool) -> Option<std::ops::Range<u64>> {
+        if !in_selection {
+            self.search_scope = None;
+            return None;
+        }
+        let kept = std::mem::take(&mut self.scope_kept);
+        let sel = self.selection();
+        if kept || self.last_found == Some(sel) {
+            return self.search_scope.clone();
+        }
+        if sel.0 == sel.1 {
+            self.search_scope = None;
+            return None;
+        }
+        self.search_scope = Some(sel.0..sel.1);
+        self.search_scope.clone()
+    }
+
+    /// Tells the find bar that the caret it is about to leave is its own doing, so that the block its
+    /// `Sel` toggle stands on is not read as a place the person pointed at instead.
+    pub fn keep_scope(&mut self) {
+        self.scope_kept = true;
+    }
+
+    /// The range a search of this document covers: the block while `Sel` stands on one, the whole
+    /// text otherwise. Read-only, so a count running in the background can be checked against it
+    /// every frame; `scope_for` is what settles the block when a search actually runs.
+    pub fn scope_range(&self, in_selection: bool) -> std::ops::Range<u64> {
+        match (in_selection, self.search_scope.as_ref()) {
+            (true, Some(w)) => w.clone(),
+            _ => 0..self.buf.len(),
+        }
+    }
+
+    /// Moves the end of the block by the bytes a batch replace added to the text inside it. A batch
+    /// records no per-edit shifts, so the net change of the buffer is all there is to go by, and it
+    /// is enough: the replaced text is the block itself, so its beginning stands where it was.
+    pub fn scope_grew(&mut self, delta: i64) {
+        if let Some(w) = self.search_scope.as_mut() {
+            w.end = (w.end as i64 + delta).clamp(w.start as i64, self.buf.len() as i64) as u64;
+        }
+    }
+
+    /// The block, with its ends back inside the text.
+    fn clamp_search_scope(&mut self) {
+        let len = self.buf.len();
+        if let Some(w) = self.search_scope.as_mut() {
+            w.start = w.start.min(len);
+            w.end = w.end.clamp(w.start, len);
+        }
+    }
+
+    /// Keeps the search window on the same text across an edit of `range`, as `shift_bookmarks`
+    /// does for the marks.
+    fn shift_search_scope(&mut self, range: &std::ops::Range<u64>, removed: u64, inserted: u64) {
+        let Some(w) = self.search_scope.as_mut() else {
+            return;
+        };
+        let (start, end) = (w.start, w.end);
+        w.start = shift_over(range, removed, inserted, start);
+        w.end = shift_over(range, removed, inserted, end).max(w.start);
+    }
+
     /// An offset moved into the text and onto a character boundary.
     pub fn fit_caret(&self, off: u64) -> u64 {
         let off = off.clamp(self.min_caret(), self.buf.len());
@@ -848,6 +936,7 @@ impl Document {
         let sel_before = (self.view.anchor, self.view.caret);
         let swap = self.buf.replace(range.clone(), bytes);
         self.shift_bookmarks(range.clone(), bytes.len() as u64);
+        self.shift_search_scope(&range, range.end - range.start, bytes.len() as u64);
         let caret = range.start.min(self.buf.len()) + bytes.len() as u64;
         self.version += 1;
         self.view.anchor = caret;
@@ -896,6 +985,7 @@ impl Document {
     pub fn record(&mut self, swap: Swap, sel_after: (u64, u64)) {
         let sel_before = (self.view.anchor, self.view.caret);
         self.clamp_bookmarks();
+        self.clamp_search_scope();
         self.version += 1;
         // A selection given from before a batch edit may now be past the end or inside a
         // character (a replacement of another length before it).
@@ -997,15 +1087,7 @@ impl Document {
             return;
         }
         let removed = range.end - range.start;
-        let shift = |b: u64| {
-            if b >= range.end && (b > range.start || removed > 0) {
-                b - removed + inserted
-            } else if b > range.start {
-                range.start
-            } else {
-                b
-            }
-        };
+        let shift = |b: u64| shift_over(&range, removed, inserted, b);
         for b in &mut self.bookmarks {
             *b = shift(*b);
         }
@@ -1161,7 +1243,9 @@ impl Document {
                 self.buf.apply(s, false);
             }
             for &(at, removed, inserted) in g.edits.iter().rev() {
-                self.shift_bookmarks(at..at + inserted, removed);
+                let back = at..at + inserted;
+                self.shift_bookmarks(back.clone(), removed);
+                self.shift_search_scope(&back, inserted, removed);
             }
             self.version += 1;
             self.view.anchor = self.fit_caret(g.sel_before.0);
@@ -1170,6 +1254,7 @@ impl Document {
             self.content_state = g.state_before;
             self.redo.push(g);
             self.clamp_bookmarks();
+            self.clamp_search_scope();
         }
     }
 
@@ -1182,7 +1267,9 @@ impl Document {
                 self.buf.apply(s, true);
             }
             for &(at, removed, inserted) in &g.edits {
-                self.shift_bookmarks(at..at + removed, inserted);
+                let fwd = at..at + removed;
+                self.shift_bookmarks(fwd.clone(), inserted);
+                self.shift_search_scope(&fwd, removed, inserted);
             }
             self.version += 1;
             self.view.anchor = self.fit_caret(g.sel_after.0);
@@ -1191,6 +1278,7 @@ impl Document {
             self.content_state = g.state_after;
             self.undo.push(g);
             self.clamp_bookmarks();
+            self.clamp_search_scope();
         }
     }
 

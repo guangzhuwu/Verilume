@@ -133,7 +133,7 @@ pub static DE: &[(&str, &str)] = &[
     ("Whole word", "Ganzes Wort"),
     ("Regular expression (linear time)", "Regulärer Ausdruck (lineare Zeit)"),
     ("Multiline: dot matches newline", "Mehrzeilig: Punkt passt auch auf Zeilenumbruch"),
-    ("Search in selection (Find All / Replace All)", "In Auswahl suchen (Alle suchen / Alle ersetzen)"),
+    ("Search in the selected block (Find next, Find All, Replace All)", "Im ausgewählten Block suchen (Weitersuchen, Alle suchen, Alle ersetzen)"),
     ("Find previous (Shift+F3)", "Rückwärts suchen (Shift+F3)"),
     ("Find next (F3)", "Weitersuchen (F3)"),
     ("Find All", "Alle suchen"),
@@ -1610,6 +1610,7 @@ pub static DE: &[(&str, &str)] = &[
     ("All tabs", "Alle Tabs"),
     ("{i} of {n}", "{i} von {n}"),
     ("Matches of the pattern in the whole file, counted in the background", "Treffer des Musters in der ganzen Datei, im Hintergrund gezählt"),
+    ("Matches of the pattern in the selected block, counted in the background", "Treffer des Musters im ausgewählten Block, im Hintergrund gezählt"),
     // AI assistant.
     ("1: the model plans one step; more: it can investigate (histogram, patterns, context…)", "1: Das Modell plant einen Schritt; mehr: Es kann nachforschen (Histogramm, Muster, Kontext…)"),
     ("AI", "KI"),

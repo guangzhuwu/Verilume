@@ -517,7 +517,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | F4 / Shift+F4 | Next / previous entry of the list under the text (Find All, filter, Find in files) |
 | Ctrl+Tab / Ctrl+Shift+Tab | Tabs in most-recently-used order (hold Ctrl, release to switch) |
 | Ctrl+F / Ctrl+H | Find / replace (Enter = next, Shift+Enter = previous, Esc = close) |
-| F3 / Shift+F3 | Find next / previous |
+| F3 / Shift+F3 | Find next / previous (with the find bar's **Sel** toggle, inside the selected block) |
 | Ctrl+Shift+F | Filter: show only the lines with a match |
 | Ctrl+Alt+F | Find in files |
 | Ctrl+Alt+H | Replace in files |

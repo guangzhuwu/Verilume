@@ -130,7 +130,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("Whole word", "全字匹配"),
     ("Regular expression (linear time)", "正则表达式（线性时间）"),
     ("Multiline: dot matches newline", "多行：点号匹配换行符"),
-    ("Search in selection (Find All / Replace All)", "在选中内容中搜索（查找全部 / 全部替换）"),
+    ("Search in the selected block (Find next, Find All, Replace All)", "在选中块中搜索（查找下一个 / 查找全部 / 全部替换）"),
     ("Find previous (Shift+F3)", "查找上一个（Shift+F3）"),
     ("Find next (F3)", "查找下一个（F3）"),
     ("Find All", "查找全部"),
@@ -1607,6 +1607,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("All tabs", "所有标签页"),
     ("{i} of {n}", "{i} / {n}"),
     ("Matches of the pattern in the whole file, counted in the background", "模式在整个文件中的匹配数，在后台统计"),
+    ("Matches of the pattern in the selected block, counted in the background", "模式在选中块中的匹配数，在后台统计"),
     // AI assistant.
     ("1: the model plans one step; more: it can investigate (histogram, patterns, context…)", "1：模型只规划一步；更多：它可以深入调查（直方图、模式、上下文…）"),
     ("AI", "AI"),

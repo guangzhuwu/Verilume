@@ -140,7 +140,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Whole word", "Слово целиком", "Butun so'z"],
     ["Regular expression (linear time)", "Регулярное выражение (линейное время)", "Muntazam ifoda (chiziqli vaqt)"],
     ["Multiline: dot matches newline", "Многострочный: точка совпадает с переводом строки", "Ko'p satrli: nuqta satr ko'chishiga ham mos"],
-    ["Search in selection (Find All / Replace All)", "Искать в выделенном (Найти все / Заменить все)", "Belgilangan ichida qidirish (Hammasini topish / almashtirish)"],
+    ["Search in the selected block (Find next, Find All, Replace All)", "Искать в выделенном блоке (Далее, Найти все, Заменить все)", "Belgilangan blokda qidirish (Keyingi, Hammasini topish, Hammasini almashtirish)"],
     ["Find previous (Shift+F3)", "Найти предыдущее (Shift+F3)", "Oldingisini topish (Shift+F3)"],
     ["Find next (F3)", "Найти далее (F3)", "Keyingisini topish (F3)"],
     ["Find All", "Найти все", "Hammasini topish"],
@@ -1837,6 +1837,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["All tabs", "Все вкладки", "Barcha varaqlar"],
     ["{i} of {n}", "{i} из {n}", "{n} tadan {i}"],
     ["Matches of the pattern in the whole file, counted in the background", "Совпадения шаблона во всём файле, подсчитанные в фоне", "Namunaning butun fayldagi mosliklari, fonda sanalgan"],
+    ["Matches of the pattern in the selected block, counted in the background", "Совпадения шаблона в выделенном блоке, подсчитанные в фоне", "Namunaning tanlangan blokdagi mosliklari, fonda sanalgan"],
     // AI assistant.
     ["1: the model plans one step; more: it can investigate (histogram, patterns, context…)", "1: модель планирует один шаг; больше: она может разбираться (гистограмма, шаблоны, контекст…)", "1: model bitta qadamni rejalaydi; ko'proq: tergov qila oladi (gistogramma, shablonlar, kontekst…)"],
     ["AI", "ИИ", "AI"],

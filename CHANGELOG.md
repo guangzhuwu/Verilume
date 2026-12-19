@@ -638,9 +638,31 @@ All notable changes to BigText. Each release on
   slice past the last name is empty rather than absent, and the line read as a campaign holding a
   records file with no name at all. The line is now printed for the rest of a folder only, which is
   what it was written for.
+- **A search confined to a block stays confined to it**: the find bar's `Sel` toggle said *search in
+  selection* and meant Find All and Replace All only, while F3, Shift+F3 and the counter beside the
+  find field went on over the whole file — so a pattern stepped through three lines of a 400 MB log
+  read "7 of 1,204,893". Every part of the find bar now answers for one region, the way the *Find in
+  selection* of UltraEdit and the block-limited search of EmEditor do. That region is the block which
+  was selected when the toggle was set, remembered on the document rather than read off the caret,
+  because the step keys select the match they found and a block read from that selection is three
+  bytes wide. A click elsewhere moves it to the new selection, collapsing the selection lets go of it,
+  and an edit carries its ends along the way bookmarks are carried, through undo and redo too; a
+  Replace All inside it moves its end by what the replacements added, so the count after the change is
+  of the block as it became.
+- **The number in the counter says what it was counted over**: its tooltip claimed the matches "in the
+  whole file" while `Sel` stood on a block, which is the one case where the two answers differ most.
+  The tooltip of a counted block names the block instead, in every language the interface speaks.
 
 ### Fixed
 
+- **Find All and Replace All in a block worked on the match the last step left**: with `Sel` on, both
+  took the selection as it stood at the moment they were asked, and a selection left by Find next is
+  one match. So Find All listed the single hit its own step had landed on and Replace All changed only
+  the text inside those few bytes — quietly, in a file where the pattern occurs a million times, and
+  with the match counter agreeing with the wrong answer because it counted the same narrowed range. The
+  toggle now stands on the block that was selected before it was turned on rather than on whatever the
+  caret happens to sit on. A self-test step walks a block through the toggle, the counter, Find All and
+  Replace All, and it fails at the first mark when a step is allowed to leave the block.
 - **Release notes are read in the window they opened in**: both dialogs that show them — the note
   after an update and the one Help's check makes when a newer version is out — sized their notes by
   the number of lines there are to read rather than the room there is to read them in, so in a short

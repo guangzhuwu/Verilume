@@ -23,11 +23,12 @@ const MARK_EVERY: u64 = 4096;
 /// Bytes after a checkpoint from which the next match is one too.
 const MARK_GAP: u64 = 4 << 20;
 
-/// A count of the matches of `query` in a document as it was (`version`, `len`).
+/// A count of the matches of `query` in a document as it was (`version`), over `range`.
 pub struct MatchCount {
     pub query: Query,
     pub version: u64,
-    pub len: u64,
+    /// What was counted: the whole document, or the block the find bar's `Sel` toggle stands on.
+    pub range: Range<u64>,
     pub data: Arc<Mutex<CountData>>,
     pub cancel: CancelToken,
     /// The match whose number was asked for, so it is asked once.
@@ -113,7 +114,7 @@ impl BigTextApp {
     /// them is there or running, or Find All's complete results give the number.
     pub(super) fn start_match_count(&mut self) {
         let query = self.search.query.clone();
-        let Some(d) = self.docs.get(self.active) else {
+        let Some(d) = self.docs.get_mut(self.active) else {
             return;
         };
         // Only for the find bar, where the counter shows.
@@ -126,15 +127,17 @@ impl BigTextApp {
         {
             return;
         }
-        let (version, len) = (d.version, d.buf.len());
-        if d.match_count
+        let version = d.version;
+        let codec = d.buf.codec;
+        let range = d.scope_range(self.search.in_selection);
+        let counting = d
+            .match_count
             .as_ref()
-            .is_some_and(|c| c.query == query && c.version == version && c.len == len)
-            || self.complete_results().is_some()
-        {
+            .is_some_and(|c| c.query == query && c.version == version && c.range == range);
+        if counting || self.complete_results().is_some() {
             return;
         }
-        let Ok(m) = self.search.matcher(d.buf.codec) else {
+        let Ok(m) = self.search.matcher(codec) else {
             return;
         };
         let d = &mut self.docs[self.active];
@@ -146,7 +149,7 @@ impl BigTextApp {
         d.match_count = Some(MatchCount {
             query,
             version,
-            len,
+            range: range.clone(),
             data: data.clone(),
             cancel: cancel.clone(),
             asked: None,
@@ -155,34 +158,48 @@ impl BigTextApp {
         let snap = d.buf.snapshot();
         let waker = self.waker.clone();
         jobs::spawn("match-count", move || {
-            count(&snap, &m, 0..len, &data, &cancel, || waker());
+            count(&snap, &m, range, &data, &cancel, || waker());
             waker();
         });
     }
 
+    /// Whether the count and the stepping are confined to a block of the text, which is what the
+    /// counter's tooltip has to say it counted.
+    fn counted_scope(&self) -> bool {
+        let Some(d) = self.docs.get(self.active) else {
+            return false;
+        };
+        self.search.in_selection && d.search_scope.is_some()
+    }
+
     /// Find All's results for the current pattern when they are complete and current: every
-    /// match of the document, in order.
+    /// match of the range that was searched, in order.
     fn complete_results(&self) -> Option<Arc<Mutex<super::search_panel::ResultsData>>> {
         let d = self.docs.get(self.active)?;
         let r = d.results.as_ref()?;
+        let window = d.scope_range(self.search.in_selection);
         let g = r.data.lock().unwrap();
         (g.done
             && !g.capped
             && g.end == Some(SearchEnd::Completed)
             && r.query == self.search.query
             && r.version == d.version
-            && r.range == (0..d.buf.len()))
+            && r.range == window)
             .then(|| r.data.clone())
     }
 
-    /// Every frame: drops a count for another pattern or an older text, and once a count is
-    /// done, asks for the number of the match a search selected.
+    /// Every frame: drops a count for another pattern, an older text or another block than the one
+    /// the find bar stands on, and once a count is done, asks for the number of the match a search
+    /// selected.
     pub(super) fn match_count_tick(&mut self) {
         let query = &self.search.query;
+        let in_selection = self.search.in_selection;
         for d in &mut self.docs {
-            let stale = d.match_count.as_ref().is_some_and(|c| {
-                c.query != *query || c.version != d.version || c.len != d.buf.len()
-            });
+            let window = d.scope_range(in_selection);
+            let stale = d
+                .match_count
+                .as_ref()
+                .is_some_and(|c| c.query != *query || c.version != d.version || c.range != window);
             if stale {
                 if let Some(c) = d.match_count.take() {
                     c.cancel.cancel();
@@ -248,7 +265,11 @@ impl BigTextApp {
         }
         let sel = d.selection();
         let on_found = d.last_found == Some(sel);
-        let tip = tr("Matches of the pattern in the whole file, counted in the background");
+        let tip = if self.counted_scope() {
+            tr("Matches of the pattern in the selected block, counted in the background")
+        } else {
+            tr("Matches of the pattern in the whole file, counted in the background")
+        };
         let text = |i: Option<u64>, n: String| {
             let i = i.map_or_else(|| "?".to_string(), fmt_count);
             trf("{i} of {n}", &[("i", &i), ("n", &n)])

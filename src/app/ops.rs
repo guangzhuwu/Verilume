@@ -716,7 +716,7 @@ impl BigTextApp {
     // Replace.
 
     fn replace_setup(&mut self) -> Option<(u64, Arc<Matcher>, Template, std::ops::Range<u64>)> {
-        let d = self.docs.get(self.active)?;
+        let d = self.docs.get_mut(self.active)?;
         if !d.is_ready() {
             return None;
         }
@@ -732,11 +732,9 @@ impl BigTextApp {
             }
         };
         let tpl = Template::new(&self.search.replace_with, self.search.query.regex);
-        let range = if self.search.in_selection && d.has_selection() {
-            let (s, e) = d.selection();
-            s..e
-        } else {
-            0..d.buf.len()
+        let range = match d.scope_for(self.search.in_selection) {
+            Some(w) => w,
+            None => 0..d.buf.len(),
         };
         Some((d.id, m, tpl, range))
     }
@@ -754,6 +752,9 @@ impl BigTextApp {
             let bytes = tpl.expand(&snap, &m, s, e);
             drop(snap);
             d.edit(s..e, &bytes, super::document::EditKind::Other);
+            // Stepping goes on from the caret the write left, which is the search's own doing and not
+            // the person pointing somewhere new: a replace confined to a block stays in the block.
+            d.keep_scope();
         }
         self.find_next(true);
     }
@@ -824,8 +825,15 @@ impl BigTextApp {
             return;
         }
         let (s, _) = d.selection();
+        let before = d.buf.len();
         let swap = d.buf.apply_batch(batch);
+        // A batch records no per-edit shifts, but a replace confined to the block put every one of
+        // its matches inside it: the block keeps its start and its end moves by what they added.
+        d.scope_grew(d.buf.len() as i64 - before as i64);
         d.record(swap, (s, s));
+        // The caret a replace leaves behind is the search's own, not a place the person pointed at:
+        // the block it was confined to stands, and stepping goes on inside it.
+        d.keep_scope();
         self.search.status = trf(
             "Replaced {n} matches (undo with Ctrl+Z)",
             &[("n", &count.to_string())],

@@ -16251,6 +16251,183 @@ r-2
             }),
         );
         s(
+            "search in a block: the Sel toggle keeps Find next, the counter, Find All and Replace All inside the region that was selected",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let name = "sel-block.txt";
+                // Two `foo`s inside the block and one beyond it, so a search that left the block is
+                // told by the total the counter shows. The replacement is longer than the word and
+                // grows the block by six bytes: a block left at the byte it was would stand in the
+                // first replacement alone and count one match, and a block let go of would count the
+                // third one beyond it.
+                let fixture = "foo foo\nfoo\n";
+                let block = 0..8;
+                let grew = 0..14;
+                let replaced = "xxafoo xxafoo\nfoo\n";
+                let over = |c: &mut Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                fn held<'a>(app: &'a BigTextApp, name: &str) -> Option<&'a Document> {
+                    app.docs.iter().find(|d| {
+                        d.path.as_deref().and_then(|p| p.file_name())
+                            == Some(std::ffi::OsStr::new(name))
+                    })
+                }
+                // The counter beside the find field, the match it numbered, and the block the search
+                // is confined to.
+                let step = |app: &BigTextApp,
+                           want: &str,
+                           at: (u64, u64),
+                           scope: Option<std::ops::Range<u64>>| {
+                    let d = match held(app, name) {
+                        Some(d) => d,
+                        None => return false,
+                    };
+                    app.match_counter().map(|(t, _)| t).as_deref() == Some(want)
+                        && (d.selection(), d.search_scope.clone()) == (at, scope)
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    app.run(&ctx, Cmd::Find);
+                    app.search.query.pattern = "foo".into();
+                    // The block, and the toggle that confines the search to it.
+                    doc(app).select(block.start, block.end);
+                    app.search.in_selection = true;
+                    app.run(&ctx, Cmd::FindNext);
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark <= 4 {
+                    // Stepping runs to the end of the block, wraps there, and never reaches the third
+                    // `foo`. The block stands through it, which is what the remembered region is for.
+                    let (want, at) = match c.mark {
+                        2 => ("1 of 2", (0, 3)),
+                        3 => ("2 of 2", (4, 7)),
+                        _ => ("1 of 2", (0, 3)),
+                    };
+                    if !step(app, want, at, Some(block.clone())) {
+                        return if over(c, 10) {
+                            Step::Fail(format!(
+                                "mark {}: wanted {want:?} at {at:?} over the block {block:?}, got {:?}",
+                                c.mark,
+                                held(app, name).map(|d| (d.selection(), d.search_scope.clone()))
+                            ))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if c.mark == 4 {
+                        app.find_all();
+                        c.mark = 5;
+                        c.mark_now();
+                    } else {
+                        app.run(&ctx, Cmd::FindNext);
+                        c.mark += 1;
+                        c.mark_now();
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    let (range, done, matches) = match doc(app).results.as_ref() {
+                        Some(r) => {
+                            let g = r.data.lock().unwrap();
+                            (r.range.clone(), g.done, g.matches.clone())
+                        }
+                        None => return Step::Fail("no results".into()),
+                    };
+                    if !done {
+                        return if over(c, 10) {
+                            Step::Fail("Find All never finished".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // Find All takes the block the steps left, not the match they ended on: this is
+                    // the one place the remembered region could not be faked by the current selection.
+                    if range != block || matches != vec![(0, 3), (4, 7)] {
+                        return Step::Fail(format!("Find All over {range:?}: {matches:?}"));
+                    }
+                    app.search.replace_with = "xxafoo".into();
+                    app.replace_all();
+                    c.mark = 6;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 6 {
+                    if doc(app).save_job.is_some() || whole(app) != replaced {
+                        return if over(c, 10) {
+                            Step::Fail(format!("replace left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if doc(app).search_scope != Some(grew.clone()) {
+                        return Step::Fail(format!("block after replace {:?}", doc(app).search_scope));
+                    }
+                    app.run(&ctx, Cmd::FindNext);
+                    c.mark = 7;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 7 {
+                    // Two matches in the block, which moved with the replacements. The third is past
+                    // its end, and a block left at the byte it was would hold the first alone.
+                    if !step(app, "1 of 2", (3, 6), Some(grew.clone())) {
+                        return if over(c, 10) {
+                            Step::Fail(format!(
+                                "after replace: {:?} {:?}",
+                                app.match_counter(),
+                                held(app, name).map(|d| (d.selection(), d.search_scope.clone()))
+                            ))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.search.in_selection = false;
+                    app.run(&ctx, Cmd::FindNext);
+                    c.mark = 8;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 8 {
+                    // With the toggle off the file is one again, and the step that was inside the
+                    // block walks past where the block ended.
+                    if !step(app, "2 of 3", (10, 13), None) {
+                        return if over(c, 10) {
+                            Step::Fail(format!(
+                                "whole file: {:?} {:?}",
+                                app.match_counter(),
+                                held(app, name).map(|d| (d.selection(), d.search_scope.clone()))
+                            ))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                }
+                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                app.search.open = false;
+                app.search.in_selection = false;
+                doc(app).select(0, 0);
+                if let Some(id) = held(app, name).map(|d| d.id) {
+                    app.close_tab(id, true);
+                }
+                check(
+                    error.is_none() && !confirm,
+                    format!("error {error:?}, confirm {confirm}"),
+                )
+            }),
+        );
+        s(
             "large copy (6 MB) runs on a worker",
             Box::new(|app, c| {
                 if c.first() {
