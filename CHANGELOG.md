@@ -7,6 +7,23 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Move line up / down** (**Edit → Move line up / Move line down**, **Alt+↑ / Alt+↓**): the line
+  under the caret, or every whole line a selection or column block touches, swaps places with its
+  neighbour above or below in one keystroke — the reordering key that VS Code, EmEditor and
+  UltraEdit's *move line* all put under the hand, because retyping a line to move it is how a
+  transposition gets introduced. The swap is whole lines either way, so a caret in the middle of a
+  line moves all of it, and the selection or caret travels with the text it stood in, at the same
+  place inside it, which keeps a second press moving the same lines again — a line walked up the
+  file is a key held down, not a dance of reselecting. One press is one undo step, so walking a
+  line three places over and changing one's mind is one Ctrl+Z, and the undo takes the caret back
+  to where the press started. The first and last line of the file pass over silently when there is
+  nothing on the other side. A file whose last line has no break keeps that bareness where it
+  belongs: moving the last line up hands the break it borrows to the line that takes its place at
+  the end, so the swap writes neither a missing break nor a phantom one at the end of the file,
+  and CRLF files and UTF-16 files swap on their own break widths. A self-test step moves the bare
+  last line up and back, asks for both pass-overs at the ends of the file, moves a middle line
+  down past the bare one, and moves three lines at once with the selection spanning them, checking
+  the text, the caret, and the one-group undo of every swap.
 - **Find in open tabs** (**Search → Find in open tabs**, and the **Open tabs only** tick in the
   Find in Files dialog): a sweep over the files already open rather than over a folder, which is
   what UltraEdit's *Find in all open files* and EmEditor's *Find in All Documents* are for — the

@@ -30,6 +30,21 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Redo", "Повторить", "Qaytarish"],
     ["Select all", "Выделить всё", "Hammasini belgilash"],
     ["Duplicate line", "Дублировать строку", "Satrni nusxalash"],
+    [
+        "Move line up",
+        "Переместить строку вверх",
+        "Satrni yuqoriga ko‘chirish",
+    ],
+    [
+        "Move line down",
+        "Переместить строку вниз",
+        "Satrni pastga ko‘chirish",
+    ],
+    [
+        "Line is too long to move with this command",
+        "Строка слишком длинная, чтобы перемещать её этой командой",
+        "Satr bu buyruq bilan ko‘chirish uchun juda uzun",
+    ],
     ["Delete line", "Удалить строку", "Satrni o'chirish"],
     ["Toggle bookmark", "Закладка вкл/выкл", "Xatcho'p qo'yish/olish"],
     ["Next bookmark", "Следующая закладка", "Keyingi xatcho'p"],

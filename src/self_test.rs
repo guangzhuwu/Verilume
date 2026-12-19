@@ -16109,6 +16109,134 @@ r-2
             }),
         );
         s(
+            "edit: moving a line up or down swaps whole lines, carries the caret and selection with them, and one undo takes each swap back",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                // No break on the last line, so the up swap, the down swap and both pass-overs at
+                // the ends of the file are all tested on one fixture.
+                let fixture = "bbb\nccc\naaa";
+                if c.first() {
+                    std::fs::write(c.file("mvlines.txt"), fixture).ok();
+                    app.open_path(c.file("mvlines.txt"));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    // The bare last line moved up: the break it needs comes off the line it passes,
+                    // which then ends the file bare in its place.
+                    doc(app).set_caret(8, false);
+                    app.run(&ctx, Cmd::MoveLineUp);
+                    let text = whole(app);
+                    let (caret, groups) = {
+                        let d = doc(app);
+                        (d.view.caret, d.undo.len())
+                    };
+                    c.mark = 2;
+                    if text != "bbb\naaa\nccc" || caret != 4 || groups != 1 {
+                        return Step::Fail(format!(
+                            "up moved into {text:?} with caret {caret} in {groups} groups"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    app.run(&ctx, Cmd::Undo);
+                    let text = whole(app);
+                    let (caret, groups) = {
+                        let d = doc(app);
+                        (d.view.caret, d.undo.len())
+                    };
+                    c.mark = 3;
+                    if text != fixture || caret != 8 || groups != 0 {
+                        return Step::Fail(format!(
+                            "the undo left {text:?} with caret {caret} and {groups} groups"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    // The first line has nothing above it and the last nothing below, so both asks
+                    // leave the file and the undo stack exactly as they were.
+                    doc(app).set_caret(1, false);
+                    app.run(&ctx, Cmd::MoveLineUp);
+                    doc(app).set_caret(8, false);
+                    app.run(&ctx, Cmd::MoveLineDown);
+                    let text = whole(app);
+                    let groups = doc(app).undo.len();
+                    c.mark = 4;
+                    if text != fixture || groups != 0 {
+                        return Step::Fail(format!("the pass-overs left {text:?} of {groups} groups"));
+                    }
+                    // A middle line moved down past the bare last one takes its break with it.
+                    doc(app).set_caret(4, false);
+                    app.run(&ctx, Cmd::MoveLineDown);
+                    let text = whole(app);
+                    let (caret, groups) = {
+                        let d = doc(app);
+                        (d.view.caret, d.undo.len())
+                    };
+                    if text != "bbb\naaa\nccc" || caret != 7 || groups != 1 {
+                        return Step::Fail(format!(
+                            "down moved into {text:?} with caret {caret} in {groups} groups"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    app.run(&ctx, Cmd::Undo);
+                    let text = whole(app);
+                    let groups = doc(app).undo.len();
+                    if text != fixture || groups != 0 {
+                        return Step::Fail(format!("the undo left {text:?} of {groups} groups"));
+                    }
+                    // Several lines at once, and the selection they were made with travels whole.
+                    doc(app).select(0, 7);
+                    app.run(&ctx, Cmd::MoveLineDown);
+                    let text = whole(app);
+                    let (anchor, caret, groups) = {
+                        let d = doc(app);
+                        (d.view.anchor, d.view.caret, d.undo.len())
+                    };
+                    c.mark = 5;
+                    if text != "aaa\nbbb\nccc" || anchor != 3 || caret != 10 || groups != 1 {
+                        return Step::Fail(format!(
+                            "the block moved into {text:?} with {anchor}..{caret} in {groups} groups"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    app.run(&ctx, Cmd::Undo);
+                    let text = whole(app);
+                    let (anchor, caret, groups) = {
+                        let d = doc(app);
+                        (d.view.anchor, d.view.caret, d.undo.len())
+                    };
+                    c.mark = 6;
+                    if text != fixture || anchor != 0 || caret != 7 || groups != 0 {
+                        let g = doc(app).redo.last().map(|g| (g.sel_before, g.sel_after));
+                        return Step::Fail(format!(
+                            "the last undo left {text:?} with {anchor}..{caret} and {groups} groups, popped {g:?}"
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                let id = doc(app).id;
+                app.close_tab(id, true);
+                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                check(
+                    error.is_none() && !confirm,
+                    format!("error {error:?}, confirm {confirm}"),
+                )
+            }),
+        );
+        s(
             "macros: a key bound to a kept macro plays it, moves off the command that had it, and goes with the macro",
             Box::new(|app, c| {
                 use crate::app::commands::{key_text, Cmd};

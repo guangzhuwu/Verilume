@@ -73,6 +73,10 @@ pub enum Cmd {
     SelectAll,
     AddNextOccurrence,
     DuplicateLine,
+    /// Edit → Move line up: the lines the touch stands on swap with the one above, as one undo step.
+    MoveLineUp,
+    /// Edit → Move line down: the same swap with the line below.
+    MoveLineDown,
     DeleteLine,
     ToggleComment,
     /// Edit → Complete word: the rest of the word at the caret, from the words the file holds.
@@ -267,7 +271,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 170] = [
+    pub const ALL: [Cmd; 172] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -324,6 +328,8 @@ impl Cmd {
         Cmd::SelectAll,
         Cmd::AddNextOccurrence,
         Cmd::DuplicateLine,
+        Cmd::MoveLineUp,
+        Cmd::MoveLineDown,
         Cmd::DeleteLine,
         Cmd::ToggleComment,
         Cmd::Complete,
@@ -539,6 +545,8 @@ impl Cmd {
             Cmd::SelectAll => "Select all",
             Cmd::AddNextOccurrence => "Add next occurrence (another cursor)",
             Cmd::DuplicateLine => "Duplicate line",
+            Cmd::MoveLineUp => "Move line up",
+            Cmd::MoveLineDown => "Move line down",
             Cmd::DeleteLine => "Delete line",
             Cmd::ToggleComment => "Toggle comment",
             Cmd::Complete => "Complete word",
@@ -721,6 +729,8 @@ impl Cmd {
             | Cmd::SelectAll
             | Cmd::AddNextOccurrence
             | Cmd::DuplicateLine
+            | Cmd::MoveLineUp
+            | Cmd::MoveLineDown
             | Cmd::DeleteLine
             | Cmd::ToggleComment
             | Cmd::CopyFileLine
@@ -818,6 +828,10 @@ impl Cmd {
             Cmd::SelectAll => key(CTRL, Key::A),
             Cmd::AddNextOccurrence => key(CTRL, Key::D),
             Cmd::DuplicateLine => key(CTRL_SHIFT, Key::D),
+            // Alt+arrows, the line-move keys of VS Code and EmEditor; on macOS this is Option,
+            // and the arrows are free there because navigation took the left and right ones.
+            Cmd::MoveLineUp => key(Modifiers::ALT, Key::ArrowUp),
+            Cmd::MoveLineDown => key(Modifiers::ALT, Key::ArrowDown),
             Cmd::DeleteLine => key(CTRL_SHIFT, Key::K),
             Cmd::ToggleComment => key(CTRL, Key::Slash),
             // Ctrl+Space, the key UltraEdit and EmEditor give the completion popup.
@@ -1219,6 +1233,8 @@ impl BigTextApp {
             }
             Cmd::AddNextOccurrence => self.add_next_occurrence(),
             Cmd::DuplicateLine => doc(self).into_iter().for_each(|d| d.duplicate_line()),
+            Cmd::MoveLineUp => doc(self).into_iter().for_each(|d| d.move_lines(true)),
+            Cmd::MoveLineDown => doc(self).into_iter().for_each(|d| d.move_lines(false)),
             Cmd::DeleteLine => doc(self).into_iter().for_each(|d| d.delete_line()),
             Cmd::ToggleComment => {
                 let done =
@@ -1728,7 +1744,11 @@ impl BigTextApp {
                 continue;
             }
             // Shift+Alt+arrows grow a column block (egui would match them to Alt+arrows).
-            if matches!(cmd, Cmd::NavBack | Cmd::NavForward) && ctx.input(|i| i.modifiers.shift) {
+            if matches!(
+                cmd,
+                Cmd::NavBack | Cmd::NavForward | Cmd::MoveLineUp | Cmd::MoveLineDown
+            ) && ctx.input(|i| i.modifiers.shift)
+            {
                 continue;
             }
             // egui matches a shortcut with Shift held too: Ctrl+K must leave Ctrl+Shift+K to
@@ -1918,7 +1938,7 @@ impl BigTextApp {
                     run = run.or(self.item(ui, c));
                 }
                 ui.separator();
-                for c in [Cmd::SelectAll, Cmd::AddNextOccurrence, Cmd::DuplicateLine, Cmd::DeleteLine, Cmd::ToggleComment, Cmd::Complete, Cmd::InsertTime, Cmd::CopyFileLine] {
+                for c in [Cmd::SelectAll, Cmd::AddNextOccurrence, Cmd::DuplicateLine, Cmd::MoveLineUp, Cmd::MoveLineDown, Cmd::DeleteLine, Cmd::ToggleComment, Cmd::Complete, Cmd::InsertTime, Cmd::CopyFileLine] {
                     run = run.or(self.item(ui, c));
                 }
                 ui.menu_button(tr("Copy as"), |ui| {

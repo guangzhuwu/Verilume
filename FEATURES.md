@@ -268,7 +268,7 @@ keyboard shortcuts.
   caret. A result that is not text for the document (bytes, characters its encoding lacks) opens
   in a window with Copy and Open in a new tab instead of replacing anything.
 - **Keyboard macros** (**F9** to record, **F10** to play, or **Edit → Macros**): F9 gathers the text
-  commands run from there — the operations of Edit → Text, Select all, Duplicate line, Delete line,
+  commands run from there — the operations of Edit → Text, Select all, Duplicate line, Move line up and down, Delete line,
   Toggle comment, Add next occurrence — and no others, because a macro that reopened a dialog would
   stop at it and wait for an answer nobody means to give it. The submenu counts the plays, up to
   a thousand, and one Ctrl+Z takes a whole run back rather than only its last step. The steps run

@@ -1543,6 +1543,132 @@ impl Document {
         self.set_caret(c, false);
     }
 
+    fn move_line_too_long(&mut self) {
+        self.banner = Some(Banner::Info(
+            super::i18n::tr("Line is too long to move with this command").into(),
+        ));
+    }
+
+    /// Edit → Move line up / down: swaps the whole lines the touch stands on — the selection's, the
+    /// block's, or the caret's line — with the neighbouring line above or below, as one undo step.
+    /// The caret travels with its lines, and the first or the last line of the file stays put, there
+    /// being no other side to swap with. Moving the file's last line up when it has no line break of
+    /// its own is the one swap that needs a break written, because the line it passes over would
+    /// otherwise end up glued behind it.
+    pub fn move_lines(&mut self, up: bool) {
+        if !self.editable() {
+            return;
+        }
+        let Some(lines) = self.selected_lines() else {
+            self.move_line_too_long();
+            return;
+        };
+        let (s, e) = (lines.start, lines.end);
+        let unit = self.buf.codec.unit() as u64;
+        let sel_before = (self.view.anchor, self.view.caret);
+        if up {
+            if s <= self.min_caret() {
+                return;
+            }
+            let prev = self.line_bounds(s - unit, LINE_CMD_LIMIT);
+            let Some((ps, _, _)) = prev else {
+                self.move_line_too_long();
+                return;
+            };
+            let block = self.buf.copy_pieces(s..e);
+            let blen = e - s;
+            let mut swaps = Vec::new();
+            let glued = e == self.buf.len() && !self.ends_with_nl();
+            swaps.push(self.buf.insert_pieces(ps, block));
+            let mut grown = blen;
+            if glued {
+                let br = self.buf.codec.line_break(self.line_ending);
+                let nb = br.len() as u64;
+                swaps.push(self.buf.replace((ps + blen)..(ps + blen), &br));
+                grown += nb;
+            }
+            // The original lines, shifted past the copy, and the break that ended the line above
+            // them when the copy needs one of its own.
+            let cut = if glued {
+                let br_before = self
+                    .crlf_before(s)
+                    .unwrap_or(unit)
+                    .min(s - self.min_caret());
+                (s - br_before + grown)..(e + grown)
+            } else {
+                (s + grown)..(e + grown)
+            };
+            swaps.push(self.buf.replace(cut, &[]));
+            self.version += 1;
+            let delta = ps as i64 - s as i64;
+            self.view.block = None;
+            self.view.anchor = (sel_before.0 as i64 + delta) as u64;
+            self.view.caret = (sel_before.1 as i64 + delta) as u64;
+            self.view.desired_cell = None;
+            self.view.scroll_to_caret = true;
+            self.clamp_bookmarks();
+            self.clamp_search_scope();
+            self.push_undo(
+                swaps,
+                sel_before,
+                (self.view.anchor, self.view.caret),
+                EditKind::Other,
+            );
+        } else {
+            if e >= self.buf.len() {
+                return;
+            }
+            let Some((_, _, nx)) = self.line_bounds(e, LINE_CMD_LIMIT) else {
+                self.move_line_too_long();
+                return;
+            };
+            let glued_below = nx == self.buf.len() && !self.ends_with_nl();
+            let (swaps, delta) = if glued_below {
+                // The line below ends the file without a break: the break that separated the two
+                // travels down with them, and the moved lines end the file bare as its last line did.
+                if nx - s > LINE_CMD_LIMIT {
+                    self.move_line_too_long();
+                    return;
+                }
+                let (Some(a), Some(b)) = (
+                    self.buf.read(s..e).map(|x| x.into_owned()),
+                    self.buf.read(e..nx).map(|x| x.into_owned()),
+                ) else {
+                    return;
+                };
+                let bl = self.crlf_before(e).unwrap_or(unit);
+                let br = self.buf.codec.line_break(self.line_ending);
+                let nb = br.len() as u64;
+                let mut out = b;
+                out.extend_from_slice(&br);
+                out.extend_from_slice(&a[..(a.len() as u64 - bl) as usize]);
+                (
+                    vec![self.buf.replace(s..nx, &out)],
+                    (nx - e) as i64 + nb as i64 - bl as i64,
+                )
+            } else {
+                let block = self.buf.copy_pieces(s..e);
+                let s1 = self.buf.insert_pieces(nx, block);
+                let s2 = self.buf.replace(s..e, &[]);
+                (vec![s1, s2], (nx - e) as i64)
+            };
+            self.version += 1;
+            self.view.block = None;
+            self.view.anchor = (sel_before.0 as i64 + delta) as u64;
+            self.view.caret = (sel_before.1 as i64 + delta) as u64;
+            self.view.desired_cell = None;
+            self.view.scroll_to_caret = true;
+            self.clamp_bookmarks();
+            self.clamp_search_scope();
+            self.push_undo(
+                swaps,
+                sel_before,
+                (self.view.anchor, self.view.caret),
+                EditKind::Other,
+            );
+        }
+    }
+
     /// Edit → Toggle comment: the selected lines (or the caret's) commented out with `c`, or
     /// uncommented when they all are, as one undo step. Selected lines stay selected; a caret
     /// keeps its place in the text.

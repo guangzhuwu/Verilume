@@ -547,6 +547,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Ctrl+D | Select the word, then add its next occurrence as another cursor |
 | Alt+click | Add a cursor (Esc: back to one cursor) |
 | Ctrl+Shift+D / Ctrl+Shift+K | Duplicate line (or selection) / delete line |
+| Alt+↑ / Alt+↓ | Move the caret's or selection's lines up / down |
 | Ctrl+/ | Toggle comment on the selected lines (or the caret's) |
 | Ctrl+Space | Complete the word at the caret from the words of this file (Edit → Complete word) |
 | Ctrl+Shift+M | Insert the date and time in the format you choose (Edit → Insert date/time…) |
@@ -587,7 +588,7 @@ and a read-only file refuse the keys and say so.
 
 **Edit → Macros** (F9 to record, F10 to play) is for the run of operations repeated on the next file,
 and the one after it. F9 starts with an empty macro and adds the text commands run from there: the
-operations of Edit → Text, Select all, Duplicate line, Delete line, Toggle comment, Add next
+operations of Edit → Text, Select all, Duplicate line, Move line up and down, Delete line, Toggle comment, Add next
 occurrence. It adds nothing else on purpose — a macro that reopened a dialog would stop at it and
 wait for an answer nobody means to give it, and one that saved or compared files would do that to
 whatever tab is open rather than to the file remembered. The submenu says how many steps the macro

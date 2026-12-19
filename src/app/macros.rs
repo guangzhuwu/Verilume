@@ -173,6 +173,8 @@ pub fn recordable(cmd: Cmd) -> bool {
             | Cmd::SelectAll
             | Cmd::AddNextOccurrence
             | Cmd::DuplicateLine
+            | Cmd::MoveLineUp
+            | Cmd::MoveLineDown
             | Cmd::DeleteLine
             | Cmd::ToggleComment
     )
