@@ -523,7 +523,17 @@ keyboard shortcuts.
   three wrong names among two thousand are answered without losing the batch: the tick is held by the
   name the file has, so it stands where it was put across every rule tried and across the run that
   renamed the folder it sits in, and the count under the buttons keeps the omissions a hand chose apart
-  from the names the folder refused. `bigtext-cli rename` is the same one rule for a script — `--take-out` and
+  from the names the folder refused. **File → Undo the last rename** walks the batch back: the names a run
+  wrote are kept, each with the name the file stood under before, so the undo reaches a folder renamed a
+  minute ago and a window closed since. Its moves go in the reverse order, so a file inside a folder the
+  batch renamed comes out of it before the folder does, and the tabs and the folder view are carried the
+  way the run carried them. The batch comes back whole or not at all: a name that moved on its own
+  meanwhile, or one something else has claimed, stops the undo with the file named and nothing written,
+  because renaming over what stands there is a second way to lose a name. A run that stopped partway is
+  undoable up to where it stopped, and a refusal keeps the batch for a second try once the way is clear.
+  There is no key for it and it is not part of Ctrl+Z: a document undo cannot reach the names a folder
+  holds, and half of a two-thousand-file batch going back on an accidental keystroke is worse than none
+  going back. `bigtext-cli rename` is the same one rule for a script — `--take-out` and
   `--put-in`, `--prefix`, `--suffix`, `--case`, `--number START[,STEP[,WIDTH]]`, over the names given or
   every file of `-r DIR` that fits `--names` — and it answers with the plan, reasons and all, until
   `--apply` is what says write; `--csv` gives one row per name as `path,new,why`.

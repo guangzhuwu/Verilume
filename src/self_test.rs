@@ -10042,6 +10042,169 @@ r-2
             }),
         );
         s(
+            "rename files: the batch goes back whole, and a name in the way is refused before anything moves",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::i18n::{tr, trf};
+                let root = c.file("many");
+                let late = c.waited() > Duration::from_secs(12);
+                let wipe = |app: &mut BigTextApp, root: &Path| {
+                    let _ = std::fs::remove_dir_all(root);
+                    app.close_folder();
+                    if let Some(id) = app.active_doc().map(|d| d.id) {
+                        app.close_tab(id, true);
+                    }
+                    app.ren = crate::app::rename_all::RenameUi::default();
+                    // The last thing this step did was refuse an undo on purpose.
+                    app.test_clear_error();
+                };
+                match c.mark {
+                    0 => match rename_batch(app, &root) {
+                        Ok(()) => {
+                            // A file inside the folder the batch renames, open in a tab: the undo has
+                            // to carry it back the way the run carried it out.
+                            app.open_path(root.join("docs").join("inner.md"));
+                            c.mark = 1;
+                            Step::Wait
+                        }
+                        Err(e) => Step::Fail(e),
+                    },
+                    1 if app.ren.rows.len() == 5 => {
+                        app.apply_rename_all();
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let wrote = root.join("photo 1-x.jpg").is_file()
+                            && root.join("docs-x").join("inner-x.md").is_file()
+                            && !root.join("docs").exists();
+                        let tab =
+                            rename_tab(app, &Path::new("many").join("docs-x").join("inner-x.md"));
+                        let kept = app.ren.last.len() == 5;
+                        if !wrote || !tab || !kept {
+                            if late {
+                                wipe(app, &root);
+                                return Step::Fail(format!(
+                                    "the batch did not land: wrote {wrote}, tab {tab}, last {:?}",
+                                    app.ren.last.len()
+                                ));
+                            }
+                            return Step::Wait;
+                        }
+                        let Some(ctx) = app.test_ctx() else {
+                            return Step::Fail("no context".into());
+                        };
+                        app.run(&ctx, Cmd::UndoRename);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let back = ["photo 1.jpg", "photo 2.jpg", "notes.txt", "docs"]
+                            .iter()
+                            .all(|n| root.join(n).exists())
+                            && root.join("docs").join("inner.md").is_file()
+                            && !root.join("photo 1-x.jpg").exists()
+                            && !root.join("docs-x").exists();
+                        let tab = rename_tab(app, &Path::new("many").join("docs").join("inner.md"));
+                        let empty = app.ren.last.is_empty();
+                        if !back || !tab || !empty {
+                            if late {
+                                wipe(app, &root);
+                                return Step::Fail(format!(
+                                    "the batch did not come back: names {back}, tab {tab}, list {:?}",
+                                    app.ren.last.len()
+                                ));
+                            }
+                            return Step::Wait;
+                        }
+                        // With nothing standing to go back, the command says so in the error line.
+                        let Some(ctx) = app.test_ctx() else {
+                            return Step::Fail("no context".into());
+                        };
+                        app.run(&ctx, Cmd::UndoRename);
+                        let twice = app.test_error();
+                        let told = twice.as_deref()
+                            == Some(tr(
+                                "No batch of renames has been written since the last one came back.",
+                            ));
+                        if !told {
+                            wipe(app, &root);
+                            return Step::Fail(format!("empty undo said {twice:?}"));
+                        }
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 if app.ren.rows.len() == 5
+                        && app.ren.rows[0].from == root.join("photo 1.jpg") =>
+                    {
+                        // The list speaks of the names the folder holds now, which after the undo are
+                        // the names the batch started from. Writing them again sets up the refusal.
+                        app.apply_rename_all();
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    5 => {
+                        // One of the names the batch wrote moved on its own meanwhile. The undo
+                        // refuses the whole batch rather than renaming over what is standing there,
+                        // and keeps the list for the next try.
+                        let out = root.join("photo 1-x.jpg");
+                        if let Err(e) = std::fs::rename(&out, root.join("elsewhere.jpg")) {
+                            let ls: Vec<String> = std::fs::read_dir(&root)
+                                .map(|rd| {
+                                    rd.filter_map(|x| x.ok())
+                                        .map(|x| x.file_name().to_string_lossy().into_owned())
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            let rows: Vec<String> = app
+                                .ren
+                                .rows
+                                .iter()
+                                .map(|r| {
+                                    let n = r
+                                        .from
+                                        .file_name()
+                                        .map(|x| x.to_string_lossy().into_owned())
+                                        .unwrap_or_default();
+                                    format!("{n}>{}{:?}", r.to, r.why)
+                                })
+                                .collect();
+                            let said = app.test_error();
+                            wipe(app, &root);
+                            return Step::Fail(format!(
+                                "hand move: {e}; ls {ls:?}; rows {rows:?}; said {said:?}"
+                            ));
+                        }
+                        let Some(ctx) = app.test_ctx() else {
+                            wipe(app, &root);
+                            return Step::Fail("no context".into());
+                        };
+                        app.run(&ctx, Cmd::UndoRename);
+                        let said = app.test_error();
+                        let want = trf(
+                            "{name} is not where the batch left it, so nothing was put back.",
+                            &[("name", &bigtext::file::display_path(&out))],
+                        );
+                        let refused = said.as_deref() == Some(want.as_str());
+                        let stood = root.join("notes-x.txt").is_file()
+                            && root.join("docs-x").is_dir()
+                            && !root.join("notes.txt").exists();
+                        let kept = app.ren.last.len() == 5;
+                        wipe(app, &root);
+                        check(
+                            refused && stood && kept,
+                            format!("refused {refused}, stood {stood}, kept {kept}, said {said:?}"),
+                        )
+                    }
+                    _ if late => {
+                        wipe(app, &root);
+                        Step::Fail(format!("step {} rows {}", c.mark, app.ren.rows.len()))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "rename files: a name two files want, one the folder holds, one a folder cannot carry and one that cannot be read are refused without moving anything",
             Box::new(|app, c| {
                 use bigtext::rename::Why;

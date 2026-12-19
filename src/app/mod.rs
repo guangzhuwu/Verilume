@@ -3094,6 +3094,11 @@ impl BigTextApp {
     pub(crate) fn test_error(&self) -> Option<String> {
         self.error.clone()
     }
+    /// Takes the notice a step raised on purpose, so that the step after it does not read a refusal
+    /// that was the point of the previous one as trouble of its own.
+    pub(crate) fn test_clear_error(&mut self) {
+        self.error = None;
+    }
     pub(crate) fn test_force_exit(&mut self) {
         self.exit_confirmed = true;
         self.confirm = None;

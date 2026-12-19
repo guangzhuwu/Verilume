@@ -7,6 +7,23 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **The batch that went wrong goes back** (**File → Undo the last rename**): the names a run of Rename
+  files… wrote are remembered with the name each file stood under before, and this command walks them
+  back in the reverse order, so a file inside a folder the batch renamed comes out of it before the
+  folder does, with the tabs and the folder view carried the way the run carried them. The question the
+  command answers arrives after the batch, when the window is closed and the list has moved on, which is
+  why the memory of the run is kept outside the window. The batch comes back whole or not at all: a name
+  that moved on its own meanwhile, or one something else has claimed, is refused before the folder is
+  touched and named in the message, because renaming over what stands there is a second way to lose a
+  name and the person is not looking at the folder yet. A run that stopped partway is undoable up to
+  where it stopped, and a refusal keeps the batch on the list so the way can be cleared and the same undo
+  tried again. It is not folded into Ctrl+Z and has no key of its own: a document undo cannot reach the
+  names a folder holds, and a stray keystroke that returned half of a large batch is worse than none that
+  returned any. UltraEdit, Notepad++ and Directory Opus offer no undo for a batch rename at all, which is
+  why their dialogs lean so hard on the preview. A self-test step writes a batch over a folder and a file
+  inside it, brings the whole of it back with the tab, asks for the undo a second time and is told there
+  is nothing to bring back, then moves one of the written names aside by hand and finds the batch refused
+  with that file named and the rest of it standing as the run left it.
 - **One file out of the batch** (**File → Rename files…**): every row of the preview carries a tick
   beside the name, and taking it off that row leaves the file under the name it has while the rest of
   the run goes ahead. This is how the rename dialogs of Bulk Rename Utility and Directory Opus correct
@@ -713,6 +730,22 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A batch of renames could not be run twice over the same folder**: the answer to "where does this file
+  stand after that run" was built by joining the rest of the old path onto the new name, and for the
+  renamed file itself that rest is nothing — which `join` writes as a separator hanging off the end.
+  Reading such a path works, but `rename(2)` takes a trailing slash to mean a folder, so the second pass
+  of Rename files… — edit the rule and apply again, which is the whole point of a preview — failed with
+  "Not a directory" on the first plain file it came to, and had done so ever since the list began
+  re-reading itself after a run. A rename that leaves nothing of the path to append now stops at the new
+  name. A unit test follows the file a batch renamed, a file inside a folder it renamed, and a file it
+  never touched.
+- **Opening a folder while another one is still being listed left the list of the folder you left**:
+  the quick-open index refused to start a walk while one was already on its way, whichever folder it was
+  walking, so opening a second folder inside the time the first takes to read it left **Search → Go to
+  file** (and Ctrl+P) searching the folder that was already closed. The walk in flight could not have
+  answered for the new folder anyway — a listing is only taken when it belongs to the folder the index
+  names — so it is dropped and the folder that is open now is walked. A unit test asks for one folder,
+  asks for another before the first walk returns, and finds the second one listed.
 - **Find All and Replace All in a block worked on the match the last step left**: with `Sel` on, both
   took the selection as it stood at the moment they were asked, and a selection left by Find next is
   one match. So Find All listed the single hit its own step had landed on and Replace All changed only

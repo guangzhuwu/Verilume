@@ -458,7 +458,14 @@ pub fn follow(p: &Path, applied: &[(PathBuf, PathBuf)]) -> PathBuf {
     let mut out = p.to_path_buf();
     for (from, to) in applied {
         if let Ok(rest) = out.strip_prefix(from) {
-            out = to.join(rest);
+            // Joined onto nothing, the name the file took is the answer. Asking for the empty
+            // remainder as a component of its own would hang a separator off the end, which
+            // `rename(2)` reads as "a folder", so a batch run twice dies on its second pass.
+            out = if rest.as_os_str().is_empty() {
+                to.clone()
+            } else {
+                to.join(rest)
+            };
         }
     }
     out
@@ -776,5 +783,30 @@ mod tests {
         let rows = plan(&spec("q", "z"), &paths(&["a.txt"]), &folder(&["a.txt"]));
         assert!(rows[0].same());
         assert!(order(&rows).is_empty());
+    }
+
+    /// A name read at the place an earlier rename left it, which is what a second run of the same
+    /// batch is built from.
+    #[test]
+    fn following_a_name_that_was_renamed_itself_leaves_no_separator_behind() {
+        let applied = vec![
+            (PathBuf::from("/d/a.txt"), PathBuf::from("/d/b.txt")),
+            (PathBuf::from("/d/old"), PathBuf::from("/d/new")),
+        ];
+        let direct = follow(Path::new("/d/a.txt"), &applied);
+        assert_eq!(direct, PathBuf::from("/d/b.txt"));
+        assert_eq!(
+            direct.to_string_lossy().chars().last(),
+            Some('t'),
+            "{direct:?} ends in a separator, which the system reads as a folder"
+        );
+        assert_eq!(
+            follow(Path::new("/d/old/inner.md"), &applied),
+            PathBuf::from("/d/new/inner.md")
+        );
+        assert_eq!(
+            follow(Path::new("/d/other.md"), &applied),
+            PathBuf::from("/d/other.md")
+        );
     }
 }

@@ -693,6 +693,18 @@ does not move a tick onto another file, and a run that renames a folder carries 
 inside it to the folder's new name. The count under the buttons keeps the files a hand left out apart
 from the names the folder refused; when the ticks have emptied the run, it says so.
 
+**File → Undo the last rename** takes the batch back. What a run wrote is remembered with the name each
+file stood under before, so the command works after the window is closed and after the folder list has
+moved on; the names go back in the reverse order, which is what lets a file inside a folder the batch
+renamed return before the folder does. Nothing is asked per file, and nothing is half-done: every name
+the batch wrote has to be where the run left it and every name it took has to be free, and one file that
+moved on its own meanwhile stops the undo with its name in the message and the folder untouched —
+renaming over what stands there would be a second way to lose a name. A run that stopped partway goes
+back up to where it stopped, and a refusal leaves the batch on the list, so the way can be cleared and
+the same command tried again. There is deliberately no shortcut for it, and it is not folded into
+Ctrl+Z: undoing text cannot reach the names a folder holds, and a stray keystroke that returned half of
+a large batch would leave a person reading a folder they no longer recognise.
+
 **Replace in this column…** (right-click a table header) rewrites one column's values and leaves the
 rest of the table as it stands. The pattern is the find bar's, and the cell is the whole text it is:
 `^` and `$` stand at the ends of the value rather than of its line, **W** (whole word) will not reach

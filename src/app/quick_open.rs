@@ -68,12 +68,20 @@ impl FileIndex {
 
     /// Lists `root` again on a worker unless a fresh listing of it is at hand.
     pub fn refresh(&mut self, root: &Path, waker: bigtext::jobs::Waker, force: bool) {
-        let fresh =
-            self.root.as_deref() == Some(root) && self.listed.is_some_and(|t| t.elapsed() < STALE);
-        if (fresh && !force) || self.rx.is_some() {
-            return;
+        let same = self.root.as_deref() == Some(root);
+        let fresh = same && self.listed.is_some_and(|t| t.elapsed() < STALE);
+        if same {
+            if (fresh && !force) || self.rx.is_some() {
+                return;
+            }
+        } else {
+            // The person moved to another folder while this listing was on its way, and a walk of the
+            // folder they left has nothing to say about this one. Waiting for it to land first would
+            // leave the list speaking of a folder that is no longer open, because a listing only ever
+            // answers for the folder it was asked about.
+            self.rx = None;
         }
-        if self.root.as_deref() != Some(root) {
+        if !same {
             self.files.clear();
             self.truncated = false;
         }
@@ -531,5 +539,43 @@ mod tests {
         );
         assert!(walk(&dir, 2).1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A listing answers for the folder it was asked about, so one that is still on its way is no
+    /// reason to leave the person looking at the list of a folder they have moved away from.
+    #[test]
+    fn a_folder_opened_while_another_walk_is_on_its_way_is_listed_anyway() {
+        let base = std::env::temp_dir().join(format!("bigtext-index-{}", std::process::id()));
+        let left = base.join("left");
+        let came = base.join("came");
+        let _ = std::fs::remove_dir_all(&base);
+        for d in [&left, &came] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(left.join("gone.txt"), "x").unwrap();
+        std::fs::write(came.join("here.txt"), "x").unwrap();
+        let waker: bigtext::jobs::Waker = std::sync::Arc::new(|| {});
+        let mut ix = FileIndex::default();
+        ix.refresh(&left, waker.clone(), false);
+        assert!(ix.listing(), "the first walk never started");
+        ix.refresh(&came, waker, false);
+        assert_eq!(ix.root.as_deref(), Some(came.as_path()));
+        assert!(
+            ix.files.is_empty(),
+            "it kept the list of the folder left behind"
+        );
+        let mut tried = 0;
+        while ix.listing() && tried < 400 {
+            ix.poll();
+            std::thread::sleep(Duration::from_millis(5));
+            tried += 1;
+        }
+        ix.poll();
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(
+            ix.files,
+            vec!["here.txt".to_string()],
+            "walked the wrong folder"
+        );
     }
 }

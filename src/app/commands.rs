@@ -44,6 +44,7 @@ pub enum Cmd {
     CompareFolders,
     FindDuplicates,
     RenameAll,
+    UndoRename,
     CompareSideBySide,
     Properties,
     ColumnarInfo,
@@ -257,7 +258,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 166] = [
+    pub const ALL: [Cmd; 167] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -285,6 +286,7 @@ impl Cmd {
         Cmd::CompareFolders,
         Cmd::FindDuplicates,
         Cmd::RenameAll,
+        Cmd::UndoRename,
         Cmd::CompareSideBySide,
         Cmd::Properties,
         Cmd::ColumnarInfo,
@@ -496,6 +498,7 @@ impl Cmd {
             Cmd::CompareFolders => "Compare folders…",
             Cmd::FindDuplicates => "Find duplicate files…",
             Cmd::RenameAll => "Rename files…",
+            Cmd::UndoRename => "Undo the last rename",
             Cmd::CompareSideBySide => "Compare side by side",
             Cmd::Properties => "Properties…",
             Cmd::ColumnarInfo => "Parquet / Arrow file info…",
@@ -675,6 +678,7 @@ impl Cmd {
             | Cmd::CompareFolders
             | Cmd::FindDuplicates
             | Cmd::RenameAll
+            | Cmd::UndoRename
             | Cmd::CompareSaved
             | Cmd::CompareBackup
             | Cmd::ApplyPatch
@@ -1144,6 +1148,7 @@ impl BigTextApp {
                 let chosen = self.folder.selected.clone();
                 self.open_rename_all(chosen);
             }
+            Cmd::UndoRename => self.undo_rename_all(),
             Cmd::CompareSaved => self.start_diff_with(super::extras::DiffOther::Saved),
             Cmd::ApplyPatch => self.apply_patch_dialog(),
             Cmd::RepairRecords => self.repair_records(),
@@ -1603,6 +1608,8 @@ impl BigTextApp {
         match cmd {
             Cmd::Undo => d.is_some_and(|d| !d.undo.is_empty()),
             Cmd::CloseFolder => self.folder.root.is_some(),
+            // The batch a run wrote can be put back until it is put back, whenever the person notices.
+            Cmd::UndoRename => !self.ren.last.is_empty(),
             Cmd::NavBack => !self.nav.back.is_empty(),
             Cmd::NextDiff | Cmd::PrevDiff => self.diff.is_some() || self.bin_compare.is_some(),
             Cmd::CompareSaved => {
@@ -1819,6 +1826,7 @@ impl BigTextApp {
                     Cmd::CompareFolders,
                     Cmd::FindDuplicates,
                     Cmd::RenameAll,
+                    Cmd::UndoRename,
                 ] {
                     run = run.or(self.item(ui, c));
                 }

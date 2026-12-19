@@ -48,6 +48,11 @@ pub struct RenameUi {
     /// the tick. A file the run renames is not in here; a file the run leaves alone still is, so the
     /// tick stands where the person put it across every rule they try.
     pub skip: HashSet<PathBuf>,
+    /// The names the last run wrote, in the order it wrote them, each with the name the file stood
+    /// under before. This is what **File → Undo the last rename** goes back along, and it is kept
+    /// across the window closing because the question "was that batch right?" arrives a minute after
+    /// the batch does.
+    pub last: Vec<(PathBuf, PathBuf)>,
     /// The rule the rows were made from, which is all that says whether the list has gone stale.
     pub(crate) seen: Option<Spec>,
     focus: bool,
@@ -91,6 +96,10 @@ impl RenameUi {
             .collect()
     }
 }
+
+/// What a batch of renames is: the name each file stood under and the name it took, in the order the
+/// moves were carried out. A run and an undo of it are both a list of these.
+type Moves = Vec<(PathBuf, PathBuf)>;
 
 impl BigTextApp {
     /// Opens the window over `files`: the side bar's choice, or the one file it was opened on.
@@ -373,22 +382,112 @@ impl BigTextApp {
     /// system refuses stops the run where it stands: what is done stays done, what is not keeps its
     /// name, and every tab comes back where its file actually is.
     pub(crate) fn apply_rename_all(&mut self) {
-        let rows = self.ren.rows.clone();
         let at = self.ren.todo();
         if at.is_empty() {
             return;
         }
+        let rows = self.ren.rows.clone();
+        let moves = planned(&rows, &at);
+        let Some((applied, stopped)) = self.write_moves(&moves) else {
+            return;
+        };
+        // What the run wrote is what an undo has to go back along, and a run that stopped partway is
+        // undoable up to where it stopped.
+        self.ren.last = applied.clone();
+        self.resync_after(&applied);
+        let n = applied.len();
+        match stopped {
+            Some(e) => {
+                self.error = Some(trf(
+                    "{n} names were written, then the folder said no: {error}",
+                    &[("n", &n.to_string()), ("error", &e)],
+                ));
+            }
+            None => {
+                self.notify(trf("Renamed {n} files.", &[("n", &n.to_string())]), None);
+            }
+        }
+    }
+
+    /// Puts the names of the last batch back. The batch comes back whole or not at all: every name the
+    /// run wrote has to be where the run left it and every name it took has to be free, because a file
+    /// that moved on its own meanwhile, or a name something else claimed, is not a thing to rename over
+    /// — the refusal says which file and stops before the folder is touched. The moves then go in the
+    /// reverse order, so a file inside a folder the batch renamed comes back before the folder does.
+    pub(crate) fn undo_rename_all(&mut self) {
+        let last = std::mem::take(&mut self.ren.last);
+        if last.is_empty() {
+            self.error = Some(
+                tr("No batch of renames has been written since the last one came back.").into(),
+            );
+            return;
+        }
+        for (from, to) in &last {
+            if std::fs::symlink_metadata(to).is_err() {
+                self.error = Some(trf(
+                    "{name} is not where the batch left it, so nothing was put back.",
+                    &[("name", &display_path(to))],
+                ));
+                self.ren.last = last;
+                return;
+            }
+            if std::fs::symlink_metadata(from).is_ok() {
+                self.error = Some(trf(
+                    "{name} is standing where the batch took it from, so nothing was put back.",
+                    &[("name", &display_path(from))],
+                ));
+                self.ren.last = last;
+                return;
+            }
+        }
+        let moves: Moves = last
+            .iter()
+            .rev()
+            .map(|(from, to)| (to.clone(), from.clone()))
+            .collect();
+        let Some((undone, stopped)) = self.write_moves(&moves) else {
+            self.ren.last = last;
+            return;
+        };
+        // The names that came back are off the list; the ones the folder refused to take are still
+        // there, so a second try after the person clears the way has the same batch to work from.
+        self.ren.last.truncate(last.len() - undone.len());
+        self.resync_after(&undone);
+        let n = undone.len();
+        match stopped {
+            Some(e) => {
+                self.error = Some(trf(
+                    "{n} names went back, then the folder said no: {error}",
+                    &[("n", &n.to_string()), ("error", &e)],
+                ));
+            }
+            None => {
+                self.notify(
+                    trf("The {n} names went back.", &[("n", &n.to_string())]),
+                    None,
+                );
+            }
+        }
+    }
+
+    /// Carries a list of moves, which a run and an undo both are: the tabs of every name they touch go
+    /// first and come back at the place the move left them, the folder view follows, and the state is
+    /// written. A name the system refuses stops the list where it stands — taking back what already
+    /// went through would be a second chance to lose a name, so the run says how far it got instead.
+    /// `None` means the work never started, with the reason already said.
+    fn write_moves(&mut self, moves: &[(PathBuf, PathBuf)]) -> Option<(Moves, Option<String>)> {
         // A file open in a tab would be read again from a place it no longer has, so the tabs of
-        // everything the run touches go first and come back afterwards.
+        // everything the moves touch go first and come back afterwards.
         let mut tabs: Vec<(u64, PathBuf)> = Vec::new();
-        for i in &at {
-            for (id, p) in match self.tabs_under(&rows[*i].from) {
+        for (from, _) in moves {
+            let found = match self.tabs_under(from) {
                 Ok(v) => v,
                 Err(e) => {
                     self.error = Some(e);
-                    return;
+                    return None;
                 }
-            } {
+            };
+            for (id, p) in found {
                 if !tabs.iter().any(|(_, q)| same_path(q, &p)) {
                     tabs.push((id, p));
                 }
@@ -397,21 +496,14 @@ impl BigTextApp {
         for (id, _) in &tabs {
             self.close_tab(*id, true);
         }
-        let mut applied: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let mut applied: Moves = Vec::with_capacity(moves.len());
         let mut stopped: Option<String> = None;
-        for &i in &at {
-            // A folder this same run renamed carries its contents along, so the row's own place is
-            // the one the earlier renames left, not the one the plan was read from.
-            let from = rename::follow(&rows[i].from, &applied);
-            let to = from
-                .parent()
-                .map(|d| d.join(&rows[i].to))
-                .unwrap_or_else(|| PathBuf::from(&rows[i].to));
-            if let Err(e) = std::fs::rename(&from, &to) {
-                stopped = Some(super::friendly_io(&e, &from));
+        for (from, to) in moves {
+            if let Err(e) = std::fs::rename(from, to) {
+                stopped = Some(super::friendly_io(&e, from));
                 break;
             }
-            applied.push((from, to));
+            applied.push((from.clone(), to.clone()));
         }
         self.move_expanded(&applied);
         for (_, p) in &tabs {
@@ -430,37 +522,46 @@ impl BigTextApp {
             self.reread(d);
         }
         self.persist_state();
-        // The names the run did not reach are the names the files have now, so the list is read
-        // again from where the run left them rather than from where it started.
+        Some((applied, stopped))
+    }
+
+    /// The window speaks of the names the folder holds now, so everything it remembers of the batch is
+    /// read at the place the moves left it: the files the plan was made from, the ticks standing on
+    /// them, and the fact that the list is stale. A tick in particular stands on a file rather than on
+    /// a place in the list — without this, a file left out on purpose is renamed by the next run
+    /// because its parent folder is not where the tick was put.
+    fn resync_after(&mut self, applied: &[(PathBuf, PathBuf)]) {
         self.ren.files = self
             .ren
             .files
             .iter()
-            .map(|p| rename::follow(p, &applied))
+            .map(|p| rename::follow(p, applied))
             .collect();
-        self.ren.seen = None;
-        // A tick stands on a file, not on a place in the list: a folder this run renamed moved the
-        // file out from under the name the tick was put on. Without this a file left out on purpose
-        // is renamed by the next run because its parent folder is not where it was.
         self.ren.skip = self
             .ren
             .skip
             .iter()
-            .map(|p| rename::follow(p, &applied))
+            .map(|p| rename::follow(p, applied))
             .collect();
-        let n = applied.len();
-        match stopped {
-            Some(e) => {
-                self.error = Some(trf(
-                    "{n} names were written, then the folder said no: {error}",
-                    &[("n", &n.to_string()), ("error", &e)],
-                ));
-            }
-            None => {
-                self.notify(trf("Renamed {n} files.", &[("n", &n.to_string())]), None);
-            }
-        }
+        self.ren.seen = None;
     }
+}
+
+/// The moves a plan asks for, each name read at the place the earlier moves of the same batch leave it:
+/// a folder this run renames carries its contents along, so a row inside it stands somewhere else by
+/// the time its own turn comes. Nothing is written here — the list is the plan as the folder will hold
+/// it, path by path, which is also what the tabs have to be gathered against.
+fn planned(rows: &[Row], at: &[usize]) -> Moves {
+    let mut moves: Moves = Vec::with_capacity(at.len());
+    for &i in at {
+        let from = rename::follow(&rows[i].from, &moves);
+        let to = from
+            .parent()
+            .map(|d| d.join(&rows[i].to))
+            .unwrap_or_else(|| PathBuf::from(&rows[i].to));
+        moves.push((from, to));
+    }
+    moves
 }
 
 /// Where the batch sits: the folder all the names are under, which may be the folder of one of them
