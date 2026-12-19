@@ -7,6 +7,21 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Keyboard macros** (**F9** to record, **F10** to play, or **Edit → Macros**): the text commands
+  run while the recorder is on are gathered as one macro — the operations of Edit → Text, Select
+  all, Duplicate line, Delete line, Toggle comment, Add next occurrence — and played back as many
+  times as the submenu counts, up to a thousand, which is what the function key of UltraEdit and
+  EmEditor is for. Nothing else is gathered: a macro that reopened a dialog would stop at it and
+  wait for an answer nobody means to give it. A play runs its steps one at a time, each after the
+  answer before it came back, because a text operation is done on a worker and steps sent in the
+  same frame would all be answered against the text as it stood when they were sent — the document
+  would take the first of them and refuse the rest as stale, so a macro of two plays would have
+  changed the file once. One Ctrl+Z takes a whole run back, the way it takes a batch replace back,
+  and a play that finds the document read-only partway through stops rather than refusing the steps
+  it has left. **Save macro** keeps the steps under a name; the kept macros are listed under it,
+  each with its steps in the hover text, and play once, are replaced by their name and forgotten
+  with `×`. They are kept with the session and ride along in the portable settings, and a step an
+  older version does not know is dropped when they are read back, so the file still plays the rest.
 - **Sorting of the side bar's file tree** (the arrows button above it, next to the collapse one):
   by name, kind, size or date, with reverse order. Folders stay above files, names keep their
   natural order inside a group (`2.txt` before `10.txt`), and the choice is kept with the session.

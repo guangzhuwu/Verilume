@@ -243,6 +243,16 @@ keyboard shortcuts.
   URL `%xx`, hex, HTML entities and JSON string escapes, on the selection or the word at the
   caret. A result that is not text for the document (bytes, characters its encoding lacks) opens
   in a window with Copy and Open in a new tab instead of replacing anything.
+- **Keyboard macros** (**F9** to record, **F10** to play, or **Edit → Macros**): F9 gathers the text
+  commands run from there — the operations of Edit → Text, Select all, Duplicate line, Delete line,
+  Toggle comment, Add next occurrence — and no others, because a macro that reopened a dialog would
+  stop at it and wait for an answer nobody means to give it. The submenu counts the plays, up to
+  a thousand, and one Ctrl+Z takes a whole run back rather than only its last step. The steps run
+  one after another, each after the answer before it came back, so a macro of two text operations
+  really does both to the text as it stands rather than both to the text as it was. **Save macro**
+  keeps the steps under a name; a kept macro plays once, whatever the count says, and is replaced or
+  forgotten by its name. The macros are kept with the session and ride along in the portable
+  settings, so another machine plays the same run.
 - **Font** (View → Font…): the monospaced fonts installed on the system (Consolas, Cascadia,
   JetBrains Mono, DejaVu Sans Mono, Menlo, …) or any `.ttf`/`.otf`/`.ttc` file, with a preview
   and a warning for fonts that are not monospaced; the built-in font stays as the fallback

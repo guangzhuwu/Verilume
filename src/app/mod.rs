@@ -59,6 +59,7 @@ pub mod lines_edit;
 pub mod log_formats;
 pub mod log_report;
 pub mod log_sources;
+pub mod macros;
 pub mod marks;
 pub mod match_bracket;
 pub mod match_count;
@@ -294,6 +295,8 @@ pub struct Settings {
     pub level_bar: bool,
     /// Saved searches (the ★ menu of the search bar).
     pub saved: Vec<saved_searches::SavedSearch>,
+    /// Keyboard macros kept under a name (Edit → Macros).
+    pub macros: Vec<macros::StoredMacro>,
     /// Log formats of the user's (File → Log formats): a name and a regular expression with
     /// named groups, in this order.
     pub log_formats: Vec<(String, String)>,
@@ -547,6 +550,13 @@ pub struct BigTextApp {
     /// Edit → Run command on selection.
     pub run_cmd: run_command::RunCommandUi,
     pub saved_ui: saved_searches::SavedUi,
+    /// Edit → Macros: what the recorder gathered and how often a play runs it.
+    pub macro_ui: macros::Recorder,
+    /// How many text operations were sent to a worker. A play of a macro counts the steps it sent so
+    /// that it can wait for the answer of the one it ran last.
+    text_job: u64,
+    /// The number of the answer the app took last, from `text_job` of the message.
+    text_landed: u64,
     pairs: match_bracket::PairCache,
     /// View → JSON structure is shown.
     pub json_open: bool,
@@ -1070,6 +1080,7 @@ impl BigTextApp {
                 unpack_dir: None,
                 level_bar: true,
                 saved: Vec::new(),
+                macros: Vec::new(),
                 log_formats: Vec::new(),
                 show_ws: false,
                 show_ws_code: false,
@@ -1125,6 +1136,9 @@ impl BigTextApp {
             merge: merge_logs::MergeUi::default(),
             run_cmd: Default::default(),
             saved_ui: saved_searches::SavedUi::default(),
+            macro_ui: macros::Recorder::default(),
+            text_job: 0,
+            text_landed: 0,
             pairs: match_bracket::PairCache::default(),
             json_open: false,
             mru: Vec::new(),
@@ -1243,6 +1257,15 @@ impl BigTextApp {
             app.search.history = std::mem::take(&mut state.history);
             app.settings.level_bar = state.level_bar.unwrap_or(true);
             app.settings.saved = std::mem::take(&mut state.saved);
+            app.settings.macros = std::mem::take(&mut state.macros)
+                .into_iter()
+                .filter(|(_, ids)| !ids.is_empty())
+                .map(|(name, ids)| macros::StoredMacro {
+                    name,
+                    steps: macros::from_ids(&ids),
+                })
+                .filter(|m| !m.steps.is_empty())
+                .collect();
             app.settings.log_formats = std::mem::take(&mut state.log_formats);
             app.apply_log_formats();
             app.file_opts = std::mem::take(&mut state.file_opts);
@@ -3251,6 +3274,9 @@ impl eframe::App for BigTextApp {
                 self.nav_forward();
             }
         }
+        // A play of a macro runs one step per answer it gets from a worker, so the run that started
+        // on the key or the menu button is stepped through here rather than in that one frame.
+        self.tick_play(&ctx);
         self.switcher_keys(&ctx);
         self.paste_history_keys(&ctx);
         self.track_mru();

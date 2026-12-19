@@ -197,6 +197,15 @@ fn hex_at(app: &mut BigTextApp, off: u64) -> u8 {
     doc(app).buf.read(off..off + 1).map(|b| b[0]).unwrap_or(0)
 }
 
+/// The whole text of the open document, which is what the steps of a macro are judged on: a play
+/// that worked shows in the bytes, and a merged undo step shows when one Ctrl+Z takes them back.
+fn whole(app: &mut BigTextApp) -> String {
+    let d = doc(app);
+    let n = d.buf.len();
+    let b = d.buf.read(0..n).map(|b| b.to_vec()).unwrap_or_default();
+    String::from_utf8_lossy(&b).to_string()
+}
+
 /// The self-test's Parquet file, written by pyarrow (`tests/columnar/README.md`): 30 000 sales
 /// in three row groups. Line n of its table is
 /// `n,<city>,2026-12-08T00:00:<n s>Z,[n % 10],<n * 0.25>`.
@@ -15471,6 +15480,247 @@ r-2
                     ));
                 }
                 Step::Next
+            }),
+        );
+        s(
+            "macros: F9 gathers the commands run on the text, F10 plays them, and one undo takes the whole run back",
+            Box::new(|app, c| {
+                use bigtext::textops::Op;
+                let steps = |app: &mut BigTextApp| app.macro_ui.draft.clone();
+                if c.first() {
+                    std::fs::write(c.file("macro.txt"), "alpha\nbravo\ncharlie\ndelta\n").ok();
+                    app.open_path(c.file("macro.txt"));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                let fixture = "alpha\nbravo\ncharlie\ndelta\n";
+                let want = |s: &'static str| crate::app::i18n::tr(s).to_string();
+                // The whole document with its lines upside down, which is what the recorded step of
+                // this macro leaves, and what two plays of it come back to.
+                let rev = "delta\ncharlie\nbravo\nalpha\n";
+                let played = |count: usize, times: i32| {
+                    crate::app::i18n::trf(
+                        "Played {count} steps {times} times. One Ctrl+Z takes the run back.",
+                        &[("count", &count.to_string()), ("times", &times.to_string())],
+                    )
+                    .to_string()
+                };
+                if c.mark == 1 {
+                    let orig = whole(app);
+                    app.run(&ctx, crate::app::commands::Cmd::MacroRecord);
+                    if !app.macro_ui.on {
+                        return Step::Fail("the recording did not start".into());
+                    }
+                    app.run(&ctx, crate::app::commands::Cmd::SelectAll);
+                    app.run(&ctx, crate::app::commands::Cmd::Text(Op::Reverse));
+                    // A command that only copies is not a step of a macro of edits.
+                    app.run(&ctx, crate::app::commands::Cmd::CopyFileLine);
+                    let got = steps(app);
+                    c.mark = 2;
+                    if orig != fixture
+                        || got
+                            != vec![
+                                crate::app::commands::Cmd::SelectAll,
+                                crate::app::commands::Cmd::Text(Op::Reverse),
+                            ]
+                    {
+                        return Step::Fail(format!("gathered {got:?} of {orig:?}"));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    // The step of a whole-document operation lands when its worker answers, a frame or
+                    // two after it was sent, which is the answer a play waits on as much as this step.
+                    if whole(app) != rev {
+                        return Step::Fail(format!("the recorded step left {:?}", whole(app)));
+                    }
+                    app.run(&ctx, crate::app::commands::Cmd::MacroRecord);
+                    let stopped = !app.macro_ui.on && steps(app).len() == 2;
+                    let said = app.announcement.as_deref()
+                        == Some(
+                            crate::app::i18n::trf(
+                                "Recorded {count} steps. Play them with F10, or keep them under a name.",
+                                &[("count", "2")],
+                            )
+                            .as_str(),
+                        );
+                    if !stopped || !said {
+                        return Step::Fail(format!(
+                            "stopped {stopped}, announced {:?}",
+                            app.announcement
+                        ));
+                    }
+                    // Two plays of a reversed file give the file back as it stood before the run, which
+                    // is what shows the count was honored rather than the sequence run once.
+                    app.macro_ui.times = 2;
+                    app.run(&ctx, crate::app::commands::Cmd::MacroPlay);
+                    if !app.macro_ui.playing() {
+                        return Step::Fail("the play did not start".into());
+                    }
+                    c.mark = 3;
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if app.macro_ui.playing() {
+                        return Step::Wait;
+                    }
+                    let text = whole(app);
+                    // The four edits of the two plays stand as one undo step, the way a batch replace does.
+                    let groups = doc(app).undo.len();
+                    c.mark = 4;
+                    if text != rev
+                        || groups != 2
+                        || app.announcement.as_deref() != Some(played(2, 2).as_str())
+                    {
+                        return Step::Fail(format!(
+                            "{text:?}, groups {groups}, announced {:?}",
+                            app.announcement
+                        ));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    // One Ctrl+Z takes the whole run back, and the step of the recording is the one
+                    // after it: two undos for a run of four edits and the step that made them.
+                    let groups = doc(app).undo.len();
+                    app.run(&ctx, crate::app::commands::Cmd::Undo);
+                    let (text, left) = (whole(app), doc(app).undo.len());
+                    c.mark = 5;
+                    if groups != 2 || text != rev || left != 1 {
+                        return Step::Fail(format!("groups {groups} to {left}, text {text:?}"));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    // The next undo is the recorded step itself, which is the line the run drew.
+                    app.run(&ctx, crate::app::commands::Cmd::Undo);
+                    let (text, left) = (whole(app), doc(app).undo.len());
+                    c.mark = 6;
+                    if text != fixture || left != 0 {
+                        return Step::Fail(format!("the second undo left {text:?} of {left} groups"));
+                    }
+                    return Step::Wait;
+                }
+                // While the recording runs, a play refuses: it would gather itself into the macro.
+                app.run(&ctx, crate::app::commands::Cmd::MacroRecord);
+                app.run(&ctx, crate::app::commands::Cmd::DuplicateLine);
+                let t = whole(app);
+                app.macro_ui.times = 1;
+                app.run(&ctx, crate::app::commands::Cmd::MacroPlay);
+                let refused = !app.macro_ui.playing()
+                    && whole(app) == t
+                    && app.announcement.as_deref()
+                        == Some(want("Stop the recording before playing the macro.").as_str());
+                app.run(&ctx, crate::app::commands::Cmd::MacroRecord);
+                // An empty macro plays into nothing rather than into an error.
+                app.macro_ui.draft.clear();
+                app.run(&ctx, crate::app::commands::Cmd::MacroPlay);
+                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                let text = whole(app);
+                app.macro_ui = crate::app::macros::Recorder::default();
+                check(
+                    refused && text == t && error.is_none() && !confirm,
+                    format!("refused {refused}, error {error:?}, confirm {confirm}"),
+                )
+            }),
+        );
+        s(
+            "macros: a macro kept under a name plays from the list, is replaced by its name and goes when deleted",
+            Box::new(|app, c| {
+                use bigtext::textops::Op;
+                if c.first() {
+                    std::fs::write(c.file("macro2.txt"), "one\ntwo\nthree\n").ok();
+                    app.open_path(c.file("macro2.txt"));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                let fixture = "one\ntwo\nthree\n";
+                let rev = "three\ntwo\none\n";
+                if c.mark == 1 {
+                    app.run(&ctx, crate::app::commands::Cmd::MacroRecord);
+                    app.run(&ctx, crate::app::commands::Cmd::SelectAll);
+                    app.run(&ctx, crate::app::commands::Cmd::Text(Op::Reverse));
+                    app.run(&ctx, crate::app::commands::Cmd::MacroRecord);
+                    // A `|` belongs to the settings line's own grammar, so a name cannot hold one.
+                    app.save_macro("Rev|odd");
+                    let (kept, draft) = (app.settings.macros.clone(), app.macro_ui.draft.clone());
+                    c.mark = 2;
+                    if kept.len() != 1
+                        || kept[0].name != "Rev odd"
+                        || crate::app::macros::to_ids(&kept[0].steps)
+                            != ["select_all", "text.reverse"]
+                    {
+                        return Step::Fail(format!("{kept:?} of draft {draft:?}"));
+                    }
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if whole(app) != rev {
+                        return Step::Fail(format!("the recorded step left {:?}", whole(app)));
+                    }
+                    // The kept macro plays on its own, with the draft empty and once rather than the
+                    // count the field holds.
+                    app.macro_ui.draft.clear();
+                    app.macro_ui.times = 7;
+                    app.play_saved(&ctx, 0);
+                    if !app.macro_ui.playing() {
+                        return Step::Fail("the kept macro did not play".into());
+                    }
+                    c.mark = 3;
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if app.macro_ui.playing() {
+                        return Step::Wait;
+                    }
+                    // One play of the steps it keeps, whatever the field of the draft says.
+                    let text = whole(app);
+                    let groups = doc(app).undo.len();
+                    if text != fixture || groups != 2 {
+                        return Step::Fail(format!("played into {text:?} of {groups} groups"));
+                    }
+                    // Saving the name again replaces the steps it held instead of adding a second one.
+                    app.macro_ui.draft.clear();
+                    app.macro_ui.times = 1;
+                    app.run(&ctx, crate::app::commands::Cmd::MacroRecord);
+                    app.run(&ctx, crate::app::commands::Cmd::SelectAll);
+                    app.run(&ctx, crate::app::commands::Cmd::DuplicateLine);
+                    app.run(&ctx, crate::app::commands::Cmd::MacroRecord);
+                    app.save_macro("Rev odd");
+                    let kept = app.settings.macros.clone();
+                    // A name of nothing saves nothing, and a deleted macro leaves the list empty.
+                    app.save_macro("   ");
+                    app.delete_macro(0);
+                    app.delete_macro(9);
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    app.macro_ui = crate::app::macros::Recorder::default();
+                    app.settings.macros.clear();
+                    return check(
+                        kept.len() == 1
+                            && kept[0].steps
+                                == vec![
+                                    crate::app::commands::Cmd::SelectAll,
+                                    crate::app::commands::Cmd::DuplicateLine,
+                                ]
+                            && app.settings.macros.is_empty()
+                            && error.is_none()
+                            && !confirm,
+                        format!("replaced into {kept:?}, error {error:?}, confirm {confirm}"),
+                    );
+                }
+                check(false, "the macro of a name never reached its frames")
             }),
         );
         s(

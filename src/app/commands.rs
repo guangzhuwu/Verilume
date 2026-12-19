@@ -174,6 +174,10 @@ pub enum Cmd {
     FoldAll2,
     UnfoldAll,
     RunCommand,
+    /// Edit → Macros: gathers the text commands run from here (F9), or stops gathering them.
+    MacroRecord,
+    /// Edit → Macros: runs the steps gathered, once for each play counted in the submenu (F10).
+    MacroPlay,
     Theme(super::theme::Theme),
     CodeTheme(super::theme::CodeTheme),
     ColourBlind,
@@ -233,7 +237,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 157] = [
+    pub const ALL: [Cmd; 159] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -372,6 +376,8 @@ impl Cmd {
         Cmd::FoldAll2,
         Cmd::UnfoldAll,
         Cmd::RunCommand,
+        Cmd::MacroRecord,
+        Cmd::MacroPlay,
         Cmd::Highlights,
         Cmd::LevelBar,
         Cmd::ZoomIn,
@@ -537,6 +543,8 @@ impl Cmd {
             Cmd::FoldAll2 => "Fold all at level 2",
             Cmd::UnfoldAll => "Unfold all",
             Cmd::RunCommand => "Run command on selection…",
+            Cmd::MacroRecord => "Record macro",
+            Cmd::MacroPlay => "Play macro",
             Cmd::Timeline => "Time histogram",
             Cmd::TimeGaps => "Find time gaps…",
             Cmd::Patterns => "Message patterns…",
@@ -677,6 +685,8 @@ impl Cmd {
             | Cmd::CopyHtml
             | Cmd::ReadOnly
             | Cmd::RunCommand
+            | Cmd::MacroRecord
+            | Cmd::MacroPlay
             | Cmd::Text(_) => "Edit",
             Cmd::Find
             | Cmd::Replace
@@ -800,6 +810,9 @@ impl Cmd {
             Cmd::TimeAllTabs => key(CTRL_ALT, Key::T),
             Cmd::Fold => key(CTRL_SHIFT, Key::OpenCurlyBracket),
             Cmd::RunCommand => key(CTRL_SHIFT, Key::R),
+            // The recorder's keys, as in the editors this feature comes from.
+            Cmd::MacroRecord => key(Modifiers::NONE, Key::F9),
+            Cmd::MacroPlay => key(Modifiers::NONE, Key::F10),
             Cmd::Unfold => key(CTRL_SHIFT, Key::CloseCurlyBracket),
             Cmd::Timeline => key(CTRL_SHIFT, Key::H),
             Cmd::MatchBracket => key(CTRL, Key::CloseBracket),
@@ -968,6 +981,19 @@ impl BigTextApp {
         fn doc(app: &mut BigTextApp) -> Option<&mut super::document::Document> {
             let i = app.active;
             app.docs.get_mut(i)
+        }
+        // The recorder sits at the one door every command comes through — menu, palette, tool bar,
+        // key — so a step is gathered however the person reached it.
+        if self.macro_ui.on && !self.macro_ui.gather(cmd) {
+            self.macro_ui.on = false;
+            self.notify(
+                trf(
+                    "A macro gathers at most {count} steps, so the recording stopped.",
+                    &[("count", &super::macros::MAX_STEPS.to_string())],
+                )
+                .to_string(),
+                None,
+            );
         }
         let active = self.active;
         match cmd {
@@ -1303,6 +1329,8 @@ impl BigTextApp {
             Cmd::CheckUpdates => self.check_for_updates(true),
             Cmd::About => self.show_about = true,
             Cmd::UnpackDir => self.unpack_dir_open = true,
+            Cmd::MacroRecord => self.toggle_recording(),
+            Cmd::MacroPlay => self.play_draft(ctx),
             Cmd::Text(op) => self.text_op(op),
         }
     }
@@ -1504,6 +1532,15 @@ impl BigTextApp {
                 d.is_some_and(|d| d.is_ready() && super::case_window::origin(d).is_some())
             }
             Cmd::Text(_) | Cmd::ToggleComment => d.is_some_and(|d| d.editable()),
+            // Stopping a recording is always within reach; starting one wants a file to change, and a
+            // play already in progress holds the document.
+            Cmd::MacroRecord => {
+                self.macro_ui.on
+                    || (!self.macro_ui.playing() && d.is_some_and(|d| d.is_ready() && !d.read_only))
+            }
+            Cmd::MacroPlay => {
+                !self.macro_ui.on && !self.macro_ui.playing() && !self.macro_ui.draft.is_empty()
+            }
             _ => true,
         }
     }
@@ -1717,6 +1754,7 @@ impl BigTextApp {
                     }
                 });
                 run = run.or(self.item(ui, Cmd::RunCommand));
+                ui.menu_button(tr("Macros"), |ui| self.macros_menu(ui));
                 self.tools_menu(ui);
                 self.text_menu(ui);
                 run = run.or(self.item(ui, Cmd::ColumnEditor));

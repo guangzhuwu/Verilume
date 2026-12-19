@@ -84,6 +84,8 @@ pub struct Persisted {
     pub level_bar: Option<bool>,
     /// Saved searches.
     pub saved: Vec<super::saved_searches::SavedSearch>,
+    /// Keyboard macros: a name and the ids of its steps, in order.
+    pub macros: Vec<(String, Vec<String>)>,
     /// Log formats of the user's: name and pattern.
     pub log_formats: Vec<(String, String)>,
     pub show_ws: Option<bool>,
@@ -487,6 +489,7 @@ pub(super) fn parse(text: &str) -> Persisted {
             "update_checked" => p.update_checked = v.parse().ok(),
             "mark" => p.marks.extend(parse_mark(v)),
             "saved" => p.saved.extend(parse_saved(v)),
+            "macro" => p.macros.extend(bigtext::settings_file::parse_macro(v)),
             "log_format" => p
                 .log_formats
                 .extend(bigtext::settings_file::parse_log_format(v)),
@@ -754,6 +757,11 @@ pub(super) fn serialize(p: &Persisted) -> String {
             b(x.invert),
             x.query.pattern
         ));
+    }
+    for (name, ids) in &p.macros {
+        if !name.contains(['\n', '\r']) && !ids.is_empty() {
+            s.push_str(&format!("macro={name}|{}\n", ids.join(";")));
+        }
     }
     for (name, pattern) in p
         .log_formats
@@ -1334,6 +1342,12 @@ impl BigTextApp {
                 .then_some(self.folder.order.sort),
             folder_desc: self.folder.order.desc.then_some(true),
             saved: self.settings.saved.clone(),
+            macros: self
+                .settings
+                .macros
+                .iter()
+                .map(|m| (m.name.clone(), super::macros::to_ids(&m.steps)))
+                .collect(),
             log_formats: self.settings.log_formats.clone(),
             ai: self.ai.cfg.to_lines(),
             show_ws: Some(self.settings.show_ws),
@@ -2520,6 +2534,13 @@ mod tests {
                 ("a|b".into(), "(?P<x>.)".into()),
                 ("Two lines".into(), "(?P<x>a)\n(?P<y>b)".into()),
             ],
+            macros: vec![
+                (
+                    "Sort and dedupe".to_string(),
+                    vec!["select_all".to_string(), "text.sortasc".to_string()],
+                ),
+                ("No steps".to_string(), vec![]),
+            ],
             window: Some(super::super::window_place::WindowPlace {
                 pos: Some((-1280, 24)),
                 size: (1600, 900),
@@ -2530,6 +2551,11 @@ mod tests {
         let q0 = parse(&serialize(&p));
         assert_eq!(q0.window, p.window);
         assert_eq!(parse(&serialize(&p)).saved, p.saved);
+        assert_eq!(
+            parse(&serialize(&p)).macros,
+            [p.macros[0].clone()],
+            "the ids of a macro come back in order, and one without steps is not written"
+        );
         assert_eq!(
             q0.log_formats,
             [

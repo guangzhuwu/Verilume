@@ -89,6 +89,20 @@ pub fn parse_saved(v: &str) -> Option<SavedSearch> {
     })
 }
 
+/// "name|id;id;id" (a `macro=` line): a keyboard macro of the user's (Edit → Macros), kept as
+/// the name and the ids of its commands. An id the app does not know is dropped when the steps are
+/// read back, so a file from a newer version still yields the macro it has in common with this one.
+pub fn parse_macro(v: &str) -> Option<(String, Vec<String>)> {
+    let (name, ids) = v.split_once('|')?;
+    let name = name.trim();
+    let ids: Vec<String> = ids
+        .split(';')
+        .filter(|i| !i.trim().is_empty())
+        .map(|i| i.trim().to_string())
+        .collect();
+    (!name.is_empty() && !ids.is_empty()).then(|| (name.to_string(), ids))
+}
+
 /// "name|pattern" (a `log_format=` line): a log format of the user's (File → Log formats).
 pub fn parse_log_format(v: &str) -> Option<(String, String)> {
     let (name, pattern) = v.split_once('|')?;
@@ -245,6 +259,19 @@ mod tests {
         );
         assert_eq!((s[1].invert, s[1].column), (true, Some(2)));
         assert_eq!(query_flags(&s[0].query), "r");
+    }
+
+    #[test]
+    fn macro_lines() {
+        let m = parse_macro("Sort and dedupe|select_all;text.sortasc;text.unique").unwrap();
+        assert_eq!(m.0, "Sort and dedupe");
+        assert_eq!(m.1, ["select_all", "text.sortasc", "text.unique"]);
+        // A name or a step is required; the ids hold no `|` or `;`, so the line cannot be split
+        // into something the reader would misread.
+        assert!(parse_macro("|select_all").is_none());
+        assert!(parse_macro("Name|").is_none());
+        assert!(parse_macro("Name| ; ").is_none());
+        assert_eq!(parse_macro("a|b|c").unwrap().1, ["b|c"]);
     }
 
     #[test]

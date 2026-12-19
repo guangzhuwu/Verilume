@@ -1190,6 +1190,29 @@ impl Document {
         }
     }
 
+    /// Joins the last `n` undo steps into one, which is how a macro that ran a dozen operations
+    /// comes back with a single Ctrl+Z rather than a dozen of them. The edits keep their order, so
+    /// the joined step restores each state in turn, and it carries no per-edit shifts: bookmarks
+    /// stay inside the text as they do over a batch replace, and the caret is the one the last step
+    /// left. Doing it to one step, or to more steps than the file has, changes nothing.
+    pub fn merge_undo(&mut self, n: usize) {
+        if n < 2 || self.undo.len() < n {
+            return;
+        }
+        let mut groups: Vec<UndoGroup> = self.undo.split_off(self.undo.len() - n);
+        let mut merged = groups.remove(0);
+        merged.kind = EditKind::Other;
+        merged.at = Instant::now();
+        merged.edits.clear();
+        for g in groups {
+            merged.swaps.extend(g.swaps);
+            merged.sel_after = g.sel_after;
+            merged.state_after = g.state_after;
+        }
+        self.clamp_bookmarks();
+        self.undo.push(merged);
+    }
+
     /// The word at the caret for decoding: the run of characters around it up to white space,
     /// quotes and angle brackets. `None` when there is none.
     pub fn token_at_caret(&self) -> Option<std::ops::Range<u64>> {

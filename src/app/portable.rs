@@ -41,6 +41,7 @@ fn shareable(p: &Persisted) -> Persisted {
         font: p.font.clone(),
         level_bar: p.level_bar,
         saved: p.saved.clone(),
+        macros: p.macros.clone(),
         log_formats: p.log_formats.clone(),
         show_ws: p.show_ws,
         show_ws_code: p.show_ws_code,
@@ -145,6 +146,19 @@ impl BigTextApp {
             match s.saved.iter_mut().find(|y| y.name == x.name) {
                 Some(y) => *y = x,
                 None => s.saved.push(x),
+            }
+        }
+        for x in p.macros {
+            let m = super::macros::StoredMacro {
+                name: x.0,
+                steps: super::macros::from_ids(&x.1),
+            };
+            if m.steps.is_empty() {
+                continue;
+            }
+            match s.macros.iter_mut().find(|y| y.name == m.name) {
+                Some(y) => *y = m,
+                None => s.macros.push(m),
             }
         }
         for x in p.log_formats {

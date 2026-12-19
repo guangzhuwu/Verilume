@@ -33,6 +33,9 @@ pub struct TextOpDone {
     pub version: u64,
     pub op: Op,
     pub range: Range<u64>,
+    /// Which sending of `text_op` this answers, so that a play of a macro knows the step it waits for
+    /// came back rather than some other answer.
+    pub job: u64,
     pub result: Result<Outcome, String>,
 }
 
@@ -238,6 +241,8 @@ impl BigTextApp {
         let crlf = d.line_ending == bigtext::encoding::LineEnding::CrLf;
         let tx = self.tx.clone();
         let waker = self.waker.clone();
+        self.text_job += 1;
+        let job = self.text_job;
         self.search.status = trf("{op}…", &[("op", tr(op.name()))]);
         jobs::spawn("text-op", move || {
             let result = (|| {
@@ -263,6 +268,7 @@ impl BigTextApp {
                 version,
                 op,
                 range,
+                job,
                 result,
             })));
             waker();
@@ -270,6 +276,9 @@ impl BigTextApp {
     }
 
     pub(super) fn on_text_op(&mut self, r: TextOpDone) {
+        // Marked before anything else, so that a play waiting on this answer sees it even when the
+        // document it was run on is gone.
+        self.text_landed = self.text_landed.max(r.job);
         self.search.status.clear();
         let Some(d) = self.docs.iter_mut().find(|d| d.id == r.doc) else {
             return;

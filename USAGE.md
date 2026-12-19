@@ -548,6 +548,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Alt+click | Add a cursor (Esc: back to one cursor) |
 | Ctrl+Shift+D / Ctrl+Shift+K | Duplicate line (or selection) / delete line |
 | Ctrl+/ | Toggle comment on the selected lines (or the caret's) |
+| F9 / F10 | Record a keyboard macro / play it (Edit → Macros) |
 | Ctrl+←/→, Ctrl+Backspace/Delete | Word movement / delete word |
 | Home / End, Ctrl+Home / Ctrl+End | Line start (smart) / end, document start / end |
 | Ctrl+wheel, Ctrl+= / Ctrl+- / Ctrl+0 | Zoom |
@@ -581,6 +582,21 @@ does the same two and adds **Fill the selection with** the byte the caret is on 
 time, the width a copy takes). Ctrl+Z
 and Ctrl+Shift+Z (or Ctrl+Y) take the bytes back and forth, one byte to a step. A comparison window
 and a read-only file refuse the keys and say so.
+
+**Edit → Macros** (F9 to record, F10 to play) is for the run of operations repeated on the next file,
+and the one after it. F9 starts with an empty macro and adds the text commands run from there: the
+operations of Edit → Text, Select all, Duplicate line, Delete line, Toggle comment, Add next
+occurrence. It adds nothing else on purpose — a macro that reopened a dialog would stop at it and
+wait for an answer nobody means to give it, and one that saved or compared files would do that to
+whatever tab is open rather than to the file remembered. The submenu says how many steps the macro
+has, and the count beside **Play macro** is how many times the play runs them, up to a thousand;
+one Ctrl+Z takes the whole run back, not the last step of it. **Save macro** puts the steps under a
+name, and a name kept is played from the list below, where the hover text shows its steps in order
+and `×` forgets it. Saving the same name again replaces what it held rather than adding a second
+macro beside it. A kept macro plays once whatever the count says, because the count belongs to the
+draft being made; the macros are kept with the rest of the session and go across with the portable
+settings, and a step a version does not know is dropped from the read-back so an older program still
+plays the rest.
 
 **View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,
