@@ -576,6 +576,8 @@ pub static TR: &[(&str, &str)] = &[
     ("{name} (filtered)", "{name} (filtrelenmiş)"),
     ("{kept} of {rows} rows meet the conditions.", "{rows} satırdan {kept} tanesi koşulları sağlıyor."),
     ("Close other tabs", "Diğer sekmeleri kapat"),
+    ("Reopen closed tab", "Kapalı sekmeyi yeniden aç"),
+    ("No closed tab to reopen.", "Yeniden açılacak kapalı sekme yok."),
     ("Close tabs to the right", "Sağdaki sekmeleri kapat"),
     ("Copy path", "Yolu kopyala"),
     ("Pin tab", "Sekmeyi sabitle"),

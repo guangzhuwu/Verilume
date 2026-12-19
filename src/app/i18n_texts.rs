@@ -625,6 +625,8 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["{kept} of {rows} rows meet the conditions.", "Условиям удовлетворяют {kept} из {rows} строк.", "{rows} qatordan {kept} tasi shartlarga mos."],
     // Tabs.
     ["Close other tabs", "Закрыть другие вкладки", "Boshqa tablarni yopish"],
+    ["Reopen closed tab", "Открыть недавно закрытую вкладку", "Yopilgan tabni qayta ochish"],
+    ["No closed tab to reopen.", "Нет закрытых вкладок для повторного открытия.", "Qayta ochish uchun yopilgan tab yo‘q."],
     ["Close tabs to the right", "Закрыть вкладки справа", "O'ngdagi tablarni yopish"],
     ["Copy path", "Копировать путь", "Yo'lni nusxalash"],
     ["Pin tab", "Закрепить вкладку", "Tabni qadash"],

@@ -7,6 +7,17 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Reopen closed tab** (**File → Reopen closed tab**, **Alt+Shift+T**): every tab closed by its ×,
+  by Ctrl+W or from the tab bar leaves its file on a thirty-deep stack, and the command takes the
+  tabs back newest-first — the browser's safety net, because a mistabbed close is a moment's slip
+  and not an errand back through the Open dialog. Untitled buffers, folders and unpacked archive
+  copies are not put on the stack, since there is nothing on disk to take back; a path that has
+  since been deleted or renamed, or that stands open again, is dropped while looking, so the key
+  never strands on a file that is gone, and an emptied stack says so in the banner rather than
+  silently doing nothing. Ctrl+Shift+T was already Go to time, so the reopen takes the Alt hand
+  too. A self-test step closes two of three open tabs and takes them back in reverse order with
+  their bytes, deletes one file and closes its tab to show the dead path is skipped and its entry
+  consumed, and closes-then-reopens a third by hand to show an already-open path is stepped over.
 - **Move line up / down** (**Edit → Move line up / Move line down**, **Alt+↑ / Alt+↓**): the line
   under the caret, or every whole line a selection or column block touches, swaps places with its
   neighbour above or below in one keystroke — the reordering key that VS Code, EmEditor and

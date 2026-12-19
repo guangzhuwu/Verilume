@@ -576,6 +576,8 @@ pub static ES: &[(&str, &str)] = &[
     ("{name} (filtered)", "{name} (filtrado)"),
     ("{kept} of {rows} rows meet the conditions.", "{kept} de {rows} filas cumplen las condiciones."),
     ("Close other tabs", "Cerrar las demás pestañas"),
+    ("Reopen closed tab", "Reabrir pestaña cerrada"),
+    ("No closed tab to reopen.", "No hay ninguna pestaña cerrada para reabrir."),
     ("Close tabs to the right", "Cerrar las pestañas de la derecha"),
     ("Copy path", "Copiar ruta"),
     ("Pin tab", "Anclar pestaña"),

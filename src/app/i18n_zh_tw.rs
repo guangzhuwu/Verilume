@@ -573,6 +573,8 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("{name} (filtered)", "{name}（已篩選）"),
     ("{kept} of {rows} rows meet the conditions.", "{rows} 列中有 {kept} 列符合條件。"),
     ("Close other tabs", "關閉其他分頁"),
+    ("Reopen closed tab", "重新開啟已關閉的索引標籤"),
+    ("No closed tab to reopen.", "沒有可重新開啟的已關閉索引標籤。"),
     ("Close tabs to the right", "關閉右側分頁"),
     ("Copy path", "複製路徑"),
     ("Pin tab", "固定分頁"),

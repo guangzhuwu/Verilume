@@ -528,6 +528,9 @@ pub struct BigTextApp {
     window_title: String,
     pub show_about: bool,
     pub recent: Vec<PathBuf>,
+    /// The files whose tabs were closed, oldest first, which File → Reopen closed tab takes back
+    /// from the end. Runtime state only: a session does not store closings.
+    pub(crate) closed: Vec<PathBuf>,
     /// The session file this window is working on, which a project keeps beside its folder: a name
     /// in the title bar, and what File → Sessions → Update writes to.
     pub workspace: Option<PathBuf>,
@@ -1130,6 +1133,7 @@ impl BigTextApp {
             window_title: String::new(),
             show_about: false,
             recent: Vec::new(),
+            closed: Vec::new(),
             workspace: None,
             workspace_recent: Vec::new(),
             persist,
@@ -2172,6 +2176,19 @@ impl BigTextApp {
         }
         extras::remember(&mut self.file_opts, &self.docs[i]);
         let mut d = self.docs.remove(i);
+        // A real file the user closed can be taken back; an untitled buffer, a folder, and an
+        // unpacked archive copy have nothing on disk to reopen.
+        if !d.temporary {
+            if let Some(p) = d.path.as_deref() {
+                if p.is_file() {
+                    self.closed.retain(|q| !same_path(q, p));
+                    self.closed.push(p.to_path_buf());
+                    if self.closed.len() > 30 {
+                        self.closed.remove(0);
+                    }
+                }
+            }
+        }
         if self.diff.as_ref().is_some_and(|r| r.doc == id) {
             if let Some(r) = self.diff.take() {
                 r.cancel.cancel();
@@ -2194,6 +2211,29 @@ impl BigTextApp {
         }
         self.active = self.active.min(self.docs.len() - 1);
         self.persist_state();
+    }
+
+    /// Reopens the newest tab that was closed and is not already open again. Entries whose file
+    /// has since been deleted or renamed away are dropped while looking.
+    pub(crate) fn reopen_closed(&mut self) {
+        while let Some(p) = self.closed.pop() {
+            if !p.is_file() {
+                continue;
+            }
+            if self
+                .docs
+                .iter()
+                .any(|d| d.path.as_deref().is_some_and(|q| same_path(q, &p)))
+            {
+                continue;
+            }
+            return self.open_path(p);
+        }
+        if let Some(d) = self.docs.get_mut(self.active) {
+            d.banner = Some(Banner::Info(
+                i18n::tr("No closed tab to reopen.").to_string(),
+            ));
+        }
     }
 
     fn on_view_action(&mut self, a: text_view::ViewAction) {

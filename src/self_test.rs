@@ -17335,6 +17335,182 @@ r-2
             }),
         );
         s(
+            "tabs: closing a tab leaves its file on a stack that Reopen closed tab takes back newest-first, dropping paths that are gone or open again",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let (fa, fb, fc) = ("rc-a.txt", "rc-b.txt", "rc-c.txt");
+                let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                // Which tab names this path, if any is open.
+                let tab = |app: &BigTextApp, p: &std::path::Path| -> Option<usize> {
+                    app.docs
+                        .iter()
+                        .position(|d| d.path.as_deref() == Some(p))
+                };
+                let open = |app: &BigTextApp, c: &Ctx, n: &str| -> bool {
+                    tab(app, c.file(n).as_path()).is_some()
+                };
+                let ready = |app: &BigTextApp, c: &Ctx, n: &str| -> bool {
+                    tab(app, c.file(n).as_path())
+                        .is_some_and(|i| app.docs[i].is_ready())
+                };
+                if c.first() {
+                    // Steps before this one open and close their own tabs, and those closings sit
+                    // on the same stack: start from a level one, and judge only this step's tabs.
+                    app.closed.clear();
+                    std::fs::write(c.file(fa), "alpha\n").ok();
+                    std::fs::write(c.file(fb), "beta\n").ok();
+                    std::fs::write(c.file(fc), "gamma\n").ok();
+                    app.open_path(c.file(fa));
+                    app.open_path(c.file(fb));
+                    app.open_path(c.file(fc));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    if !(ready(app, c, fa) && ready(app, c, fb) && ready(app, c, fc)) {
+                        return if over(c, 15) {
+                            Step::Fail("the three fixtures never opened".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // Close two of them; the stack must take back the last one that left.
+                    let id = app.docs[tab(app, c.file(fc).as_path()).unwrap()].id;
+                    app.close_tab(id, true);
+                    let id = app.docs[tab(app, c.file(fb).as_path()).unwrap()].id;
+                    app.close_tab(id, true);
+                    app.run(&ctx, Cmd::ReopenClosedTab);
+                    c.mark = 2;
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if !ready(app, c, fb) {
+                        return if over(c, 15) {
+                            Step::Fail("the first reopen never loaded rc-b.txt".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let back = doc(app)
+                        .path
+                        .as_deref()
+                        .is_some_and(|p| p == c.file(fb).as_path());
+                    let text = whole(app);
+                    if !back || text != "beta\n" {
+                        return Step::Fail(format!(
+                            "the first reopen put {:?} on top holding {text:?}",
+                            doc(app).path
+                        ));
+                    }
+                    app.run(&ctx, Cmd::ReopenClosedTab);
+                    c.mark = 3;
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if !ready(app, c, fc) {
+                        return if over(c, 15) {
+                            Step::Fail("the second reopen never loaded rc-c.txt".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // The file deleted after the close has nothing to read back: the stack entry
+                    // is dropped while looking, and the banner says there is nothing left.
+                    let id = app.docs[tab(app, c.file(fb).as_path()).unwrap()].id;
+                    app.close_tab(id, true);
+                    std::fs::remove_file(c.file(fb)).ok();
+                    // The banner lands on the active tab, which a stack that finds nothing leaves
+                    // alone: clear that one tab's banner (some other step's tab carries its own)
+                    // and read the word back from the same place.
+                    let act = app.active;
+                    app.docs[act].banner = None;
+                    app.run(&ctx, Cmd::ReopenClosedTab);
+                    let said = matches!(
+                        &app.docs[act].banner,
+                        Some(Banner::Info(b)) if b == "No closed tab to reopen."
+                    );
+                    if open(app, c, fb) || !said {
+                        return Step::Fail(format!(
+                            "the dead path came back open {} with banner {said}",
+                            open(app, c, fb)
+                        ));
+                    }
+                    // With the file written again, an empty stack still opens nothing: skipping a
+                    // dead path consumed its entry, it did not leave it waiting for later.
+                    std::fs::write(c.file(fb), "beta\n").ok();
+                    app.docs[act].banner = None;
+                    app.run(&ctx, Cmd::ReopenClosedTab);
+                    let said = matches!(
+                        &app.docs[act].banner,
+                        Some(Banner::Info(b)) if b == "No closed tab to reopen."
+                    );
+                    if open(app, c, fb) || !said {
+                        return Step::Fail(format!(
+                            "the drained stack reopened {fb} against orders, banner {said}"
+                        ));
+                    }
+                    c.mark = 4;
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    // A path that stands open while it sits on the stack is stepped over too:
+                    // the keystroke takes a tab back, it never duplicates or focuses one.
+                    app.open_path(c.file(fb));
+                    c.mark = 5;
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    if !ready(app, c, fb) {
+                        return if over(c, 15) {
+                            Step::Fail("the hand-opened rc-b.txt never loaded".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let id = app.docs[tab(app, c.file(fb).as_path()).unwrap()].id;
+                    app.close_tab(id, true);
+                    app.open_path(c.file(fb));
+                    let n = app.docs.len();
+                    let act = app.active;
+                    app.docs[act].banner = None;
+                    app.run(&ctx, Cmd::ReopenClosedTab);
+                    let said = matches!(
+                        &app.docs[act].banner,
+                        Some(Banner::Info(b)) if b == "No closed tab to reopen."
+                    );
+                    if app.docs.len() != n || !said {
+                        return Step::Fail(format!(
+                            "the already-open path was reopened anyway: {n} to {} tabs, banner {said}",
+                            app.docs.len()
+                        ));
+                    }
+                    c.mark = 6;
+                    return Step::Wait;
+                }
+                if c.mark == 6 {
+                    for n in [fa, fb, fc] {
+                        if let Some(i) = tab(app, c.file(n).as_path()) {
+                            let id = app.docs[i].id;
+                            app.close_tab(id, true);
+                        }
+                    }
+                    std::fs::remove_file(c.file(fb)).ok();
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    let gone = [fa, fb, fc]
+                        .iter()
+                        .all(|n| tab(app, c.file(n).as_path()).is_none());
+                    return check(
+                        gone && error.is_none() && !confirm,
+                        format!("cleanup gone {gone}, error {error:?}, confirm {confirm}"),
+                    );
+                }
+                Step::Fail(format!("mark {}", c.mark))
+            }),
+        );
+        s(
             "text: the smart order tick turns the byte order of versions over, putting 1.2.9 before 1.2.10 in the preview and in the file",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

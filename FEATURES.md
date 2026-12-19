@@ -5,7 +5,9 @@ comparison with other editors; [USAGE.md](USAGE.md) has the command line, `bigte
 keyboard shortcuts.
 
 - **Open anything**: File → Open, drag & drop, command line (`bigtext file.txt`), Windows
-  "Open with" (registered by the installer), multiple tabs.
+  "Open with" (registered by the installer), multiple tabs. A closed tab's file stays on a
+  stack, and **File → Reopen closed tab** (Alt+Shift+T) takes the tabs back newest-first;
+  paths deleted or open again are stepped over.
 - **Never reads the whole file**: the visible text comes from a small cache of memory-mapped
   views on Windows and of 64 KB blocks read on demand on Linux and macOS (there another
   program may truncate an open file, which would crash a process reading it through a

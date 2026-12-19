@@ -512,6 +512,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Ctrl+R | Go to symbol: the functions and classes of a code file |
 | Ctrl+S / Ctrl+Shift+S | Save / save as |
 | Ctrl+W | Close tab |
+| Alt+Shift+T | Reopen the last closed tab (newest first; gone or open paths skipped) |
 | Ctrl+1 … Ctrl+8, Ctrl+9 | Tab 1 … 8, the last tab |
 | Ctrl+PageDown / Ctrl+PageUp | Next / previous tab in the bar |
 | F4 / Shift+F4 | Next / previous entry of the list under the text (Find All, filter, Find in files) |
@@ -609,6 +610,13 @@ waits for is taken from it, as rebinding a command does, and the message names w
 **Esc** cancels the capture and **Backspace** at its prompt leaves the macro unbound. The key goes
 with the macro, so deleting the macro (or **Reset all** in the shortcuts window) takes it back, and
 the keys are kept with the macros in the settings file.
+
+**Reopen closed tab** (File → Reopen closed tab, or **Alt+Shift+T**) reads back the file of the tab
+you last closed, and each further press walks back to the one before it, thirty closings at most.
+Only real files go on the stack: an untitled buffer, a folder or an unpacked archive copy has
+nothing to read back. A press whose newest closing has been deleted, renamed away, or opened again
+in the meantime steps past it, so the key either brings a tab back or the banner says there is
+nothing left to reopen; Ctrl+Shift+T stays on Go to time.
 
 **Play on every tab** takes the steps you recorded and runs them on each tab that accepts edits, in the
 order of the tab bar, then returns you to the tab you were standing on — the same cleanup on this log

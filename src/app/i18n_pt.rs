@@ -576,6 +576,8 @@ pub static PT: &[(&str, &str)] = &[
     ("{name} (filtered)", "{name} (filtrado)"),
     ("{kept} of {rows} rows meet the conditions.", "{kept} de {rows} linhas atendem às condições."),
     ("Close other tabs", "Fechar as outras abas"),
+    ("Reopen closed tab", "Reabrir aba fechada"),
+    ("No closed tab to reopen.", "Nenhuma aba fechada para reabrir."),
     ("Close tabs to the right", "Fechar abas à direita"),
     ("Copy path", "Copiar caminho"),
     ("Pin tab", "Fixar aba"),

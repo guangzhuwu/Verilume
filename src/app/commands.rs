@@ -26,6 +26,8 @@ pub enum Cmd {
     SaveAs,
     CloseTab,
     CloseOthers,
+    /// Alt+Shift+T: the last file whose tab was closed, back from the stack.
+    ReopenClosedTab,
     PinTab,
     NextTab,
     PrevTab,
@@ -271,7 +273,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 172] = [
+    pub const ALL: [Cmd; 173] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -283,6 +285,7 @@ impl Cmd {
         Cmd::SaveAs,
         Cmd::CloseTab,
         Cmd::CloseOthers,
+        Cmd::ReopenClosedTab,
         Cmd::PinTab,
         Cmd::NextTab,
         Cmd::PrevTab,
@@ -497,6 +500,7 @@ impl Cmd {
             Cmd::SaveAs => "Save As…",
             Cmd::CloseTab => "Close tab",
             Cmd::CloseOthers => "Close other tabs",
+            Cmd::ReopenClosedTab => "Reopen closed tab",
             Cmd::PinTab => "Pin / unpin tab",
             Cmd::NextTab => "Next tab",
             Cmd::PrevTab => "Previous tab",
@@ -687,6 +691,7 @@ impl Cmd {
             | Cmd::SaveAs
             | Cmd::CloseTab
             | Cmd::CloseOthers
+            | Cmd::ReopenClosedTab
             | Cmd::PinTab
             | Cmd::NextTab
             | Cmd::PrevTab
@@ -818,6 +823,15 @@ impl Cmd {
             Cmd::Save => key(CTRL, Key::S),
             Cmd::SaveAs => key(CTRL_SHIFT, Key::S),
             Cmd::CloseTab => key(CTRL, Key::W),
+            // Ctrl+Shift+T is the time jump here, so the reopen takes the Alt hand as well.
+            Cmd::ReopenClosedTab => key(
+                Modifiers {
+                    alt: true,
+                    shift: true,
+                    ..Modifiers::NONE
+                },
+                Key::T,
+            ),
             Cmd::NextTab => key(Modifiers::CTRL, Key::Tab),
             Cmd::PrevTab => key(CTRL_SHIFT_RAW, Key::Tab),
             Cmd::Undo => key(CTRL, Key::Z),
@@ -1158,6 +1172,7 @@ impl BigTextApp {
                     self.close_others(id);
                 }
             }
+            Cmd::ReopenClosedTab => self.reopen_closed(),
             Cmd::PinTab => {
                 if let Some(id) = self.docs.get(active).map(|d| d.id) {
                     self.toggle_pin(id);
@@ -1648,6 +1663,7 @@ impl BigTextApp {
             // The batch a run wrote can be put back until it is put back, whenever the person notices.
             Cmd::UndoRename => !self.ren.last.is_empty(),
             Cmd::NavBack => !self.nav.back.is_empty(),
+            Cmd::ReopenClosedTab => !self.closed.is_empty(),
             Cmd::NextDiff | Cmd::PrevDiff => self.diff.is_some() || self.bin_compare.is_some(),
             Cmd::CompareSaved => {
                 d.is_some_and(|d| d.path.is_some() && d.is_ready() && d.is_modified())
@@ -1925,7 +1941,13 @@ impl BigTextApp {
                     });
                 });
                 ui.separator();
-                for c in [Cmd::CloseTab, Cmd::CloseOthers, Cmd::PinTab, Cmd::Exit] {
+                for c in [
+                    Cmd::CloseTab,
+                    Cmd::CloseOthers,
+                    Cmd::ReopenClosedTab,
+                    Cmd::PinTab,
+                    Cmd::Exit,
+                ] {
                     run = run.or(self.item(ui, c));
                 }
             });
