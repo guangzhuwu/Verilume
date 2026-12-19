@@ -287,10 +287,16 @@ COMMAND --help (or -h) prints only that command's part of this help;
         comes last.
   uniq [-c] FILE [-o OUT]
         Each line once, sorted; with -c, count<TAB>line, most frequent first.
-  transform --op upper|lower|trim|ansi|tabs|untabs FILE [-o OUT]
-        The file in UPPERCASE or lowercase, with trailing white space trimmed,
-        ANSI colour escapes removed, tabs as spaces or leading spaces as tabs
-        (width 4), streamed.
+  transform --op upper|lower|title|trim|ansi|tabs|untabs FILE [-o OUT]
+        The file in UPPERCASE or lowercase, with each word capitalised,
+        trailing white space trimmed, ANSI colour escapes removed, tabs as
+        spaces or leading spaces as tabs (width 4), streamed.
+  hash [--algo sha224|sha256|sha384|sha512|all] FILE...
+        The SHA-2 digest of each file as the tools write it: the hex, two
+        spaces and the name, the shape shasum prints, so a quoted checksum
+        is checked with a look. The bytes are streamed and no file size
+        caps it; all prints the four digests, the order the dialog lists
+        them in. Exit code 0 when every file was read.
   format FILE [--style pretty|minify] [-o OUT]
         JSON (or JSON Lines, a value per line) indented by two spaces (pretty,
         the default) or with all insignificant white space removed (minify);
@@ -621,7 +627,7 @@ Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 49] = [
+const COMMANDS: [&str; 50] = [
     "filter",
     "levels",
     "count",
@@ -658,6 +664,7 @@ const COMMANDS: [&str; 49] = [
     "diff-table",
     "keydiff",
     "transform",
+    "hash",
     "format",
     "sort",
     "uniq",
@@ -5703,6 +5710,63 @@ fn cmd_transform(args: &[String], out: &mut dyn Write) -> Res<i32> {
     text_op(file, op, a.opt(&["-o", "--output"]), out)
 }
 
+fn cmd_hash(args: &[String], out: &mut dyn Write) -> Res<i32> {
+    use sha2::{Digest, Sha224, Sha256, Sha384, Sha512};
+    let a = Args::parse(args, &[], &["--algo"])?;
+    if a.rest.is_empty() {
+        return fail("needs FILE...");
+    }
+    let algo = a.opt(&["--algo"]).unwrap_or("sha256");
+    let want = |n: &str| algo == "all" || algo == n;
+    let (do224, do256) = (want("sha224"), want("sha256"));
+    let (do384, do512) = (want("sha384"), want("sha512"));
+    if !(do224 || do256 || do384 || do512) {
+        return fail(format!(
+            "unknown --algo {algo} (sha224, sha256, sha384, sha512, all)"
+        ));
+    }
+    let hex = |b: &[u8]| -> String { b.iter().map(|x| format!("{x:02x}")).collect() };
+    // A megabyte at a time: the digest of a whole disk asks no more memory than one of a log.
+    let mut chunk = vec![0u8; 1 << 20];
+    for f in &a.rest {
+        let mut file = std::fs::File::open(f).map_err(|e| Fail(format!("cannot read {f}: {e}")))?;
+        let (mut h224, mut h256, mut h384, mut h512) =
+            (Sha224::new(), Sha256::new(), Sha384::new(), Sha512::new());
+        loop {
+            let n = std::io::Read::read(&mut file, &mut chunk)
+                .map_err(|e| Fail(format!("cannot read {f}: {e}")))?;
+            if n == 0 {
+                break;
+            }
+            if do224 {
+                h224.update(&chunk[..n]);
+            }
+            if do256 {
+                h256.update(&chunk[..n]);
+            }
+            if do384 {
+                h384.update(&chunk[..n]);
+            }
+            if do512 {
+                h512.update(&chunk[..n]);
+            }
+        }
+        if do224 {
+            let _ = writeln!(out, "{}  {f}", hex(&h224.finalize()));
+        }
+        if do256 {
+            let _ = writeln!(out, "{}  {f}", hex(&h256.finalize()));
+        }
+        if do384 {
+            let _ = writeln!(out, "{}  {f}", hex(&h384.finalize()));
+        }
+        if do512 {
+            let _ = writeln!(out, "{}  {f}", hex(&h512.finalize()));
+        }
+    }
+    Ok(0)
+}
+
 fn cmd_format(args: &[String], out: &mut dyn Write) -> Res<i32> {
     use crate::textops::Op;
     // `--json pretty|minify` is the name before 0.15, kept until 2.0 (`--json` is otherwise
@@ -8131,6 +8195,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "diff-table" => cmd_diff_table(rest, out),
         "keydiff" => cmd_keydiff(rest, out),
         "transform" => cmd_transform(rest, out),
+        "hash" => cmd_hash(rest, out),
         "dupes" => cmd_dupes(rest, out, err),
         "replace" => cmd_replace(rest, out, err),
         "rename" => cmd_rename(rest, out, err),
@@ -10071,6 +10136,30 @@ mod tests {
         );
         let bad = file(&d, "bad.json", b"[1, 2");
         assert_eq!(run_args(&["format", &bad]).0, 2);
+    }
+
+    #[test]
+    fn hash_prints_the_shasum_line() {
+        let d = tempfile::tempdir().unwrap();
+        let t = file(&d, "abc.txt", b"abc");
+        // The FIPS 180-4 digest of `abc`, quoted from the standard rather than recomputed.
+        let sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(run_args(&["hash", &t]).1, format!("{sha256}  {t}\n"));
+        let (_, allout, _) = run_args(&["hash", "--algo", "all", &t]);
+        let all: Vec<&str> = allout.lines().collect();
+        assert_eq!(all.len(), 4, "{all:?}");
+        assert!(
+            all[0].starts_with("23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7"),
+            "{:?}",
+            all[0]
+        );
+        assert!(all[1].starts_with(sha256));
+        assert!(all[2].starts_with("cb00753f45a35e8bb5a03d699ac65007272c32ab"));
+        assert!(all[3].starts_with("ddaf35a193617abacc417349ae20413112e6fa4e"));
+        assert!(all[3].ends_with(&format!("  {t}")));
+        assert_eq!(run_args(&["hash", "--algo", "md5", &t]).0, 2);
+        assert_eq!(run_args(&["hash"]).0, 2);
+        assert_eq!(run_args(&["hash", "/no/such/file"]).0, 2);
     }
 
     #[test]

@@ -26,7 +26,9 @@ All notable changes to BigText. Each release on
   deliberately absent: their collisions are already built, and a dialog that offers them as
   integrity proof makes that mistake easy. A self-test step hashes the FIPS 180-4 message
   `abc`, checks all four digests against values computed apart from the panel, refuses an
-  empty selection with the banner, and shows that closing forgets the numbers.
+  empty selection with the banner, and shows that closing forgets the numbers. Whole files
+  go headless as `bigtext-cli hash FILE... [--algo sha256|all]`, printing what shasum
+  prints, streamed so no file size asks more than a megabyte of memory.
 - **Insert line above / below** (**Edit → Insert line above / Insert line below**,
   **Ctrl+Shift+Enter / Ctrl+Enter**): an empty line opened beside the one the caret stands on,
   carrying that line's own leading spaces and tabs — the VS Code pair, because writing one's way

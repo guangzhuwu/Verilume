@@ -685,7 +685,8 @@ keyboard shortcuts.
   under UltraEdit's Advanced and EmEditor's Convert menus are for, so a checksum read out is
   compared by looking. The digests are taken when the dialog opens; past 256 MB the banner sends
   you to **File → Properties…**, where the whole file's SHA-256 computes in the background.
-  MD5 and SHA-1 are absent on purpose: their collisions are already built.
+  MD5 and SHA-1 are absent on purpose: their collisions are already built. Whole files run
+  headless as `bigtext-cli hash FILE... [--algo sha256|all]`, printed as shasum prints them.
 - **Right-click menus**: in the text, the clipboard commands, highlighting and filtering by the
   selection or the word at the caret, and submenus for the text tools, bookmarks and folding; on
   the line numbers, whole lines (cut, copy, delete, duplicate) and bookmarks. A click outside the
