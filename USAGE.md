@@ -74,7 +74,8 @@ bigtext-cli schema FILE... [--top N] [-o OUT]                   where the record
 bigtext-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
 bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--merge-patch] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
                                                                 JSON Lines records corrected by key, the other bytes untouched
-bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL
+bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL | replace [-i] [-w] [-E] COL PATTERN REPLACEMENT
+                                                                the table view's column tools; replace changes one column's values only
 bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
 bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
                                                                 a repair's undo records, read or folded into one
@@ -448,7 +449,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | Code | Meaning | Commands |
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
-| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
+| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `csv … replace` (no cell changed), `head`, `tail`, `slice`, `replace`, `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
 | 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `only-in` (lines only in A), `jsondiff`, `diff-table`, `keydiff` (a record whose fields differ, or one that came or went), `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
@@ -589,6 +590,9 @@ the rows on screen would become, `before → after`, before anything is written,
 it changed rather than the lines: a column the pattern finds nothing in is said so, because a count of
 none in a table of thousands would otherwise read as work done. A change to a table up to 64 MB is one
 undo (Ctrl+Z); a bigger file is asked about first and then rewritten as a new file that takes its place.
+`bigtext-cli csv FILE replace COL PATTERN REPLACEMENT` does the same to a file without a window, asked
+of a cell's value the same way; the table goes to stdout or to `-o OUT`, and nothing matched is the
+exit code 1 with the column named on stderr.
 
 File → Repair records from a patch file… opens the window that answers before it writes (see
 [FEATURES.md](FEATURES.md)); its dialog picks several patch files, and **Add files…** joins more

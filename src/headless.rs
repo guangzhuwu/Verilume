@@ -165,16 +165,20 @@ COMMAND --help (or -h) prints only that command's part of this help;
         records that agree instead of only counting them.
         Exit code 0 when the records agree, 1 when one differs, 2 for an error.
   csv FILE cut COLS | drop COLS | sort --by COL [--desc] | where COND... |
-           stats COL | group COL [--sum COL]
-           [-o OUT] [--delimiter X] [--no-header]
+           stats COL | group COL [--sum COL] | replace COL PATTERN REPLACEMENT
+           [-i] [-w] [-E] [-o OUT] [--delimiter X] [--no-header]
         The table view's column tools, streamed: keep or delete columns, sort
         rows (files up to 1 GB), keep the rows where every condition holds
         (col=v, col!=v, col~v contains, col>n, col<n; or col eq|ne|has|gt|lt v,
         col empty, col nonempty — quote > and < for cmd.exe), a column's
-        statistics, or rows per value. Columns are header names or 1-based
-        numbers; --delimiter , ; | or tab. A column with more distinct values
-        than the count holds is said on stderr, since its rows per value are
-        then a part of the file.
+        statistics, rows per value, or PATTERN changed in one column's values
+        and nowhere else, which is what a header's menu does in the window.
+        replace asks -i, -w and -E of a cell's value rather than of the line
+        around it, so a ^ or $ reaches the value's own start and end, and its
+        exit code is 1 when no cell changed. Columns are header names or
+        1-based numbers; --delimiter , ; | or tab. A column with more distinct
+        values than the count holds is said on stderr, since its rows per value
+        are then a part of the file.
   replace [-i] [-w] [-E] PATTERN REPLACEMENT FILE [-o OUT | --in-place [--bak] [--force]]
   replace [-i] [-w] [-E] PATTERN REPLACEMENT -r DIR --in-place
           [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--bak] [--force]
@@ -2063,7 +2067,17 @@ fn parse_conds(tokens: &[String], col: &dyn Fn(&str) -> Res<usize>) -> Res<Vec<c
 fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--no-header", "--header", "--desc"],
+        &[
+            "--no-header",
+            "--header",
+            "--desc",
+            "-i",
+            "--ignore-case",
+            "-w",
+            "--word",
+            "-E",
+            "--regex",
+        ],
         &[
             "-o",
             "--output",
@@ -2076,7 +2090,11 @@ fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
     )?;
     let (file, op, rest) = match &a.rest[..] {
         [file, op, rest @ ..] => (file, op.as_str(), rest),
-        _ => return fail("needs FILE and an operation (cut, drop, sort, where, stats, group)"),
+        _ => {
+            return fail(
+                "needs FILE and an operation (cut, drop, sort, where, stats, group, replace)",
+            )
+        }
     };
     let (buf, _) = open(Path::new(file))?;
     let mut g = table_of(&buf, file, &a)?;
@@ -2235,8 +2253,35 @@ fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
             }
             Ok(0)
         }
+        "replace" => {
+            let [name, pattern, with] = rest else {
+                return fail("replace needs COL, PATTERN and REPLACEMENT");
+            };
+            let rw = csv::Rewrite::ReplaceColumn {
+                col: col(name)?,
+                query: query(&a, pattern),
+                with: with.to_string(),
+                header: g.header,
+            };
+            let mut cells = 0;
+            with_output(to, out, |w| {
+                cells = csv::rewrite_to(&buf, d, &rw, &mut &mut *w, &cancel, None)?
+                    .map(|s| s.count)
+                    .unwrap_or(0);
+                Ok(())
+            })?;
+            // The table is what stdout holds, so the count that decides the exit code is said where
+            // a script reading the pipe cannot trip over it.
+            if cells == 0 {
+                let _ = writeln!(
+                    err,
+                    "bigtext csv replace: no value of {name} matched {pattern}"
+                );
+            }
+            Ok(if cells > 0 { 0 } else { 1 })
+        }
         _ => fail(format!(
-            "unknown csv operation {op} (cut, drop, sort, where, stats, group)"
+            "unknown csv operation {op} (cut, drop, sort, where, stats, group, replace)"
         )),
     }
 }
@@ -8215,6 +8260,90 @@ mod tests {
         assert_eq!(
             run_args(&["csv", &semi, "cut", "b", "--delimiter", "|"]).1,
             "b\n2\n"
+        );
+    }
+
+    #[test]
+    fn csv_replace_in_one_column() {
+        let d = tempfile::tempdir().unwrap();
+        let t = file(
+            &d,
+            "s.csv",
+            b"id,city,amount\n1,Tashkent,120\n2,Bukhara,80\n3,,40\n",
+        );
+        // One column's values, the rest of the table as it was written.
+        assert_eq!(
+            run_args(&["csv", &t, "replace", "city", "Tashkent", "Tash"]),
+            (
+                0,
+                "id,city,amount\n1,Tash,120\n2,Bukhara,80\n3,,40\n".into(),
+                String::new(),
+            )
+        );
+        // A pattern that finds the column in no row is said, not left to read as work done.
+        let (code, out, err) = run_args(&["csv", &t, "replace", "city", "zz", "yy"]);
+        assert_eq!(code, 1);
+        assert!(out.contains("1,Tashkent,120"), "{out}");
+        assert!(err.contains("no value of city"), "{err}");
+        // The header names the column instead of being one of its rows.
+        let (code, out, _) = run_args(&["csv", &t, "replace", "id", "id", "X"]);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.starts_with("id,city,amount\n"), "{out}");
+        // An empty cell takes a fill, and `^` / `$` are the value's own ends rather than the
+        // line's, which is what a row's third field being empty would otherwise hide.
+        assert_eq!(
+            run_args(&["csv", &t, "replace", "city", "^$", "NOWHERE", "-E"]).1,
+            "id,city,amount\n1,Tashkent,120\n2,Bukhara,80\n3,NOWHERE,40\n"
+        );
+        // Case, and a group of the cell's own match.
+        assert_eq!(
+            run_args(&["csv", &t, "replace", "city", "TASHKENT", "T", "-i"]).1,
+            "id,city,amount\n1,T,120\n2,Bukhara,80\n3,,40\n"
+        );
+        let names = file(&d, "n.csv", b"name\nann tson\nbo cov\n");
+        assert_eq!(
+            run_args(&[
+                "csv",
+                &names,
+                "replace",
+                "name",
+                r"(\w+)\s+(\w+)",
+                "$2 $1",
+                "-E"
+            ])
+            .1,
+            "name\ntson ann\ncov bo\n"
+        );
+        // Whole word, of the value: a longer word beside it is not reached into.
+        let words = file(&d, "w.csv", b"t\nhitting hit\n");
+        assert_eq!(
+            run_args(&["csv", &words, "replace", "t", "hit", "X", "-w"]).1,
+            "t\nhitting X\n"
+        );
+        // A changed cell is spelled from its value again, so a comma in the replacement cannot
+        // divide the record, and the cell beside it keeps the bytes it had.
+        let q = file(&d, "q.csv", b"a,b\nx,\"y, z\"\n");
+        assert_eq!(
+            run_args(&["csv", &q, "replace", "a", "x", "p,q"]).1,
+            "a,b\n\"p,q\",\"y, z\"\n"
+        );
+        // A number counts the columns from 1, and --no-header makes the first row a row.
+        let h = file(&d, "h.csv", b"1,a\n2,b\n");
+        assert_eq!(
+            run_args(&["csv", &h, "replace", "2", "b", "B", "--no-header"]).1,
+            "1,a\n2,B\n"
+        );
+        let semi = file(&d, "p.txt", b"a|b\n1|2\n");
+        assert_eq!(
+            run_args(&["csv", &semi, "replace", "b", "2", "9", "--delimiter", "|"]).1,
+            "a|b\n1|9\n"
+        );
+        // What the command refuses: the wrong number of words, and a column the file does not have.
+        assert_eq!(run_args(&["csv", &t, "replace", "city", "only"]).0, 2);
+        let (code, _, err) = run_args(&["csv", &t, "replace", "nope", "a", "b"]);
+        assert!(
+            code == 2 && err.contains("the columns are id, city, amount"),
+            "{err}"
         );
     }
 

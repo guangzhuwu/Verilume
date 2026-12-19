@@ -517,6 +517,14 @@ All notable changes to BigText. Each release on
   projects whose files are still where they were are offered in the menu to get back to. The same file
   named on the command line, or dropped onto the window, opens that work rather than the text of the
   file, which **File → Open** still reads as any other.
+- **Replacing in one column from a script** (`bigtext-cli csv FILE replace COL PATTERN REPLACEMENT
+  [-i] [-w] [-E] [-o OUT]`): the same rewrite the header's menu does, on a file of any size and
+  without a window. The pattern is asked of a cell's value rather than of the line around it, so
+  `^` and `$` reach the value's own ends and `-w` will not reach into a longer word beside it, and a
+  column the pattern finds nothing in leaves the exit code 1 and says the column's name on stderr
+  rather than returning a table that looks like a run that did something. The other columns keep
+  their bytes; a cell that changed is quoted again from its value, so a comma or a quote in the
+  replacement cannot split the record.
 
 ### Changed
 
