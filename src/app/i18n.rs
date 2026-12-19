@@ -275,6 +275,7 @@ mod tests {
         "app" / "toolbar.rs",
         "app" / "time_link.rs",
         "app" / "text_menu.rs",
+        "app" / "sort_column.rs",
         "app" / "text_tools.rs",
         "app" / "time_range.rs",
         "app" / "timeline.rs",

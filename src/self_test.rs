@@ -16860,6 +16860,147 @@ r-2
             }),
         );
         s(
+            "text: sort by column writes the order the dialog previewed, by the field named, and one undo takes the whole of it back",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let name = "sort-column.csv";
+                // A header whose column holds the word `size` and a line whose column holds `nope`:
+                // neither is a number, so both stand at the end of the numeric sort whichever way it
+                // runs. A whole-line order could not tell them apart, and a sort that reversed their
+                // place would put the lines that answer no question first.
+                let fixture = "name,size,day\nbob,9,x\nann,10,y\ncid,1,z\nzed,nope,q\n";
+                let by_size = "cid,1,z\nbob,9,x\nann,10,y\nzed,nope,q\nname,size,day\n";
+                let back = "ann,10,y\nbob,9,x\ncid,1,z\nname,size,day\nzed,nope,q\n";
+                let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    app.run(&ctx, Cmd::SortColumn);
+                    if !app.sort_col.open {
+                        return Step::Fail("the command left the dialog shut".into());
+                    }
+                    app.sort_col.field = 2;
+                    app.sort_col.sep = ',';
+                    app.sort_col.typed = ",".into();
+                    app.sort_col.numbers = true;
+                    // The preview is the answer rather than a drawing of an answer: the column it
+                    // shows on the right is the order the write is about to put in the file.
+                    let view = app.sort_preview();
+                    let shown: Vec<&str> = view.iter().map(|(_, a)| a.as_str()).collect();
+                    let want: Vec<&str> = by_size.lines().collect();
+                    if shown != want {
+                        return Step::Fail(format!("the preview said {shown:?}, the write gives {want:?}"));
+                    }
+                    app.sort_the_lines();
+                    if app.sort_col.open {
+                        return Step::Fail("the write left the dialog open".into());
+                    }
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if whole(app) != by_size {
+                        return if over(c, 15) {
+                            Step::Fail(format!("the sort left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if let Some(e) = app.test_take_error() {
+                        return Step::Fail(format!("the sort errored: {e}"));
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // The order turned the other way, with the lines the column says nothing about
+                    // still at the end of it.
+                    app.run(&ctx, Cmd::SortColumn);
+                    app.sort_col.reverse = true;
+                    app.sort_the_lines();
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if whole(app) != back {
+                        return if over(c, 15) {
+                            Step::Fail(format!("the reversed sort left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 5;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the second undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.sort_col.reverse = false;
+                    app.run(&ctx, Cmd::SortColumn);
+                    // A separator typed rather than clicked is the separator the sort uses, which is
+                    // the only way to order a file cut at something no button shows. The frame that
+                    // draws the dialog reads the field; nothing else has been asked for yet.
+                    app.sort_col.typed = "|".into();
+                    c.mark = 6;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 6 {
+                    let took = app.sort_col.sep == '|';
+                    app.sort_col.open = false;
+                    app.sort_col.sep = ',';
+                    app.sort_col.typed = ",".into();
+                    let wrote = whole(app) == fixture;
+                    app.sort_col = Default::default();
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    let id = app
+                        .docs
+                        .iter()
+                        .find(|d| {
+                            d.path.as_deref().and_then(|p| p.file_name())
+                                == Some(std::ffi::OsStr::new(name))
+                        })
+                        .map(|d| d.id);
+                    if let Some(id) = id {
+                        app.close_tab(id, true);
+                    }
+                    return check(
+                        took && wrote && error.is_none() && !confirm,
+                        format!("typed separator {took}, text untouched {wrote}, error {error:?}, confirm {confirm}"),
+                    );
+                }
+                Step::Fail(format!("mark {}", c.mark))
+            }),
+        );
+        s(
             "search in a block: the Sel toggle keeps Find next, the counter, Find All and Replace All inside the region that was selected",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

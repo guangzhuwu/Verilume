@@ -295,6 +295,16 @@ pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
     })
 }
 
+/// Lines of `text` in the order `spec` gives them, with its own line breaks kept. The comparison is
+/// the sorting engine's own, so a selection ordered in the window takes the same shape as the same
+/// lines ordered through temporary runs, and the column rules live in one place.
+pub fn sort_lines_by(text: &str, spec: &crate::extsort::SortSpec) -> String {
+    let (lines, eol, trailing) = split_lines(text);
+    let mut v = lines;
+    v.sort_by(|a, b| crate::extsort::compare_lines(spec, a, b));
+    join(&v, eol, trailing)
+}
+
 /// A decoding or encoding of `text`: the bytes it gives (decoded bytes need not be text).
 pub fn codec_apply(op: Op, text: &str) -> Result<Vec<u8>, String> {
     use crate::codec;
@@ -848,5 +858,54 @@ mod tests {
         assert!(json_format("[1", None, "\n")
             .unwrap_err()
             .contains("not closed"));
+    }
+
+    #[test]
+    fn a_sort_of_text_takes_the_engines_order() {
+        use crate::extsort::{Key, SortSpec};
+        let log = "ssh,9,denied\r\nftp,40,ok\r\nssh,7,timeout\r\n";
+        let col = |f: usize| Key { field: f, sep: ',' };
+        // The breaks are the text's own, with or without the last one, and the column decides.
+        assert_eq!(
+            sort_lines_by(
+                log,
+                &SortSpec {
+                    key: Some(col(1)),
+                    ..Default::default()
+                }
+            ),
+            "ftp,40,ok\r\nssh,7,timeout\r\nssh,9,denied\r\n"
+        );
+        assert_eq!(
+            sort_lines_by(
+                log,
+                &SortSpec {
+                    key: Some(col(2)),
+                    numeric: true,
+                    ..Default::default()
+                }
+            ),
+            "ssh,7,timeout\r\nssh,9,denied\r\nftp,40,ok\r\n"
+        );
+        // A line the column cannot be found in stands at the end, reversed or not, which is what the
+        // engine says on disk; the same text with no final break keeps that shape.
+        let ragged = "a,5\nb\nc,1\n";
+        let by_size = SortSpec {
+            key: Some(col(2)),
+            ..Default::default()
+        };
+        assert_eq!(sort_lines_by(ragged, &by_size), "c,1\na,5\nb\n");
+        assert_eq!(
+            sort_lines_by(
+                ragged,
+                &SortSpec {
+                    reverse: true,
+                    ..by_size
+                }
+            ),
+            "a,5\nc,1\nb\n"
+        );
+        assert_eq!(sort_lines_by("only\n", &SortSpec::default()), "only\n");
+        assert_eq!(sort_lines_by("b\na", &SortSpec::default()), "a\nb");
     }
 }

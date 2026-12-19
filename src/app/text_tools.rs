@@ -15,6 +15,71 @@ use super::{BigTextApp, Msg};
 /// Text operations work in memory on at most this much text.
 pub const TEXT_OP_MAX: u64 = 64 * 1024 * 1024;
 
+/// What a text job was asked to do: one of the operations the menus and macros name, or a sort by
+/// the column a dialog collected. Both read the text, change it and come back with bytes, so they
+/// share the worker, the single undo step and the notice that follows.
+#[derive(Clone, Copy)]
+pub enum Job {
+    Op(Op),
+    Column(bigtext::extsort::SortSpec),
+}
+
+impl Job {
+    /// What it is called, for the status line and the notice.
+    pub fn name(self) -> &'static str {
+        match self {
+            Job::Op(op) => op.name(),
+            Job::Column(_) => "Sort by column",
+        }
+    }
+
+    /// The rule a sort through temporary runs would use, which is what a document too big for memory
+    /// gets: the operations that order lines, and the column the dialog collected. `None` for a
+    /// change that can be made a piece at a time instead.
+    pub fn sort_spec(self) -> Option<bigtext::extsort::SortSpec> {
+        use bigtext::extsort::{SortMode, SortSpec};
+        match self {
+            Job::Column(spec) => Some(spec),
+            Job::Op(Op::SortAsc) => Some(SortSpec::default()),
+            Job::Op(Op::SortDesc) => Some(SortSpec {
+                reverse: true,
+                ..SortSpec::default()
+            }),
+            Job::Op(Op::SortNumeric) => Some(SortSpec {
+                numeric: true,
+                ..SortSpec::default()
+            }),
+            Job::Op(Op::Unique) => Some(SortSpec {
+                mode: SortMode::Unique,
+                ..SortSpec::default()
+            }),
+            _ => None,
+        }
+    }
+
+    /// The outcome of running it on `text`, which the worker reads in the document's own encoding.
+    fn run(
+        self,
+        text: &str,
+        codec: bigtext::encoding::Codec,
+        crlf: bool,
+        original: &[u8],
+    ) -> Result<Outcome, String> {
+        let out = match self {
+            Job::Op(op) if op.is_codec_op() => return judge(op, text, codec, crlf, original),
+            Job::Op(op) => textops::apply(op, text, bigtext::text::rows::TAB_WIDTH)?,
+            // The sorting engine's own comparison, so that a selection and a file of any size, which
+            // goes through temporary runs, give the same order.
+            Job::Column(spec) => textops::sort_lines_by(text, &spec),
+        };
+        Ok(if out == text {
+            Outcome::Unchanged
+        } else {
+            Outcome::Replace(codec.encode(&out))
+        })
+    }
+}
+
 /// What a text operation came to.
 pub enum Outcome {
     Replace(Vec<u8>),
@@ -31,7 +96,8 @@ pub enum Outcome {
 pub struct TextOpDone {
     pub doc: u64,
     pub version: u64,
-    pub op: Op,
+    /// What was asked of the worker.
+    pub ask: Job,
     pub range: Range<u64>,
     /// Which sending of `text_op` this answers, so that a play of a macro knows the step it waits for
     /// came back rather than some other answer.
@@ -41,7 +107,8 @@ pub struct TextOpDone {
 
 /// A decoded result in a window (Copy, Open in a new tab).
 pub struct TextResult {
-    pub op: Op,
+    /// What was done to it, for the title.
+    pub name: &'static str,
     pub text: String,
     pub bytes: Vec<u8>,
     pub binary: bool,
@@ -162,29 +229,31 @@ impl BigTextApp {
                 }
             },
         };
+        self.change_text(Job::Op(op), range);
+    }
+
+    /// Runs `ask` over `range`: on a worker as one undoable edit when the text fits in memory, and
+    /// through the file on disk when it does not, which is the only way a document of any size can be
+    /// sorted at all. The dialog's column rule arrives here as [`Job::Column`], so the two paths that
+    /// an operation from the menu takes are the paths a sort by column takes too.
+    pub(crate) fn change_text(&mut self, ask: Job, range: Range<u64>) {
+        let Some(d) = self.docs.get(self.active) else {
+            return;
+        };
         if range.end - range.start > TEXT_OP_MAX {
             let whole = range.start <= d.min_caret() && range.end == d.buf.len();
-            if matches!(
-                op,
-                Op::SortAsc | Op::SortDesc | Op::SortNumeric | Op::Unique
-            ) && whole
-                && d.path.is_some()
-            {
+            // A whole document of a file is what temporary runs can sort; a selection is not.
+            let spec = if whole && d.path.is_some() {
+                ask.sort_spec()
+            } else {
+                None
+            };
+            if let Some(spec) = spec {
                 // Sorted on disk through temporary runs.
-                let spec = bigtext::extsort::SortSpec {
-                    reverse: op == Op::SortDesc,
-                    numeric: op == Op::SortNumeric,
-                    mode: if op == Op::Unique {
-                        bigtext::extsort::SortMode::Unique
-                    } else {
-                        bigtext::extsort::SortMode::Sort
-                    },
-                    ..Default::default()
-                };
-                let what = if op == Op::Unique {
-                    tr("The lines are sorted and each kept once")
-                } else {
-                    tr("The lines are sorted")
+                let what = match ask {
+                    Job::Column(_) => tr("The lines are ordered by the column you named"),
+                    Job::Op(Op::Unique) => tr("The lines are sorted and each kept once"),
+                    _ => tr("The lines are sorted"),
                 };
                 let message = format!(
                     "{}{}",
@@ -203,37 +272,42 @@ impl BigTextApp {
                         });
                 let doc = d.id;
                 self.confirm = Some(super::Confirm {
-                    title: tr(op.name()).into(),
+                    title: tr(ask.name()).into(),
                     message,
                     action: super::ConfirmAction::SortOnDisk { doc, spec, eol },
                     checkbox: Some((tr("Keep a backup (.bak)").into(), true)),
                 });
                 return;
             }
-            if !op.streams() {
-                self.error = Some(trf("Sorting a selection works on up to {size}; with nothing selected the whole document is sorted on disk.", &[("size", &human_bytes(TEXT_OP_MAX))]));
-            } else if d.path.is_none() {
-                self.error = Some(trf(
-                    "Text over {size} is changed on disk: save the document to a file first.",
-                    &[("size", &human_bytes(TEXT_OP_MAX))],
-                ));
-            } else {
-                // Too large to change in memory: written to a new file that replaces this one.
-                let message = format!(
-                    "{}{}",
-                    trf(
-                        "{op} on {size}: the result is written to a new file that atomically replaces “{file}”; undo will not be available.",
-                        &[("op", tr(op.name())), ("size", &human_bytes(range.end - range.start)), ("file", &d.title)]
-                    ),
-                    if d.is_modified() { tr(" Your unsaved edits are included.") } else { "" }
-                );
-                let doc = d.id;
-                self.confirm = Some(super::Confirm {
-                    title: tr(op.name()).into(),
-                    message,
-                    action: super::ConfirmAction::TextOpOnDisk { doc, op, range },
-                    checkbox: Some((tr("Keep a backup (.bak)").into(), true)),
-                });
+            let too_big = trf("Sorting a selection works on up to {size}; with nothing selected the whole document is sorted on disk.", &[("size", &human_bytes(TEXT_OP_MAX))]);
+            match ask {
+                // A sort cannot be made a piece at a time: the last line can belong first.
+                Job::Column(_) => self.error = Some(too_big),
+                Job::Op(op) if !op.streams() => self.error = Some(too_big),
+                Job::Op(_) if d.path.is_none() => {
+                    self.error = Some(trf(
+                        "Text over {size} is changed on disk: save the document to a file first.",
+                        &[("size", &human_bytes(TEXT_OP_MAX))],
+                    ));
+                }
+                Job::Op(op) => {
+                    // Too large to change in memory: written to a new file that replaces this one.
+                    let message = format!(
+                        "{}{}",
+                        trf(
+                            "{op} on {size}: the result is written to a new file that atomically replaces “{file}”; undo will not be available.",
+                            &[("op", tr(ask.name())), ("size", &human_bytes(range.end - range.start)), ("file", &d.title)]
+                        ),
+                        if d.is_modified() { tr(" Your unsaved edits are included.") } else { "" }
+                    );
+                    let doc = d.id;
+                    self.confirm = Some(super::Confirm {
+                        title: tr(ask.name()).into(),
+                        message,
+                        action: super::ConfirmAction::TextOpOnDisk { doc, op, range },
+                        checkbox: Some((tr("Keep a backup (.bak)").into(), true)),
+                    });
+                }
             }
             return;
         }
@@ -243,7 +317,7 @@ impl BigTextApp {
         let waker = self.waker.clone();
         self.text_job += 1;
         let job = self.text_job;
-        self.search.status = trf("{op}…", &[("op", tr(op.name()))]);
+        self.search.status = trf("{op}…", &[("op", tr(ask.name()))]);
         jobs::spawn("text-op", move || {
             let result = (|| {
                 let bytes = snap
@@ -253,20 +327,12 @@ impl BigTextApp {
                 if snap.codec.encode(&text) != *bytes {
                     return Err(trf("The text contains bytes that are not valid {enc}; the operation would change them.", &[("enc", snap.codec.enc.name())]));
                 }
-                if op.is_codec_op() {
-                    return judge(op, &text, snap.codec, crlf, &bytes);
-                }
-                let out = textops::apply(op, &text, bigtext::text::rows::TAB_WIDTH)?;
-                Ok(if out != text {
-                    Outcome::Replace(snap.codec.encode(&out))
-                } else {
-                    Outcome::Unchanged
-                })
+                ask.run(&text, snap.codec, crlf, &bytes)
             })();
             let _ = tx.send(Msg::TextOp(Box::new(TextOpDone {
                 doc,
                 version,
-                op,
+                ask,
                 range,
                 job,
                 result,
@@ -294,12 +360,15 @@ impl BigTextApp {
                 d.edit(r.range, &bytes, EditKind::Other);
                 d.select(start, start + bytes.len() as u64);
                 self.notify(
-                    trf("{op}: done (Ctrl+Z undoes it).", &[("op", tr(r.op.name()))]),
+                    trf(
+                        "{op}: done (Ctrl+Z undoes it).",
+                        &[("op", tr(r.ask.name()))],
+                    ),
                     None,
                 );
             }
             Ok(Outcome::Unchanged) => self.notify(
-                trf("{op}: nothing to change.", &[("op", tr(r.op.name()))]),
+                trf("{op}: nothing to change.", &[("op", tr(r.ask.name()))]),
                 None,
             ),
             Ok(Outcome::Show {
@@ -308,7 +377,7 @@ impl BigTextApp {
                 binary,
             }) => {
                 self.text_result = Some(TextResult {
-                    op: r.op,
+                    name: r.ask.name(),
                     text,
                     bytes,
                     binary,
@@ -338,6 +407,12 @@ impl BigTextApp {
                         self.text_op(op);
                         ui.close();
                     }
+                    // Sorting by one field of the line belongs beside the sorts of the whole line:
+                    // it is the same engine asked about a column instead of the first byte.
+                    if op == Op::CountDuplicates && ui.button(tr("Sort by column…")).clicked() {
+                        self.open_sort_column();
+                        ui.close();
+                    }
                 }
             });
         });
@@ -349,7 +424,7 @@ impl BigTextApp {
         let Some(r) = &self.text_result else { return };
         let mut open = true;
         let (mut copy, mut new_tab) = (false, false);
-        egui::Window::new(trf("{op}: the result", &[("op", tr(r.op.name()))]))
+        egui::Window::new(trf("{op}: the result", &[("op", tr(r.name))]))
             .open(&mut open)
             .default_size([560.0, 360.0])
             .show(ctx, |ui| {

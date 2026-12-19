@@ -198,7 +198,12 @@ fn text_items(ui: &mut Ui, d: &Document, m: &mut Items) {
     m.submenu(ui, "Encode / decode", edit, ops(Op::is_codec_op));
     m.submenu(ui, "Bookmarks", true, Cmd::BOOKMARKS);
     m.submenu(ui, "Folding", true, Cmd::FOLDING);
-    m.submenu(ui, "Sort lines", edit, ops(Op::is_line_op));
+    m.submenu(
+        ui,
+        "Sort lines",
+        edit,
+        ops(Op::is_line_op).chain(std::iter::once(Cmd::SortColumn)),
+    );
 }
 
 /// `table`: a row of the table view, which has no paste.

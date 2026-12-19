@@ -79,6 +79,9 @@ pub enum Cmd {
     Complete,
     /// Edit → Insert date/time…: the clock written in a format of the person's own.
     InsertTime,
+    /// Edit → Text → Sort by column…: the order taken from one field of each line rather than from
+    /// its first byte, which is `sort -k` for the file on screen.
+    SortColumn,
     CopyFileLine,
     ToggleBookmark,
     NextBookmark,
@@ -258,7 +261,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 167] = [
+    pub const ALL: [Cmd; 168] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -319,6 +322,7 @@ impl Cmd {
         Cmd::ToggleComment,
         Cmd::Complete,
         Cmd::InsertTime,
+        Cmd::SortColumn,
         Cmd::CopyFileLine,
         Cmd::ToggleBookmark,
         Cmd::NextBookmark,
@@ -531,6 +535,7 @@ impl Cmd {
             Cmd::ToggleComment => "Toggle comment",
             Cmd::Complete => "Complete word",
             Cmd::InsertTime => "Insert date/time…",
+            Cmd::SortColumn => "Sort by column…",
             Cmd::CopyFileLine => "Copy file:line",
             Cmd::ToggleBookmark => "Toggle bookmark",
             Cmd::NextBookmark => "Next bookmark",
@@ -732,6 +737,7 @@ impl Cmd {
             | Cmd::MacroPlayAll
             | Cmd::Complete
             | Cmd::InsertTime
+            | Cmd::SortColumn
             | Cmd::Text(_) => "Edit",
             Cmd::Find
             | Cmd::Replace
@@ -1216,6 +1222,7 @@ impl BigTextApp {
             Cmd::CopyFileLine => self.copy_file_line(ctx),
             Cmd::Complete => self.open_complete(),
             Cmd::InsertTime => self.open_insert_time(),
+            Cmd::SortColumn => self.open_sort_column(),
             // Over a block, the mark lands on every line the selection touches.
             Cmd::ToggleBookmark => self.toggle_bookmark_lines(),
             Cmd::NextBookmark => doc(self).into_iter().for_each(|d| d.goto_bookmark(true)),
@@ -1661,6 +1668,8 @@ impl BigTextApp {
             Cmd::Text(_) | Cmd::ToggleComment | Cmd::Complete | Cmd::InsertTime => {
                 d.is_some_and(|d| d.editable())
             }
+            // The dialog only writes, so a document that takes no edit has nothing to ask it for.
+            Cmd::SortColumn => d.is_some_and(|d| d.editable()),
             // Stopping a recording is always within reach; starting one wants a file to change, and a
             // play already in progress holds the document.
             Cmd::MacroRecord => {

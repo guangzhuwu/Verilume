@@ -7,6 +7,31 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Sort by column in the window** (**Edit → Text → Sort by column…**): the same column rule the
+  command line learned, asked of a selection or the whole document through a dialog, which is what
+  the column sorts of EmEditor and UltraEdit are — a listing of `name,size,day` ordered by the size
+  column comes out 1, 9, 10 rather than 10, 9, `name`, because a byte order reads `1` before `9`
+  and the header before both. The dialog asks for the column counted from 1 and the separator,
+  offered as buttons for the machine-written ones (`,`, `;`, a tab, `|`, a space, the last two shown
+  as ⇥ and ␣ so they are not two blanks of different widths) with a field for one of somebody's own;
+  **Numbers in the column** reads the field for a number, **Match case** decides whether A and a are
+  one letter, and **Reverse the order** turns the run around. A preview of the first twelve lines,
+  before and after side by side, answers under the current settings, so the order on the screen is
+  the order the edit will write, and the edit itself is one undo step. Lines whose field is missing
+  stand at the end in both directions and equal fields are settled by the whole line, because
+  ordering a log by its level column and letting the machine decide the ties differently on two runs
+  is how a comparison stops meaning anything. A whole document of a saved file over the in-memory
+  cap is not refused but sorted through temporary runs on disk behind the same question the
+  whole-line sorts ask, with the same optional `.bak`; a *selection* that big is refused, since the
+  merge has no answer for a block cut out of the middle of a file. The order is decided in one place
+  — the sorting engine's own comparison, reached from the text through `compare_lines` — so the
+  preview, the in-memory edit and the on-disk runs cannot answer three different ways, and a unit
+  test sorts a fixture both in memory and through runs of one line each under seven settings and
+  requires the two to agree. A self-test step opens the dialog, reads the preview for the second
+  column with numbers on, applies it, checks the text is what the preview promised, takes it back
+  with one Ctrl+Z, reverses and applies again, undoes, and shows that typing a separator sets the
+  column separator without the text moving. It has no key of its own: it is a dialog, and dialogs are
+  outside the recorded macros for the same reason the rename dialogs are.
 - **A sort that reads one column** (`bigtext-cli sort -k FIELD [-t SEP]`): the lines of a log, a
   `df`-style listing or a comma file are ordered by the field that matters rather than by their first
   byte, which is what `sort -k` has always meant and what the whole-line sort cannot answer — a column

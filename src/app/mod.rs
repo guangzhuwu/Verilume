@@ -93,6 +93,7 @@ pub mod search_panel;
 pub mod sessions;
 pub mod share;
 pub mod shell;
+pub mod sort_column;
 pub mod sql_dump;
 pub mod status_bar;
 pub mod symbols;
@@ -555,6 +556,8 @@ pub struct BigTextApp {
     pub run_cmd: run_command::RunCommandUi,
     /// Edit → Insert date/time…: the format to write the clock in, and whose clock.
     pub insert_time: insert_date::InsertTimeUi,
+    /// Edit → Text → Sort by column…: which field of the line decides the order.
+    pub sort_col: sort_column::SortColUi,
     pub saved_ui: saved_searches::SavedUi,
     /// Edit → Macros: what the recorder gathered and how often a play runs it.
     pub macro_ui: macros::Recorder,
@@ -1145,6 +1148,7 @@ impl BigTextApp {
             merge: merge_logs::MergeUi::default(),
             run_cmd: Default::default(),
             insert_time: Default::default(),
+            sort_col: Default::default(),
             saved_ui: saved_searches::SavedUi::default(),
             macro_ui: macros::Recorder::default(),
             text_job: 0,
@@ -3749,6 +3753,7 @@ impl eframe::App for BigTextApp {
         self.merge_window(&ctx);
         self.run_command_window(&ctx);
         self.insert_time_window(&ctx);
+        self.sort_column_window(&ctx);
         self.find_in_files_window(&ctx);
         self.replace_in_files_window(&ctx);
         self.folder_compare_window(&ctx);

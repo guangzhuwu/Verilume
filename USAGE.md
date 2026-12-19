@@ -657,6 +657,23 @@ with the cap named, and so is one whose lines hold bytes the document's own enco
 because writing into those would change the text you did not ask about; a block of nothing but blanks is
 refused too, with the dialog left open for you to change the selection.
 
+**Edit → Text → Sort by column…** orders the lines of the selection, or of the whole document, by the
+field at one position in each line instead of by its first bytes — the column sorts of EmEditor and
+UltraEdit, and `sort -k` on the command line. *Column* counts the fields from 1 and *Separator* is the
+character between them: click one of `,` `;` ⇥ `|` ␣, or type your own, and a separator nobody types
+stays behind as the mark rather than a blank you cannot tell from the other. **Numbers in the column**
+reads the field for a number so that 9 sizes comes out 1, 9, 10 rather than 1, 10, 9; **Match case**
+leaves A and a as different letters, which a mixed-case listing usually does not want; **Reverse the
+order** turns the run around. The dialog shows the first twelve lines before and after side by side
+under whatever you have set, so the order you accept is the order you saw, and pressing **Sort by
+column** writes it as one undo step. Lines the field cannot be found in go last whichever way the run
+goes, and lines with the same field are settled by the whole line, so two runs over the same listing
+answer the same way. The order is the sorting engine's own rule, the one `bigtext-cli sort -k` uses,
+and a whole document of a saved file that is too big for memory is ordered through temporary runs on
+disk behind the same question the whole-line sorts ask, with the same optional `.bak`; a *selection*
+that big is refused with the size named, because there is no merge answer for a block cut out of the
+middle of a file.
+
 **View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,
 dimmed, so the letters keep their columns — the unprintable escape stands as the caret `cat -v`

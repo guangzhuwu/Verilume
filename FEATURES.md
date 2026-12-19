@@ -228,7 +228,8 @@ keyboard shortcuts.
   zero padding, hex) or the same text, on the block's rows or down to the end of the file as a
   rewrite on disk. Works without word wrap, up to 10,000 rows in the editor.
 - **Text operations** (Edit → Text) on the selection, or on the whole document up to 64 MB:
-  sort lines (A→Z, Z→A, by leading number), reverse, remove duplicate lines, UPPER / lower
+  sort lines (A→Z, Z→A, by leading number, or by one column through **Sort by column…**), reverse,
+  remove duplicate lines, UPPER / lower
   case, trim trailing whitespace, tabs ↔ spaces, and JSON pretty-print / minify (token by
   token: key order, numbers and escapes stay as written; JSON Lines stay one value per line).
   Runs on a worker and is one undo step. Above 64 MB, case, trimming, tabs and JSON formatting
@@ -242,7 +243,10 @@ keyboard shortcuts.
   `df`-style listing: fields count from 1, they are cut at **-t** (a single character, `tab` for a tab,
   and blanks otherwise, where a run of spaces or tabs separates one field from the next), `-n` reads the
   column for a number so ten comes after three, and a line without that column stands at the end of the
-  run whichever way it goes.
+  run whichever way it goes. In the window the same rule is **Edit → Text → Sort by column…**: the
+  column is counted from 1 and the separator is clicked (`,` `;` ⇥ `|` ␣) or typed, with a twelve-line
+  before-and-after preview of the order it will write, and a whole document too big for memory is
+  sorted through temporary runs on disk behind the same question the whole-line sorts ask.
 - **Run a command on the text** (Edit → Run command on selection…, Ctrl+Shift+R): `sort | uniq
   -c`, `jq .` or `python fix.py` gets the selection or the document on its standard input, and
   its output replaces the selection (one undo step), opens in a new tab or only its exit code is

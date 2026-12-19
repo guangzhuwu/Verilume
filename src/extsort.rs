@@ -143,6 +143,20 @@ fn compare(codec: &Codec, spec: &SortSpec, a: &[u8], b: &[u8]) -> Ordering {
     }
 }
 
+/// Text that is already decoded, so that [`compare_lines`] answers through the very `compare` a
+/// file's raw lines go through instead of a second reading of the rule.
+const TEXT_CODEC: Codec = Codec {
+    enc: crate::encoding::Encoding::Utf8,
+    nl: crate::encoding::NlByte::Lf,
+    bom_len: 0,
+};
+
+/// How two lines of text compare under `spec`. The window sorts a selection with this, so what a
+/// person sees in the preview is the answer the same lines get from a sort through temporary runs.
+pub fn compare_lines(spec: &SortSpec, a: &str, b: &str) -> Ordering {
+    compare(&TEXT_CODEC, spec, a.as_bytes(), b.as_bytes())
+}
+
 fn write_record(w: &mut impl Write, b: &[u8]) -> io::Result<()> {
     w.write_all(&(b.len() as u32).to_le_bytes())?;
     w.write_all(b)
@@ -728,5 +742,54 @@ mod tests {
             .collect::<Vec<_>>(),
             ["cid,1,z", "ann,10,y", "bob,3,x"]
         );
+    }
+
+    /// What [`compare_lines`] says about two lines is what the runs say about the whole file, which is
+    /// the promise the sort-by-column dialog makes when it shows its preview before it writes.
+    #[test]
+    fn the_order_of_text_agrees_with_the_order_of_the_runs() {
+        let text = "zed,4,b\nann,4,a\nmike,2,c\nbob,x\nkim,10,y\n";
+        let col = |field: usize| Key { field, sep: ',' };
+        let specs = [
+            SortSpec::default(),
+            SortSpec {
+                reverse: true,
+                ..Default::default()
+            },
+            SortSpec {
+                ignore_case: true,
+                ..Default::default()
+            },
+            SortSpec {
+                numeric: true,
+                ..Default::default()
+            },
+            SortSpec {
+                key: Some(col(2)),
+                ..Default::default()
+            },
+            SortSpec {
+                key: Some(col(1)),
+                reverse: true,
+                ..Default::default()
+            },
+            SortSpec {
+                key: Some(col(2)),
+                numeric: true,
+                reverse: true,
+                ..Default::default()
+            },
+        ];
+        for spec in specs {
+            // Sorted in memory the way the window does it, against the same lines through runs of
+            // every size, including one line each.
+            let mut lines: Vec<&str> = text.lines().collect();
+            lines.sort_by(|a, b| compare_lines(&spec, a, b));
+            for run in [usize::MAX, 12, 1] {
+                let out = sorted(text, spec, run);
+                let through: Vec<&str> = out.lines().collect();
+                assert_eq!(lines, through, "{spec:?} through runs of {run}");
+            }
+        }
     }
 }
