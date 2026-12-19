@@ -11,7 +11,13 @@
 //! something the batch leaves in place, a pair of files wanting each other's place. [`order`]
 //! answers with the sequence a caller must work in for a plan to be possible at all, so that
 //! renaming `a.txt` to `b.txt` while `b.txt` moves to `c.txt` runs in the right order, and a swap
-//! says so instead of half-finishing.
+//! says so instead of half-finishing. [`follow`] finishes that sentence for a caller that writes:
+//! a folder this batch renamed carries its contents along, so the next row is read against the place
+//! the earlier rename left rather than the one `plan` was asked about.
+//!
+//! Nothing here asks the user or touches the folder: the side bar's Rename files… window and
+//! `bigtext-cli rename` both draw what [`plan`] found and hand the same [`order`] to their renames, so
+//! a name cannot mean one thing in the preview and another in the script.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -443,6 +449,19 @@ fn folder_of(p: &Path) -> String {
     } else {
         d
     }
+}
+
+/// Where `p` stands after a run of renames, given the pairs that were carried out: a folder this batch
+/// renamed carries its contents along, so a row inside it has to be read against the place the earlier
+/// rename left rather than the one [`plan`] was asked about.
+pub fn follow(p: &Path, applied: &[(PathBuf, PathBuf)]) -> PathBuf {
+    let mut out = p.to_path_buf();
+    for (from, to) in applied {
+        if let Ok(rest) = out.strip_prefix(from) {
+            out = to.join(rest);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

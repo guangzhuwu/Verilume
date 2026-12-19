@@ -6,6 +6,8 @@
 //! shows that answer one row at a time — the name a file has, the name it would take, and the reason
 //! a row is left out — and then applies the rows that can stand in the order that makes the names
 //! free. Nothing is asked per file: the preview is the question, and Apply is the answer.
+//! `bigtext-cli rename` is the same rule and the same plan with no window and no Apply button, for the
+//! batch a script names rather than a person selects.
 
 use std::path::{Path, PathBuf};
 
@@ -309,7 +311,7 @@ impl BigTextApp {
         for &i in &at {
             // A folder this same run renamed carries its contents along, so the row's own place is
             // the one the earlier renames left, not the one the plan was read from.
-            let from = follow(&rows[i].from, &applied);
+            let from = rename::follow(&rows[i].from, &applied);
             let to = from
                 .parent()
                 .map(|d| d.join(&rows[i].to))
@@ -322,7 +324,7 @@ impl BigTextApp {
         }
         self.move_expanded(&applied);
         for (_, p) in &tabs {
-            let where_now = follow(p, &applied);
+            let where_now = rename::follow(p, &applied);
             self.open_path(where_now);
         }
         let mut dirs: Vec<PathBuf> = Vec::new();
@@ -339,7 +341,12 @@ impl BigTextApp {
         self.persist_state();
         // The names the run did not reach are the names the files have now, so the list is read
         // again from where the run left them rather than from where it started.
-        self.ren.files = self.ren.files.iter().map(|p| follow(p, &applied)).collect();
+        self.ren.files = self
+            .ren
+            .files
+            .iter()
+            .map(|p| rename::follow(p, &applied))
+            .collect();
         self.ren.seen = None;
         let n = applied.len();
         match stopped {
@@ -370,17 +377,6 @@ fn common_folder(files: &[PathBuf]) -> Option<PathBuf> {
         }
     }
     Some(out)
-}
-
-/// Where `p` stands after a run of renames: each one that moved a folder moved what was in it too.
-fn follow(p: &Path, applied: &[(PathBuf, PathBuf)]) -> PathBuf {
-    let mut out = p.to_path_buf();
-    for (from, to) in applied {
-        if let Ok(rest) = out.strip_prefix(from) {
-            out = to.join(rest);
-        }
-    }
-    out
 }
 
 /// The letters of a name, as the box calls them.

@@ -542,6 +542,16 @@ All notable changes to BigText. Each release on
   leaves its size cells empty because the subtree columns are what count it. What the walk could not
   see — a name it could not open, a depth it would not climb, the row limit it stopped at — goes to
   stderr, so a shortened answer is never read as an agreement.
+- **Renaming a batch from a script** (`bigtext-cli rename [FILES...] [-r DIR]
+  [--names '*.jpg;*.png'] [--except 'vendor; *.bak'] [--take-out X --put-in Y] [-E] [--prefix P]
+  [--suffix S] [--case lower|upper|title] [--number START[,STEP[,WIDTH]]] [--whole] [--csv] | --apply`):
+  the side bar's Rename files… rule without the window. The answer is the plan — the name each file
+  would take, and for the names the folder cannot hold the reason that stands on the row — and nothing
+  is written until `--apply` says so. Reasons are counted out loud rather than skipped, because a batch
+  of a thousand names that quietly lost three of them reads as a batch that finished, and a run that the
+  system stops partway says how many names went through before it stopped rather than undoing them and
+  risking the names it had already won. `--csv` is the same answer as `path,new,why`; exit code 1 when
+  no name changes.
 
 ### Changed
 

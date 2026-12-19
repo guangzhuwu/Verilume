@@ -454,7 +454,10 @@ keyboard shortcuts.
   order that makes each name free before it is claimed, so a batch that renames a folder and a file
   inside it arrives with both names, and a tab open on one of them comes back at the place the file
   now has. A name the system refuses stops the run, which then says how many were written; the preview
-  itself writes nothing.
+  itself writes nothing. `bigtext-cli rename` is the same one rule for a script — `--take-out` and
+  `--put-in`, `--prefix`, `--suffix`, `--case`, `--number START[,STEP[,WIDTH]]`, over the names given or
+  every file of `-r DIR` that fits `--names` — and it answers with the plan, reasons and all, until
+  `--apply` is what says write; `--csv` gives one row per name as `path,new,why`.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other

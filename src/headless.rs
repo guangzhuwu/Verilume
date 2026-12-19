@@ -209,6 +209,26 @@ COMMAND --help (or -h) prints only that command's part of this help;
         that program left it. A folder named in --except is not entered, which is
         how a vendor tree stays out of a sweep.
         Exit code 1 when nothing matched.
+  rename [FILES...] [-r DIR] [--names '*.jpg;*.png'] [--except 'vendor; *.bak']
+          [--take-out X --put-in Y] [-E] [--prefix P] [--suffix S]
+          [--case lower|upper|title|keep] [--number START[,STEP[,WIDTH]]]
+          [--whole] [-q] [--csv] [-o OUT] | --apply
+        One rule over a batch of names, as the side bar's Rename files… window
+        reads it, of any size: the plan is what a run answers and --apply is what
+        writes it. Take out is the text to lose (with -E a pattern whose groups
+        $1 to $99 go back in any order, and $$ a dollar sign) and put in what
+        stands in its place. --number counts the files as
+        START[,STEP[,WIDTH]], where a field left empty keeps its own default,
+        {n} in any of the rules writes a file's number into it, and with no rule
+        at all the number goes after the name; --prefix and --suffix go at the
+        ends of the name, --case
+        spells it again, and --whole reaches past the last dot instead of leaving
+        the extension as it stands. The names are the ones given, or every file of
+        -r DIR that fits --names with no --except rule holding it back. A name the
+        folder cannot take is listed with its reason and left alone: a run that
+        quietly skipped two of them would read as one that finished. --csv is one
+        row per name as path,new,why, and -q writes nothing. Exit code 0 when a
+        name changes, 1 when none does.
   dupes DIR [--min SIZE] [--hidden] [--names '*.jpg;*.png'] [--top N]
           [--csv] [-o OUT]
         Which files of a folder hold the same bytes, the biggest waste first: the
@@ -591,12 +611,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
 
 -o OUT ending in .gz, .zst, .xz or .bz2 is written compressed.
 
-Exit codes: 0 done, 1 nothing found (for diff, diff-bytes, only-in, jsondiff,
-diff-table, keydiff and validate: the files differ, or there are problems),
-2 error.
+Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
+family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 48] = [
+const COMMANDS: [&str; 49] = [
     "filter",
     "levels",
     "count",
@@ -641,6 +660,7 @@ const COMMANDS: [&str; 48] = [
     "slice",
     "grep",
     "replace",
+    "rename",
     "dupes",
     "saved",
     "csv",
@@ -2848,6 +2868,254 @@ fn replace_under(a: &Args, dir: &str, out: &mut dyn Write, err: &mut dyn Write) 
         ));
     }
     Ok(if run.replacements > 0 { 0 } else { 1 })
+}
+
+/// `rename [FILES...] [-r DIR] RULE`: the window's Multi-Rename rule over a batch of names, answering
+/// the way the window does — the plan first, and nothing written until `--apply` is said. A rename is
+/// the one operation here whose mistake does not sit in a file the run can be pointed back to, so a run
+/// that only says what each name *would* become is the useful default rather than a step someone forgot
+/// to finish.
+fn cmd_rename(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    use crate::rename::{Case, Count, Spec, Why};
+    let a = Args::parse(
+        args,
+        &["-E", "--regex", "--whole", "--apply", "-q", "--csv"],
+        &[
+            "-o",
+            "--output",
+            "-r",
+            "--recursive",
+            "--names",
+            "--except",
+            "--take-out",
+            "--put-in",
+            "--prefix",
+            "--suffix",
+            "--case",
+            "--number",
+        ],
+    )?;
+    let (take, put) = (a.opt(&["--take-out"]), a.opt(&["--put-in"]));
+    if take.is_some() != put.is_some() {
+        return fail("--take-out and --put-in go together: either of them alone renames nothing");
+    }
+    let case = match a.opt(&["--case"]) {
+        None => Case::Keep,
+        Some("keep") => Case::Keep,
+        Some("lower") => Case::Lower,
+        Some("upper") => Case::Upper,
+        Some("title") => Case::Title,
+        Some(w) => return fail(format!("--case is keep, lower, upper or title, not {w}")),
+    };
+    let count = match a.opt(&["--number"]) {
+        None => None,
+        Some(w) => {
+            // An empty field is the window's empty box, which means the default rather than the next
+            // field shifted down: `--number 1,,3` is a start of 1 counted by 1 written to three digits.
+            let parts: Vec<&str> = w.split(',').map(str::trim).collect();
+            if parts.len() > 3 {
+                return fail("--number is START[,STEP[,WIDTH]]");
+            }
+            let field = |i: usize, dflt: i64| -> Res<i64> {
+                match parts.get(i).filter(|s| !s.is_empty()) {
+                    None => Ok(dflt),
+                    Some(s) => s
+                        .parse()
+                        .map_err(|_| Fail(format!("--number wants a number, not {s}"))),
+                }
+            };
+            let width = match parts.get(2).filter(|s| !s.is_empty()) {
+                None => 0,
+                Some(s) => s
+                    .parse::<u8>()
+                    .map_err(|_| Fail(format!("--number's width is a count of digits, not {s}")))?,
+            };
+            Some(Count {
+                start: field(0, 1)?,
+                step: field(1, 1)?,
+                width,
+            })
+        }
+    };
+    let spec = Spec {
+        find: take.unwrap_or_default().to_string(),
+        with: put.unwrap_or_default().to_string(),
+        regex: a.flag(&["-E", "--regex"]),
+        prefix: a.opt(&["--prefix"]).unwrap_or_default().to_string(),
+        suffix: a.opt(&["--suffix"]).unwrap_or_default().to_string(),
+        case,
+        count,
+        whole: a.flag(&["--whole"]),
+    };
+    if spec == Spec::default() {
+        return fail(
+            "needs a rule: --take-out and --put-in, --prefix, --suffix, --case or --number",
+        );
+    }
+    let files = file_list(
+        &a.rest,
+        a.opt(&["-r", "--recursive"]),
+        a.opt(&["--names"]),
+        a.opt(&["--except"]),
+        err,
+    )?;
+    if files.is_empty() {
+        return fail("needs the names to rename, or the folder with -r DIR");
+    }
+    // A name that is not in the folder is a typo rather than a batch, and a plan that promises to
+    // rename it is worse than the refusal.
+    for p in &files {
+        if std::fs::symlink_metadata(p).is_err() {
+            return fail(format!("{} is not there", display_path(p)));
+        }
+    }
+    let rows = crate::rename::plan(&spec, &files, &|p: &Path| p.exists());
+    // A pattern that cannot be read is the command's mistake rather than the folder's, and the engine
+    // says it once on every row, so it is heard from here rather than from a list of refusals.
+    if let Some(Why::Pattern(e)) = rows.iter().find_map(|r| r.why.as_ref()) {
+        return fail(format!("the pattern cannot be read: {e}"));
+    }
+    let at = crate::rename::order(&rows);
+    let stuck = rows.iter().filter(|r| r.why.is_some()).count();
+    let kept = rows.iter().filter(|r| r.why.is_none() && r.same()).count();
+    let quote = |s: &str| {
+        if s.contains([',', '"', '\n', '\r']) {
+            format!("\"{}\"", s.replace('"', "\"\""))
+        } else {
+            s.to_string()
+        }
+    };
+    let word = |w: &Why| -> &'static str {
+        match w {
+            Why::Empty => "empty",
+            Why::Illegal => "illegal",
+            Why::Pattern(_) => "pattern",
+            Why::Clashes => "clash",
+            Why::Exists => "exists",
+            Why::Cycle => "cycle",
+        }
+    };
+    let say = |w: &Why| -> &'static str {
+        match w {
+            Why::Empty => "the rule leaves no name to call the file by",
+            Why::Illegal => "a folder cannot hold that as one name",
+            Why::Pattern(_) => "the pattern cannot be read",
+            Why::Clashes => "another name of this batch wants it too",
+            Why::Exists => "the folder holds that name for something else",
+            Why::Cycle => "two names want each other's place",
+        }
+    };
+    let mut done = 0;
+    if a.flag(&["--apply"]) {
+        let mut applied: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for &i in &at {
+            let r = &rows[i];
+            // A folder this same run renamed carries what is in it along, so the row's own place is
+            // where the earlier rename left it rather than where the plan was read.
+            let from = crate::rename::follow(&r.from, &applied);
+            let to = from
+                .parent()
+                .map(|d| d.join(&r.to))
+                .unwrap_or_else(|| PathBuf::from(&r.to));
+            if let Err(e) = std::fs::rename(&from, &to) {
+                // What went through stays through. Taking it back would be a second chance to lose a
+                // name, so the run says how far it got instead of undoing itself in the dark.
+                return fail(format!(
+                    "{} {} written, then the folder said no: {}: {e}",
+                    applied.len(),
+                    if applied.len() == 1 {
+                        "name was"
+                    } else {
+                        "names were"
+                    },
+                    display_path(&from)
+                ));
+            }
+            applied.push((from, to));
+        }
+        done = applied.len();
+    }
+    let n = if a.flag(&["--apply"]) { done } else { at.len() };
+    if !a.flag(&["-q"]) {
+        with_output(a.opt(&["-o", "--output"]), out, |w| {
+            let w = &mut &mut *w;
+            if a.flag(&["--csv"]) {
+                writeln!(w, "path,new,why")?;
+                for r in &rows {
+                    let why = match &r.why {
+                        Some(x) => word(x),
+                        None if r.same() => "same",
+                        None => "",
+                    };
+                    writeln!(
+                        w,
+                        "{},{},{why}",
+                        quote(&r.from.to_string_lossy()),
+                        quote(&r.to),
+                    )?;
+                }
+                return Ok(());
+            }
+            for r in &rows {
+                let from = display_path(&r.from);
+                match &r.why {
+                    // The name the rule wanted is part of the answer: a batch of two thousand rows is
+                    // read one refusal at a time, and the rule is not on the screen beside them.
+                    Some(x) if r.to.is_empty() => writeln!(w, "{from}: {}", say(x))?,
+                    Some(x) => writeln!(w, "{from} → {}: {}", r.to, say(x))?,
+                    None if r.same() => {}
+                    None => writeln!(w, "{from} → {}", r.to)?,
+                }
+            }
+            let listed = rows.iter().any(|r| !r.same());
+            let said = if a.flag(&["--apply"]) {
+                "renamed"
+            } else {
+                "to rename"
+            };
+            write!(
+                w,
+                "{}{n} {} {said}",
+                if listed { "\n" } else { "" },
+                if n == 1 { "name" } else { "names" }
+            )?;
+            if stuck > 0 {
+                write!(
+                    w,
+                    ", {} the folder cannot take",
+                    if stuck == 1 {
+                        "1 name".to_string()
+                    } else {
+                        format!("{stuck} names")
+                    }
+                )?;
+            }
+            if kept > 0 {
+                write!(
+                    w,
+                    ", {} already right",
+                    if kept == 1 {
+                        "1 is".to_string()
+                    } else {
+                        format!("{kept} are")
+                    }
+                )?;
+            }
+            writeln!(w)?;
+            Ok(())
+        })?;
+    }
+    // A list a script reads is not a plan that said no: which names the rule could not carry is the
+    // part that would otherwise be missing from the answer.
+    if stuck > 0 && (a.flag(&["-q"]) || a.flag(&["--csv"])) {
+        let _ = writeln!(
+            err,
+            "bigtext rename: {} of these {} names could not be moved as the rule reads them",
+            stuck,
+            files.len()
+        );
+    }
+    Ok(if n > 0 { 0 } else { 1 })
 }
 
 /// `dupes DIR`: which files of a folder hold the same bytes. The walk is the duplicate finder's own,
@@ -7827,6 +8095,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "transform" => cmd_transform(rest, out),
         "dupes" => cmd_dupes(rest, out, err),
         "replace" => cmd_replace(rest, out, err),
+        "rename" => cmd_rename(rest, out, err),
         "csv" => cmd_csv(rest, out, err),
         "saved" => cmd_saved(rest, out),
         "ask" => cmd_ask(rest, out, err),
@@ -8986,7 +9255,208 @@ mod tests {
         let (code, _, err) = run_args(&["diff-dir", &one.to_string_lossy(), &sb]);
         assert!(code == 2 && err.contains("not a folder"), "{err}");
         assert_eq!(run_args(&["diff-dir", &sa, &sb, "--by", "hash"]).0, 2);
+        assert_eq!(run_args(&["diff-dir", &sa, &sb, "--by", "hash"]).0, 2);
         assert_eq!(run_args(&["diff-dir", &sa, &sb, "--json"]).0, 2);
+    }
+
+    #[test]
+    fn rename_plans_the_batch_before_it_writes() {
+        let d = tempfile::tempdir().unwrap();
+        let shots = d.path().join("shots");
+        std::fs::create_dir_all(shots.join("in")).unwrap();
+        std::fs::write(shots.join("IMG_1.JPG"), b"one").unwrap();
+        std::fs::write(shots.join("IMG_2.JPG"), b"two").unwrap();
+        std::fs::write(shots.join("taken.txt"), b"hold").unwrap();
+        std::fs::write(shots.join("in").join("a.md"), b"deep").unwrap();
+        let s = shots.to_string_lossy().into_owned();
+        let at = |p: &str| shots.join(p).to_string_lossy().into_owned();
+
+        // The plan is the answer, and a folder that was only looked at keeps every name it had.
+        let (code, out, err) = run_args(&["rename", "-r", &s, "--case", "lower", "--whole"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{err}");
+        assert!(out.contains("IMG_1.JPG → img_1.jpg"), "{out}");
+        assert!(
+            out.contains("2 names to rename, 2 are already right"),
+            "{out}"
+        );
+        // A name that is already what the rule asks for is not news, so it is counted and not listed.
+        assert!(!out.contains("taken.txt\n"), "{out}");
+        assert!(
+            shots.join("IMG_1.JPG").is_file(),
+            "a preview wrote to the folder"
+        );
+
+        // The machine's form: every name of the batch, the one it would take, and why it may not.
+        let csv = run_args(&["rename", "-r", &s, "--case", "lower", "--whole", "--csv"]).1;
+        let rows: Vec<Vec<&str>> = csv.lines().map(|l| l.split(',').collect()).collect();
+        assert_eq!(rows[0], ["path", "new", "why"]);
+        assert_eq!(rows.len(), 5, "{csv}");
+        let row = |end: &str| -> Vec<&str> {
+            rows.iter()
+                .skip(1)
+                .find(|r| r.first().is_some_and(|p| p.ends_with(end)))
+                .cloned()
+                .unwrap_or_default()
+        };
+        assert_eq!(row("IMG_1.JPG")[1..], ["img_1.jpg", ""], "{csv}");
+        assert_eq!(row("taken.txt")[1..], ["taken.txt", "same"], "{csv}");
+        assert_eq!(row("a.md")[1..], ["a.md", "same"], "{csv}");
+
+        // A name the folder holds for something the batch does not move away is refused by name and
+        // left alone, which is the difference between a run and a loss.
+        let (code, out, _) = run_args(&[
+            "rename",
+            &at("IMG_1.JPG"),
+            &at("taken.txt"),
+            "--whole",
+            "--take-out",
+            "IMG_1.JPG",
+            "--put-in",
+            "taken.txt",
+        ]);
+        assert_eq!(code, 1, "{out}");
+        assert!(
+            out.contains("→ taken.txt: the folder holds that name for something else"),
+            "{out}"
+        );
+        assert!(
+            out.contains("0 names to rename, 1 name the folder cannot take"),
+            "{out}"
+        );
+        assert!(shots.join("IMG_1.JPG").is_file(), "{out}");
+        // The same refusal, said once on stderr where no listing carries it.
+        let hidden = run_args(&[
+            "rename",
+            &at("IMG_1.JPG"),
+            &at("taken.txt"),
+            "--whole",
+            "--take-out",
+            "IMG_1.JPG",
+            "--put-in",
+            "taken.txt",
+            "-q",
+            "--csv",
+        ]);
+        assert_eq!(hidden.1, "");
+        assert!(
+            hidden.2.contains("1 of these 2 names could not be moved"),
+            "{}",
+            hidden.2
+        );
+
+        // Counting: with no rule beside it the number goes after the name, and {n} puts it inside one.
+        let counted = run_args(&["rename", "-r", &s, "--names", "*.JPG", "--number", "1,2,4"]).1;
+        assert!(counted.contains("IMG_1.JPG → IMG_10001.JPG"), "{counted}");
+        assert!(counted.contains("IMG_2.JPG → IMG_20003.JPG"), "{counted}");
+        // An empty field is an empty box in the window, which keeps its own default rather than
+        // pulling the next one down: 1,,3 counts by 1 and writes three digits.
+        let blank = run_args(&["rename", "-r", &s, "--names", "*.JPG", "--number", "1,,3"]).1;
+        assert!(blank.contains("IMG_1.JPG → IMG_1001.JPG"), "{blank}");
+        assert!(blank.contains("IMG_2.JPG → IMG_2002.JPG"), "{blank}");
+        let filled = run_args(&[
+            "rename",
+            "-r",
+            &s,
+            "--names",
+            "*.JPG",
+            "--number",
+            "10,5",
+            "--take-out",
+            "IMG_",
+            "--put-in",
+            "shot{n}_",
+        ])
+        .1;
+        assert!(filled.contains("IMG_1.JPG → shot10_1.JPG"), "{filled}");
+        assert!(filled.contains("IMG_2.JPG → shot15_2.JPG"), "{filled}");
+        // The groups of the pattern go back in any order, which is the reason the option is there.
+        let swapped = run_args(&[
+            "rename",
+            &at("IMG_1.JPG"),
+            "-E",
+            "--whole",
+            "--take-out",
+            r"IMG_(\d+)\.(JPG)",
+            "--put-in",
+            "$2-$1",
+        ])
+        .1;
+        assert!(swapped.contains("IMG_1.JPG → JPG-1"), "{swapped}");
+
+        let quiet = run_args(&["rename", "-r", &s, "--case", "lower", "--whole", "-q"]);
+        assert_eq!(
+            (quiet.0, quiet.1.as_str(), quiet.2.as_str()),
+            (0, "", ""),
+            "{quiet:?}"
+        );
+        assert!(shots.join("IMG_1.JPG").is_file(), "-q wrote to the folder");
+
+        // --apply is the word that writes, and the count line changes tense to say so. This rule moves
+        // letters rather than capitals, because a folder that cannot tell the two would read a
+        // case-only rename as nothing having happened.
+        let (code, out, _) = run_args(&[
+            "rename",
+            "-r",
+            &s,
+            "--names",
+            "*.JPG",
+            "--take-out",
+            "IMG",
+            "--put-in",
+            "shot",
+            "--apply",
+        ]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("2 names renamed"), "{out}");
+        assert!(
+            shots.join("shot_1.JPG").is_file() && shots.join("shot_2.JPG").is_file(),
+            "{out}"
+        );
+        assert!(!shots.join("IMG_1.JPG").exists(), "{out}");
+        // A run over what the last one finished has nothing left to write.
+        let again = run_args(&[
+            "rename",
+            "-r",
+            &s,
+            "--names",
+            "*.JPG",
+            "--take-out",
+            "IMG",
+            "--put-in",
+            "shot",
+            "--apply",
+        ]);
+        assert_eq!(again.0, 1);
+        assert!(again.1.contains("0 names renamed"), "{:?}", again.1);
+
+        // A folder in the batch carries what is inside it along, so a row below it is read against the
+        // place the rename left rather than the one the plan was asked about.
+        let (code, out, _) = run_args(&[
+            "rename",
+            &at("in"),
+            &at("in/a.md"),
+            "--prefix",
+            "x-",
+            "--apply",
+        ]);
+        assert_eq!(code, 0, "{out}");
+        assert!(shots.join("x-in").join("x-a.md").is_file(), "{out}");
+        assert!(!shots.join("in").exists(), "{out}");
+
+        // Refusals, so a run with no rule or a mistyped one is not read as a folder with nothing to do.
+        assert_eq!(run_args(&["rename", &s]).0, 2);
+        assert_eq!(run_args(&["rename", &s, "--take-out", "IMG"]).0, 2);
+        assert_eq!(run_args(&["rename", &s, "--case", "fat"]).0, 2);
+        assert_eq!(run_args(&["rename", &s, "--number", "wide"]).0, 2);
+        assert_eq!(run_args(&["rename", &s, "--number", "1,2,3,4"]).0, 2);
+        // A field that is not a number is refused rather than read as the default it stands beside.
+        assert_eq!(run_args(&["rename", &s, "--number", "1,x"]).0, 2);
+        assert_eq!(run_args(&["rename", &s, "--number", "1,2,999"]).0, 2);
+        let gone = d.path().join("nope.txt").to_string_lossy().into_owned();
+        let (code, _, err) = run_args(&["rename", &gone, "--case", "lower"]);
+        assert!(code == 2 && err.contains("is not there"), "{err}");
+        assert_eq!(run_args(&["rename", "--case", "lower"]).0, 2);
+        assert_eq!(run_args(&["rename", &s, "--case", "lower", "--json"]).0, 2);
     }
 
     #[test]

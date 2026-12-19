@@ -50,6 +50,8 @@ bigtext-cli head [-n N] FILE / tail [-n N] FILE                the first / last 
 bigtext-cli replace [-E] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--in-place [--bak] [--force]]
                                                                 Replace All, streamed; -r does every file
                                                                 of a folder, one atomic swap each
+bigtext-cli rename [FILES...] | -r DIR [--names '*.jpg;*.png'] [--except 'vendor; *.bak'] [--take-out X --put-in Y] [-E] [--prefix P] [--suffix S] [--case lower|upper|title] [--number 1[,STEP[,WIDTH]]] [--whole] [--csv] | --apply
+                                                                the side bar's Rename files… as a batch: the plan answers, --apply writes
 bigtext-cli dupes DIR [--min 4KB] [--hidden] [--names '*.jpg;*.png'] [--top N] [--csv] [-o OUT]
                                                                 which files of a folder hold the same bytes
 bigtext-cli saved / filter --saved NAME [--settings FILE]     searches saved in the app
@@ -132,6 +134,18 @@ of a thousand logs takes minutes, and a log is being written. `--bak` leaves `fi
 file it changed, and a later run passes those copies over, since a second sweep that edited them would
 spend the only way back. `--force` writes over the mark and over the newer text alike. Each changed
 file prints one line (`N replaced in FILE`); exit code 1 means nothing matched anywhere.
+`rename` is the one rule the side bar's Rename files… window uses, over a batch given by name or by
+`-r DIR` with `--names`. Nothing is written unless `--apply` says so: without it the command prints the
+name each file would take and, for the names the folder cannot hold, the reason that stands on the row —
+another file of the batch wants the same name, the folder already has that name for something else, two
+files want each other's place, or the letters are not letters a folder takes. `--number
+START[,STEP[,WIDTH]]` is the window's three boxes, and a field left empty keeps its own default there
+too, so `--number 1,,3` counts by one and writes three digits. A run that quietly skipped
+three of a thousand names would read as one that finished, so the reasons are the point of the list.
+With `--apply` the renames go in the order that leaves each name free before it is claimed, and a folder
+this same run renamed carries its contents along. A name the system refuses stops the run where it
+stands: what went through stays through, because taking it back would be a second chance to lose a name,
+and the line says how many were written before the folder said no.
 `ask` uses the provider set up in the app (or `--provider ID --model M --url URL`, the key from
 the provider's environment variable such as `ANTHROPIC_API_KEY`, or the keychain; `--workspace ID`
 or `ANTHROPIC_WORKSPACE_ID` for an Anthropic organization key not scoped to a workspace): the model plans
@@ -453,7 +467,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | Code | Meaning | Commands |
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
-| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `csv … replace` (no cell changed), `head`, `tail`, `slice`, `replace`, `dupes` (no copies), `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
+| 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `csv … replace` (no cell changed), `head`, `tail`, `slice`, `replace`, `rename` (no name changed), `dupes` (no copies), `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
 | 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `diff-dir` (the folders do not agree), `only-in` (lines only in A), `jsondiff`, `diff-table`, `keydiff` (a record whose fields differ, or one that came or went), `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
@@ -472,7 +486,7 @@ working until 2.0:
 - that a file written with `-o` keeps the input's encoding and line breaks.
 
 These can change in any release: text written for people (the output of `stats`, `report`,
-`merge`, `gaps`, `jsondiff`, `validate` and the `dupes` and `diff-dir` reports, and the `file:` in
+`merge`, `gaps`, `jsondiff`, `validate` and the `dupes`, `diff-dir` and `rename` reports, and the `file:` in
 front of each line when several files are searched), help and error messages (errors from the system
 come in its
 language), and
