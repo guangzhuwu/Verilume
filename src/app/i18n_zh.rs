@@ -93,6 +93,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("Separator", "分隔符"),
     ("Numbers in the column", "列中是数字"),
     ("Drop lines repeating the column's value", "删除该列取值重复的行"),
+    ("Smart order, 1.2.9 before 1.2.10", "智能排序：1.2.9 排在 1.2.10 前"),
     ("Reverse the order", "逆序排列"),
     ("Nothing to sort.", "没有可排序的内容。"),
     ("The lines are ordered by the field at this position in each line, counted from 1. A line the field cannot be found in comes last, and lines with the same field are settled by the whole line.", "这些行按每行中该位置的字段排序，从 1 开始计数。找不到该字段的行排在最后；字段相同的行则按整行决定先后。"),

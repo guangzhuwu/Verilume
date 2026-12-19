@@ -38,6 +38,9 @@ pub struct SortColUi {
     pub typed: String,
     /// Ordered by the number the field starts with rather than by its text.
     pub numbers: bool,
+    /// Every run of digits in the text compares as the number it is written with, so `v1.2.9`
+    /// stands before `v1.2.10` the way a folder of versioned files is ordered.
+    pub natural: bool,
     /// Lines repeating a value the run has already seen in the column drop out, which is the pass
     /// that wants one line per id rather than one line per whole record.
     pub unique: bool,
@@ -56,6 +59,7 @@ impl Default for SortColUi {
             sep: ',',
             typed: ",".into(),
             numbers: false,
+            natural: false,
             unique: false,
             match_case: false,
             reverse: false,
@@ -71,6 +75,7 @@ impl SortColUi {
         SortSpec {
             reverse: self.reverse,
             numeric: self.numbers,
+            natural: self.natural,
             ignore_case: !self.match_case,
             mode: if self.unique {
                 bigtext::extsort::SortMode::Unique
@@ -214,6 +219,10 @@ impl BigTextApp {
                 }
                 ui.add_space(2.0);
                 ui.checkbox(&mut self.sort_col.numbers, tr("Numbers in the column"));
+                ui.checkbox(
+                    &mut self.sort_col.natural,
+                    tr("Smart order, 1.2.9 before 1.2.10"),
+                );
                 ui.checkbox(&mut self.sort_col.unique, tr("Drop lines repeating the column's value"));
                 ui.checkbox(&mut self.sort_col.match_case, tr("Match case"));
                 ui.checkbox(&mut self.sort_col.reverse, tr("Reverse the order"));

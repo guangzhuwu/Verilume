@@ -63,7 +63,7 @@ bigtext-cli diff-dir A B [--by content|size] [--names '*.c;*.h'] [-i] [--hidden]
 bigtext-cli only-in A B [-t] [--mask RE]                       lines of A nowhere in B
 bigtext-cli diff-table A B --on COL                            tables compared by key
 bigtext-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT]   JSON Lines records compared by key
-bigtext-cli sort [-r] [-n] [-i] [-u] [-k FIELD [-t SEP]] FILE / uniq [-c] FILE    any size, through temp runs; -k orders by one column
+bigtext-cli sort [-r] [-n] [-i] [-u] [--natural] [-k FIELD [-t SEP]] FILE / uniq [-c] FILE    any size, temp runs; -k by column
 bigtext-cli transform --op upper|lower|trim|ansi|tabs FILE     text operations, streamed
 bigtext-cli format FILE [--style pretty|minify]                JSON formatting, streamed
 bigtext-cli stats FILE...                                      size, lines, encoding, first/last time
@@ -675,7 +675,10 @@ character between them: click one of `,` `;` ⇥ `|` ␣, or type your own, and 
 stays behind as the mark rather than a blank you cannot tell from the other. **Numbers in the column**
 reads the field for a number so that 9 sizes comes out 1, 9, 10 rather than 1, 10, 9; **Match case**
 leaves A and a as different letters, which a mixed-case listing usually does not want; **Reverse the
-order** turns the run around. The dialog shows the first twelve lines before and after side by side
+order** turns the run around. **Smart order, 1.2.9 before 1.2.10** reads every run of digits
+inside the text as the number it is written with, which is the order a folder of versioned files and a
+`part-2`-before-`part-10` listing are said in; it asks the same of the named column and of the whole
+line that settles the ties, and the plain spelling of one number stands before the padded one. The dialog shows the first twelve lines before and after side by side
 under whatever you have set, so the order you accept is the order you saw, and pressing **Sort by
 column** writes it as one undo step. Lines the field cannot be found in go last whichever way the run
 goes, and lines with the same field are settled by the whole line, so two runs over the same listing

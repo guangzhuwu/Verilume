@@ -17058,6 +17058,90 @@ r-2
             }),
         );
         s(
+            "text: the smart order tick turns the byte order of versions over, putting 1.2.9 before 1.2.10 in the preview and in the file",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let name = "smart-order.txt";
+                // A byte order puts `v1.10` among the `v1.2`s because `1` is the smaller first
+                // digit, which is the one ordering nobody reads a version listing by.
+                let fixture = "v1.10.0\nv1.2.10\nv1.2.9\n";
+                let bytes = "v1.10.0\nv1.2.10\nv1.2.9\n";
+                let smart = "v1.2.9\nv1.2.10\nv1.10.0\n";
+                let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    app.run(&ctx, Cmd::SortColumn);
+                    if !app.sort_col.open {
+                        return Step::Fail("the command left the dialog shut".into());
+                    }
+                    app.sort_col.natural = false;
+                    let rows = app.sort_preview();
+                    let mut view: Vec<&str> = rows.iter().map(|(_, a)| a.as_str()).collect();
+                    while view.last().is_some_and(|l| l.is_empty()) {
+                        view.pop();
+                    }
+                    if view != bytes.lines().collect::<Vec<_>>() {
+                        return Step::Fail(format!("unticked preview {view:?}"));
+                    }
+                    app.sort_col.natural = true;
+                    let rows = app.sort_preview();
+                    let mut view: Vec<&str> = rows.iter().map(|(_, a)| a.as_str()).collect();
+                    while view.last().is_some_and(|l| l.is_empty()) {
+                        view.pop();
+                    }
+                    if view != smart.lines().collect::<Vec<_>>() {
+                        return Step::Fail(format!("ticked preview {view:?}"));
+                    }
+                    app.sort_the_lines();
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if whole(app) != smart {
+                        return if over(c, 15) {
+                            Step::Fail(format!("the smart sort left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    let id = doc(app).id;
+                    app.close_tab(id, true);
+                    app.sort_col = Default::default();
+                    return check(
+                        error.is_none() && !confirm,
+                        format!("smart order error {error:?}, confirm {confirm}"),
+                    );
+                }
+                Step::Fail(format!("mark {}", c.mark))
+            }),
+        );
+        s(
             "search: replace all in every tab rewrites the tabs that take edits once, gives each its own undo, and passes over the ones that do not",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

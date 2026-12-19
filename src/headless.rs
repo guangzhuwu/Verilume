@@ -275,11 +275,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         without a date is on --from's day), found by binary search in a time-
         ordered log; --with-header puts line 1 first. Exit code 1 when nothing
         is in the range.
-  sort [-r] [-n] [-i] [-u] [-k FIELD [-t SEP]] FILE [-o OUT]
+  sort [-r] [-n] [-i] [-u] [--natural] [-k FIELD [-t SEP]] FILE [-o OUT]
         The lines sorted (-r reversed, -n by the number at their start, -i
-        ignoring case, -u each once), of a file of any size (temporary runs
-        and a merge). -k orders by one column of each line rather than by the
-        line as a whole, counting fields from 1 and cutting at -t SEP (blanks
+        ignoring case, -u each once, --natural with digit runs read as
+        numbers, so v1.2.10 follows v1.2.9), of a file of any size
+        (temporary runs and a merge). -k orders by one column of each line
+        rather than by the line as a whole, counting fields from 1 and
+        cutting at -t SEP (blanks
         when it is not given, which stand for a run of spaces or tabs); equal
         fields fall back to the whole line and a line without that field
         comes last.
@@ -5596,7 +5598,7 @@ fn cmd_sort(args: &[String], out: &mut dyn Write, uniq: bool) -> Res<i32> {
     use crate::extsort::{Key, SortMode, SortSpec};
     let a = Args::parse(
         args,
-        &["-r", "-n", "-i", "-u", "-c"],
+        &["-r", "-n", "-i", "-u", "-c", "--natural"],
         &["-o", "--output", "-k", "--column", "-t", "--sep"],
     )?;
     let [file] = &a.rest[..] else {
@@ -5636,6 +5638,7 @@ fn cmd_sort(args: &[String], out: &mut dyn Write, uniq: bool) -> Res<i32> {
         reverse: a.flag(&["-r"]),
         numeric: a.flag(&["-n"]),
         ignore_case: a.flag(&["-i"]),
+        natural: a.flag(&["--natural"]),
         mode,
         counts_csv: false,
         key: column,
@@ -9997,6 +10000,29 @@ mod tests {
         assert_eq!(
             run_args(&["sort", "-u", "-k", "2", "-t", ",", &v]).1,
             "1,Ann,x\n2,ann,y\n"
+        );
+        // --natural reads every run of digits for the number it is written with, which is the one
+        // order under which a listing of versions and of `rel 2` beside `rel 10` comes out the
+        // order the names are said in. Byte order puts 10 with the 1s.
+        let n = file(
+            &d,
+            "n.txt",
+            b"v1.10.0.txt\nv1.2.10.txt\nv1.2.9.txt\nrel 2\nrel 10\n",
+        );
+        assert_eq!(
+            run_args(&["sort", &n]).1,
+            "rel 10\nrel 2\nv1.10.0.txt\nv1.2.10.txt\nv1.2.9.txt\n"
+        );
+        assert_eq!(
+            run_args(&["sort", "--natural", &n]).1,
+            "rel 2\nrel 10\nv1.2.9.txt\nv1.2.10.txt\nv1.10.0.txt\n"
+        );
+        // The same reading reaches the named column, where it answers what -n answers for a field
+        // that is nothing but a number, and settles the text around the numbers the way the whole
+        // line does.
+        assert_eq!(
+            run_args(&["sort", "-k", "2", "-t", ",", "--natural", &t]).1,
+            "cid,1,z\nbob,3,x\nann,10,y\n"
         );
         // A field counted from zero, a separator with nothing in it and a column asked for on its own
         // are refused rather than guessed at.

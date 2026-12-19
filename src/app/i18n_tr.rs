@@ -96,6 +96,7 @@ pub static TR: &[(&str, &str)] = &[
     ("Separator", "Ayırıcı"),
     ("Numbers in the column", "Sütundaki sayılar"),
     ("Drop lines repeating the column's value", "Sütun değerini yineleyen satırları at"),
+    ("Smart order, 1.2.9 before 1.2.10", "Akıllı sıra: 1.2.9, 1.2.10'dan önce"),
     ("Reverse the order", "Tersi sırala"),
     ("Nothing to sort.", "Sıralanacak bir şey yok."),
     ("The lines are ordered by the field at this position in each line, counted from 1. A line the field cannot be found in comes last, and lines with the same field are settled by the whole line.", "Satırlar, her satırda bu konumdaki alana göre sıralanır; sayım 1'den başlar. Alanı bulunamayan satırlar en sona gelir; alanı aynı olan satırları tüm satır belirler."),

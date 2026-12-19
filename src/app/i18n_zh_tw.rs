@@ -93,6 +93,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Separator", "分隔符號"),
     ("Numbers in the column", "欄位中為數字"),
     ("Drop lines repeating the column's value", "刪除該欄取值重複的行"),
+    ("Smart order, 1.2.9 before 1.2.10", "智慧排序：1.2.9 排在 1.2.10 前"),
     ("Reverse the order", "反向排列"),
     ("Nothing to sort.", "沒有可排序的內容。"),
     ("The lines are ordered by the field at this position in each line, counted from 1. A line the field cannot be found in comes last, and lines with the same field are settled by the whole line.", "這些行依每行中該位置的欄位排序，從 1 開始計算。找不到該欄位的行排在最後；欄位相同的行則依整行決定前後。"),

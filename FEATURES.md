@@ -242,15 +242,19 @@ keyboard shortcuts.
 - **Sorting files of any size**: with nothing selected, Sort lines and Remove duplicate lines on a
   document over 64 MB sort it through temporary runs and a k-way merge and replace it on disk;
   **Count duplicate lines…** opens each line with its count, most frequent first, as a table.
-  `bigtext-cli sort [-r] [-n] [-i] [-u] [-k FIELD [-t SEP]]` and `uniq [-c]` do the same. **-k** orders
+  `bigtext-cli sort [-r] [-n] [-i] [-u] [--natural] [-k FIELD [-t SEP]]` and `uniq [-c]` do the same. **-k** orders
   each line by one column instead of by its first byte, which is the whole point of sorting a log or a
   `df`-style listing: fields count from 1, they are cut at **-t** (a single character, `tab` for a tab,
   and blanks otherwise, where a run of spaces or tabs separates one field from the next), `-n` reads the
   column for a number so ten comes after three, and a line without that column stands at the end of the
-  run whichever way it goes. With **-u** too the lines repeat *that column's value* rather than their
+  run whichever way it goes. **--natural** reads every run of digits inside the text as the number it
+  is written with — the one order under which a version listing comes out `v1.2.9`, `v1.2.10`, `v1.10.0` and a
+  `part-2` stays before its `part-10`, the plain spelling of one number before the padded one — and it asks
+  the same of the named column and of the whole line that settles the ties. With **-u** too the lines repeat *that column's value* rather than their
   whole bytes — one line per id out of a file of events — and two lines without the column never absorb
   each other. In the window the same rule is **Edit → Text → Sort by column…**: the
-  column is counted from 1 and the separator is clicked (`,` `;` ⇥ `|` ␣) or typed, with a twelve-line
+  column is counted from 1 and the separator is clicked (`,` `;` ⇥ `|` ␣) or typed, the **Smart order, 1.2.9
+  before 1.2.10** tick brings that reading into the dialog and its preview, and a twelve-line
   before-and-after preview of the order it will write, and a whole document too big for memory is
   sorted through temporary runs on disk behind the same question the whole-line sorts ask.
 - **Run a command on the text** (Edit → Run command on selection…, Ctrl+Shift+R): `sort | uniq

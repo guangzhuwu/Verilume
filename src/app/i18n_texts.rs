@@ -101,6 +101,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Separator", "Разделитель", "Ajratgich"],
     ["Numbers in the column", "Числа в столбце", "Ustundagi sonlar"],
     ["Drop lines repeating the column's value", "Убирать строки, повторяющие значение столбца", "Ustun qiymati takrorlangan satrlar tashlansin"],
+    ["Smart order, 1.2.9 before 1.2.10", "Умный порядок: 1.2.9 раньше 1.2.10", "Aqlli tartib: 1.2.9, 1.2.10 dan oldin"],
     ["Reverse the order", "Обратный порядок", "Teskari tartib"],
     ["Nothing to sort.", "Сортировать нечего.", "Saralashga hech narsa yo'q."],
     ["The lines are ordered by the field at this position in each line, counted from 1. A line the field cannot be found in comes last, and lines with the same field are settled by the whole line.", "Строки упорядочиваются по полю на этой позиции в каждой строке, счёт от 1. Строки, в которых поля нет, идут последними, а при одинаковых полях решает вся строка.", "Qatorlar har bir qatordagi ushbu o'rindagi maydon bo'yicha tartiblanadi, sanoq 1 dan. Maydon topilmagan qatorlar oxirga boradi, maydonlari bir xil qatorlarni esa butun qator hal qiladi."],

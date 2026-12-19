@@ -7,6 +7,25 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Smart order for the digits inside the text** (`bigtext-cli sort --natural`, and the **Smart
+  order, 1.2.9 before 1.2.10** tick in Sort by column…): a byte order puts `v1.10.0` among the
+  `v1.2.` lines because `1` is the smaller first digit, which is the one ordering nobody reads a
+  version listing by — folders, EmEditor's smart sort and every release page order names with their
+  digit runs taken as the numbers they are written with, and now the sorting engine does too.
+  `part-2` stands before `part-10`, `v1.2.9` before `v1.2.10`, and the plain spelling of one number
+  before the padded one (`1` before `01`), with everything that is not a digit run keeping its
+  ordinary order — case folding still belongs to **Match case** alone. The reading reaches the named
+  column exactly as it reaches the whole line, and a unique run drops and keeps by the same answer
+  its ordering gave, because both ask the engine's one `key_order` rather than two readings of the
+  text; equal fields still fall back to the whole line and lines without the field still stand at
+  the end. The dialog's preview answers under the tick before Apply, so the order on the screen is
+  again the order the write makes, and the big-file path carries it through the temporary runs with
+  no new rule anywhere. A unit test orders a version fixture through runs of every size, in memory,
+  reversed and under a named column, pins the padded spelling behind the plain one where the text
+  after the number would say otherwise, and asks a unique run to drop the twice-written value while
+  both spellings of a padded one stand; the command's own test covers `--natural` with and without
+  `-k`, and a self-test step reads the dialog both unticked and ticked, checks the preview against
+  the byte order it turns over, and takes the whole thing back with one Ctrl+Z.
 - **Replace all in every tab** (**Search → Replace all in every tab**, and the **Every tab** button
   beside the panel's Replace All): Replace All asked of every open tab at once, which is the sweep
   UltraEdit's *Replace in all open documents* and EmEditor's replace across all views make for a batch

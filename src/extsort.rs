@@ -44,6 +44,10 @@ pub struct SortSpec {
     /// By the number at the start of the line (lines without one go last).
     pub numeric: bool,
     pub ignore_case: bool,
+    /// Digit runs inside the text compare as numbers, so `v1.2.10` follows `v1.2.9` the way the
+    /// file names in a folder do. Only the reading of the text changes; the field, the missing-field
+    /// refusal and the whole-line fallback all stay.
+    pub natural: bool,
     pub mode: SortMode,
     /// Counts as UTF-8 CSV (`count,line` with a header) rather than `count<TAB>line`.
     pub counts_csv: bool,
@@ -69,17 +73,13 @@ fn field_of(s: &str, k: Key) -> Option<&str> {
 /// of a whole line already says, and reversing it would put the lines that answer no question first.
 fn key_order(spec: &SortSpec, a: &str, b: &str) -> (Ordering, bool) {
     if !spec.numeric {
-        return (text_order(a, b, spec.ignore_case), false);
+        return (ord_text(spec, a, b), false);
     }
     match (leading_number(a), leading_number(b)) {
-        (Some(p), Some(q)) => (
-            p.total_cmp(&q)
-                .then_with(|| text_order(a, b, spec.ignore_case)),
-            false,
-        ),
+        (Some(p), Some(q)) => (p.total_cmp(&q).then_with(|| ord_text(spec, a, b)), false),
         (Some(_), None) => (Ordering::Less, true),
         (None, Some(_)) => (Ordering::Greater, true),
-        (None, None) => (text_order(a, b, spec.ignore_case), false),
+        (None, None) => (ord_text(spec, a, b), false),
     }
 }
 
@@ -88,6 +88,73 @@ fn text_order(a: &str, b: &str, ignore_case: bool) -> Ordering {
         a.to_lowercase().cmp(&b.to_lowercase())
     } else {
         a.cmp(b)
+    }
+}
+
+/// The text part of the rule: plain bytes, folded, or read with its digit runs standing for
+/// numbers, which is the one reading under which an ordered listing of versions, releases and
+/// `part-2` before `part-10` comes out the order a person says the names are in.
+fn ord_text(spec: &SortSpec, a: &str, b: &str) -> Ordering {
+    if spec.natural {
+        natural_order(a, b, spec.ignore_case)
+    } else {
+        text_order(a, b, spec.ignore_case)
+    }
+}
+
+/// Where the run of ASCII digits starting at `i` ends.
+fn digits_end(cs: &[char], mut i: usize) -> usize {
+    while cs.get(i).is_some_and(|c| c.is_ascii_digit()) {
+        i += 1;
+    }
+    i
+}
+
+fn fold(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
+}
+
+/// Two texts compared so that each run of digits answers as the number it is written with: `9`
+/// before `10`, a run of equal value settling by how it was written (the shorter, plainer spelling
+/// first) before the rest of the text is asked. A digit facing a letter is no run at all, and the
+/// letters keep their ordinary order around the numbers.
+fn natural_order(a: &str, b: &str, ignore_case: bool) -> Ordering {
+    let (xa, xb): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let (mut p, mut q) = (0usize, 0usize);
+    loop {
+        let (Some(ca), Some(cb)) = (xa.get(p), xb.get(q)) else {
+            return xa.len().cmp(&xb.len());
+        };
+        let (ca, cb) = (*ca, *cb);
+        if ca.is_ascii_digit() && cb.is_ascii_digit() {
+            let (ea, eb) = (digits_end(&xa, p), digits_end(&xb, q));
+            let (ra, rb) = (&xa[p..ea], &xb[q..eb]);
+            let na = ra.iter().position(|c| *c != '0').unwrap_or(ra.len());
+            let nb = rb.iter().position(|c| *c != '0').unwrap_or(rb.len());
+            let (va, vb) = (&ra[na..], &rb[nb..]);
+            match va.len().cmp(&vb.len()).then_with(|| va.cmp(vb)) {
+                Ordering::Equal => {
+                    // The same number written with more zeros stands after the plain one.
+                    if ra.len() != rb.len() {
+                        return ra.len().cmp(&rb.len());
+                    }
+                }
+                o => return o,
+            }
+            p = ea;
+            q = eb;
+            continue;
+        }
+        let o = if ignore_case {
+            fold(ca).cmp(&fold(cb))
+        } else {
+            ca.cmp(&cb)
+        };
+        if o != Ordering::Equal {
+            return o;
+        }
+        p += 1;
+        q += 1;
     }
 }
 
@@ -106,13 +173,14 @@ fn compare(codec: &Codec, spec: &SortSpec, a: &[u8], b: &[u8]) -> Ordering {
     let rev = |o: Ordering| if spec.reverse { o.reverse() } else { o };
     if codec.enc == crate::encoding::Encoding::Utf8
         && !spec.numeric
+        && !spec.natural
         && !spec.ignore_case
         && spec.key.is_none()
     {
         return rev(a.cmp(b));
     }
     let (x, y) = (codec.decode_lossy(a), codec.decode_lossy(b));
-    let by_text = || text_order(&x, &y, spec.ignore_case);
+    let by_text = || ord_text(spec, &x, &y);
     // One field decides the order, and the line as a whole settles what that field cannot.
     if let Some(k) = spec.key {
         return match (field_of(&x, k), field_of(&y, k)) {
@@ -851,5 +919,72 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(sorted("b\na\nb\na\n", whole, usize::MAX), "a\nb\n");
+    }
+
+    #[test]
+    fn the_natural_order_reads_every_digit_run_as_a_number() {
+        // Where byte order puts `10` among the `1`s, the smart order answers with the order the
+        // names are said in — versions, releases, and a `part-2` that comes before `part-10`.
+        let text = "v1.10.0\nv1.2.10\nv1.2.9\nrel 2\nrel 10\n";
+        let spec = SortSpec {
+            natural: true,
+            ..Default::default()
+        };
+        let want = "rel 2\nrel 10\nv1.2.9\nv1.2.10\nv1.10.0\n";
+        for run in [usize::MAX, 12, 1] {
+            assert_eq!(sorted(text, spec, run), want, "runs of {run}");
+        }
+        assert_eq!(crate::textops::sort_lines_by(text, &spec), want);
+        // Byte order, for the record, is the reading that disagrees.
+        assert_eq!(
+            crate::textops::sort_lines_by(text, &SortSpec::default()),
+            "rel 10\nrel 2\nv1.10.0\nv1.2.10\nv1.2.9\n"
+        );
+        // One number written plainly stands before the same number padded, which is the spelling
+        // the run had to settle somehow, and reverse turns the whole reading around with it.
+        let loose = SortSpec {
+            natural: true,
+            ignore_case: true,
+            ..Default::default()
+        };
+        assert_eq!(sorted("a01b\na1b\n", loose, usize::MAX), "a1b\na01b\n");
+        // The spelling settles the pair before the text behind the numbers is asked, which is why
+        // `a1z` stands first even though its `z` is the larger letter.
+        assert_eq!(sorted("a01a\na1z\n", loose, usize::MAX), "a1z\na01a\n");
+        let back = SortSpec {
+            reverse: true,
+            ..spec
+        };
+        assert_eq!(
+            sorted(text, back, usize::MAX),
+            "v1.10.0\nv1.2.10\nv1.2.9\nrel 10\nrel 2\n"
+        );
+        // The same reading reaches a named field, and a unique run asks of the field exactly what
+        // the ordering asked: two spellings of one number are one order apart and both stand,
+        // because the run that padded them differently wrote different values.
+        let keyed = SortSpec {
+            natural: true,
+            key: Some(Key { field: 2, sep: ',' }),
+            ..Default::default()
+        };
+        assert_eq!(
+            sorted("x,part-10,a\nx,part-2,b\n", keyed, usize::MAX),
+            "x,part-2,b\nx,part-10,a\n"
+        );
+        let u = SortSpec {
+            mode: SortMode::Unique,
+            ..keyed
+        };
+        // The drop asks of the field exactly what the ordering asked: the twice-written
+        // `part-10` is one value and the second line goes, while `part-02` stands beside
+        // `part-2` because the smart order itself tells those spellings apart.
+        assert_eq!(
+            sorted(
+                "v,part-10,z\nv,part-2,y\nv,part-10,w\nv,part-02,x\n",
+                u,
+                usize::MAX
+            ),
+            "v,part-2,y\nv,part-02,x\nv,part-10,w\n"
+        );
     }
 }

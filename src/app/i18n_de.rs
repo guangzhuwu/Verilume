@@ -96,6 +96,7 @@ pub static DE: &[(&str, &str)] = &[
     ("Separator", "Trennzeichen"),
     ("Numbers in the column", "Zahlen in der Spalte"),
     ("Drop lines repeating the column's value", "Zeilen entfernen, die den Spaltenwert wiederholen"),
+    ("Smart order, 1.2.9 before 1.2.10", "Intelligente Reihenfolge: 1.2.9 vor 1.2.10"),
     ("Reverse the order", "Reihenfolge umkehren"),
     ("Nothing to sort.", "Nichts zu sortieren."),
     ("The lines are ordered by the field at this position in each line, counted from 1. A line the field cannot be found in comes last, and lines with the same field are settled by the whole line.", "Die Zeilen werden nach dem Feld an dieser Position sortiert, gezählt ab 1. Zeilen ohne dieses Feld stehen am Ende; bei gleichen Feldern entscheidet die gesamte Zeile."),
