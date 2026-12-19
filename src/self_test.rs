@@ -16047,6 +16047,210 @@ r-2
             }),
         );
         s(
+            "complete word: Ctrl+Space lists the words of the file that go on with the one at the caret, takes a row as one undo step, and leaves the word alone on Esc",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let name = "complete-words.txt";
+                // The two words the person is writing again, and the short one they wrote first. It
+                // stands no higher on the list than the letters it holds, which is what the feature
+                // is for: a completion that adds nothing is not offered. The file ends inside the
+                // word being written, which is where the caret is put.
+                let fixture = "subscriptionId\nsubscription\nsub";
+                // The file with the word half written, and with each of the two rows taken.
+                let typed = "subscriptionId\nsubscription\nsubscri";
+                let short = "subscriptionId\nsubscription\nsubscription";
+                let long = "subscriptionId\nsubscription\nsubscriptionId";
+                let over = |c: &mut Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                let id_of = |app: &BigTextApp| {
+                    app.docs
+                        .iter()
+                        .find(|d| {
+                            d.path.as_deref().and_then(|p| p.file_name())
+                                == Some(std::ffi::OsStr::new(name))
+                        })
+                        .map(|d| d.id)
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    // Into the text, which is where the keys of a completion belong.
+                    c.click(pos(app, 0, 0.0), NONE);
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if !doc(app).view.text_focused {
+                        return if over(c, 5) {
+                            Step::Fail("the text never had the keys".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let at = doc(app).buf.len();
+                    let d = doc(app);
+                    d.view.caret = at;
+                    d.view.anchor = at;
+                    c.typed("scri");
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if whole(app) != typed {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the letters typed read {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::Complete);
+                    // One letter short of a word the file knows: the popup stands, and the list of
+                    // the file's own words is being read on a worker.
+                    if !app.complete_open() {
+                        return Step::Fail("no popup".into());
+                    }
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    let rows = app.complete_rows();
+                    if rows.is_empty() {
+                        return if over(c, 10) {
+                            Step::Fail("the list never landed".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // Both words the caret's letters begin, the shorter name first, and not the
+                    // three-letter word the person wrote: it adds nothing to what is written.
+                    if rows != ["subscription", "subscriptionId"] {
+                        return Step::Fail(format!("rows {rows:?}"));
+                    }
+                    c.key(Key::Enter, NONE);
+                    c.mark = 5;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    if whole(app) != short {
+                        return if over(c, 5) {
+                            Step::Fail(format!("Enter left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if app.complete_open() {
+                        return Step::Fail("the popup stood after the row was taken".into());
+                    }
+                    // One Ctrl+Z takes the completion back and leaves the letters standing, which is
+                    // the whole of why the tail is written as an edit of its own.
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 6;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 6 {
+                    if whole(app) != typed {
+                        return if over(c, 5) {
+                            Step::Fail(format!("one undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::Complete);
+                    c.mark = 7;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 7 {
+                    if app.complete_rows().is_empty() {
+                        return if over(c, 10) {
+                            Step::Fail("the list never landed the second time".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    c.key(Key::ArrowDown, NONE);
+                    c.mark = 8;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 8 {
+                    if over(c, 5) {
+                        return Step::Fail("the arrow took too long to move".into());
+                    }
+                    c.key(Key::Enter, NONE);
+                    c.mark = 9;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 9 {
+                    if whole(app) != long {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the second row left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 10;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 10 {
+                    if whole(app) != typed {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the undo of the second row left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::Complete);
+                    c.mark = 11;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 11 {
+                    if !app.complete_open() {
+                        return Step::Fail("no popup for Esc".into());
+                    }
+                    c.key(Key::Escape, NONE);
+                    c.mark = 12;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                // Esc is the way out that changes nothing, and the word is left as it was typed.
+                if whole(app) != typed {
+                    return if over(c, 5) {
+                        Step::Fail(format!("Esc left {:?}", whole(app)))
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                let closed = !app.complete_open();
+                if let Some(id) = id_of(app) {
+                    app.close_tab(id, true);
+                }
+                check(
+                    closed && error.is_none() && !confirm,
+                    format!("closed {closed}, error {error:?}, confirm {confirm}"),
+                )
+            }),
+        );
+        s(
             "large copy (6 MB) runs on a worker",
             Box::new(|app, c| {
                 if c.first() {

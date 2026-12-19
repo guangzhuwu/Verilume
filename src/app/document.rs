@@ -132,6 +132,9 @@ pub struct ViewState {
     pub preedit: crate::view::text_view::Preedit,
     /// Where the input method's window was asked to go in the last frame (tests read it).
     pub ime_rect: Option<egui::Rect>,
+    /// Whether the text area held the keys in the last frame. Popups that answer to a key the
+    /// editor also wants — word completion — need it to know when the person looked away.
+    pub text_focused: bool,
 }
 
 impl ViewState {
@@ -186,6 +189,7 @@ impl Default for ViewState {
             painted: Vec::new(),
             preedit: Default::default(),
             ime_rect: None,
+            text_focused: false,
         }
     }
 }

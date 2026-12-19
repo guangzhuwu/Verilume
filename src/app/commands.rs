@@ -74,6 +74,8 @@ pub enum Cmd {
     DuplicateLine,
     DeleteLine,
     ToggleComment,
+    /// Edit → Complete word: the rest of the word at the caret, from the words the file holds.
+    Complete,
     CopyFileLine,
     ToggleBookmark,
     NextBookmark,
@@ -239,7 +241,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 160] = [
+    pub const ALL: [Cmd; 161] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -297,6 +299,7 @@ impl Cmd {
         Cmd::DuplicateLine,
         Cmd::DeleteLine,
         Cmd::ToggleComment,
+        Cmd::Complete,
         Cmd::CopyFileLine,
         Cmd::ToggleBookmark,
         Cmd::NextBookmark,
@@ -502,6 +505,7 @@ impl Cmd {
             Cmd::DuplicateLine => "Duplicate line",
             Cmd::DeleteLine => "Delete line",
             Cmd::ToggleComment => "Toggle comment",
+            Cmd::Complete => "Complete word",
             Cmd::CopyFileLine => "Copy file:line",
             Cmd::ToggleBookmark => "Toggle bookmark",
             Cmd::NextBookmark => "Next bookmark",
@@ -692,6 +696,7 @@ impl Cmd {
             | Cmd::MacroRecord
             | Cmd::MacroPlay
             | Cmd::MacroPlayAll
+            | Cmd::Complete
             | Cmd::Text(_) => "Edit",
             Cmd::Find
             | Cmd::Replace
@@ -762,6 +767,8 @@ impl Cmd {
             Cmd::DuplicateLine => key(CTRL_SHIFT, Key::D),
             Cmd::DeleteLine => key(CTRL_SHIFT, Key::K),
             Cmd::ToggleComment => key(CTRL, Key::Slash),
+            // Ctrl+Space, the key UltraEdit and EmEditor give the completion popup.
+            Cmd::Complete => key(CTRL, Key::Space),
             Cmd::CopyFileLine => key(CTRL_SHIFT, Key::C),
             Cmd::ToggleBookmark => key(CTRL, Key::F2),
             Cmd::NextBookmark => key(Modifiers::NONE, Key::F2),
@@ -1170,6 +1177,7 @@ impl BigTextApp {
                 }
             }
             Cmd::CopyFileLine => self.copy_file_line(ctx),
+            Cmd::Complete => self.open_complete(),
             Cmd::ToggleBookmark => doc(self).into_iter().for_each(|d| d.toggle_bookmark()),
             Cmd::NextBookmark => doc(self).into_iter().for_each(|d| d.goto_bookmark(true)),
             Cmd::PrevBookmark => doc(self).into_iter().for_each(|d| d.goto_bookmark(false)),
@@ -1596,7 +1604,10 @@ impl BigTextApp {
             Cmd::AddToCase => {
                 d.is_some_and(|d| d.is_ready() && super::case_window::origin(d).is_some())
             }
-            Cmd::Text(_) | Cmd::ToggleComment => d.is_some_and(|d| d.editable()),
+            // A completion can only be written back into a file that takes edits. Whether the caret
+            // actually stands in a word is found when the key is pressed, which says so when it does
+            // not — a menu row that greyed out with every letter would only flicker.
+            Cmd::Text(_) | Cmd::ToggleComment | Cmd::Complete => d.is_some_and(|d| d.editable()),
             // Stopping a recording is always within reach; starting one wants a file to change, and a
             // play already in progress holds the document.
             Cmd::MacroRecord => {
@@ -1819,7 +1830,7 @@ impl BigTextApp {
                     run = run.or(self.item(ui, c));
                 }
                 ui.separator();
-                for c in [Cmd::SelectAll, Cmd::AddNextOccurrence, Cmd::DuplicateLine, Cmd::DeleteLine, Cmd::ToggleComment, Cmd::CopyFileLine] {
+                for c in [Cmd::SelectAll, Cmd::AddNextOccurrence, Cmd::DuplicateLine, Cmd::DeleteLine, Cmd::ToggleComment, Cmd::Complete, Cmd::CopyFileLine] {
                     run = run.or(self.item(ui, c));
                 }
                 ui.menu_button(tr("Copy as"), |ui| {

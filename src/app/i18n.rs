@@ -197,6 +197,7 @@ mod tests {
         "app" / "columns.rs",
         "app" / "copy_as.rs",
         "app" / "commands.rs",
+        "app" / "complete.rs",
         "app" / "convert.rs",
         "app" / "csv_tools.rs",
         "app" / "derive_column.rs",

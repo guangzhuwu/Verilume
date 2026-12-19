@@ -18,6 +18,7 @@ pub mod compare_logs;
 pub mod compare_texts;
 #[cfg(test)]
 mod compat_tests;
+pub mod complete;
 pub mod convert;
 pub mod copy_as;
 pub mod csv_tools;
@@ -657,6 +658,8 @@ pub struct BigTextApp {
     pub remote: remote::RemoteUi,
     /// Search → Go to symbol.
     pub symbols: Option<symbols::SymbolsUi>,
+    /// Edit → Complete word: the rest of the word at the caret from the words the file holds.
+    pub complete: Option<complete::Complete>,
     pub timeline: timeline::TimelineUi,
     pub keymap: commands::Keymap,
     pub palette: Option<commands::Palette>,
@@ -1214,6 +1217,7 @@ impl BigTextApp {
             file_ops: Default::default(),
             remote: Default::default(),
             symbols: None,
+            complete: None,
             timeline: timeline::TimelineUi::default(),
             keymap: commands::Keymap::default(),
             palette: None,
@@ -3275,6 +3279,9 @@ impl eframe::App for BigTextApp {
         // on the key or the menu button is stepped through here rather than in that one frame.
         self.tick_play(&ctx);
         self.macro_capture(&ctx);
+        // The completion popup takes its keys before the editor reads the frame, so Tab and Enter
+        // choose a row here rather than typing a tab and a newline.
+        self.tick_complete(&ctx);
         self.switcher_keys(&ctx);
         self.paste_history_keys(&ctx);
         self.track_mru();
@@ -3773,6 +3780,7 @@ impl eframe::App for BigTextApp {
         self.sql_dump_window(&ctx);
         self.share_window(&ctx);
         self.symbols_window(&ctx);
+        self.complete_window(&ctx);
         self.shortcuts_window(&ctx);
         self.fonts_window(&ctx);
         self.perf_overlay(&ctx);

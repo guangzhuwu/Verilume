@@ -431,6 +431,9 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
         )
     });
     let focused = resp.has_focus();
+    // The pane the caret belongs to: in a split view of one file, the other pane's keys are not the
+    // ones a popup hung under the caret answers to.
+    doc.view.text_focused = focused && active_pane;
     // The menu has the keys while it is open: Esc closes it and leaves the selection alone.
     let mut menu_open = env.menu
         && (resp.secondary_clicked()

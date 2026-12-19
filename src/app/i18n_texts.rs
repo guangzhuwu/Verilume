@@ -1567,6 +1567,11 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Toggle comment", "Закомментировать / раскомментировать", "Izohga olish / izohdan chiqarish"],
     ["This kind of file has no comments.", "В файлах этого типа нет комментариев.", "Bu turdagi fayllarda izoh yo'q."],
     ["Line is too long to comment with this command", "Строка слишком длинная для этой команды", "Satr bu buyruq uchun juda uzun"],
+    // Edit → Complete word.
+    ["Complete word", "Дополнить слово", "So'zni to'ldirish"],
+    ["Nothing to complete: type the first letters of a word first.", "Нечего дополнять: сначала наберите первые буквы слова.", "To'ldiradigan hech narsa yo'q: avval so'zning birinchi harflarini yozing."],
+    ["No word in this file begins with the one at the caret.", "Ни одно слово в этом файле не начинается так же, как под курсором.", "Bu fayldagi hech bir so'z kursordagidek boshlanmaydi."],
+    ["Tab or Enter takes the row, Esc leaves the word as typed.", "Tab или Enter берёт строку, Esc оставляет слово как набрано", "Tab yoki Enter qatorni oladi, Esc so'zni yozilgancha qoldiradi."],
     ["Select less text to comment it out (up to 8 MB).", "Выделите меньше текста (до 8 МБ), чтобы закомментировать его.", "Izohga olish uchun kamroq matn belgilang (8 MB gacha)."],
     ["The lines contain bytes that are not valid in this encoding; commenting them would change them.", "В строках есть байты, недопустимые в этой кодировке; комментирование изменило бы их.", "Satrlarda bu kodlashda yaroqsiz baytlar bor; izohga olish ularni o'zgartirib yuborardi."],
     // Go to symbol.

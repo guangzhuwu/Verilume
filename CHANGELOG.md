@@ -7,6 +7,21 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Word completion** (**Ctrl+Space**, or **Edit → Complete word**): the rest of the word at the caret,
+  taken from the words the file already holds, which is what the *Complete Word* of UltraEdit and the
+  word completion of EmEditor are for — the one completion a plain text editor can offer without a
+  language server. The list is the distinct words of the first 16 MB of the file, the most used first and
+  words of the same count by name, capped at twenty thousand of them, and a run longer than 64 characters
+  — a digit string, a hash — is taken for data rather than a word. It is read on a worker off a snapshot
+  of the buffer, because a completion asked for in a 400 MB log must not cost the frame that asked for
+  it, and once per version of the document: the letters typed while the popup stands narrow the list
+  rather than reading the file again, and the word being typed is read off the buffer at the caret, which
+  is a row of text and not a scan. The popup hangs under the caret where an input method's window hangs,
+  **↑ ↓** move the choice, **Tab**, **Enter** or a click takes it, and **Esc** leaves the word as it was
+  typed; a file with nothing more to offer for the letters says so rather than standing empty. Only the
+  letters the word is missing are written, as one undo step of its own, so one Ctrl+Z takes the completion
+  back and leaves the letters the person typed standing. The popup holds its keys before the editor reads
+  the frame, which is why Tab completes a word instead of typing a tab and a newline.
 - **Keyboard macros** (**F9** to record, **F10** to play, or **Edit → Macros**): the text commands
   run while the recorder is on are gathered as one macro — the operations of Edit → Text, Select
   all, Duplicate line, Delete line, Toggle comment, Add next occurrence — and played back as many

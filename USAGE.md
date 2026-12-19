@@ -548,6 +548,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Alt+click | Add a cursor (Esc: back to one cursor) |
 | Ctrl+Shift+D / Ctrl+Shift+K | Duplicate line (or selection) / delete line |
 | Ctrl+/ | Toggle comment on the selected lines (or the caret's) |
+| Ctrl+Space | Complete the word at the caret from the words of this file (Edit → Complete word) |
 | F9 / F10 | Record a keyboard macro / play it (Edit → Macros) |
 | Ctrl+←/→, Ctrl+Backspace/Delete | Word movement / delete word |
 | Home / End, Ctrl+Home / Ctrl+End | Line start (smart) / end, document start / end |
@@ -615,6 +616,18 @@ its own: Ctrl+Z on a tab takes that tab's run back and leaves the other files wh
 cannot take the run — closed, read-only, opened as hex, or still loading — is passed over rather than
 waited on, and the message at the end says how many tabs took it. The row is greyed until two tabs are
 open that will take edits, because one tab is what **Play macro** already does.
+
+**Edit → Complete word** (**Ctrl+Space**) writes the rest of the word the caret stands at the end of, taken
+from the words this file already holds — the name you have typed the same way in a dozen lines. The list is
+the distinct words of the file, the most used first and words of the same count by name, and a run longer
+than 64 characters is data rather than vocabulary, so the hash of a log line is never offered as a word.
+The words are read on a worker off a snapshot of the buffer, which is what keeps the asking cheap in a
+400 MB log, and the letters you type while the popup stands only narrow the list rather than reading the
+file again. **↑ ↓** choose a row, **Tab**, **Enter** or a click takes it, **Esc** leaves the word as you
+typed it, and only the letters the word was missing are written — as one undo step of its own, so one
+Ctrl+Z takes the completion back and leaves the letters you typed standing. The list hangs under the caret
+where an input method's window hangs, and a file with no word that goes on with yours says so there rather
+than standing empty.
 
 **View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,

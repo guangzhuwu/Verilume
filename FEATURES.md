@@ -260,6 +260,15 @@ keyboard shortcuts.
   the tab you were on — the same cleanup on this log file, the next one and the one after it. The play
   count is per tab and each tab's run is one undo step of its own, so Ctrl+Z takes back one tab without
   touching the others; a tab that cannot take it is passed over and counted in the message at the end.
+- **Complete word** (**Ctrl+Space**, or **Edit → Complete word**): the rest of the word at the caret,
+  taken from the words this file already holds — what UltraEdit and EmEditor offer for a name written
+  the same way in a dozen lines. The list is the distinct words of the file, most used first, with the
+  long runs of digits and hashes left out because they are data rather than vocabulary. **↑ ↓** choose
+  a row, **Tab**, **Enter** or a click takes it, **Esc** leaves the word as you typed it. The words are
+  read on a worker off a snapshot of the buffer, so asking for a completion in a 400 MB log costs no
+  frame, and the letters you type while the popup stands only narrow the list rather than reading the
+  file again. Only the letters the word is missing are written, as one undo step of its own, so one
+  Ctrl+Z takes the completion back and leaves what you typed standing.
 - **Font** (View → Font…): the monospaced fonts installed on the system (Consolas, Cascadia,
   JetBrains Mono, DejaVu Sans Mono, Menlo, …) or any `.ttf`/`.otf`/`.ttc` file, with a preview
   and a warning for fonts that are not monospaced; the built-in font stays as the fallback
