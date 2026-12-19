@@ -568,6 +568,110 @@ pub fn format_key(key: i64, dated: bool, seconds: bool) -> String {
     }
 }
 
+const DOW_FULL: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
+const DOW_SHORT: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MON_FULL: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const MON_SHORT: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// The offset east of UTC as RFC 3339 writes it: `Z` at the prime meridian, `+05:45` elsewhere.
+fn offset_text(secs: i64) -> String {
+    if secs == 0 {
+        return "Z".into();
+    }
+    format!(
+        "{}{:02}:{:02}",
+        if secs < 0 { '-' } else { '+' },
+        (secs / 3600).abs(),
+        (secs / 60 % 60).abs()
+    )
+}
+
+/// The instant `utc_ms` (milliseconds since 1970-01-01 UTC) as `fmt` writes it on a clock
+/// `offset_secs` east of UTC, with the codes of `strftime`: `%Y %y %m %d %e %b %B %a %A %j %H %I %p
+/// %M %S %f %z %s %F %T %R %D %n %t %%`. `%f` is the microsecond part and `%z` the offset as
+/// [`offset_text`] writes it. A code not in that list stands for itself, so a typo shows rather than
+/// silently dropping a character. Month and weekday names are English, which is what a log, a commit
+/// or a filename asks for; the names a person's own language uses belong to the text they write.
+pub fn wall_text(utc_ms: i64, offset_secs: i64, fmt: &str) -> String {
+    // The day numbers here count from 0000-03-01 (see [`civil_from_days`]), and an instant from
+    // 1970-01-01, so the two are joined by the day the Unix epoch falls on.
+    let unix = days_from_civil(1970, 1, 1);
+    let local = utc_ms + offset_secs * 1000;
+    let (day, ms) = (local.div_euclid(DAY) + unix, local.rem_euclid(DAY));
+    let (y, mo, da) = civil_from_days(day);
+    let (h, mi, s) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60);
+    // The day of the week from its number: 1970-01-01 was a Thursday.
+    let dow = (day - unix + 4).rem_euclid(7) as usize;
+    let doy = day - days_from_civil(y, 1, 1) + 1;
+    let two = |v: i64| format!("{v:02}");
+    let mut out = String::with_capacity(fmt.len() + 16);
+    let mut code = fmt.chars().peekable();
+    while let Some(c) = code.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match code.next() {
+            None => out.push('%'),
+            Some(k) => match k {
+                'Y' => out.push_str(&format!("{y:04}")),
+                'y' => out.push_str(&two(y.rem_euclid(100))),
+                'm' => out.push_str(&two(mo)),
+                'd' => out.push_str(&two(da)),
+                'e' => out.push_str(&format!("{da:2}")),
+                'b' => out.push_str(MON_SHORT[(mo - 1) as usize]),
+                'B' => out.push_str(MON_FULL[(mo - 1) as usize]),
+                'a' => out.push_str(DOW_SHORT[dow]),
+                'A' => out.push_str(DOW_FULL[dow]),
+                'j' => out.push_str(&format!("{doy:03}")),
+                'H' => out.push_str(&two(h)),
+                'I' => out.push_str(&two((h + 11) % 12 + 1)),
+                'p' => out.push_str(if h < 12 { "AM" } else { "PM" }),
+                'M' => out.push_str(&two(mi)),
+                'S' => out.push_str(&two(s)),
+                'f' => out.push_str(&format!("{:06}", ms % 1000 * 1000)),
+                'z' => out.push_str(&offset_text(offset_secs)),
+                's' => out.push_str(&format!("{}", utc_ms.div_euclid(1000))),
+                'F' => out.push_str(&format!("{y:04}-{mo:02}-{da:02}")),
+                'T' => out.push_str(&format!("{h:02}:{mi:02}:{s:02}")),
+                'R' => out.push_str(&format!("{h:02}:{mi:02}")),
+                'D' => out.push_str(&format!("{mo:02}/{da:02}/{:02}", y.rem_euclid(100))),
+                'n' => out.push('\n'),
+                't' => out.push('\t'),
+                '%' => out.push('%'),
+                other => {
+                    out.push('%');
+                    out.push(other);
+                }
+            },
+        }
+    }
+    out
+}
+
 /// The timestamp of the line starting at `ls` as the line writes it (see [`parse_text`]), read
 /// as the scans read it: the bytes of a one-byte encoding, the decoded text of UTF-16.
 pub fn stamp_text_at(buf: &TextBuf, ls: u64) -> Option<String> {
@@ -815,6 +919,40 @@ mod tests {
             })
         );
         assert_eq!(super::parse_bytes(b"no time here"), None);
+    }
+
+    #[test]
+    fn wall_text_writes_the_clock_as_the_format_asks() {
+        // The epoch was a Thursday, at midnight and at the first day of the year.
+        assert_eq!(
+            super::wall_text(0, 0, "%F %T %a %A %b %B %j %D %R %s %z %%"),
+            "1970-01-01 00:00:00 Thu Thursday Jan January 001 01/01/70 00:00 0 Z %"
+        );
+        // A clock 5½ hours behind the epoch stands a Wednesday evening earlier.
+        assert_eq!(
+            super::wall_text(0, -5 * 3600 - 30 * 60, "%F %T %a %I %p %Y %y %z"),
+            "1969-12-31 18:30:00 Wed 06 PM 1969 69 -05:30"
+        );
+        // The 12-hour clock at both ends of the day.
+        assert_eq!(super::wall_text(0, 0, "%I %p"), "12 AM");
+        assert_eq!(super::wall_text(12 * 3_600_000, 0, "%I %p"), "12 PM");
+        assert_eq!(super::wall_text(13 * 3_600_000, 0, "%I %p"), "01 PM");
+        // The day of the year counts the leap day it follows.
+        let day = |y: i64, mo: i64, d: i64| {
+            (super::days_from_civil(y, mo, d) - super::days_from_civil(1970, 1, 1)) * super::DAY
+        };
+        assert_eq!(super::wall_text(day(2024, 3, 1), 0, "%j"), "061");
+        assert_eq!(super::wall_text(day(2023, 3, 1), 0, "%j"), "060");
+        // 2026-12-19 18:31:04.123 UTC was a Saturday, 353rd day of a common year.
+        let at = day(2026, 12, 19) + 18 * 3_600_000 + 31 * 60_000 + 4_123;
+        assert_eq!(super::wall_text(at, 0, "%a %e %f %j"), "Sat 19 123000 353");
+        assert_eq!(
+            super::wall_text(at, 8 * 3600, "%F %T %z"),
+            "2026-12-20 02:31:04 +08:00"
+        );
+        assert_eq!(super::wall_text(at, 0, "%s"), "1797705064");
+        // A code that is not one of them stands for itself, as does a percent at the end.
+        assert_eq!(super::wall_text(0, 0, "%q % 2026"), "%q % 2026");
     }
 
     use super::*;

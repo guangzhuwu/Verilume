@@ -122,6 +122,8 @@ pub struct Persisted {
     pub custom_delim: Option<Option<u8>>,
     /// The JSON path at the caret in the status bar.
     pub json_crumb: Option<bool>,
+    /// The format Edit → Insert date/time… last wrote the clock with.
+    pub time_format: Option<String>,
     /// File → Open container or service log…: the server and the choices.
     pub log_sources: Option<String>,
     /// Alerts on new lines: notification, sound, only in the background (`110`).
@@ -536,6 +538,7 @@ pub(super) fn parse(text: &str) -> Persisted {
                 )
             }
             "json_crumb" => p.json_crumb = Some(v == "1"),
+            "time_format" => p.time_format = (!v.is_empty()).then(|| v.to_string()),
             "log_sources" => p.log_sources = Some(v.to_string()),
             "alert_options" => p.alert_options = Some(v.to_string()),
             "alert" => p.alert_recent.push(v.to_string()),
@@ -654,6 +657,10 @@ pub(super) fn serialize(p: &Persisted) -> String {
     }
     if let Some(j) = p.json_crumb {
         s.push_str(&format!("json_crumb={}\n", b(j)));
+    }
+    // A format is one line of text; a `%n` in it is written as the two characters, not a break.
+    if let Some(f) = p.time_format.as_ref().filter(|f| !f.contains(['\n', '\r'])) {
+        s.push_str(&format!("time_format={f}\n"));
     }
     if let Some(l) = p.log_sources.as_ref().filter(|l| !l.contains(['\n', '\r'])) {
         s.push_str(&format!("log_sources={l}\n"));
@@ -1314,6 +1321,7 @@ impl BigTextApp {
             csv_bar: Some(self.settings.csv_bar),
             custom_delim: Some(self.settings.custom_delim),
             json_crumb: Some(self.settings.json_crumb),
+            time_format: Some(self.settings.time_format.clone()),
             log_sources: Some(self.log_sources.to_line()),
             alert_options: Some(self.alerts.options_line()),
             alert_recent: self
@@ -2545,6 +2553,7 @@ mod tests {
                 ("a|b".into(), "(?P<x>.)".into()),
                 ("Two lines".into(), "(?P<x>a)\n(?P<y>b)".into()),
             ],
+            time_format: Some("%Y-%m-%d %H:%M".to_string()),
             macros: vec![
                 (
                     "Sort and dedupe".to_string(),
@@ -2574,6 +2583,11 @@ mod tests {
                 ("a/b".to_string(), "(?P<x>.)".to_string())
             ],
             "a | in a name becomes /, a pattern with a line break is not kept"
+        );
+        assert_eq!(
+            q0.time_format.as_deref(),
+            Some("%Y-%m-%d %H:%M"),
+            "the format of the date dialog is kept verbatim, equals and spaces and all"
         );
         assert_eq!(parse(&serialize(&p)).file_opts, p.file_opts);
         assert_eq!(parse(&serialize(&p)).status, p.status);

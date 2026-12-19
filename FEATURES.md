@@ -274,6 +274,17 @@ keyboard shortcuts.
   frame, and the letters you type while the popup stands only narrow the list rather than reading the
   file again. Only the letters the word is missing are written, as one undo step of its own, so one
   Ctrl+Z takes the completion back and leaves what you typed standing.
+- **Insert date/time** (**Ctrl+Shift+M**, or **Edit → Insert date/time…**): the machine's clock written
+  into the text in the shape you ask for, which is what the date menu of Notepad++, *Insert Current
+  Date/Time* of UltraEdit and the insert-date command of EmEditor are for. The shape is given with the
+  codes of `strftime`, so a format that writes the right string in `date +…` writes it here, and the
+  dialog shows what yours writes as a sample that ticks while it stands open. Six ready formats are
+  offered as the strings they produce rather than as names, and **UTC** stamps the clock logs are kept in
+  instead of this machine's zone. The text goes over the selection or at the caret as one undo step, so
+  one Ctrl+Z takes it back. A code outside the list stands for itself, which is what lets `100%` through
+  unchanged, and the zone of a local stamp comes from the system's own idea of the instant being stamped:
+  a half-hour zone and a date inside daylight saving both come out as the machine has them, without a
+  time zone database shipped with the program. The last format is kept with your settings.
 - **Font** (View → Font…): the monospaced fonts installed on the system (Consolas, Cascadia,
   JetBrains Mono, DejaVu Sans Mono, Menlo, …) or any `.ttf`/`.otf`/`.ttc` file, with a preview
   and a warning for fonts that are not monospaced; the built-in font stays as the fallback

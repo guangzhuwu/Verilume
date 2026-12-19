@@ -48,6 +48,7 @@ mod i18n_texts;
 mod i18n_tr;
 mod i18n_zh;
 mod i18n_zh_tw;
+pub mod insert_date;
 pub mod join_tables;
 pub mod json_crumb;
 pub mod json_diff_panel;
@@ -301,6 +302,8 @@ pub struct Settings {
     /// Log formats of the user's (File → Log formats): a name and a regular expression with
     /// named groups, in this order.
     pub log_formats: Vec<(String, String)>,
+    /// The format Edit → Insert date/time… last wrote the clock with.
+    pub time_format: String,
     /// View → Show spaces and tabs, in text and in code (off: indent guides only).
     pub show_ws: bool,
     pub show_ws_code: bool,
@@ -550,6 +553,8 @@ pub struct BigTextApp {
     pub merge: merge_logs::MergeUi,
     /// Edit → Run command on selection.
     pub run_cmd: run_command::RunCommandUi,
+    /// Edit → Insert date/time…: the format to write the clock in, and whose clock.
+    pub insert_time: insert_date::InsertTimeUi,
     pub saved_ui: saved_searches::SavedUi,
     /// Edit → Macros: what the recorder gathered and how often a play runs it.
     pub macro_ui: macros::Recorder,
@@ -1085,6 +1090,7 @@ impl BigTextApp {
                 saved: Vec::new(),
                 macros: Vec::new(),
                 log_formats: Vec::new(),
+                time_format: insert_date::DEFAULT_FORMAT.to_string(),
                 show_ws: false,
                 show_ws_code: false,
                 show_breaks: false,
@@ -1138,6 +1144,7 @@ impl BigTextApp {
             csv: csv_tools::CsvUi::default(),
             merge: merge_logs::MergeUi::default(),
             run_cmd: Default::default(),
+            insert_time: Default::default(),
             saved_ui: saved_searches::SavedUi::default(),
             macro_ui: macros::Recorder::default(),
             text_job: 0,
@@ -1283,6 +1290,9 @@ impl BigTextApp {
             app.settings.csv_bar = state.csv_bar.unwrap_or(false);
             app.settings.custom_delim = state.custom_delim.flatten();
             app.settings.json_crumb = state.json_crumb.unwrap_or(true);
+            if let Some(f) = state.time_format.as_deref().filter(|f| !f.is_empty()) {
+                app.settings.time_format = f.to_string();
+            }
             if let Some(l) = &state.log_sources {
                 app.log_sources.set_line(l);
             }
@@ -3733,6 +3743,7 @@ impl eframe::App for BigTextApp {
         self.csv_windows(&ctx);
         self.merge_window(&ctx);
         self.run_command_window(&ctx);
+        self.insert_time_window(&ctx);
         self.find_in_files_window(&ctx);
         self.replace_in_files_window(&ctx);
         self.folder_compare_window(&ctx);

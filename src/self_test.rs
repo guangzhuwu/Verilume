@@ -16251,6 +16251,169 @@ r-2
             }),
         );
         s(
+            "edit: insert date/time writes the clock in the format asked, over a selection or at the caret, one undo step each",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::insert_date::DEFAULT_FORMAT;
+                let name = "insert-time.txt";
+                // `TBD` at 6..9 is the word the date replaces; the caret of the later inserts is put
+                // at 0, where a written string stands out against the text that follows it.
+                let fixture = "date: TBD\nnext line\n";
+                let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    // A dialog with nothing kept from an earlier one opens on the format the settings
+                    // hold, and on the shape every editor of this kind shows when no clock was written
+                    // here yet.
+                    app.settings.time_format = "%F %R".into();
+                    app.insert_time.format = String::new();
+                    app.run(&ctx, Cmd::InsertTime);
+                    if !app.insert_time.open || app.insert_time.format != "%F %R" {
+                        return Step::Fail(format!(
+                            "open {}, format {:?}",
+                            app.insert_time.open, app.insert_time.format
+                        ));
+                    }
+                    app.insert_time.open = false;
+                    app.insert_time.format = String::new();
+                    app.settings.time_format = String::new();
+                    app.run(&ctx, Cmd::InsertTime);
+                    if app.insert_time.format != DEFAULT_FORMAT {
+                        return Step::Fail(format!(
+                            "empty settings opened on {:?}",
+                            app.insert_time.format
+                        ));
+                    }
+                    doc(app).select(6, 9);
+                    app.insert_time.format = "%Y-%m-%d".into();
+                    app.insert_time.utc = false;
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    app.write_time();
+                    let text = whole(app);
+                    // The shape of a date is all a step can insist on: which day the clock names
+                    // belongs to the machine, and a step that spelled the date out would only prove
+                    // that the writer agreed with itself.
+                    let date = text.get(6..16).unwrap_or_default();
+                    let shaped = date.len() == 10
+                        && date
+                            .bytes()
+                            .enumerate()
+                            .all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+                    if !shaped || !text.ends_with("\nnext line\n") {
+                        return Step::Fail(format!("the date read {date:?} in {text:?}"));
+                    }
+                    if app.insert_time.open {
+                        return Step::Fail("the dialog stayed open".into());
+                    }
+                    if app.settings.time_format != "%Y-%m-%d" {
+                        return Step::Fail(format!("kept format {:?}", app.settings.time_format));
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    // One undo takes the whole of the written date back, which is what the person
+                    // asking for the clock expects, and the dialog keeps the format it wrote with.
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    doc(app).select(0, 0);
+                    app.run(&ctx, Cmd::InsertTime);
+                    if app.insert_time.format != "%Y-%m-%d" {
+                        return Step::Fail(format!("reopened on {:?}", app.insert_time.format));
+                    }
+                    // An unknown code stands for itself and the literal letters are written as they
+                    // are; the zone of a UTC stamp is `Z` whatever zone the machine is in.
+                    app.insert_time.format = "Q%z".into();
+                    app.insert_time.utc = true;
+                    app.write_time();
+                    if whole(app) != format!("QZ{fixture}") {
+                        return Step::Fail(format!("the utc write left {:?}", whole(app)));
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the second undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::InsertTime);
+                    // Seconds since the epoch are the one part of the format a step can compare with
+                    // something outside this program: the machine's own clock, read the plain way.
+                    let asked = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(0);
+                    app.insert_time.format = "%s".into();
+                    app.insert_time.utc = false;
+                    app.write_time();
+                    let digits: String =
+                        whole(app).chars().take_while(|ch| ch.is_ascii_digit()).collect();
+                    let wrote = digits.parse::<i64>().unwrap_or(0);
+                    if whole(app) == fixture || (asked - wrote).abs() > 120 {
+                        return Step::Fail(format!("seconds {digits:?} against machine clock {asked}"));
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 5;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if whole(app) != fixture {
+                    return if over(c, 5) {
+                        Step::Fail(format!("the third undo left {:?}", whole(app)))
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                let id = app
+                    .docs
+                    .iter()
+                    .find(|d| {
+                        d.path.as_deref().and_then(|p| p.file_name())
+                            == Some(std::ffi::OsStr::new(name))
+                    })
+                    .map(|d| d.id);
+                app.insert_time.utc = false;
+                app.insert_time.format = String::new();
+                app.settings.time_format = DEFAULT_FORMAT.to_string();
+                if let Some(id) = id {
+                    app.close_tab(id, true);
+                }
+                check(
+                    error.is_none() && !confirm,
+                    format!("error {error:?}, confirm {confirm}"),
+                )
+            }),
+        );
+        s(
             "search in a block: the Sel toggle keeps Find next, the counter, Find All and Replace All inside the region that was selected",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

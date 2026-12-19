@@ -1574,6 +1574,16 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Tab or Enter takes the row, Esc leaves the word as typed.", "Tab или Enter берёт строку, Esc оставляет слово как набрано", "Tab yoki Enter qatorni oladi, Esc so'zni yozilgancha qoldiradi."],
     ["Select less text to comment it out (up to 8 MB).", "Выделите меньше текста (до 8 МБ), чтобы закомментировать его.", "Izohga olish uchun kamroq matn belgilang (8 MB gacha)."],
     ["The lines contain bytes that are not valid in this encoding; commenting them would change them.", "В строках есть байты, недопустимые в этой кодировке; комментирование изменило бы их.", "Satrlarda bu kodlashda yaroqsiz baytlar bor; izohga olish ularni o'zgartirib yuborardi."],
+    // Edit → Insert date/time.
+    ["Insert date/time…", "Вставить дату/время…", "Sana/vaqtni joylashtirish…"],
+    ["Insert date/time", "Вставить дату/время", "Sana/vaqtni joylashtirish"],
+    ["The clock written into the text with the codes of strftime, over the selection or at the caret. Enter inserts it and one Ctrl+Z takes it back.", "Текущее время, записываемое в текст кодами strftime, — поверх выделения или на месте курсора. Enter вставляет его, а Ctrl+Z возвращает всё назад.", "Joriy vaqt strftime kodlari bilan matnga yoziladi — belgilangan matnning o'rniga yoki kursor turgan joyga. Enter uni joylashtiradi, Ctrl+Z esa ortga qaytaradi."],
+    ["Ready formats", "Готовые форматы", "Tayyor formatlar"],
+    ["UTC (not this machine's zone)", "UTC (не часовой пояс этого компьютера)", "UTC (shu kompyuter zonasi emas)"],
+    ["Codes", "Коды", "Kodlar"],
+    ["Insert", "Вставить", "Joylashtirish"],
+    ["The text cannot be written in this document.", "В этом документе нельзя писать текст.", "Bu hujjatga matn yozib bo'lmaydi."],
+    ["Inserted {text}", "Вставлено: {text}", "{text} joylashtirildi"],
     // Go to symbol.
     ["Go to symbol…", "Перейти к символу…", "Belgiga o'tish…"],
     ["Go to symbol", "Перейти к символу", "Belgiga o'tish"],

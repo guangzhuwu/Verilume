@@ -549,6 +549,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Ctrl+Shift+D / Ctrl+Shift+K | Duplicate line (or selection) / delete line |
 | Ctrl+/ | Toggle comment on the selected lines (or the caret's) |
 | Ctrl+Space | Complete the word at the caret from the words of this file (Edit → Complete word) |
+| Ctrl+Shift+M | Insert the date and time in the format you choose (Edit → Insert date/time…) |
 | F9 / F10 | Record a keyboard macro / play it (Edit → Macros) |
 | Ctrl+←/→, Ctrl+Backspace/Delete | Word movement / delete word |
 | Home / End, Ctrl+Home / Ctrl+End | Line start (smart) / end, document start / end |
@@ -628,6 +629,22 @@ typed it, and only the letters the word was missing are written — as one undo 
 Ctrl+Z takes the completion back and leaves the letters you typed standing. The list hangs under the caret
 where an input method's window hangs, and a file with no word that goes on with yours says so there rather
 than standing empty.
+
+**Edit → Insert date/time…** (**Ctrl+Shift+M**) writes the machine's clock into the text in the shape you
+ask for, over the selection or at the caret, the way the date menu of Notepad++ and *Insert Current
+Date/Time* of UltraEdit do it. The shape is the codes of `strftime`, so a format that prints the right
+string from `date +'%Y-%m-%d %H:%M'` prints it here too, and the dialog shows what yours writes as a sample
+that moves while the dialog stands open. Six ready shapes are offered as the strings they produce rather
+than under a name — `2026-12-19 19:04` is easier to recognise than the words "ISO 8601" — and a click puts
+one in the field, where it stays yours to edit. **UTC** stamps the clock logs are kept in instead of the
+zone this machine sits in, and `%z` then writes `Z`. A code outside the list stands for itself, so a format
+holding `100%` writes `100%` and carries on, while `%%`, `%n` and `%t` write a percent sign, a newline and
+a tab. **Enter** or **Insert** writes the text as one undo step, so one Ctrl+Z takes it back and leaves the
+rest of the line standing, and the dialog closes on the format it used: the next one opens with it, and it
+is kept with your other settings. Nothing is written where the text cannot be written — the button says so
+instead. The zone behind a local stamp is the system's own for the instant being stamped, so a zone half an
+hour east of UTC and a date inside daylight saving both come out as this machine has them, without a time
+zone database riding along with the program.
 
 **View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,

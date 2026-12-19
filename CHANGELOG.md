@@ -7,6 +7,22 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Insert date/time** (**Ctrl+Shift+M**, or **Edit → Insert date/time…**): the machine's clock written
+  into the text in the shape the person asks for, which is what the date menu of Notepad++, *Insert
+  Current Date/Time* of UltraEdit and the insert-date command of EmEditor are for. The shape is given in
+  the codes of `strftime`, so a format that writes the right string in `date +…` writes it here, and the
+  dialog shows what the format in its field stands for as a sample that moves while the dialog stands
+  open. Six ready formats are offered as the strings they produce rather than as names, because the shape
+  a person recognises is easier to pick than the standard it comes from; **UTC** stamps the clock logs are
+  kept in instead of the zone this machine sits in, and a code outside the list stands for itself, so a
+  format holding `100%` writes `100%` rather than eating the percent. The text goes over the selection or
+  at the caret as one undo step, so one Ctrl+Z takes it back and leaves the line as it was, and nothing is
+  written where text cannot be written — the button says so instead of doing nothing. The zone behind a
+  local stamp is read from the system's own breaking of that instant into civil parts, so a zone half an
+  hour east of UTC and a date inside daylight saving both come out as the machine has them without a time
+  zone database riding along in the program; the format written last is kept with the other settings. A
+  self-test step opens the dialog, inserts over a selection, at the caret and in UTC, and takes each of
+  them back with one undo.
 - **Word completion** (**Ctrl+Space**, or **Edit → Complete word**): the rest of the word at the caret,
   taken from the words the file already holds, which is what the *Complete Word* of UltraEdit and the
   word completion of EmEditor are for — the one completion a plain text editor can offer without a
