@@ -575,7 +575,10 @@ File → Keep backup (.bak) on save, Edit → Read-only, Help → About.
 open in it without a slip of a finger costing a renumbering: two hex digits make one byte, and the
 first one waits on the row as `F?` until its pair arrives; a click in the letters column makes the
 keys mean the character instead, one byte at a time. Ctrl+V writes the paste at the caret, read back
-as hex pairs (or as the characters, in the letters column), and stops at the end of the file. Ctrl+Z
+as hex pairs (or as the characters, in the letters column), and stops at the end of the file. `+` and
+`-` step the byte under the caret up or down by one and leave the caret there; the right-click menu
+does the same two and adds **Fill the selection with** the byte the caret is on (1 MB of bytes at a
+time, the width a copy takes). Ctrl+Z
 and Ctrl+Shift+Z (or Ctrl+Y) take the bytes back and forth, one byte to a step. A comparison window
 and a read-only file refuse the keys and say so.
 

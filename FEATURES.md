@@ -46,9 +46,13 @@ keyboard shortcuts.
   and the keys mean the character itself, one byte at a time. A paste writes a run of bytes, read
   back from hex pairs (or from the characters, in the letters column) and cut short at the end of
   the file with a word about what did not fit. Each byte is one undo step and `Ctrl+Z` gives it
-  back. Only the bytes change, never the length, so a file of any size keeps its place around the
-  byte being written. A comparison window, a read-only file and a file still loading all refuse the
-  keys and say which of the three it is.
+  back. `+` and `-` step the byte under the caret up and down, wrapped the way a byte wraps, and the
+  caret stays on it so a held key walks the value rather than the file. The right-click menu adds
+  **Add one to the byte**, **Take one off the byte** and **Fill the selection with** the caret's byte
+  — the run of padding and the block to clear — held to the same 1 MB a copy is held to, and counted
+  in the notice it leaves. Only the bytes change, never the length, so a file of any size keeps its
+  place around the byte being written. A comparison window, a read-only file and a file still loading
+  all refuse the keys and say which of the three it is.
 - **Line endings**: LF / CRLF / CR / Mixed detection in the status bar, optional conversion on
   save. In a file of LF line breaks a lone CR (a progress bar's "back to the start of the
   line") is not a line break, as in `wc -l` and `less`, and conversions keep it; **Lone CR

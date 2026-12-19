@@ -1896,6 +1896,12 @@ pub static TR: &[(&str, &str)] = &[
     ("This file is read-only, so its bytes cannot be written.", "Bu dosya salt okunur, bu yüzden baytları yazılamaz."),
     ("A comparison only reads the two files. Open one of them to change it.", "Karşılaştırma yalnızca iki dosyayı okur. Değiştirmek için birini açın."),
     ("The file is still loading, or is being saved; try again in a moment.", "Dosya hâlâ yükleniyor ya da kaydediliyor; biraz sonra yeniden deneyin."),
+    ("Add one to the byte", "Bayta bir ekle"),
+    ("Take one off the byte", "Bayttan bir çıkar"),
+    ("Fill the selection with {byte}", "Seçimi {byte} baytıyla doldur"),
+    ("The fill writes at most 1 MB, so select a run of bytes within that.", "Doldurma bir seferde en fazla 1 MB yazar; bu sınırın içinde bir bayt aralığı seç."),
+    ("Filled {count} bytes with {byte}", "{count} bayt {byte} ile dolduruldu"),
+    ("The digit typed is still waiting for the other half of its byte.", "Yazılan rakam, baytının diğer yarısını hâlâ bekliyor."),
     // Hex view: the selection in the status bar.
     ("Sel: {bytes} bytes", "Seçim: {bytes} bayt"),
     // AI settings: the group of connection fields.

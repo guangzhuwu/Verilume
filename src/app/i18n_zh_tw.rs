@@ -1893,6 +1893,12 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("This file is read-only, so its bytes cannot be written.", "這個檔案為唯讀，無法寫入位元組。"),
     ("A comparison only reads the two files. Open one of them to change it.", "比較只會讀取這兩個檔案。請單獨開啟其中一個再修改。"),
     ("The file is still loading, or is being saved; try again in a moment.", "檔案仍在載入，或正在儲存；請稍後再試。"),
+    ("Add one to the byte", "位元組加一"),
+    ("Take one off the byte", "位元組減一"),
+    ("Fill the selection with {byte}", "以位元組 {byte} 填充選取範圍"),
+    ("The fill writes at most 1 MB, so select a run of bytes within that.", "一次填充最多寫入 1 MB，請選取不超過此寬度的位元組範圍。"),
+    ("Filled {count} bytes with {byte}", "已以 {byte} 填充 {count} 個位元組"),
+    ("The digit typed is still waiting for the other half of its byte.", "輸入的數字仍在等待該位元組的另一半。"),
     // Hex view: the selection in the status bar.
     ("Sel: {bytes} bytes", "已選取：{bytes} 位元組"),
     // AI settings: the group of connection fields.

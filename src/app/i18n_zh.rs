@@ -1893,6 +1893,12 @@ pub static ZH: &[(&str, &str)] = &[
     ("This file is read-only, so its bytes cannot be written.", "该文件为只读，无法写入字节。"),
     ("A comparison only reads the two files. Open one of them to change it.", "比较只会读取这两个文件。请单独打开其中一个再修改。"),
     ("The file is still loading, or is being saved; try again in a moment.", "文件仍在加载，或正在保存；请稍后再试。"),
+    ("Add one to the byte", "字节加一"),
+    ("Take one off the byte", "字节减一"),
+    ("Fill the selection with {byte}", "用字节 {byte} 填充所选内容"),
+    ("The fill writes at most 1 MB, so select a run of bytes within that.", "一次填充最多写入 1 MB，请选择不超过这个宽度的字节范围。"),
+    ("Filled {count} bytes with {byte}", "已用 {byte} 填充 {count} 字节"),
+    ("The digit typed is still waiting for the other half of its byte.", "输入的数字还在等它那个字节的另一半。"),
     // Hex view: the selection in the status bar.
     ("Sel: {bytes} bytes", "选中：{bytes} 字节"),
     // AI settings: the group of connection fields.

@@ -2122,6 +2122,12 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["This file is read-only, so its bytes cannot be written.", "Этот файл только для чтения, поэтому его байты нельзя записать.", "Bu fayl faqat o'qish uchun, shuning uchun baytlari yozilmaydi."],
     ["A comparison only reads the two files. Open one of them to change it.", "Сравнение только читает оба файла. Изменить их — откройте один.", "Qiyoslash ikki faylni faqat o'qiydi. O'zgartirish uchun bittasi oching."],
     ["The file is still loading, or is being saved; try again in a moment.", "Файл ещё загружается или сохраняется; попробуйте через мгновение.", "Fayl hali yuklanmoqda yoki saqlanmoqda; birozdan keyin qayta urinib ko'ring."],
+    ["Add one to the byte", "Прибавить единицу к байту", "Baytiga bitta qo'shish"],
+    ["Take one off the byte", "Отнять единицу от байта", "Baytidan bitta ayirish"],
+    ["Fill the selection with {byte}", "Заполнить выделение байтом {byte}", "Ajratmani {byte} bayti bilan to'ldirish"],
+    ["The fill writes at most 1 MB, so select a run of bytes within that.", "Заполнение пишет не более 1 МБ за раз, поэтому выделите участок в его пределах.", "To'ldirish bir yo'lda 1 MB dan ko'p yozmaydi, shuning uchun shu chegara ichidagi qismni belgilang."],
+    ["Filled {count} bytes with {byte}", "Заполнено {count} байт байтом {byte}", "{count} bayt {byte} bayti bilan to'ldirildi"],
+    ["The digit typed is still waiting for the other half of its byte.", "Введённая цифра всё ещё ждёт вторую половину своего байта.", "Yozilgan raqam hali baytining ikkinchi yarmini kutmoqda."],
     // Hex view: the selection in the status bar.
     ["Sel: {bytes} bytes", "Выделено: байт {bytes}", "Belgilangan: {bytes} bayt"],
     // AI settings: the group of connection fields.

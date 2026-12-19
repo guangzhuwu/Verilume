@@ -558,13 +558,17 @@ All notable changes to BigText. Each release on
   column makes the keys mean the character itself, one byte at a time, and a character too wide for
   a byte is refused rather than quietly cut. Ctrl+V writes what was copied here in the shape Ctrl+C
   gives it, plus the `0x` form, and stops at the end of the file with the notice that the rest of it
-  did not fit.
-  Ctrl+Z gives a byte back and Ctrl+Shift+Z (or Ctrl+Y) takes it again, one byte to an undo step, so
-  a run of typed digits unwinds a byte at a time instead of all at once or never. Only the bytes
-  between the caret and the caret plus one ever change — the file keeps its length, which is what
-  makes it safe to hold a file of any size open and still mean one byte. A comparison window refuses
-  the keys, because it is a reading of two files rather than the keeping of one; so does a read-only
-  file and one still loading, each with its own sentence about which of the three is being refused.
+  did not fit. `+` and `-` step the byte under the caret up or down by one, wrapped the way a byte
+  wraps and leaving the caret where it was so that a held key walks a value rather than the file; the
+  right-click menu offers the same two beside **Fill the selection with** the caret's byte, which is
+  the run of padding and the block to clear, held to the 1 MB a copy is held to because the undo of a
+  fill keeps every byte it covered. Ctrl+Z gives a byte back and Ctrl+Shift+Z (or Ctrl+Y) takes it
+  again, one byte to an undo step, so a run of typed digits unwinds a byte at a time instead of all at
+  once or never. What changes is the bytes written and no other — the file keeps its length, which is
+  what makes it safe to hold a file of any size open and still mean one byte. A comparison window
+  refuses the keys, because it is a reading of two files rather than the keeping of one; so does a
+  read-only file and one still loading, each with its own sentence about which of the three is being
+  refused.
 
 ### Changed
 

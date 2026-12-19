@@ -15383,6 +15383,97 @@ r-2
             }),
         );
         s(
+            "hex view: plus and minus step the byte under the caret",
+            Box::new(|app, c| {
+                if !doc(app).is_ready() || !doc(app).hex {
+                    return Step::Wait;
+                }
+                if c.mark == 0 {
+                    // Byte 5 of `hex.bin` is 03; the pair typed here makes it FF so the step over its
+                    // end is the case that matters.
+                    let d = doc(app);
+                    d.view.caret = 5;
+                    d.view.anchor = 5;
+                    d.view.hex_ascii = false;
+                    d.view.hex_pending = None;
+                    c.mark = 1;
+                    c.typed("FF");
+                    return Step::Wait;
+                }
+                if c.mark == 1 {
+                    if hex_at(app, 5) != 0xFF {
+                        return Step::Fail(format!("the pair wrote {:#04X}", hex_at(app, 5)));
+                    }
+                    // The pair left the caret on the next byte, as typing does; the step is about the
+                    // one it wrote.
+                    let d = doc(app);
+                    d.view.caret = 5;
+                    d.view.anchor = 5;
+                    c.mark = 2;
+                    c.typed("+");
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    let at = hex_at(app, 5);
+                    let caret = doc(app).view.caret;
+                    // Full and one more is empty, and the caret stayed on the byte it changed, which
+                    // is what lets a held key walk a value instead of walking the file.
+                    if at != 0x00 || caret != 5 {
+                        return Step::Fail(format!("byte {at:#04X}, caret {caret}"));
+                    }
+                    c.mark = 3;
+                    c.typed("++");
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if hex_at(app, 5) != 0x02 {
+                        return Step::Fail(format!("two more made {:#04X}", hex_at(app, 5)));
+                    }
+                    c.mark = 4;
+                    c.typed("-");
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if hex_at(app, 5) != 0x01 {
+                        return Step::Fail(format!("one off made {:#04X}", hex_at(app, 5)));
+                    }
+                    // A digit waiting for its pair is kept rather than spent on a bump.
+                    c.mark = 5;
+                    c.typed("F");
+                    c.typed("+");
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    let at = hex_at(app, 5);
+                    let pending = doc(app).view.hex_pending;
+                    let want = crate::app::i18n::tr(
+                        "The digit typed is still waiting for the other half of its byte.",
+                    );
+                    if at != 0x01 || pending != Some((5, 0xF0)) {
+                        return Step::Fail(format!("byte {at:#04X}, pending {pending:?}"));
+                    }
+                    if app.announcement.as_deref() != Some(want) {
+                        return Step::Fail(format!("announced {:?}", app.announcement));
+                    }
+                    c.mark = 6;
+                    c.typed("E");
+                    return Step::Wait;
+                }
+                // The pair went on after the refused bump, on the byte the digit waited for.
+                let at = hex_at(app, 5);
+                let (caret, pending) = {
+                    let d = doc(app);
+                    (d.view.caret, d.view.hex_pending)
+                };
+                if at != 0xFE || caret != 6 || pending.is_some() {
+                    return Step::Fail(format!(
+                        "byte {at:#04X}, caret {caret}, pending {pending:?}"
+                    ));
+                }
+                Step::Next
+            }),
+        );
+        s(
             "large copy (6 MB) runs on a worker",
             Box::new(|app, c| {
                 if c.first() {

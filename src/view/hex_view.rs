@@ -20,7 +20,7 @@ use egui::{
 use bigtext::file::Source;
 
 use crate::app::document::Document;
-use crate::app::i18n::tr;
+use crate::app::i18n::{tr, trf};
 use crate::app::theme::{role, Tone};
 
 const PER_ROW: u64 = 16;
@@ -151,6 +151,9 @@ pub fn show(
         })
         .collect();
     let last = len.saturating_sub(1);
+    // A comparison is the one place the view shows bytes it will not write, and the menus and the
+    // keys both have to say so.
+    let comparing = against.is_some();
     // The byte under a point of the view, in either pane, and whether the point is over the letters
     // rather than the digits, which is what the keys mean from there on.
     let hit = |p: Pos2, top: u64| -> (u64, bool) {
@@ -190,7 +193,6 @@ pub fn show(
     }
     if resp.has_focus() {
         let mods = ui.input(|i| i.modifiers);
-        let comparing = against.is_some();
         for ev in ui.input(|i| i.events.clone()) {
             match ev {
                 Event::Copy => copy = true,
@@ -266,6 +268,22 @@ pub fn show(
                     };
                     if let Some(s) = refused(doc, comparing) {
                         notice = Some(s.into());
+                        continue;
+                    }
+                    // Plus and minus are the arithmetic a patch most wants: the count that was one
+                    // short, the length that grew by one. They work in either column, they change the
+                    // byte under the caret and leave the caret there, so a held key walks the value
+                    // rather than the file. A digit waiting for its pair is kept, not thrown away for
+                    // a bump the person may not finish.
+                    if matches!(ch, '+' | '-') {
+                        if doc.view.hex_pending.is_some() {
+                            notice = Some(
+                                tr("The digit typed is still waiting for the other half of its byte.")
+                                    .to_string(),
+                            );
+                            continue;
+                        }
+                        bump_byte(doc, caret, if ch == '+' { 1 } else { -1 });
                         continue;
                     }
                     if doc.view.hex_ascii {
@@ -400,6 +418,53 @@ pub fn show(
             caret = last;
             doc.view.hex_pending = None;
             ui.close();
+        }
+        // The byte operations, offered only where the keys write, so that the menu never asks for
+        // what the file refuses. A bump is the arithmetic a patch most wants — the count that was one
+        // short, the length that grew — and a fill is the run of padding or the block to clear. The
+        // fill says which byte it puts down, because the byte a person fills with is the one they
+        // would have typed.
+        if doc.hex_editable() && !comparing {
+            for (label, delta) in [
+                (tr("Add one to the byte"), 1i16),
+                (tr("Take one off the byte"), -1),
+            ] {
+                if ui.button(label).clicked() {
+                    if doc.view.hex_pending.is_some() {
+                        notice = Some(
+                            tr("The digit typed is still waiting for the other half of its byte.")
+                                .to_string(),
+                        );
+                    } else {
+                        bump_byte(doc, caret, delta);
+                    }
+                    ui.close();
+                }
+            }
+            let value = doc.buf.read(caret..caret + 1).map(|b| b[0]);
+            let byte = value.map(|v| format!("{v:02X}")).unwrap_or_default();
+            let label = trf("Fill the selection with {byte}", &[("byte", &byte)]);
+            let (lo, hi) = (anchor.min(caret), anchor.max(caret));
+            if ui.add_enabled(hi > lo, egui::Button::new(label)).clicked() {
+                match fill_of(value, hi - lo + 1) {
+                    Ok((bytes, width)) => {
+                        if doc.write_hex(lo..hi + 1, &bytes) {
+                            doc.view.hex_pending = None;
+                            caret = hi;
+                            anchor = lo;
+                            notice = Some(trf(
+                                "Filled {count} bytes with {byte}",
+                                &[
+                                    ("count", &crate::app::filter_panel::fmt_count(width)),
+                                    ("byte", &byte),
+                                ],
+                            ));
+                        }
+                    }
+                    Err(why) => notice = Some(tr(why).to_string()),
+                }
+                ui.close();
+            }
         }
     });
     if moved || doc.view.scroll_to_caret || doc.view.center_caret {
@@ -558,6 +623,41 @@ pub fn show(
         doc.view.hex_top = (f * total_rows.saturating_sub(1) as f64) as u64;
     }
     notice
+}
+
+/// The byte one step along from `cur`, in the direction `delta`, wrapped at the ends the way a byte
+/// wraps in hardware: a counter full of FF taking one more is 00, not FF forever.
+fn bumped(cur: u8, delta: i16) -> u8 {
+    (cur as i16 + delta).rem_euclid(256) as u8
+}
+
+/// Writes the byte at `at` one step along and leaves the caret on it, which is what lets a held key
+/// walk a value instead of walking the file. False when the write is refused or the offset is past
+/// the end, so the caller says nothing about a byte it did not change.
+fn bump_byte(doc: &mut Document, at: u64, delta: i16) -> bool {
+    let cur = match doc.buf.read(at..at + 1) {
+        Some(b) => b[0],
+        None => return false,
+    };
+    if doc.write_hex(at..at + 1, &[bumped(cur, delta)]) {
+        doc.view.caret = at;
+        doc.view.anchor = at;
+        return true;
+    }
+    false
+}
+
+/// The bytes a fill of `width` bytes with `value` writes, or the reason it is refused. The width is
+/// held to what a copy of hex is held to, because the undo of a fill keeps every byte it covered and
+/// a fill of a whole huge file would ask for the file's size in memory before it wrote one of them.
+fn fill_of(value: Option<u8>, width: u64) -> Result<(Vec<u8>, u64), &'static str> {
+    let Some(v) = value else {
+        return Err("The file is still loading, or is being saved; try again in a moment.");
+    };
+    if width > COPY_MAX {
+        return Err("The fill writes at most 1 MB, so select a run of bytes within that.");
+    }
+    Ok((vec![v; width as usize], width))
 }
 
 /// Why the keys cannot write, if they cannot: a comparison is a read of two files set beside each
@@ -780,5 +880,35 @@ mod tests {
         // `x` on its own would otherwise read as the digit a person did not type.
         assert_eq!(hex_digits("4 x 5"), None);
         assert_eq!(hex_digits("4D 5"), Some(vec![0x4D]));
+    }
+
+    /// A byte steps over its own end the way the hardware does, which is what a counter written in a
+    /// file means: full and one more is empty, not full again.
+    #[test]
+    fn a_byte_steps_over_its_end() {
+        assert_eq!(bumped(0x03, 1), 0x04);
+        assert_eq!(bumped(0xFF, 1), 0x00);
+        assert_eq!(bumped(0x00, -1), 0xFF);
+        assert_eq!(bumped(0x4D, -1), 0x4C);
+        // The step is one however the value is reached, because the view asks for one at a time.
+        assert_eq!(bumped(0x7F, 2), 0x81);
+    }
+
+    /// A fill is the caret's byte repeated over the width asked for, and a width no copy could carry
+    /// is refused before one byte of it is built.
+    #[test]
+    fn a_fill_is_the_carets_byte_repeated() {
+        let (bytes, width) = fill_of(Some(0xAB), 4).unwrap();
+        assert_eq!(
+            (bytes.as_slice(), width),
+            (&[0xAB, 0xAB, 0xAB, 0xAB][..], 4)
+        );
+        assert_eq!(
+            fill_of(None, 4),
+            Err("The file is still loading, or is being saved; try again in a moment.")
+        );
+        assert!(fill_of(Some(0), COPY_MAX + 1).is_err());
+        // The ceiling is the width a copy takes, so the two never disagree about a selection.
+        assert!(fill_of(Some(0), COPY_MAX).is_ok());
     }
 }

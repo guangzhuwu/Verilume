@@ -1896,6 +1896,12 @@ pub static ES: &[(&str, &str)] = &[
     ("This file is read-only, so its bytes cannot be written.", "Este archivo es de solo lectura, así que no se pueden escribir sus bytes."),
     ("A comparison only reads the two files. Open one of them to change it.", "La comparación solo lee los dos archivos. Abra uno de ellos para cambiarlo."),
     ("The file is still loading, or is being saved; try again in a moment.", "El archivo aún se está cargando o guardando; inténtelo de nuevo en un momento."),
+    ("Add one to the byte", "Sumar uno al byte"),
+    ("Take one off the byte", "Restar uno al byte"),
+    ("Fill the selection with {byte}", "Rellenar la selección con el byte {byte}"),
+    ("The fill writes at most 1 MB, so select a run of bytes within that.", "El relleno escribe como máximo 1 MB de una vez; selecciona un rango de bytes dentro de ese límite."),
+    ("Filled {count} bytes with {byte}", "Se rellenaron {count} bytes con {byte}"),
+    ("The digit typed is still waiting for the other half of its byte.", "La cifra escrita aún espera la otra mitad de su byte."),
     // Hex view: the selection in the status bar.
     ("Sel: {bytes} bytes", "Sel.: {bytes} bytes"),
     // AI settings: the group of connection fields.
