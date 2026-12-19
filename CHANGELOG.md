@@ -525,6 +525,14 @@ All notable changes to BigText. Each release on
   rather than returning a table that looks like a run that did something. The other columns keep
   their bytes; a cell that changed is quoted again from its value, so a comma or a quote in the
   replacement cannot split the record.
+- **Duplicate files from a script** (`bigtext-cli dupes DIR [--min SIZE] [--hidden]
+  [--names '*.jpg;*.png'] [--top N] [--csv] [-o OUT]`): the window's walk over a folder, answering
+  which names hold the same bytes — sized, then their front page, then a full SHA-256 only of what
+  still agreed — with the groups that waste most first and the totals the run cost. `--csv` is the
+  form a cleanup works from: a row per name with the digest, the size, how many names share it, and
+  `keep=true` on the one the window's sweep would leave in place. A folder that stopped at the
+  group or depth limit, or that would not open a name, says so on stderr rather than returning a
+  shorter answer that reads as a clean folder, and a folder with no copies at all is the exit code 1.
 
 ### Changed
 

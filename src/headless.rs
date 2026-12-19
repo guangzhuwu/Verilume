@@ -193,6 +193,20 @@ COMMAND --help (or -h) prints only that command's part of this help;
         that program left it. A folder named in --except is not entered, which is
         how a vendor tree stays out of a sweep.
         Exit code 1 when nothing matched.
+  dupes DIR [--min SIZE] [--hidden] [--names '*.jpg;*.png'] [--top N]
+          [--csv] [-o OUT]
+        Which files of a folder hold the same bytes, the biggest waste first: the
+        walk takes their sizes, reads the front page of the ones whose size
+        repeated and digests only what still agrees, so most of a folder costs a
+        listing. Names are under DIR, and the first of a group is the one a sweep
+        leaves where it is — with --csv that row says keep=true, so a script
+        removes the copies and not the file. --min 4KB leaves smaller files out
+        (1 byte by default), --hidden takes the dot-folders back in (a .git is a
+        tree of copies by design), --names picks what to look at, and --top how
+        many groups are listed (10, or all of them with --csv). A run that
+        stopped at a limit, found folders deeper than it goes, or could not read
+        a name says so on stderr, since what it answered is then a part of the
+        folder. Exit code 1 when nothing is a copy of anything.
   saved [--settings FILE]
         The searches saved in BigText (the search bar's star menu);
         filter, count and grep --saved NAME run one. Exit code 1 when there
@@ -566,7 +580,7 @@ diff-table, keydiff and validate: the files differ, or there are problems),
 2 error.
 ";
 
-const COMMANDS: [&str; 46] = [
+const COMMANDS: [&str; 47] = [
     "filter",
     "levels",
     "count",
@@ -610,6 +624,7 @@ const COMMANDS: [&str; 46] = [
     "slice",
     "grep",
     "replace",
+    "dupes",
     "saved",
     "csv",
     "ask",
@@ -2816,6 +2831,169 @@ fn replace_under(a: &Args, dir: &str, out: &mut dyn Write, err: &mut dyn Write) 
         ));
     }
     Ok(if run.replacements > 0 { 0 } else { 1 })
+}
+
+/// `dupes DIR`: which files of a folder hold the same bytes. The walk is the duplicate finder's own,
+/// shared with the window, so that a script and a person looking at one folder are told the same thing
+/// about it — and what the walk could not see is said out loud rather than left in a shorter answer.
+fn cmd_dupes(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &["--hidden", "--csv"],
+        &["-o", "--output", "--min", "--names", "--top"],
+    )?;
+    let [dir] = &a.rest[..] else {
+        return fail("needs DIR");
+    };
+    let opts = crate::duplicates::Opts {
+        min_size: match a.opt(&["--min"]) {
+            Some(t) => parse_size(t).ok_or_else(|| Fail(format!("not a size: {t}")))?,
+            None => 1,
+        },
+        hidden: a.flag(&["--hidden"]),
+        patterns: crate::find_files::patterns(a.opt(&["--names"]).unwrap_or("")),
+    };
+    let top = match a.opt(&["--top"]) {
+        Some(t) => Some(
+            t.parse::<usize>()
+                .map_err(|_| Fail(format!("not a count: {t}")))?,
+        ),
+        None => None,
+    };
+    let r = crate::duplicates::find(Path::new(dir), &opts, &CancelToken::new(), None)
+        .map_err(|e| Fail(format!("{dir}: {e}")))?;
+    let quote = |s: &str| {
+        if s.contains([',', '"', '\n', '\r']) {
+            format!("\"{}\"", s.replace('"', "\"\""))
+        } else {
+            s.to_string()
+        }
+    };
+    let csv = a.flag(&["--csv"]);
+    // A sweep works from the whole list, so the machine's form is not cut short unless it is asked
+    // to be; the text one is a report a person reads, and ten groups of it is already the story.
+    let shown = if csv {
+        top.unwrap_or(usize::MAX)
+    } else {
+        top.unwrap_or(10)
+    };
+    with_output(a.opt(&["-o", "--output"]), out, |w| {
+        let w = &mut &mut *w;
+        if csv {
+            writeln!(w, "hash,size,names,keep,path")?;
+            for g in r.groups.iter().take(shown) {
+                for (i, f) in g.files.iter().enumerate() {
+                    writeln!(
+                        w,
+                        "{},{},{},{},{}",
+                        g.hash,
+                        g.size,
+                        g.files.len(),
+                        i == 0,
+                        quote(&f.rel.display().to_string())
+                    )?;
+                }
+            }
+            return Ok(());
+        }
+        writeln!(
+            w,
+            "{} files, {} under {}",
+            r.files,
+            human_bytes(r.bytes),
+            display_path(Path::new(dir))
+        )?;
+        writeln!(
+            w,
+            "{} {} in {} {}, {} reclaimable",
+            r.dupes,
+            if r.dupes == 1 { "copy" } else { "copies" },
+            r.groups.len(),
+            if r.groups.len() == 1 {
+                "group"
+            } else {
+                "groups"
+            },
+            human_bytes(r.wasted)
+        )?;
+        writeln!(
+            w,
+            "looked at: {} of a repeated size, {} by their front page, {} read whole ({})",
+            r.candidates,
+            r.heads,
+            r.hashed,
+            human_bytes(r.read_bytes)
+        )?;
+        if r.skipped > 0 {
+            writeln!(
+                w,
+                "left out: {} under {}",
+                r.skipped,
+                human_bytes(opts.min_size)
+            )?;
+        }
+        if r.groups.is_empty() {
+            return Ok(());
+        }
+        for g in r.groups.iter().take(shown) {
+            writeln!(
+                w,
+                "\n{}\t{} names\t{}",
+                human_bytes(g.size),
+                g.files.len(),
+                g.hash
+            )?;
+            for (i, f) in g.files.iter().enumerate() {
+                // The first name is the one a sweep leaves where it is, which is the fact a person
+                // cleaning up needs before they choose what goes.
+                writeln!(
+                    w,
+                    "{} {}",
+                    if i == 0 { "  keep  " } else { "        " },
+                    f.rel.display()
+                )?;
+            }
+        }
+        if let Some(more) = r.groups.len().checked_sub(shown) {
+            if more > 0 {
+                writeln!(
+                    w,
+                    "\nnot every group is here ({} of {}): --top N lists more, --csv lists every \
+                     one.",
+                    shown,
+                    r.groups.len()
+                )?;
+            }
+        }
+        Ok(())
+    })?;
+    // What the answer is not sure about, since a folder that walked to a limit reads as a folder
+    // that was clean.
+    if r.capped {
+        let _ = writeln!(
+            err,
+            "bigtext dupes: the folder holds more copies than {} groups it lists",
+            r.groups.len()
+        );
+    }
+    if r.too_deep > 0 {
+        let _ = writeln!(
+            err,
+            "bigtext dupes: {} folders are deeper than the walk goes and stay uncounted",
+            r.too_deep
+        );
+    }
+    if !r.errors.is_empty() {
+        let (what, why) = &r.errors[0];
+        let _ = writeln!(
+            err,
+            "bigtext dupes: {} names could not be read, the first {} ({})",
+            r.errors.len(),
+            display_path(what),
+            why
+        );
+    }
+    Ok(if r.groups.is_empty() { 1 } else { 0 })
 }
 
 /// The machine's word for a reason a run passed a file over with, for `--json`.
@@ -7426,6 +7604,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "diff-table" => cmd_diff_table(rest, out),
         "keydiff" => cmd_keydiff(rest, out),
         "transform" => cmd_transform(rest, out),
+        "dupes" => cmd_dupes(rest, out, err),
         "replace" => cmd_replace(rest, out, err),
         "csv" => cmd_csv(rest, out, err),
         "saved" => cmd_saved(rest, out),
@@ -8345,6 +8524,93 @@ mod tests {
             code == 2 && err.contains("the columns are id, city, amount"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn dupes_names_the_copies_and_what_they_cost() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let same = b"0123456789".repeat(9);
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::create_dir_all(root.join(".dot")).unwrap();
+        std::fs::write(root.join("a.bin"), &same).unwrap();
+        std::fs::write(root.join("sub").join("a2.bin"), &same).unwrap();
+        std::fs::write(root.join(".dot").join("a3.bin"), &same).unwrap();
+        std::fs::write(root.join("only.bin"), b"a file on its own").unwrap();
+        let dir = root.to_string_lossy().into_owned();
+
+        let (code, out, err) = run_args(&["dupes", &dir]);
+        assert_eq!((code, err.as_str()), (0, ""), "{err}");
+        assert!(out.contains("1 copy in 1 group, 90 B reclaimable"), "{out}");
+        assert!(out.contains("sub/a2.bin"), "{out}");
+        // A dot folder is a tree of copies by design, so it is not in the answer until asked for.
+        assert!(!out.contains("a3.bin"), "{out}");
+        assert_eq!(out.matches("keep").count(), 1, "{out}");
+
+        // The machine's form: one row per name, the one a sweep keeps marked, and the hash of the
+        // bytes every row of a group stands on.
+        let csv = run_args(&["dupes", &dir, "--csv"]).1;
+        let rows: Vec<Vec<&str>> = csv.lines().map(|l| l.split(',').collect()).collect();
+        assert_eq!(rows[0], ["hash", "size", "names", "keep", "path"]);
+        assert_eq!(rows.len(), 3, "{csv}");
+        assert_eq!(rows[1][1..4], ["90", "2", "true"], "{csv}");
+        assert_eq!(rows[2][1..4], ["90", "2", "false"], "{csv}");
+        assert_eq!(rows[1][0], rows[2][0], "{csv}");
+        assert_eq!(rows[1][0].len(), 64, "{csv}");
+        assert!(
+            rows[1][0].chars().all(|c| c.is_ascii_hexdigit()),
+            "{}",
+            rows[1][0]
+        );
+
+        // --hidden takes the dot folder back in, which is a third name on the same bytes.
+        let hid = run_args(&["dupes", &dir, "--csv", "--hidden"]).1;
+        assert!(hid.contains(",90,3,true,"), "{hid}");
+        assert_eq!(hid.lines().count(), 4, "{hid}");
+
+        // What the run looked at is said, because a folder whose files were never compared is not a
+        // folder without copies.
+        let (code, out, _) = run_args(&["dupes", &dir, "--min", "4KB"]);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("left out: 3 under 4.00 KB"), "{out}");
+        assert!(out.contains("0 copies in 0 groups"), "{out}");
+        // A name mask that holds only the file on its own answers that nothing repeats.
+        assert_eq!(run_args(&["dupes", &dir, "--names", "only.bin"]).0, 1);
+        assert_eq!(run_args(&["dupes", &dir, "--names", "*.bin"]).0, 0);
+        // --top cuts the list and says the list was cut.
+        let many = tempfile::tempdir().unwrap();
+        for i in 0..3 {
+            std::fs::write(
+                many.path().join(format!("x{i}")),
+                b"k".repeat(50 + i as usize).as_slice(),
+            )
+            .unwrap();
+            std::fs::write(
+                many.path().join(format!("y{i}")),
+                b"k".repeat(50 + i as usize).as_slice(),
+            )
+            .unwrap();
+        }
+        let m = many.path().to_string_lossy().into_owned();
+        let cut = run_args(&["dupes", &m, "--top", "1"]).1;
+        assert!(cut.contains("3 copies in 3 groups"), "{cut}");
+        assert!(cut.contains("not every group is here (1 of 3)"), "{cut}");
+        assert_eq!(
+            run_args(&["dupes", &m, "--csv", "--top", "1"])
+                .1
+                .lines()
+                .count(),
+            3
+        );
+
+        // Refusals, so a mistyped run is not read as a clean folder.
+        assert_eq!(run_args(&["dupes"]).0, 2);
+        assert_eq!(run_args(&["dupes", &dir, "--min", "wide"]).0, 2);
+        assert_eq!(run_args(&["dupes", &dir, "--top", "x"]).0, 2);
+        let one = root.join("only.bin");
+        let (code, _, err) = run_args(&["dupes", &one.to_string_lossy()]);
+        assert!(code == 2 && err.contains("not a folder"), "{err}");
+        assert_eq!(run_args(&["dupes", &dir, "--json"]).0, 2);
     }
 
     #[test]

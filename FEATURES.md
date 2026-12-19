@@ -434,6 +434,9 @@ keyboard shortcuts.
   Recycle Bin** (the Trash on macOS and Linux, after asking) to free a copy and leave the bytes under
   the name the group keeps. A run that reached its group limit, its depth limit or its Cancel says
   which, and keeps the groups it had already found.
+  `bigtext-cli dupes DIR` walks the same folder for a script, with the same floor and masks, and says
+  on stderr what it could not see; `--csv` gives one row per name with the group's digest and size and
+  a `keep` column, which is the row a sweep leaves alone.
 - **Rename files** (File → Rename files…, `Ctrl+Alt+R`, or **Rename these…** on a choice of rows in
   the side bar): one rule over the chosen names, with every old name and its new one in the list before
   anything is written. Take out and Put in (with **Pattern** for a regular expression, `$1`…`$99` for
