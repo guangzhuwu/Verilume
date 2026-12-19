@@ -635,7 +635,11 @@ keyboard shortcuts.
   names out of the walk in the same spelling — `node_modules; *.min.js` — and a folder named there is
   not entered at all. The results say how many names were left out, and a rule that left out nothing is
   named on a line of its own, because a folder whose name was typed one letter wrong looks exactly like
-  a folder that was searched.
+  a folder that was searched. **Open tabs only** searches the files already open instead of a folder —
+  the sweep for "it is in one of these files on my screen" — through the same list and the same jumps;
+  a tab with no file behind it is not searched, and clearing the tick returns the folder walk with the
+  pattern kept. **Search → Find in open tabs** opens the dialog with the tick already on, or starts the
+  sweep at once when the panel already holds a pattern.
 - **Replace in files** (Search, Ctrl+Alt+H): the pattern and its replacement over every file of a
   folder whose name fits and which no **Except** rule holds back. *Preview* counts the matches and
   lists the files, because the work of a sweep is deciding what it lists: take a file out of the list

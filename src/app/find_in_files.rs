@@ -59,6 +59,8 @@ pub struct FilesUi {
     /// Names to keep out of the search, which is how a folder of logs says "not the vendor tree".
     pub except: String,
     pub recursive: bool,
+    /// The sweep asks of the tabs that are open, with their unsaved edits, rather than of a folder.
+    pub open_only: bool,
     pub results: Option<FilesResults>,
     /// The hit opened last (F4 goes on from it).
     pub current: Option<usize>,
@@ -75,6 +77,7 @@ impl Default for FilesUi {
             names: "*.log *.txt".into(),
             except: String::new(),
             recursive: true,
+            open_only: false,
             results: None,
             current: None,
             focus: false,
@@ -117,6 +120,8 @@ struct Job {
     matchers: Matchers,
     /// Open tabs (searched with their unsaved edits).
     open: Vec<(PathBuf, TextBuf)>,
+    /// Only these tabs rather than a folder walk: the list of files is the list of tabs.
+    open_only: bool,
     data: Arc<Mutex<FilesData>>,
     cancel: CancelToken,
     progress: Progress,
@@ -129,6 +134,7 @@ fn search_job(job: Job) {
         names,
         except,
         recursive,
+        open_only,
         mut matchers,
         open,
         data,
@@ -137,27 +143,37 @@ fn search_job(job: Job) {
         waker,
     } = job;
     let started = Instant::now();
-    let found = match find_files::list_files(&dir, &names, &except, recursive, &cancel) {
-        Ok(f) => f,
-        Err(e) => {
-            let mut g = data.lock().unwrap();
-            g.errors.push(super::friendly_io(&e, &dir));
-            g.done = true;
-            drop(g);
-            waker();
-            return;
-        }
+    // The sweep of the open tabs has no folder to walk and no rule to leave things out with: its
+    // list of files is exactly the tabs that name one.
+    let (files, left, unused) = if open_only {
+        (
+            open.iter().map(|(p, _)| p.clone()).collect(),
+            0usize,
+            Vec::new(),
+        )
+    } else {
+        let found = match find_files::list_files(&dir, &names, &except, recursive, &cancel) {
+            Ok(f) => f,
+            Err(e) => {
+                let mut g = data.lock().unwrap();
+                g.errors.push(super::friendly_io(&e, &dir));
+                g.done = true;
+                drop(g);
+                waker();
+                return;
+            }
+        };
+        let left = found.left_out();
+        // A rule that took nothing is the one worth naming: the count of files cannot tell a folder
+        // that was skipped from a folder whose name was typed one letter wrong.
+        let unused = except
+            .iter()
+            .zip(&found.excluded)
+            .filter(|(_, taken)| **taken == 0)
+            .map(|(p, _)| p.clone())
+            .collect();
+        (found.files, left, unused)
     };
-    let left = found.left_out();
-    // A rule that took nothing is the one worth naming: the count of files cannot tell a folder that
-    // was skipped from a folder whose name was typed one letter wrong.
-    let unused = except
-        .iter()
-        .zip(&found.excluded)
-        .filter(|(_, taken)| **taken == 0)
-        .map(|(p, _)| p.clone())
-        .collect();
-    let files = found.files;
     {
         let mut g = data.lock().unwrap();
         g.total = files.len();
@@ -257,6 +273,19 @@ impl BigTextApp {
         }
     }
 
+    /// Search → Find in open tabs: the panel's query asked of every tab that names a file, unsaved
+    /// edits and all, with no folder walk at all. With nothing typed yet the dialog opens holding
+    /// the tick rather than refusing in silence.
+    pub(crate) fn find_open_tabs(&mut self) {
+        self.files.open_only = true;
+        if self.search.query.pattern.is_empty() {
+            self.files.open = true;
+            self.files.focus = true;
+            return;
+        }
+        self.start_find_in_files();
+    }
+
     /// Starts searching the folder of the dialog.
     pub(crate) fn start_find_in_files(&mut self) {
         let query = self.search.query.clone();
@@ -267,8 +296,9 @@ impl BigTextApp {
             self.error = Some(e);
             return;
         }
+        let open_only = self.files.open_only;
         let dir = PathBuf::from(self.files.dir.trim());
-        if !dir.is_dir() {
+        if !open_only && !dir.is_dir() {
             self.error = Some(trf("“{dir}” is not a folder.", &[("dir", &self.files.dir)]));
             return;
         }
@@ -282,6 +312,12 @@ impl BigTextApp {
             .filter(|d| d.is_ready() && !d.temporary)
             .filter_map(|d| Some((d.path.clone()?, d.buf.snapshot())))
             .collect();
+        if open_only && open.is_empty() {
+            self.error = Some(
+                tr("None of the open tabs names a file, so there is nothing to sweep.").into(),
+            );
+            return;
+        }
         let data = Arc::new(Mutex::new(FilesData::default()));
         let (cancel, progress) = (CancelToken::new(), Progress::default());
         // A new list: F4 starts from its first hit, not from the old list's position.
@@ -303,6 +339,7 @@ impl BigTextApp {
             names,
             except,
             recursive,
+            open_only,
             matchers: Matchers {
                 query,
                 built: Vec::new(),
@@ -396,8 +433,14 @@ impl BigTextApp {
                         ui.end_row();
                         ui.label(tr("Folder"));
                         ui.horizontal(|ui| {
-                            ui.add(TextEdit::singleline(&mut self.files.dir).desired_width(300.0));
-                            if ui.button(tr("Browse…")).clicked() {
+                            ui.add_enabled(
+                                !self.files.open_only,
+                                TextEdit::singleline(&mut self.files.dir).desired_width(300.0),
+                            );
+                            if ui
+                                .add_enabled(!self.files.open_only, egui::Button::new(tr("Browse…")))
+                                .clicked()
+                            {
                                 let mut dlg =
                                     crate::app::native_dialog::file().set_title(tr("Folder"));
                                 if !self.files.dir.is_empty() {
@@ -410,7 +453,8 @@ impl BigTextApp {
                         });
                         ui.end_row();
                         ui.label(tr("File names"));
-                        ui.add(
+                        ui.add_enabled(
+                            !self.files.open_only,
                             TextEdit::singleline(&mut self.files.names)
                                 .desired_width(300.0)
                                 .hint_text(tr("*.log *.txt (empty: all files)")),
@@ -420,7 +464,8 @@ impl BigTextApp {
                         ));
                         ui.end_row();
                         ui.label(tr("Except"));
-                        ui.add(
+                        ui.add_enabled(
+                            !self.files.open_only,
                             TextEdit::singleline(&mut self.files.except)
                                 .desired_width(300.0)
                                 .hint_text(tr("node_modules; *.min.js (empty: nothing kept out)")),
@@ -430,13 +475,19 @@ impl BigTextApp {
                         ));
                         ui.end_row();
                         ui.label("");
-                        ui.checkbox(&mut self.files.recursive, tr("Include sub-folders"));
+                        ui.checkbox(&mut self.files.open_only, tr("Open tabs only"));
+                        ui.end_row();
+                        ui.label("");
+                        ui.add_enabled(
+                            !self.files.open_only,
+                            egui::Checkbox::new(&mut self.files.recursive, tr("Include sub-folders")),
+                        );
                         ui.end_row();
                     });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    let ok =
-                        !self.search.query.pattern.is_empty() && !self.files.dir.trim().is_empty();
+                    let ok = !self.search.query.pattern.is_empty()
+                        && (self.files.open_only || !self.files.dir.trim().is_empty());
                     if ui.add_enabled(ok, egui::Button::new(tr("Find"))).clicked() {
                         go = true;
                     }

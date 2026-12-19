@@ -502,6 +502,9 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["s", "с", "son"],
     // Find in files.
     ["Find in files…", "Найти в файлах…", "Fayllardan qidirish…"],
+    ["Find in open tabs", "Найти в открытых вкладках", "Ochilgan varaqalarda topish"],
+    ["Open tabs only", "Только открытые вкладки", "Faqat ochilgan varaqalar"],
+    ["None of the open tabs names a file, so there is nothing to sweep.", "Ни одна открытая вкладка не указывает на файл, искать нечего.", "Ochilgan varaqalarning hech biri faylni ko‘rsatmaydi, qidirishga hech narsa yo‘q."],
     ["Find in files", "Поиск в файлах", "Fayllardan qidirish"],
     ["Folder", "Папка", "Papka"],
     ["Browse…", "Обзор…", "Tanlash…"],

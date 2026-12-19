@@ -114,6 +114,9 @@ pub enum Cmd {
     Filter,
     FilterWithin,
     FindInFiles,
+    /// Search → Find in open tabs: the panel's query asked of every tab that names a file,
+    /// unsaved edits included, with no folder walk.
+    FindOpenTabs,
     ReplaceInFiles,
     NextLevel,
     PrevLevel,
@@ -264,7 +267,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 169] = [
+    pub const ALL: [Cmd; 170] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -349,6 +352,7 @@ impl Cmd {
         Cmd::Filter,
         Cmd::FilterWithin,
         Cmd::FindInFiles,
+        Cmd::FindOpenTabs,
         Cmd::ReplaceInFiles,
         Cmd::ReplaceEveryTab,
         Cmd::NextLevel,
@@ -563,6 +567,7 @@ impl Cmd {
             Cmd::Filter => "Filter lines",
             Cmd::FilterWithin => "Narrow the filter by the search text",
             Cmd::FindInFiles => "Find in files…",
+            Cmd::FindOpenTabs => "Find in open tabs",
             Cmd::ReplaceInFiles => "Replace in files…",
             Cmd::ReplaceEveryTab => "Replace all in every tab",
             Cmd::NextLevel => "Next error line",
@@ -754,6 +759,7 @@ impl Cmd {
             | Cmd::FindInFiles
             | Cmd::ReplaceInFiles
             | Cmd::ReplaceEveryTab
+            | Cmd::FindOpenTabs
             | Cmd::NextLevel
             | Cmd::PrevLevel
             | Cmd::FollowId
@@ -1265,6 +1271,7 @@ impl BigTextApp {
             }
             Cmd::FilterWithin => self.filter_within(),
             Cmd::FindInFiles => self.open_find_in_files(),
+            Cmd::FindOpenTabs => self.find_open_tabs(),
             Cmd::ReplaceInFiles => self.open_replace_in_files(),
             Cmd::ReplaceEveryTab => self.replace_every_tab(),
             Cmd::NextLevel => self.next_level(true),
@@ -1933,7 +1940,7 @@ impl BigTextApp {
                 run = run.or(self.item(ui, Cmd::ReadOnly));
             });
             ui.menu_button(tr("Search"), |ui| {
-                for c in [Cmd::Find, Cmd::Replace, Cmd::FindNext, Cmd::FindPrev, Cmd::FindAll, Cmd::Filter, Cmd::FilterWithin, Cmd::NextResult, Cmd::PrevResult, Cmd::FindInFiles, Cmd::ReplaceInFiles, Cmd::ReplaceEveryTab, Cmd::NextLevel, Cmd::PrevLevel, Cmd::FollowId, Cmd::IdPatterns] {
+                for c in [Cmd::Find, Cmd::Replace, Cmd::FindNext, Cmd::FindPrev, Cmd::FindAll, Cmd::Filter, Cmd::FilterWithin, Cmd::NextResult, Cmd::PrevResult, Cmd::FindInFiles, Cmd::FindOpenTabs, Cmd::ReplaceInFiles, Cmd::ReplaceEveryTab, Cmd::NextLevel, Cmd::PrevLevel, Cmd::FollowId, Cmd::IdPatterns] {
                     run = run.or(self.item(ui, c));
                 }
                 ui.separator();

@@ -17058,6 +17058,155 @@ r-2
             }),
         );
         s(
+            "search: find in open tabs sweeps only the tabs with names, and unticking the scope returns the folder walk with its closed files",
+            Box::new(|app, c| {
+                let (da, db, dc) = (
+                    "opentabs/ota.txt",
+                    "opentabs/otb.txt",
+                    "opentabs/otc.txt",
+                );
+                // One needle in all three files of a fresh sub-folder: the ticked sweep sees the two
+                // that are open and not the closed one lying next to them, and the unticked walk
+                // sees all three, which is the pair of answers that makes the tick mean something.
+                let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                if c.first() {
+                    std::fs::create_dir_all(c.file("opentabs")).ok();
+                    std::fs::write(c.file(da), "alpha\nzygote9 here\n").ok();
+                    std::fs::write(c.file(db), "zygote9 again\n").ok();
+                    std::fs::write(c.file(dc), "zygote9 closed\n").ok();
+                    app.open_path(c.file(da));
+                    app.open_path(c.file(db));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let ready = |app: &BigTextApp, name: &str| -> bool {
+                    app.docs.iter().any(|d| {
+                        d.path.as_deref()
+                            == Some(c.file(name).as_path())
+                            && d.is_ready()
+                    })
+                };
+                if !(ready(app, da) && ready(app, db)) {
+                    return Step::Wait;
+                }
+                if c.mark == 1 {
+                    app.search.query = bigtext::search::Query {
+                        pattern: "zygote9".into(),
+                        case_sensitive: true,
+                        ..Default::default()
+                    };
+                    app.files.open_only = true;
+                    // Steps that ran before this one can leave tabs open, and the ticked sweep
+                    // searches every tab that names a file — so the count it should report is the
+                    // open named tabs, taken now, while the hits stay exactly the two of them that
+                    // carry the needle.
+                    let open_named = app
+                        .docs
+                        .iter()
+                        .filter(|d| d.is_ready() && !d.temporary && d.path.is_some())
+                        .count();
+                    app.start_find_in_files();
+                    c.copied.clear();
+                    c.copied.push(open_named.to_string());
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    let Some(r) = app.files.results.as_ref() else {
+                        return Step::Fail("no results".into());
+                    };
+                    let g = r.data.lock().unwrap();
+                    if !g.done {
+                        return if over(c, 15) {
+                            Step::Fail("still searching the tabs".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let files: Vec<String> = g
+                        .files
+                        .iter()
+                        .map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned())
+                        .collect();
+                    let hits: Vec<(String, u64)> = g
+                        .hits
+                        .iter()
+                        .map(|(f, h)| (files[*f].clone(), h.line))
+                        .collect();
+                    let open_named = c
+                        .copied
+                        .first()
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .unwrap_or(0);
+                    if files != ["ota.txt", "otb.txt"]
+                        || hits != [("ota.txt".to_string(), 2), ("otb.txt".to_string(), 1)]
+                        || g.total != open_named
+                        || !g.errors.is_empty()
+                    {
+                        return Step::Fail(format!(
+                            "the ticked sweep said {files:?} {hits:?} of {} (open {open_named})",
+                            g.total
+                        ));
+                    }
+                    drop(g);
+                    if let Some(r) = app.files.results.take() {
+                        r.cancel.cancel();
+                    }
+                    // The same query unticked walks the sub-folder, and the closed file with its
+                    // one match comes back into the list.
+                    app.files.open_only = false;
+                    app.files.names.clear();
+                    app.files.dir = c.file("opentabs").to_string_lossy().into_owned();
+                    app.start_find_in_files();
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    let Some(r) = app.files.results.as_ref() else {
+                        return Step::Fail("no second results".into());
+                    };
+                    let g = r.data.lock().unwrap();
+                    if !g.done {
+                        return if over(c, 15) {
+                            Step::Fail("still searching the folder".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let files: Vec<String> = g
+                        .files
+                        .iter()
+                        .map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned())
+                        .collect();
+                    let (found, closed) = (g.total == 3, files.iter().any(|f| f == "otc.txt"));
+                    drop(g);
+                    if let Some(r) = app.files.results.take() {
+                        r.cancel.cancel();
+                    }
+                    for name in [da, db] {
+                        if let Some(i) = app
+                            .docs
+                            .iter()
+                            .position(|d| d.path.as_deref() == Some(c.file(name).as_path()))
+                        {
+                            let id = app.docs[i].id;
+                            app.close_tab(id, true);
+                        }
+                    }
+                    app.files = Default::default();
+                    app.search.query = Default::default();
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    return check(
+                        found && closed && error.is_none() && !confirm,
+                        format!("walk found {found}, otc {closed}, error {error:?}"),
+                    );
+                }
+                Step::Fail(format!("mark {}", c.mark))
+            }),
+        );
+        s(
             "text: the smart order tick turns the byte order of versions over, putting 1.2.9 before 1.2.10 in the preview and in the file",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

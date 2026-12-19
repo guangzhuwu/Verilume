@@ -629,6 +629,18 @@ would have taken. The message at the end separates the matches replaced from the
 same per-tab undo every other edit here keeps. The button is greyed until two tabs take edits, because for
 one tab Replace All is already the whole of it.
 
+**Find in open tabs** (Search, or the **Open tabs only** tick in the Find in Files dialog) searches the
+files that are already open instead of a folder — the sweep for "the line is wrong in one of these files
+on my screen", which needs no folder named and no assurance that the folder on disk still holds the tabs
+you opened yesterday. It uses the same pattern, the same options, the same hit list you click through, and
+the same replace path afterwards as the folder walk, so a search does not answer one way in a folder and
+another way on your tabs. A tab with no file behind it — untitled, a converter preview, still loading —
+stands outside the sweep, because the list names files and the text worth searching there is already in
+front of you on that tab; a sweep that would find nothing says so rather than showing an empty list that
+reads like "no matches". While the tick stands the folder fields go dim, and clearing it returns the walk
+with pattern and file names as you left them. Opening the dialog with **Ctrl+Alt+F** keeps whatever scope
+the last search used, so the tick survives between runs until you clear it.
+
 **Edit → Complete word** (**Ctrl+Space**) writes the rest of the word the caret stands at the end of, taken
 from the words this file already holds — the name you have typed the same way in a dozen lines. The list is
 the distinct words of the file, the most used first and words of the same count by name, and a run longer

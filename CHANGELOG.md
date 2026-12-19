@@ -7,6 +7,24 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Find in open tabs** (**Search → Find in open tabs**, and the **Open tabs only** tick in the
+  Find in Files dialog): a sweep over the files already open rather than over a folder, which is
+  what UltraEdit's *Find in all open files* and EmEditor's *Find in All Documents* are for — the
+  answer to "the bug is in one of these nine files I have on screen" without naming a directory
+  or trusting that no third window is still listed in it. The scope rides the same worker as the
+  folder walk: one hit list, one double-click to jump, one replace path afterwards, and the same
+  match options, because a search that answers differently by scope is two searches pretending to
+  be one. Untitled tabs, one-off converter previews and tabs still loading or mid-save are outside
+  the sweep — the search needs the bytes on disk to name its results by, which is also what makes
+  an untitled buffer's text findable through the panel on its own tab — and a dialog opened with
+  nothing to sweep says so instead of returning an empty list that reads as "no matches". While the
+  tick stands, the folder fields go dim, so a kept pattern cannot silently search a directory the
+  person meant to abandon; clearing the tick restores the walk with the pattern and the files
+  untouched. A self-test step opens two fixtures carrying the needle beside a third that stands
+  closed, proves the ticked sweep names only the open pair with their line numbers while counting
+  every tab that was on screen, then unticks and shows the closed file rejoining the results — and
+  the mutants confirm the seam both ways: an always-open sweep loses the closed file, a sweep that
+  ignores the scope lists the folder instead.
 - **Smart order for the digits inside the text** (`bigtext-cli sort --natural`, and the **Smart
   order, 1.2.9 before 1.2.10** tick in Sort by column…): a byte order puts `v1.10.0` among the
   `v1.2.` lines because `1` is the smaller first digit, which is the one ordering nobody reads a
