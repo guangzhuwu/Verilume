@@ -105,6 +105,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("The lines are ordered by the column you named and repeats of a value drop out", "这些行按您指定的列排序，取值重复的行会被去掉"),
     ("Reverse line order", "反转行顺序"),
     ("Renumber lines 1, 2, 3…", "行按 1、2、3… 重新编号"),
+    ("Remove blank lines", "删除空行"),
     ("Remove duplicate lines", "删除重复行"),
     ("UPPERCASE", "大写"),
     ("lowercase", "小写"),

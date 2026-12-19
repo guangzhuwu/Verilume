@@ -26,6 +26,8 @@ pub enum Op {
     /// Renumber the first number of each line as a rising series from the first line's own:
     /// the column editor's increment of EmEditor and UltraEdit, one pass over the text.
     FillNumbers,
+    /// Lines that hold nothing, or only spaces and tabs: UltraEdit's Delete Blank Lines.
+    DropBlankLines,
     TrimTrailing,
     /// ANSI escape sequences: the colour a log was written with, and the junk it leaves as text.
     StripAnsi,
@@ -49,7 +51,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 26] = [
+    pub const ALL: [Op; 27] = [
         Op::SortAsc,
         Op::SortDesc,
         Op::SortNumeric,
@@ -60,6 +62,7 @@ impl Op {
         Op::Lower,
         Op::TitleCase,
         Op::FillNumbers,
+        Op::DropBlankLines,
         Op::TrimTrailing,
         Op::StripAnsi,
         Op::TabsToSpaces,
@@ -90,6 +93,7 @@ impl Op {
             Op::Lower => "lowercase",
             Op::TitleCase => "Capitalise words",
             Op::FillNumbers => "Renumber lines 1, 2, 3…",
+            Op::DropBlankLines => "Remove blank lines",
             Op::TrimTrailing => "Trim trailing whitespace",
             Op::StripAnsi => "Strip ANSI escapes",
             Op::TabsToSpaces => "Tabs to spaces",
@@ -138,6 +142,7 @@ impl Op {
                 | Op::Unique
                 | Op::CountDuplicates
                 | Op::FillNumbers
+                | Op::DropBlankLines
         )
     }
 }
@@ -289,6 +294,19 @@ pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
         Op::Lower => text.to_lowercase(),
         Op::TitleCase => crate::rename::Case::Title.apply(text),
         Op::FillNumbers => fill_lines(text, &mut None),
+        Op::DropBlankLines => {
+            let v: Vec<&str> = lines
+                .iter()
+                .filter(|l| !l.trim().is_empty())
+                .copied()
+                .collect();
+            // Nothing is left of an all-blank text, break and all; window by window the same.
+            if v.is_empty() {
+                String::new()
+            } else {
+                join(&v, eol, trailing)
+            }
+        }
         Op::TrimTrailing => join(
             &lines
                 .iter()
@@ -562,6 +580,7 @@ impl Op {
                 | Op::TitleCase
                 | Op::TrimTrailing
                 | Op::FillNumbers
+                | Op::DropBlankLines
                 | Op::TabsToSpaces
                 | Op::SpacesToTabs
                 | Op::JsonPretty
@@ -635,7 +654,11 @@ fn text_op_window(
     let mut series: Option<i64> = None;
     let whole_lines = matches!(
         op,
-        Op::TrimTrailing | Op::TabsToSpaces | Op::SpacesToTabs | Op::FillNumbers
+        Op::TrimTrailing
+            | Op::TabsToSpaces
+            | Op::SpacesToTabs
+            | Op::FillNumbers
+            | Op::DropBlankLines
     );
     let mut text_out = String::new();
     let mut pos = range.start;
@@ -829,6 +852,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn drop_blank_lines_leaves_the_text_lines() {
+        // A line of spaces or tabs is blank too, the way UltraEdit takes the command; the
+        // whitespace a real line leads with stays exactly where it is.
+        assert_eq!(
+            apply(Op::DropBlankLines, "a\n\n  \tb\n  \n", 4).unwrap(),
+            "a\n  \tb\n"
+        );
+        // Nothing survives an all-blank text, and a CRLF file keeps its break and its bareness.
+        assert_eq!(apply(Op::DropBlankLines, "\n \n\n", 4).unwrap(), "");
+        assert_eq!(
+            apply(Op::DropBlankLines, "a\r\n\r\nb", 4).unwrap(),
+            "a\r\nb"
+        );
+        assert_eq!(apply(Op::DropBlankLines, "a\n\n", 4).unwrap(), "a\n");
+    }
+
     fn buf(data: &[u8]) -> (tempfile::NamedTempFile, TextBuf) {
         use std::io::Write as _;
         let mut f = tempfile::NamedTempFile::new().unwrap();
@@ -929,6 +969,28 @@ mod tests {
             .unwrap()
             .unwrap();
             assert_eq!(String::from_utf8(out).unwrap(), want, "at {window}");
+        }
+    }
+
+    #[test]
+    fn dropping_blanks_streams_whole_lines() {
+        let text = "a\n\n  \nb\n";
+        let (_f, b) = buf(text.as_bytes());
+        for window in [1, 4, 1000] {
+            let mut out = Vec::new();
+            text_op_window(
+                &b,
+                0..b.len(),
+                Op::DropBlankLines,
+                4,
+                &mut out,
+                &CancelToken::new(),
+                None,
+                window,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(String::from_utf8(out).unwrap(), "a\nb\n", "at {window}");
         }
     }
 

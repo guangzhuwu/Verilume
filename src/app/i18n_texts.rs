@@ -139,6 +139,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["The lines are ordered by the column you named and repeats of a value drop out", "Строки упорядочиваются по указанному столбцу, а повторяющиеся значения отбрасываются", "Qatorlar ko'rsatilgan ustun bo'yicha tartiblanadi va qiymat takrorlari tashlab yuboriladi"],
     ["Reverse line order", "Обратный порядок строк", "Satrlar tartibini teskari qilish"],
     ["Renumber lines 1, 2, 3…", "Перенумеровать строки 1, 2, 3…", "Satrlarni 1, 2, 3… raqamlash"],
+    ["Remove blank lines", "Удалить пустые строки", "Bo'sh satrlarni o'chirish"],
     ["Remove duplicate lines", "Удалить повторяющиеся строки", "Takroriy satrlarni o'chirish"],
     ["UPPERCASE", "ВЕРХНИЙ РЕГИСТР", "KATTA HARFLAR"],
     ["lowercase", "нижний регистр", "kichik harflar"],

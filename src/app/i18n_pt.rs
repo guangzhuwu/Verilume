@@ -108,6 +108,7 @@ pub static PT: &[(&str, &str)] = &[
     ("The lines are ordered by the column you named and repeats of a value drop out", "As linhas são classificadas pela coluna indicada, e repetições de um valor são descartadas"),
     ("Reverse line order", "Inverter ordem das linhas"),
     ("Renumber lines 1, 2, 3…", "Renumerar linhas 1, 2, 3…"),
+    ("Remove blank lines", "Remover linhas em branco"),
     ("Remove duplicate lines", "Remover linhas duplicadas"),
     ("UPPERCASE", "MAIÚSCULAS"),
     ("lowercase", "minúsculas"),

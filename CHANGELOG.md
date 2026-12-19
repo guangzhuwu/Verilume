@@ -7,6 +7,15 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Remove blank lines** (**Edit → Text → Sort lines → Remove blank lines**, the right-click
+  menu's same group, and `bigtext-cli transform --op noblanks` on a file): the lines that
+  carry nothing — or only spaces and tabs — go out in one pass, which is UltraEdit's Delete
+  Blank Lines and the sweep EmEditor offers for what a pasted diff leaves behind. The file's
+  own break survives and a real line's indentation is never touched; above 64 MB the sweep
+  streams window by window, cutting only at line ends so no half a blank line is ever
+  judged. Library assertions cover the spaces-only line, the all-blank document and CRLF, a
+  window test proves the piecewise answer matches the in-memory one byte for byte, and a
+  self-test step runs the op over a file and takes it back with one undo.
 - **Renumber lines 1, 2, 3…** (**Edit → Text → Sort lines → Renumber lines 1, 2, 3…**, the
   right-click menu's same group, and `bigtext-cli transform --op numbers` on a file): the
   increment the column editors of EmEditor and UltraEdit offer, as a text op — each line's
