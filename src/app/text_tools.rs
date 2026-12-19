@@ -251,6 +251,9 @@ impl BigTextApp {
             if let Some(spec) = spec {
                 // Sorted on disk through temporary runs.
                 let what = match ask {
+                    Job::Column(_) if spec.mode == bigtext::extsort::SortMode::Unique => {
+                        tr("The lines are ordered by the column you named and repeats of a value drop out")
+                    }
                     Job::Column(_) => tr("The lines are ordered by the column you named"),
                     Job::Op(Op::Unique) => tr("The lines are sorted and each kept once"),
                     _ => tr("The lines are sorted"),

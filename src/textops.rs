@@ -302,6 +302,18 @@ pub fn sort_lines_by(text: &str, spec: &crate::extsort::SortSpec) -> String {
     let (lines, eol, trailing) = split_lines(text);
     let mut v = lines;
     v.sort_by(|a, b| crate::extsort::compare_lines(spec, a, b));
+    if spec.mode == crate::extsort::SortMode::Unique {
+        let mut kept: Vec<&str> = Vec::with_capacity(v.len());
+        for l in v {
+            if !kept
+                .last()
+                .is_some_and(|p| crate::extsort::same_key_lines(spec, p, l))
+            {
+                kept.push(l);
+            }
+        }
+        v = kept;
+    }
     join(&v, eol, trailing)
 }
 

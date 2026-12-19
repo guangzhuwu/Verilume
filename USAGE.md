@@ -668,7 +668,11 @@ order** turns the run around. The dialog shows the first twelve lines before and
 under whatever you have set, so the order you accept is the order you saw, and pressing **Sort by
 column** writes it as one undo step. Lines the field cannot be found in go last whichever way the run
 goes, and lines with the same field are settled by the whole line, so two runs over the same listing
-answer the same way. The order is the sorting engine's own rule, the one `bigtext-cli sort -k` uses,
+answer the same way. Ticking **Drop lines repeating the column's value** keeps the first line of each
+value of that column and lets the repeats go — the one line per customer out of a month of orders —
+under the same case and number settings, and lines the column was not found in are all kept rather
+than collapsed into one of themselves. `bigtext-cli sort -u -k FIELD [-t SEP]` is the same pass on a
+file. The order is the sorting engine's own rule, the one `bigtext-cli sort -k` uses,
 and a whole document of a saved file that is too big for memory is ordered through temporary runs on
 disk behind the same question the whole-line sorts ask, with the same optional `.bak`; a *selection*
 that big is refused with the size named, because there is no merge answer for a block cut out of the

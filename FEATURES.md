@@ -243,7 +243,9 @@ keyboard shortcuts.
   `df`-style listing: fields count from 1, they are cut at **-t** (a single character, `tab` for a tab,
   and blanks otherwise, where a run of spaces or tabs separates one field from the next), `-n` reads the
   column for a number so ten comes after three, and a line without that column stands at the end of the
-  run whichever way it goes. In the window the same rule is **Edit → Text → Sort by column…**: the
+  run whichever way it goes. With **-u** too the lines repeat *that column's value* rather than their
+  whole bytes — one line per id out of a file of events — and two lines without the column never absorb
+  each other. In the window the same rule is **Edit → Text → Sort by column…**: the
   column is counted from 1 and the separator is clicked (`,` `;` ⇥ `|` ␣) or typed, with a twelve-line
   before-and-after preview of the order it will write, and a whole document too big for memory is
   sorted through temporary runs on disk behind the same question the whole-line sorts ask.

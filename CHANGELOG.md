@@ -7,6 +7,24 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **One line per value** (`sort -u -k FIELD`, and the **Drop lines repeating the column's value**
+  tick in Sort by column…): with a column named, `unique` reads a line by that field rather than by
+  its bytes, which is the pass that wants one line per customer id out of a month of orders — the
+  first line of each value in the run's order stands and the repeats drop. The field's own rules are
+  the ones asked for the order, so two spellings of one value are one value under `-i` and two with
+  **Match case**, and `1` and `1.0` are the same size but not the same text; a numeric field's
+  repeats collapse even when the lines around them differ. Two lines the field was never found in
+  never absorb each other, the same refusal the ordering makes: the lines that answer no question
+  are kept rather than merged into an arbitrary one of themselves. In the window the checkbox feeds
+  the same preview it already drew, so the lines about to drop are gone from the right column before
+  Apply, and a whole document over the in-memory cap goes through the temporary runs with the drop
+  on, asked in the same question. Without a column `-u` stays what it always was, repeated identical
+  lines kept once. The answer is decided in the sorting engine (`same_key`, shared with
+  `compare`), and a unit test sorts a fixture through runs of one line each as well as in memory
+  under the case and numbers settings and requires one answer; the command's own test covers `-u -k`
+  with and without `-i`. The self-test step's fixture gained a second line of size `9`, and the
+  step now checks that the dialog's unique preview and the written file drop exactly that one line
+  and that one Ctrl+Z returns the whole six.
 - **Sort by column in the window** (**Edit → Text → Sort by column…**): the same column rule the
   command line learned, asked of a selection or the whole document through a dialog, which is what
   the column sorts of EmEditor and UltraEdit are — a listing of `name,size,day` ordered by the size

@@ -157,6 +157,33 @@ pub fn compare_lines(spec: &SortSpec, a: &str, b: &str) -> Ordering {
     compare(&TEXT_CODEC, spec, a.as_bytes(), b.as_bytes())
 }
 
+/// Whether an adjacent pair drops out of a unique run. Without a key this is what it always was, the
+/// two lines being the same bytes; with one it is the field that repeats, which is the pass that
+/// wants one line per id. Two lines the field was never found in say nothing about each other and
+/// repeat only when they are wholly the same, the same answer the ordering gives them: lines that
+/// answer no question are kept rather than collapsed into an arbitrary one of themselves.
+fn same_key(codec: &Codec, spec: &SortSpec, a: &[u8], b: &[u8]) -> bool {
+    if a == b {
+        return true;
+    }
+    let Some(k) = spec.key else {
+        return false;
+    };
+    let (x, y) = (codec.decode_lossy(a), codec.decode_lossy(b));
+    match (field_of(&x, k), field_of(&y, k)) {
+        (Some(p), Some(q)) => key_order(spec, p, q).0 == Ordering::Equal,
+        _ => false,
+    }
+}
+
+/// Whether two adjacent lines of text repeat each other's key, the question a unique sort of a
+/// selection asks of them. Like [`compare_lines`] it is the engine's own answer, so the lines a
+/// person watches drop out of the preview are the lines that drop out of a run through temporary
+/// files.
+pub fn same_key_lines(spec: &SortSpec, a: &str, b: &str) -> bool {
+    same_key(&TEXT_CODEC, spec, a.as_bytes(), b.as_bytes())
+}
+
 fn write_record(w: &mut impl Write, b: &[u8]) -> io::Result<()> {
     w.write_all(&(b.len() as u32).to_le_bytes())?;
     w.write_all(b)
@@ -359,7 +386,7 @@ fn sort_runs(
         }
         SortMode::Unique => {
             let r = external_sort(records, &line_cmp, run_bytes, cancel, &mut |l| {
-                if prev.as_deref() == Some(l) {
+                if prev.as_ref().is_some_and(|p| same_key(&codec, &spec, p, l)) {
                     return Ok(());
                 }
                 prev = Some(l.to_vec());
@@ -791,5 +818,38 @@ mod tests {
                 assert_eq!(lines, through, "{spec:?} through runs of {run}");
             }
         }
+    }
+
+    #[test]
+    fn a_unique_run_drops_repeats_of_the_column() {
+        let text = "bob,3,x\nann,3,y\ncid,1,z\nno_comma\nzz,1,w\n";
+        let spec = SortSpec {
+            mode: SortMode::Unique,
+            key: Some(Key { field: 2, sep: ',' }),
+            ..Default::default()
+        };
+        // One line per value of the second field, the first of each in the run's own order; the
+        // line the field was never found in stands apart, kept although another line also lacks it.
+        let want = "cid,1,z\nann,3,y\nno_comma\n";
+        for run in [usize::MAX, 12, 1] {
+            assert_eq!(sorted(text, spec, run), want, "runs of {run}");
+        }
+        assert_eq!(crate::textops::sort_lines_by(text, &spec), want);
+        // Case belongs to the field the way it belongs to the order: asked to ignore it, two
+        // spellings of one value are one value; not asked, both stand.
+        let pair = "1,Ann,x\n2,ann,y\n";
+        let loose = SortSpec {
+            ignore_case: true,
+            ..spec
+        };
+        assert_eq!(sorted(pair, loose, usize::MAX), "1,Ann,x\n");
+        assert_eq!(sorted(pair, spec, usize::MAX), pair);
+        // A unique sort that was never given a column repeats only the wholly same line, which is
+        // what it has always dropped.
+        let whole = SortSpec {
+            mode: SortMode::Unique,
+            ..Default::default()
+        };
+        assert_eq!(sorted("b\na\nb\na\n", whole, usize::MAX), "a\nb\n");
     }
 }

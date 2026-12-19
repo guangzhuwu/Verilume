@@ -38,6 +38,9 @@ pub struct SortColUi {
     pub typed: String,
     /// Ordered by the number the field starts with rather than by its text.
     pub numbers: bool,
+    /// Lines repeating a value the run has already seen in the column drop out, which is the pass
+    /// that wants one line per id rather than one line per whole record.
+    pub unique: bool,
     /// Whether A and a are the same letter, which a mixed-case listing usually wants ignored.
     pub match_case: bool,
     pub reverse: bool,
@@ -53,6 +56,7 @@ impl Default for SortColUi {
             sep: ',',
             typed: ",".into(),
             numbers: false,
+            unique: false,
             match_case: false,
             reverse: false,
             focus: true,
@@ -68,6 +72,11 @@ impl SortColUi {
             reverse: self.reverse,
             numeric: self.numbers,
             ignore_case: !self.match_case,
+            mode: if self.unique {
+                bigtext::extsort::SortMode::Unique
+            } else {
+                bigtext::extsort::SortMode::Sort
+            },
             key: Some(Key {
                 field: self.field.max(1),
                 sep: self.sep,
@@ -205,6 +214,7 @@ impl BigTextApp {
                 }
                 ui.add_space(2.0);
                 ui.checkbox(&mut self.sort_col.numbers, tr("Numbers in the column"));
+                ui.checkbox(&mut self.sort_col.unique, tr("Drop lines repeating the column's value"));
                 ui.checkbox(&mut self.sort_col.match_case, tr("Match case"));
                 ui.checkbox(&mut self.sort_col.reverse, tr("Reverse the order"));
                 ui.separator();

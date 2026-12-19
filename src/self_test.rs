@@ -16860,17 +16860,19 @@ r-2
             }),
         );
         s(
-            "text: sort by column writes the order the dialog previewed, by the field named, and one undo takes the whole of it back",
+            "text: sort by column writes the order the dialog previewed, drops the repeats of the column when asked, and one undo takes the whole of it back",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
                 let name = "sort-column.csv";
                 // A header whose column holds the word `size` and a line whose column holds `nope`:
                 // neither is a number, so both stand at the end of the numeric sort whichever way it
                 // runs. A whole-line order could not tell them apart, and a sort that reversed their
-                // place would put the lines that answer no question first.
-                let fixture = "name,size,day\nbob,9,x\nann,10,y\ncid,1,z\nzed,nope,q\n";
-                let by_size = "cid,1,z\nbob,9,x\nann,10,y\nzed,nope,q\nname,size,day\n";
-                let back = "ann,10,y\nbob,9,x\ncid,1,z\nname,size,day\nzed,nope,q\n";
+                // place would put the lines that answer no question first. Two lines share the size
+                // `9` so the unique pass has something of its own to say about the column.
+                let fixture = "name,size,day\nbob,9,x\ndee,9,z\nann,10,y\ncid,1,z\nzed,nope,q\n";
+                let by_size = "cid,1,z\nbob,9,x\ndee,9,z\nann,10,y\nzed,nope,q\nname,size,day\n";
+                let back = "ann,10,y\ndee,9,z\nbob,9,x\ncid,1,z\nname,size,day\nzed,nope,q\n";
+                let one_of_each = "cid,1,z\nbob,9,x\nann,10,y\nzed,nope,q\nname,size,day\n";
                 let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
                 if c.first() {
                     std::fs::write(c.file(name), fixture).ok();
@@ -16976,10 +16978,65 @@ r-2
                 if c.mark == 6 {
                     let took = app.sort_col.sep == '|';
                     app.sort_col.open = false;
+                    app.sort_col = Default::default();
+                    if !took || whole(app) != fixture {
+                        return Step::Fail(format!(
+                            "typed separator {took}, text {:?}",
+                            whole(app)
+                        ));
+                    }
+                    // The unique pass reads a line by the column: of the two 9s one stands and the
+                    // other drops, while the lines the column says nothing about are kept rather
+                    // than collapsed into an arbitrary one of themselves.
+                    app.run(&ctx, Cmd::SortColumn);
+                    app.sort_col.field = 2;
                     app.sort_col.sep = ',';
                     app.sort_col.typed = ",".into();
-                    let wrote = whole(app) == fixture;
-                    app.sort_col = Default::default();
+                    app.sort_col.numbers = true;
+                    app.sort_col.unique = true;
+                    let rows = app.sort_preview();
+                    let mut view: Vec<&str> = rows.iter().map(|(_, a)| a.as_str()).collect();
+                    // The preview keeps both columns the height of the taller one, so the lines that
+                    // dropped out stand in the right column as the padding the dialog draws.
+                    while view.last().is_some_and(|l| l.is_empty()) {
+                        view.pop();
+                    }
+                    let want: Vec<&str> = one_of_each.lines().collect();
+                    if view != want {
+                        return Step::Fail(format!(
+                            "the unique preview said {view:?}, the write gives {want:?}"
+                        ));
+                    }
+                    app.sort_the_lines();
+                    c.mark = 7;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 7 {
+                    if whole(app) != one_of_each {
+                        return if over(c, 15) {
+                            Step::Fail(format!("the unique sort left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if let Some(e) = app.test_take_error() {
+                        return Step::Fail(format!("the unique sort errored: {e}"));
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 8;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 8 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the undo of the unique sort left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let wrote = true;
                     let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
                     let id = app
                         .docs
@@ -16993,8 +17050,8 @@ r-2
                         app.close_tab(id, true);
                     }
                     return check(
-                        took && wrote && error.is_none() && !confirm,
-                        format!("typed separator {took}, text untouched {wrote}, error {error:?}, confirm {confirm}"),
+                        wrote && error.is_none() && !confirm,
+                        format!("undo of the unique sort {wrote}, error {error:?}, confirm {confirm}"),
                     );
                 }
                 Step::Fail(format!("mark {}", c.mark))

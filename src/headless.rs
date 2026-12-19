@@ -9978,6 +9978,26 @@ mod tests {
             run_args(&["sort", "-k", "1", "-n", &w]).1,
             "    9  alpha\n   30  beta\n"
         );
+        // With a column, -u reads the lines by that column's value: the second 3 goes, the line
+        // without the column stands, and two spellings of one value are one value only under -i.
+        let u = file(
+            &d,
+            "u.txt",
+            b"bob,3,x\nann,3,y\ncid,1,z\nno_comma\nzz,1,w\n",
+        );
+        assert_eq!(
+            run_args(&["sort", "-u", "-k", "2", "-t", ",", &u]).1,
+            "cid,1,z\nann,3,y\nno_comma\n"
+        );
+        let v = file(&d, "v.txt", b"1,Ann,x\n2,ann,y\n");
+        assert_eq!(
+            run_args(&["sort", "-u", "-k", "2", "-t", ",", "-i", &v]).1,
+            "1,Ann,x\n"
+        );
+        assert_eq!(
+            run_args(&["sort", "-u", "-k", "2", "-t", ",", &v]).1,
+            "1,Ann,x\n2,ann,y\n"
+        );
         // A field counted from zero, a separator with nothing in it and a column asked for on its own
         // are refused rather than guessed at.
         for bad in [
