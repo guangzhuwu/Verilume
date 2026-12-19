@@ -139,6 +139,22 @@ COMMAND --help (or -h) prints only that command's part of this help;
         bytes of A and of B as hex (empty where that file has ended), the
         first N with --max. Exit code 0 when they are the same, 1 when they
         differ.
+  diff-dir A B [--by content|size] [--hidden] [--names '*.c;*.h']
+          [--ignore-case] [-q] [--csv] [-o OUT]
+        Two folders compared name by name, of any size: a row for each name one
+        side holds alone (a folder one side has is one row for its whole
+        subtree), for each name whose bytes disagree, for each one that is a
+        folder on one side and a file on the other, and for each the walk could
+        not read. --by content (the default) reads both files to settle a name
+        whose size repeated; --by size settles it by its length alone, which
+        answers two huge trees in the time a listing takes. --ignore-case pairs
+        REPORT.TXT with report.txt, for trees from machines whose folders do not
+        tell capitals from small letters; --hidden takes the dot-names in, and
+        --names cuts the same masks on both sides, so a name the run was told to
+        ignore is never called missing. -q writes nothing and answers by the exit
+        code, and --csv is one row per name, where a folder leaves its size cell
+        blank because the subtree columns are what count it. Exit code 0 when the
+        folders agree, 1 when they do not.
   only-in A B [-w] [-i] [-t] [--mask RE] [--count] [-o OUT]
         The lines of A that occur nowhere in B, whatever their order, in A's
         order (files of any size); -w, -i, -t and --mask as for diff; --count
@@ -580,7 +596,7 @@ diff-table, keydiff and validate: the files differ, or there are problems),
 2 error.
 ";
 
-const COMMANDS: [&str; 47] = [
+const COMMANDS: [&str; 48] = [
     "filter",
     "levels",
     "count",
@@ -612,6 +628,7 @@ const COMMANDS: [&str; 47] = [
     "jsondiff",
     "diff",
     "diff-bytes",
+    "diff-dir",
     "only-in",
     "diff-table",
     "keydiff",
@@ -2979,16 +2996,24 @@ fn cmd_dupes(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i
     if r.too_deep > 0 {
         let _ = writeln!(
             err,
-            "bigtext dupes: {} folders are deeper than the walk goes and stay uncounted",
-            r.too_deep
+            "bigtext dupes: {} {} deeper than the walk go{} and stay{} uncounted",
+            r.too_deep,
+            if r.too_deep == 1 {
+                "folder is"
+            } else {
+                "folders are"
+            },
+            if r.too_deep == 1 { "es" } else { "" },
+            if r.too_deep == 1 { "s" } else { "" }
         );
     }
     if !r.errors.is_empty() {
         let (what, why) = &r.errors[0];
         let _ = writeln!(
             err,
-            "bigtext dupes: {} names could not be read, the first {} ({})",
+            "bigtext dupes: {} {} could not be read, the first of them {} ({})",
             r.errors.len(),
+            if r.errors.len() == 1 { "name" } else { "names" },
             display_path(what),
             why
         );
@@ -6006,6 +6031,201 @@ fn cmd_diff(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(differ as i32)
 }
 
+/// `diff-dir A B`: the two folders compared name by name. The walk, its rules and its counts are the
+/// folder compare's own, shared with the window, so that a release checked in a script and the same
+/// release checked by eye answer the same question the same way.
+fn cmd_dir_diff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    use crate::folder_diff::{By, Kind, Opts, Side};
+    let a = Args::parse(
+        args,
+        &["-q", "--csv", "--hidden", "-i", "--ignore-case"],
+        &["-o", "--output", "--names", "--by"],
+    )?;
+    let [fa, fb] = &a.rest[..] else {
+        return fail("needs A and B");
+    };
+    let by = match a.opt(&["--by"]) {
+        None => By::Content,
+        Some("size") => By::Size,
+        Some("content") => By::Content,
+        Some(w) => return fail(format!("--by is content or size, not {w}")),
+    };
+    let opts = Opts {
+        by,
+        hidden: a.flag(&["--hidden"]),
+        patterns: crate::find_files::patterns(a.opt(&["--names"]).unwrap_or("")),
+        ignore_case: a.flag(&["-i", "--ignore-case"]),
+    };
+    let r = crate::folder_diff::compare(
+        Path::new(fa),
+        Path::new(fb),
+        &opts,
+        &CancelToken::new(),
+        None,
+    )
+    .map_err(|e| Fail(format!("{fa} and {fb}: {e}")))?;
+    let quote = |s: &str| {
+        if s.contains([',', '"', '\n', '\r']) {
+            format!("\"{}\"", s.replace('"', "\"\""))
+        } else {
+            s.to_string()
+        }
+    };
+    let word = |k: Kind| -> &'static str {
+        match k {
+            Kind::Same => "same",
+            Kind::Differ => "differ",
+            Kind::OnlyA => "only-a",
+            Kind::OnlyB => "only-b",
+            Kind::Clash => "clash",
+            Kind::Unknown => "unknown",
+        }
+    };
+    if !a.flag(&["-q"]) {
+        with_output(a.opt(&["-o", "--output"]), out, |w| {
+            let w = &mut &mut *w;
+            if a.flag(&["--csv"]) {
+                // A folder has no size of its own here, so its cell stays empty and a 0 can only be
+                // a file that holds nothing.
+                let sz = |s: Option<Side>| match s {
+                    Some(x) if x.dir => String::new(),
+                    Some(x) => x.size.to_string(),
+                    None => String::new(),
+                };
+                writeln!(w, "kind,path,size_a,size_b,files,bytes")?;
+                for row in &r.rows {
+                    writeln!(
+                        w,
+                        "{},{},{},{},{},{}",
+                        word(row.kind),
+                        quote(&row.rel.display().to_string()),
+                        sz(row.a),
+                        sz(row.b),
+                        row.files,
+                        row.bytes
+                    )?;
+                }
+                return Ok(());
+            }
+            if r.rows.is_empty() {
+                if r.same == 0 {
+                    writeln!(w, "{fa} and {fb} have nothing to compare")?;
+                    return Ok(());
+                }
+                writeln!(
+                    w,
+                    "{fa} and {fb} hold the same {} {}",
+                    r.same,
+                    if r.same == 1 { "name" } else { "names" }
+                )?;
+                return Ok(());
+            }
+            for row in &r.rows {
+                let one = |s: Option<Side>| -> String {
+                    match s {
+                        Some(x) if x.dir => "folder".into(),
+                        Some(x) if x.broken => "unreadable".into(),
+                        Some(x) => human_bytes(x.size),
+                        None => String::new(),
+                    }
+                };
+                let tail = match row.kind {
+                    // A folder one side has alone is one row for its whole subtree, which is what a
+                    // copy across would move, so the row says that rather than a size of its own.
+                    Kind::OnlyA | Kind::OnlyB if row.a.or(row.b).is_some_and(|s| s.dir) => {
+                        let n = row.files;
+                        format!(
+                            "{} {}, {}",
+                            n,
+                            if n == 1 { "file" } else { "files" },
+                            human_bytes(row.bytes)
+                        )
+                    }
+                    // Which side is which belongs in the row: a folder against a file is the one
+                    // difference no copy of either folder fixes.
+                    Kind::Differ | Kind::Clash => format!("{} → {}", one(row.a), one(row.b)),
+                    _ => one(row.a.or(row.b)),
+                };
+                writeln!(
+                    w,
+                    "{:<8} {}{}",
+                    word(row.kind),
+                    row.rel.display(),
+                    if tail.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\t{tail}")
+                    }
+                )?;
+            }
+            writeln!(
+                w,
+                "\n{} {} the two folders do not agree about\nsame: {}, different: {}, only-a: {}, \
+                 only-b: {}, clash: {}, unknown: {}",
+                r.rows.len(),
+                if r.rows.len() == 1 { "name" } else { "names" },
+                r.same,
+                r.differ,
+                r.only_a,
+                r.only_b,
+                r.clash,
+                r.unknown
+            )?;
+            writeln!(
+                w,
+                "read from both sides: {}, {} in the first, {} in the second",
+                r.read,
+                human_bytes(r.bytes_a),
+                human_bytes(r.bytes_b)
+            )?;
+            Ok(())
+        })?;
+    }
+    if r.capped {
+        let _ = writeln!(
+            err,
+            "bigtext diff-dir: the folders disagree more than the {} names it lists",
+            r.rows.len()
+        );
+    }
+    if r.too_deep > 0 {
+        let _ = writeln!(
+            err,
+            "bigtext diff-dir: {} {} deeper than the walk go{} and stay{} untold",
+            r.too_deep,
+            if r.too_deep == 1 {
+                "folder is"
+            } else {
+                "folders are"
+            },
+            if r.too_deep == 1 { "es" } else { "" },
+            if r.too_deep == 1 { "s" } else { "" }
+        );
+    }
+    if !r.errors.is_empty() {
+        let (what, why) = &r.errors[0];
+        let _ = writeln!(
+            err,
+            "bigtext diff-dir: {} {} could not be read, the first of them {} ({})",
+            r.errors.len(),
+            if r.errors.len() == 1 { "name" } else { "names" },
+            display_path(what),
+            why
+        );
+    }
+    if r.unknown > 0 {
+        let _ = writeln!(
+            err,
+            "bigtext diff-dir: {} {} the run could not tell apart, so the folders are not said to \
+             agree about {}",
+            r.unknown,
+            if r.unknown == 1 { "name" } else { "names" },
+            if r.unknown == 1 { "it" } else { "them" }
+        );
+    }
+    Ok(if r.rows.is_empty() { 0 } else { 1 })
+}
+
 fn cmd_diff_bytes(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(args, &["-l", "--list"], &["--max", "-o", "--output"])?;
     let [fa, fb] = &a.rest[..] else {
@@ -7600,6 +7820,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "jsondiff" => cmd_jsondiff(rest, out),
         "diff" => cmd_diff(rest, out),
         "diff-bytes" => cmd_diff_bytes(rest, out),
+        "diff-dir" => cmd_dir_diff(rest, out, err),
         "only-in" => cmd_only_in(rest, out),
         "diff-table" => cmd_diff_table(rest, out),
         "keydiff" => cmd_keydiff(rest, out),
@@ -8611,6 +8832,161 @@ mod tests {
         let (code, _, err) = run_args(&["dupes", &one.to_string_lossy()]);
         assert!(code == 2 && err.contains("not a folder"), "{err}");
         assert_eq!(run_args(&["dupes", &dir, "--json"]).0, 2);
+    }
+
+    #[test]
+    fn diff_dir_tells_where_two_folders_part_company() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let mk = |name: &str| {
+            let p = root.join(name);
+            std::fs::create_dir_all(&p).unwrap();
+            p
+        };
+        let a = mk("A");
+        let b = mk("B");
+        std::fs::create_dir_all(a.join("src/clash")).unwrap();
+        std::fs::create_dir_all(b.join("src")).unwrap();
+        std::fs::create_dir_all(b.join("sub")).unwrap();
+        std::fs::create_dir_all(a.join(".git")).unwrap();
+        std::fs::write(a.join(".git/config"), b"[core]\n").unwrap();
+        // Twelve bytes each way, so only the bytes can tell these apart.
+        std::fs::write(a.join("README.md"), b"# the one #\n").unwrap();
+        std::fs::write(b.join("README.md"), b"# the two #\n").unwrap();
+        std::fs::write(a.join("onlyA.txt"), b"aaa\n").unwrap();
+        std::fs::write(b.join("onlyB.txt"), b"bbb\n").unwrap();
+        std::fs::write(a.join("src/a.c"), b"int main(){}\n").unwrap();
+        std::fs::write(b.join("src/a.c"), b"int main(){}\n").unwrap();
+        std::fs::write(b.join("src/clash"), b"2\n").unwrap();
+        std::fs::write(b.join("sub/deep.txt"), b"deep\n").unwrap();
+        let sa = a.to_string_lossy().into_owned();
+        let sb = b.to_string_lossy().into_owned();
+
+        let (code, out, err) = run_args(&["diff-dir", &sa, &sb]);
+        assert_eq!((code, err.as_str()), (1, ""), "{err}");
+        assert_eq!(
+            out.lines()
+                .find(|l| l.starts_with("differ"))
+                .unwrap_or_default(),
+            "differ   README.md\t12 B → 12 B"
+        );
+        assert_eq!(
+            out.lines()
+                .find(|l| l.starts_with("clash"))
+                .unwrap_or_default(),
+            "clash    src/clash\tfolder → 2 B"
+        );
+        assert!(out.contains("only-a   onlyA.txt\t4 B"), "{out}");
+        // A folder one side has is one row for everything under it, not a row per file.
+        assert!(out.contains("only-b   sub\t1 file, 5 B"), "{out}");
+        assert!(!out.contains("deep.txt"), "{out}");
+        // A name both folders hold with the same bytes is not in the answer at all.
+        assert!(!out.contains("a.c"), "{out}");
+        assert!(
+            out.contains("5 names the two folders do not agree about"),
+            "{out}"
+        );
+        assert!(
+            out.contains("same: 1, different: 1, only-a: 1, only-b: 2, clash: 1, unknown: 0"),
+            "{out}"
+        );
+        assert!(out.contains("read from both sides: 2,"), "{out}");
+        // A dot folder is someone else's business until it is asked for.
+        assert!(!out.contains(".git"), "{out}");
+
+        // The machine's form: one row per name, and a folder leaves its size blank because the
+        // subtree columns are what count it, so a 0 can only ever be a file holding nothing.
+        let csv = run_args(&["diff-dir", &sa, &sb, "--csv"]).1;
+        let rows: Vec<Vec<&str>> = csv.lines().map(|l| l.split(',').collect()).collect();
+        assert_eq!(
+            rows[0],
+            ["kind", "path", "size_a", "size_b", "files", "bytes"]
+        );
+        assert_eq!(rows.len(), 6, "{csv}");
+        let at = |kind: &str, path: &str| -> Vec<&str> {
+            rows.iter()
+                .find(|r| r.first() == Some(&kind) && r.get(1) == Some(&path))
+                .cloned()
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            at("differ", "README.md"),
+            ["differ", "README.md", "12", "12", "0", "0"]
+        );
+        assert_eq!(
+            at("only-a", "onlyA.txt"),
+            ["only-a", "onlyA.txt", "4", "", "0", "0"]
+        );
+        assert_eq!(at("only-b", "sub"), ["only-b", "sub", "", "", "1", "5"]);
+        assert_eq!(
+            at("clash", "src/clash"),
+            ["clash", "src/clash", "", "2", "0", "0"]
+        );
+        assert!(!csv.contains("a.c"), "{csv}");
+
+        // Length alone settles the run, which is the only way two huge trees answer in seconds.
+        let by_size = run_args(&["diff-dir", &sa, &sb, "--by", "size"]).1;
+        assert!(by_size.contains("same: 2, different: 0"), "{by_size}");
+        assert!(by_size.contains("read from both sides: 0"), "{by_size}");
+        assert!(
+            !by_size.lines().any(|l| l.starts_with("differ")),
+            "{by_size}"
+        );
+
+        let quiet = run_args(&["diff-dir", &sa, &sb, "-q"]);
+        assert_eq!(
+            (quiet.0, quiet.1.as_str(), quiet.2.as_str()),
+            (1, "", ""),
+            "{quiet:?}"
+        );
+        let agreed = run_args(&["diff-dir", &sa, &sa, "-q"]);
+        assert_eq!((agreed.0, agreed.1.as_str()), (0, ""), "{agreed:?}");
+        let two_empty = {
+            let e = mk("E");
+            let f = mk("F");
+            run_args(&["diff-dir", &e.to_string_lossy(), &f.to_string_lossy()])
+        };
+        assert_eq!(two_empty.0, 0);
+        assert!(
+            two_empty.1.contains("have nothing to compare"),
+            "{two_empty:?}"
+        );
+
+        // Names that differ only in capitals are one file on the machines that cannot tell them.
+        std::fs::write(a.join("Notes.md"), b"one\n").unwrap();
+        std::fs::write(b.join("notes.md"), b"two\n").unwrap();
+        let split = run_args(&["diff-dir", &sa, &sb]).1;
+        assert!(
+            split.contains("only-a   Notes.md") && split.contains("only-b   notes.md"),
+            "{split}"
+        );
+        let paired = run_args(&["diff-dir", &sa, &sb, "-i"]).1;
+        assert!(paired.contains("differ   Notes.md"), "{paired}");
+        assert!(!paired.contains("only-a   Notes.md"), "{paired}");
+
+        // The same masks cut the same names out of both sides, so a file the run was told to
+        // ignore is never called missing.
+        let masked = run_args(&["diff-dir", &sa, &sb, "--names", "*.md"]).1;
+        assert!(masked.contains("differ   README.md"), "{masked}");
+        assert!(!masked.contains("onlyA.txt"), "{masked}");
+        assert!(!masked.contains("onlyB.txt"), "{masked}");
+        assert!(!masked.contains("deep.txt"), "{masked}");
+
+        let shown = run_args(&["diff-dir", &sa, &sb, "--hidden"]);
+        assert_eq!(shown.0, 1);
+        assert!(
+            shown.1.contains("only-a   .git\t1 file, 7 B"),
+            "{:?}",
+            shown.1
+        );
+
+        // Refusals, so a mistyped run is not read as folders that agree.
+        assert_eq!(run_args(&["diff-dir", &sa]).0, 2);
+        let one = a.join("onlyA.txt");
+        let (code, _, err) = run_args(&["diff-dir", &one.to_string_lossy(), &sb]);
+        assert!(code == 2 && err.contains("not a folder"), "{err}");
+        assert_eq!(run_args(&["diff-dir", &sa, &sb, "--by", "hash"]).0, 2);
+        assert_eq!(run_args(&["diff-dir", &sa, &sb, "--json"]).0, 2);
     }
 
     #[test]

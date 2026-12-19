@@ -533,6 +533,15 @@ All notable changes to BigText. Each release on
   `keep=true` on the one the window's sweep would leave in place. A folder that stopped at the
   group or depth limit, or that would not open a name, says so on stderr rather than returning a
   shorter answer that reads as a clean folder, and a folder with no copies at all is the exit code 1.
+- **Two folders compared from a script** (`bigtext-cli diff-dir A B [--by content|size]
+  [--names '*.c;*.h'] [-i] [--hidden] [-q] [--csv] [-o OUT]`): the window's Compare folders walk with
+  its own rules — a name is answered by its length first and read only where lengths repeated, so
+  `--by size` settles two huge trees having read nothing — and the answer a build step wants is the
+  exit code: 0 when the folders agree and 1 when they do not, with `-q` holding back the listing
+  altogether. `--csv` is one row per name as `kind,path,size_a,size_b,files,bytes`, where a folder
+  leaves its size cells empty because the subtree columns are what count it. What the walk could not
+  see — a name it could not open, a depth it would not climb, the row limit it stopped at — goes to
+  stderr, so a shortened answer is never read as an agreement.
 
 ### Changed
 

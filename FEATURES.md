@@ -419,6 +419,11 @@ keyboard shortcuts.
   in the comparison above (bytes when the files hold no text); **Copy across** puts one name the
   other folder lacks where it belongs, and says so instead of making a second file if the target
   appeared in the meantime.
+  `bigtext-cli diff-dir A B` walks the same two folders for a script, with the same mask, hidden and
+  case rules, and answers by the exit code: 0 when they agree, 1 when they do not, so a build step can
+  ask whether a tree drifted. `--by size` is **Sizes only**, and `--csv` gives one row per name as
+  `kind,path,size_a,size_b,files,bytes` — a folder leaves both size cells empty and the last two columns
+  are what its subtree costs.
 - **Find duplicate files** (File → Find duplicate files…, `Ctrl+Alt+U`, or **Find duplicate files
   here** on a folder in the side bar): one folder and the names inside it that hold the same bytes,
   the groups that waste most first, each saying what giving the copies up frees. The listing answers
