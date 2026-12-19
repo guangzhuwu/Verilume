@@ -1389,6 +1389,12 @@ impl BigTextApp {
                 }
                 continue;
             }
+            // A project file names the files to open rather than being one of them itself, unless
+            // something was asked of the file — a line, the hex view, following it — which is a read.
+            if line.is_none() && !follow && !hex && sessions::is_project_file(&path) {
+                self.open_workspace(&path);
+                continue;
+            }
             opened(self, path, line, follow);
         }
         if let Some(path) = start.stdin {
@@ -3191,6 +3197,11 @@ impl eframe::App for BigTextApp {
                 .collect()
         });
         for p in dropped {
+            // A project file dropped in opens the work it names, as it does from the command line.
+            if sessions::is_project_file(&p) {
+                self.open_workspace(&p);
+                continue;
+            }
             self.open_path(p);
         }
 

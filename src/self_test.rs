@@ -8865,6 +8865,98 @@ r-2
             }),
         );
         s(
+            "a project file named on the command line opens the work it kept, not itself",
+            Box::new(|app, c| {
+                use crate::app::sessions::{is_project_file, EXTENSION};
+                let root = c.file("argproj");
+                let a = root.join("a.txt");
+                let work = root.join(format!("work.{EXTENSION}"));
+                let open = |app: &BigTextApp, p: &Path| {
+                    app.docs.iter().any(|d| d.path.as_deref() == Some(p))
+                };
+                // Back the way the step found the window, so that no tab, folder or project name of
+                // the run is left for the steps that come after it.
+                let leave = |app: &mut BigTextApp| {
+                    let ids: Vec<u64> = app
+                        .docs
+                        .iter()
+                        .filter(|d| d.path.as_deref() == Some(a.as_path()))
+                        .map(|d| d.id)
+                        .collect();
+                    for id in ids {
+                        app.test_close(id);
+                    }
+                    app.close_folder();
+                    app.workspace_recent.retain(|w| w != &work);
+                    app.detach_workspace();
+                    app.test_take_error();
+                };
+                let late = c.waited() > Duration::from_secs(25);
+                match c.mark {
+                    0 => {
+                        let made = std::fs::create_dir_all(&root)
+                            .and_then(|_| std::fs::write(&a, "one\n"));
+                        if made.is_err() {
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        app.open_folder(root.clone());
+                        app.open_path(a.clone());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let ready = app
+                            .docs
+                            .iter()
+                            .any(|d| d.path.as_deref() == Some(a.as_path()) && d.is_ready());
+                        if !ready {
+                            return if late {
+                                leave(app);
+                                Step::Fail("the file of the project never opened".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if let Err(e) = app.save_workspace(&work) {
+                            leave(app);
+                            return Step::Fail(format!("keeping the project: {e}"));
+                        }
+                        // The window lets all of it go first, so that what comes back can only be the
+                        // work of the file the command line named.
+                        leave(app);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        app.apply_start(crate::app::StartOptions {
+                            files: vec![(work.clone(), None)],
+                            ..Default::default()
+                        });
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    _ => {
+                        let back = open(app, &a)
+                            && app.folder.root.as_deref() == Some(root.as_path())
+                            && app.workspace.as_deref() == Some(work.as_path())
+                            && is_project_file(&work)
+                            && !is_project_file(&a);
+                        let got = format!(
+                            "a.txt open {}, folder {:?}, named {:?}",
+                            open(app, &a),
+                            app.folder.root,
+                            app.workspace
+                        );
+                        if !back && !late {
+                            return Step::Wait;
+                        }
+                        leave(app);
+                        check(back, got)
+                    }
+                }
+            }),
+        );
+        s(
             "a drag in the side bar moves a file, and its open tab goes with it",
             Box::new(|app, c| {
                 // Its own fixture folder, so that these moves cannot upset the other side-bar steps.

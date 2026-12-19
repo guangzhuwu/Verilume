@@ -11,6 +11,8 @@ bigtext [OPTIONS] [FILE[:LINE] ...]
   FILE:LINE        open FILE at line LINE (FILE:LINE:COLUMN, as compilers and grep -n
                    print it, works too)
   FOLDER           show FOLDER's files in the side bar
+  PROJECT.session  open the work a project file kept: its folder, its files and how
+                   each of them was being read
   user@host:/path  a file on a server, read over ssh with your keys (with -f: its
                    last megabyte, then what is added); also ssh://user@host:port/path
   https://URL      a file on the web, read in parts as they are shown (downloaded

@@ -514,7 +514,9 @@ All notable changes to BigText. Each release on
   folder starts listing while its files are still opening, and a file that is not one of these says so
   instead of guessing at what its lines mean. The window is named for the file in its title bar, which
   **Update** writes again and **Forget** stops from naming it without closing anything, and the last six
-  projects whose files are still where they were are offered in the menu to get back to.
+  projects whose files are still where they were are offered in the menu to get back to. The same file
+  named on the command line, or dropped onto the window, opens that work rather than the text of the
+  file, which **File → Open** still reads as any other.
 
 ### Changed
 

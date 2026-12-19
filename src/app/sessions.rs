@@ -99,6 +99,36 @@ fn stem(path: &Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
+/// Whether this text is one of ours: the header is its first line, whose ending may be the one a
+/// Windows checkout of a versioned project file gives it.
+fn is_session_text(text: &str) -> bool {
+    let marker = HEADER.trim_end();
+    text.strip_prefix(marker)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['\n', '\r']))
+}
+
+/// Whether a file the system names is one of these rather than text to read: its first line is the
+/// header. Only the head of the file is looked at, and a file that cannot be read is not one. This is
+/// for the command line and the double-click alone — File → Open takes any file as the text it holds,
+/// which is what a person means when they ask a reader for a name.
+pub fn is_project_file(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut head = String::new();
+    // One byte more than the marker, so that a name whose line goes on (`# BigText session 2`) is
+    // seen not to be it, while a file that is only the marker still counts as one of these.
+    if f.by_ref()
+        .take((HEADER.trim_end().len() + 1) as u64)
+        .read_to_string(&mut head)
+        .is_err()
+    {
+        return false;
+    }
+    is_session_text(&head)
+}
+
 /// Saved sessions by name, newest first.
 pub fn list() -> Vec<String> {
     let Some(dir) = sessions_dir() else {
@@ -517,10 +547,10 @@ impl BigTextApp {
                 return;
             }
         };
-        // The first line says what the file is. Without that word a file of another program that
-        // happens to be named like a session would be read as a list of files to open, and what it
-        // holds is nobody's guess.
-        if !text.starts_with(HEADER.trim_end()) {
+        // The first line says what the file is, by the same word the command line reads (see
+        // [`is_project_file`]). Without it a file of another program that happens to be named like a
+        // session would be read as a list of files to open, and what it holds is nobody's guess.
+        if !is_session_text(&text) {
             self.error = Some(tr("That file is not a BigText session file.").into());
             return;
         }
@@ -907,5 +937,41 @@ mod tests {
         );
         assert!(file_for(" .. ").is_none());
         assert!(in_sessions_dir(&p));
+    }
+
+    #[test]
+    fn a_project_file_is_known_by_its_first_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = serialize(&Session {
+            folder: Some(FolderView {
+                path: PathBuf::from("/tmp/a"),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let work = dir.path().join("work.session");
+        std::fs::write(&work, &made).unwrap();
+        assert!(is_project_file(&work), "what this writes, it reads back");
+
+        let other = dir.path().join("notes.txt");
+        for (text, want) in [
+            // The word alone is not the line: what follows it has to be the ending.
+            ("# BigText session 2\n", false),
+            // A file of ours with Windows line endings, which is what a versioned project comes back
+            // as when it is checked out on that system.
+            (&*made.replace('\n', "\r\n"), true),
+            ("", false),
+            ("# BigText sessio", false),
+            ("nothing at all\n", false),
+            // A name that begins with the header is still one of these; the lines after it may be none.
+            ("# BigText session", true),
+        ] {
+            std::fs::write(&other, text).unwrap();
+            assert_eq!(is_project_file(&other), want, "{text:?}");
+        }
+        // Bytes that are no text at all, and a file that is not there.
+        std::fs::write(&other, [0xff, 0xfe, 0x00, 0x01]).unwrap();
+        assert!(!is_project_file(&other));
+        assert!(!is_project_file(&dir.path().join("gone.session")));
     }
 }
