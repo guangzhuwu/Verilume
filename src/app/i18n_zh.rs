@@ -1884,6 +1884,15 @@ pub static ZH: &[(&str, &str)] = &[
     ("Copy the offset", "复制偏移量"),
     ("Select 1 MB or less to copy from the hex view.", "从十六进制视图复制时，请选择不超过 1 MB 的内容。"),
     ("The bytes are still loading; try again in a moment.", "字节仍在加载；请稍后再试。"),
+    // Hex view: the keys that write bytes.
+    ("The digits want 0 to 9 and A to F: two of them make a byte.", "数字栏只接受 0 到 9 与 A 到 F：两个数字组成一个字节。"),
+    ("The letters write one byte, and that character needs more than one.", "字符栏一次写入一个字节，而该字符需要多个字节。"),
+    ("Paste the bytes as hex digits, the way copying from here writes them.", "请按本视图复制的格式，以十六进制数字粘贴字节。"),
+    ("The caret is at the end of the file, so nothing fits.", "光标已在文件末尾，写不下任何字节。"),
+    ("The file ends there, so the rest of what was pasted was not written.", "文件到此结束，粘贴内容的其余部分未写入。"),
+    ("This file is read-only, so its bytes cannot be written.", "该文件为只读，无法写入字节。"),
+    ("A comparison only reads the two files. Open one of them to change it.", "比较只会读取这两个文件。请单独打开其中一个再修改。"),
+    ("The file is still loading, or is being saved; try again in a moment.", "文件仍在加载，或正在保存；请稍后再试。"),
     // Hex view: the selection in the status bar.
     ("Sel: {bytes} bytes", "选中：{bytes} 字节"),
     // AI settings: the group of connection fields.

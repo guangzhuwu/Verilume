@@ -190,6 +190,13 @@ fn doc(app: &mut BigTextApp) -> &mut Document {
     app.active_doc().expect("active document")
 }
 
+/// One byte of the open document, as the hex view reads it off the buffer. A byte that is not there
+/// — past the end, or still loading — reads 0, which no step of the hex keys should mistake for a
+/// byte it wrote.
+fn hex_at(app: &mut BigTextApp, off: u64) -> u8 {
+    doc(app).buf.read(off..off + 1).map(|b| b[0]).unwrap_or(0)
+}
+
 /// The self-test's Parquet file, written by pyarrow (`tests/columnar/README.md`): 30 000 sales
 /// in three row groups. Line n of its table is
 /// `n,<city>,2026-12-08T00:00:<n s>Z,[n % 10],<n * 0.25>`.
@@ -15111,6 +15118,269 @@ r-2
         s(
             "screenshot: hex selection",
             shot_step("selftest-hex-select.png"),
+        );
+        // The keys of the hex view write bytes. A byte is two digits, so the pair is the unit of
+        // both the writing and the undoing, and the file is never left holding half of one.
+        s(
+            "hex view: two digits write one byte, the first one waits, and undo gives the byte back",
+            Box::new(|app, c| {
+                if c.first() {
+                    app.apply_start(crate::app::StartOptions {
+                        files: vec![(c.file("hex.bin"), None)],
+                        hex: true,
+                        ..Default::default()
+                    });
+                    return Step::Wait;
+                }
+                if !doc(app).is_ready() || !doc(app).hex {
+                    return Step::Wait;
+                }
+                if c.mark == 0 {
+                    // `hex.bin` is "MZ" and then 00 to FF, so byte 4 is 02 and its undo is one byte.
+                    if hex_at(app, 4) != 0x02 {
+                        return Step::Fail(format!("byte 4 reads {:#04X}", hex_at(app, 4)));
+                    }
+                    let d = doc(app);
+                    d.view.caret = 4;
+                    d.view.anchor = 4;
+                    d.view.hex_ascii = false;
+                    d.view.hex_pending = None;
+                    c.mark = 1;
+                    c.typed("F");
+                    return Step::Wait;
+                }
+                if c.mark == 1 {
+                    let (pending, at) = (doc(app).view.hex_pending, hex_at(app, 4));
+                    if pending != Some((4, 0xF0)) || at != 0x02 {
+                        return Step::Fail(format!("pending {pending:?}, byte {at:#04X}"));
+                    }
+                    c.mark = 2;
+                    c.typed("E");
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    let at = hex_at(app, 4);
+                    let (caret, pending) = {
+                        let d = doc(app);
+                        (d.view.caret, d.view.hex_pending)
+                    };
+                    if at != 0xFE || caret != 5 || pending.is_some() {
+                        return Step::Fail(format!(
+                            "byte {at:#04X}, caret {caret}, pending {pending:?}"
+                        ));
+                    }
+                    c.mark = 3;
+                    c.key(Key::Z, CTRL);
+                    return Step::Wait;
+                }
+                // Back to the bytes the file has on disk, which is the same as saying the undo stack
+                // counted one byte and no more.
+                let at = hex_at(app, 4);
+                let modified = doc(app).is_modified();
+                if at != 0x02 {
+                    return Step::Fail(format!("after undo the byte is {at:#04X}"));
+                }
+                if modified {
+                    return Step::Fail("undo left the file marked as changed".into());
+                }
+                Step::Next
+            }),
+        );
+        s(
+            "hex view: the letters write their character and a paste writes the bytes it names",
+            Box::new(|app, c| {
+                if !doc(app).is_ready() || !doc(app).hex {
+                    return Step::Wait;
+                }
+                let said = |app: &BigTextApp, key: &'static str| {
+                    app.announcement.as_deref() == Some(crate::app::i18n::tr(key))
+                };
+                if c.mark == 0 {
+                    let d = doc(app);
+                    d.view.caret = 6;
+                    d.view.anchor = 6;
+                    d.view.hex_ascii = true;
+                    d.view.hex_pending = None;
+                    c.mark = 1;
+                    c.typed("z");
+                    return Step::Wait;
+                }
+                if c.mark == 1 {
+                    let at = hex_at(app, 6);
+                    let caret = doc(app).view.caret;
+                    if at != 0x7A || caret != 7 {
+                        return Step::Fail(format!("letter wrote {at:#04X}, caret {caret}"));
+                    }
+                    // One column, one byte: a character that needs more than that is refused, not
+                    // squeezed into the file as a run of them.
+                    c.mark = 2;
+                    c.typed("中");
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    let at = hex_at(app, 6);
+                    if at != 0x7A {
+                        return Step::Fail(format!("the refused letter wrote {at:#04X}"));
+                    }
+                    if !said(
+                        app,
+                        "The letters write one byte, and that character needs more than one.",
+                    ) {
+                        return Step::Fail(format!("announced {:?}", app.announcement));
+                    }
+                    let d = doc(app);
+                    d.view.caret = 8;
+                    d.view.anchor = 8;
+                    d.view.hex_ascii = false;
+                    c.mark = 3;
+                    c.event(Event::Paste("41 42".into()), NONE);
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    let (lo, hi) = (hex_at(app, 8), hex_at(app, 9));
+                    let caret = doc(app).view.caret;
+                    if lo != 0x41 || hi != 0x42 || caret != 9 {
+                        return Step::Fail(format!("bytes {lo:#04X} {hi:#04X}, caret {caret}"));
+                    }
+                    // Text that is not a run of hex digits is refused rather than read as bytes a
+                    // person never meant, which is the whole difference between pasting and guessing.
+                    c.mark = 4;
+                    c.event(Event::Paste("hello".into()), NONE);
+                    return Step::Wait;
+                }
+                let (lo, hi) = (hex_at(app, 8), hex_at(app, 9));
+                if lo != 0x41 || hi != 0x42 {
+                    return Step::Fail(format!("the refused paste wrote {lo:#04X} {hi:#04X}"));
+                }
+                if !said(
+                    app,
+                    "Paste the bytes as hex digits, the way copying from here writes them.",
+                ) {
+                    return Step::Fail(format!("announced {:?}", app.announcement));
+                }
+                Step::Next
+            }),
+        );
+        s(
+            "hex view: a read-only file keeps its bytes against the keys",
+            Box::new(|app, c| {
+                if !doc(app).is_ready() || !doc(app).hex {
+                    return Step::Wait;
+                }
+                if c.mark == 0 {
+                    let d = doc(app);
+                    d.read_only = true;
+                    d.view.caret = 3;
+                    d.view.anchor = 3;
+                    d.view.hex_ascii = false;
+                    d.view.hex_pending = None;
+                    c.mark = 1;
+                    c.typed("1");
+                    return Step::Wait;
+                }
+                if c.mark == 1 {
+                    // The refusal is the whole answer: no digit waits, because none can be written.
+                    let at = hex_at(app, 3);
+                    let (pending, heard) = {
+                        let d = doc(app);
+                        (d.view.hex_pending, d.read_only)
+                    };
+                    doc(app).read_only = false;
+                    if pending.is_some() || at != 0x01 || !heard {
+                        return Step::Fail(format!(
+                            "pending {pending:?}, byte {at:#04X}, read-only flag {heard}"
+                        ));
+                    }
+                    let want = crate::app::i18n::tr(
+                        "This file is read-only, so its bytes cannot be written.",
+                    );
+                    if app.announcement.as_deref() != Some(want) {
+                        return Step::Fail(format!("announced {:?}", app.announcement));
+                    }
+                    c.mark = 2;
+                    c.typed("11");
+                    return Step::Wait;
+                }
+                // With the file open to write again, the pair that was refused goes in.
+                let at = hex_at(app, 3);
+                let pending = doc(app).view.hex_pending;
+                if pending.is_some() || at != 0x11 {
+                    return Step::Fail(format!("pending {pending:?}, byte {at:#04X}"));
+                }
+                Step::Next
+            }),
+        );
+        s(
+            "hex view: a caret off the byte drops the digit waiting on it, and redo takes the byte back",
+            Box::new(|app, c| {
+                if !doc(app).is_ready() || !doc(app).hex {
+                    return Step::Wait;
+                }
+                if c.mark == 0 {
+                    // Bytes 10 and 11 are the ones no earlier step wrote, still 08 and 09 of `hex.bin`.
+                    if hex_at(app, 11) != 0x09 {
+                        return Step::Fail(format!("byte 11 reads {:#04X}", hex_at(app, 11)));
+                    }
+                    let d = doc(app);
+                    d.view.caret = 10;
+                    d.view.anchor = 10;
+                    d.view.hex_ascii = false;
+                    d.view.hex_pending = None;
+                    c.mark = 1;
+                    c.typed("A");
+                    return Step::Wait;
+                }
+                if c.mark == 1 {
+                    let (pending, at) = (doc(app).view.hex_pending, hex_at(app, 10));
+                    if pending != Some((10, 0xA0)) || at != 0x08 {
+                        return Step::Fail(format!("pending {pending:?}, byte {at:#04X}"));
+                    }
+                    c.mark = 2;
+                    c.key(Key::ArrowRight, NONE);
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    // The digit was waiting on byte 10, which the caret left, so it is gone and byte
+                    // 10 is still the file's own. The pair typed here belongs to byte 11 instead.
+                    let at = hex_at(app, 10);
+                    let pending = doc(app).view.hex_pending;
+                    if pending.is_some() || at != 0x08 {
+                        return Step::Fail(format!("pending {pending:?}, byte {at:#04X}"));
+                    }
+                    c.mark = 3;
+                    c.typed("AB");
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    let at = hex_at(app, 11);
+                    let (caret, pending) = {
+                        let d = doc(app);
+                        (d.view.caret, d.view.hex_pending)
+                    };
+                    if at != 0xAB || caret != 12 || pending.is_some() {
+                        return Step::Fail(format!(
+                            "byte 11 is {at:#04X}, caret {caret}, pending {pending:?}"
+                        ));
+                    }
+                    c.mark = 4;
+                    c.key(Key::Z, CTRL);
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if hex_at(app, 11) != 0x09 {
+                        return Step::Fail(format!("after undo byte 11 is {:#04X}", hex_at(app, 11)));
+                    }
+                    c.mark = 5;
+                    c.key(Key::Z, CTRL_SHIFT);
+                    return Step::Wait;
+                }
+                // Shift with the same key is the way back, which is what the menu's Redo does too.
+                let at = hex_at(app, 11);
+                if at != 0xAB {
+                    return Step::Fail(format!("after redo byte 11 is {at:#04X}"));
+                }
+                Step::Next
+            }),
         );
         s(
             "large copy (6 MB) runs on a worker",

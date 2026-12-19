@@ -552,6 +552,19 @@ All notable changes to BigText. Each release on
   system stops partway says how many names went through before it stopped rather than undoing them and
   risking the names it had already won. `--csv` is the same answer as `path,new,why`; exit code 1 when
   no name changes.
+- **Editing bytes in the hex view**: the caret sits on a byte and the keys change it. In the columns
+  two hex digits make one byte, and the first waits on the row as `F?` until its pair arrives, so a
+  byte is never left half written and a discarded digit takes nothing with it; a click in the letters
+  column makes the keys mean the character itself, one byte at a time, and a character too wide for
+  a byte is refused rather than quietly cut. Ctrl+V writes what was copied here in the shape Ctrl+C
+  gives it, plus the `0x` form, and stops at the end of the file with the notice that the rest of it
+  did not fit.
+  Ctrl+Z gives a byte back and Ctrl+Shift+Z (or Ctrl+Y) takes it again, one byte to an undo step, so
+  a run of typed digits unwinds a byte at a time instead of all at once or never. Only the bytes
+  between the caret and the caret plus one ever change — the file keeps its length, which is what
+  makes it safe to hold a file of any size open and still mean one byte. A comparison window refuses
+  the keys, because it is a reading of two files rather than the keeping of one; so does a read-only
+  file and one still loading, each with its own sentence about which of the three is being refused.
 
 ### Changed
 

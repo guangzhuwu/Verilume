@@ -40,7 +40,15 @@ keyboard shortcuts.
   become `?` and are counted in the message. Binary-looking files open as text with a one-click
   **hex view**; **File → Open in hex view…** (or `bigtext --hex FILE`) opens a file straight in
   it. The hex view selects bytes (Shift+arrows, Shift+click, drag, Ctrl+A) and copies them as hex
-  pairs with Ctrl+C (up to 1 MB), or the caret's offset from the right-click menu.
+  pairs with Ctrl+C (up to 1 MB), or the caret's offset from the right-click menu. **It edits them
+  too**: type two hex digits over a byte, which arrive together — the first one waits on the row as
+  `F?` until its pair comes, so a byte is never left half written. Click the letters column instead
+  and the keys mean the character itself, one byte at a time. A paste writes a run of bytes, read
+  back from hex pairs (or from the characters, in the letters column) and cut short at the end of
+  the file with a word about what did not fit. Each byte is one undo step and `Ctrl+Z` gives it
+  back. Only the bytes change, never the length, so a file of any size keeps its place around the
+  byte being written. A comparison window, a read-only file and a file still loading all refuse the
+  keys and say which of the three it is.
 - **Line endings**: LF / CRLF / CR / Mixed detection in the status bar, optional conversion on
   save. In a file of LF line breaks a lone CR (a progress bar's "back to the start of the
   line") is not a line break, as in `wc -l` and `less`, and conversions keep it; **Lone CR

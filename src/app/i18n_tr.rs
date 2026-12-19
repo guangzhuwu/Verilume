@@ -1887,6 +1887,15 @@ pub static TR: &[(&str, &str)] = &[
     ("Copy the offset", "Konumu kopyala"),
     ("Select 1 MB or less to copy from the hex view.", "Hex görünümünden kopyalamak için en fazla 1 MB seçin."),
     ("The bytes are still loading; try again in a moment.", "Baytlar hâlâ yükleniyor; biraz sonra yeniden deneyin."),
+    // Hex view: the keys that write bytes.
+    ("The digits want 0 to 9 and A to F: two of them make a byte.", "Rakamlar 0 ile 9 ve A ile F ister: ikisi bir bayt eder."),
+    ("The letters write one byte, and that character needs more than one.", "Harfler bir bayt yazar, bu karakter ise birden fazlasına ihtiyaç duyar."),
+    ("Paste the bytes as hex digits, the way copying from here writes them.", "Baytları, buradan kopyalamanın yazdığı gibi onaltılık rakamlar olarak yapıştırın."),
+    ("The caret is at the end of the file, so nothing fits.", "İmleç dosyanın sonunda, bu yüzden hiçbir şey sığmıyor."),
+    ("The file ends there, so the rest of what was pasted was not written.", "Dosya orada bitiyor, yapıştırılanın kalanı bu yüzden yazılmadı."),
+    ("This file is read-only, so its bytes cannot be written.", "Bu dosya salt okunur, bu yüzden baytları yazılamaz."),
+    ("A comparison only reads the two files. Open one of them to change it.", "Karşılaştırma yalnızca iki dosyayı okur. Değiştirmek için birini açın."),
+    ("The file is still loading, or is being saved; try again in a moment.", "Dosya hâlâ yükleniyor ya da kaydediliyor; biraz sonra yeniden deneyin."),
     // Hex view: the selection in the status bar.
     ("Sel: {bytes} bytes", "Seçim: {bytes} bayt"),
     // AI settings: the group of connection fields.

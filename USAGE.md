@@ -571,6 +571,14 @@ File → Compare with…, File → Compare folders…, File → Find duplicate f
 File → Reopen with encoding, File → Line endings on save,
 File → Keep backup (.bak) on save, Edit → Read-only, Help → About.
 
+**Keys in the hex view** write the byte under the caret and no other, so a file of any size can be
+open in it without a slip of a finger costing a renumbering: two hex digits make one byte, and the
+first one waits on the row as `F?` until its pair arrives; a click in the letters column makes the
+keys mean the character instead, one byte at a time. Ctrl+V writes the paste at the caret, read back
+as hex pairs (or as the characters, in the letters column), and stops at the end of the file. Ctrl+Z
+and Ctrl+Shift+Z (or Ctrl+Y) take the bytes back and forth, one byte to a step. A comparison window
+and a read-only file refuse the keys and say so.
+
 **View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,
 dimmed, so the letters keep their columns — the unprintable escape stands as the caret `cat -v`

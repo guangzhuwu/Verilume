@@ -1884,6 +1884,15 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Copy the offset", "複製位移量"),
     ("Select 1 MB or less to copy from the hex view.", "從十六進位檢視複製時，請選取不超過 1 MB 的內容。"),
     ("The bytes are still loading; try again in a moment.", "位元組仍在載入；請稍後再試。"),
+    // Hex view: the keys that write bytes.
+    ("The digits want 0 to 9 and A to F: two of them make a byte.", "數字欄只接受 0 到 9 與 A 到 F：兩個數字組成一個位元組。"),
+    ("The letters write one byte, and that character needs more than one.", "字元欄一次寫入一個位元組，而該字元需要多個位元組。"),
+    ("Paste the bytes as hex digits, the way copying from here writes them.", "請依本檢視複製的格式，以十六進位數字貼上位元組。"),
+    ("The caret is at the end of the file, so nothing fits.", "游標已在檔案結尾，寫不下任何位元組。"),
+    ("The file ends there, so the rest of what was pasted was not written.", "檔案到此結束，貼上內容的其餘部分未寫入。"),
+    ("This file is read-only, so its bytes cannot be written.", "這個檔案為唯讀，無法寫入位元組。"),
+    ("A comparison only reads the two files. Open one of them to change it.", "比較只會讀取這兩個檔案。請單獨開啟其中一個再修改。"),
+    ("The file is still loading, or is being saved; try again in a moment.", "檔案仍在載入，或正在儲存；請稍後再試。"),
     // Hex view: the selection in the status bar.
     ("Sel: {bytes} bytes", "已選取：{bytes} 位元組"),
     // AI settings: the group of connection fields.

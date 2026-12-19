@@ -2113,6 +2113,15 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Copy the offset", "Копировать смещение", "Siljishni nusxalash"],
     ["Select 1 MB or less to copy from the hex view.", "Выделите не больше 1 МБ, чтобы скопировать из шестнадцатеричного вида.", "Hex ko'rinishdan nusxalash uchun 1 MB yoki undan kamini tanlang."],
     ["The bytes are still loading; try again in a moment.", "Байты ещё загружаются; попробуйте через мгновение.", "Baytlar hali yuklanmoqda; birozdan keyin qayta urinib ko'ring."],
+    // Hex view: the keys that write bytes.
+    ["The digits want 0 to 9 and A to F: two of them make a byte.", "Цифры нужны от 0 до 9 и от A до F: две из них составляют байт.", "Raqamlar 0 dan 9 gacha va A dan F gacha kerak: ikkitasi bitta bayt bo'ladi."],
+    ["The letters write one byte, and that character needs more than one.", "Буквы записывают один байт, а этому символу нужно больше одного.", "Harflar bitta bayt yozadi, bu belgiga esa birnechtasi kerak."],
+    ["Paste the bytes as hex digits, the way copying from here writes them.", "Вставляйте байты шестнадцатеричными цифрами, так же, как их записывает копирование отсюда.", "Baytlarni shu yerdan nusxalash yozgani kabi hex raqamlari bilan joylashtiring."],
+    ["The caret is at the end of the file, so nothing fits.", "Kursor faylning oxirida, shuning uchun hech narsa sig'maydi.", "Kursor fayl oxirida, shuning uchun hech narsa sig'maydi."],
+    ["The file ends there, so the rest of what was pasted was not written.", "Файл на этом заканчивается, поэтому остаток вставки не записан.", "Fayl shu yerda tugaydi, shuning uchun joylashtirilgan qolgan qism yozilmadi."],
+    ["This file is read-only, so its bytes cannot be written.", "Этот файл только для чтения, поэтому его байты нельзя записать.", "Bu fayl faqat o'qish uchun, shuning uchun baytlari yozilmaydi."],
+    ["A comparison only reads the two files. Open one of them to change it.", "Сравнение только читает оба файла. Изменить их — откройте один.", "Qiyoslash ikki faylni faqat o'qiydi. O'zgartirish uchun bittasi oching."],
+    ["The file is still loading, or is being saved; try again in a moment.", "Файл ещё загружается или сохраняется; попробуйте через мгновение.", "Fayl hali yuklanmoqda yoki saqlanmoqda; birozdan keyin qayta urinib ko'ring."],
     // Hex view: the selection in the status bar.
     ["Sel: {bytes} bytes", "Выделено: байт {bytes}", "Belgilangan: {bytes} bayt"],
     // AI settings: the group of connection fields.

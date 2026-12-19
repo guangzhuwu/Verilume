@@ -1887,6 +1887,15 @@ pub static DE: &[(&str, &str)] = &[
     ("Copy the offset", "Offset kopieren"),
     ("Select 1 MB or less to copy from the hex view.", "Wählen Sie höchstens 1 MB aus, um aus der Hex-Ansicht zu kopieren."),
     ("The bytes are still loading; try again in a moment.", "Die Bytes werden noch geladen; versuchen Sie es gleich noch einmal."),
+    // Hex view: the keys that write bytes.
+    ("The digits want 0 to 9 and A to F: two of them make a byte.", "Die Ziffern wollen 0 bis 9 und A bis F: zwei davon ergeben ein Byte."),
+    ("The letters write one byte, and that character needs more than one.", "Die Buchstaben schreiben ein Byte, dieses Zeichen braucht aber mehr als eines."),
+    ("Paste the bytes as hex digits, the way copying from here writes them.", "Fügen Sie die Bytes als Hex-Ziffern ein, so wie das Kopieren von hier sie schreibt."),
+    ("The caret is at the end of the file, so nothing fits.", "Der Cursor steht am Dateiende, es passt nichts."),
+    ("The file ends there, so the rest of what was pasted was not written.", "Die Datei endet dort, der Rest des Eingefügten wurde nicht geschrieben."),
+    ("This file is read-only, so its bytes cannot be written.", "Diese Datei ist schreibgeschützt, ihre Bytes lassen sich nicht schreiben."),
+    ("A comparison only reads the two files. Open one of them to change it.", "Der Vergleich liest nur beide Dateien. Öffnen Sie eine davon, um sie zu ändern."),
+    ("The file is still loading, or is being saved; try again in a moment.", "Die Datei wird noch geladen oder gespeichert; versuchen Sie es gleich noch einmal."),
     // Hex view: the selection in the status bar.
     ("Sel: {bytes} bytes", "Ausw.: {bytes} Bytes"),
     // AI settings: the group of connection fields.

@@ -92,6 +92,12 @@ pub struct ViewState {
     pub pending_goto_line: Option<(u64, u64)>,
     pub wheel_rem: f32,
     pub hex_top: u64,
+    /// The hex view: whether its keys mean the character itself in the letters column rather than the
+    /// two digits of a byte in the digits column, which is the side the caret was last placed on.
+    pub hex_ascii: bool,
+    /// In the digits column, the first digit typed and the byte it belongs to, waiting for its other
+    /// half. Nothing is written until the pair is whole, so a byte is never left half changed.
+    pub hex_pending: Option<(u64, u8)>,
     pub first_paint: Option<Instant>,
     pub dragging: bool,
     /// Whole lines dragged from the line numbers: the line pressed first, from its start to
@@ -155,6 +161,8 @@ impl Default for ViewState {
             pending_goto_line: None,
             wheel_rem: 0.0,
             hex_top: 0,
+            hex_ascii: false,
+            hex_pending: None,
             first_paint: None,
             dragging: false,
             line_drag: None,
@@ -642,6 +650,12 @@ impl Document {
         self.is_ready() && !self.read_only && !self.hex && self.save_job.is_none()
     }
 
+    /// Whether the hex view may write bytes: the same grounds as [`Self::editable`] without the
+    /// `!hex`, which is the one thing a document opened as hex is.
+    pub fn hex_editable(&self) -> bool {
+        self.is_ready() && !self.read_only && self.save_job.is_none()
+    }
+
     /// Cancels every background job that holds a snapshot of the source.
     pub fn cancel_jobs(&mut self) {
         self.index_cancel.cancel();
@@ -841,6 +855,37 @@ impl Document {
             g.edits
                 .push((range.start, range.end - range.start, bytes.len() as u64));
         }
+    }
+
+    /// Writes over the bytes at `range`, which is the hex view's own way of changing a file and the
+    /// only caller: it refuses anything the text commands go through, so that a binary never takes
+    /// an edit meant for the character it looks like. Nothing here lengthens the file — a slip of a
+    /// key cannot shift a byte of what follows it — and each byte stands as its own undo step, so
+    /// walking back a run of them stops where the person stopped rather than a word earlier. The
+    /// caret is left after what was written, which is the byte column moving along, and not at the
+    /// place a text insertion would put it.
+    pub fn write_hex(&mut self, range: std::ops::Range<u64>, bytes: &[u8]) -> bool {
+        if !self.is_ready() || self.read_only || self.save_job.is_some() {
+            return false;
+        }
+        let (start, end) = (range.start, range.end);
+        if end < start || end > self.buf.len() || end - start != bytes.len() as u64 {
+            return false;
+        }
+        let sel_before = (self.view.anchor, self.view.caret);
+        let swap = self.buf.replace(start..end, bytes);
+        self.version += 1;
+        // The file is no longer the folder's, so the caret sits where the writing left off. A byte
+        // of a binary is not a character, and undo reads the position back through the text rules,
+        // which can settle it on the nearest whole one; the number it lands on is still the one the
+        // row shows.
+        let after = end.min(self.buf.len().saturating_sub(1));
+        self.view.anchor = after;
+        self.view.caret = after;
+        self.view.desired_cell = None;
+        self.view.scroll_to_caret = true;
+        self.push_undo(vec![swap], sel_before, (after, after), EditKind::Other);
+        true
     }
 
     /// Records an externally built swap (batch replace, duplicate line) as one undo step.
