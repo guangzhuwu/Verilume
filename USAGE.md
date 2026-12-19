@@ -646,6 +646,17 @@ instead. The zone behind a local stamp is the system's own for the instant being
 hour east of UTC and a date inside daylight saving both come out as this machine has them, without a time
 zone database riding along with the program.
 
+**Every line the selection touches** is for the batch rather than the single mark: select the lines that
+were looked at together and the clock goes at the start or the end of every one of them — **Stamp the
+lines** writes the whole block as one undo step, so one Ctrl+Z takes the block back at once — and **Leave
+lines with nothing on them** keeps the blank and spaces-only lines of the block exactly as they stand,
+which is the shape a log wants when the gaps in it mean something. The break each line came with is put
+back unchanged, so a file holding the CRLF of the machine that wrote it and the LF of the one that
+appended to it still holds both afterwards. A block bigger than 8 MB is refused
+with the cap named, and so is one whose lines hold bytes the document's own encoding cannot make back,
+because writing into those would change the text you did not ask about; a block of nothing but blanks is
+refused too, with the dialog left open for you to change the selection.
+
 **View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,
 dimmed, so the letters keep their columns — the unprintable escape stands as the caret `cat -v`

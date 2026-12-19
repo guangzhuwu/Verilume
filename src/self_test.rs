@@ -16251,14 +16251,17 @@ r-2
             }),
         );
         s(
-            "edit: insert date/time writes the clock in the format asked, over a selection or at the caret, one undo step each",
+            "edit: insert date/time writes the clock in the format asked, over a selection, at the caret and on every line the selection touches, one undo step each",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
                 use crate::app::insert_date::DEFAULT_FORMAT;
                 let name = "insert-time.txt";
                 // `TBD` at 6..9 is the word the date replaces; the caret of the later inserts is put
-                // at 0, where a written string stands out against the text that follows it.
-                let fixture = "date: TBD\nnext line\n";
+                // at 0, where a written string stands out against the text that follows it. The middle
+                // line holds spaces and nothing else, which is the line the stamping is asked to leave
+                // alone, and the endings are mixed on purpose — the CRLF of a log written on one
+                // machine and the LF of a line added on another — because a stamp must not change them.
+                let fixture = "date: TBD\r\n   \r\nlast line\n";
                 let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
                 if c.first() {
                     std::fs::write(c.file(name), fixture).ok();
@@ -16314,7 +16317,7 @@ r-2
                             .bytes()
                             .enumerate()
                             .all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
-                    if !shaped || !text.ends_with("\nnext line\n") {
+                    if !shaped || !text.ends_with(&fixture[9..]) {
                         return Step::Fail(format!("the date read {date:?} in {text:?}"));
                     }
                     if app.insert_time.open {
@@ -16385,32 +16388,106 @@ r-2
                     c.mark_now();
                     return Step::Wait;
                 }
-                if whole(app) != fixture {
-                    return if over(c, 5) {
-                        Step::Fail(format!("the third undo left {:?}", whole(app)))
-                    } else {
-                        Step::Wait
-                    };
+                if c.mark == 5 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the third undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // Marking the lines that were looked at is what a person does with a log, and it
+                    // is one undo step: a stamp walked back line by line would be worse than none.
+                    app.run(&ctx, Cmd::InsertTime);
+                    doc(app).select(0, 25);
+                    app.insert_time.format = "T|".into();
+                    app.insert_time.each_line = true;
+                    app.insert_time.at_end = false;
+                    app.insert_time.skip_empty = true;
+                    app.write_time();
+                    if whole(app) != "T|date: TBD\r\n   \r\nT|last line\n" {
+                        return Step::Fail(format!("the stamp left {:?}", whole(app)));
+                    }
+                    if app.insert_time.open {
+                        return Step::Fail("the stamp left the dialog open".into());
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 6;
+                    c.mark_now();
+                    return Step::Wait;
                 }
-                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
-                let id = app
-                    .docs
-                    .iter()
-                    .find(|d| {
-                        d.path.as_deref().and_then(|p| p.file_name())
-                            == Some(std::ffi::OsStr::new(name))
-                    })
-                    .map(|d| d.id);
-                app.insert_time.utc = false;
-                app.insert_time.format = String::new();
-                app.settings.time_format = DEFAULT_FORMAT.to_string();
-                if let Some(id) = id {
-                    app.close_tab(id, true);
+                if c.mark == 6 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the stamp undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // The end of the line, which is where a column of times goes, and the break the
+                    // file had between the lines stays between them with the stamp in front of it.
+                    app.run(&ctx, Cmd::InsertTime);
+                    doc(app).select(0, 14);
+                    app.insert_time.at_end = true;
+                    app.insert_time.skip_empty = false;
+                    app.write_time();
+                    if whole(app) != "date: TBDT|\r\n   T|\r\nlast line\n" {
+                        return Step::Fail(format!("the end stamp left {:?}", whole(app)));
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 7;
+                    c.mark_now();
+                    return Step::Wait;
                 }
-                check(
-                    error.is_none() && !confirm,
-                    format!("error {error:?}, confirm {confirm}"),
-                )
+                if c.mark == 7 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the end stamp undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // A block with nothing to write is said so rather than passing for a success: the
+                    // dialog stands, the text is untouched, and the reason is in the error panel.
+                    app.run(&ctx, Cmd::InsertTime);
+                    doc(app).select(11, 14);
+                    app.insert_time.skip_empty = true;
+                    app.write_time();
+                    let why = app.test_take_error();
+                    let refused =
+                        whole(app) == fixture && app.insert_time.open && why.is_some();
+                    app.insert_time.open = false;
+                    if !refused {
+                        return Step::Fail(format!(
+                            "empty stamp: text {:?}, open {}, error {why:?}",
+                            whole(app),
+                            app.insert_time.open
+                        ));
+                    }
+                    app.insert_time.each_line = false;
+                    app.insert_time.at_end = false;
+                    app.insert_time.skip_empty = false;
+                    app.insert_time.utc = false;
+                    app.insert_time.format = String::new();
+                    app.settings.time_format = DEFAULT_FORMAT.to_string();
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    let id = app
+                        .docs
+                        .iter()
+                        .find(|d| {
+                            d.path.as_deref().and_then(|p| p.file_name())
+                                == Some(std::ffi::OsStr::new(name))
+                        })
+                        .map(|d| d.id);
+                    if let Some(id) = id {
+                        app.close_tab(id, true);
+                    }
+                    return check(
+                        error.is_none() && !confirm,
+                        format!("error {error:?}, confirm {confirm}"),
+                    );
+                }
+                Step::Fail(format!("mark {}", c.mark))
             }),
         );
         s(

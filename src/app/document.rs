@@ -1606,6 +1606,78 @@ impl Document {
         Ok(())
     }
 
+    /// Edit → Insert date/time on every line the selection touches: `text` written at the start of
+    /// each of them, or at its end with `at_end`, as one undo step. Lines with nothing but spaces on
+    /// them are left as they are when `skip_empty` says so. The count returned is of the lines the
+    /// text went into; the block stays selected, which is where the stamping can be seen.
+    pub fn stamp_lines(
+        &mut self,
+        text: &str,
+        at_end: bool,
+        skip_empty: bool,
+    ) -> Result<usize, &'static str> {
+        if !self.editable() {
+            return Err("The document is read-only (Edit → Read-only).");
+        }
+        let (s, e) = self.selection();
+        // A selection ending at the start of a line leaves that line out.
+        let last = if e > s {
+            self.buf.prev_char(e).max(s)
+        } else {
+            e
+        };
+        let too_many = "Select less text to stamp (up to 8 MB).";
+        let (ls, _, _) = self.line_bounds(s, LINE_CMD_LIMIT).ok_or(too_many)?;
+        let (_, end, _) = self.line_bounds(last, LINE_CMD_LIMIT).ok_or(too_many)?;
+        if end - ls > LINE_CMD_LIMIT {
+            return Err(too_many);
+        }
+        let codec = self.buf.codec;
+        let bytes = self.buf.read(ls..end).ok_or("Could not read the text.")?;
+        let body = codec.decode_lossy(&bytes);
+        if codec.encode(&body) != *bytes {
+            return Err("The lines hold bytes that are not valid in this encoding; writing into them would change them.");
+        }
+        let mut out = String::with_capacity(body.len() + text.len() * 16);
+        let mut stamped = 0usize;
+        let mut rest: &str = &body;
+        while !rest.is_empty() {
+            // The line and what follows it, cut at the break; the break is put back unchanged so a
+            // file keeps the line endings it came with.
+            let cut = rest.find('\n').map(|i| i + 1).unwrap_or(rest.len());
+            let (line, tail) = rest.split_at(cut);
+            let (content, term) = match line.strip_suffix('\n') {
+                Some(l) => match l.strip_suffix('\r') {
+                    Some(c) => (&l[..c.len()], "\r\n"),
+                    None => (l, "\n"),
+                },
+                None => (line, ""),
+            };
+            if skip_empty && content.trim().is_empty() {
+                out.push_str(line);
+            } else if at_end {
+                out.push_str(content);
+                out.push_str(text);
+                out.push_str(term);
+                stamped += 1;
+            } else {
+                out.push_str(text);
+                out.push_str(content);
+                out.push_str(term);
+                stamped += 1;
+            }
+            rest = tail;
+        }
+        if stamped == 0 {
+            return Err("Nothing to stamp: every line the selection touches is empty.");
+        }
+        let enc = codec.encode(&out);
+        self.edit(ls..end, &enc, EditKind::Other);
+        let new_end = ls + enc.len() as u64;
+        self.select(ls, new_end);
+        Ok(stamped)
+    }
+
     /// Leading whitespace of the line containing `off` (for auto-indent).
     pub fn indent_of_line(&self, off: u64) -> Vec<u8> {
         let Ok(seg) = rows::seg_containing(&self.buf, off) else {

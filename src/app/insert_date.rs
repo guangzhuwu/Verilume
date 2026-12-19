@@ -2,7 +2,8 @@
 //! asks for, which is what Notepad++'s date menu, UltraEdit's *Insert Current Date/Time* and
 //! EmEditor's insert-date command are for. The codes are the ones of `strftime`, so a format that
 //! writes the right string in `date +…` writes it here; the dialog shows what its format stands for
-//! as a live sample, and the write is one undo step.
+//! as a live sample, and the write — one mark at the caret or the same mark on every line the selection
+//! spans — is a single undo step.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -38,6 +39,12 @@ pub struct InsertTimeUi {
     pub format: String,
     /// UTC rather than the zone this machine is in: a log written in UTC is stamped in UTC.
     pub utc: bool,
+    /// The clock on every line the selection touches, rather than once at the caret.
+    pub each_line: bool,
+    /// At the end of those lines rather than at their start.
+    pub at_end: bool,
+    /// Lines with nothing but spaces on them are left as they are.
+    pub skip_empty: bool,
     focus: bool,
 }
 
@@ -85,8 +92,11 @@ impl BigTextApp {
         let editable = self.docs.get(self.active).is_some_and(|d| d.editable());
         let mut format = self.insert_time.format.clone();
         let mut utc = self.insert_time.utc;
+        let mut each = self.insert_time.each_line;
+        let mut at_end = self.insert_time.at_end;
+        let mut skip = self.insert_time.skip_empty;
         egui::Window::new(tr("Insert date/time")).open(&mut open).collapsible(false).default_width(500.0).show(ctx, |ui| {
-            ui.label(tr("The clock written into the text with the codes of strftime, over the selection or at the caret. Enter inserts it and one Ctrl+Z takes it back."));
+            ui.label(tr("The clock written into the text with the codes of strftime, over the selection or at the caret, or on every line the selection touches. Enter inserts it and one Ctrl+Z takes it back."));
             ui.add_space(4.0);
             let edit = ui.add(egui::TextEdit::singleline(&mut format).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace).hint_text(DEFAULT_FORMAT));
             if std::mem::take(&mut self.insert_time.focus) {
@@ -112,14 +122,30 @@ impl BigTextApp {
             });
             ui.add_space(2.0);
             ui.checkbox(&mut utc, tr("UTC (not this machine's zone)"));
+            ui.add_space(2.0);
+            // The stamping a person wants when they have selected the lines they looked at, which is
+            // what the marks in an EmEditor column and UltraEdit's rectangular paste do for a shape.
+            ui.checkbox(&mut each, tr("Every line the selection touches"));
+            if each {
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut at_end, false, tr("At the line start"));
+                    ui.radio_value(&mut at_end, true, tr("At the line end"));
+                });
+                ui.checkbox(&mut skip, tr("Leave lines with nothing on them"));
+            }
             ui.add_space(4.0);
             ui.label(tr("Codes"));
             ui.add(egui::Label::new(egui::RichText::new(CODES).small()).wrap());
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let can = editable && !sample(&format, utc).is_empty();
+                let label = if each {
+                    tr("Stamp the lines")
+                } else {
+                    tr("Insert")
+                };
                 if ui
-                    .add_enabled(can, egui::Button::new(tr("Insert")))
+                    .add_enabled(can, egui::Button::new(label))
                     .on_disabled_hover_text(tr("The text cannot be written in this document."))
                     .clicked()
                 {
@@ -132,6 +158,9 @@ impl BigTextApp {
         });
         self.insert_time.format = format;
         self.insert_time.utc = utc;
+        self.insert_time.each_line = each;
+        self.insert_time.at_end = at_end;
+        self.insert_time.skip_empty = skip;
         if insert {
             self.write_time();
         } else if !open {
@@ -141,10 +170,17 @@ impl BigTextApp {
         ctx.request_repaint_after(Duration::from_millis(500));
     }
 
-    /// Writes the format's own text over the selection, or at the caret, as one undo step, and takes
-    /// the dialog away the way an OK button does.
+    /// Writes the format's own text over the selection, or at the caret, or on every line the
+    /// selection touches — always as one undo step — and takes the dialog away the way an OK button
+    /// does. A write that cannot be made leaves the dialog standing with the reason in the panel.
     pub(crate) fn write_time(&mut self) {
-        let (format, utc) = (self.insert_time.format.clone(), self.insert_time.utc);
+        let (format, utc, each, at_end, skip) = (
+            self.insert_time.format.clone(),
+            self.insert_time.utc,
+            self.insert_time.each_line,
+            self.insert_time.at_end,
+            self.insert_time.skip_empty,
+        );
         let text = sample(&format, utc);
         if text.is_empty() {
             return;
@@ -155,12 +191,26 @@ impl BigTextApp {
         if !d.editable() {
             return;
         }
+        let stamped = if each {
+            match d.stamp_lines(&text, at_end, skip) {
+                Ok(n) => Some(n),
+                Err(why) => {
+                    self.error = Some(tr(why).into());
+                    return;
+                }
+            }
+        } else {
+            let bytes = d.buf.codec.encode(&text);
+            let (s, e) = d.selection();
+            d.edit(s..e, &bytes, EditKind::Other);
+            None
+        };
         self.insert_time.open = false;
-        let bytes = d.buf.codec.encode(&text);
-        let (s, e) = d.selection();
-        d.edit(s..e, &bytes, EditKind::Other);
-        self.settings.time_format = format.clone();
+        self.settings.time_format = format;
         self.persist_state();
-        self.announce(trf("Inserted {text}", &[("text", &text)]));
+        self.announce(match stamped {
+            Some(n) => trf("Stamped {n} lines", &[("n", &n.to_string())]),
+            None => trf("Inserted {text}", &[("text", &text)]),
+        });
     }
 }

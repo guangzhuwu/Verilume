@@ -285,6 +285,11 @@ keyboard shortcuts.
   unchanged, and the zone of a local stamp comes from the system's own idea of the instant being stamped:
   a half-hour zone and a date inside daylight saving both come out as the machine has them, without a
   time zone database shipped with the program. The last format is kept with your settings.
+  **Every line the selection touches** stamps the whole block instead, at the start or the end of each of
+  its lines and in one undo step for all of them, with the lines that hold nothing but spaces left as they
+  are if you ask; a block too large, a line whose bytes the document's encoding cannot hold, and a block of
+  nothing but blanks are each refused with the reason said in the error panel instead of written into the
+  text, and every line keeps the break it arrived with.
 - **Font** (View → Font…): the monospaced fonts installed on the system (Consolas, Cascadia,
   JetBrains Mono, DejaVu Sans Mono, Menlo, …) or any `.ttf`/`.otf`/`.ttc` file, with a preview
   and a warning for fonts that are not monospaced; the built-in font stays as the fallback

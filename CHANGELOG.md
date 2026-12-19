@@ -17,12 +17,22 @@ All notable changes to BigText. Each release on
   kept in instead of the zone this machine sits in, and a code outside the list stands for itself, so a
   format holding `100%` writes `100%` rather than eating the percent. The text goes over the selection or
   at the caret as one undo step, so one Ctrl+Z takes it back and leaves the line as it was, and nothing is
-  written where text cannot be written — the button says so instead of doing nothing. The zone behind a
+  written where text cannot be written — the button says so instead of doing nothing. **Every line the
+  selection touches** turns the write into the batch a person wants when they have selected the lines they
+  looked at, which is the shape the column of EmEditor and the rectangular paste of UltraEdit serve: the
+  clock is put at the start or the end of each line the selection spans, in one undo step for the whole
+  block, and can leave the lines with nothing but spaces on them as they are so a stamped log keeps the
+  gaps it was written with; each line keeps the break it arrived with, so a file holding the CRLF of one
+  machine and the LF of another comes out holding both. A block too large to hold is refused with the cap
+  named, lines whose bytes are
+  not valid in the document's own encoding are refused rather than quietly rewritten, and a selection
+  whose every line is empty is refused with the dialog left standing. The zone behind a
   local stamp is read from the system's own breaking of that instant into civil parts, so a zone half an
   hour east of UTC and a date inside daylight saving both come out as the machine has them without a time
   zone database riding along in the program; the format written last is kept with the other settings. A
-  self-test step opens the dialog, inserts over a selection, at the caret and in UTC, and takes each of
-  them back with one undo.
+  self-test step opens the dialog, inserts over a selection, at the caret and in UTC, stamps a block at
+  its line starts and ends, skips the blank line inside it, is refused on the block of only blanks, and
+  takes each of those back with one undo.
 - **Word completion** (**Ctrl+Space**, or **Edit → Complete word**): the rest of the word at the caret,
   taken from the words the file already holds, which is what the *Complete Word* of UltraEdit and the
   word completion of EmEditor are for — the one completion a plain text editor can offer without a
