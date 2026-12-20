@@ -118,6 +118,11 @@ pub struct CommandOutput {
     pub path: PathBuf,
     pub code: Option<i32>,
     pub stderr: String,
+    /// What a `Replace` is to be given: the output read and turned back into the document's own
+    /// encoding. A big answer is megabytes of copying, so it happens on the worker and the frame
+    /// that shows it only splices the bytes in; `Err` carries the read's failure in the words the
+    /// frame would have shown. The other landings leave it empty.
+    pub bytes: Result<Vec<u8>, String>,
 }
 
 /// Writes `range` of `buf` as UTF-8 (without a byte order mark) to `w`.
@@ -300,7 +305,7 @@ impl BigTextApp {
         if output == RunOutput::Replace && !d.editable() {
             output = RunOutput::NewTab;
         }
-        let (snap, doc, version) = (d.buf.snapshot(), d.id, d.version);
+        let (snap, doc, version, codec) = (d.buf.snapshot(), d.id, d.version, d.buf.codec);
         let label = trf("Running {cmd}", &[("cmd", &short(&command))]);
         self.spawn_task(label, move |progress: &Progress, cancel| {
             let path = bigtext::decompress::temp_file("output.txt");
@@ -318,15 +323,41 @@ impl BigTextApp {
             match pipe::run(&shell, &command, feed, &mut file, cancel, Some(progress)) {
                 Ok(ran) => {
                     drop(file);
+                    // The answer of a replacement is read and re-encoded here rather than in the
+                    // frame that shows it: at the bound a replacement takes, that is tens of
+                    // megabytes of copying, and a frame is meant to draw rather than to read.
+                    let mut landing = output;
+                    let mut bytes = Ok(Vec::new());
+                    if landing == RunOutput::Replace {
+                        match std::fs::metadata(&path) {
+                            // Past what one edit may hold, the answer goes to a tab of its own,
+                            // which is what the frame used to decide for itself.
+                            Ok(m) if m.len() > super::text_tools::TEXT_OP_MAX => {
+                                landing = RunOutput::NewTab
+                            }
+                            Ok(_) => {
+                                bytes = std::fs::read(&path)
+                                    .map(|raw| codec.encode(&String::from_utf8_lossy(&raw)))
+                                    .map_err(|e| e.to_string());
+                            }
+                            Err(e) => bytes = Err(e.to_string()),
+                        }
+                        // A replacement's file is no longer needed once it is in hand; a tab is
+                        // to be opened from it, so that one is left to the frame.
+                        if landing == RunOutput::Replace {
+                            bigtext::decompress::remove_temp(&path);
+                        }
+                    }
                     TaskOutcome::Command(Box::new(CommandOutput {
                         doc,
                         version,
                         range,
-                        output,
+                        output: landing,
                         command,
                         path,
                         code: ran.code,
                         stderr: ran.stderr,
+                        bytes,
                     }))
                 }
                 Err(e) => {
@@ -362,11 +393,7 @@ impl BigTextApp {
             return;
         }
         let size = std::fs::metadata(&o.path).map(|m| m.len()).unwrap_or(0);
-        let mut output = o.output;
-        if output == RunOutput::Replace && size > super::text_tools::TEXT_OP_MAX {
-            output = RunOutput::NewTab;
-        }
-        match output {
+        match o.output {
             RunOutput::ExitCode => {
                 bigtext::decompress::remove_temp(&o.path);
                 self.notify(
@@ -382,20 +409,18 @@ impl BigTextApp {
                 );
             }
             RunOutput::Replace => {
-                let text = std::fs::read(&o.path).map(|b| String::from_utf8_lossy(&b).into_owned());
-                bigtext::decompress::remove_temp(&o.path);
                 let Some(d) = self.docs.iter_mut().find(|d| d.id == o.doc) else {
                     return;
                 };
-                match text {
-                    _ if d.version != o.version || !d.editable() => {
-                        self.error = Some(
-                            tr("The document changed while the command ran; nothing was changed.")
-                                .into(),
-                        )
-                    }
-                    Ok(text) => {
-                        let bytes = d.buf.codec.encode(&text);
+                if d.version != o.version || !d.editable() {
+                    self.error = Some(
+                        tr("The document changed while the command ran; nothing was changed.")
+                            .into(),
+                    );
+                    return;
+                }
+                match o.bytes {
+                    Ok(bytes) => {
                         let start = o.range.start;
                         d.edit(o.range, &bytes, EditKind::Other);
                         d.select(start, start + bytes.len() as u64);
@@ -407,7 +432,7 @@ impl BigTextApp {
                             None,
                         );
                     }
-                    Err(e) => self.error = Some(e.to_string()),
+                    Err(e) => self.error = Some(e),
                 }
             }
             RunOutput::NewTab => {

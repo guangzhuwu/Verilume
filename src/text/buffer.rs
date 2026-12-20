@@ -424,7 +424,16 @@ impl TextBuf {
         match p.buf {
             Buf::Add => {
                 let hay = self.add.slice(p.start, p.start + p.len);
-                match self.codec.nth_nl(hay, p.start, need) {
+                // The nearer end of the piece is walked: a block a command or a paste just made
+                // is one piece, and the line the caret sits on after it is commonly its last,
+                // which a walk from the start finds only by reading the whole block.
+                let back = p.nl.saturating_sub(need) + 1;
+                let at = if back < need {
+                    self.codec.nth_nl_rev(hay, p.start, back)
+                } else {
+                    self.codec.nth_nl(hay, p.start, need)
+                };
+                match at {
                     Some(i) => Some((pstart + i as u64 + self.codec.unit() as u64, lines_exact)),
                     None => not_here(),
                 }
@@ -1510,5 +1519,19 @@ mod tests {
             assert_eq!(text(&t), want);
             check_lines(&t);
         }
+    }
+
+    #[test]
+    fn a_block_becomes_one_piece_and_its_lines_stay_findable() {
+        let (_f, mut t) = buf_with(b"tail\n");
+        // One inserted block is one piece, so the line the caret lands on after a replace is at
+        // its far end: the walk to a line start has to come from whichever side is nearer.
+        let block: Vec<u8> = (0..2000u32)
+            .flat_map(|i| format!("{i:04}\n").into_bytes())
+            .collect();
+        t.replace(0..0, &block);
+        assert_eq!(t.pieces().count(), 2);
+        check_lines(&t);
+        assert_eq!(t.line_of(block.len() as u64), (2000, true));
     }
 }

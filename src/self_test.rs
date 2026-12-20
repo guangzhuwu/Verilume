@@ -849,6 +849,9 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
         .map(|i| format!("k{:04}\n", (i * 7919) % 10_000))
         .collect();
     std::fs::write(dir.join("sort-big.txt"), block.repeat(1150))?;
+    // Its own copy for the step that hands the file to a command and takes it back: the 69 MB one
+    // above is deduplicated and saved by a step that runs earlier, so it is 60,000 bytes by then.
+    std::fs::write(dir.join("sort-cmd.txt"), block.repeat(1150))?;
     std::fs::write(dir.join("cols.txt"), "aaaa\nbbbb\ncccc\ndddd\n")?;
     std::fs::write(dir.join("codec.txt"), CODEC_TXT)?;
     std::fs::write(dir.join("big-case.txt"), b"abc def\n".repeat(9_000_000))?;
@@ -16498,6 +16501,144 @@ r-2
                                     .is_some_and(|h| h.starts_with("sort")),
                             format!("{got:?}"),
                         )
+                    }
+                }
+            }),
+        );
+        s(
+            "run command: a 60 MiB output lands without a frame of file reading",
+            Box::new({
+                use crate::app::run_command::{RunInput, RunOutput};
+                // What the frame the answer lands in costs is the claim, so the readings that
+                // belong to it are held between the marks rather than in the harness's own slots.
+                let mut before = 0u64;
+                let mut id0 = 0u64;
+                let mut whole = 0u64;
+                let mut total = 0u64;
+                let mut back = 0usize;
+                let mut input = RunInput::Selection;
+                let mut output = RunOutput::NewTab;
+                let mut landed: Vec<u8> = Vec::new();
+                move |app, c| {
+                    // A replacement takes what one text op holds, which is the 64 MiB bound, so the
+                    // step asks for just under it out of the 69 MiB its own fixture holds: both of
+                    // the costs the frame used to pay grow with these bytes, and the smaller block
+                    // leaves the line walk of the two inside the budget. Six bytes to a line, and
+                    // the block the step selects ends on a line boundary.
+                    const SIZE: u64 = 60 * 1024 * 1024;
+                    // The tab, the command line and the active document are this step's doing, so
+                    // all three go back on every exit, the failure branches included: a document
+                    // left open is what the steps after it would then read and draw.
+                    fn leave(
+                        app: &mut BigTextApp,
+                        back: usize,
+                        input: RunInput,
+                        output: RunOutput,
+                        id: u64,
+                    ) {
+                        app.run_cmd.input = input;
+                        app.run_cmd.output = output;
+                        // The title is what the tab is called when it opened; the id is what it is
+                        // called once a step before this one has had its say about the name.
+                        let gone = app
+                            .docs
+                            .iter()
+                            .find(|d| d.id == id || d.title == "sort-cmd.txt")
+                            .map(|d| d.id);
+                        if let Some(gone) = gone {
+                            app.close_tab(gone, true);
+                        }
+                        app.active = back;
+                    }
+                    match c.mark {
+                        0 => {
+                            if c.first() {
+                                app.open_path(c.file("sort-cmd.txt"));
+                            }
+                            // The open lands a frame or two after the ask, so the mark waits
+                            // for the file it asked for rather than whatever tab is ready. The
+                            // step first read a document with no byte SIZE in it at all, and the
+                            // reason was the fixture: a step earlier here deduplicates the 69 MB
+                            // file and saves it, so by this mark that name holds 60,000 bytes.
+                            let here = doc(app)
+                                .path
+                                .as_deref()
+                                .and_then(|p| p.file_name())
+                                .is_some_and(|n| n == "sort-cmd.txt");
+                            if !here || !wait_ready(app) {
+                                return Step::Wait;
+                            }
+                            (back, input, output) =
+                                (app.active, app.run_cmd.input, app.run_cmd.output);
+                            doc(app).select(0, SIZE);
+                            app.run_cmd.command = "sort".into();
+                            app.run_cmd.input = RunInput::Selection;
+                            app.run_cmd.output = RunOutput::Replace;
+                            // Counted from the frame the command is asked for, so the worker's own
+                            // reading and sorting is not charged to the answer.
+                            before = doc(app).version;
+                            id0 = doc(app).id;
+                            whole = doc(app).buf.len();
+                            c.worst_app_ms = 0.0;
+                            c.mark = 1;
+                            app.start_command();
+                            Step::Wait
+                        }
+                        1 => {
+                            // The answer belongs to the tab it was asked of, not to whichever tab
+                            // is active by the time it arrives.
+                            let Some(d) = app.docs.iter().find(|d| d.id == id0) else {
+                                leave(app, back, input, output, id0);
+                                return Step::Fail("the tab the command ran over is gone".into());
+                            };
+                            if d.version == before {
+                                return if c.waited() > Duration::from_secs(90) {
+                                    let why = format!("{:?}", app.test_error());
+                                    leave(app, back, input, output, id0);
+                                    Step::Fail(format!("the command did not land: {why}"))
+                                } else {
+                                    Step::Wait
+                                };
+                            }
+                            // The frame that applied the answer is charged when it ends, and this
+                            // step body runs while it is still going, so the figure is read on the
+                            // frame after — one draw later, not one task later. The state is taken
+                            // here, where the answer is, rather than on the frame after it.
+                            landed = d
+                                .buf
+                                .read((SIZE - 6)..SIZE)
+                                .map(|b| b.to_vec())
+                                .unwrap_or_default();
+                            total = d.buf.len();
+                            c.log.push(format!(
+                                "saw step command output: {:?}, {} bytes, {} tabs",
+                                String::from_utf8_lossy(&landed),
+                                total,
+                                app.docs.len()
+                            ));
+                            c.mark = 2;
+                            Step::Wait
+                        }
+                        2 => {
+                            let ms = std::mem::take(&mut c.worst_app_ms);
+                            // The sorted text is only there if the last line of the block the
+                            // command was given is its largest, which the file as written is not,
+                            // and only the whole of it if the bytes outside the block were kept.
+                            let end = String::from_utf8_lossy(&landed).into_owned();
+                            c.log.push(format!("about step command output: {ms:.1} ms"));
+                            leave(app, back, input, output, id0);
+                            c.mark = 0;
+                            let said =
+                                format!("{end:?}, {total} of {whole}, worst frame {ms:.1} ms");
+                            check(
+                                end == "k9999\n" && total == whole && ms <= FRAME_BUDGET_MS,
+                                format!("block ended {said}"),
+                            )
+                        }
+                        _ => {
+                            leave(app, back, input, output, id0);
+                            Step::Fail(format!("step {}", c.mark))
+                        }
                     }
                 }
             }),

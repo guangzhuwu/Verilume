@@ -511,6 +511,21 @@ impl Codec {
         None
     }
 
+    /// Position (index into `hay`) of the `n`-th (1-based) newline unit from the end — the same
+    /// newline `nth_nl(hay, base, count_nl(hay, base) - n + 1)` names, reached from the side where
+    /// fewer newlines lie. Only the bytes after the target are read, which is what a line near the
+    /// end of a large piece costs instead of the piece.
+    pub fn nth_nl_rev(&self, hay: &[u8], base: u64, n: u64) -> Option<usize> {
+        let mut found = None;
+        let mut to = hay.len();
+        for _ in 0..n {
+            let i = self.rfind_nl(&hay[..to], base)?;
+            found = Some(i);
+            to = i;
+        }
+        found
+    }
+
     /// True if `b` starts with a newline unit.
     #[inline]
     pub fn is_nl_at(&self, b: &[u8]) -> bool {
@@ -982,6 +997,36 @@ mod tests {
         assert_eq!(count_u16(&all, *b"\n\0"), n as u64);
         assert_eq!(count_u16(&all, *b"\0\n"), 0);
         assert_eq!(count_u16(&all[1..], *b"\0\n"), n as u64 - 1);
+    }
+
+    #[test]
+    fn newlines_from_either_end_agree() {
+        let text = "one\ntwo\n\nthree\nfour\nfive\r\nsix\n".to_string();
+        for enc in [Encoding::Utf8, Encoding::Utf16Le, Encoding::Utf16Be] {
+            let codec = Codec::new(enc, NlByte::Lf, 0);
+            let b = codec.encode(text.as_str());
+            let total = codec.count_nl(&b, 0);
+            assert_eq!(total, 7, "{enc:?}");
+            for n in 1..=total {
+                assert_eq!(
+                    codec.nth_nl_rev(&b, 0, n),
+                    codec.nth_nl(&b, 0, total - n + 1),
+                    "{enc:?} newline {n} from the end"
+                );
+            }
+            // One byte in, where a unit's halves straddle the slice, the same must hold.
+            if enc.is_utf16() {
+                let odd = &b[1..];
+                let seen = codec.count_nl(odd, 1);
+                for n in 1..=seen {
+                    assert_eq!(
+                        codec.nth_nl_rev(odd, 1, n),
+                        codec.nth_nl(odd, 1, seen - n + 1),
+                        "{enc:?} at an odd offset, newline {n} from the end"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

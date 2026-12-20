@@ -272,12 +272,19 @@ budget of the design — so a stall in the text view or behind a panel is named 
 found it instead of hiding in one unattributed maximum. The same number is available to a step of
 its own: `Ctx::worst_app_ms` is the worst frame the app drew since the step began, so a step that
 owes its user an answer within a frame resets it where its measurement starts and reads it at the
-end. A check that spans several frames asserts its own result instead: `check` ends the step, so
-every step before the last one of a multi-frame check compares and returns `Step::Fail` or
-`Step::Wait` on its own, or its remaining marks are never reached and the check passes on the
-strength of the first frame alone. The `close-search` / `close-replace` scenarios close the window
-mid-job: the process exits within a second, no temp file is left and the original file's hash is
-unchanged.
+end. A frame is charged when it ends, and a step body runs at the start of one, so a step that
+watches for what a worker handed back sees it before its own frame has been counted: reading the
+figure there measures the frames around the answer and not the one that carried it. The state is
+taken in the frame the answer appears in and the figure read one frame later, which is the frame
+after the one that did the work and the last one a step needs to wait for. A check that spans
+several frames asserts its own result instead: `check` ends the step, so every step before the
+last one of a multi-frame check compares and returns `Step::Fail` or `Step::Wait` on its own, or
+its remaining marks are never reached and the check passes on the strength of the first frame
+alone. The `close-search` / `close-replace` scenarios close the window mid-job: the process exits
+within a second, no temp file is left and the original file's hash is unchanged. A step whose claim
+is about a file has to own that file, because the fixtures are not read-only: the 69 MB
+`sort-big.txt` is deduplicated and saved by the step that tests that, so a later step opening it by
+name finds 60,000 bytes and measures a command that was never given the block it asked for.
 
 `--self-test` and `--bench-ui` run without getting in the developer's way. On macOS the process
 tells the window server it may never be activated, so it has no Dock tile, no menu bar and cannot

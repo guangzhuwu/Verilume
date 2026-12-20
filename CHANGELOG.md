@@ -1078,6 +1078,21 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A command's answer was read on the frame that showed it**: Run command with *Replace* took the
+  file the command wrote, turned it to text and back to the document's encoding and spliced it in,
+  all of it in the frame the answer landed in. A 60 MiB answer measured 47.1 ms there, of which
+  30.8 ms was the copying alone (9.2 to read, 19.9 to decode, 1.7 to re-encode), and the rest was
+  the status bar: the replacement is one piece of the rope, so finding the caret's line start from
+  its beginning walked all 62,914,560 bytes of it, 13.8 ms more. The reading and the transcode are
+  on the worker now, inside the same 64 MiB bound with the same fall back to a tab of its own when
+  an answer is past it, and `line_start` walks a piece from whichever end the line is nearer —
+  `rfind_nl` was there for the line endings already. The landing frame measures 6.9 ms against the
+  16 ms a frame is given. A new self-test step holds both halves, each proven to bite on its own:
+  with the worker's read away it names the empty block and the 6,085,440 bytes left of the file, and
+  with the direction forced to the piece's start it fails at 19.5 ms on the right content. The step
+  first reported 1.1 ms for the same frame, which is what it costs to ask in the frame itself: a
+  frame is charged when it ends, so the figure is read a frame after the answer appears. It reads a
+  fixture of its own too, since the shared 69 MB one is deduplicated and saved by a step earlier.
 - **A menu could not outgrow the 400 px it was measured in**: a bar menu capped to the room the
   window leaves still opened too short to reach its rows. egui sizes a popup it has not seen before
   to `Spacing::default_area_size`, which is 600 × 400, and an area keeps the size its content asked
