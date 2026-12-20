@@ -1039,6 +1039,19 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A long menu covered the menu bar and was cut off all the same**: the File menu needs about
+  1,160 px, and a laptop window with its taskbar leaves about 520 of them under the bar. egui does
+  not clip a popup that tall; it pulls the menu up to the top of the window, so its first row was
+  drawn over the bar and over the button that opened it, while its last rows fell past the bottom
+  anyway. Measured in a 560 px window whose bar ended at 20: the File menu ran from y 7 to y 1165.
+  Each top-level menu now hangs from a body capped to the room the window leaves under the bar, so
+  the menu keeps its place and the rows past the room are one wheel away. The room is the one the
+  frame before showed, since it is only known once the bar has been laid out, and nothing opens on
+  the frame a bar is first drawn. A submenu inside a menu keeps the behavior it had: the room of a
+  row partway down the screen is not what a cap taken from the bar measures, and saying so is
+  better than a number that does not hold. The self-test proves both halves, each on its own:
+  with the cap away it fails on a row lying over the bar, and with that check silenced in turn it
+  fails on the last row still past the window after a wheel to its end.
 - **Windows did not offer BigText for the project files it opens**: the installer registered `.txt`,
   `.log`, `.csv`, `.sql` and `.json` under "Open with", but not `.session` — the one extension whose
   double-click BigText answers differently from every other file, opening the folder, the tabs, the

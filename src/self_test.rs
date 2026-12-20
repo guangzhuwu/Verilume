@@ -363,6 +363,31 @@ fn check(ok: bool, msg: impl Into<String>) -> Step {
     }
 }
 
+/// The clickable rows of the menu that is open, top to bottom. A menu is drawn in a layer of
+/// its own above everything, and its rows keep their laid-out places there even where the window
+/// cuts them off, which is what makes the cutting measurable: a row above the bottom of the bar
+/// lies on the bar, and one below the window is only lost if nothing scrolls it back into sight.
+/// The step that uses this checks the layer is empty before it opens a menu, so what it finds
+/// afterwards is the menu's own.
+fn menu_rows(ctx: &egui::Context) -> Vec<egui::Rect> {
+    let mut v: Vec<egui::Rect> = ctx.viewport(|vp| {
+        vp.prev_pass
+            .widgets
+            .layers()
+            .filter(|(layer, _)| layer.order == egui::Order::Foreground)
+            .flat_map(|(_, ws)| ws.iter())
+            .filter(|w| w.sense.senses_click())
+            .map(|w| w.rect)
+            .collect()
+    });
+    v.sort_by(|a, b| {
+        a.top()
+            .total_cmp(&b.top())
+            .then(a.left().total_cmp(&b.left()))
+    });
+    v
+}
+
 /// What a refused field looks like in the counts on screen: the key, the field, and the round that
 /// asked for it, which a campaign of several patch files has to name because a line number alone
 /// belongs to no file.
@@ -21662,6 +21687,142 @@ r-2
                     other => return Step::Fail(format!("ran past its marks to {other}")),
                 }
                 Step::Wait
+            }),
+        );
+        // Measured with the cap away: this menu ran from y 7 to y 1165 in a 560 px window whose
+        // bar ended at 20, so its first row covered the bar and the rest fell past the window.
+        // The marks check the place the menu opens in and that a wheel reaches its last row.
+        s(
+            "menu bar: a menu longer than the window opens under the bar and scrolls to its rows",
+            Box::new({
+                let mut size = egui::Vec2::ZERO;
+                let mut bar = 0.0f32;
+                move |app, c| {
+                    let Some(ctx) = app.test_ctx() else {
+                        return Step::Fail("no context".into());
+                    };
+                    let late = |c: &Ctx, what: String| {
+                        if c.over(Duration::from_secs(3)) {
+                            Step::Fail(what)
+                        } else {
+                            Step::Wait
+                        }
+                    };
+                    let next = |c: &mut Ctx, mark: u64| {
+                        c.mark = mark;
+                        c.mark_now();
+                        Step::Wait
+                    };
+                    if c.first() {
+                        size = ctx.content_rect().size();
+                        // A laptop window with its taskbar taken from it: far less room than
+                        // the longest menu needs, which is the case the bar used to lose.
+                        let short = egui::vec2(size.x.max(700.0), 560.0);
+                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(short));
+                        return next(c, 0);
+                    }
+                    let step = 'step: {
+                        match c.mark {
+                            0 => {
+                                if ctx.content_rect().height() > 620.0 {
+                                    break 'step late(c, "the window did not shrink".into());
+                                }
+                                // The rows this step measures have to be the menu's own, so nothing
+                                // else may already be drawn in the layer a menu is drawn in.
+                                if !menu_rows(&ctx).is_empty() {
+                                    break 'step late(c, "something was open over the text".into());
+                                }
+                                let Some(file) = bar_buttons(&ctx, "menu").first().copied() else {
+                                    break 'step late(c, "no File in the menu bar".into());
+                                };
+                                bar = file.bottom();
+                                c.click(file.center(), NONE);
+                                next(c, 1)
+                            }
+                            1 => {
+                                let rows = menu_rows(&ctx);
+                                if rows.len() < 20 {
+                                    break 'step late(
+                                        c,
+                                        format!("{} rows in the open menu", rows.len()),
+                                    );
+                                }
+                                let room = ctx.content_rect().height();
+                                let span = rows.last().map_or(0.0, |r| r.bottom() - rows[0].top());
+                                if span <= room {
+                                    break 'step late(
+                                        c,
+                                        format!("a {span:.0} px menu fits a {room:.0} px window"),
+                                    );
+                                }
+                                let over = rows.iter().filter(|r| r.top() < bar - 1.0).count();
+                                // Where the rows were laid out, so a failure says what was seen.
+                                let first = rows[0].top();
+                                let last = rows.last().map_or(0.0, |r| r.bottom());
+                                let placed = format!("{first:.0}..{last:.0} in {room:.0} px");
+                                if over > 0 {
+                                    let what = format!("{over} rows over the bar at {bar:.0}");
+                                    break 'step check(false, format!("{what}, menu {placed}"));
+                                }
+                                next(c, 2)
+                            }
+                            2 => {
+                                let rows = menu_rows(&ctx);
+                                if rows.len() < 20 {
+                                    break 'step late(c, "the menu closed".into());
+                                }
+                                let at = egui::pos2(
+                                    rows[0].center().x,
+                                    ctx.content_rect().bottom() / 2.0,
+                                );
+                                c.event(Event::PointerMoved(at), NONE);
+                                c.event(
+                                    Event::MouseWheel {
+                                        unit: MouseWheelUnit::Point,
+                                        delta: egui::vec2(0.0, -9e3),
+                                        phase: TouchPhase::Move,
+                                        modifiers: NONE,
+                                    },
+                                    NONE,
+                                );
+                                next(c, 3)
+                            }
+                            3 => {
+                                let rows = menu_rows(&ctx);
+                                let Some(last) = rows.last().copied() else {
+                                    break 'step late(c, "the menu closed".into());
+                                };
+                                let room = ctx.content_rect().bottom();
+                                let ends = last.bottom();
+                                if last.bottom() > room + 1.0 && !c.over(Duration::from_secs(1)) {
+                                    // Scrolling eases to its end, and a menu with nowhere to scroll
+                                    // never gets there at all.
+                                    break 'step Step::Wait;
+                                }
+                                check(
+                                    ends <= room + 1.0,
+                                    format!(
+                                        "the last row ends at {ends:.0}, past the window at \
+                                         {room:.0}, after a wheel to its end"
+                                    ),
+                                )
+                            }
+                            other => return Step::Fail(format!("ran past its marks to {other}")),
+                        }
+                    };
+                    // Also after a failure: the next steps want the window and the bar back.
+                    if matches!(step, Step::Next | Step::Fail(_)) {
+                        if size != egui::Vec2::ZERO {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                        }
+                        if !menu_rows(&ctx).is_empty() {
+                            if let Some(file) = bar_buttons(&ctx, "menu").first().copied() {
+                                c.click(file.center(), NONE);
+                            }
+                        }
+                    }
+                    step
+                }
             }),
         );
         s(

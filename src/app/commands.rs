@@ -1889,9 +1889,39 @@ impl BigTextApp {
     }
 
     pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui) {
+        /// The height a menu hanging off the bar can have: from the bottom of the bar to the
+        /// bottom of the window, less the frame drawn around a menu. egui does not cut a menu
+        /// longer than this: it pulls it up to the top of the window, so the first rows land on
+        /// the bar and the last rows fall past the bottom. Measured before the cap, in a 560 px
+        /// window whose bar ended at 20, the File menu ran from y 7 to y 1165. Capped to this
+        /// room, the body keeps its place and the rows past it are one wheel away.
+        fn menu_room(ctx: &egui::Context, bar: Option<egui::Rect>) -> f32 {
+            let under = bar
+                .filter(|r| r.is_positive())
+                .map_or(ctx.content_rect().top(), |r| r.bottom());
+            (ctx.content_rect().bottom() - under - 16.0).max(160.0)
+        }
+
+        /// A top-level menu whose rows scroll at the room the window has left for them. The rows
+        /// past that room are one wheel away instead of behind the bar or off the screen.
+        fn top_menu(ui: &mut egui::Ui, room: f32, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+            ui.menu_button(title, |ui| {
+                // The child of a scroll area keeps the menu's own layout, so the rows are as wide
+                // as the widest of them, which is what a menu looks like without one.
+                egui::ScrollArea::vertical()
+                    .id_salt("rows")
+                    .max_height(room)
+                    .show(ui, |ui| add(ui));
+            });
+        }
+
+        // Which room the bar leaves is only known once its rows are laid out, so a menu is
+        // capped to the frame before. Nothing opens on the frame a bar is first drawn.
+        let bar_rect = egui::Id::new("menu-bar-rect");
+        let room = menu_room(ui.ctx(), ui.ctx().data(|d| d.get_temp(bar_rect)));
         let mut run = None;
         egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button(tr("File"), |ui| {
+            top_menu(ui, room, tr("File"), |ui| {
                 for c in [Cmd::New, Cmd::Open, Cmd::OpenHex, Cmd::OpenFolder, Cmd::OpenRemote, Cmd::OpenLogSource, Cmd::CloseFolder, Cmd::Save, Cmd::SaveAs] {
                     run = run.or(self.item(ui, c));
                 }
@@ -2030,7 +2060,7 @@ impl BigTextApp {
                     run = run.or(self.item(ui, c));
                 }
             });
-            ui.menu_button(tr("Edit"), |ui| {
+            top_menu(ui, room, tr("Edit"), |ui| {
                 for c in [Cmd::Undo, Cmd::Redo] {
                     run = run.or(self.item(ui, c));
                 }
@@ -2078,7 +2108,7 @@ impl BigTextApp {
                 ui.separator();
                 run = run.or(self.item(ui, Cmd::ReadOnly));
             });
-            ui.menu_button(tr("Search"), |ui| {
+            top_menu(ui, room, tr("Search"), |ui| {
                 for c in [Cmd::Find, Cmd::Replace, Cmd::FindNext, Cmd::FindPrev, Cmd::FindAll, Cmd::Filter, Cmd::FilterWithin, Cmd::NextResult, Cmd::PrevResult, Cmd::FindInFiles, Cmd::FindOpenTabs, Cmd::ReplaceInFiles, Cmd::ReplaceEveryTab, Cmd::NextLevel, Cmd::PrevLevel, Cmd::FollowId, Cmd::IdPatterns] {
                     run = run.or(self.item(ui, c));
                 }
@@ -2087,7 +2117,7 @@ impl BigTextApp {
                     run = run.or(self.item(ui, c));
                 }
             });
-            ui.menu_button(tr("View"), |ui| {
+            top_menu(ui, room, tr("View"), |ui| {
                 run = run.or(self.item(ui, Cmd::Sidebar));
                 ui.separator();
                 run = run.or(self.item(ui, Cmd::WordWrap));
@@ -2177,14 +2207,14 @@ impl BigTextApp {
                     run = run.or(self.item(ui, c));
                 }
             });
-            ui.menu_button(tr("AI"), |ui| {
+            top_menu(ui, room, tr("AI"), |ui| {
                 for c in [Cmd::AskAi, Cmd::AiExplain, Cmd::AiReport] {
                     run = run.or(self.item(ui, c));
                 }
                 ui.separator();
                 run = run.or(self.item(ui, Cmd::AiSettings));
             });
-            ui.menu_button(tr("Help"), |ui| {
+            top_menu(ui, room, tr("Help"), |ui| {
                 for c in [Cmd::Palette, Cmd::Shortcuts] {
                     run = run.or(self.item(ui, c));
                 }
@@ -2202,6 +2232,8 @@ impl BigTextApp {
                 run = run.or(self.item(ui, Cmd::About));
             });
         });
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(bar_rect, ui.min_rect()));
         if let Some(c) = run {
             let ctx = ui.ctx().clone();
             self.run(&ctx, c);
