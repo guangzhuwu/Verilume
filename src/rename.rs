@@ -1239,16 +1239,27 @@ mod tests {
             let waves_flat = ms(t);
             assert_eq!(at, was);
 
-            // The writes as the folder answers them, which is the part no index of names removes.
+            // The writes as the folder answers them, which is the part no index of names removes,
+            // with the read an undo makes before it writes the batch back along them.
             let t = Instant::now();
-            let mut made = 0usize;
+            let mut made: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(n);
             for &i in &at {
                 let r = &rows[i];
                 if std::fs::rename(&r.from, r.place()).is_ok() {
-                    made += 1;
+                    made.push((r.from.clone(), r.place()));
                 }
             }
             let write = ms(t);
+            let t = Instant::now();
+            let back = made
+                .iter()
+                .filter(|(from, to)| {
+                    let gone = std::fs::symlink_metadata(from).is_err();
+                    std::fs::symlink_metadata(to).is_ok() && gone
+                })
+                .count();
+            let undo_read = ms(t);
+            assert_eq!(back, made.len(), "the batch stands where it wrote it");
             // The same count of names under a counter, which chains them one into the next.
             let dir2 = tempfile::tempdir().unwrap();
             let lined: Vec<String> = (0..n).map(|i| format!("{:05}.jpg", i + 1)).collect();
@@ -1309,7 +1320,7 @@ mod tests {
                  the waves used to take); plan chained {plan_chain:.1} ms, order chained \
                  {order_chain:.1} against {waves_chain:.1} ms for {} of {} rows; follow {n} names \
                  over {} moves {walk:.1} ms against the index's {index:.1} ms ({} rows carried); \
-                 {made} renames on disk {write:.1} ms",
+                 {write:.1} ms for the renames and {undo_read:.1} ms for the read an undo makes",
                 done.len(),
                 at.len(),
                 pairs.len(),
