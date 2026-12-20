@@ -669,6 +669,23 @@ would have taken. The message at the end separates the matches replaced from the
 same per-tab undo every other edit here keeps. The button is greyed until two tabs take edits, because for
 one tab Replace All is already the whole of it.
 
+**Replace with a list of pairs** (**Search → Replace with a list of pairs…**) is for
+a correction you have as a list rather than as one find. Each line carries what to find and what
+to write, apart by a tab — which is what two columns pasted out of a spreadsheet are — or by `=>`,
+with `#` notes and empty lines left out so the list can say what it is for. The whole list is
+looked for in one pass over the document, so the text a line wrote is not searched again by the
+lines after it, and where two lines reach the same place the one written first speaks. Lines are
+plain text by default: `(a)` and `c++` ask for those characters rather than for a group and a
+repetition, so a list of names, addresses or identifiers needs no escaping by hand. Tick **The
+finding is a pattern** when a line is one, and its writing may name that line's own groups as
+`${1}` — the braces matter, because a reference runs to the letters after it and `$1tter` names a
+group `1tter`. **Count the matches** walks the file on a worker and answers with the number it
+made, **Stop** gives up on a long one, and **Replace all** writes the way Replace All in the
+search panel does: one undoable step up to 50,000 replacements, the rewrite on disk beyond that
+with the confirm window it always shows. A count belongs to the text it was made on, so editing the
+file makes the window ask you to run it again rather than go on quoting the old number. The list
+stays between the times the window opens, which is what a list you are still correcting is.
+
 **Find in open tabs** (Search, or the **Open tabs only** tick in the Find in Files dialog) searches the
 files that are already open instead of a folder — the sweep for "the line is wrong in one of these files
 on my screen", which needs no folder named and no assurance that the folder on disk still holds the tabs

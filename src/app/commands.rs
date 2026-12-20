@@ -140,6 +140,9 @@ pub enum Cmd {
     /// unsaved edits included, with no folder walk.
     FindOpenTabs,
     ReplaceInFiles,
+    /// Search → Replace with a list of pairs…: the lines of a list are the searches and their
+    /// replacements at once, the same list `bigtext-cli replace --pairs` takes.
+    ReplacePairs,
     NextLevel,
     PrevLevel,
     NextDiff,
@@ -305,7 +308,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 181] = [
+    pub const ALL: [Cmd; 182] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -403,6 +406,7 @@ impl Cmd {
         Cmd::FindInFiles,
         Cmd::FindOpenTabs,
         Cmd::ReplaceInFiles,
+        Cmd::ReplacePairs,
         Cmd::ReplaceEveryTab,
         Cmd::NextLevel,
         Cmd::PrevLevel,
@@ -629,6 +633,7 @@ impl Cmd {
             Cmd::FindInFiles => "Find in files…",
             Cmd::FindOpenTabs => "Find in open tabs",
             Cmd::ReplaceInFiles => "Replace in files…",
+            Cmd::ReplacePairs => "Replace with a list of pairs…",
             Cmd::ReplaceEveryTab => "Replace all in every tab",
             Cmd::NextLevel => "Next error line",
             Cmd::PrevLevel => "Previous error line",
@@ -829,6 +834,7 @@ impl Cmd {
             | Cmd::FilterWithin
             | Cmd::FindInFiles
             | Cmd::ReplaceInFiles
+            | Cmd::ReplacePairs
             | Cmd::ReplaceEveryTab
             | Cmd::FindOpenTabs
             | Cmd::NextLevel
@@ -1378,6 +1384,7 @@ impl BigTextApp {
             Cmd::FindInFiles => self.open_find_in_files(),
             Cmd::FindOpenTabs => self.find_open_tabs(),
             Cmd::ReplaceInFiles => self.open_replace_in_files(),
+            Cmd::ReplacePairs => self.open_pairs_win(),
             Cmd::ReplaceEveryTab => self.replace_every_tab(),
             Cmd::NextLevel => self.next_level(true),
             Cmd::PrevLevel => self.next_level(false),
@@ -1792,7 +1799,9 @@ impl BigTextApp {
                 d.is_some_and(|d| d.editable())
             }
             // The dialog only writes, so a document that takes no edit has nothing to ask it for.
-            Cmd::SortColumn | Cmd::AffixLines => d.is_some_and(|d| d.editable()),
+            Cmd::SortColumn | Cmd::AffixLines | Cmd::ReplacePairs => {
+                d.is_some_and(|d| d.editable())
+            }
             // The words to replace come from the panel and the second tab from the person; until
             // both stand there is nothing for the command to do but grey itself out.
             Cmd::ReplaceEveryTab => {
@@ -2188,7 +2197,7 @@ impl BigTextApp {
                 run = run.or(self.item(ui, Cmd::ReadOnly));
             });
             top_menu(ui, room, tr("Search"), |ui| {
-                for c in [Cmd::Find, Cmd::Replace, Cmd::FindNext, Cmd::FindPrev, Cmd::FindAll, Cmd::Filter, Cmd::FilterWithin, Cmd::NextResult, Cmd::PrevResult, Cmd::FindInFiles, Cmd::FindOpenTabs, Cmd::ReplaceInFiles, Cmd::ReplaceEveryTab, Cmd::NextLevel, Cmd::PrevLevel, Cmd::FollowId, Cmd::IdPatterns] {
+                for c in [Cmd::Find, Cmd::Replace, Cmd::FindNext, Cmd::FindPrev, Cmd::FindAll, Cmd::Filter, Cmd::FilterWithin, Cmd::NextResult, Cmd::PrevResult, Cmd::FindInFiles, Cmd::FindOpenTabs, Cmd::ReplaceInFiles, Cmd::ReplacePairs, Cmd::ReplaceEveryTab, Cmd::NextLevel, Cmd::PrevLevel, Cmd::FollowId, Cmd::IdPatterns] {
                     run = run.or(self.item(ui, c));
                 }
                 ui.separator();

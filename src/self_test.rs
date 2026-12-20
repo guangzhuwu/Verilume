@@ -3306,6 +3306,182 @@ impl SelfTest {
             }),
         );
         s(
+            "replace with a list of pairs: a plain line finds its punctuation, the count comes from a worker, and the write is one undo step",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let name = "pairs.txt";
+                // A list of four pairs: two of them separated by a tab, which is how two columns of
+                // a spreadsheet arrive, one by `=>`, with a note line and an empty gap that are not
+                // pairs. The last pair finds `(a)`, which a plain line takes for the three characters
+                // it typed — a list that mends spellings would otherwise scatter brackets anywhere
+                // its letters happened to stand.
+                let fixture = "recieve the letter\nteh cat sat down\na wrong adress twice: adress\nkeep (a) and c++ as they are\n";
+                let listed = "# spelling of the letter\nrecieve\treceive\nteh\tthe\n\nadress=>address\n(a)=>[b]\n";
+                let fixed = "receive the letter\nthe cat sat down\na wrong address twice: address\nkeep [b] and c++ as they are\n";
+                let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                let leave = |app: &mut BigTextApp| {
+                    app.pairs_win = Default::default();
+                    let open = (0..app.docs.len()).find(|i| {
+                        app.docs[*i]
+                            .path
+                            .as_deref()
+                            .and_then(|p| p.file_name())
+                            == Some(std::ffi::OsStr::new(name))
+                    });
+                    if let Some(i) = open {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return if over(c, 30) {
+                        leave(app);
+                        Step::Fail("the file of the list never came ready".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    app.run(&ctx, Cmd::ReplacePairs);
+                    if !app.pairs_win.open {
+                        leave(app);
+                        return Step::Fail("the command left the window shut".into());
+                    }
+                    app.pairs_win.list = listed.into();
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    // The window reads the list on the frames it draws, so the pair count of the
+                    // list it holds is what the person standing there is told.
+                    if app.pairs_win.pairs != 4 || app.pairs_win.error.is_some() {
+                        return if over(c, 10) {
+                            Step::Fail(format!(
+                                "the list read as {} pairs with {:?}",
+                                app.pairs_win.pairs, app.pairs_win.error
+                            ))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.pairs_count();
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    let Some((_, n)) = app.pairs_win.hits else {
+                        return if over(c, 30) {
+                            Step::Fail("the count never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    };
+                    if n != 5 {
+                        return Step::Fail(format!("the count said {n}, the list finds 5"));
+                    }
+                    app.pairs_apply();
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if doc(app).save_job.is_some() || app.pairs_win.answer.is_none() {
+                        return if over(c, 30) {
+                            Step::Fail("the write never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if whole(app) != fixed {
+                        return Step::Fail(format!("the list left {:?}", whole(app)));
+                    }
+                    let a = app.pairs_win.answer.clone().unwrap_or_default();
+                    if !a.contains('5') {
+                        return Step::Fail(format!("the answer of 5 matches says {a:?}"));
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 5;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    if whole(app) != fixture {
+                        return if over(c, 10) {
+                            Step::Fail(format!("the undo of the list left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // The same list read as patterns: a line that writes a group of itself, which a
+                    // plain list would type as the characters `$1`. The braces are needed because a
+                    // reference takes the whole run of letters and digits after it, so `$1tter`
+                    // would name a group `1tter` and write nothing at all.
+                    app.pairs_win.regex = true;
+                    app.pairs_win.list = "l(e)tter=>L${1}tter\n".into();
+                    app.pairs_apply();
+                    c.mark = 6;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 6 {
+                    if doc(app).save_job.is_some() || app.pairs_win.answer.is_none() {
+                        return if over(c, 30) {
+                            Step::Fail("the pattern list never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let want = fixture.replace("the letter", "the Letter");
+                    if whole(app) != want {
+                        return Step::Fail(format!("the pattern list left {:?}", whole(app)));
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 7;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 7 {
+                    if whole(app) != fixture {
+                        return if over(c, 10) {
+                            Step::Fail(format!("the undo of the pattern left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // A line with no separator is refused where it stands: the window says which
+                    // line and what it lacks, and the document is as it was.
+                    app.pairs_win.regex = false;
+                    app.pairs_win.list = "nothing to fix\n".into();
+                    app.pairs_apply();
+                    let Some(e) = &app.pairs_win.error else {
+                        return Step::Fail("a line with no separator read as a pair".into());
+                    };
+                    let said = e.clone();
+                    if !said.contains("line 1") {
+                        return Step::Fail(format!("the refusal says {said:?}"));
+                    }
+                    if whole(app) != fixture {
+                        return Step::Fail(format!("the refused list wrote {:?}", whole(app)));
+                    }
+                    leave(app);
+                    return Step::Next;
+                }
+                leave(app);
+                check(true, "the list of pairs ended without a mark")
+            }),
+        );
+        s(
             "scrollbar: a row is painted for the matches it holds, not for the ones it does not",
             Box::new(|app, c| {
                 use crate::view::text_view::{MARK_FILTER, MARK_FOUND};

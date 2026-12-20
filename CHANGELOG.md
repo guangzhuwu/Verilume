@@ -7,6 +7,20 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Replace with a list of pairs** (Search → Replace with a list of pairs…): the list
+  `bigtext-cli replace --pairs` takes, typed into a window instead of into a file — a pair a line,
+  what to find and what to write apart by a tab (which is how two columns come out of a
+  spreadsheet) or by `=>`, with `#` notes and empty lines left out so a list can be headed. All of
+  the lines are searched in one pass over the document rather than a pass each, two lines reaching
+  the same byte are settled by the order they were written in, and a line of a plain list finds the
+  text it was typed as, brackets and `+` included. The list is read again as it is edited, so the
+  line that has no separator between its two halves is named before anything is asked of the
+  document. *Count the matches* walks the file on a worker with *Stop* beside it; *Replace all*
+  writes the way Replace All writes — one undoable edit up to 50,000 replacements, the atomic
+  on-disk rewrite beyond that — so Ctrl+Z takes the whole list back at once. The 12 new texts are
+  in all 9 languages, and a self-test step covers the reading of a mixed list, the count, the
+  escaping of a plain line, the group reference of a pattern line, the undo of both writes, and the
+  refusal of a list whose line does not read.
 - **The long menus are sorted into groups** (#41, the File and View menus of the bar): the rows that
   belong to one job belong behind one door, which is what EmEditor and UltraEdit do with a menu too
   long to read at a glance. File gained *Open in another way*, *Save options*, *Export*,

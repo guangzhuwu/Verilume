@@ -150,8 +150,9 @@ keyboard shortcuts.
   Up to 50,000 matches are applied as one undoable piece-table edit; beyond that the result is
   streamed to a temp file and swapped in atomically (optional `.bak`), with bounded memory and
   progress/cancel. Preview of the first 200 replacements.
-- **Replace from a pair list** (`bigtext-cli replace --pairs LIST FILE`, and `--pairs LIST -r DIR
-  --in-place` for a folder): a line per pair — find and write apart by a tab or by `=>`, `#` for a
+- **Replace from a pair list** (the window at **Search → Replace with a list of pairs…**, and
+  `bigtext-cli replace --pairs LIST FILE` for a file, `--pairs LIST -r DIR --in-place` for a
+  folder): a line per pair — find and write apart by a tab or by `=>`, `#` for a
   note, an empty line skipped — with all of the lines searched in one pass, so the file is written
   once for the whole list instead of once per pair. Two lines reaching the same place are settled by
   the order of the list, and a match no line can write keeps the bytes the file has. The list is
@@ -709,6 +710,20 @@ keyboard shortcuts.
   while the run worked — a sweep of a thousand logs takes minutes, and a log is being written. Tabs of
   the files it changed are read again, so the text on screen is what the sweep wrote and not what it
   replaced.
+- **Replace with a list of pairs** (Search → Replace with a list of pairs…): the whole correction
+  list in front of you rather than the two fields of the search panel, a pair a line with a tab or
+  `=>` between its halves and `#` notes and blank gaps left out — the same list
+  `bigtext-cli replace --pairs` reads, so a list written for a script runs here as it stands. The
+  document is walked once for all of the lines, which is what a list of a hundred spellings wants:
+  a pass each would read a 400 MB file a hundred times, and text one line wrote would be searched
+  again by the lines after it. A plain line finds the text it was typed as — `(a)` asks for the
+  three characters rather than for the letter `a` wherever it stands — and *The finding is a
+  pattern* lets a line carry a pattern whose groups its own writing names with `${1}`. The list is
+  read as it is edited, so the line that has no separator is named before the file is asked
+  anything. *Count the matches* answers on a worker with *Stop* beside it and keeps to the version
+  of the text it was made on; *Replace all* writes the way Replace All writes, as one undoable edit
+  up to 50,000 replacements and the atomic on-disk rewrite beyond that, so one Ctrl+Z takes the
+  whole list back.
 - **Replace in files from a script** (`bigtext-cli replace PATTERN REPLACEMENT -r DIR --in-place
   [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--bak] [--force]`): the same engine with the same
   passes reported per file, in prose or as `--json` records, and `--bak` copies that the next run passes

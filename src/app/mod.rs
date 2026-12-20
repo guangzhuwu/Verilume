@@ -89,6 +89,7 @@ pub mod rename_all;
 pub mod repair_window;
 pub mod replace_column;
 pub mod replace_in_files;
+pub mod replace_pairs;
 pub mod run_command;
 pub mod saved_searches;
 pub mod search_panel;
@@ -631,6 +632,9 @@ pub struct BigTextApp {
     /// Search → Replace in files…: the files a folder sweep would write, counted before it does, so
     /// the count is what a person agrees to.
     pub repl: replace_in_files::ReplaceUi,
+    /// Search → Replace with a list of pairs…: the list a bulk correction is written as, the same
+    /// one `bigtext-cli replace --pairs` takes, with the count and the answer it gave.
+    pub pairs_win: replace_pairs::PairsUi,
     /// File → Compare folders…: the names two folders do not agree about, with the row that opens
     /// the pair, and the one name the other folder lacks.
     pub cmp: folder_compare::CompareUi,
@@ -1217,6 +1221,7 @@ impl BigTextApp {
             json_fields: json_fields_window::JsonFieldsUi::default(),
             repair: repair_window::RepairUi::default(),
             repl: replace_in_files::ReplaceUi::default(),
+            pairs_win: replace_pairs::PairsUi::default(),
             cmp: folder_compare::CompareUi::default(),
             dupes: duplicates::DupesUi::default(),
             ren: rename_all::RenameUi::default(),
@@ -3835,6 +3840,7 @@ impl eframe::App for BigTextApp {
         self.affix_lines_window(&ctx);
         self.find_in_files_window(&ctx);
         self.replace_in_files_window(&ctx);
+        self.pairs_window(&ctx);
         self.folder_compare_window(&ctx);
         self.duplicates_window(&ctx);
         self.rename_all_window(&ctx);

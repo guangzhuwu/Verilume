@@ -600,6 +600,23 @@ pub static TEXTS: &[[&str; 3]] = &[
     // Replace in files.
     ["Replace in files…", "Заменить в файлах…", "Fayllarda almashtirish…"],
     ["Replace in files", "Замена в файлах", "Fayllarda almashtirish"],
+    // Replace with a list of pairs.
+    ["Replace with a list of pairs…", "Заменить списком пар…", "Juftliklar ro'yxati bilan almashtirish…"],
+    ["Replace with a list of pairs", "Замена списком пар", "Juftliklar ro'yxati bilan almashtirish"],
+    ["One pair a line: what to find, a tab or =>, then what to write. A line that starts with # is a note, and an empty line is a gap.", "Одна пара на строке: что искать, табуляция или =>, затем что писать. Строка с # — примечание, пустая строка — отступ.", "Har satrda bitta juftlik: nimani qidirish, tab yoki =>, keyin nima yozish. # bilan boshlangan satr — izoh, bo'sh satr — bo'shliq."],
+    ["The finding is a pattern", "Поиск — шаблон", "Qidiruv — nusxa"],
+    ["Count the matches", "Подсчитать совпадения", "Mosliklarni sanash"],
+    ["Counting…", "Подсчёт…", "Sanalmoqda…"],
+    [
+        "A file read over the network is not counted, since counting reads all of it.",
+        "Файл, прочитанный по сети, не подсчитывается: подсчёт читает его целиком.",
+        "Tarmoq orqali o'qilgan fayl sanalmaydi, chunki sanash uning hammasini o'qiydi.",
+    ],
+    ["The document changed since the count; run it again.", "Документ изменился после подсчёта; запустите снова.", "Hujjat sanashdan keyin o'zgardi; qayta ishga tushiring."],
+    ["No document to replace in", "Нет документа, в котором менять", "Almashtirish uchun hujjat yo'q"],
+    ["The document is not ready yet", "Документ ещё не готов", "Hujjat hali tayyor emas"],
+    ["{n} pairs", "пар: {n}", "{n} ta juftlik"],
+    ["{n} pairs, {m} matches", "пар: {n}, совпадений: {m}", "{n} ta juftlik, {m} ta moslik"],
     ["Replace with", "Заменить на", "Almashtirish matni"],
     ["replacement text, $1 for a group", "текст замены, $1 — группа", "almashtirish matni, $1 — guruh"],
     ["Keep a .bak copy", "Хранить копию .bak", ".bak nusxasini saqlash"],

@@ -209,6 +209,7 @@ mod tests {
         "app" / "filter_panel.rs",
         "app" / "find_in_files.rs",
         "app" / "replace_in_files.rs",
+        "app" / "replace_pairs.rs",
         "app" / "replace_column.rs",
         "app" / "file_ops.rs",
         "app" / "folder_compare.rs",

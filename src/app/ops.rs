@@ -722,6 +722,7 @@ impl BigTextApp {
 
     pub(super) fn on_job_failed(&mut self, doc: u64, msg: Option<String>) {
         self.every_answered(doc, 0);
+        self.pairs_disarmed(doc);
         if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
             d.save_job = None;
             d.close_after_save = false;
@@ -787,9 +788,27 @@ impl BigTextApp {
         let Some((id, m, tpl, range)) = self.replace_setup() else {
             return;
         };
-        let d = &mut self.docs[self.active];
+        self.replace_run(id, m, tpl, range);
+    }
+
+    /// The worker a Replace All runs on: the collect over one version of one document, and its two
+    /// answers — an undoable batch of edits, or the on-disk rewrite that the confirm window then
+    /// offers. Anything that has a matcher, a template and a range of bytes is the same run, so the
+    /// list of pairs goes through here too. Whether a worker was asked is the answer, because a
+    /// tab with a job on it takes no second one, and its window would wait for news that never
+    /// arrives.
+    pub(crate) fn replace_run(
+        &mut self,
+        id: u64,
+        m: Arc<Matcher>,
+        tpl: Template,
+        range: std::ops::Range<u64>,
+    ) -> bool {
+        let Some(d) = self.docs.iter_mut().find(|d| d.id == id) else {
+            return false;
+        };
         if d.save_job.is_some() {
-            return;
+            return false;
         }
         let cancel = CancelToken::new();
         let progress = Progress::new(range.end - range.start);
@@ -833,6 +852,7 @@ impl BigTextApp {
             let _ = tx.send(msg);
             waker();
         });
+        true
     }
 
     /// Search → Replace all in every tab: the panel's pattern and replacement asked of every tab
@@ -872,53 +892,10 @@ impl BigTextApp {
             ..Default::default()
         });
         self.search.status = tr("Replacing on every tab…").into();
+        let (with, regex) = (self.search.replace_with.clone(), self.search.query.regex);
         for (i, id, m) in jobs {
-            let d = &mut self.docs[i];
-            let tpl = Template::new(&self.search.replace_with, self.search.query.regex);
-            let range = 0..d.buf.len();
-            let version = d.version;
-            let cancel = CancelToken::new();
-            let progress = Progress::new(d.buf.len());
-            d.save_job = Some(SaveJob {
-                cancel: cancel.clone(),
-                progress: progress.clone(),
-                label: tr("Counting matches").into(),
-            });
-            let snap = d.buf.snapshot();
-            let tx = self.tx.clone();
-            let waker = self.waker.clone();
-            let (lo, hi) = (range.start, range.end);
-            jobs::spawn("replace-collect", move || {
-                let msg = match replace::collect(
-                    &snap,
-                    &m,
-                    &tpl,
-                    lo..hi,
-                    UNDO_THRESHOLD,
-                    &cancel,
-                    Some(&progress),
-                ) {
-                    Collected::Edits(edits) => {
-                        let count = edits.len();
-                        Msg::ReplaceBatch {
-                            doc: id,
-                            version,
-                            batch: snap.build_batch(&edits),
-                            count,
-                        }
-                    }
-                    Collected::TooMany => Msg::ReplaceTooMany {
-                        doc: id,
-                        version,
-                        matcher: m,
-                        template: tpl,
-                        range: lo..hi,
-                    },
-                    Collected::Cancelled => Msg::JobFailed { doc: id, msg: None },
-                };
-                let _ = tx.send(msg);
-                waker();
-            });
+            let len = self.docs[i].buf.len();
+            self.replace_run(id, m, Template::new(&with, regex), 0..len);
         }
     }
 
@@ -955,6 +932,7 @@ impl BigTextApp {
     pub(super) fn on_replace_batch(&mut self, doc: u64, version: u64, batch: Batch, count: usize) {
         let n = self.replace_batch(doc, version, batch, count);
         self.every_answered(doc, n);
+        self.pairs_answered(doc, n);
     }
 
     /// The batch as it lands on its tab; the answer is the count the tab took, so the tab-wide run
@@ -1000,6 +978,7 @@ impl BigTextApp {
         // The tab-wide count closes on this answer even though the tab's own work goes on through
         // the disk path, which keeps its own notice.
         self.every_answered(doc, 0);
+        self.pairs_disarmed(doc);
         let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
             return;
         };
