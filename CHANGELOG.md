@@ -1161,12 +1161,6 @@ All notable changes to BigText. Each release on
   for now — the tabs, the path, the recent list — and the long listings (the folder tree, quick
   open, search results, the members of an archive) a screenful at a time as they are drawn. With
   a Chinese interface nothing changed: it already loaded a font with its characters.
-- **macOS: Chinese punctuation from Sogou, WeChat and other input methods** (#37): `。`, `，`,
-  `！` and the rest came out as `.`, `,`, `!`. These input methods insert punctuation without
-  composing it first, and the window library BigText uses (winit 0.30) passed on only the key
-  that was pressed. BigText now builds with a copy of winit 0.30.13 that takes such text from
-  the input method (`vendor/README.md`). Plain typing and keyboard layouts such as Russian
-  still arrive as keys.
 - **macOS: "Open With" BigText said it cannot open the file**: a double-click in Finder, "Open
   With" and a drag onto the Dock icon answered that BigText cannot open files of the Text format.
   macOS does not pass such a file in the command line: it sends an event that the application's
@@ -1174,6 +1168,30 @@ All notable changes to BigText. Each release on
   so the file reached nothing and the launch looked like a refusal. The vendored winit takes the
   files from that event now, and they open in the window — including the file of a cold launch,
   which arrives before the window exists (`vendor/README.md`).
+
+## 0.26.0 — 2026-12-16
+
+### Added
+
+- **More ways to make multiple cursors, as in Sublime Text** (Edit → Multiple cursors):
+  **Ctrl+Alt+Up / Down** adds a cursor on the line above or below, in the same column, which
+  it keeps through shorter lines. **Alt+F3** selects every occurrence of the selection, or of
+  the word at the caret, at once. **Alt+Shift+I** splits the selection into one per line, with
+  the caret at each line's end. **Ctrl+click** adds a cursor too (Cmd+click on macOS), and a
+  Ctrl+drag adds a selection. The search for Alt+F3 runs in the background, so it never blocks
+  the window on a large file; up to 10,000 cursors at once (Find all lists more matches).
+- With several cursors, **Up / Down** move them all, each keeping its own column, and
+  **Ctrl+← / →** and **Ctrl+Backspace / Delete** move and delete by words at every cursor;
+  with Shift the arrows select. Before, these keys went back to one cursor.
+
+### Fixed
+
+- **macOS: Chinese punctuation from Sogou, WeChat and other input methods** (#37): `。`, `，`,
+  `！` and the rest came out as `.`, `,`, `!`. These input methods insert punctuation without
+  composing it first, and the window library BigText uses (winit 0.30) passed on only the key
+  that was pressed. BigText now builds with a copy of winit 0.30.13 that takes such text from
+  the input method (`vendor/README.md`). Plain typing and keyboard layouts such as Russian
+  still arrive as keys.
 - **Zip files from Chinese, Japanese, Korean and Russian Windows** (#38): their file names
   were garbled in the list of files (`╨┬╜¿╬─╝■╝╨` for `新建文件夹`). Zip tools there write
   names in the system's code page (GBK, Big5, Shift_JIS, EUC-KR, CP866) without marking it.

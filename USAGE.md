@@ -547,7 +547,10 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Ctrl+X / Ctrl+C / Ctrl+V | Cut / copy / paste |
 | Ctrl+A | Select all |
 | Ctrl+D | Select the word, then add its next occurrence as another cursor |
-| Alt+click | Add a cursor (Esc: back to one cursor) |
+| Alt+F3 | Select every occurrence of the selection (or of the word at the caret), a cursor at each |
+| Ctrl+Alt+↑ / Ctrl+Alt+↓ | Add a cursor on the line above / below, in the same column |
+| Alt+Shift+I | Split the selection into lines, a cursor at the end of each |
+| Ctrl+click, Alt+click | Add a cursor (Ctrl+drag: add a selection; Esc: back to one cursor) |
 | Ctrl+Shift+D / Ctrl+Shift+K | Duplicate line (or selection) / delete line |
 | Alt+↑ / Alt+↓ | Move the caret's or selection's lines up / down |
 | Ctrl+Enter / Ctrl+Shift+Enter | Insert an empty line below / above, keeping the line's indent |
