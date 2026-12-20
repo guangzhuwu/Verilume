@@ -160,7 +160,12 @@ since a single whole-file read or blocking call undoes the point of the program:
   detection run on worker threads with progress and cancellation; no single UI-thread task takes
   more than about 16 ms.
 - **Only what is on screen is decoded and laid out**, and only the visible part of a long line:
-  a single 2 GB line must not be allocated whole.
+  a single 2 GB line must not be allocated whole. A list whose rows are read from the file — the
+  comparison, the archive, the bookmarks — is drawn the same way, with `ScrollArea::show_rows` at a
+  row height settled before the walk and each row's text read as it is drawn, since a cache of the
+  whole answer is the cost the drawing was meant to avoid; `keynav::RowReveal` keeps the row the
+  keyboard is on in view, which `scroll_to_me` cannot reach. A list that only names what a query
+  found is capped instead, as *Go to file* and *Go to symbol* are.
 - **The original file is not changed before a save**, and a save writes a temp file in the same
   folder, fsyncs it and atomically replaces the original; if anything fails, the original is
   untouched.

@@ -819,6 +819,7 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
     std::fs::write(dir.join("settings.py"), SETTINGS_PY)?;
     std::fs::write(dir.join("pairs.py"), "def f():\n")?;
     std::fs::write(dir.join("many.py"), many_defs())?;
+    std::fs::write(dir.join("many.txt"), many_lines())?;
     std::fs::write(
         dir.join("app.log"),
         "2026-10-24 10:00:00.000 [ERROR] failed\n2026-10-24 10:00:01.000 [INFO] ok\n",
@@ -960,6 +961,25 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
 fn many_defs() -> String {
     (0..6_000)
         .map(|i| format!("def f{i}():\n    pass\n"))
+        .collect()
+}
+
+/// A log with one line per bookmark the block command takes at most: 50,000 lines, so selecting all
+/// of them and pressing Ctrl+F2 marks every line in the file, which is the list the Bookmarks
+/// window has to keep drawing at a frame's cost rather than at the file's.
+fn many_lines() -> String {
+    (0..50_000)
+        .map(|i| {
+            format!(
+                "2024-05-01 1{:02}:{:02}:{:02} {:<5} worker-{i:05} handled {} requests in {} ms\n",
+                i / 3600 % 60,
+                i / 60 % 60,
+                i % 60,
+                ["INFO", "WARN", "ERROR"][i % 3],
+                i * 7 % 1000,
+                i * 13 % 900
+            )
+        })
         .collect()
 }
 
@@ -13731,6 +13751,125 @@ r-2
                     notes == [(at, "Slow provider".to_string())] && back == (vec![ls], false),
                     format!("session notes {notes:?}, after undo {back:?}"),
                 )
+            }),
+        );
+        // The window lists the marks, so the rows it lays out are what a frame pays for. Ctrl+F2
+        // bookmarks every line a selection touches and takes up to MARK_LIMIT of them, which is
+        // 50,000 rows of line number, note, text and remove button — a list has to be drawn at the
+        // cost of the part the reader sees, not of the file.
+        s(
+            "bookmarks: 50,000 of them draw the rows in view, revealing the one to annotate",
+            Box::new(|app, c| {
+                // The marks, the window and the tab are this step's doing, so all three go back on
+                // every exit, the failure branches included: a window left open takes the keys of
+                // every step after it, and marks left on a document change what they read.
+                fn leave_marks(app: &mut BigTextApp) {
+                    app.bookmarks.open = false;
+                    if let Some(d) = app.docs.get_mut(app.active) {
+                        d.clear_bookmarks();
+                    }
+                    if let Some(id) = app
+                        .docs
+                        .iter()
+                        .find(|d| d.title == "many.txt")
+                        .map(|d| d.id)
+                    {
+                        app.close_tab(id, true);
+                    }
+                }
+                match c.mark {
+                    0 => {
+                        if c.first() {
+                            app.open_path(c.file("many.txt"));
+                        }
+                        if !wait_ready(app) {
+                            return Step::Wait;
+                        }
+                        let len = doc(app).buf.len();
+                        doc(app).select(0, len);
+                        c.key(Key::F2, CTRL);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let n = doc(app).bookmarks.len();
+                        if n < 40_000 {
+                            return if c.waited() > Duration::from_secs(20) {
+                                leave_marks(app);
+                                Step::Fail(format!("{n} lines bookmarked, want 50,000"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let Some(ctx) = app.test_ctx() else {
+                            leave_marks(app);
+                            return Step::Fail("no context".into());
+                        };
+                        // Counted from the frame the window first opens on, so bookmarking the file
+                        // is not charged to the list.
+                        app.run(&ctx, crate::app::commands::Cmd::Bookmarks);
+                        c.worst_app_ms = 0.0;
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 if c.frames >= 6 => {
+                        let ms = std::mem::take(&mut c.worst_app_ms);
+                        let marks = app
+                            .docs
+                            .iter()
+                            .find(|d| d.title == "many.txt")
+                            .map_or(0, |d| d.bookmarks.len());
+                        c.log.push(format!(
+                            "about step bookmark rows: {marks} marks, worst {ms:.1} ms"
+                        ));
+                        if marks < 40_000 || ms > FRAME_BUDGET_MS {
+                            leave_marks(app);
+                            return Step::Fail(format!("{marks} marks, worst frame {ms:.1} ms"));
+                        }
+                        // Edit → Note on this line, asked for at the end of the file: the row it
+                        // opens is past the ones the list had drawn, so only a list that reveals
+                        // the row it was told to show can take what is typed after it.
+                        c.key(Key::End, CTRL);
+                        c.key(Key::ArrowUp, NONE);
+                        c.key(Key::F2, CTRL_SHIFT);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 if c.frames >= 9 => {
+                        c.typed("deep");
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 if c.frames >= 12 => {
+                        let got = app
+                            .docs
+                            .iter()
+                            .find(|d| d.title == "many.txt")
+                            .map_or(0, |d| {
+                                d.bookmark_notes
+                                    .values()
+                                    .filter(|v| v.starts_with("deep"))
+                                    .count()
+                            });
+                        leave_marks(app);
+                        let left = app
+                            .docs
+                            .iter()
+                            .find(|d| d.title == "many.txt")
+                            .map_or(0, |d| d.bookmarks.len());
+                        check(
+                            got == 1 && left == 0,
+                            format!(
+                                "{got} notes read \"deep\", want the deep row to have taken it"
+                            ),
+                        )
+                    }
+                    _ if c.waited() > Duration::from_secs(20) => {
+                        leave_marks(app);
+                        Step::Fail(format!("step {}", c.mark))
+                    }
+                    _ => Step::Wait,
+                }
             }),
         );
         s("open before.log", open_step("before.log"));

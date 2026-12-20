@@ -1305,6 +1305,20 @@ All notable changes to BigText. Each release on
   9.9 ms, on this machine — a listing bounded rather than one that grows with the file. The one new
   text is in all 9 languages, and the step asserts the row count and that a query still reaches the
   6,000th symbol.
+- **The Bookmarks window paid for every mark instead of the marks it showed**: Ctrl+F2 bookmarks
+  every line a selection touches, up to the 50,000 a block takes, and the window listed all of them
+  — line number, note box, the line's text, a remove button — while its cache of rows read a line
+  of the file for each mark every time the document or its marks changed. Marking a whole log was
+  therefore a window that could not be drawn: at 50,000 marks its worst own frame measured 631.3 ms
+  against the 16 ms the design gives a frame. The list is virtual now, as the comparison, the
+  archive and the folder lists are, drawing the rows the window has room for and reading a mark's
+  line as its row is drawn, so the rows off screen cost nothing but the length of the scroll bar. A
+  row's height and the width of the text column are settled before the list is walked, since a grid
+  measured from the rows in view alone moves the note box under the cursor as the reader scrolls,
+  and the row a note is asked for is revealed by the helper the keyboard-driven lists use. One step
+  measures the parts apart: 631.3 ms with every row drawn, 93.5 ms drawn from a cache of 50,000,
+  0.8–2.0 ms as it stands, and with the reveal taken away it finds no note at all — so the half
+  that cannot be counted in milliseconds is proven by its absence rather than by the code.
 
 ## 0.26.0 — 2026-12-16
 

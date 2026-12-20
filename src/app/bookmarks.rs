@@ -19,23 +19,21 @@ const SHOWN_CHARS: usize = 160;
 /// A line's text in the Markdown is cut after this many bytes.
 const EXPORT_BYTES: u64 = 4096;
 
+/// The width the note box keeps in the list.
+const NOTE_W: f32 = 240.0;
+
+/// What the list leaves for the line number and the remove button. The line's text is the only
+/// column whose length varies, so it is given the rest: were it to size itself, the rows of a
+/// list that draws only what is in view would move the note box as the reader scrolled.
+const SIDE_W: f32 = 130.0;
+
 #[derive(Default)]
 pub struct BookmarksUi {
     pub open: bool,
     /// Give the note of this bookmark (a line start) the keyboard on the next frame.
     pub focus: Option<u64>,
-    /// The rows shown, and the document, version and bookmarks they were read for.
-    key: Option<(u64, u64)>,
-    marks: Vec<u64>,
-    rows: Vec<Row>,
-}
-
-/// A bookmarked line as the window shows it.
-struct Row {
-    at: u64,
-    /// 1-based, and whether it is exact (a file still being indexed has estimates).
-    line: (u64, bool),
-    text: String,
+    /// Keeps the row whose note is to be typed in view, the list drawing only the rows it has.
+    view: super::keynav::RowReveal,
 }
 
 /// A bookmark in the Markdown: its line number, the line's text and the note.
@@ -199,31 +197,7 @@ impl BigTextApp {
             return;
         }
         let doc = self.docs.get(self.active);
-        // The rows, read again when the document, its text or its bookmarks change.
-        let key = doc.map(|d| (d.id, d.version));
         let ui_state = &mut self.bookmarks;
-        if let Some(d) = doc {
-            if ui_state.key != key || ui_state.marks != d.bookmarks {
-                ui_state.key = key;
-                ui_state.marks = d.bookmarks.clone();
-                ui_state.rows = d
-                    .bookmarks
-                    .iter()
-                    .map(|&at| {
-                        let (n, exact) = d.buf.line_of(at);
-                        Row {
-                            at,
-                            line: (n + 1, exact),
-                            text: cut(&line_text(&d.buf, at, 1024), SHOWN_CHARS),
-                        }
-                    })
-                    .collect();
-            }
-        } else {
-            ui_state.key = None;
-            ui_state.marks.clear();
-            ui_state.rows.clear();
-        }
         let mut open = true;
         let (mut goto, mut remove, mut set) = (None, None, None);
         let (mut copy, mut save, mut to_case) = (false, false, false);
@@ -268,49 +242,83 @@ impl BigTextApp {
                 ui.weak(tr("A click on a line number goes there. The notes go along with the session and into the Markdown."));
                 ui.separator();
                 let focus = ui_state.focus.take();
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        egui::Grid::new("bookmarks_list")
-                            .striped(true)
-                            .num_columns(4)
-                            .show(ui, |ui| {
-                                for r in &ui_state.rows {
-                                    if ui
-                                        .link(line_label(r.line))
-                                        .on_hover_text(tr("Go to this line"))
-                                        .clicked()
-                                    {
-                                        goto = Some(r.at);
-                                    }
-                                    let mut note =
-                                        d.bookmark_notes.get(&r.at).cloned().unwrap_or_default();
-                                    // Sized, as a grid cell would keep it as narrow as the
-                                    // column was.
-                                    let resp = ui.add_sized(
-                                        [240.0, ui.spacing().interact_size.y],
-                                        egui::TextEdit::singleline(&mut note)
-                                            .hint_text(tr("Add a note")),
-                                    );
-                                    if focus == Some(r.at) {
-                                        resp.request_focus();
-                                        resp.scroll_to_me(Some(egui::Align::Center));
-                                    }
-                                    if resp.changed() {
-                                        set = Some((r.at, note));
-                                    }
-                                    ui.label(egui::RichText::new(&r.text).monospace().weak());
-                                    if ui
-                                        .small_button("×")
-                                        .on_hover_text(tr("Remove this bookmark"))
-                                        .clicked()
-                                    {
-                                        remove = Some(r.at);
-                                    }
-                                    ui.end_row();
+                // Only the rows in view are drawn, so the height of a row and the width of the text
+                // column, the one column whose length varies, are settled before the list is
+                // walked: left to the rows to decide, the note box and the remove button would
+                // move as the reader scrolled.
+                let h = ui
+                    .spacing()
+                    .interact_size
+                    .y
+                    .max(ui.text_style_height(&egui::TextStyle::Body) + 4.0);
+                let text_w = (ui.available_width()
+                    - NOTE_W
+                    - SIDE_W
+                    - 4.0 * ui.spacing().item_spacing.x)
+                    .max(80.0);
+                let step = h + ui.spacing().item_spacing.y;
+                let target = focus.and_then(|at| d.bookmarks.binary_search(&at).ok());
+                let total = d.bookmarks.len();
+                let mut list = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                if let Some(y) = ui_state.view.offset(target, step) {
+                    list = list.vertical_scroll_offset(y);
+                }
+                let mut drawn = 0..0;
+                let out = list.show_rows(ui, h, total, |ui, range| {
+                    drawn = range.clone();
+                    egui::Grid::new("bookmarks_list")
+                        .striped(true)
+                        .start_row(range.start)
+                        .num_columns(4)
+                        .show(ui, |ui| {
+                            // Read as it is drawn: a mark costs a lookup of its line in the file,
+                            // and the marks of a whole file are more than a frame can afford.
+                            let notes = &d.bookmark_notes;
+                            for &at in &d.bookmarks[range] {
+                                let (ln, exact) = d.buf.line_of(at);
+                                let line = (ln + 1, exact);
+                                let text = cut(&line_text(&d.buf, at, 1024), SHOWN_CHARS);
+                                if ui
+                                    .link(line_label(line))
+                                    .on_hover_text(tr("Go to this line"))
+                                    .clicked()
+                                {
+                                    goto = Some(at);
                                 }
-                            });
-                    });
+                                let mut note = notes.get(&at).cloned().unwrap_or_default();
+                                // Sized, as a grid cell would keep it as narrow as the
+                                // column was.
+                                let resp = ui.add_sized(
+                                    [NOTE_W, h],
+                                    egui::TextEdit::singleline(&mut note)
+                                        .hint_text(tr("Add a note")),
+                                );
+                                if focus == Some(at) {
+                                    resp.request_focus();
+                                    resp.scroll_to_me(Some(egui::Align::Center));
+                                }
+                                if resp.changed() {
+                                    set = Some((at, note));
+                                }
+                                ui.add_sized(
+                                    [text_w, h],
+                                    egui::Label::new(
+                                        egui::RichText::new(&text).monospace().weak(),
+                                    )
+                                    .truncate(),
+                                );
+                                if ui
+                                    .small_button("×")
+                                    .on_hover_text(tr("Remove this bookmark"))
+                                    .clicked()
+                                {
+                                    remove = Some(at);
+                                }
+                                ui.end_row();
+                            }
+                        });
+                });
+                ui_state.view.seen(drawn, out.inner_rect.height());
             });
         if let Some(d) = self.docs.get_mut(self.active) {
             if let Some((at, note)) = set {
