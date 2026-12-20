@@ -1734,6 +1734,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["No functions or classes were found.", "Функции и классы не найдены.", "Funksiya yoki klass topilmadi."],
     ["No symbol matches.", "Нет подходящих символов.", "Mos belgi yo'q."],
     ["Only the first {size} of the file are read.", "Прочитаны только первые {size} файла.", "Faylning faqat dastlabki {size} qismi o'qildi."],
+    ["Only the first {n} symbols are listed.", "Показаны только первые {n} символов.", "Faqat dastlabki {n} ta belgi ko'rsatilgan."],
     // Side bar file operations.
     ["New file…", "Новый файл…", "Yangi fayl…"],
     ["New folder…", "Новая папка…", "Yangi papka…"],

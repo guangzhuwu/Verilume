@@ -1444,6 +1444,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("No functions or classes were found.", "找不到函式或類別。"),
     ("No symbol matches.", "沒有符合的符號。"),
     ("Only the first {size} of the file are read.", "僅讀取檔案的前 {size}。"),
+    ("Only the first {n} symbols are listed.", "僅列出前 {n} 個符號。"),
     ("New file…", "新增檔案…"),
     ("New folder…", "新增資料夾…"),
     ("New file", "新增檔案"),

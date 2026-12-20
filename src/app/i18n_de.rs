@@ -1447,6 +1447,7 @@ pub static DE: &[(&str, &str)] = &[
     ("No functions or classes were found.", "Keine Funktionen oder Klassen gefunden."),
     ("No symbol matches.", "Kein passendes Symbol."),
     ("Only the first {size} of the file are read.", "Nur die ersten {size} der Datei werden gelesen."),
+    ("Only the first {n} symbols are listed.", "Nur die ersten {n} Symbole werden aufgeführt."),
     ("New file…", "Neue Datei…"),
     ("New folder…", "Neuer Ordner…"),
     ("New file", "Neue Datei"),

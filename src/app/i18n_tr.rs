@@ -1447,6 +1447,7 @@ pub static TR: &[(&str, &str)] = &[
     ("No functions or classes were found.", "İşlev ya da sınıf bulunamadı."),
     ("No symbol matches.", "Eşleşen simge yok."),
     ("Only the first {size} of the file are read.", "Dosyanın yalnızca ilk {size} kısmı okunur."),
+    ("Only the first {n} symbols are listed.", "Yalnızca ilk {n} sembol listeleniyor."),
     ("New file…", "Yeni dosya…"),
     ("New folder…", "Yeni klasör…"),
     ("New file", "Yeni dosya"),

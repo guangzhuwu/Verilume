@@ -101,6 +101,9 @@ pub struct Ctx {
     /// than on what else the box is doing, and only [`PATIENT_SECS`] of wall time ends the wait.
     idle: u64,
     idle0: u64,
+    /// The worst frame the app drew for itself since this step began, which a step that owes its
+    /// user an answer within a frame compares against [`FRAME_BUDGET_MS`].
+    worst_app_ms: f32,
     pub mark: u64,
     mark_pos: Option<Pos2>,
     /// A size a step holds across frames: the window it had before a check made it smaller.
@@ -152,8 +155,6 @@ pub struct SelfTest {
     /// and pushing events rather than the app building a screen. The idle time of a step is the
     /// frame without it.
     harness_ms: f32,
-    /// The worst frame of the step being run, counted the way a user would feel it.
-    step_app_ms: f32,
     /// Every finished step with its worst frame, so a report names where the UI thread was slow
     /// instead of only saying that it was.
     slow: Vec<(&'static str, f32)>,
@@ -426,6 +427,7 @@ impl Ctx {
             t0: Instant::now(),
             idle: 0,
             idle0: 0,
+            worst_app_ms: 0.0,
             mark: 0,
             mark_pos: None,
             mark_size: egui::Vec2::ZERO,
@@ -816,6 +818,7 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
     std::fs::write(dir.join("notes.md"), NOTES_MD)?;
     std::fs::write(dir.join("settings.py"), SETTINGS_PY)?;
     std::fs::write(dir.join("pairs.py"), "def f():\n")?;
+    std::fs::write(dir.join("many.py"), many_defs())?;
     std::fs::write(
         dir.join("app.log"),
         "2026-10-24 10:00:00.000 [ERROR] failed\n2026-10-24 10:00:01.000 [INFO] ok\n",
@@ -950,6 +953,14 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
         (0..300).map(|i| format!("entry {i}\n")).collect::<String>(),
     )?;
     Ok(())
+}
+
+/// A code file with 6,000 functions, for the listing Go to symbol has to keep short: the symbol
+/// `f5999` is the 6,000th, so a window of the first ones cannot reach it and a query must.
+fn many_defs() -> String {
+    (0..6_000)
+        .map(|i| format!("def f{i}():\n    pass\n"))
+        .collect()
 }
 
 /// An nginx access log: 180 requests in three minutes to three URLs, every seventh a 502, and
@@ -5404,6 +5415,84 @@ impl SelfTest {
                         )
                     }
                     _ if c.waited() > Duration::from_secs(4) => {
+                        Step::Fail(format!("step {}", c.mark))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        // The design bounds everything that can be large, so the listing is a window of the file's
+        // symbols rather than the whole file, and a query still reaches one the window omits. The
+        // row count is what is gated here: a frame's wall time answers for the whole box, so it is
+        // a number to read in the report's note rather than one a build depends on.
+        s(
+            "go to symbol over 6,000 of them: the list is a window, the query reaches the last",
+            Box::new(|app, c| {
+                // The panel takes the keys while it is open and the fixture is a tab the later
+                // steps did not ask for, so both go back before this step ends — on its failure
+                // branches too, which are the ones a successor otherwise trips over.
+                fn leave_symbols(app: &mut BigTextApp) {
+                    if let Some(s) = app.symbols.as_mut() {
+                        s.open = false;
+                    }
+                    if let Some(id) = app.docs.iter().find(|d| d.title == "many.py").map(|d| d.id) {
+                        app.close_tab(id, true);
+                    }
+                    if let Some(i) = app.docs.iter().position(|d| d.title == "settings.py") {
+                        app.active = i;
+                    }
+                }
+                match c.mark {
+                    0 => {
+                        if c.first() {
+                            app.open_path(c.file("many.py"));
+                        }
+                        if !wait_ready(app) {
+                            return Step::Wait;
+                        }
+                        c.key(Key::R, CTRL);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 if app
+                        .symbols
+                        .as_ref()
+                        .is_some_and(|s| s.open && s.list.is_some()) =>
+                    {
+                        // Counted from the frame that first has a listing to draw, so opening the
+                        // file is not charged to the panel.
+                        c.worst_app_ms = 0.0;
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 if c.frames >= 4 => {
+                        let (ms, rows) = (
+                            std::mem::take(&mut c.worst_app_ms),
+                            app.symbols.as_ref().map_or(0, |s| s.found.len()),
+                        );
+                        // The frame figure is not gated, so it goes in the report's notes to be
+                        // read there rather than only when something fails.
+                        c.log.push(format!(
+                            "about step symbol window: {rows} rows, worst {ms:.1} ms"
+                        ));
+                        if rows != 300 {
+                            leave_symbols(app);
+                            return Step::Fail(format!("{rows} rows listed, want a window of 300"));
+                        }
+                        c.typed("f5999");
+                        c.key(Key::Enter, NONE);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 if !app.symbols_open() => {
+                        let d = doc(app);
+                        let (line, _) = d.buf.line_of(d.view.caret);
+                        c.mark = 0;
+                        leave_symbols(app);
+                        check(line == 2 * 5_999, format!("line {line}, want 11,998"))
+                    }
+                    _ if c.waited() > Duration::from_secs(10) => {
+                        leave_symbols(app);
                         Step::Fail(format!("step {}", c.mark))
                     }
                     _ => Step::Wait,
@@ -23065,7 +23154,6 @@ r-2
             last_frame: None,
             max_frame_ms: 0.0,
             harness_ms: 0.0,
-            step_app_ms: 0.0,
             slow: Vec::new(),
             patient: 0,
             shot_path: None,
@@ -23219,7 +23307,7 @@ r-2
                 self.skip_frame = true;
             }
             self.slow
-                .push((name, std::mem::take(&mut self.step_app_ms)));
+                .push((name, std::mem::take(&mut self.ctx.worst_app_ms)));
             self.results.push((name, status, msg));
             self.idx += 1;
             self.ctx.frames = 0;
@@ -23242,7 +23330,7 @@ r-2
         let app_ms = (frame_ms - std::mem::take(&mut self.harness_ms)).max(0.0);
         if !std::mem::take(&mut self.skip_frame) {
             self.max_frame_ms = self.max_frame_ms.max(frame_ms);
-            self.step_app_ms = self.step_app_ms.max(app_ms);
+            self.ctx.worst_app_ms = self.ctx.worst_app_ms.max(app_ms);
         }
         let copied: Vec<String> = ctx.output(|o| {
             o.commands

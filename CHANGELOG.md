@@ -1293,6 +1293,19 @@ All notable changes to BigText. Each release on
   files from that event now, and they open in the window — including the file of a cold launch,
   which arrives before the window exists (`vendor/README.md`).
 
+- **Go to symbol drew every symbol of the file and rebuilt the list every frame**: a file of 6,000
+  functions asked the panel for 6,000 rows, and each frame it stayed open it copied the whole list
+  and every name in it before finding the matches again, whatever had been typed. *Go to file*
+  beside it caps its results at 60 and finds them again only when the query or the folder listing
+  changes. An empty query lists the first 300 symbols now, with a line under the list saying so,
+  the names are built once when the worker's reply lands, and the match is kept between frames. A
+  typed query still reaches a symbol the window does not show, since the window is only what an
+  empty query lists. One self-test step over a fixture of 6,000 definitions measures both ways: with
+  the window 300 rows and a worst frame of 0.8–1.2 ms over its runs, without it 6,000 rows and
+  9.9 ms, on this machine — a listing bounded rather than one that grows with the file. The one new
+  text is in all 9 languages, and the step asserts the row count and that a query still reaches the
+  6,000th symbol.
+
 ## 0.26.0 — 2026-12-16
 
 ### Added

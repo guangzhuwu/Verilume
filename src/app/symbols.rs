@@ -1,7 +1,9 @@
 //! Search → Go to symbol (Ctrl+R): the functions, classes and types defined in a code file,
 //! found line by line on a worker (comments and strings are blanked first, using the
 //! highlighter's state, so a `def` in a docstring is not one), filtered by a fuzzy match of the
-//! name. At most [`SCAN_MAX`] of the file is read.
+//! name. At most [`SCAN_MAX`] of the file is read, and at most [`SHOWN`] of its symbols are
+//! listed, so a file of thousands of definitions opens a window of the listing rather than drawing
+//! a row for every one of them.
 
 use std::sync::mpsc;
 use std::sync::OnceLock;
@@ -15,6 +17,7 @@ use crate::view::highlight::{self, Kind, Lang};
 
 /// How much of a file is read for its symbols.
 pub const SCAN_MAX: u64 = 32 * 1024 * 1024;
+/// How many of a file's symbols the panel lists at a time.
 const SHOWN: usize = 300;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,6 +243,10 @@ pub fn scan(lang: Lang, text: &str, unit: u32) -> Vec<Symbol> {
     out
 }
 
+/// What the worker that read a file sends back: its symbols, their names in the same order, and
+/// whether the file was longer than [`SCAN_MAX`].
+type Scan = (Vec<Symbol>, Vec<String>, bool);
+
 /// Go to symbol's state.
 #[derive(Default)]
 pub struct SymbolsUi {
@@ -253,7 +260,37 @@ pub struct SymbolsUi {
     /// Shown (closed, the list is kept for the next Ctrl+R on the same version).
     pub open: bool,
     focus: bool,
-    rx: Option<mpsc::Receiver<(Vec<Symbol>, bool)>>,
+    rx: Option<mpsc::Receiver<Scan>>,
+    /// Every name, in [`Self::list`]'s order, from the worker that read the file, so a match does
+    /// not build them again each frame.
+    names: Vec<String>,
+    /// The symbols the query matched, for [`Self::found_for`]: the rows the panel draws, which the
+    /// self-test counts to see that a file of 6,000 of them does not become 6,000 rows.
+    pub(crate) found: Vec<usize>,
+    found_for: Option<String>,
+}
+
+impl SymbolsUi {
+    /// Which of the symbols the query matches, at most [`SHOWN`] of them, and only when the query
+    /// changed or the list arrived: an empty query lists the start of the file rather than all of
+    /// it, which is what keeps a file of thousands of definitions drawing 300 rows and not every
+    /// row it has, on every frame.
+    fn rematch(&mut self) {
+        if self.found_for.as_deref() == Some(self.query.as_str()) {
+            return;
+        }
+        self.found = match self.list.as_deref() {
+            None => Vec::new(),
+            Some(list) if self.query.trim().is_empty() => {
+                (0..list.len().min(SHOWN)).collect::<Vec<usize>>()
+            }
+            Some(_) => super::quick_open::best(&self.query, &self.names, SHOWN)
+                .into_iter()
+                .map(|(i, _)| i)
+                .collect(),
+        };
+        self.found_for = Some(self.query.clone());
+    }
 }
 
 impl BigTextApp {
@@ -291,7 +328,9 @@ impl BigTextApp {
                 .read(0..n)
                 .map(|b| scan(lang, &snap.codec.decode_lossy(&b), unit))
                 .unwrap_or_default();
-            let _ = tx.send((list, len > SCAN_MAX));
+            // The names come with the list, so no frame of the window walks the whole file.
+            let names: Vec<String> = list.iter().map(|x| x.name.clone()).collect();
+            let _ = tx.send((list, names, len > SCAN_MAX));
             waker();
         });
         self.symbols = Some(SymbolsUi {
@@ -307,7 +346,9 @@ impl BigTextApp {
     pub(super) fn symbols_window(&mut self, ctx: &egui::Context) {
         let Some(s) = &mut self.symbols else { return };
         if let Some(rx) = &s.rx {
-            if let Ok((list, cut)) = rx.try_recv() {
+            if let Ok((list, names, cut)) = rx.try_recv() {
+                s.names = names;
+                s.found_for = None;
                 s.list = Some(list);
                 s.cut = cut;
                 s.rx = None;
@@ -324,19 +365,12 @@ impl BigTextApp {
                 i.consume_key(Modifiers::NONE, Key::Escape),
             )
         });
-        let list = s.list.clone().unwrap_or_default();
-        let names: Vec<String> = list.iter().map(|x| x.name.clone()).collect();
-        let found = |q: &str| -> Vec<usize> {
-            if q.trim().is_empty() {
-                (0..list.len()).collect()
-            } else {
-                super::quick_open::best(q, &names, SHOWN)
-                    .into_iter()
-                    .map(|(i, _)| i)
-                    .collect()
-            }
-        };
-        let mut shown = found(&s.query);
+        s.rematch();
+        let list: &[Symbol] = s.list.as_deref().unwrap_or(&[]);
+        let shown: &[usize] = &s.found;
+        // Only the query-less list is a window the reader cannot leave: a query searches every name
+        // the worker read, so a file beyond the window needs no note while one is typed.
+        let capped = s.query.trim().is_empty() && list.len() > SHOWN;
         s.selected = s.selected.min(shown.len().saturating_sub(1));
         if up {
             s.selected = s.selected.saturating_sub(1);
@@ -392,7 +426,7 @@ impl BigTextApp {
                                 r.scroll_to_me(None);
                             }
                             if r.clicked() {
-                                chosen = Some(i);
+                                chosen = Some(sym.line + 1);
                             }
                         }
                         if shown.is_empty() && !reading {
@@ -403,6 +437,12 @@ impl BigTextApp {
                             });
                         }
                     });
+                if capped {
+                    ui.weak(trf(
+                        "Only the first {n} symbols are listed.",
+                        &[("n", &super::filter_panel::fmt_count(SHOWN as u64))],
+                    ));
+                }
                 if s.cut {
                     ui.weak(trf(
                         "Only the first {size} of the file are read.",
@@ -412,15 +452,14 @@ impl BigTextApp {
             });
         // Enter takes the text typed in this frame too.
         if enter && chosen.is_none() {
-            shown = found(&s.query);
-            chosen = shown
-                .get(s.selected.min(shown.len().saturating_sub(1)))
-                .copied();
+            s.rematch();
+            s.selected = s.selected.min(s.found.len().saturating_sub(1));
+            let list = s.list.as_deref().unwrap_or(&[]);
+            chosen = s.found.get(s.selected).map(|&i| list[i].line + 1);
         }
         let doc = s.doc;
-        if let Some(i) = chosen {
+        if let Some(line) = chosen {
             s.open = false;
-            let line = list[i].line + 1;
             if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
                 d.goto_line(line);
             }

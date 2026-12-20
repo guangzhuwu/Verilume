@@ -264,13 +264,15 @@ it is timing, so a step that builds a 69 MB fixture reports a second-long frame 
 spent. What the harness spent in each frame is booked apart, and the report ends with the frames
 the app took for itself — the worst one of every step, worst first, counted against the 16 ms
 budget of the design — so a stall in the text view or behind a panel is named by the step that
-found it instead of hiding in one unattributed maximum. A check that spans several frames asserts
-its own result instead: `check` ends the step, so every step before the last one of a multi-frame
-check compares and returns `Step::Fail` or `Step::Wait` on its own, or its remaining marks are never
-reached and
-the check passes on the strength of the first frame alone. The `close-search` / `close-replace`
-scenarios close the window mid-job: the process exits within a second, no temp file is left and the
-original file's hash is unchanged.
+found it instead of hiding in one unattributed maximum. The same number is available to a step of
+its own: `Ctx::worst_app_ms` is the worst frame the app drew since the step began, so a step that
+owes its user an answer within a frame resets it where its measurement starts and reads it at the
+end. A check that spans several frames asserts its own result instead: `check` ends the step, so
+every step before the last one of a multi-frame check compares and returns `Step::Fail` or
+`Step::Wait` on its own, or its remaining marks are never reached and the check passes on the
+strength of the first frame alone. The `close-search` / `close-replace` scenarios close the window
+mid-job: the process exits within a second, no temp file is left and the original file's hash is
+unchanged.
 
 `--self-test` and `--bench-ui` run without getting in the developer's way. On macOS the process
 tells the window server it may never be activated, so it has no Dock tile, no menu bar and cannot
