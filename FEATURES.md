@@ -108,7 +108,10 @@ keyboard shortcuts.
   Selecting a word (double click) also highlights its other occurrences on screen.
 - **Scrollbar marks**: Find All matches, filter lines, bookmarks and the differences from
   File → Compare are marked on the vertical scrollbar, so you see where they cluster in a 50 GB
-  file at a glance.
+  file at a glance. The search and filter lanes count what falls in each pixel and are shaded by
+  it: a pixel that holds a thousand matches is painted stronger than one that holds a single
+  match, on the scale of how many times rather than of what they add up to, so a search that hits
+  everywhere still shows where it hits *most*.
 - **Logs in step**: **Search → Go to this time in all tabs** (Ctrl+Alt+T) moves every other open
   log to the caret line's time (marked ◆; UTC offsets are converted when both logs give them), and
   **View → Link scrolling with ▸** shows two logs side by side, the second following the first

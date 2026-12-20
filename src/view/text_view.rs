@@ -1901,6 +1901,8 @@ pub(crate) fn vertical_scrollbar(
 /// Where things are in the document, one bit per kind for each pixel row of the scrollbar.
 /// Find All and filter results only grow while their job runs, so new entries are added
 /// incrementally; everything is rebuilt when the document, its length or the bar height changes.
+/// The two lanes of counts beside the bits are what a search that hits a million times looks like:
+/// a row that holds a thousand matches and a row that holds one are not the same news.
 #[derive(Default)]
 pub struct ScrollMarks {
     key: (u64, u64, u32, usize, usize),
@@ -1908,6 +1910,10 @@ pub struct ScrollMarks {
     filter_done: usize,
     other: (usize, usize),
     rows: Vec<u8>,
+    /// The matches of Find All on each row, held to what the bar can tell apart.
+    found: Vec<u16>,
+    /// The kept lines of a filter on each row, likewise.
+    kept: Vec<u16>,
 }
 
 pub const MARK_FOUND: u8 = 1;
@@ -1920,6 +1926,32 @@ impl ScrollMarks {
     pub fn kinds(&self) -> u8 {
         self.rows.iter().fold(0, |a, &b| a | b)
     }
+
+    /// How many times a lane's mark fell on each row of the bar, which is what its colors are
+    /// scaled by. Only the two lanes that count anything have a histogram: the diff and bookmark
+    /// lanes mark places, so their lane reads empty.
+    pub fn lane(&self, mark: u8) -> &[u16] {
+        match mark {
+            MARK_FOUND => &self.found,
+            MARK_FILTER => &self.kept,
+            _ => &[],
+        }
+    }
+}
+
+/// How bright a row of a lane is painted for how much it holds, against the fullest row of the
+/// same lane: a count is read on the scale of how many times it is, not of what it adds up to, so
+/// a hundred matches in a pixel is not a tenth of the way to a thousand. The fullest row of the
+/// bar is always painted at full strength, however many matches the search found in all.
+fn density(n: u16, fullest: u16) -> f32 {
+    if n == 0 {
+        return 0.0;
+    }
+    if fullest < 2 {
+        return 1.0;
+    }
+    // A row of one match keeps a third of the color, which is what lets a lone hit be seen at all.
+    (0.34 + 0.66 * f32::ln(n as f32) / f32::ln(fullest as f32)).clamp(0.0, 1.0)
 }
 
 fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: bool) {
@@ -1944,6 +1976,8 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
         m = ScrollMarks {
             key,
             rows: vec![0; h as usize],
+            found: vec![0; h as usize],
+            kept: vec![0; h as usize],
             ..Default::default()
         };
         m.other = other;
@@ -1959,7 +1993,9 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
     if let Some(r) = results {
         let g = r.data.lock().unwrap();
         for &(s, _) in &g.matches[m.results_done.min(g.matches.len())..] {
-            m.rows[row(s)] |= MARK_FOUND;
+            let at = row(s);
+            m.rows[at] |= MARK_FOUND;
+            m.found[at] = m.found[at].saturating_add(1);
         }
         m.results_done = g.matches.len();
     }
@@ -1968,7 +2004,9 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
         let from = m.filter_done.min(g.lines.len());
         for (i, &s) in g.lines[from..].iter().enumerate() {
             if !g.is_context(from + i) {
-                m.rows[row(s)] |= MARK_FILTER;
+                let at = row(s);
+                m.rows[at] |= MARK_FILTER;
+                m.kept[at] = m.kept[at].saturating_add(1);
             }
         }
         m.filter_done = g.lines.len();
@@ -2016,6 +2054,8 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
             ),
         ),
     ];
+    let fullest = |v: &[u16]| v.iter().copied().max().unwrap_or(0);
+    let (full_found, full_filter) = (fullest(&m.found), fullest(&m.kept));
     for (y, &bits) in m.rows.iter().enumerate() {
         if bits == 0 {
             continue;
@@ -2024,10 +2064,24 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
         for &(bit, i, c) in &colors {
             if bits & bit != 0 {
                 let x = bar.left() + 2.0 + i * lane;
+                let strength = match bit {
+                    MARK_FOUND => density(m.found[y], full_found),
+                    MARK_FILTER => density(m.kept[y], full_filter),
+                    _ => 1.0,
+                };
                 painter.rect_filled(
                     Rect::from_min_max(pos2(x, top), pos2(x + lane, top + 2.0)),
                     0.0,
-                    c,
+                    if strength >= 1.0 {
+                        c
+                    } else {
+                        Color32::from_rgba_unmultiplied(
+                            c.r(),
+                            c.g(),
+                            c.b(),
+                            (c.a() as f32 * strength) as u8,
+                        )
+                    },
                 );
             }
         }
@@ -3308,7 +3362,7 @@ fn ensure_caret_visible(
 
 #[cfg(test)]
 mod tests {
-    use super::{edge_cells, thumb_geometry, within};
+    use super::{density, edge_cells, thumb_geometry, within};
 
     #[test]
     fn a_table_that_fits_has_a_full_thumb() {
@@ -3346,5 +3400,32 @@ mod tests {
         assert_eq!(edge_cells(60.0, 100.0, 900.0, 8.0), -6.0);
         assert_eq!(edge_cells(5000.0, 100.0, 900.0, 8.0), 40.0);
         assert_eq!(edge_cells(-5000.0, 100.0, 900.0, 8.0), -40.0);
+    }
+
+    #[test]
+    fn a_row_of_hits_is_painted_for_how_many_it_holds_not_what_they_add_up_to() {
+        // An empty row takes no color at all, and the fullest row of the bar always gets all of it.
+        assert_eq!(density(0, 1000), 0.0);
+        assert!((density(1000, 1000) - 1.0).abs() < 1e-6);
+        // A lone match against a thousand keeps a third of the color, which is what makes it seen.
+        let one = density(1, 1000);
+        assert!(one > 0.33 && one < 0.35, "{one}");
+        // A linear scale would leave ten matches a hair above one match; on this one a decade up
+        // is a step of the size the eye reads, and every decade up from there is the same step.
+        let (ten, hundred) = (density(10, 1000), density(100, 1000));
+        assert!(
+            one < ten && ten < hundred && hundred < 1.0,
+            "{ten} {hundred}"
+        );
+        assert!(ten > 0.5, "{ten}");
+        assert!(
+            (ten - one - (hundred - ten)).abs() < 1e-3,
+            "{one} {ten} {hundred}"
+        );
+        // Where every row holds the same, there is nothing to compare against, so nothing fades.
+        assert_eq!(density(1, 1), 1.0);
+        assert_eq!(density(2, 2), 1.0);
+        // A row whose count the bar cannot hold any more of is still the fullest row there is.
+        assert!((density(u16::MAX, u16::MAX) - 1.0).abs() < 1e-6);
     }
 }

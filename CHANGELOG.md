@@ -7,6 +7,17 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Where the matches crowd** (the vertical scrollbar): the Find All and filter lanes of the
+  scrollbar marks count what falls in each pixel and are shaded by it, so the bar is a histogram of
+  the hits rather than a set of lit rows. One log answers `timeout` nine hundred times in a stretch
+  the size of a line and once in each of nine other places; on the old bar those ten pixels wore the
+  same yellow, and a search that hits everywhere painted a 50 GB file one color from end to end. The
+  count is read on the scale of how many times it is, not of what it adds up to, so a thousand
+  matches in a pixel is not ten times a hundred; the fullest row of a lane takes the color whole
+  whatever the search found in all, and a row of one match keeps a third of it, which is what lets
+  the lone hit be seen beside the crowd. Bookmarks and the differences of File → Compare mark
+  places rather than counts, so their lanes are painted as they were, and the count costs one
+  addition on the walk of the results the bar already made.
 - **Case in the replacement** (the find bar's Replace field, Replace in files, Replace in this
   column, and `replace` with `-E`): `\u` and `\l` put the next character written into upper or
   lower case, and `\U` and `\L` carry that to the `\E` which stops them, so `(\w+) (\w+)` with

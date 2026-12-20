@@ -3281,6 +3281,144 @@ impl SelfTest {
             }),
         );
         s(
+            "scrollbar: a row is painted for the matches it holds, not for the ones it does not",
+            Box::new(|app, c| {
+                use crate::view::text_view::{MARK_FILTER, MARK_FOUND};
+                let name = "histogram.txt";
+                // The file is this step's own and the find bar is shared with the steps around it,
+                // so both are handed back on every way out.
+                let bar = (
+                    app.search.query.clone(),
+                    app.search.invert,
+                    app.search.show_filter,
+                    app.search.fields,
+                );
+                let leave = |app: &mut BigTextApp| {
+                    let open = (0..app.docs.len()).find(|i| {
+                        app.docs[*i].path.as_deref().and_then(|p| p.file_name())
+                            == Some(std::ffi::OsStr::new(name))
+                    });
+                    if let Some(i) = open {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                    app.search.query = bar.0.clone();
+                    app.search.invert = bar.1;
+                    app.search.show_filter = bar.2;
+                    app.search.fields = bar.3;
+                };
+                if c.first() {
+                    // Forty lines carrying the term twice each inside the first half kilobyte of a
+                    // file a megabyte wide, and one line carrying it once at its far end: the row
+                    // of the bar that holds a crowd and the row that holds one are not the same
+                    // news, and the bar has to know the difference before it can paint it. Twice a
+                    // line, because the matches and the kept lines of the same stretch are counted
+                    // apart, and a bar that read one lane for the other would not say so otherwise.
+                    let mut fixture = String::new();
+                    for i in 0..40 {
+                        fixture.push_str(&format!("ab ab record {i}\n"));
+                    }
+                    for _ in 0..60_000 {
+                        fixture.push_str("0123456789cdef\n");
+                    }
+                    fixture.push_str("ab record last\n");
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                // Given up on before the harness calls a waiting step timed out, so that the giving
+                // up is this step's own and its file is closed by then.
+                let late = c.waited() > Duration::from_secs(20);
+                if !wait_ready(app) {
+                    return if late {
+                        leave(app);
+                        Step::Fail("the file of the histogram never came ready".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let searched = doc(app)
+                    .results
+                    .as_ref()
+                    .is_some_and(|r| r.data.lock().unwrap().done);
+                let filtered = doc(app)
+                    .filter
+                    .as_ref()
+                    .is_some_and(|f| f.data.lock().unwrap().done);
+                if c.mark == 1 {
+                    app.search.query = bigtext::search::Query {
+                        pattern: "ab".into(),
+                        ..Default::default()
+                    };
+                    app.find_all();
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if !searched {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the histogram search never finished".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // A frame more, so the bar has taken the whole list of matches into its rows.
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    let found = doc(app).view.scroll_marks.lane(MARK_FOUND).to_vec();
+                    let crowd = found.iter().copied().max().unwrap_or(0);
+                    let singles = found.iter().filter(|&&n| n == 1).count();
+                    if crowd < 20 || singles < 1 {
+                        leave(app);
+                        return check(
+                            false,
+                            format!("search lane: crowd {crowd} of 81, rows of one {singles}"),
+                        );
+                    }
+                    // The lines a filter keeps are counted the same way, in the lane beside it.
+                    app.search.fields = false;
+                    app.search.invert = false;
+                    app.start_filter();
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if !filtered {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the histogram filter never finished".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    c.mark = 5;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                let kept = doc(app).view.scroll_marks.lane(MARK_FILTER).to_vec();
+                let found = doc(app).view.scroll_marks.lane(MARK_FOUND).to_vec();
+                let crowd = kept.iter().copied().max().unwrap_or(0);
+                let hits = found.iter().copied().max().unwrap_or(0);
+                let singles = kept.iter().filter(|&&n| n == 1).count();
+                leave(app);
+                // Half the rows of the bar's crowd, because a filter keeps a line once however
+                // many times the term is in it, while Find All counts every one of them.
+                check(
+                    crowd >= 10 && singles >= 1 && crowd * 2 <= hits,
+                    format!(
+                        "filter lane: crowd {crowd} of 41 against {hits}, rows of one {singles}"
+                    ),
+                )
+            }),
+        );
+        s(
             "replace all with the case markers of a replacement",
             Box::new(|app, c| {
                 // The sweep is built from what the find bar holds, so this is where the markers are
