@@ -110,6 +110,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("UPPERCASE", "大写"),
     ("lowercase", "小写"),
     ("Capitalise words", "单词首字母大写"),
+    ("Toggle case", "切换大小写"),
     ("Trim trailing whitespace", "删除行尾空白"),
     ("Tabs to spaces", "制表符转空格"),
     ("Indentation spaces to tabs", "缩进空格转制表符"),

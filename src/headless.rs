@@ -287,11 +287,12 @@ COMMAND --help (or -h) prints only that command's part of this help;
         comes last.
   uniq [-c] FILE [-o OUT]
         Each line once, sorted; with -c, count<TAB>line, most frequent first.
-  transform --op upper|lower|title|numbers|noblanks|trim|ansi|tabs|untabs FILE [-o OUT]
-        The file in UPPERCASE or lowercase, with each word capitalised, its
-        line numbers filled as a series rising from the first, blank lines
-        dropped, trailing white space trimmed, ANSI colour escapes removed,
-        tabs as spaces or leading spaces as tabs (width 4), streamed.
+  transform --op upper|lower|title|toggle|numbers|noblanks|trim|ansi|tabs|untabs FILE [-o OUT]
+        The file in UPPERCASE or lowercase, with each word capitalised, every
+        letter's case flipped, its line numbers filled as a series rising
+        from the first, blank lines dropped, trailing white space trimmed,
+        ANSI colour escapes removed, tabs as spaces or leading spaces as
+        tabs (width 4), streamed.
   hash [--algo sha224|sha256|sha384|sha512|all] FILE...
         The SHA-2 digest of each file as the tools write it: the hex, two
         spaces and the name, the shape shasum prints, so a quoted checksum
@@ -5699,16 +5700,22 @@ fn cmd_transform(args: &[String], out: &mut dyn Write) -> Res<i32> {
         Some("title") => Op::TitleCase,
         Some("numbers") => Op::FillNumbers,
         Some("noblanks") => Op::DropBlankLines,
+        Some("toggle") => Op::ToggleCase,
         Some("trim") => Op::TrimTrailing,
         Some("tabs") => Op::TabsToSpaces,
         Some("ansi") => Op::StripAnsi,
         Some("untabs") => Op::SpacesToTabs,
         Some(o) => {
             return fail(format!(
-                "unknown --op {o} (upper|lower|title|numbers|noblanks|trim|ansi|tabs|untabs)"
+                "unknown --op {o} \
+                 (upper|lower|title|numbers|noblanks|toggle|trim|ansi|tabs|untabs)"
             ))
         }
-        None => return fail("give --op upper|lower|title|numbers|noblanks|trim|ansi|tabs|untabs"),
+        None => {
+            return fail(
+                "give --op upper|lower|title|numbers|noblanks|toggle|trim|ansi|tabs|untabs",
+            );
+        }
     };
     text_op(file, op, a.opt(&["-o", "--output"]), out)
 }
@@ -10130,6 +10137,11 @@ mod tests {
         // Noblanks drops the empty and whitespace-only lines a paste leaves behind.
         let l = file(&d, "l.txt", b"a\n\n  \nb\n");
         assert_eq!(run_args(&["transform", "--op", "noblanks", &l]).1, "a\nb\n");
+        // Toggle swaps every letter's case, the fourth corner of the Convert family.
+        assert_eq!(
+            run_args(&["transform", "--op", "toggle", &t]).1,
+            "hELLO\tWORLD  \nsECOND\n"
+        );
         assert_eq!(run_args(&["transform", "--op", "sort", &t]).0, 2);
         let j = file(&d, "j.json", b"{\"a\": [1, {\"b\": null}]}\n");
         assert_eq!(

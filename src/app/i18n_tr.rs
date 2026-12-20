@@ -113,6 +113,7 @@ pub static TR: &[(&str, &str)] = &[
     ("UPPERCASE", "BÜYÜK HARF"),
     ("lowercase", "küçük harf"),
     ("Capitalise words", "Kelimeleri büyük harfle başlat"),
+    ("Toggle case", "Büyük/küçük harfi çevir"),
     ("Trim trailing whitespace", "Sondaki boşlukları kırp"),
     ("Tabs to spaces", "Sekmeleri boşluğa çevir"),
     ("Indentation spaces to tabs", "Girinti boşluklarını sekmeye çevir"),

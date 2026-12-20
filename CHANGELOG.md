@@ -7,6 +7,14 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Toggle case** (**Edit → Text → Convert the selection → Toggle case**, the right-click
+  menu's same row, and `bigtext-cli transform --op toggle` on a file): upper letters fall and
+  lower ones climb, letter by letter — UltraEdit's Convert inverse, for the shouty line and
+  the heading that lost its caps, with the whole document taken when nothing is selected the
+  way UPPERCASE takes it. For ordinary text the swap is its own inverse, so the row is safe
+  to hit twice; `ß` is the one letter that grows on the way up and shrinks back on the way
+  down. The op streams window by window like the other case changes, and a self-test step
+  runs it over a file and takes it back with one undo.
 - **Remove blank lines** (**Edit → Text → Sort lines → Remove blank lines**, the right-click
   menu's same group, and `bigtext-cli transform --op noblanks` on a file): the lines that
   carry nothing — or only spaces and tabs — go out in one pass, which is UltraEdit's Delete

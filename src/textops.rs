@@ -23,6 +23,8 @@ pub enum Op {
     Lower,
     /// Each word's first letter upper and the rest lower, the title casing Multi-Rename offers.
     TitleCase,
+    /// Upper goes lower and lower goes upper, the letter by letter swap of UltraEdit's Convert.
+    ToggleCase,
     /// Renumber the first number of each line as a rising series from the first line's own:
     /// the column editor's increment of EmEditor and UltraEdit, one pass over the text.
     FillNumbers,
@@ -51,7 +53,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 27] = [
+    pub const ALL: [Op; 28] = [
         Op::SortAsc,
         Op::SortDesc,
         Op::SortNumeric,
@@ -61,6 +63,7 @@ impl Op {
         Op::Upper,
         Op::Lower,
         Op::TitleCase,
+        Op::ToggleCase,
         Op::FillNumbers,
         Op::DropBlankLines,
         Op::TrimTrailing,
@@ -92,6 +95,7 @@ impl Op {
             Op::Upper => "UPPERCASE",
             Op::Lower => "lowercase",
             Op::TitleCase => "Capitalise words",
+            Op::ToggleCase => "Toggle case",
             Op::FillNumbers => "Renumber lines 1, 2, 3…",
             Op::DropBlankLines => "Remove blank lines",
             Op::TrimTrailing => "Trim trailing whitespace",
@@ -293,6 +297,17 @@ pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
         Op::Upper => text.to_uppercase(),
         Op::Lower => text.to_lowercase(),
         Op::TitleCase => crate::rename::Case::Title.apply(text),
+        Op::ToggleCase => {
+            let mut out = String::with_capacity(text.len());
+            for c in text.chars() {
+                if c.is_uppercase() {
+                    out.extend(c.to_lowercase());
+                } else {
+                    out.extend(c.to_uppercase());
+                }
+            }
+            out
+        }
         Op::FillNumbers => fill_lines(text, &mut None),
         Op::DropBlankLines => {
             let v: Vec<&str> = lines
@@ -578,6 +593,7 @@ impl Op {
             Op::Upper
                 | Op::Lower
                 | Op::TitleCase
+                | Op::ToggleCase
                 | Op::TrimTrailing
                 | Op::FillNumbers
                 | Op::DropBlankLines
@@ -814,6 +830,24 @@ mod tests {
             "Macos Hello-World 42x"
         );
         assert_eq!(apply(Op::TitleCase, "straße", 4).unwrap(), "Straße");
+        // The swap is per letter: what was upper falls, everything else climbs.
+        assert_eq!(
+            apply(Op::ToggleCase, "Hello World", 4).unwrap(),
+            "hELLO wORLD"
+        );
+        // The sharp s climbs to two letters and falls back as one pair.
+        assert_eq!(apply(Op::ToggleCase, "ßx", 4).unwrap(), "SSX");
+        assert_eq!(apply(Op::ToggleCase, "SS", 4).unwrap(), "ss");
+        // Two swaps are the identity for ordinary text, which is why the menu row is safe to hit.
+        assert_eq!(
+            apply(
+                Op::ToggleCase,
+                &apply(Op::ToggleCase, "Hello World", 4).unwrap(),
+                4
+            )
+            .unwrap(),
+            "Hello World"
+        );
         assert_eq!(
             apply(Op::TabsToSpaces, "\tx\n ab\tc", 4).unwrap(),
             "    x\n ab c"

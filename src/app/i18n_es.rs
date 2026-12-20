@@ -113,6 +113,7 @@ pub static ES: &[(&str, &str)] = &[
     ("UPPERCASE", "MAYÚSCULAS"),
     ("lowercase", "minúsculas"),
     ("Capitalise words", "Mayúscula en cada palabra"),
+    ("Toggle case", "Invertir mayúsculas y minúsculas"),
     ("Trim trailing whitespace", "Quitar espacios finales"),
     ("Tabs to spaces", "Tabulaciones a espacios"),
     ("Indentation spaces to tabs", "Espacios de sangría a tabulaciones"),

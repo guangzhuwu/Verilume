@@ -113,6 +113,7 @@ pub static DE: &[(&str, &str)] = &[
     ("UPPERCASE", "GROSSBUCHSTABEN"),
     ("lowercase", "kleinbuchstaben"),
     ("Capitalise words", "Anfangsbuchstaben groß"),
+    ("Toggle case", "Groß-/Kleinschreibung umkehren"),
     ("Trim trailing whitespace", "Leerzeichen am Zeilenende entfernen"),
     ("Tabs to spaces", "Tabulatoren in Leerzeichen"),
     ("Indentation spaces to tabs", "Einrückungs-Leerzeichen in Tabulatoren"),
