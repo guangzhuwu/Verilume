@@ -45,6 +45,8 @@ pub enum Op {
     JsonMinify,
     /// Each line once with how many times it occurs, most frequent first (opens a new table).
     CountDuplicates,
+    /// Each word once with how many times it occurs, most frequent first (opens a new table).
+    CountWords,
     B64Decode,
     B64Encode,
     UrlDecode,
@@ -58,7 +60,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 30] = [
+    pub const ALL: [Op; 31] = [
         Op::SortAsc,
         Op::SortDesc,
         Op::SortNumeric,
@@ -67,6 +69,7 @@ impl Op {
         Op::Reverse,
         Op::Unique,
         Op::CountDuplicates,
+        Op::CountWords,
         Op::Upper,
         Op::Lower,
         Op::TitleCase,
@@ -101,6 +104,7 @@ impl Op {
             Op::Reverse => "Reverse line order",
             Op::Unique => "Remove duplicate lines",
             Op::CountDuplicates => "Count duplicate lines…",
+            Op::CountWords => "Count words…",
             Op::Upper => "UPPERCASE",
             Op::Lower => "lowercase",
             Op::TitleCase => "Capitalise words",
@@ -156,6 +160,7 @@ impl Op {
                 | Op::Reverse
                 | Op::Unique
                 | Op::CountDuplicates
+                | Op::CountWords
                 | Op::FillNumbers
                 | Op::DropBlankLines
         )
@@ -317,6 +322,28 @@ pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
                 trailing,
             )
         }
+        Op::CountWords => {
+            let mut counts: Vec<(String, usize)> = Vec::new();
+            let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+            for w in words_of(text) {
+                match at.get(&w) {
+                    Some(&i) => counts[i].1 += 1,
+                    None => {
+                        at.insert(w.clone(), counts.len());
+                        counts.push((w, 1));
+                    }
+                }
+            }
+            counts.sort_by_key(|c| std::cmp::Reverse(c.1));
+            join(
+                &counts
+                    .iter()
+                    .map(|(w, n)| format!("{n}\t{w}"))
+                    .collect::<Vec<_>>(),
+                eol,
+                trailing,
+            )
+        }
         Op::Upper => text.to_uppercase(),
         Op::Lower => text.to_lowercase(),
         Op::TitleCase => crate::rename::Case::Title.apply(text),
@@ -402,6 +429,50 @@ pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
         _ => String::from_utf8(codec_apply(op, text)?)
             .map_err(|_| "The result is not text.".to_string())?,
     })
+}
+
+/// Words in `text`, lowercased so that `And` and `and` answer as one word: runs of letters and
+/// digits that may carry an apostrophe or a hyphen between them and a comma between digits, the
+/// way a word processor counts `don't`, `state-of-the-art` and `10,000` as one word each.
+pub fn words_of(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut prev: Option<char> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_alphanumeric() {
+            word.push(c);
+            prev = Some(c);
+            continue;
+        }
+        let joins = match c {
+            '\'' | '-' => {
+                !word.is_empty()
+                    && prev.is_some_and(|p| p.is_alphanumeric())
+                    && chars.peek().is_some_and(|n| n.is_alphanumeric())
+            }
+            ',' => {
+                prev.is_some_and(|p| p.is_ascii_digit())
+                    && chars.peek().is_some_and(|n| n.is_ascii_digit())
+            }
+            _ => false,
+        };
+        if joins {
+            word.push(c);
+            prev = Some(c);
+            continue;
+        }
+        if !word.is_empty() {
+            out.push(std::mem::take(&mut word).to_lowercase());
+        }
+        prev = Some(c);
+    }
+    // A joiner is taken into a word only when a letter followed it, so whatever is left over
+    // here already ends in a letter or a digit and needs no trimming of its own.
+    if !word.is_empty() {
+        out.push(word.to_lowercase());
+    }
+    out
 }
 
 /// Lines of `text` in the order `spec` gives them, with its own line breaks kept. The comparison is
@@ -825,6 +896,34 @@ mod tests {
             "a\nb\nc\n"
         );
         assert_eq!(apply(Op::TrimTrailing, "a  \nb\t\n", 4).unwrap(), "a\nb\n");
+    }
+
+    #[test]
+    fn counting_words_holds_apostrophes_dashes_and_digit_commas() {
+        assert_eq!(
+            words_of("Don't state-of-the-art 10,000 ART art a - b 42, '' end."),
+            [
+                "don't",
+                "state-of-the-art",
+                "10,000",
+                "art",
+                "art",
+                "a",
+                "b",
+                "42",
+                "end"
+            ]
+        );
+    }
+
+    #[test]
+    fn counting_words_orders_by_occurrences_most_first() {
+        assert_eq!(apply(Op::CountWords, "a b a\n", 4).unwrap(), "2\ta\n1\tb\n");
+        assert_eq!(
+            apply(Op::CountWords, "Don't DON'T x", 4).unwrap(),
+            "2\tdon't\n1\tx"
+        );
+        assert_eq!(apply(Op::CountWords, "!!!", 4).unwrap(), "");
     }
 
     #[test]

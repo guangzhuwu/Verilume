@@ -51,6 +51,9 @@ pub struct SortSpec {
     pub mode: SortMode,
     /// Counts as UTF-8 CSV (`count,line` with a header) rather than `count<TAB>line`.
     pub counts_csv: bool,
+    /// What the counted column is called in that header, "line" when left alone. The word listing
+    /// sets "word"; nothing about the counting or the quoting changes, only the heading word.
+    pub count_label: Option<&'static str>,
     /// By one field of each line rather than by the whole line, which is what turns a sort of log and
     /// listing text into ordering by the column that matters. Equal keys still fall back to the whole
     /// line, and a line that has no such field goes last rather than being guessed at.
@@ -429,7 +432,8 @@ fn sort_runs(
         p.set_total(buf.len());
     }
     if spec.counts_csv {
-        out.write_all(b"count,line\n")?;
+        let label = spec.count_label.unwrap_or("line");
+        out.write_all(format!("count,{label}\n").as_bytes())?;
     } else {
         let bom = buf
             .read(0..codec.bom_len as u64)
@@ -672,6 +676,17 @@ mod tests {
                 run
             )
             .starts_with("count,line\n2,\"b,1\"\n1,a\n"));
+            assert!(sorted(
+                "b,1\na\nb,1\n",
+                SortSpec {
+                    mode: SortMode::Count,
+                    counts_csv: true,
+                    count_label: Some("word"),
+                    ..Default::default()
+                },
+                run
+            )
+            .starts_with("count,word\n2,\"b,1\"\n1,a\n"));
         }
     }
 

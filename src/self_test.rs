@@ -5658,6 +5658,53 @@ impl SelfTest {
             }),
         );
         s(
+            "Count words opens a table of word frequencies, most frequent first",
+            Box::new(|app, c| {
+                use bigtext::textops::Op;
+                let name = "wordfreq.txt";
+                if c.first() {
+                    std::fs::write(c.file(name), "The cat, the dog\nthe CAT don't\n").ok();
+                    app.open_path(c.file(name));
+                    return Step::Wait;
+                }
+                if c.mark == 0 {
+                    if !wait_ready(app) {
+                        return Step::Wait;
+                    }
+                    app.text_op(Op::CountWords);
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let Some(i) = app
+                    .docs
+                    .iter()
+                    .position(|d| d.title == "Word counts of wordfreq.txt" && d.is_ready())
+                else {
+                    return if c.waited() > Duration::from_secs(8) {
+                        // A failing table step must still hand the later steps back a clean
+                        // screen, or they measure their own work on the wrong document.
+                        for i in (0..app.docs.len()).rev() {
+                            if app.docs[i].title == name
+                                || app.docs[i].title == "Word counts of wordfreq.txt"
+                            {
+                                let id = app.docs[i].id;
+                                app.close_tab(id, true);
+                            }
+                        }
+                        Step::Fail("no word counts table".into())
+                    } else {
+                        Step::Wait
+                    };
+                };
+                app.active = i;
+                let t = text(app);
+                check(
+                    t == "count,word\n3,the\n2,cat\n1,dog\n1,don't\n" && doc(app).table,
+                    format!("{t:?}"),
+                )
+            }),
+        );
+        s(
             "Remove duplicate lines on 69 MB: sorted on disk through temporary runs",
             Box::new(|app, c| {
                 if c.first() {

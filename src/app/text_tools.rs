@@ -223,6 +223,10 @@ impl BigTextApp {
             self.count_duplicates();
             return;
         }
+        if op == Op::CountWords {
+            self.count_words();
+            return;
+        }
         let range = match (s == e, op.is_codec_op()) {
             (false, _) => s..e,
             (true, false) => d.min_caret()..d.buf.len(),
@@ -559,6 +563,119 @@ impl BigTextApp {
                 }
             },
         );
+    }
+
+    /// Word counts: each word of the document with how often it appears, most frequent first, in
+    /// a new table. The same engine that counts lines counts the words, once they are written out
+    /// one to a line, so a document of any size is answered at once.
+    pub(crate) fn count_words(&mut self) {
+        let Some(d) = self.docs.get(self.active) else {
+            return;
+        };
+        if !d.is_ready() {
+            return;
+        }
+        let (snap, title) = (
+            d.buf.snapshot(),
+            trf("Word counts of {name}", &[("name", &d.title)]),
+        );
+        let words = bigtext::decompress::temp_file("words.txt");
+        let target = bigtext::decompress::temp_file("word-counts.csv");
+        self.spawn_task(tr("Counting words").into(), move |progress, cancel| {
+            use std::io::Write;
+            let res = (|| -> std::io::Result<Option<u64>> {
+                if let Some(dir) = words.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                if let Some(dir) = target.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                progress.set_total(snap.len());
+                // Whole lines are what a window is cut at, and a word cannot cross one, so no
+                // window splits a word.
+                let codec = snap.codec;
+                let unit = codec.unit();
+                let mut out = std::io::BufWriter::new(std::fs::File::create(&words)?);
+                let mut pos = 0u64;
+                while pos < snap.len() {
+                    if cancel.is_cancelled() {
+                        return Ok(None);
+                    }
+                    let end = (pos + (1 << 20)).min(snap.len());
+                    let bytes = snap
+                        .read(pos..end)
+                        .ok_or_else(|| std::io::Error::other(tr("Could not read the document.")))?;
+                    let cut = if end == snap.len() {
+                        bytes.len()
+                    } else {
+                        match codec.rfind_nl(&bytes, pos) {
+                            Some(i) => i + unit,
+                            None => {
+                                return Err(std::io::Error::new(
+                                    std::io::ErrorKind::InvalidData,
+                                    "One line is longer than a megabyte.",
+                                ));
+                            }
+                        }
+                    };
+                    for w in bigtext::textops::words_of(&codec.decode_lossy(&bytes[..cut])) {
+                        writeln!(out, "{w}")?;
+                    }
+                    pos += cut as u64;
+                    progress.set_done(pos);
+                }
+                out.flush()?;
+                drop(out);
+                // The words file is now the document, and the counting is the engine's.
+                let src = std::sync::Arc::new(bigtext::file::Source::open(
+                    &words,
+                    bigtext::file::OpenMode::Auto,
+                )?);
+                let len = src.len();
+                let buf = bigtext::text::TextBuf::new(
+                    src,
+                    bigtext::index::LineIndex::new(len),
+                    bigtext::encoding::Codec::utf8(),
+                );
+                let snap = buf.snapshot();
+                progress.set_done(0);
+                let mut w = std::io::BufWriter::new(std::fs::File::create(&target)?);
+                let spec = bigtext::extsort::SortSpec {
+                    mode: bigtext::extsort::SortMode::Count,
+                    counts_csv: true,
+                    count_label: Some("word"),
+                    ..Default::default()
+                };
+                let n =
+                    bigtext::extsort::sort_to(&snap, spec, b"\n", &mut w, cancel, Some(progress))?;
+                w.flush()?;
+                drop(w);
+                std::fs::remove_file(&words).ok();
+                Ok(n)
+            })();
+            match res {
+                Ok(Some(n)) => {
+                    super::tasks::TaskOutcome::TempTable(Box::new(super::tasks::TempTable {
+                        path: target,
+                        title,
+                        message: trf(
+                            "{n} different words, most frequent first.",
+                            &[("n", &super::filter_panel::fmt_count(n))],
+                        ),
+                    }))
+                }
+                Ok(None) => {
+                    bigtext::decompress::remove_temp(&target);
+                    bigtext::decompress::remove_temp(&words);
+                    super::tasks::TaskOutcome::Cancelled
+                }
+                Err(e) => {
+                    bigtext::decompress::remove_temp(&target);
+                    bigtext::decompress::remove_temp(&words);
+                    super::tasks::TaskOutcome::Failed(e.to_string())
+                }
+            }
+        });
     }
 }
 

@@ -247,6 +247,9 @@ keyboard shortcuts.
 - **Sorting files of any size**: with nothing selected, Sort lines and Remove duplicate lines on a
   document over 64 MB sort it through temporary runs and a k-way merge and replace it on disk;
   **Count duplicate lines…** opens each line with its count, most frequent first, as a table.
+  **Count words…** writes the document's words out one to a line, folded to lowercase so
+  `And` counts with `and`, and hands them to the same engine: the table names each word
+  with its count, most frequent first.
   `bigtext-cli sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]]` and
   `uniq [-c]` do the same. **-k** orders
   each line by one column instead of by its first byte, which is the whole point of sorting a log or a

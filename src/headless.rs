@@ -5652,6 +5652,7 @@ fn cmd_sort(args: &[String], out: &mut dyn Write, uniq: bool) -> Res<i32> {
         length: a.flag(&["--length"]),
         mode,
         counts_csv: false,
+        count_label: None,
         key: column,
     };
     let (buf, det) = open(Path::new(file))?;

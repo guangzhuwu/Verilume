@@ -7,6 +7,12 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Count words…** (**Edit → Text → Sort lines**, the right-click menu's same group): the
+  document's words — runs of letters and digits that may carry an apostrophe, a hyphen or a
+  comma between digits inside, so `don't`, `state-of-the-art` and `10,000` are one word each
+  the way a word processor counts — are written out one to a line and handed to the very
+  engine that counts duplicate lines, which answers a table of each word with its count, most
+  frequent first, for a document of any size. Case is folded: `And` and `and` are one word.
 - **Sort lines short → long and long → short** (**Edit → Text → Sort lines**, the right-click
   menu's same group): the fewest characters first, or the most — the length key of EmEditor's
   sort dialog and the most installed of VS Code's sort extensions, for the text whose
