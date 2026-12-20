@@ -238,7 +238,8 @@ impl BigTextApp {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        let moved = self.rename_list(ui, &self.ren.rows, &font, base.as_deref());
+                        let moved =
+                            self.rename_list(ui, &self.ren.rows, &font, base.as_deref(), &at);
                         for (from, in_run) in moved {
                             self.ren.leave_out(&from, !in_run);
                         }
@@ -331,12 +332,17 @@ impl BigTextApp {
     /// that takes a file out of it by hand. Returns the rows whose tick moved together with what the
     /// tick now says, which the window answers once the list is drawn: the rows are read while the list
     /// stands, and the ticks belong to the app.
+    ///
+    /// `at` is the run the window was asked for, read once for the frame: ordering the whole batch
+    /// is the work behind it, and a batch of twenty thousand names is not something to order twice
+    /// to draw one frame.
     fn rename_list(
         &self,
         ui: &mut egui::Ui,
         rows: &[Row],
         font: &FontId,
         base: Option<&Path>,
+        at: &[usize],
     ) -> Vec<(PathBuf, bool)> {
         let mut moved = Vec::new();
         if rows.is_empty() {
@@ -345,7 +351,7 @@ impl BigTextApp {
             ));
             return moved;
         }
-        if self.ren.todo().is_empty() {
+        if at.is_empty() {
             ui.weak(tr("Nothing to apply."));
         }
         ui.weak(tr("Take the tick off a name to leave that file as it is."));
@@ -386,16 +392,15 @@ impl BigTextApp {
         if at.is_empty() {
             return;
         }
-        let rows = self.ren.rows.clone();
-        let moves = planned(&rows, &at);
+        let moves = planned(&self.ren.rows, &at);
         let Some((applied, stopped)) = self.write_moves(&moves) else {
             return;
         };
         // What the run wrote is what an undo has to go back along, and a run that stopped partway is
         // undoable up to where it stopped.
-        self.ren.last = applied.clone();
-        self.resync_after(&applied);
         let n = applied.len();
+        self.resync_after(&applied);
+        self.ren.last = applied;
         match stopped {
             Some(e) => {
                 self.error = Some(trf(
@@ -476,23 +481,18 @@ impl BigTextApp {
     /// went through would be a second chance to lose a name, so the run says how far it got instead.
     /// `None` means the work never started, with the reason already said.
     fn write_moves(&mut self, moves: &[(PathBuf, PathBuf)]) -> Option<(Moves, Option<String>)> {
+        // The batch read by name once, so that the gathering below asks each open document, folder
+        // and tab about the names that reach it rather than walking the batch per name.
+        let batch = rename::Carried::new(moves);
         // A file open in a tab would be read again from a place it no longer has, so the tabs of
         // everything the moves touch go first and come back afterwards.
-        let mut tabs: Vec<(u64, PathBuf)> = Vec::new();
-        for (from, _) in moves {
-            let found = match self.tabs_under(from) {
-                Ok(v) => v,
-                Err(e) => {
-                    self.error = Some(e);
-                    return None;
-                }
-            };
-            for (id, p) in found {
-                if !tabs.iter().any(|(_, q)| same_path(q, &p)) {
-                    tabs.push((id, p));
-                }
+        let tabs = match self.tabs_under_moves(&batch) {
+            Ok(v) => v,
+            Err(e) => {
+                self.error = Some(e);
+                return None;
             }
-        }
+        };
         for (id, _) in &tabs {
             self.close_tab(*id, true);
         }
@@ -505,9 +505,12 @@ impl BigTextApp {
             }
             applied.push((from.clone(), to.clone()));
         }
-        self.move_expanded(&applied);
+        // Only the names that went through: a run that stopped partway leaves the rest of the batch
+        // standing where it stood, and the tree, the tabs and the plan follow what was written.
+        let done = rename::Carried::new(&applied);
+        self.move_expanded(&done);
         for (_, p) in &tabs {
-            let where_now = rename::follow(p, &applied);
+            let where_now = done.follow(p);
             self.open_path(where_now);
         }
         let mut dirs: Vec<PathBuf> = Vec::new();
@@ -531,18 +534,9 @@ impl BigTextApp {
     /// a place in the list — without this, a file left out on purpose is renamed by the next run
     /// because its parent folder is not where the tick was put.
     fn resync_after(&mut self, applied: &[(PathBuf, PathBuf)]) {
-        self.ren.files = self
-            .ren
-            .files
-            .iter()
-            .map(|p| rename::follow(p, applied))
-            .collect();
-        self.ren.skip = self
-            .ren
-            .skip
-            .iter()
-            .map(|p| rename::follow(p, applied))
-            .collect();
+        let applied = rename::Carried::new(applied);
+        self.ren.files = self.ren.files.iter().map(|p| applied.follow(p)).collect();
+        self.ren.skip = self.ren.skip.iter().map(|p| applied.follow(p)).collect();
         self.ren.seen = None;
     }
 }
@@ -552,16 +546,16 @@ impl BigTextApp {
 /// the time its own turn comes. Nothing is written here — the list is the plan as the folder will hold
 /// it, path by path, which is also what the tabs have to be gathered against.
 fn planned(rows: &[Row], at: &[usize]) -> Moves {
-    let mut moves: Moves = Vec::with_capacity(at.len());
+    let mut batch = rename::Carried::default();
     for &i in at {
-        let from = rename::follow(&rows[i].from, &moves);
+        let from = batch.follow(&rows[i].from);
         let to = from
             .parent()
             .map(|d| d.join(&rows[i].to))
             .unwrap_or_else(|| PathBuf::from(&rows[i].to));
-        moves.push((from, to));
+        batch.add(&from, &to);
     }
-    moves
+    batch.moves().to_vec()
 }
 
 /// Where the batch sits: the folder all the names are under, which may be the folder of one of them

@@ -204,6 +204,9 @@ cargo test --lib update -- --ignored # downloads and unpacks the latest release 
 BIGTEXT_FUZZ_ROUNDS=50 cargo test --release --lib robustness
                                      # random and broken input for the file parsers and compressed
                                      # files, 50 times as many
+cargo test --release --lib bench_a_batch_of_names_costs -- --ignored --nocapture
+                                     # a Rename All batch at 500, 2,000 and 20,000 names: the order
+                                     # the batch is written in, and reading a name back through it
 target/release/bigtext --self-test --report report.txt [--screenshot shots/x.png]
                                      # GUI checks with synthetic mouse/keyboard/clipboard input; PASS/FAIL per check in the report,
                                      # the count on stdout, and a non-zero exit when any check failed

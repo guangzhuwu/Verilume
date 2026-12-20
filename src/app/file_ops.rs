@@ -9,6 +9,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 use bigtext::file::display_path;
 use bigtext::fsops::{Action, Done};
+use bigtext::rename;
 use egui::Key;
 
 use super::i18n::{tr, trf};
@@ -205,6 +206,49 @@ impl BigTextApp {
         Ok(v)
     }
 
+    /// The tabs of every file a whole batch of moves reaches, gathered in one pass over the open
+    /// documents rather than one pass over the documents per name: a batch of ten thousand names
+    /// asking ten thousand times is a hundred million path comparisons inside one frame.
+    ///
+    /// The batch is read the way its names are read afterwards, through [`rename::Carried`]: a move
+    /// reaches a document when its own name or a folder above it stands in the batch.
+    ///
+    /// The order is the one [`Self::tabs_under`] would have answered in for each name in turn,
+    /// because a caller closes these tabs and opens them again in it. The error names the same
+    /// document the asking would have named: the first unsaved one the batch reaches, read against
+    /// the name that reaches it first.
+    pub(crate) fn tabs_under_moves(
+        &self,
+        moves: &rename::Carried,
+    ) -> Result<Vec<(u64, PathBuf)>, String> {
+        let mut found: Vec<(usize, usize)> = Vec::new();
+        for (n, d) in self.docs.iter().enumerate() {
+            if let Some(p) = d.path.as_deref() {
+                if let Some(at) = moves.reaches_at(p) {
+                    found.push((at, n));
+                }
+            }
+        }
+        found.sort_unstable();
+        let mut v: Vec<(u64, PathBuf)> = Vec::with_capacity(found.len());
+        for (_, n) in found {
+            let d = &self.docs[n];
+            let Some(p) = d.path.as_deref() else {
+                continue;
+            };
+            if d.is_modified() {
+                return Err(trf(
+                    "Save or close “{name}” first: it has unsaved changes.",
+                    &[("name", &d.title)],
+                ));
+            }
+            if !v.iter().any(|(_, q)| super::same_path(q, p)) {
+                v.push((d.id, p.to_path_buf()));
+            }
+        }
+        Ok(v)
+    }
+
     /// The side bar shows `dir` again with what changed in it.
     pub(crate) fn reread(&mut self, dir: &Path) {
         self.folder.expanded.insert(dir.to_path_buf());
@@ -262,8 +306,9 @@ impl BigTextApp {
                     return Err(io(e));
                 }
                 // Expanded folders inside a renamed folder stay expanded.
-                self.move_expanded(&[(base.clone(), target.clone())]);
-                self.reopen_tabs(&paths, &[(base.clone(), target.clone())]);
+                let one = [(base.clone(), target.clone())];
+                self.move_expanded(&rename::Carried::new(&one));
+                self.reopen_tabs(&paths, &one);
                 self.reread(&parent);
             }
         }
@@ -393,7 +438,7 @@ impl BigTextApp {
     /// the moved files opened where their files are, and a sentence saying how much happened.
     pub(crate) fn on_file_job(&mut self, j: FileJob) {
         self.file_ops.busy = None;
-        self.move_expanded(&j.done.pairs);
+        self.move_expanded(&rename::Carried::new(&j.done.pairs));
         self.reopen_tabs(&j.tabs, &j.done.pairs);
         for p in &j.parents {
             self.reread(p);
@@ -441,21 +486,21 @@ impl BigTextApp {
     /// Keeps the tree open where it was open when a folder moved. Only folders answer here, and the
     /// rewrite is lexical: the old paths are gone by the time it runs, and a file's path holds no
     /// expanded folder anyway.
-    pub(crate) fn move_expanded(&mut self, moved: &[(PathBuf, PathBuf)]) {
-        for (from, to) in moved {
-            let under: Vec<PathBuf> = self
-                .folder
-                .expanded
-                .iter()
-                .filter(|p| under(p, from))
-                .cloned()
-                .collect();
-            for p in under {
-                self.folder.expanded.remove(&p);
-                if let Ok(rest) = p.strip_prefix(from) {
-                    self.folder.expanded.insert(to.join(rest));
-                }
-            }
+    ///
+    /// The batch is indexed by the names it starts from, so a folder is asked about the moves that
+    /// reach it rather than against every move of it: a side bar with two hundred folders open
+    /// and a batch of twenty thousand names is forty thousand walks otherwise.
+    pub(crate) fn move_expanded(&mut self, moved: &rename::Carried) {
+        let going: Vec<(PathBuf, PathBuf)> = self
+            .folder
+            .expanded
+            .iter()
+            .filter(|p| moved.reaches(p))
+            .map(|p| (p.clone(), moved.follow(p)))
+            .collect();
+        for (from, to) in going {
+            self.folder.expanded.remove(&from);
+            self.folder.expanded.insert(to);
         }
     }
 

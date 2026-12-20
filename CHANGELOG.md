@@ -1078,6 +1078,23 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A batch of names cost the frame the square of the batch**: Rename All read its own run the way
+  a single rename does, name against name — the plan followed every row through the moves already
+  built, the open tabs and the folders of the side bar were asked once per name, and the order the
+  run is written in swept the whole list again for every wave. A shift-click selects a folder list
+  of any length and the list carries no row cap, so a batch is as big as the directory: over 20,000
+  names the walk measured 35,413 ms and a counter rule 5,187 ms for the order, which the window
+  asked twice for every frame it stands in and once more per keystroke of a rule; the 2,000 names a
+  comment in the code weighed came to 368 ms and 55 ms. A batch is indexed by the names it starts
+  from now (`rename::Carried`), so a file, a tab or a folder is read against the names above it
+  rather than against the whole run — 23.8 ms for the same 20,000 — and the order reads each row's
+  chain instead of sweeping the list, answering in 6.1 ms with the sequence the old loop wrote. The
+  answer is proven the same rather than believed: the loop stays in the test module as the measure,
+  360 randomised batches agree with it row for row, and a thousand-name counter and a closed ring
+  are read by hand. What the frame still holds is the filesystem itself — 20,000 renames measured
+  1,191 ms, and the plan's one look at the folder per name 67 ms — which is the batch's own step
+  onto a worker. An ignored bench prints all of these, and the six gates ran clean: 836 lib and 211
+  bin tests, the 423-step GUI suite unseen, clippy and rustfmt without a word.
 - **A command's answer was read on the frame that showed it**: Run command with *Replace* took the
   file the command wrote, turned it to text and back to the document's encoding and spliced it in,
   all of it in the frame the answer landed in. A 60 MiB answer measured 47.1 ms there, of which

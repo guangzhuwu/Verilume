@@ -397,6 +397,14 @@ fn settle(mut rows: Vec<Row>, held: &dyn Fn(&Path) -> bool) -> Vec<Row> {
 /// once whatever held it has been renamed away. A row waits on at most one other row, so a chain
 /// ends where a free name begins and a ring ends nowhere — which is what makes a ring the rows that
 /// cannot be done.
+///
+/// The order is the one a sweep over the list answers with: rows are taken left to right, a row
+/// goes as soon as the name it waits for has been let go, and a name let go earlier in the same
+/// sweep is already gone by the time its turn comes. Reading each row's chain instead of sweeping
+/// the list gives the same sequence — the row is reached in the sweep after the one its waiter
+/// stands in, or in that very sweep when the waiter stands before it — which matters because a
+/// batch where every file takes the next file's name is one chain of ten thousand rows, not ten
+/// thousand passes over ten thousand rows.
 pub fn order(rows: &[Row]) -> Vec<usize> {
     let mut holders: HashMap<(String, String), usize> = HashMap::new();
     for (i, r) in rows.iter().enumerate() {
@@ -417,25 +425,89 @@ pub fn order(rows: &[Row]) -> Vec<usize> {
                 .copied()
         })
         .collect();
-    let mut done = vec![false; rows.len()];
-    let mut out = Vec::with_capacity(rows.len());
-    loop {
-        let mut moved = false;
-        for (i, w) in waits.iter().enumerate() {
-            if done[i] || rows[i].why.is_some() || rows[i].same() {
-                continue;
-            }
-            if w.is_none_or(|j| done[j]) {
-                out.push(i);
-                done[i] = true;
-                moved = true;
-            }
-        }
-        if !moved {
-            break;
+    // Which sweep a row is taken in: `At` counts the sweeps before it, and `Ring` stands for a row
+    // that waits on a ring, directly or through a chain, so is never free.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Rank {
+        Unknown,
+        At(usize),
+        Ring,
+    }
+    let mut rank = vec![Rank::Unknown; rows.len()];
+    for i in 0..rows.len() {
+        if waits[i].is_none() {
+            rank[i] = Rank::At(0);
         }
     }
-    out
+    // Which walk first met a row, which is how a ring is seen without searching the chain for it:
+    // a batch where every name takes the next one's place is walked once, not once per row.
+    let mut met = vec![usize::MAX; rows.len()];
+    for i in 0..rows.len() {
+        if rank[i] != Rank::Unknown {
+            continue;
+        }
+        // The chain from this row outward, ending where a sweep is already known or where the chain
+        // turns back on itself.
+        let mut chain: Vec<usize> = Vec::new();
+        let mut at = i;
+        // Where the chain stops: a row with its sweep, or `None` when it stops in a ring.
+        let mut below: Option<(usize, usize)> = None;
+        let ring = loop {
+            match rank[at] {
+                // Measured by an earlier row of the batch: the chain below it counts up from there.
+                Rank::At(d) => {
+                    below = Some((d, at));
+                    break false;
+                }
+                Rank::Ring => break true,
+                Rank::Unknown => {
+                    if met[at] == i {
+                        break true;
+                    }
+                    met[at] = i;
+                    chain.push(at);
+                    match waits[at] {
+                        Some(j) => at = j,
+                        // The chain ends on a name nobody holds, so this row is taken in the first
+                        // sweep there is.
+                        None => break false,
+                    }
+                }
+            }
+        };
+        if ring {
+            for &x in &chain {
+                rank[x] = Rank::Ring;
+            }
+        } else {
+            for &x in chain.iter().rev() {
+                let d = match waits[x] {
+                    None => 0,
+                    // The waiter is either the row below in the chain or the one the chain stopped
+                    // on; a name the waiter stands behind in the list is only free when the sweep
+                    // comes round again, and one it gave up before this row's turn is free now.
+                    Some(j) => {
+                        let (d, _) = below.expect("the chain was walked to its end");
+                        d + usize::from(j > x)
+                    }
+                };
+                rank[x] = Rank::At(d);
+                below = Some((d, x));
+            }
+        }
+    }
+    let mut taken: Vec<(usize, usize)> = Vec::with_capacity(rows.len());
+    for (i, r) in rows.iter().enumerate() {
+        if r.why.is_none() && !r.same() {
+            if let Rank::At(d) = rank[i] {
+                taken.push((d, i));
+            }
+        }
+    }
+    // Rows of one sweep come out in the order the batch lists them, which is the order a sweep of
+    // the list takes them in.
+    taken.sort_unstable();
+    taken.into_iter().map(|(_, i)| i).collect()
 }
 
 /// The folder a path is in, as a key that only matters within one batch.
@@ -471,6 +543,104 @@ pub fn follow(p: &Path, applied: &[(PathBuf, PathBuf)]) -> PathBuf {
     out
 }
 
+/// A batch of moves that a name can be read against without walking the batch: only the names
+/// standing *above* a file — the folders the batch moved — carry it along, and a file has a handful
+/// of those, so the walk is over its own ancestors rather than over every name the run wrote.
+/// [`follow`] answers the same question for one name at a time, which is what a caller with a short
+/// list wants; this is for the caller with twenty thousand names to write and twenty thousand tabs,
+/// folders and rows to read back through them.
+///
+/// The order the moves were made in is kept because a chain of them matters: renaming `a` to `b`
+/// and then `b` to `c` leaves what stood in `a` at `c`, and reading the second move before the
+/// first would leave it at `b`.
+#[derive(Default)]
+pub struct Carried {
+    /// The moves, in the order they were made.
+    moves: Vec<(PathBuf, PathBuf)>,
+    /// Which moves start at a given name. A name can be given up more than once by a batch that
+    /// chains, so each keeps its place rather than being overwritten.
+    at: HashMap<PathBuf, Vec<usize>>,
+}
+
+impl Carried {
+    /// An index over a batch already written, in the order it was written.
+    pub fn new(moves: &[(PathBuf, PathBuf)]) -> Self {
+        let mut out = Carried::default();
+        for (from, to) in moves {
+            out.add(from, to);
+        }
+        out
+    }
+
+    /// The batch, as it stands.
+    pub fn moves(&self) -> &[(PathBuf, PathBuf)] {
+        &self.moves
+    }
+
+    /// Takes one more move, at the end of the order.
+    pub fn add(&mut self, from: &Path, to: &Path) {
+        let i = self.moves.len();
+        self.moves.push((from.to_path_buf(), to.to_path_buf()));
+        self.at.entry(from.to_path_buf()).or_default().push(i);
+    }
+
+    /// Whether the batch starts at `p` or at a folder above it, which is what a caller closing the
+    /// tabs of moved files asks: a file open in a tab would be read again from a place it left.
+    pub fn reaches(&self, p: &Path) -> bool {
+        self.reaches_at(p).is_some()
+    }
+
+    /// The earliest move that starts at `p` or at a folder above it, for a caller that has to visit
+    /// the names in the order a walk over the batch would have found them in.
+    pub fn reaches_at(&self, p: &Path) -> Option<usize> {
+        let mut out: Option<usize> = None;
+        for anc in p.ancestors() {
+            // Each bucket holds the moves that start at one name, in the order they were made.
+            if let Some(&i) = self.at.get(anc).and_then(|v| v.first()) {
+                out = Some(out.map_or(i, |b| b.min(i)));
+            }
+        }
+        out
+    }
+
+    /// Where `p` stands after the batch, applying the moves that reach it in the order they were
+    /// made. The answer is the one [`follow`] gives name by name; a name no move reaches comes
+    /// back as it was given.
+    pub fn follow(&self, p: &Path) -> PathBuf {
+        let mut out = p.to_path_buf();
+        // Moves before this were tried already: one either reaches the name where it stands now or
+        // it does not, and being passed over cannot come true again by itself.
+        let mut next = 0usize;
+        loop {
+            // Of the moves that reach the name as it stands, the earliest made is the one to apply,
+            // which is what reading the batch in order does.
+            let mut best: Option<usize> = None;
+            for anc in out.ancestors() {
+                if let Some(v) = self.at.get(anc) {
+                    for &i in v {
+                        if i >= next && best.is_none_or(|b| i < b) {
+                            best = Some(i);
+                        }
+                    }
+                }
+            }
+            let Some(i) = best else {
+                return out;
+            };
+            next = i + 1;
+            let (from, to) = &self.moves[i];
+            let rest = out.strip_prefix(from).unwrap_or(Path::new(""));
+            // Joined onto nothing, the name the file took is the answer, as in [`follow`]: a
+            // separator left hanging off the end reads as a folder to `rename(2)`.
+            out = if rest.as_os_str().is_empty() {
+                to.clone()
+            } else {
+                to.join(rest)
+            };
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,6 +668,223 @@ mod tests {
 
     fn one(s: Spec, file: &str) -> String {
         name(&s, file, 0).unwrap()
+    }
+
+    /// The order the wave loop wrote, kept as the measure the new one answers to: it sweeps the
+    /// whole batch again for every wave, which is the work `order` no longer does.
+    fn order_by_sweeps(rows: &[Row]) -> Vec<usize> {
+        let mut holders: HashMap<(String, String), usize> = HashMap::new();
+        for (i, r) in rows.iter().enumerate() {
+            if r.why.is_none() && !r.same() {
+                holders.insert((folder_of(&r.from), fold(&name_of(&r.from))), i);
+            }
+        }
+        let waits: Vec<Option<usize>> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                if r.why.is_some() || r.same() {
+                    return None;
+                }
+                holders
+                    .get(&(folder_of(&r.from), fold(&r.to)))
+                    .filter(|j| **j != i)
+                    .copied()
+            })
+            .collect();
+        let mut done = vec![false; rows.len()];
+        let mut out = Vec::with_capacity(rows.len());
+        loop {
+            let mut moved = false;
+            for (i, w) in waits.iter().enumerate() {
+                if done[i] || rows[i].why.is_some() || rows[i].same() {
+                    continue;
+                }
+                if w.is_none_or(|j| done[j]) {
+                    out.push(i);
+                    done[i] = true;
+                    moved = true;
+                }
+            }
+            if !moved {
+                return out;
+            }
+        }
+    }
+
+    fn row(from: &str, to: &str, why: Option<Why>) -> Row {
+        Row {
+            from: PathBuf::from("/d").join(from),
+            to: to.into(),
+            why,
+        }
+    }
+
+    /// Names shuffled into the places of other names, which is where chains, rings and rows that
+    /// stand aside all turn up: a chain of three, a pair swapping, a name that takes its own place
+    /// and one the batch refused.
+    fn shuffled(trial: usize, n: usize) -> Vec<Row> {
+        let names: Vec<String> = (0..n).map(|i| format!("n{i:03}")).collect();
+        let mut rng = 0x2545f491u64.wrapping_mul(trial as u64 + 1);
+        let mut roll = move || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            (rng >> 33) as usize
+        };
+        names
+            .iter()
+            .map(|from| {
+                let pick = roll() % n;
+                let why = if pick % 11 == 3 {
+                    Some(Why::Exists)
+                } else {
+                    None
+                };
+                row(from, &names[pick], why)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_sweeps_answer_the_same_as_a_pass_per_sweep_did() {
+        for trial in 0..60 {
+            for n in [1usize, 2, 3, 6, 17, 40] {
+                let rows = shuffled(trial * 7 + n, n);
+                assert_eq!(
+                    order(&rows),
+                    order_by_sweeps(&rows),
+                    "trial {trial} over {n} names: {}",
+                    rows.iter()
+                        .map(|r| format!("{}>{}{:?})", r.from.display(), r.to, r.why))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_chain_as_long_as_the_batch_is_answered_name_by_name() {
+        // A counter over these files leaves each one taking the next one's name, so the batch is
+        // one chain of a thousand waves. The order still has to say every name, starting where a
+        // free name stands, which is the shape a per-wave order spends a thousand passes on.
+        let n = 1000usize;
+        let rows: Vec<Row> = (0..n)
+            .map(|i| row(&format!("{i:04}.jpg"), &format!("{:04}.jpg", i + 1), None))
+            .collect();
+        let at = order(&rows);
+        assert_eq!(at.len(), n);
+        assert_eq!(at.first(), Some(&(n - 1)), "the free name goes first");
+        assert_eq!(at.last(), Some(&0), "the name nobody takes goes last");
+        assert_eq!(at, order_by_sweeps(&rows));
+        // A ring closes the chain, and the rows below a ring never get their turn either.
+        let mut ringed = rows.clone();
+        ringed[n - 1].to = "0000.jpg".into();
+        let at = order(&ringed);
+        assert!(at.is_empty(), "nothing can start: {at:?}");
+        assert_eq!(at, order_by_sweeps(&ringed));
+    }
+
+    /// [`follow`] read name by name, kept as the measure the indexed answer is held to.
+    fn walked(p: &Path, moves: &[(PathBuf, PathBuf)]) -> PathBuf {
+        follow(p, moves)
+    }
+
+    #[test]
+    fn a_batch_indexed_by_name_follows_the_names_the_same_way() {
+        // Names a batch moves, some of them folders, so that a probe can stand under a move as well
+        // as be one, and the paths that are not in the batch at all.
+        let extra = [
+            "/d/a/b/c/d.txt",
+            "/elsewhere/x",
+            "/d/old/x/y/deep.txt",
+            "/d",
+            "/",
+        ];
+        let cases: &[&[&str]] = &[
+            &["/d/a.txt", "/d/b.txt", "/d/deep/c.txt"],
+            &["/d/old", "/d/old/x", "/d/old/x/y"],
+            &["/d/one", "/d/two", "/d/three", "/d"],
+            &["/d/a", "/d/a/b", "/d/a/b/c", "/d/z"],
+        ];
+        for shape in cases {
+            // Each name takes the place of the next, so every one of them is under some other move.
+            let moves: Vec<(PathBuf, PathBuf)> = shape
+                .iter()
+                .enumerate()
+                .map(|(i, from)| {
+                    let to = shape[(i + 1) % shape.len()];
+                    (
+                        PathBuf::from(*from),
+                        PathBuf::from(to).with_extension("moved"),
+                    )
+                })
+                .collect();
+            let carried = Carried::new(&moves);
+            let mut probes: Vec<String> = extra.iter().map(|p| (*p).to_string()).collect();
+            for (from, to) in &moves {
+                probes.push(from.to_string_lossy().into_owned());
+                probes.push(to.to_string_lossy().into_owned());
+            }
+            for probe in probes {
+                let p = Path::new(&probe);
+                assert_eq!(carried.follow(p), walked(p, &moves), "{probe}");
+                assert_eq!(
+                    carried.reaches_at(p),
+                    moves
+                        .iter()
+                        .position(|(f, _)| p == f.as_path() || p.starts_with(f)),
+                    "reaches_at {probe}"
+                );
+                assert_eq!(
+                    carried.reaches(p),
+                    moves
+                        .iter()
+                        .any(|(f, _)| p == f.as_path() || p.starts_with(f)),
+                    "reaches {probe}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_given_up_twice_counts_from_the_first_giving() {
+        // A batch that moves the same name twice is a plan two rows made against one another; the
+        // walk over it applies the moves in the order they stand in.
+        let moves = vec![
+            (PathBuf::from("/d/a"), PathBuf::from("/d/b")),
+            (PathBuf::from("/d/a"), PathBuf::from("/d/c")),
+        ];
+        let carried = Carried::new(&moves);
+        assert_eq!(carried.reaches_at(Path::new("/d/a/x.txt")), Some(0));
+        assert_eq!(
+            carried.follow(Path::new("/d/a/x.txt")),
+            PathBuf::from("/d/b/x.txt")
+        );
+        assert_eq!(carried.follow(Path::new("/d/a")), PathBuf::from("/d/b"));
+        for probe in ["/d/a", "/d/a/x.txt", "/d/b/x.txt", "/d/other"] {
+            let p = Path::new(probe);
+            assert_eq!(carried.follow(p), walked(p, &moves), "{probe}");
+        }
+    }
+
+    #[test]
+    fn a_batch_grown_one_name_at_a_time_follows_the_same_way() {
+        let shape = ["/d/old", "/d/old/in", "/d/old/in/deep", "/d/other"];
+        let mut carried = Carried::default();
+        let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for (i, from) in shape.iter().enumerate() {
+            let to = PathBuf::from(format!("/d/take-{i}"));
+            // What the caller sees of the batch so far is what an unindexed walk sees.
+            for probe in shape.iter().chain(["/d/old/in/deep/x.txt"].iter()) {
+                let p = Path::new(probe);
+                assert_eq!(carried.follow(p), walked(p, &moves), "{probe} at {i}");
+            }
+            carried.add(Path::new(from), &to);
+            moves.push((PathBuf::from(*from), to));
+        }
+        assert_eq!(carried.moves(), moves.as_slice());
     }
 
     #[test]
@@ -808,5 +1195,126 @@ mod tests {
             follow(Path::new("/d/other.md"), &applied),
             PathBuf::from("/d/other.md")
         );
+    }
+
+    /// What a batch of names costs the pieces that run in a frame. `plan` asks the folder what it
+    /// holds, so it walks the disk once per name; the window asks for `order` twice a frame; and a
+    /// write reads every name through the names it already moved. The chained case is the one a
+    /// counter makes, where each file takes the name of the next, because that is also the shape
+    /// where a wave-by-wave order has as many waves as it has names.
+    ///
+    /// `cargo test --release --lib bench_a_batch_of_names_costs -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bench_a_batch_of_names_costs() {
+        use std::time::Instant;
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+        for n in [500usize, 2_000, 20_000] {
+            let dir = tempfile::tempdir().unwrap();
+            let held = |p: &Path| p.exists();
+            let write = |names: &[String]| -> Vec<PathBuf> {
+                let v: Vec<PathBuf> = names.iter().map(|s| dir.path().join(s)).collect();
+                for p in &v {
+                    std::fs::write(p, b"x").unwrap();
+                }
+                v
+            };
+
+            // Names that each land somewhere free: the common case of putting a word in front.
+            let flat: Vec<String> = (0..n).map(|i| format!("photo-{i:05}.jpg")).collect();
+            let paths = write(&flat);
+            let spec = Spec {
+                prefix: "new-".into(),
+                ..Default::default()
+            };
+            let t = Instant::now();
+            let rows = plan(&spec, &paths, &held);
+            let plan_flat = t.elapsed().as_secs_f64() * 1000.0;
+            let t = Instant::now();
+            let at = order(&rows);
+            let order_flat = ms(t);
+            // The same order the wave loop reads: the reference, kept in the test module.
+            let t = Instant::now();
+            let was = order_by_sweeps(&rows);
+            let waves_flat = ms(t);
+            assert_eq!(at, was);
+
+            // The writes as the folder answers them, which is the part no index of names removes.
+            let t = Instant::now();
+            let mut made = 0usize;
+            for &i in &at {
+                let r = &rows[i];
+                if std::fs::rename(&r.from, r.place()).is_ok() {
+                    made += 1;
+                }
+            }
+            let write = ms(t);
+            // The same count of names under a counter, which chains them one into the next.
+            let dir2 = tempfile::tempdir().unwrap();
+            let lined: Vec<String> = (0..n).map(|i| format!("{:05}.jpg", i + 1)).collect();
+            let chain: Vec<PathBuf> = lined.iter().map(|s| dir2.path().join(s)).collect();
+            for p in &chain {
+                std::fs::write(p, b"x").unwrap();
+            }
+            let num = Spec {
+                regex: true,
+                find: r"^\d+".into(),
+                with: "{n}".into(),
+                count: Some(Count {
+                    start: 2,
+                    step: 1,
+                    width: 5,
+                }),
+                ..Default::default()
+            };
+            let t = Instant::now();
+            let moved = plan(&num, &chain, &held);
+            let plan_chain = ms(t);
+            let t = Instant::now();
+            let done = order(&moved);
+            let order_chain = ms(t);
+            let t = Instant::now();
+            let was = order_by_sweeps(&moved);
+            let waves_chain = ms(t);
+            assert_eq!(done, was);
+
+            // What a write does per name over the names it already wrote, which is both the plan
+            // the run carries out and the ledger an undo reads back through: [`follow`] one name
+            // at a time against the batch, and [`Carried`], which reads the folders above it.
+            let pairs: Vec<(PathBuf, PathBuf)> = rows
+                .iter()
+                .filter(|r| !r.same() && r.why.is_none())
+                .map(|r| (r.from.clone(), r.place()))
+                .collect();
+            let t = Instant::now();
+            let mut walked = 0usize;
+            for r in &rows {
+                let where_now = follow(&r.from, &pairs);
+                walked += usize::from(!where_now.as_os_str().is_empty());
+            }
+            let walk = ms(t);
+            let t = Instant::now();
+            let carried = Carried::new(&pairs);
+            let mut indexed = 0usize;
+            for r in &rows {
+                let where_now = carried.follow(&r.from);
+                indexed +=
+                    usize::from(carried.reaches(&r.from) && !where_now.as_os_str().is_empty());
+            }
+            let index = ms(t);
+            assert_eq!(indexed, walked);
+
+            println!(
+                "N={n}: plan flat {plan_flat:.1} ms (order {order_flat:.1} against {waves_flat:.1} \
+                 the waves used to take); plan chained {plan_chain:.1} ms, order chained \
+                 {order_chain:.1} against {waves_chain:.1} ms for {} of {} rows; follow {n} names \
+                 over {} moves {walk:.1} ms against the index's {index:.1} ms ({} rows carried); \
+                 {made} renames on disk {write:.1} ms",
+                done.len(),
+                at.len(),
+                pairs.len(),
+                walked,
+            );
+        }
     }
 }
