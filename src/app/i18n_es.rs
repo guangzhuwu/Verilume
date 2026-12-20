@@ -1105,6 +1105,8 @@ pub static ES: &[(&str, &str)] = &[
     ("Compute", "Calcular"),
     ("The figures include the unsaved changes.", "Las cifras incluyen los cambios sin guardar."),
     ("Keep a recovery journal of unsaved edits", "Mantener un diario de recuperación de los cambios sin guardar"),
+    ("Remember line counts of big files", "Recordar el número de líneas de los archivos grandes"),
+    ("Opens such a file with its line numbers at once instead of counting them again. The counts are kept in the settings folder and hold none of the text.", "Abre un archivo así de inmediato con sus números de línea en vez de volver a contarlos. Los recuentos se guardan en la carpeta de ajustes y no contienen el texto."),
     ("After a crash or a power cut, the next start offers to put the edits back", "Tras un bloqueo o un corte de luz, el siguiente inicio ofrece restaurar los cambios"),
     ("The journal is damaged; nothing could be restored.", "El diario está dañado; no se pudo restaurar nada."),
     ("{file} changed on disk after these edits were made; putting them back would scramble it. Save text as… keeps the text you typed.", "{file} cambió en disco después de estos cambios; restaurarlos lo dañaría. «Guardar texto como…» conserva el texto que escribió."),

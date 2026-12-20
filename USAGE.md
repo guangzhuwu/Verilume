@@ -578,6 +578,13 @@ File → Compare with…, File → Compare folders…, File → Find duplicate f
 File → Reopen with encoding, File → Line endings on save,
 File → Keep backup (.bak) on save, Edit → Read-only, Help → About.
 
+**File → Remember line counts of big files** (on by default) keeps the count of newlines per 64 KB
+of a file of 8 MB or more, so that opening such a file again gives its exact line numbers at once
+instead of counting them a second time. The count is used only while the file still holds the bytes
+it was counted of; a file that was rewritten, grown or read with another encoding is counted again.
+Turning the item off empties the folder the counts live in, which is a sibling of the settings file
+and never holds text.
+
 **Keys in the hex view** write the byte under the caret and no other, so a file of any size can be
 open in it without a slip of a finger costing a renumbering: two hex digits make one byte, and the
 first one waits on the row as `F?` until its pair arrives; a click in the letters column makes the

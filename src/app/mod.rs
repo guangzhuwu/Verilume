@@ -288,6 +288,8 @@ pub struct Settings {
     pub scale: u16,
     pub show_perf: bool,
     pub backup_on_save: bool,
+    /// Line counts of big files kept in the settings folder, so that reopening one is instant.
+    pub index_cache: bool,
     pub syntax: bool,
     /// Highlight patterns (View → Highlights).
     pub marks: Vec<marks::Mark>,
@@ -1093,6 +1095,7 @@ impl BigTextApp {
                 scale: 100,
                 show_perf: false,
                 backup_on_save: false,
+                index_cache: true,
                 syntax: true,
                 marks: Vec::new(),
                 font_path: None,

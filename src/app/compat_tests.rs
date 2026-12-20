@@ -331,6 +331,7 @@ fn assert_same(a: &Persisted, b: &Persisted) {
         cvd,
         scale,
         backup_on_save,
+        index_cache,
         syntax,
         update_check,
         update_asked,

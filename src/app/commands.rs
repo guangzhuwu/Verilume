@@ -1851,6 +1851,10 @@ impl BigTextApp {
                 if ui.checkbox(&mut self.recovery.enabled, tr("Keep a recovery journal of unsaved edits")).on_hover_text(tr("After a crash or a power cut, the next start offers to put the edits back")).changed() {
                     self.persist_state();
                 }
+                if ui.checkbox(&mut self.settings.index_cache, tr("Remember line counts of big files")).on_hover_text(tr("Opens such a file with its line numbers at once instead of counting them again. The counts are kept in the settings folder and hold none of the text.")).changed() {
+                    let on = self.settings.index_cache;
+                    super::extras::use_index_cache(self, on);
+                }
                 if let Some(d) = self.docs.get_mut(self.active) {
                     ui.menu_button(tr("Line endings on save"), |ui| {
                         ui.radio_value(&mut d.eol_on_save, None, tr("Keep as is"));

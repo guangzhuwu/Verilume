@@ -39,6 +39,7 @@ pub mod gaps;
 pub mod headless;
 pub mod histogram;
 pub mod index;
+pub mod index_cache;
 pub mod jobs;
 pub mod json;
 pub mod json_check;

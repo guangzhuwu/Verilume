@@ -1102,6 +1102,8 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Compute", "計算"),
     ("The figures include the unsaved changes.", "這些數字包含未儲存的變更。"),
     ("Keep a recovery journal of unsaved edits", "為未儲存的編輯保留復原日誌"),
+    ("Remember line counts of big files", "記住大檔案的行數"),
+    ("Opens such a file with its line numbers at once instead of counting them again. The counts are kept in the settings folder and hold none of the text.", "再次開啟這樣的檔案時直接給出行號，不必重新數過。計數儲存在設定資料夾裡，不含任何正文。"),
     ("After a crash or a power cut, the next start offers to put the edits back", "當機或斷電後，下次啟動時會提示還原這些編輯"),
     ("The journal is damaged; nothing could be restored.", "復原日誌已損毀；無法還原任何內容。"),
     ("{file} changed on disk after these edits were made; putting them back would scramble it. Save text as… keeps the text you typed.", "這些編輯完成後，{file} 已在磁碟上變更；還原編輯會弄亂檔案。「將文字另存為…」可保留您輸入的文字。"),

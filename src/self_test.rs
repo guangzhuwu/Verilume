@@ -10494,6 +10494,150 @@ r-2
                 Step::Wait
             }),
         );
+        s(
+            "saved line counts: a big file is counted once and reopened with exact numbers at once",
+            Box::new({
+                // The cache folder of this step alone, so a run neither reads nor writes the
+                // counts of the person whose machine it is, and nothing else does.
+                let mut kept: Option<PathBuf> = None;
+                move |app, c| {
+                    const NAME: &str = "cached-index.log";
+                    // 9 MB of holes behind 400 real lines: the file is long enough to be worth
+                    // remembering, and nothing about it costs a frame to create.
+                    const LEN: u64 = 9 << 20;
+                    const LINES: u64 = 400;
+                    /// Leaves no tab, no folder and no setting behind for the cases that follow.
+                    fn abandon(app: &mut BigTextApp, name: &str, kept: &mut Option<PathBuf>) {
+                        if let Some(i) = app.docs.iter().position(|d| d.title == name) {
+                            let id = app.docs[i].id;
+                            app.close_tab(id, true);
+                        }
+                        bigtext::index_cache::set_dir(None);
+                        if let Some(f) = kept.take() {
+                            let _ = std::fs::remove_dir_all(&f);
+                        }
+                    }
+                    fn caches(kept: &Option<PathBuf>) -> usize {
+                        kept.as_ref().map_or(0, |f| {
+                            std::fs::read_dir(f)
+                                .map(|d| {
+                                    d.flatten()
+                                        .filter(|e| {
+                                            e.path().extension().is_some_and(|x| x == "idx")
+                                        })
+                                        .count()
+                                })
+                                .unwrap_or(0)
+                        })
+                    }
+                    if c.first() {
+                        kept = Some(
+                            std::env::temp_dir()
+                                .join(format!("bigtext-counts-{}", std::process::id())),
+                        );
+                        let _ = kept.as_ref().map(std::fs::remove_dir_all);
+                        bigtext::index_cache::set_dir(kept.clone());
+                        let path = c.file(NAME);
+                        let head: String =
+                            (0..LINES).map(|i| format!("{i:>7}  value-{i}\n")).collect();
+                        let made = (|| -> std::io::Result<()> {
+                            let mut f = std::fs::File::create(&path)?;
+                            f.write_all(head.as_bytes())?;
+                            f.set_len(LEN)?;
+                            f.sync_all()
+                        })();
+                        if made.is_err() {
+                            return Step::Fail("could not write a file to be counted".into());
+                        }
+                        app.open_path(path);
+                        return Step::Wait;
+                    }
+                    let waited = c.waited();
+                    if waited > Duration::from_secs(20) {
+                        abandon(app, NAME, &mut kept);
+                        return Step::Fail(format!("the {NAME} document never came ready"));
+                    }
+                    // Teardown has a frame of its own, with no document of this step left.
+                    if c.mark > 2 {
+                        let closed = app.docs.iter().all(|x| x.title != NAME);
+                        let cleared = kept
+                            .take()
+                            .is_some_and(|f| std::fs::remove_dir_all(&f).is_ok() && !f.exists());
+                        return check(
+                            closed && cleared,
+                            format!("tab left: {}, cache folder left: {}", !closed, !cleared),
+                        );
+                    }
+                    if !app.active_doc().is_some_and(|d| d.title == NAME) {
+                        return Step::Wait;
+                    }
+                    if !wait_ready(app) {
+                        return Step::Wait;
+                    }
+                    let d = doc(app);
+                    let (lines, exact) = d.buf.line_count();
+                    let (after, id) = (d.buf.index.finished_after(), d.id);
+                    let path = c.file(NAME);
+                    match c.mark {
+                        0 => {
+                            // Counted on this run: the answer came with the indexer, not before it.
+                            let fresh = after.is_some_and(|t| t > Duration::ZERO);
+                            let found = caches(&kept);
+                            if !fresh || lines != LINES + 1 || !exact || found != 1 {
+                                let detail = format!("{lines} lines, exact {exact}");
+                                abandon(app, NAME, &mut kept);
+                                return Step::Fail(format!(
+                                    "first open: {detail}, counted in {after:?}, {found} caches"
+                                ));
+                            }
+                            app.close_tab(id, true);
+                            app.open_path(path.clone());
+                            c.mark = 1;
+                            Step::Wait
+                        }
+                        1 => {
+                            // The saved count answers before a byte is counted again: a zero
+                            // duration of counting says that, and an estimate never looks like it.
+                            if after != Some(Duration::ZERO) || lines != LINES + 1 || !exact {
+                                abandon(app, NAME, &mut kept);
+                                return Step::Fail(format!(
+                                "second open: counted after {after:?}, {lines} lines exact {exact}"
+                            ));
+                            }
+                            app.close_tab(id, true);
+                            let grew = std::fs::OpenOptions::new()
+                                .append(true)
+                                .open(&path)
+                                .and_then(|mut f| f.write_all(b"one more line\n"));
+                            if grew.is_err() {
+                                kept = None;
+                                return Step::Fail("could not append to the file".into());
+                            }
+                            app.open_path(path);
+                            c.mark = 2;
+                            Step::Wait
+                        }
+                        2 => {
+                            // The file grew, so the saved count is of another file and is refused.
+                            let fresh = after.is_some_and(|t| t > Duration::ZERO);
+                            if !fresh || lines != LINES + 2 || !exact {
+                                abandon(app, NAME, &mut kept);
+                                return Step::Fail(format!(
+                                "grown file: counted after {after:?}, {lines} lines exact {exact}"
+                            ));
+                            }
+                            app.close_tab(id, true);
+                            // Off again, as it was before the step: no other case runs pointed at a
+                            // folder in the temp directory.
+                            bigtext::index_cache::set_dir(None);
+                            c.mark = 3;
+                            Step::Wait
+                        }
+                        _ => Step::Fail("reached a mark the step never sets".into()),
+                    }
+                }
+            }),
+        );
         s("remote in place: a 24 MB web file opens with its first megabyte read, and its end with a block more", Box::new({
             // The file is written and served on a thread (24 MB would hold up a frame).
             let mut served: Option<std::sync::mpsc::Receiver<Result<String, String>>> = None;

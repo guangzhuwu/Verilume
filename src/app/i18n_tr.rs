@@ -1105,6 +1105,8 @@ pub static TR: &[(&str, &str)] = &[
     ("Compute", "Hesapla"),
     ("The figures include the unsaved changes.", "Rakamlar kaydedilmemiş değişiklikleri içerir."),
     ("Keep a recovery journal of unsaved edits", "Kaydedilmemiş düzenlemelerin kurtarma günlüğünü tut"),
+    ("Remember line counts of big files", "Büyük dosyaların satır sayılarını hatırla"),
+    ("Opens such a file with its line numbers at once instead of counting them again. The counts are kept in the settings folder and hold none of the text.", "Böyle bir dosyayı satır numaralarıyla hemen açar, onları yeniden saymaz. Sayımlar ayarlar klasöründe tutulur, metnin kendisini içermez."),
     ("After a crash or a power cut, the next start offers to put the edits back", "Bir çökme ya da elektrik kesintisinden sonra, bir sonraki başlatmada düzenlemeleri geri yüklemeyi önerir"),
     ("The journal is damaged; nothing could be restored.", "Günlük bozuk; hiçbir şey geri yüklenemedi."),
     ("{file} changed on disk after these edits were made; putting them back would scramble it. Save text as… keeps the text you typed.", "Bu düzenlemeler yapıldıktan sonra {file} diskte değişti; onları geri koymak dosyayı bozardı. \"Metni farklı kaydet…\" yazdığınız metni korur."),

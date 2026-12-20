@@ -1105,6 +1105,8 @@ pub static DE: &[(&str, &str)] = &[
     ("Compute", "Berechnen"),
     ("The figures include the unsaved changes.", "Die Werte enthalten die ungespeicherten Änderungen."),
     ("Keep a recovery journal of unsaved edits", "Wiederherstellungsjournal für ungespeicherte Änderungen führen"),
+    ("Remember line counts of big files", "Zeilenzahlen großer Dateien merken"),
+    ("Opens such a file with its line numbers at once instead of counting them again. The counts are kept in the settings folder and hold none of the text.", "Öffnet eine solche Datei sofort mit Zeilennummern, statt sie neu zu zählen. Die Zählungen liegen im Einstellungsordner und enthalten keinen Text."),
     ("After a crash or a power cut, the next start offers to put the edits back", "Nach einem Absturz oder Stromausfall bietet der nächste Start an, die Änderungen wiederherzustellen"),
     ("The journal is damaged; nothing could be restored.", "Das Journal ist beschädigt; nichts konnte wiederhergestellt werden."),
     ("{file} changed on disk after these edits were made; putting them back would scramble it. Save text as… keeps the text you typed.", "{file} wurde nach diesen Änderungen auf dem Datenträger geändert; sie wiederherzustellen würde die Datei durcheinanderbringen. „Text speichern unter…“ behält den Text, den Sie getippt haben."),

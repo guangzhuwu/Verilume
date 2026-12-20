@@ -19,7 +19,7 @@
 //! whether the file is a kilobyte or fifty gigabytes.
 
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
 
@@ -209,7 +209,102 @@ impl Witness {
     pub fn modified(&self) -> Option<SystemTime> {
         self.modified
     }
+
+    /// The witness as a fixed number of bytes, for a cache that has to answer, when it is read
+    /// back on the next run, whether the file it describes is still the one that was read.
+    ///
+    /// Fixed size on purpose: a cache cut short by a full disk then fails the length check instead
+    /// of being trusted with half a witness, and a witness is the only thing standing between a
+    /// saved index and the line numbers of another file.
+    pub fn to_bytes(&self) -> [u8; BYTES] {
+        /// A time counted from the epoch, which is what every real volume gives; the sentinel
+        /// marks "this witness holds no time" rather than a date.
+        fn nanos(t: SystemTime) -> Option<i64> {
+            Some(t.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_nanos() as i64)
+        }
+        let mut b = [0u8; BYTES];
+        b[..4].copy_from_slice(&MAGIC);
+        let at = self.modified.and_then(nanos);
+        b[4] = at.is_some() as u8
+            | ((self.id.is_some() as u8) << 1)
+            | ((self.probe.is_some() as u8) << 2);
+        b[5..13].copy_from_slice(&self.len.to_le_bytes());
+        b[13..21].copy_from_slice(&at.unwrap_or(UNKNOWN_TIME).to_le_bytes());
+        let (dev, ino) = self.id.unwrap_or((UNKNOWN_ID, UNKNOWN_ID));
+        b[21..29].copy_from_slice(&dev.to_le_bytes());
+        b[29..37].copy_from_slice(&ino.to_le_bytes());
+        if let Some(p) = &self.probe {
+            b[PROBE..PROBE + 8].copy_from_slice(&p.len.to_le_bytes());
+            for (i, (off, digest)) in p.windows.iter().enumerate() {
+                let w = WINDOWS + i * 40;
+                b[w..w + 8].copy_from_slice(&off.to_le_bytes());
+                b[w + 8..w + 40].copy_from_slice(digest);
+            }
+        }
+        b
+    }
+
+    /// The other half of [`Witness::to_bytes`]: `None` for anything this did not write, so that a
+    /// cache made by another version, of another file, or only partly on disk is no cache at all.
+    pub fn from_bytes(b: &[u8]) -> Option<Witness> {
+        if b.len() != BYTES || b[..4] != MAGIC || b[4] & !0b111 != 0 {
+            return None;
+        }
+        let num =
+            |k: usize| -> Option<u64> { Some(u64::from_le_bytes(b[k..k + 8].try_into().ok()?)) };
+        let len = num(5)?;
+        let modified = if b[4] & 1 != 0 {
+            let n = i64::from_le_bytes(b[13..21].try_into().ok()?);
+            if n == UNKNOWN_TIME {
+                return None;
+            }
+            SystemTime::UNIX_EPOCH.checked_add(Duration::from_nanos(n as u64))
+        } else {
+            None
+        };
+        let id = if b[4] & 2 != 0 {
+            let (dev, ino) = (num(21)?, num(29)?);
+            (dev != UNKNOWN_ID && ino != UNKNOWN_ID).then_some((dev, ino))
+        } else {
+            None
+        };
+        let probe = if b[4] & 4 != 0 {
+            let mut windows = [(0u64, [0u8; 32]); 3];
+            for (i, w) in windows.iter_mut().enumerate() {
+                let at = WINDOWS + i * 40;
+                let mut digest = [0u8; 32];
+                digest.copy_from_slice(&b[at + 8..at + 40]);
+                *w = (num(at)?, digest);
+            }
+            Some(Probe {
+                windows,
+                len: num(37)?,
+            })
+        } else {
+            None
+        };
+        Some(Witness {
+            len,
+            modified,
+            id,
+            probe,
+        })
+    }
 }
+
+/// Size of [`Witness::to_bytes`], the same for a kilobyte file and a terabyte one.
+pub const BYTES: usize = WINDOWS + 3 * 40;
+/// The four bytes that say what wrote these. A cache of an older layout fails here, not later,
+/// where a wrong answer would be a wrong line number.
+const MAGIC: [u8; 4] = *b"BTW1";
+/// Where the probe writes: its length, then the three windows it measured.
+const PROBE: usize = 37;
+/// Where the three windows begin, each an offset it was taken at and the digest of the bytes there.
+const WINDOWS: usize = PROBE + 8;
+/// The change time of a witness that holds none.
+const UNKNOWN_TIME: i64 = i64::MIN;
+/// Half of a file id that holds none. Both halves are checked together, so one sentinel is enough.
+const UNKNOWN_ID: u64 = u64::MAX;
 
 /// The answer for a length that moved without the front holding: which way, and by how much.
 fn grew(now: u64, was: u64) -> Stale {
@@ -407,5 +502,65 @@ mod tests {
         assert_eq!(w.len(), 0);
         assert_eq!(w.probe.map(|p| p.len), None);
         assert_eq!(w.stale(Path::new("/nonexistent-bigtext")), None);
+    }
+
+    /// What a witness is for: written to a cache and read back on the next run, it answers exactly
+    /// as the one in memory did, including the change that left the length and the time alone.
+    #[test]
+    fn a_witness_survives_its_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = made(dir.path(), "held.log", 200 * 1024);
+        let w = Witness::at(&path).unwrap();
+        let back = Witness::from_bytes(&w.to_bytes()).unwrap();
+        assert_eq!(back, w);
+        assert_eq!(back.stale(&path), None);
+        let then = w.modified();
+        edit(&path, 100 * 1024, b"moved");
+        if let Some(then) = then {
+            keep_time(&path, then);
+        }
+        assert_eq!(
+            back.stale(&path),
+            Some(Stale::Rewritten),
+            "a change in the middle, with the time put back"
+        );
+    }
+
+    /// A cache written for one file does not vouch for another of the same size: the windows were
+    /// taken over different bytes, which is the case a length and a time would wave through.
+    #[test]
+    fn another_files_witness_does_not_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = made(dir.path(), "a.log", 300 * 1024);
+        let b = made(dir.path(), "b.log", 300 * 1024);
+        let back = Witness::from_bytes(&Witness::at(&a).unwrap().to_bytes()).unwrap();
+        assert!(
+            back.stale(&b).is_some(),
+            "the same length is not the same file"
+        );
+    }
+
+    /// Bytes that are not this layout, or not whole, are no witness. A cache a full disk left half
+    /// written has to be refused, not read for the part that happens to be there.
+    #[test]
+    fn bytes_must_be_a_whole_witness() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = made(dir.path(), "s.log", 4096);
+        let b = Witness::at(&path).unwrap().to_bytes();
+        assert!(Witness::from_bytes(&b[..BYTES - 1]).is_none());
+        assert!(Witness::from_bytes(&[]).is_none());
+        let mut magic = b;
+        magic[0] = b'X';
+        assert!(Witness::from_bytes(&magic).is_none());
+        let mut flags = b;
+        flags[4] = 0b1000;
+        assert!(Witness::from_bytes(&flags).is_none());
+    }
+
+    /// A witness with no file to hold has nothing to lose on the way back.
+    #[test]
+    fn a_witness_of_nothing_round_trips() {
+        let w = Witness::of(&Source::empty());
+        assert_eq!(Witness::from_bytes(&w.to_bytes()), Some(w));
     }
 }

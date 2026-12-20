@@ -19,6 +19,12 @@ keyboard shortcuts.
 - **Sparse, incremental line index**: one `u64` per 64 KB, built in the background from the top.
   Go to line and the scrollbar work immediately (estimated positions, shown with `~`, refined
   when the index catches up).
+- **Line counts kept between runs**: the count of newlines per 64 KB of a file of 8 MB or more is
+  remembered after it has been taken once, so opening that file again answers its line numbers,
+  Go to Line and the status bar total before a byte of it is counted (the reopen EmEditor is
+  quoted for). A saved count is trusted only while the file still holds the bytes it was taken of
+  and is read by the same rule for lines; anything else is counted again as though new. The
+  folder holds counts and a fingerprint, never text, and keeps a hundred files at most.
 - **Compressed files** (`.gz`, `.zst`, `.xz`, `.bz2`, also multi-member/multi-frame as log
   rotators write them): unpacked once, streaming, into a temporary copy that opens as soon as
   its first megabyte is there; the rest appears as it is unpacked (progress and Cancel in the

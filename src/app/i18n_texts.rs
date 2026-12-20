@@ -1357,6 +1357,9 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["The figures include the unsaved changes.", "Цифры учитывают несохранённые изменения.", "Raqamlar saqlanmagan o'zgarishlarni ham o'z ichiga oladi."],
     // Recovery journal.
     ["Keep a recovery journal of unsaved edits", "Вести журнал несохранённых правок", "Saqlanmagan tahrirlar jurnalini yuritish"],
+    // Saved line counts of big files.
+    ["Remember line counts of big files", "Запоминать числа строк в больших файлах", "Katta fayllar satr sonini eslab qolish"],
+    ["Opens such a file with its line numbers at once instead of counting them again. The counts are kept in the settings folder and hold none of the text.", "Открывает такой файл сразу с номерами строк, а не считает их снова. Счёты хранятся в папке настроек и не содержат самого текста.", "Bunday faylni satr raqamlari bilan darhol ochadi, ularni qaytadan sanamaydi. Sanovlar sozlamalar papkasida saqlanadi va matnni o‘z ichiga olmaydi."],
     ["After a crash or a power cut, the next start offers to put the edits back", "После сбоя или отключения питания следующий запуск предложит вернуть правки", "Ilova yiqilgan yoki tok o'chgan bo'lsa, keyingi ishga tushishda tahrirlarni qaytarish taklif qilinadi"],
     ["The journal is damaged; nothing could be restored.", "Журнал повреждён; ничего не восстановлено.", "Jurnal buzilgan; hech narsa tiklanmadi."],
     ["{file} changed on disk after these edits were made; putting them back would scramble it. Save text as… keeps the text you typed.", "{file} изменился на диске после этих правок; их возврат испортил бы его. «Сохранить текст как…» сохранит набранный вами текст.", "{file} bu tahrirlardan keyin diskda o'zgargan; ularni qaytarish faylni buzadi. \"Matnni saqlash…\" siz yozgan matnni saqlab qoladi."],

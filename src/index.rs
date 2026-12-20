@@ -5,6 +5,7 @@
 //! frontier are estimated from the average line length seen so far.
 
 use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 use crate::encoding::Codec;
 use crate::file::Source;
 use crate::jobs::{self, CancelToken, Throttle, Waker};
+use crate::witness::Witness;
 
 pub const BLOCK: u64 = 64 * 1024;
 /// Bytes read per indexer step.
@@ -24,6 +26,12 @@ pub struct LineIndex {
     failed: AtomicBool,
     started: Instant,
     finished_after: RwLock<Option<Duration>>,
+    /// Where to write the count once it is whole, and the witness the cache is valid for.
+    ///
+    /// Empty unless the file was big enough to be worth remembering and opened from disk. Kept
+    /// here rather than answered by the UI thread, so that a finished index is cached whether the
+    /// person closed the document ten seconds later or is still reading it.
+    cache: Mutex<Option<(PathBuf, Witness)>>,
 }
 
 impl LineIndex {
@@ -46,6 +54,7 @@ impl LineIndex {
             failed: AtomicBool::new(false),
             started: Instant::now(),
             finished_after: RwLock::new(if done { Some(Duration::ZERO) } else { None }),
+            cache: Mutex::new(None),
         })
     }
 
@@ -106,6 +115,41 @@ impl LineIndex {
         let cp = self.cp.read().unwrap();
         let n = ((limit / BLOCK) as usize + 1).min(cp.len());
         cp[..n].to_vec()
+    }
+
+    /// Every checkpoint, which is what the index of a finished count amounts to: one number per
+    /// block, as a running total.
+    pub fn checkpoints(&self) -> Vec<u64> {
+        self.cp.read().unwrap().clone()
+    }
+
+    /// Names the folder where a finished count may be remembered, and when the file was last
+    /// witnessed whole. Set at open, before the indexer starts: the witness has to be of the bytes
+    /// the counting reads, so that a file rewritten while it is being counted voids the result
+    /// rather than certifying it.
+    pub fn remember(&self, dir: PathBuf, witness: Witness) {
+        let mut slot = self.cache.lock().unwrap();
+        if slot.is_none() {
+            *slot = Some((dir, witness));
+        }
+    }
+
+    /// Writes the cache of a count that finished, if this index was asked to remember one.
+    ///
+    /// Refuses a file that grew or shrank while it was being counted, which is the one way a
+    /// document could open one file and a cache vouch for another.
+    pub(crate) fn remember_now(&self, src: &Source, codec: Codec) {
+        let Some((dir, witness)) = self.cache.lock().unwrap().clone() else {
+            return;
+        };
+        if !crate::index_cache::worth(self.len)
+            || witness.len() != self.len
+            || src.is_remote()
+            || src.path().is_none()
+        {
+            return;
+        }
+        let _ = crate::index_cache::save(&dir, src, codec, witness, &self.checkpoints());
     }
 
     /// Average bytes per line in the indexed prefix.
@@ -293,6 +337,7 @@ fn run_indexer(
         Ok(true) => {
             *index.finished_after.write().unwrap() = Some(index.started.elapsed());
             index.done.store(true, Ordering::Release);
+            index.remember_now(src, codec);
             waker();
         }
         Ok(false) => {}

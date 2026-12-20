@@ -77,6 +77,9 @@ pub struct Persisted {
     pub font: Option<PathBuf>,
     /// The folder for unpacked copies.
     pub unpack_dir: Option<PathBuf>,
+    /// Line counts of big files kept between runs (`None`: on, which is what a file written before
+    /// the setting existed cannot say either way).
+    pub index_cache: Option<bool>,
     /// Keep a recovery journal of unsaved edits.
     pub recovery: Option<bool>,
     /// The copy history, when it is kept across restarts.
@@ -412,6 +415,22 @@ pub(super) fn parse_mark(v: &str) -> Option<super::marks::Mark> {
     })
 }
 
+/// The folder the program's own counts of a file's lines are kept in, beside the sessions.
+fn cache_folder() -> Option<PathBuf> {
+    Some(state_file()?.parent()?.join("lineindex"))
+}
+
+/// Turns the saved line counts on or off. Off empties the folder first: a habit that is unwanted
+/// should leave no files behind, and the counts are of no use to anybody else.
+pub(crate) fn use_index_cache(app: &mut BigTextApp, on: bool) {
+    if !on {
+        bigtext::index_cache::clear();
+    }
+    bigtext::index_cache::set_dir(if on { cache_folder() } else { None });
+    app.settings.index_cache = on;
+    app.persist_state();
+}
+
 pub fn state_file() -> Option<PathBuf> {
     bigtext::settings_file::state_file()
 }
@@ -501,6 +520,7 @@ pub(super) fn parse(text: &str) -> Persisted {
             "font" => p.font = Some(PathBuf::from(v)),
             "unpack_dir" => p.unpack_dir = Some(PathBuf::from(v)),
             "recovery" => p.recovery = Some(v == "1"),
+            "index_cache" => p.index_cache = Some(v == "1"),
             "clip" => p.clips.push(super::clipboard::unescape(v)),
             "key" => p.keys.extend(
                 v.split_once('=')
@@ -738,6 +758,9 @@ pub(super) fn serialize(p: &Persisted) -> String {
     }
     if let Some(d) = &p.unpack_dir {
         s.push_str(&format!("unpack_dir={}\n", d.display()));
+    }
+    if let Some(c) = p.index_cache {
+        s.push_str(&format!("index_cache={}\n", b(c)));
     }
     if let Some(l) = &p.lang {
         s.push_str(&format!("lang={l}\n"));
@@ -1304,6 +1327,7 @@ impl BigTextApp {
             lang: Some(super::i18n::lang().code().to_string()),
             font: self.settings.font_path.clone(),
             unpack_dir: self.settings.unpack_dir.clone(),
+            index_cache: Some(self.settings.index_cache),
             recovery: Some(self.recovery.enabled),
             clips: if self.clips.keep {
                 self.clips.items.iter().cloned().collect()
@@ -1476,6 +1500,12 @@ impl BigTextApp {
         self.clips.items = p.clips.iter().cloned().collect();
         self.settings.unpack_dir = p.unpack_dir.clone();
         bigtext::decompress::set_unpack_dir(p.unpack_dir.clone());
+        self.settings.index_cache = p.index_cache.unwrap_or(true);
+        bigtext::index_cache::set_dir(if self.settings.index_cache {
+            cache_folder()
+        } else {
+            None
+        });
         if let Some(f) = p.font_size {
             self.settings.font_size = f.clamp(6.0, 72.0);
         }
@@ -2415,6 +2445,7 @@ mod tests {
             cvd: Some(true),
             scale: Some(150),
             backup_on_save: Some(true),
+            index_cache: Some(false),
             syntax: Some(false),
             update_check: Some(false),
             update_asked: Some(true),
@@ -2657,6 +2688,7 @@ mod tests {
         assert_eq!(parse(&serialize(&p)).pinned, p.pinned);
         assert_eq!(parse(&serialize(&p)).font, p.font);
         assert_eq!(parse(&serialize(&p)).unpack_dir, p.unpack_dir);
+        assert_eq!(parse(&serialize(&p)).index_cache, p.index_cache);
         assert_eq!(parse(&serialize(&p)).recovery, Some(false));
         assert_eq!(parse(&serialize(&p)).clips, p.clips);
         assert_eq!(parse(&serialize(&p)).level_bar, Some(false));

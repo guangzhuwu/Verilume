@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use bigtext::encoding::{Detected, LineEnding};
 use bigtext::file::{self, Source};
 use bigtext::index::{self, LineIndex};
+use bigtext::index_cache;
 use bigtext::jobs::{CancelToken, Waker};
 use bigtext::text::rows;
 use bigtext::text::{Swap, TextBuf};
@@ -596,9 +597,23 @@ impl Document {
         self.index_cancel.cancel();
         self.index_cancel = CancelToken::new();
         source.set_waker(waker.clone());
-        let index = match prefix {
+        // A count saved by an earlier run answers line numbers before a byte of the file is
+        // counted; the prefix of an unchanged reload takes precedence over it, and a cache the
+        // witness cannot vouch for is refused, not trusted.
+        let cached = prefix.or_else(|| index_cache::restore(&source, det.codec));
+        let index = match cached {
             Some(p) => LineIndex::with_prefix(source.len(), p),
-            None => LineIndex::new(source.len()),
+            None => {
+                let index = LineIndex::new(source.len());
+                // Witnessed now, before the indexer has read anything: a file rewritten while it
+                // is being counted then voids the answer instead of certifying it.
+                if let (Some(dir), true) = (index_cache::folder(), source.path().is_some()) {
+                    if !source.is_remote() && index_cache::worth(source.len()) {
+                        index.remember(dir, Witness::of(&source));
+                    }
+                }
+                index
+            }
         };
         // A remote file read in parts is not indexed: that would download all of it. Line
         // numbers past the prefix it came with are estimates.

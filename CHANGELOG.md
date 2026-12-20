@@ -7,6 +7,15 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Line counts kept between runs**: a file of 8 MB or more that was opened once opens again with
+  exact line numbers, an exact Go to Line and an exact status bar total before its first block is
+  counted, because the count of newlines per 64 KB is remembered in the settings folder under the
+  file. EmEditor's advertised reopen of a 48 GB file in a fiftieth of a second is the same trick,
+  and it comes with the same promise kept here: the saved count is refused the moment the file's
+  witness says its bytes moved, its length changed, or the text is read by another rule for lines
+  — a refused count costs a count, never a wrong number. **File → Remember line counts of big
+  files** turns the habit off and empties the folder; a hundred files' worth is the most it holds,
+  oldest first out. Counts and a fingerprint live there, no text ever does.
 - **Merge lines** (**Edit → Text → Sort lines**, the right-click menu's same group): the whole
   text becomes one line with a single space standing where every break was, Notepad++'s and
   UltraEdit's remedy for the paragraph a PDF paste broke every 80 characters. Blank lines
