@@ -425,7 +425,10 @@ impl BigTextApp {
                                 .desired_width(360.0)
                                 .hint_text(tr("replacement text, $1 for a group"))
                                 .font(egui::TextStyle::Monospace),
-                        );
+                        )
+                        .on_hover_text(tr(
+                            "\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.",
+                        ));
                         ui.end_row();
                         ui.label(tr("Folder"));
                         ui.horizontal(|ui| {

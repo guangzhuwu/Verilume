@@ -114,8 +114,11 @@ impl BigTextApp {
                         egui::TextEdit::singleline(&mut dlg.with)
                             .desired_width(320.0)
                             .font(egui::TextStyle::Monospace)
-                            .hint_text("$1"),
-                    );
+                            .hint_text("$1, ${name}, \\u, \\U..\\E"),
+                    )
+                    .on_hover_text(tr(
+                        "\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.",
+                    ));
                     ui.end_row();
                 });
                 ui.horizontal(|ui| {
