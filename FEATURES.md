@@ -251,7 +251,7 @@ keyboard shortcuts.
   `And` counts with `and`, and hands them to the same engine: the table names each word
   with its count, most frequent first.
   `bigtext-cli sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]]` and
-  `uniq [-c]` do the same. **-k** orders
+  `uniq [-c]` and `words` — each word with its count — do the same. **-k** orders
   each line by one column instead of by its first byte, which is the whole point of sorting a log or a
   `df`-style listing: fields count from 1, they are cut at **-t** (a single character, `tab` for a tab,
   and blanks otherwise, where a run of spaces or tabs separates one field from the next), `-n` reads the

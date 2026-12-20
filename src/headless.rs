@@ -288,6 +288,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         comes last.
   uniq [-c] FILE [-o OUT]
         Each line once, sorted; with -c, count<TAB>line, most frequent first.
+  words FILE [-o OUT]
+        Each word with the number of times it occurs, count<TAB>word, most
+        frequent first, of a file of any size: the words are written one to a
+        line and counted by the sorting engine's own count mode. Words are
+        lowercased, and each stands as it is written: don't, state-of-the-art
+        and 10,000 are one word apiece. Equal counts fall to the word that
+        comes first in the alphabet, the way every tie does here.
   transform --op upper|lower|title|toggle|numbers|noblanks|trim|ansi|tabs|untabs FILE [-o OUT]
         The file in UPPERCASE or lowercase, with each word capitalised, every
         letter's case flipped, its line numbers filled as a series rising
@@ -630,7 +637,7 @@ Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 50] = [
+const COMMANDS: [&str; 51] = [
     "filter",
     "levels",
     "count",
@@ -671,6 +678,7 @@ const COMMANDS: [&str; 50] = [
     "format",
     "sort",
     "uniq",
+    "words",
     "head",
     "tail",
     "slice",
@@ -5671,6 +5679,74 @@ fn cmd_sort(args: &[String], out: &mut dyn Write, uniq: bool) -> Res<i32> {
     Ok(0)
 }
 
+/// Word frequencies of a file: each word once with how often it occurs, as
+/// `count<TAB>word`, most frequent first. The words are written out one to a line and the
+/// sorting engine's count mode does the rest, so a file of any size is answered without
+/// ever loading it whole.
+fn cmd_words(args: &[String], out: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &[], &["-o", "--output"])?;
+    let [file] = &a.rest[..] else {
+        return fail("needs FILE");
+    };
+    let (buf, _) = open(Path::new(file))?;
+    let snap = buf.snapshot();
+    let words = crate::decompress::temp_file("words.txt");
+    let done = (|| -> Res<()> {
+        use std::io::Write as _;
+        if let Some(dir) = words.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        // A megabyte at a time, cut where a line ends, so no window can split a word.
+        let codec = snap.codec;
+        let unit = codec.unit();
+        let mut w = std::io::BufWriter::new(std::fs::File::create(&words)?);
+        let mut pos = 0u64;
+        while pos < snap.len() {
+            let end = (pos + (1 << 20)).min(snap.len());
+            let bytes = snap
+                .read(pos..end)
+                .ok_or_else(|| Fail("could not read the file".into()))?;
+            let cut = if end == snap.len() {
+                bytes.len()
+            } else {
+                match codec.rfind_nl(&bytes, pos) {
+                    Some(i) => i + unit,
+                    None => return fail("one line is longer than a megabyte"),
+                }
+            };
+            for wd in crate::textops::words_of(&codec.decode_lossy(&bytes[..cut])) {
+                writeln!(w, "{wd}")?;
+            }
+            pos += cut as u64;
+        }
+        w.flush()?;
+        drop(w);
+        // The words file is now the document, and the counting is the engine's.
+        let src = std::sync::Arc::new(crate::file::Source::open(
+            &words,
+            crate::file::OpenMode::Auto,
+        )?);
+        let len = src.len();
+        let buf = crate::text::TextBuf::new(
+            src,
+            crate::index::LineIndex::new(len),
+            crate::encoding::Codec::utf8(),
+        );
+        let snap = buf.snapshot();
+        let spec = crate::extsort::SortSpec {
+            mode: crate::extsort::SortMode::Count,
+            ..Default::default()
+        };
+        with_output(a.opt(&["-o", "--output"]), out, |w| {
+            crate::extsort::sort_to(&snap, spec, b"\n", w, &CancelToken::new(), None)?;
+            Ok(())
+        })
+    })();
+    crate::decompress::remove_temp(&words);
+    done?;
+    Ok(0)
+}
+
 /// Streams the whole file through a text operation.
 fn text_op(file: &str, op: crate::textops::Op, to: Option<&str>, out: &mut dyn Write) -> Res<i32> {
     let (buf, _) = open(Path::new(file))?;
@@ -8220,6 +8296,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "slice" => cmd_slice(rest, out),
         "sort" => cmd_sort(rest, out, false),
         "uniq" => cmd_sort(rest, out, true),
+        "words" => cmd_words(rest, out),
         "format" => cmd_format(rest, out),
         "help" | "h" => {
             let _ = write!(out, "{USAGE}");
@@ -10029,6 +10106,31 @@ mod tests {
             "id,v\n2,b\n"
         );
         assert_eq!(run_args(&["slice", &f]).0, 2);
+    }
+
+    #[test]
+    fn words_counts_each_word_and_leads_with_the_most_frequent() {
+        let d = tempfile::tempdir().unwrap();
+        let f = file(&d, "w.txt", b"The cat, the dog\nthe CAT don't\n");
+        assert_eq!(
+            run_args(&["words", &f]).1,
+            "3\tthe\n2\tcat\n1\tdog\n1\tdon't\n"
+        );
+        // -o takes the listing to a file the same way sort's does.
+        let o = d.path().join("out.tsv");
+        let o = o.to_string_lossy().into_owned();
+        assert_eq!(run_args(&["words", &f, "-o", &o]).1, "");
+        assert_eq!(
+            std::fs::read_to_string(&o).unwrap(),
+            "3\tthe\n2\tcat\n1\tdog\n1\tdon't\n"
+        );
+        // Numbers with their grouping commas, dashes inside a word, and no FILE at all.
+        let n = file(&d, "n.txt", b"10,000 10,000 state-of-the-art x\n");
+        assert_eq!(
+            run_args(&["words", &n]).1,
+            "2\t10,000\n1\tstate-of-the-art\n1\tx\n"
+        );
+        assert_eq!(run_args(&["words"]).0, 2);
     }
 
     #[test]
