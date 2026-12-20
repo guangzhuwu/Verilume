@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use crate::encoding::count_byte;
+use crate::encoding::{count_byte, utf8_char};
 use crate::file::Source;
 use crate::jobs::{CancelToken, Progress};
 use crate::text::TextBuf;
@@ -579,6 +579,237 @@ pub fn hunk_range(off: u64, len: u64) -> Range<u64> {
     off..off + len
 }
 
+/// What a piece of a changed line pair did to the two sides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordKind {
+    /// Words both lines have here.
+    Same,
+    /// Words only the old line has.
+    Del,
+    /// Words only the new line has.
+    Ins,
+    /// Words on both sides here that are not the same words.
+    Chg,
+}
+
+/// A stretch of a line pair that carries one kind of change. The ranges are bytes of the two
+/// lines and run in step: whatever is not in one of these ranges is in another, so the spans of
+/// a line pair read back as the line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WordSpan {
+    pub kind: WordKind,
+    /// Bytes of the old line, empty for an insertion.
+    pub a: Range<usize>,
+    /// Bytes of the new line, empty for a deletion.
+    pub b: Range<usize>,
+}
+
+/// The most words either side of a pair may have left once the words it agrees on at either end
+/// are set aside, for the two to be lined up word by word: past it the pairing costs the square of
+/// the line, and what is left of the pair is called changed whole.
+const WORD_CAP: usize = 512;
+
+/// The words of a line: runs of letters, digits and underscores, runs of blanks, and one word of
+/// every other character. A script written with no space between its words has nothing to split
+/// on, so its characters are the words, and a Chinese line changes one character at a time.
+fn words(line: &[u8]) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < line.len() {
+        let start = i;
+        let (c, len) = utf8_char(&line[i..]);
+        if c.is_ascii_whitespace() {
+            while i < line.len() && line[i].is_ascii_whitespace() {
+                i += 1;
+            }
+        } else if is_word_byte(c, len) {
+            while i < line.len() {
+                let (ch, n) = utf8_char(&line[i..]);
+                if !is_word_byte(ch, n) {
+                    break;
+                }
+                i += n;
+            }
+        } else {
+            i += len;
+        }
+        out.push(start..i);
+    }
+    out
+}
+
+/// ASCII words are the plain ones; anything else counts while it is a letter or a digit and not
+/// one of the scripts that stand one character to a word.
+fn is_word_byte(c: char, len: usize) -> bool {
+    if len == 1 {
+        return is_word(c);
+    }
+    (c.is_alphanumeric() || c == '_') && !standalone(c as u32)
+}
+
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// The scripts that carry no space between their words.
+fn standalone(u: u32) -> bool {
+    matches!(u,
+        0x1100..=0x11FF | 0x2E80..=0x30FF | 0x3100..=0x318F | 0x31C0..=0x31EF
+        | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xA960..=0xA97F | 0xAC00..=0xD7A3
+        | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0x20000..=0x2FA1F)
+}
+
+/// The words of a pair of lines and what became of them: where the two agree and where they part,
+/// so that a reader of a changed pair sees the words that moved rather than the whole of both
+/// lines. A pair that shares no word, or has too many to line up, comes back as one change.
+pub fn word_spans(a: &[u8], b: &[u8]) -> Vec<WordSpan> {
+    let (ta, tb) = (words(a), words(b));
+    let mut lo = 0;
+    while lo < ta.len() && lo < tb.len() && same(a, b, &ta[lo], &tb[lo]) {
+        lo += 1;
+    }
+    let (mut ha, mut hb) = (ta.len(), tb.len());
+    while ha > lo && hb > lo && same(a, b, &ta[ha - 1], &tb[hb - 1]) {
+        (ha, hb) = (ha - 1, hb - 1);
+    }
+    let mut out = Vec::new();
+    if lo > 0 {
+        push(
+            &mut out,
+            WordKind::Same,
+            ta[0].start..ta[lo - 1].end,
+            tb[0].start..tb[lo - 1].end,
+        );
+    }
+    let (ma, mb) = (&ta[lo..ha], &tb[lo..hb]);
+    if !ma.is_empty() && !mb.is_empty() && ma.len() <= WORD_CAP && mb.len() <= WORD_CAP {
+        line_up(&mut out, a, b, ma, mb);
+    } else {
+        let (ra, rb) = (span(ma, &ta, lo, ha), span(mb, &tb, lo, hb));
+        let kind = match (!ra.is_empty(), !rb.is_empty()) {
+            (true, true) => WordKind::Chg,
+            (true, false) => WordKind::Del,
+            (false, true) => WordKind::Ins,
+            (false, false) => WordKind::Same,
+        };
+        push(&mut out, kind, ra, rb);
+    }
+    if ha < ta.len() {
+        push(
+            &mut out,
+            WordKind::Same,
+            ta[ha].start..ta[ta.len() - 1].end,
+            tb[hb].start..tb[tb.len() - 1].end,
+        );
+    }
+    out
+}
+
+/// The bytes the words of `parts` cover, which is all of the line between the words cut from it.
+/// An empty remainder covers nothing, at the place its words would have been.
+fn span(parts: &[Range<usize>], all: &[Range<usize>], lo: usize, hi: usize) -> Range<usize> {
+    if parts.is_empty() {
+        return if lo == 0 {
+            0..0
+        } else {
+            all[lo - 1].end..all[lo - 1].end
+        };
+    }
+    parts[0].start..all[hi - 1].end
+}
+
+fn same(a: &[u8], b: &[u8], x: &Range<usize>, y: &Range<usize>) -> bool {
+    a[x.clone()] == b[y.clone()]
+}
+
+/// Lines up the middles of a pair, longest common run of words first, and writes what is left of
+/// each side as the change between the words they share.
+fn line_up(out: &mut Vec<WordSpan>, a: &[u8], b: &[u8], ma: &[Range<usize>], mb: &[Range<usize>]) {
+    let (n, m) = (ma.len(), mb.len());
+    let wide = m + 1;
+    let mut best = vec![0u32; (n + 1) * wide];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            best[i * wide + j] = if same(a, b, &ma[i], &mb[j]) {
+                best[(i + 1) * wide + j + 1] + 1
+            } else {
+                best[(i + 1) * wide + j].max(best[i * wide + j + 1])
+            };
+        }
+    }
+    let (mut i, mut j) = (0usize, 0usize);
+    let (mut del, mut ins) = (0..0, 0..0);
+    while i < n && j < m {
+        if same(a, b, &ma[i], &mb[j]) {
+            flush(out, &mut del, &mut ins);
+            let start = (ma[i].start, mb[j].start);
+            let mut end = (ma[i].end, mb[j].end);
+            (i, j) = (i + 1, j + 1);
+            while i < n && j < m && same(a, b, &ma[i], &mb[j]) {
+                end = (ma[i].end, mb[j].end);
+                (i, j) = (i + 1, j + 1);
+            }
+            push(out, WordKind::Same, start.0..end.0, start.1..end.1);
+        } else if best[(i + 1) * wide + j] >= best[i * wide + j + 1] {
+            if del.is_empty() {
+                del.start = ma[i].start;
+            }
+            del.end = ma[i].end;
+            i += 1;
+        } else {
+            if ins.is_empty() {
+                ins.start = mb[j].start;
+            }
+            ins.end = mb[j].end;
+            j += 1;
+        }
+    }
+    if i < n {
+        if del.is_empty() {
+            del.start = ma[i].start;
+        }
+        del.end = ma[n - 1].end;
+    }
+    if j < m {
+        if ins.is_empty() {
+            ins.start = mb[j].start;
+        }
+        ins.end = mb[m - 1].end;
+    }
+    flush(out, &mut del, &mut ins);
+}
+
+fn flush(out: &mut Vec<WordSpan>, del: &mut Range<usize>, ins: &mut Range<usize>) {
+    let (d, i) = (del.clone(), ins.clone());
+    (del.start, del.end, ins.start, ins.end) = (0, 0, 0, 0);
+    let kind = match (!d.is_empty(), !i.is_empty()) {
+        (true, true) => WordKind::Chg,
+        (true, false) => WordKind::Del,
+        (false, true) => WordKind::Ins,
+        (false, false) => return,
+    };
+    push(out, kind, d, i);
+}
+
+/// Adds a span, joining it to the last when they are the same kind of thing in a row.
+fn push(out: &mut Vec<WordSpan>, kind: WordKind, a: Range<usize>, b: Range<usize>) {
+    if a.is_empty() && b.is_empty() {
+        return;
+    }
+    if let Some(last) = out.last_mut() {
+        if last.kind == kind {
+            if !a.is_empty() {
+                last.a.end = a.end;
+            }
+            if !b.is_empty() {
+                last.b.end = b.end;
+            }
+            return;
+        }
+    }
+    out.push(WordSpan { kind, a, b });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -829,5 +1060,245 @@ mod tests {
             two.update(&data[split..]);
             assert_eq!(one.finish(), two.finish());
         }
+    }
+
+    /// The inline form of a line pair, which is what a reader of a word diff is shown.
+    fn inline(a: &str, b: &str) -> String {
+        let (a, b) = (a.as_bytes(), b.as_bytes());
+        let mut out = String::new();
+        for s in word_spans(a, b) {
+            let mark = |w: &mut String, open: &str, close: &str, at: &Range<usize>, src: &[u8]| {
+                w.push_str(open);
+                w.push_str(&String::from_utf8_lossy(&src[at.clone()]));
+                w.push_str(close);
+            };
+            match s.kind {
+                WordKind::Same => out.push_str(&String::from_utf8_lossy(&a[s.a])),
+                WordKind::Del => mark(&mut out, "[-", "-]", &s.a, a),
+                WordKind::Ins => mark(&mut out, "{+", "+}", &s.b, b),
+                WordKind::Chg => {
+                    mark(&mut out, "[-", "-]", &s.a, a);
+                    mark(&mut out, "{+", "+}", &s.b, b);
+                }
+            }
+        }
+        out
+    }
+
+    /// `n` words with a common stem, to stand in for the long line of a generated file.
+    fn many(side: &str, n: usize) -> String {
+        (0..n)
+            .map(|i| format!("{side}{i}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn word_spans_name_the_words_that_moved() {
+        assert_eq!(
+            inline("The quick brown fox", "The slow brown fox"),
+            "The [-quick-]{+slow+} brown fox"
+        );
+        // A word added at the end brings its own blank with it; a word removed takes its blank too.
+        assert_eq!(
+            inline("alpha beta gamma", "alpha beta gamma delta"),
+            "alpha beta gamma{+ delta+}"
+        );
+        assert_eq!(inline("one two three", "one three"), "one [-two -]three");
+        // Underscores and digits hold a name together, punctuation does not.
+        assert_eq!(
+            inline("let max_items = 12;", "let max_items = 13;"),
+            "let max_items = [-12-]{+13+};"
+        );
+        // Words that crossed are lined up by the longest run the pair shares, not by the first word
+        // that happens to match: matching greedily would strand the rest of both lines.
+        assert_eq!(
+            inline("head one two X tail", "head two one two Y tail"),
+            "head {+two +}one two [-X-]{+Y+} tail"
+        );
+        // A dash is not part of a word, so the hyphenated name changes as the word it is on.
+        assert_eq!(
+            inline("state-of-the-art", "state-of-the-arts"),
+            "state-of-the-[-art-]{+arts+}"
+        );
+        // Case is a different word, and so is a changed run of spaces.
+        assert_eq!(inline("Sync", "sync"), "[-Sync-]{+sync+}");
+        assert_eq!(inline("a  b", "a b"), "a[-  -]{+ +}b");
+        // Nothing in common: the pair is one change of the whole line.
+        assert_eq!(inline("xxx", "yyy"), "[-xxx-]{+yyy+}");
+        // Empty against text, and text against empty.
+        assert_eq!(inline("", "new"), "{+new+}");
+        assert_eq!(inline("gone", ""), "[-gone-]");
+        assert_eq!(inline("", ""), "");
+        assert_eq!(inline("same words", "same words"), "same words");
+        // An accented letter is part of the word it sits in, not a word of its own: the word that
+        // grew is the change, not the handful of characters it grew by.
+        assert_eq!(inline("naïve", "naïveté"), "[-naïve-]{+naïveté+}");
+    }
+
+    #[test]
+    fn an_added_word_is_placed_where_the_old_line_would_have_had_it() {
+        // The mark carries a range of the old line too, empty because nothing of it is here, and
+        // it belongs at the place the word stands rather than at the start of the line.
+        let (a, b) = ("one two", "one two three");
+        let spans = word_spans(a.as_bytes(), b.as_bytes());
+        let ins = spans
+            .iter()
+            .find(|s| s.kind == WordKind::Ins)
+            .unwrap_or_else(|| panic!("no insertion in {spans:?}"));
+        assert_eq!(ins.a, a.len()..a.len(), "the mark sat at the line start");
+        assert_eq!(&b[ins.b.clone()], " three");
+    }
+
+    #[test]
+    fn words_split_a_script_that_has_no_spaces() {
+        // One character of a Chinese line is a word of it, so one character changes one character.
+        assert_eq!(
+            inline("这个函数处理请求并且返回结果", "这个函数处理请求并返回结果"),
+            "这个函数处理请求并[-且-]返回结果"
+        );
+        assert_eq!(inline("第一行", "第一行啊"), "第一行{+啊+}");
+        // Hangul syllables stand one to a word as well, so an ending is a run of them.
+        assert_eq!(inline("안녕 하세", "안녕 하시오"), "안녕 하[-세-]{+시오+}");
+        // Halfwidth and fullwidth forms, and the ideographs above the basic plane, split too.
+        assert_eq!(inline("ＡＢ", "ＡＣ"), "Ａ[-Ｂ-]{+Ｃ+}");
+        // Ext-B and beyond: a plane two is still one character to a word.
+        let (hi, hi2, hi3) = ("\u{20000}", "\u{20001}", "\u{20002}");
+        assert_eq!(
+            inline(&format!("{hi}{hi2}"), &format!("{hi}{hi3}")),
+            format!("{hi}[-{hi2}-]{{+{hi3}+}}")
+        );
+        // Kana and the accents of a Latin word hold together as letters do.
+        assert_eq!(
+            inline("café au lait", "café om lait"),
+            "café [-au-]{+om+} lait"
+        );
+        // An accent is not a word of its own: the word that lost it is what changed.
+        assert_eq!(inline("café", "cafe"), "[-café-]{+cafe+}");
+    }
+
+    #[test]
+    fn a_line_too_many_words_to_line_up_changes_whole() {
+        // A pair that shares a word past the cap is still called one change: lining that many words
+        // against that many costs the square of both to find the match it would find.
+        let big = WORD_CAP + 2;
+        let a = format!("{} shared tail", many("a", big));
+        let b = format!("{} shared", many("b", big));
+        let spans = word_spans(a.as_bytes(), b.as_bytes());
+        assert_eq!(spans.len(), 1, "lined up past the cap: {spans:?}");
+        assert_eq!(spans[0].kind, WordKind::Chg);
+        // The same pair, small enough to line up, finds the word it shares. Blanks are words of
+        // their own here, so 250 of them sit under the cap and 514 do not.
+        let a = format!("{} shared tail", many("a", 250));
+        let b = format!("{} shared", many("b", 250));
+        let spans = word_spans(a.as_bytes(), b.as_bytes());
+        assert!(
+            spans.iter().any(|s| s.kind == WordKind::Same),
+            "no shared word found under the cap: {spans:?}"
+        );
+    }
+
+    #[test]
+    fn a_long_line_that_agrees_at_both_ends_marks_only_the_middle() {
+        // The two trims are what make the cap worth having: a line of thousands of words that
+        // agrees with its pair at both ends has a remainder small enough to line up.
+        let (head, tail) = (many("h", WORD_CAP), many("t", WORD_CAP));
+        let a = format!("{head} one {tail}");
+        let b = format!("{head} two {tail}");
+        assert_eq!(
+            inline(&a, &b),
+            format!("{head} [-one-]{{+two+}} {tail}"),
+            "a long line came back as one change"
+        );
+    }
+
+    /// What a word diff promises: every byte of both lines is in it, once, in order.
+    #[test]
+    fn spans_hold_every_byte_of_both_lines() {
+        let pairs = [
+            ("The quick brown fox", "The slow brown fox"),
+            ("", ""),
+            ("", "only new"),
+            ("only old", ""),
+            ("tab\there\tis\tone", "tab\there\twas\tone"),
+            ("这个函数处理请求并且返回结果", "这个函数处理请求并返回结果"),
+            ("trailing spaces   ", "trailing spaces"),
+            ("punct, more; and -- dashes", "punct. more; and -- dashes!"),
+            ("cr\rline", "cr\nline"),
+            ("ascii", "ascii é accent"),
+            (
+                "one two three four five six seven",
+                "seven six five four three two one",
+            ),
+            ("\u{feff}bom first", "\u{feff}BOM first"),
+            ("mixed 你好 world 世界 end", "mixed 你好 world end"),
+        ];
+        // Bytes that are not a character at all, and a cut-off one.
+        let raw: &[u8] = &[0x61, 0x20, 0xE4, 0xBD, 0x0A, 0x62, 0xFF, 0xFE, 0xE4];
+        let raw2: &[u8] = &[0x61, 0x20, 0xE4, 0xBD, 0x80, 0x62, 0xC2, 0x80, 0xF0];
+        for (a, b) in pairs {
+            check_cover(a.as_bytes(), b.as_bytes());
+            check_cover(b.as_bytes(), a.as_bytes());
+        }
+        check_cover(raw, raw2);
+        check_cover(raw2, raw);
+        check_cover(raw, raw);
+    }
+
+    fn check_cover(a: &[u8], b: &[u8]) {
+        let spans = word_spans(a, b);
+        let (mut at, mut bt) = (0usize, 0usize);
+        for s in &spans {
+            assert!(s.a.start <= s.a.end && s.b.start <= s.b.end, "{s:?}");
+            if !s.a.is_empty() {
+                assert_eq!(
+                    s.a.start,
+                    at,
+                    "gap before {s:?} in {}",
+                    String::from_utf8_lossy(a)
+                );
+                at = s.a.end;
+            }
+            if !s.b.is_empty() {
+                assert_eq!(
+                    s.b.start,
+                    bt,
+                    "gap before {s:?} in {}",
+                    String::from_utf8_lossy(b)
+                );
+                bt = s.b.end;
+            }
+            // Only what the kind says it holds.
+            let (ae, be, eq) = (
+                !s.a.is_empty(),
+                !s.b.is_empty(),
+                a[s.a.clone()] == b[s.b.clone()],
+            );
+            let holds = match s.kind {
+                WordKind::Same => ae && be && eq,
+                WordKind::Del => ae && !be,
+                WordKind::Ins => !ae && be,
+                WordKind::Chg => ae && be && !eq,
+            };
+            assert!(holds, "kind {:?} does not hold: {s:?}", s.kind);
+        }
+        // A span that runs to the end of a line leaves nothing out; a pair of equal lines still
+        // covers all of both.
+        let covered_a = spans.iter().map(|s| s.a.len()).sum::<usize>();
+        let covered_b = spans.iter().map(|s| s.b.len()).sum::<usize>();
+        assert_eq!(
+            covered_a,
+            a.len(),
+            "bytes of A lost: {}",
+            String::from_utf8_lossy(a)
+        );
+        assert_eq!(
+            covered_b,
+            b.len(),
+            "bytes of B lost: {}",
+            String::from_utf8_lossy(b)
+        );
+        assert_eq!(at, a.len());
+        assert_eq!(bt, b.len());
     }
 }

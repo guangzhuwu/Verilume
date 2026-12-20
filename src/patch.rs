@@ -358,6 +358,7 @@ mod tests {
             b_name: "b",
             opts: &opts,
             context,
+            words: false,
         };
         let mut out = Vec::new();
         write_unified(&u, &mut out, &CancelToken::new(), None).unwrap();

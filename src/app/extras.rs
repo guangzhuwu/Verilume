@@ -1821,6 +1821,7 @@ impl BigTextApp {
                 b_name,
                 opts: &opts,
                 context: 3,
+                words: false,
             };
             let file_name = target
                 .file_name()

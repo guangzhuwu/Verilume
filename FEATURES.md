@@ -513,6 +513,14 @@ keyboard shortcuts.
   streamed, any size); **File → Apply patch…** applies a .diff/.patch to the document as one undo
   step, finding a hunk up to 4,096 lines away when it matches only one place there and listing
   the hunks it could not place.
+- **Which words moved** (`bigtext-cli diff A B --words`, or `--word-diff`): a changed line is
+  marked word by word — `The [-quick-]{+slow+} brown fox` — with the words the pair shares left
+  plain, so a reader sees what moved instead of the whole of both lines. A script written with no
+  space between its words has nothing to split on, so its characters are the words and a Chinese
+  line changes one character at a time. The lines of a hunk pair from its start and the longer side
+  keeps its extra lines as a change of their own, which is what stops a mark crossing a line break;
+  a side that ends in mid-line and a hunk past a megabyte fall back to the plain `-` and `+`. The
+  changed lines carry no `-` and `+` at the start, so nothing applies such a hunk back.
 - **Compare two texts** (File → Compare two texts…, also on the toolbar and the start screen):
   two sides to paste or type a text into, or to open a file on each. A paste or a file that
   fills the second side starts the comparison: side A opens as a tab with B beside it, as

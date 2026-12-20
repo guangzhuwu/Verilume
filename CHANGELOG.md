@@ -7,6 +7,20 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **The words that moved** (`bigtext-cli diff A B --words`, or `--word-diff`): a changed line is
+  written as one line with the words that came and went inside it marked, `The [-quick-]{+slow+}
+  brown fox`, because a line diff of a file whose lines are paragraphs can say only that a line
+  changed, and a 4,000-word line all of it did. A word is a run of letters, digits and underscores,
+  a run of blanks, or one character of anything else — which is also how a script written with no
+  space between its words is read, so a Chinese line changes one character at a time rather than
+  the sentence. The lines of a hunk are paired from its start and the longer side keeps its extra
+  lines as a change of their own, so no mark ever crosses a break and the body still holds one line
+  per line; a side that ends in mid-line, where the plain form has the note to give, and a hunk
+  past a megabyte, which is more than a mark is worth holding, fall back to the plain `-` and `+`.
+  A pair with more than 512 words left after the words it agrees on at either end are set aside is
+  marked as one change rather than lined up word by word, since the square of both is the price of
+  lining them up. Only the hunk being marked is in memory at a time, which is what the streaming
+  diff was for.
 - **Where the matches crowd** (the vertical scrollbar): the Find All and filter lanes of the
   scrollbar marks count what falls in each pixel and are shaded by it, so the bar is a histogram of
   the hits rather than a set of lit rows. One log answers `timeout` nine hundred times in a stretch

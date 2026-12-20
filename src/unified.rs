@@ -19,6 +19,10 @@ pub struct Unified<'a> {
     pub opts: &'a DiffOptions,
     /// Unchanged lines shown around each change.
     pub context: u64,
+    /// Mark the words that moved inside a changed line, in place of the line as a whole. The
+    /// hunk body of such a diff is for reading: it carries no `-` and `+` at the line starts, so
+    /// nothing applies it back.
+    pub words: bool,
 }
 
 fn read_failed() -> io::Error {
@@ -108,11 +112,134 @@ fn write_block(
         if i > 0 {
             copy_lines(u.a, block[i - 1].a_end..h.a_off, b' ', w)?;
         }
-        copy_lines(u.a, h.a_off..h.a_end, b'-', w)?;
-        copy_lines(u.b, h.b_off..h.b_end, b'+', w)?;
+        if !u.words || !write_words(u, h, w)? {
+            copy_lines(u.a, h.a_off..h.a_end, b'-', w)?;
+            copy_lines(u.b, h.b_off..h.b_end, b'+', w)?;
+        }
     }
     copy_lines(u.a, last.a_end..trail_end, b' ', w)?;
     Ok((last.a_line + last.a_count + trail, trail_end))
+}
+
+/// The most a hunk may hold for its words to be marked: past that the marks are worth less than
+/// the whole of the change held in memory to find them, and the plain form is written instead.
+const WORD_BYTES: u64 = 1 << 20;
+
+/// One hunk written word by word, in the `[-old-]{+new+}` form: the lines of the two sides pair
+/// from the start of the hunk, each pair coming out as one line with the words that moved marked,
+/// and whichever side has more lines keeps the rest of them as a change of its own.
+///
+/// Answers `false` when the plain form is the honest one: a hunk too big to hold, or a side that
+/// ends in mid-line where the reader needs to be told so.
+fn write_words(u: &Unified, h: &Hunk, w: &mut dyn Write) -> io::Result<bool> {
+    let (na, nb) = (h.a_end - h.a_off, h.b_end - h.b_off);
+    if na.max(nb) > WORD_BYTES {
+        return Ok(false);
+    }
+    let (a, b) = (body(u.a, h.a_off, h.a_end)?, body(u.b, h.b_off, h.b_end)?);
+    // A line that runs out without a break belongs to the plain form, which says so.
+    if na > 0 && a.last() != Some(&b'\n') {
+        return Ok(false);
+    }
+    if nb > 0 && b.last() != Some(&b'\n') {
+        return Ok(false);
+    }
+    let (la, lb) = (cut(&a), cut(&b));
+    let n = la.len().min(lb.len());
+    // Nothing reaches the writer until the hunk is decided, which is what lets a pair give the
+    // whole hunk back to the plain form.
+    let mut out = Vec::with_capacity(a.len() + b.len() + 16 * n);
+    for i in 0..n {
+        if !inline(la[i], lb[i], &mut out) {
+            return Ok(false);
+        }
+    }
+    for l in &la[n..] {
+        let (l, cr) = uncr(l);
+        out.extend_from_slice(b"[-");
+        out.extend_from_slice(l);
+        out.extend_from_slice(b"-]");
+        end(cr, &mut out);
+    }
+    for l in &lb[n..] {
+        let (l, cr) = uncr(l);
+        out.extend_from_slice(b"{+");
+        out.extend_from_slice(l);
+        out.extend_from_slice(b"+}");
+        end(cr, &mut out);
+    }
+    w.write_all(&out)?;
+    Ok(true)
+}
+
+/// The end of a marked line: the carriage return it had, then the break.
+fn end(cr: bool, out: &mut Vec<u8>) {
+    if cr {
+        out.push(b'\r');
+    }
+    out.push(b'\n');
+}
+
+/// The line without the carriage return that ends it, and whether it had one. The return belongs
+/// to how the line ends rather than to what it says, so it goes outside the marks.
+fn uncr(line: &[u8]) -> (&[u8], bool) {
+    match line.last() {
+        Some(&b'\r') => (&line[..line.len() - 1], true),
+        _ => (line, false),
+    }
+}
+
+/// One line of a pair, marked word by word and ended. `false` is a pair that disagrees about the
+/// carriage return, which is the plain form's to show rather than one line's to hide.
+fn inline(a: &[u8], b: &[u8], out: &mut Vec<u8>) -> bool {
+    let (a, ar) = uncr(a);
+    let (b, br) = uncr(b);
+    if ar != br {
+        return false;
+    }
+    for s in diff::word_spans(a, b) {
+        match s.kind {
+            diff::WordKind::Same => out.extend_from_slice(&a[s.a]),
+            diff::WordKind::Del => wrap(b"[-", b"-]", &a[s.a], out),
+            diff::WordKind::Ins => wrap(b"{+", b"+}", &b[s.b], out),
+            diff::WordKind::Chg => {
+                wrap(b"[-", b"-]", &a[s.a], out);
+                wrap(b"{+", b"+}", &b[s.b], out);
+            }
+        }
+    }
+    end(ar, out);
+    true
+}
+
+/// The bytes of a range, without the byte order mark that opens a file and is not part of its
+/// first line.
+fn body(src: &dyn LineSource, from: u64, to: u64) -> io::Result<Vec<u8>> {
+    let mut v = vec![0u8; (to - from) as usize];
+    if !v.is_empty() {
+        src.read_into(from, &mut v).ok_or_else(read_failed)?;
+        if from == 0 && v.starts_with(BOM) {
+            v.drain(..BOM.len());
+        }
+    }
+    Ok(v)
+}
+
+/// The lines of a body, each without the break that ends it.
+fn cut(body: &[u8]) -> Vec<&[u8]> {
+    body.split_inclusive(|c| *c == b'\n')
+        .map(|l| match l.last() {
+            Some(&b'\n') => &l[..l.len() - 1],
+            _ => l,
+        })
+        .collect()
+}
+
+/// Wraps `text` in the marks of one kind of change.
+fn wrap(open: &[u8], close: &[u8], text: &[u8], out: &mut Vec<u8>) {
+    out.extend_from_slice(open);
+    out.extend_from_slice(text);
+    out.extend_from_slice(close);
 }
 
 /// Copies the lines of `range` with `mark` before each, in chunks; a last line without a line
@@ -241,10 +368,32 @@ mod tests {
             b_name: "b.txt",
             opts: &opts,
             context,
+            words: false,
         };
         let mut out = Vec::new();
         let r = write_unified(&u, &mut out, &CancelToken::new(), None).unwrap();
         (r, String::from_utf8(out).unwrap())
+    }
+
+    /// The same with `--words`.
+    fn words(a: &str, b: &str, context: u64) -> String {
+        let (_fa, sa) = src(a.as_bytes());
+        let (_fb, sb) = src(b.as_bytes());
+        let opts = DiffOptions::default();
+        let u = Unified {
+            a: &sa,
+            b: &sb,
+            a_name: "a.txt",
+            b_name: "b.txt",
+            opts: &opts,
+            context,
+            words: true,
+        };
+        let mut out = Vec::new();
+        write_unified(&u, &mut out, &CancelToken::new(), None)
+            .unwrap()
+            .unwrap();
+        String::from_utf8(out).unwrap()
     }
 
     fn numbers(n: u32) -> String {
@@ -326,5 +475,155 @@ mod tests {
             out,
             format!("--- a.txt\n+++ b.txt\n@@ -2,3 +2,3 @@\n 2\n-{long}\n+{long}y\n 4\n")
         );
+    }
+
+    #[test]
+    fn words_mark_the_line_and_leave_the_rest_of_it_alone() {
+        let a = numbers(10);
+        let b = change(&a, &[(5, "5 of them")]);
+        assert_eq!(
+            words(&a, &b, 3),
+            "--- a.txt\n+++ b.txt\n@@ -2,7 +2,7 @@\n 2\n 3\n 4\n5{+ of them+}\n 6\n 7\n 8\n"
+        );
+        // Nothing to say about a pair of files that match.
+        assert_eq!(words(&a, &a, 3), "");
+        // A pair of unrelated lines still comes out as one line: the blanks they share hold the
+        // words in their places, and each word is marked where it stands.
+        let (_, plain) = unified("one two three\n", "seven eight nine\n", 3);
+        assert_eq!(
+            words("one two three\n", "seven eight nine\n", 3),
+            "--- a.txt\n+++ b.txt\n@@ -1,1 +1,1 @@\n\
+             [-one-]{+seven+} [-two-]{+eight+} [-three-]{+nine+}\n"
+        );
+        // With nothing to line up on, the whole pair is one change.
+        assert_eq!(
+            words("oneshot\n", "another\n", 0),
+            "--- a.txt\n+++ b.txt\n@@ -1,1 +1,1 @@\n[-oneshot-]{+another+}\n"
+        );
+        assert!(plain.contains("-one two three\n+seven eight nine\n"));
+    }
+
+    #[test]
+    fn words_pair_the_lines_of_a_hunk_from_its_start() {
+        // Three lines out of one: the first pair is marked, the rest of the long side is its own
+        // change. The marks never cross a line break, which is what keeps one line per line.
+        let out = words(
+            "keep one\n alpha beta gamma\n keep two\n",
+            "changed alpha gamma\n",
+            0,
+        );
+        assert_eq!(
+            out,
+            "--- a.txt\n+++ b.txt\n@@ -1,3 +1,1 @@\n\
+             [-keep-]{+changed+} [-one-]{+alpha gamma+}\n\
+             [- alpha beta gamma-]\n\
+             [- keep two-]\n"
+        );
+        // The other way round, and the extra lines come last.
+        assert_eq!(
+            words("only\n", "only and more\nalso here\n", 0),
+            "--- a.txt\n+++ b.txt\n@@ -1,1 +1,2 @@\nonly{+ and more+}\n{+also here+}\n"
+        );
+    }
+
+    #[test]
+    fn words_split_a_line_that_has_no_spaces() {
+        assert_eq!(
+            words(
+                "这个函数处理请求并且返回结果\n",
+                "这个函数处理请求并返回结果\n",
+                0
+            ),
+            "--- a.txt\n+++ b.txt\n@@ -1,1 +1,1 @@\n这个函数处理请求并[-且-]返回结果\n"
+        );
+    }
+
+    #[test]
+    fn words_hold_every_byte_of_both_sides() {
+        let a = "The quick brown fox\nnext line here\nalpha beta gamma\n";
+        let b = "The slow brown cat\nnext line\nalpha beta gamma delta epsilon\n";
+        let out = words(a, b, 0);
+        let marked: Vec<&str> = out
+            .lines()
+            .filter(|l| !l.starts_with("--- ") && !l.starts_with("+++ ") && !l.starts_with("@@"))
+            .collect();
+        assert_eq!(marked.len(), 3, "{out}");
+        for (l, (x, y)) in marked.iter().zip(a.lines().zip(b.lines())) {
+            // Read the line one side at a time: the other side's runs go, these markers come off.
+            let old = unwrap(&drop(l, "{+", "+}"), "[-", "-]");
+            let new = unwrap(&drop(l, "[-", "-]"), "{+", "+}");
+            assert_eq!(old, x, "old side of {l}");
+            assert_eq!(new, y, "new side of {l}");
+        }
+    }
+
+    /// Takes out every `open..close` run of `line`, its markers and the text between them.
+    fn drop(line: &str, open: &str, close: &str) -> String {
+        let mut out = String::new();
+        let mut rest = line;
+        while let Some(i) = rest.find(open) {
+            out.push_str(&rest[..i]);
+            match rest[i + open.len()..].find(close) {
+                Some(j) => rest = &rest[i + open.len() + j + close.len()..],
+                None => break,
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// Takes the markers off the runs of `line`, keeping what they held.
+    fn unwrap(line: &str, open: &str, close: &str) -> String {
+        line.replace(open, "").replace(close, "")
+    }
+
+    #[test]
+    fn words_leave_a_byte_order_mark_out_of_the_line() {
+        // The mark opens the file rather than its first line, so it is not the word that moved.
+        let out = words("\u{feff}a one\nb two\n", "\u{feff}a uno\nb two\n", 1);
+        assert_eq!(
+            out,
+            "--- a.txt\n+++ b.txt\n@@ -1,2 +1,2 @@\na [-one-]{+uno+}\n b two\n"
+        );
+        assert!(!out.contains('\u{feff}'), "{out:?}");
+    }
+
+    #[test]
+    fn words_keep_a_carriage_return_out_of_the_marks() {
+        assert_eq!(
+            words("a one\r\nb two\r\n", "a uno\r\nb two\r\n", 1),
+            "--- a.txt\n+++ b.txt\n@@ -1,2 +1,2 @@\na [-one-]{+uno+}\r\n b two\r\n"
+        );
+        // A line that changed its own ending as well is the plain form's to say so.
+        let (a, b) = ("x\r\nz\r\n", "x\r\nz\n");
+        assert_eq!(words(a, b, 0), unified(a, b, 0).1);
+        // An added line keeps its own ending outside the mark, which is where a break belongs.
+        assert_eq!(
+            words("x\r\n", "x\r\ny\r\n", 0),
+            "--- a.txt\n+++ b.txt\n@@ -1,0 +2,1 @@\n{+y+}\r\n"
+        );
+    }
+
+    #[test]
+    fn words_stand_aside_for_a_line_without_a_break_or_a_hunk_too_big() {
+        // The plain form is the one that can say "\ No newline at end of file".
+        let (a, b) = ("x one\ny two", "x one\ny three");
+        assert_eq!(words(a, b, 3), unified(a, b, 3).1);
+        // Either side alone is enough to need it: the line that runs out is the one being read.
+        let (a, b) = ("x one\ny two\n", "x one\ny two\nz three");
+        assert_eq!(words(a, b, 3), unified(a, b, 3).1);
+        // The old side running out is the same story the other way round.
+        let (a, b) = ("x one\ny two", "x one\ny two three\n");
+        assert_eq!(words(a, b, 3), unified(a, b, 3).1);
+        // A hunk past a megabyte of either side is not worth holding to mark a word in it.
+        let long = "x".repeat(WORD_BYTES as usize + 8);
+        let (a, b) = (format!("{long}\n"), format!("{long}y\n"));
+        let out = words(&a, &b, 0);
+        assert!(
+            out.contains(&format!("-{long}\n+{long}y\n")),
+            "{}",
+            &out[..80]
+        );
+        assert!(!out.contains("[-"), "marked a hunk it gave up on");
     }
 }

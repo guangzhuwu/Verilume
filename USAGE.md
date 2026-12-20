@@ -61,7 +61,9 @@ bigtext-cli dupes DIR [--min 4KB] [--hidden] [--names '*.jpg;*.png'] [--top N] [
                                                                 which files of a folder hold the same bytes
 bigtext-cli saved / filter --saved NAME [--settings FILE]     searches saved in the app
 bigtext-cli slice FILE --lines A-B | --bytes A-B | --from T --to T [--with-header]   a part, by binary search
-bigtext-cli diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q]    a unified diff
+bigtext-cli diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q] [--words] [-o OUT]
+                                                                a unified diff; --words marks the
+                                                                words that moved inside a line
 bigtext-cli diff-bytes A B [-l] [--max N]                      byte by byte, like cmp (-l: the places as CSV)
 bigtext-cli diff-dir A B [--by content|size] [--names '*.c;*.h'] [-i] [--hidden] [-q] [--csv] [-o OUT]
                                                                 two folders compared name by name

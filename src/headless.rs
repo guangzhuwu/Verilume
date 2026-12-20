@@ -124,12 +124,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Two JSON files compared by structure, whatever the key order and the
         formatting: path: old -> new, path: added, path: removed. Exit code 0
         when they are the same, 1 when they differ.
-  diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q] [-o OUT]
+  diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q] [--words] [-o OUT]
         A unified diff (diff -u) with N lines of context (3), of files of any
         size; -w ignores white space, -i case, -t the timestamp at the start
-        of each line, --mask what RE matches (ids, durations); -q only says
-        whether they differ. Exit code 0 when they are the same, 1 when they
-        differ.
+        of each line, --mask what RE matches (ids, durations); --words marks
+        the words that moved inside a changed line instead of the whole of
+        it; -q only says whether they differ. Exit code 0 when they are the
+        same, 1 when they differ.
   diff-bytes A B [-l] [--max N] [-o OUT]
         Two files compared byte by byte at the same offsets, like cmp, of any
         size (archives and compressed files as they are): how many places and
@@ -6506,7 +6507,7 @@ fn cmd_only_in(args: &[String], out: &mut dyn Write) -> Res<i32> {
 fn cmd_diff(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["-w", "-b", "-i", "-t", "-q", "-u"],
+        &["-w", "-b", "-i", "-t", "-q", "-u", "--words", "--word-diff"],
         &["--mask", "-U", "--context", "-o", "--output"],
     )?;
     let [fa, fb] = &a.rest[..] else {
@@ -6552,6 +6553,7 @@ fn cmd_diff(args: &[String], out: &mut dyn Write) -> Res<i32> {
         b_name: fb,
         opts: &opts,
         context,
+        words: a.flag(&["--words", "--word-diff"]),
     };
     let mut differ = false;
     with_output(a.opt(&["-o", "--output"]), out, |w| {
@@ -8862,6 +8864,37 @@ mod tests {
         );
         assert_eq!(run_args(&["diff", &a, &a, "-q"]).0, 0);
         assert_eq!(run_args(&["diff", &a, &b, "--mask", "("]).0, 2);
+    }
+
+    #[test]
+    fn word_diff_marks_the_words_that_moved() {
+        let d = tempfile::tempdir().unwrap();
+        let old = "keep\nThe quick brown fox\n这个函数处理请求并且返回结果\n";
+        let new = "keep\nThe slow brown fox\n这个函数处理请求并返回结果\n";
+        let a = file(&d, "a.txt", old.as_bytes());
+        let b = file(&d, "b.txt", new.as_bytes());
+        let (code, out, _) = run_args(&["diff", &a, &b, "--words"]);
+        assert_eq!(code, 1);
+        assert!(out.contains("\nThe [-quick-]{+slow+} brown fox\n"), "{out}");
+        assert!(
+            out.contains("这个函数处理请求并[-且-]返回结果\n"),
+            "not split by character: {out}"
+        );
+        assert!(out.starts_with(&format!("--- {a}\n+++ {b}\n@@ ")), "{out}");
+        // The other name of the same option, and the plain form without it.
+        assert_eq!(run_args(&["diff", &a, &b, "--word-diff"]).1, out);
+        let (_, plain, _) = run_args(&["diff", &a, &b]);
+        assert!(
+            plain.contains("-The quick brown fox\n") && plain.contains("+The slow brown fox\n"),
+            "{plain}"
+        );
+        assert!(!plain.contains("[-"), "{plain}");
+        // Quiet has nothing to mark, and a misspelling of the option is an error.
+        assert_eq!(
+            run_args(&["diff", &a, &b, "-q", "--words"]).1,
+            format!("Files {a} and {b} differ\n")
+        );
+        assert_eq!(run_args(&["diff", &a, &b, "--word"]).0, 2);
     }
 
     #[test]
