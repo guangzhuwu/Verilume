@@ -64,6 +64,9 @@ pub enum TaskOutcome {
     /// A paste of files and folders into a folder: what it did, and which tabs and listings the
     /// side bar still owes their new places.
     FileJob(Box<super::file_ops::FileJob>),
+    /// A batch of names written to a folder by Rename All or by its undo: which names the folder
+    /// took, which one it refused, and which tabs the run closed on the way.
+    Renamed(Box<super::rename_all::Renaming>),
 }
 
 pub struct TempTable {
@@ -193,6 +196,10 @@ impl BigTextApp {
             self.dupes.busy = false;
             self.dupes.task = None;
         }
+        if self.ren.task == Some(id) {
+            self.ren.busy = None;
+            self.ren.task = None;
+        }
         match outcome {
             TaskOutcome::Done { message, open } => self.notify(message, open),
             TaskOutcome::Cancelled => self.notify(
@@ -214,6 +221,7 @@ impl BigTextApp {
             TaskOutcome::Reconcile(w) => self.on_reconcile_done(*w),
             TaskOutcome::CampaignWritten(w) => self.on_campaign_written(*w),
             TaskOutcome::FileJob(j) => self.on_file_job(*j),
+            TaskOutcome::Renamed(r) => self.on_renamed(*r),
             TaskOutcome::SweepFound(f) => self.on_sweep_found(*f),
             TaskOutcome::SweepWritten(s) => self.on_sweep_written(*s),
             TaskOutcome::Folders(d) => self.on_folders_done(*d),

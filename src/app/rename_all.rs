@@ -55,6 +55,11 @@ pub struct RenameUi {
     pub last: Vec<(PathBuf, PathBuf)>,
     /// The rule the rows were made from, which is all that says whether the list has gone stale.
     pub(crate) seen: Option<Spec>,
+    /// The task a batch of names is on, with its id: a run of twenty thousand renames belongs on a
+    /// worker, and while it is there the window neither replans against the folder — the names are
+    /// on their way — nor lets a second batch start on top of it.
+    pub(crate) busy: Option<u64>,
+    pub(crate) task: Option<u64>,
     focus: bool,
 }
 
@@ -100,6 +105,24 @@ impl RenameUi {
 /// What a batch of renames is: the name each file stood under and the name it took, in the order the
 /// moves were carried out. A run and an undo of it are both a list of these.
 type Moves = Vec<(PathBuf, PathBuf)>;
+
+/// What a batch of names on a worker hands back: the names the folder took, the name it
+/// refused, the tabs the run closed, and what the window remembered of the batch before it wrote.
+pub(crate) struct Renaming {
+    /// The names that went through, in the order the folder took them, which is what an undo goes
+    /// back along and what the tree, the tabs and the plan are read against.
+    pub(crate) applied: Moves,
+    /// The name the folder refused, in the words the app has for it, and why.
+    pub(crate) stopped: Option<String>,
+    /// The tabs closed for the run, each by the name its file stood under then.
+    pub(crate) tabs: Vec<PathBuf>,
+    /// Whether this batch was a run of the plan or the undo of one, which is all the notice needs
+    /// to tell the two apart.
+    pub(crate) undo: bool,
+    /// The ledger as it stood before the batch went out. An undo takes the part it put back off the
+    /// front of it; a run leaves the old one behind and keeps what it wrote.
+    pub(crate) before: Moves,
+}
 
 impl BigTextApp {
     /// Opens the window over `files`: the side bar's choice, or the one file it was opened on.
@@ -220,9 +243,13 @@ impl BigTextApp {
                 });
                 ui.add_space(4.0);
                 self.rename_refresh();
+                // A batch on a worker holds the folder, the tabs and the ledger, so the window
+                // offers no second run of a plan whose names are on their way, and a tick moved
+                // during the run is left alone: the batch was already read off the rows.
+                let busy = self.ren.busy.is_some();
                 let at = self.ren.todo();
                 ui.horizontal(|ui| {
-                    let can = !at.is_empty();
+                    let can = !busy && !at.is_empty();
                     if ui
                         .add_enabled(can, egui::Button::new(tr("Apply")))
                         .on_hover_text(tr(
@@ -241,7 +268,9 @@ impl BigTextApp {
                         let moved =
                             self.rename_list(ui, &self.ren.rows, &font, base.as_deref(), &at);
                         for (from, in_run) in moved {
-                            self.ren.leave_out(&from, !in_run);
+                            if !busy {
+                                self.ren.leave_out(&from, !in_run);
+                            }
                         }
                     });
             });
@@ -258,6 +287,12 @@ impl BigTextApp {
     /// does not move away. The rows are kept rather than returned: a list of two thousand names is
     /// not something to copy on every frame the window is drawn.
     fn rename_refresh(&mut self) {
+        // A batch on a worker is a folder whose names are on their way: asking it what it holds
+        // would draw a plan out of half the names arriving. The answer clears `seen`, so the list
+        // is read again from the folder as it stands once the run is done.
+        if self.ren.busy.is_some() {
+            return;
+        }
         let rule = self.ren.rule();
         if self.ren.seen.as_ref() != Some(&rule) {
             let held = |p: &Path| p.exists();
@@ -384,42 +419,32 @@ impl BigTextApp {
         moved
     }
 
-    /// Writes the plan to the folder, in the order the engine says the names come free. A name the
-    /// system refuses stops the run where it stands: what is done stays done, what is not keeps its
-    /// name, and every tab comes back where its file actually is.
+    /// Puts the plan on a worker, in the order the engine says the names come free. A name the
+    /// system refuses stops the run where it stands: what is done stays done, what is not
+    /// keeps its name, and every tab comes back where its file actually is.
     pub(crate) fn apply_rename_all(&mut self) {
+        if self.ren.busy.is_some() {
+            return;
+        }
         let at = self.ren.todo();
         if at.is_empty() {
             return;
         }
         let moves = planned(&self.ren.rows, &at);
-        let Some((applied, stopped)) = self.write_moves(&moves) else {
-            return;
-        };
-        // What the run wrote is what an undo has to go back along, and a run that stopped partway is
-        // undoable up to where it stopped.
-        let n = applied.len();
-        self.resync_after(&applied);
-        self.ren.last = applied;
-        match stopped {
-            Some(e) => {
-                self.error = Some(trf(
-                    "{n} names were written, then the folder said no: {error}",
-                    &[("n", &n.to_string()), ("error", &e)],
-                ));
-            }
-            None => {
-                self.notify(trf("Renamed {n} files.", &[("n", &n.to_string())]), None);
-            }
-        }
+        self.start_moves(moves, false, Vec::new());
     }
 
-    /// Puts the names of the last batch back. The batch comes back whole or not at all: every name the
-    /// run wrote has to be where the run left it and every name it took has to be free, because a file
-    /// that moved on its own meanwhile, or a name something else claimed, is not a thing to rename over
-    /// — the refusal says which file and stops before the folder is touched. The moves then go in the
-    /// reverse order, so a file inside a folder the batch renamed comes back before the folder does.
+    /// Puts the names of the last batch back. The batch comes back whole or not at all: every name
+    /// the run wrote has to be where the run left it and every name it took has to be free, because
+    /// a file that moved on its own meanwhile, or a name something else claimed, is not a thing
+    /// to rename over — the refusal says which file and stops before the folder is touched. The
+    /// precheck reads in 77 ms over 20,000 names, so it stays here; the writes it authorises are
+    /// 1,097 ms and go on a worker. The moves then go in the reverse order, so a file inside a
+    /// folder the batch renamed comes back before the folder does.
     pub(crate) fn undo_rename_all(&mut self) {
+        if self.ren.busy.is_some() {
+            return;
+        }
         let last = std::mem::take(&mut self.ren.last);
         if last.is_empty() {
             self.error = Some(
@@ -450,42 +475,25 @@ impl BigTextApp {
             .rev()
             .map(|(from, to)| (to.clone(), from.clone()))
             .collect();
-        let Some((undone, stopped)) = self.write_moves(&moves) else {
+        let before = last.clone();
+        if self.start_moves(moves, true, before).is_none() {
             self.ren.last = last;
-            return;
-        };
-        // The names that came back are off the list; the ones the folder refused to take are still
-        // there, so a second try after the person clears the way has the same batch to work from.
-        self.ren.last.truncate(last.len() - undone.len());
-        self.resync_after(&undone);
-        let n = undone.len();
-        match stopped {
-            Some(e) => {
-                self.error = Some(trf(
-                    "{n} names went back, then the folder said no: {error}",
-                    &[("n", &n.to_string()), ("error", &e)],
-                ));
-            }
-            None => {
-                self.notify(
-                    trf("The {n} names went back.", &[("n", &n.to_string())]),
-                    None,
-                );
-            }
         }
     }
 
-    /// Carries a list of moves, which a run and an undo both are: the tabs of every name they touch go
-    /// first and come back at the place the move left them, the folder view follows, and the state is
-    /// written. A name the system refuses stops the list where it stands — taking back what already
-    /// went through would be a second chance to lose a name, so the run says how far it got instead.
-    /// `None` means the work never started, with the reason already said.
-    fn write_moves(&mut self, moves: &[(PathBuf, PathBuf)]) -> Option<(Moves, Option<String>)> {
-        // The batch read by name once, so that the gathering below asks each open document, folder
-        // and tab about the names that reach it rather than walking the batch per name.
-        let batch = rename::Carried::new(moves);
-        // A file open in a tab would be read again from a place it no longer has, so the tabs of
-        // everything the moves touch go first and come back afterwards.
+    /// Puts a batch of names on a worker, which is what a run and an undo both are: twenty
+    /// thousand renames measured 1,097 ms, and a frame is given 16. The tabs of every name
+    /// the batch reaches go first — a tab whose file moves is a tab showing text from a place it
+    /// left — and come back at the place the move leaves them, which the frame answering the
+    /// worker does. `None` means the run never started, with the reason already said.
+    ///
+    /// The worker never winds a batch back, and a stop between two names leaves the names before it
+    /// written: taking them back would be a second chance to lose one, so the notice says how
+    /// far the run got and the ledger keeps that much to undo.
+    fn start_moves(&mut self, moves: Moves, undo: bool, before: Moves) -> Option<()> {
+        // The batch read by name once, so that the gathering asks each open document about
+        // the names that reach it rather than walking the batch per name.
+        let batch = rename::Carried::new(&moves);
         let tabs = match self.tabs_under_moves(&batch) {
             Ok(v) => v,
             Err(e) => {
@@ -496,20 +504,49 @@ impl BigTextApp {
         for (id, _) in &tabs {
             self.close_tab(*id, true);
         }
-        let mut applied: Moves = Vec::with_capacity(moves.len());
-        let mut stopped: Option<String> = None;
-        for (from, to) in moves {
-            if let Err(e) = std::fs::rename(from, to) {
-                stopped = Some(super::friendly_io(&e, from));
-                break;
-            }
-            applied.push((from.clone(), to.clone()));
-        }
-        // Only the names that went through: a run that stopped partway leaves the rest of the batch
-        // standing where it stood, and the tree, the tabs and the plan follow what was written.
+        let tabs: Vec<PathBuf> = tabs.into_iter().map(|(_, p)| p).collect();
+        let label = tr(if undo {
+            "Undo the last rename"
+        } else {
+            "Rename files"
+        })
+        .to_string();
+        let id = self.spawn_task(label, move |progress, cancel| {
+            // Whether the batch ended because the folder refused a name or because Cancel was
+            // pressed makes no difference to what follows: the names that went through are the
+            // ones the tree, the tabs and the ledger have to answer for.
+            let (applied, stopped) = match bigtext::fsops::rename_all(&moves, progress, cancel) {
+                Ok(d) => (d.pairs, None),
+                Err(f) => {
+                    let e = super::friendly_io(&f.cause, &f.item);
+                    (f.done.pairs, Some(e))
+                }
+            };
+            super::tasks::TaskOutcome::Renamed(Box::new(Renaming {
+                applied,
+                stopped,
+                tabs,
+                undo,
+                before,
+            }))
+        });
+        self.ren.busy = Some(id);
+        self.ren.task = Some(id);
+        Some(())
+    }
+
+    /// What a finished batch leaves in the window: the folder view and the closed tabs follow the
+    /// names that went through, the ledger is read at the place the run left it, and the list
+    /// of rows is stale until the folder is asked again. A run stopped by the Cancel button is said
+    /// by the count it reached, which is the sentence a finished run says too; no new words are
+    /// needed for a stop the person asked for themselves.
+    pub(crate) fn on_renamed(&mut self, r: Renaming) {
+        self.ren.busy = None;
+        self.ren.task = None;
+        let applied = r.applied;
         let done = rename::Carried::new(&applied);
         self.move_expanded(&done);
-        for (_, p) in &tabs {
+        for p in &r.tabs {
             let where_now = done.follow(p);
             self.open_path(where_now);
         }
@@ -524,8 +561,47 @@ impl BigTextApp {
         for d in &dirs {
             self.reread(d);
         }
+        let n = applied.len();
+        self.resync_after(&applied);
+        if r.undo {
+            // The names that came back are off the ledger; the ones the folder refused to take,
+            // or that the stop never reached, are still there, so a second try after the person
+            // clears the way has the same batch to work from.
+            let rest = r.before.len().saturating_sub(n);
+            self.ren.last = r.before.into_iter().take(rest).collect();
+        } else {
+            // What the run wrote is what an undo has to go back along, up to where it stopped.
+            self.ren.last = applied;
+        }
+        match r.stopped {
+            Some(e) => {
+                self.error = Some(trf(
+                    if r.undo {
+                        "{n} names went back, then the folder said no: {error}"
+                    } else {
+                        "{n} names were written, then the folder said no: {error}"
+                    },
+                    &[("n", &n.to_string()), ("error", &e)],
+                ));
+            }
+            // A run the person stopped between two names says the same count as one that finished:
+            // the bar was on the screen while they watched it fill, and the number is what they
+            // asked for — how many names the folder took.
+            None => {
+                self.notify(
+                    trf(
+                        if r.undo {
+                            "The {n} names went back."
+                        } else {
+                            "Renamed {n} files."
+                        },
+                        &[("n", &n.to_string())],
+                    ),
+                    None,
+                );
+            }
+        }
         self.persist_state();
-        Some((applied, stopped))
     }
 
     /// The window speaks of the names the folder holds now, so everything it remembers of the batch is

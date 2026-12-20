@@ -10712,6 +10712,92 @@ r-2
         );
         s("screenshot: rename files", shot_step("selftest-rename.png"));
         s(
+            "rename files: a batch of names is written on a worker, so no frame pays the renames",
+            Box::new(|app, c| {
+                const NAMES: usize = 2_000;
+                let root = c.file("wide");
+                let name = |i: usize| format!("photo-{i:05}.jpg");
+                let late = c.waited() > Duration::from_secs(60);
+                let wipe = |app: &mut BigTextApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    app.close_folder();
+                    app.ren = crate::app::rename_all::RenameUi::default();
+                };
+                match c.mark {
+                    0 => {
+                        let made = (|| -> std::io::Result<()> {
+                            let _ = std::fs::remove_dir_all(&root);
+                            std::fs::create_dir_all(&root)?;
+                            for i in 0..NAMES {
+                                std::fs::write(root.join(name(i)), b"x")?;
+                            }
+                            Ok(())
+                        })();
+                        if let Err(e) = made {
+                            return Step::Fail(format!("fixture: {e}"));
+                        }
+                        app.ren = crate::app::rename_all::RenameUi::default();
+                        app.ren.spec.suffix = "-w".into();
+                        app.open_folder(root.clone());
+                        app.open_rename_all((0..NAMES).map(|i| root.join(name(i))).collect());
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 if app.ren.rows.len() == NAMES => {
+                        // What the frame that answers Apply pays for the batch. The
+                        // harness takes the step's own time out of a frame, so the call
+                        // is timed here: a run written where it was asked for costs the
+                        // two thousand renames, and a run handed to a worker costs the
+                        // order of the names and the index the tabs are read through.
+                        let t = Instant::now();
+                        app.apply_rename_all();
+                        let ms = t.elapsed().as_secs_f32() * 1000.0;
+                        let busy = app.ren.busy;
+                        c.log.push(format!(
+                            "about step rename batch: {NAMES} names, the frame that asked paid \
+                             {ms:.1} ms, run {busy:?}"
+                        ));
+                        if busy.is_none() {
+                            wipe(app);
+                            return Step::Fail(format!(
+                                "the batch was not handed to a worker: {ms:.1} ms"
+                            ));
+                        }
+                        if ms > FRAME_BUDGET_MS {
+                            wipe(app);
+                            return Step::Fail(format!(
+                                "the ask paid {ms:.1} ms over the {FRAME_BUDGET_MS:.0} ms budget"
+                            ));
+                        }
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let landed = app.ren.last.len() == NAMES
+                            && root.join("photo-01999-w.jpg").is_file()
+                            && !root.join(name(0)).exists();
+                        if app.ren.busy.is_some() || !landed {
+                            if late {
+                                wipe(app);
+                                return Step::Fail(format!(
+                                    "the batch did not land: last {} of {NAMES}",
+                                    app.ren.last.len()
+                                ));
+                            }
+                            return Step::Wait;
+                        }
+                        wipe(app);
+                        Step::Next
+                    }
+                    _ if late => {
+                        wipe(app);
+                        Step::Fail(format!("step {}", c.mark))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "rename files: the run writes the folder, carries the file inside a renamed folder with it and brings the tab back",
             Box::new(|app, c| {
                 let root = c.file("many");
@@ -10743,16 +10829,31 @@ r-2
                             .first()
                             .is_some_and(|r| r.from == root.join("photo 1-x.jpg"));
                         let said = app.test_error();
-                        let _ = std::fs::remove_dir_all(&root);
-                        if let Some(id) = app.active_doc().map(|d| d.id) {
-                            app.close_tab(id, true);
+                        let busy = app.ren.busy;
+                        let wipe = |app: &mut BigTextApp| {
+                            let _ = std::fs::remove_dir_all(&root);
+                            if let Some(id) = app.active_doc().map(|d| d.id) {
+                                app.close_tab(id, true);
+                            }
+                            app.close_folder();
+                            app.ren = crate::app::rename_all::RenameUi::default();
+                        };
+                        // The names go to the folder on a worker, and the tab and the
+                        // list follow the answer it sends back, so the run is read until
+                        // it says it is done.
+                        let all = wrote && moved && deep && tab && listed;
+                        if !all || said.is_some() {
+                            if late || said.is_some() {
+                                wipe(app);
+                                return Step::Fail(format!(
+                                    "wrote {wrote}, moved {moved}, inside {deep}, tab {tab}, \
+                                     list {listed}, busy {busy:?}, error {said:?}"
+                                ));
+                            }
+                            return Step::Wait;
                         }
-                        app.close_folder();
-                        app.ren = crate::app::rename_all::RenameUi::default();
-                        check(
-                            wrote && moved && deep && tab && listed && said.is_none(),
-                            format!("wrote {wrote}, moved {moved}, inside {deep}, tab {tab}, list {listed}, error {said:?}"),
-                        )
+                        wipe(app);
+                        check(busy.is_none(), "the run is still on its worker".to_string())
                     }
                     _ if late => Step::Fail(format!("step {} rows {}", c.mark, app.ren.rows.len())),
                     _ => Step::Wait,
@@ -10812,15 +10913,28 @@ r-2
                         let ticks = app.ren.left_out(&root.join("photo 2.jpg"))
                             && app.ren.left_out(&root.join("docs-x").join("inner.md"));
                         let said = app.test_error();
-                        let _ = std::fs::remove_dir_all(&root);
-                        app.close_folder();
-                        app.ren = crate::app::rename_all::RenameUi::default();
-                        check(
-                            held && inside && moved && ticks && said.is_none(),
-                            format!(
-                                "held {held}, inside {inside}, moved {moved}, ticks {ticks}, error {said:?}"
-                            ),
-                        )
+                        let busy = app.ren.busy;
+                        let wipe = |app: &mut BigTextApp| {
+                            let _ = std::fs::remove_dir_all(&root);
+                            app.close_folder();
+                            app.ren = crate::app::rename_all::RenameUi::default();
+                        };
+                        // Read until the worker's answer has been carried out, as the
+                        // step above does: the names, the tree and the ticks are all
+                        // moved by that answer.
+                        let all = held && inside && moved && ticks;
+                        if !all || said.is_some() {
+                            if late || said.is_some() {
+                                wipe(app);
+                                return Step::Fail(format!(
+                                    "held {held}, inside {inside}, moved {moved}, ticks {ticks}, \
+                                     busy {busy:?}, error {said:?}"
+                                ));
+                            }
+                            return Step::Wait;
+                        }
+                        wipe(app);
+                        check(busy.is_none(), "the run is still on its worker".to_string())
                     }
                     _ if late => Step::Fail(format!("step {} rows {}", c.mark, app.ren.rows.len())),
                     _ => Step::Wait,
@@ -10933,6 +11047,19 @@ r-2
                         // One of the names the batch wrote moved on its own meanwhile. The undo
                         // refuses the whole batch rather than renaming over what is standing there,
                         // and keeps the list for the next try.
+                        //
+                        // The batch of the mark above is on its worker: the hand move below
+                        // has to wait for the folder to settle, or it moves a name the run
+                        // is still writing.
+                        if app.ren.busy.is_some() {
+                            if late {
+                                wipe(app, &root);
+                                return Step::Fail(
+                                    "the run of the second apply never answered".into(),
+                                );
+                            }
+                            return Step::Wait;
+                        }
                         let out = root.join("photo 1-x.jpg");
                         if let Err(e) = std::fs::rename(&out, root.join("elsewhere.jpg")) {
                             let ls: Vec<String> = std::fs::read_dir(&root)
@@ -11077,14 +11204,28 @@ r-2
                     6 => {
                         let wrote = root.join("1.txt").is_file() && !root.join("a1.txt").exists();
                         let left = root.join("b1.txt").is_file() && root.join("taken.txt").is_file();
-                        let still = app.ren.rows[1].why.is_some();
+                        let still = app.ren.rows.len() == 2 && app.ren.rows[1].why.is_some();
+                        let busy = app.ren.busy;
+                        let said = app.test_error();
+                        // The one name that is written goes through a worker, and the list is
+                        // read again from the answer it sends back, so the refusal is checked
+                        // once the run has ended rather than on the frame that asked for it.
+                        if !wrote || !left || !still || busy.is_some() || said.is_some() {
+                            if late || said.is_some() {
+                                let _ = std::fs::remove_dir_all(&root);
+                                app.close_folder();
+                                app.ren = crate::app::rename_all::RenameUi::default();
+                                return Step::Fail(format!(
+                                    "wrote {wrote}, left {left}, refused on the list {still}, \
+                                     busy {busy:?}, error {said:?}"
+                                ));
+                            }
+                            return Step::Wait;
+                        }
                         let _ = std::fs::remove_dir_all(&root);
                         app.close_folder();
                         app.ren = crate::app::rename_all::RenameUi::default();
-                        check(
-                            wrote && left && still,
-                            format!("wrote {wrote}, left {left}, refused on the list {still}"),
-                        )
+                        Step::Next
                     }
                     _ if late => Step::Fail(format!(
                         "step {} rows {:?}",

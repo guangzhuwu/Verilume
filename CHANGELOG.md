@@ -1078,6 +1078,24 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A batch of names held the frame it was asked in**: reading a batch through an index took the
+  square out of Rename All, but the folder still answers twenty thousand renames one name at a
+  time, and every one of them ran in the frame *Apply* was clicked in. The bench reads that as
+  1,271 ms against the 16 ms a frame is given, so a big batch held the window still for a second
+  and a half with nothing to stop it. The writes are on a worker now — `fsops::rename_all`, the
+  loop the move and copy jobs already run — behind the progress bar and the *Cancel* button of the
+  status bar. A name the folder refuses stops the run where it stands instead of winding the names
+  before it back, and the answer the worker sends is what moves the folder tree, the tabs of the
+  files carried along, and the ledger an undo reads. While a batch is on its worker the window
+  offers no second run of a plan whose names are on their way and leaves the ticks alone. The loop
+  the worker runs costs what the same renames cost without it, 1,200.0 ms against 1,271.2 ms over
+  20,000 names, so the progress counter and the cancel check between names are free. A new
+  self-test step times the frame that answers *Apply* over 2,000 names at 2.3 ms against the 16 ms
+  bound, and bites when the loop is put back where it was: 98.5 ms, the step red. What stays on the
+  frame is the plan's one look at the folder per name, 65–90 ms of it over 20,000 names, which is
+  the next thing to move. The six gates ran clean: 839 lib and 211 bin tests, the 424-step GUI
+  suite unseen with no step failed (the one frame over budget in its report, the side bar's
+  expand, was over by 108.8 ms before this change too), clippy and rustfmt without a word.
 - **A batch of names cost the frame the square of the batch**: Rename All read its own run the way
   a single rename does, name against name — the plan followed every row through the moves already
   built, the open tabs and the folders of the side bar were asked once per name, and the order the

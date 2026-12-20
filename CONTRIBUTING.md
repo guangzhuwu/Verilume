@@ -206,7 +206,8 @@ BIGTEXT_FUZZ_ROUNDS=50 cargo test --release --lib robustness
                                      # files, 50 times as many
 cargo test --release --lib bench_a_batch_of_names_costs -- --ignored --nocapture
                                      # a Rename All batch at 500, 2,000 and 20,000 names: the order
-                                     # the batch is written in, and reading a name back through it
+                                     # the batch is written in, reading a name back through it, and
+                                     # the renames the frame hands to a worker
 target/release/bigtext --self-test --report report.txt [--screenshot shots/x.png]
                                      # GUI checks with synthetic mouse/keyboard/clipboard input; PASS/FAIL per check in the report,
                                      # the count on stdout, and a non-zero exit when any check failed

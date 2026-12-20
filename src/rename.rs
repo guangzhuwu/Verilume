@@ -644,6 +644,7 @@ impl Carried {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::jobs::{CancelToken, Progress};
 
     fn spec(find: &str, with: &str) -> Spec {
         Spec {
@@ -1197,11 +1198,12 @@ mod tests {
         );
     }
 
-    /// What a batch of names costs the pieces that run in a frame. `plan` asks the folder what it
-    /// holds, so it walks the disk once per name; the window asks for `order` twice a frame; and a
-    /// write reads every name through the names it already moved. The chained case is the one a
-    /// counter makes, where each file takes the name of the next, because that is also the shape
-    /// where a wave-by-wave order has as many waves as it has names.
+    /// What a batch of names costs the pieces that ask for it. `plan` asks the folder what it
+    /// holds, so it walks the disk once per name, and the window reads `order` twice a frame: those
+    /// two are what a frame keeps. The renames are the part a worker takes, and the last timing is
+    /// the same batch through [`crate::fsops::rename_all`], the loop that left the frame. The
+    /// chained case is the one a counter makes, where each file takes the name of the next, because
+    /// that is also the shape where a wave-by-wave order has as many waves as names.
     ///
     /// `cargo test --release --lib bench_a_batch_of_names_costs -- --ignored --nocapture`
     #[test]
@@ -1260,6 +1262,27 @@ mod tests {
                 .count();
             let undo_read = ms(t);
             assert_eq!(back, made.len(), "the batch stands where it wrote it");
+            // The same count of renames through the loop the window sends to a worker, so that the
+            // progress counter and the cancel check it carries are priced with them.
+            let dir3 = tempfile::tempdir().unwrap();
+            let staged: Vec<(PathBuf, PathBuf)> = flat
+                .iter()
+                .map(|s| (dir3.path().join(s), dir3.path().join(format!("new-{s}"))))
+                .collect();
+            for (from, _) in &staged {
+                std::fs::write(from, b"x").unwrap();
+            }
+            let t = Instant::now();
+            let moved =
+                crate::fsops::rename_all(&staged, &Progress::default(), &CancelToken::new())
+                    .unwrap();
+            let worker = ms(t);
+            assert_eq!(moved.pairs.len(), n, "the worker wrote every name");
+            assert_eq!(
+                (moved.files, moved.bytes, moved.cancelled),
+                (0, 0, false),
+                "a rename moves no bytes and was not stopped"
+            );
             // The same count of names under a counter, which chains them one into the next.
             let dir2 = tempfile::tempdir().unwrap();
             let lined: Vec<String> = (0..n).map(|i| format!("{:05}.jpg", i + 1)).collect();
@@ -1320,7 +1343,8 @@ mod tests {
                  the waves used to take); plan chained {plan_chain:.1} ms, order chained \
                  {order_chain:.1} against {waves_chain:.1} ms for {} of {} rows; follow {n} names \
                  over {} moves {walk:.1} ms against the index's {index:.1} ms ({} rows carried); \
-                 {write:.1} ms for the renames and {undo_read:.1} ms for the read an undo makes",
+                 {write:.1} ms for the renames and {undo_read:.1} ms for the read an undo makes, \
+                 {worker:.1} ms for the same batch on the worker's own loop",
                 done.len(),
                 at.len(),
                 pairs.len(),
