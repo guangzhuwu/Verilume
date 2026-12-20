@@ -435,6 +435,12 @@ enum ConfirmAction {
         spec: bigtext::extsort::SortSpec,
         eol: Vec<u8>,
     },
+    /// The affixes of the dialog, written on the lines of a range too large for memory.
+    AffixOnDisk {
+        doc: u64,
+        spec: bigtext::textops::AffixSpec,
+        range: std::ops::Range<u64>,
+    },
     /// A file or folder of the side bar to the Recycle Bin.
     Trash(PathBuf),
 }
@@ -2610,6 +2616,7 @@ impl BigTextApp {
                         ConfirmAction::TextOpOnDisk { .. } => "Change on disk",
                         ConfirmAction::ColumnEditOnDisk { .. } => "Fill on disk",
                         ConfirmAction::SortOnDisk { .. } => "Sort on disk",
+                        ConfirmAction::AffixOnDisk { .. } => "Add on disk",
                         ConfirmAction::Trash(_) if cfg!(windows) => "Move to the Recycle Bin",
                         ConfirmAction::Trash(_) => "Move to the Trash",
                     };
@@ -2814,6 +2821,16 @@ impl BigTextApp {
                     .and_then(|d| d.path.clone())
                 {
                     self.start_write(doc, path, ops::WriteSpec::Sort { spec, eol }, checked);
+                }
+            }
+            (1, ConfirmAction::AffixOnDisk { doc, spec, range }) => {
+                if let Some(path) = self
+                    .docs
+                    .iter()
+                    .find(|d| d.id == doc)
+                    .and_then(|d| d.path.clone())
+                {
+                    self.start_write(doc, path, ops::WriteSpec::Affix { spec, range }, checked);
                 }
             }
             (1, ConfirmAction::TextOpOnDisk { doc, op, range }) => {

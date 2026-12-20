@@ -745,9 +745,11 @@ or a `t` writes the line break or the tab it names, which is how a separator lin
 records rather than at the end of one; a backslash before anything else stays as it was typed, so a
 Windows path is the path it shows. **Tab** and **Line break** press those two escapes in for you, and
 the dialog shows the first twelve lines before and after under whatever you have set, so the text you
-accept is the text you saw. Pressing **Add prefix and suffix** writes it as one undo step. More than
-64 MB of it is refused with the limit named, because the rhythm is counted from the first line it
-touches and cannot be made a piece at a time.
+accept is the text you saw. Pressing **Add prefix and suffix** writes it as one undo step. Past the
+64 MB the dialog holds at once the lines are dressed on disk instead: the ask names the size, the
+file is rewritten piece by piece in the rhythm the preview showed, and the result atomically takes
+the place of the old one — which, as with a sort of the same size, leaves no undo and wants the
+document saved to a file first.
 
 **View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,

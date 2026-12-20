@@ -152,7 +152,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["The affixes go on the lines of the selection.", "Префикс и суффикс ставятся в начало и в конец строк выделения.", "Prefiks va suffiks tanlangan matn satrlarining boshi va oxiriga yoziladi."],
     ["With nothing selected, every line gets them.", "Если ничего не выделено, они получают все строки документа.", "Tanlov bo'lmasa, ular hujjatning har bir satriga yoziladi."],
     ["A backslash before n or t writes a break or a tab.", "Обратный слэш перед n или t пишет перевод строки или табуляцию.", "Teskari slushdan so'ng n yoki t yangi qator yoki tabatsiyani yozadi."],
-    ["Prefix and suffix change up to {size} of text at a time.", "Префикс и суффикс изменяют не более {size} текста за раз.", "Prefiks va suffiks bir yo'lda {size} matndan ko'pini o'zgartirmaydi."],
+    ["Add on disk", "Добавить на диске", "Diskda qo'shish"],
     ["Separator", "Разделитель", "Ajratgich"],
     ["Numbers in the column", "Числа в столбце", "Ustundagi sonlar"],
     ["Drop lines repeating the column's value", "Убирать строки, повторяющие значение столбца", "Ustun qiymati takrorlangan satrlar tashlansin"],

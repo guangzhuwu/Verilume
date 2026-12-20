@@ -17671,6 +17671,101 @@ r-2
             }),
         );
         s(
+            "text: prefix and suffix on 68 MB of a 72 MB file: asks, then writes through the file",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let name = "affix-big.txt";
+                // Nine million lines of eight bytes each, past the 64 MB the dialog dresses, of
+                // which the last half a million stay out of the selection: a line of seven quoted
+                // into ten writes eleven bytes, so three are added to each line it reaches.
+                let picked = 68_000_000;
+                let dressed = 97_500_000;
+                let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                if c.first() {
+                    std::fs::write(c.file(name), "one two\n".repeat(9_000_000)).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return if over(c, STEP_SECS) {
+                        Step::Fail("the large file never opened".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    doc(app).select(0, picked);
+                    app.run(&ctx, Cmd::AffixLines);
+                    app.affix.before = "\"".into();
+                    app.affix.after = "\",".into();
+                    app.affix.every = 1;
+                    app.affix.start = 1;
+                    app.add_affixes();
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if !app.test_has_confirm() {
+                        return if over(c, STEP_SECS) {
+                            Step::Fail("no question before writing the affixes on disk".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.test_accept_confirm();
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                let want = b"\"one two\",\n\"";
+                let (busy, head, len, id) = {
+                    let d = doc(app);
+                    (
+                        d.save_job.is_some() || !d.is_ready(),
+                        d.buf
+                            .read(0..want.len() as u64)
+                            .map(|b| b.to_vec())
+                            .unwrap_or_default(),
+                        d.buf.len(),
+                        d.id,
+                    )
+                };
+                // Rewriting a file of this size takes a moment and reading the result back another,
+                // during which the document still holds the plain text: an unchanged beginning is a
+                // step still running, not one that failed, which the wait alone can tell apart.
+                let written = head == want && len == dressed;
+                if !written && (busy || c.waited() <= Duration::from_secs(STEP_SECS)) {
+                    return Step::Wait;
+                }
+                let disk = std::fs::metadata(c.file(name))
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                let plain = b"one two\n".to_vec();
+                let end = doc(app)
+                    .buf
+                    .read(dressed - plain.len() as u64..dressed)
+                    .map(|b| b.to_vec())
+                    .unwrap_or_default();
+                let error = app.test_take_error();
+                app.close_tab(id, true);
+                app.affix = Default::default();
+                // The lines it reached quoted, the rest left plain, and nothing said of an error.
+                check(
+                    written && end == plain && disk == dressed && error.is_none(),
+                    format!(
+                        "head {:?}, {len} in memory, {disk} on disk, tail {:?}, error {error:?}",
+                        String::from_utf8_lossy(&head),
+                        String::from_utf8_lossy(&end)
+                    ),
+                )
+            }),
+        );
+        s(
             "search: find in open tabs sweeps only the tabs with names, and unticking the scope returns the folder walk with its closed files",
             Box::new(|app, c| {
                 let (da, db, dc) = (

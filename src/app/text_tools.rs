@@ -304,12 +304,30 @@ impl BigTextApp {
             match ask {
                 // A sort cannot be made a piece at a time: the last line can belong first.
                 Job::Column(_) => self.error = Some(too_big),
-                // The dialog's affixes share that worker; nothing writes them on disk yet.
-                Job::Affix(_) => {
+                Job::Affix(_) if d.path.is_none() => {
                     self.error = Some(trf(
-                        "Prefix and suffix change up to {size} of text at a time.",
+                        "Text over {size} is changed on disk: save the document to a file first.",
                         &[("size", &human_bytes(TEXT_OP_MAX))],
-                    ));
+                    ))
+                }
+                Job::Affix(spec) => {
+                    // Too much text to dress in memory: the worker writes what the preview of
+                    // the dialog showed, into a new file that replaces this one.
+                    let message = format!(
+                        "{}{}",
+                        trf(
+                            "{op} on {size}: the result is written to a new file that atomically replaces “{file}”; undo will not be available.",
+                            &[("op", tr("Prefix and suffix")), ("size", &human_bytes(range.end - range.start)), ("file", &d.title)]
+                        ),
+                        if d.is_modified() { tr(" Your unsaved edits are included.") } else { "" }
+                    );
+                    let doc = d.id;
+                    self.confirm = Some(super::Confirm {
+                        title: tr("Prefix and suffix").into(),
+                        message,
+                        action: super::ConfirmAction::AffixOnDisk { doc, spec, range },
+                        checkbox: Some((tr("Keep a backup (.bak)").into(), true)),
+                    });
                 }
                 Job::Op(op) if !op.streams() => self.error = Some(too_big),
                 Job::Op(_) if d.path.is_none() => {

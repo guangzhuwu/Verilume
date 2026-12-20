@@ -110,7 +110,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("The affixes go on the lines of the selection.", "前綴與後綴寫在選取文字每一行的開頭和結尾。"),
     ("With nothing selected, every line gets them.", "未選取時，文件的每一行都會加上。"),
     ("A backslash before n or t writes a break or a tab.", "反斜線後接 n 或 t 表示換行或製表符。"),
-    ("Prefix and suffix change up to {size} of text at a time.", "前綴與後綴每次最多變更 {size} 的文字。"),
+    ("Add on disk", "在磁碟上新增"),
     ("Separator", "分隔符號"),
     ("Numbers in the column", "欄位中為數字"),
     ("Drop lines repeating the column's value", "刪除該欄取值重複的行"),

@@ -113,7 +113,7 @@ pub static ES: &[(&str, &str)] = &[
     ("The affixes go on the lines of the selection.", "El prefijo y el sufijo van al principio y al final de las líneas de la selección."),
     ("With nothing selected, every line gets them.", "Sin selección, todas las líneas del documento los reciben."),
     ("A backslash before n or t writes a break or a tab.", "Una barra invertida ante n o t escribe un salto de línea o una tabulación."),
-    ("Prefix and suffix change up to {size} of text at a time.", "El prefijo y el sufijo cambian como máximo {size} de texto a la vez."),
+    ("Add on disk", "Añadir en disco"),
     ("Separator", "Separador"),
     ("Numbers in the column", "Números en la columna"),
     ("Drop lines repeating the column's value", "Eliminar las líneas que repitan el valor de la columna"),

@@ -14,7 +14,9 @@ All notable changes to BigText. Each release on
   becomes `"word",` fields and a flat listing gains its indent. A backslash before `n`, `r` or `t`
   writes the break or the tab it names, so a separator line can be put between the records too, and
   a backslash before anything else is kept, so a path stays a path. Twelve lines are previewed
-  before and after as the fields are typed, and the write lands as one undo step.
+  before and after as the fields are typed, and the write lands as one undo step. Past the 64 MB
+  that is held at once the dialog asks first and dresses the lines on disk, through a new file that
+  atomically replaces this one, as a sort of the same size does.
 - **Line counts kept between runs**: a file of 8 MB or more that was opened once opens again with
   exact line numbers, an exact Go to Line and an exact status bar total before its first block is
   counted, because the count of newlines per 64 KB is remembered in the settings folder under the

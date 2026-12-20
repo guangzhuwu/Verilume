@@ -113,7 +113,7 @@ pub static TR: &[(&str, &str)] = &[
     ("The affixes go on the lines of the selection.", "Önek ve sonek, seçimin satırlarının başına ve sonuna yazılır."),
     ("With nothing selected, every line gets them.", "Seçim yokken belgedeki her satır bunları alır."),
     ("A backslash before n or t writes a break or a tab.", "n veya t önündeki ters bölü satır sonu ya da sekme yazar."),
-    ("Prefix and suffix change up to {size} of text at a time.", "Önek ve sonek bir seferde en fazla {size} metni değiştirir."),
+    ("Add on disk", "Diskte ekle"),
     ("Separator", "Ayırıcı"),
     ("Numbers in the column", "Sütundaki sayılar"),
     ("Drop lines repeating the column's value", "Sütun değerini yineleyen satırları at"),

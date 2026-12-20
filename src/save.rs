@@ -61,6 +61,11 @@ pub enum Transform<'a> {
         op: crate::textops::Op,
         range: std::ops::Range<u64>,
     },
+    /// The affixes of `spec` written on the lines of `range`.
+    Affix {
+        spec: &'a crate::textops::AffixSpec,
+        range: std::ops::Range<u64>,
+    },
     /// A column of cells filled from the line at `from` to the end.
     ColumnEdit {
         from: u64,
@@ -487,6 +492,21 @@ pub fn write_temp(
                 }
                 Err(e) => return Err(io(e)),
             },
+            Transform::Affix { spec, range } => {
+                match crate::textops::affix_to(buf, range, spec, &mut w, cancel, Some(progress)) {
+                    Ok(Some(n)) => ReplaceStats {
+                        count: 0,
+                        bytes_in: len,
+                        bytes_out: n,
+                    },
+                    Ok(None) => return Err(SaveError::Cancelled),
+                    // A line longer than the window, or bytes the encoding would not give back.
+                    Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                        return Err(SaveError::Io(e.to_string()))
+                    }
+                    Err(e) => return Err(io(e)),
+                }
+            }
             Transform::Sort { spec, eol } => {
                 match crate::extsort::sort_to(buf, spec, eol, &mut w, cancel, Some(progress))
                     .map_err(io)?

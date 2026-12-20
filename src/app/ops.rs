@@ -78,6 +78,11 @@ pub enum WriteSpec {
         op: bigtext::textops::Op,
         range: std::ops::Range<u64>,
     },
+    /// The affixes on the lines of a range too large to change in memory.
+    Affix {
+        spec: bigtext::textops::AffixSpec,
+        range: std::ops::Range<u64>,
+    },
     /// A column filled from a line to the end of the file.
     ColumnEdit {
         from: u64,
@@ -105,6 +110,7 @@ pub enum WriteKind {
     /// Lines were deleted.
     Lines,
     TextOp(bigtext::textops::Op),
+    Affix,
     ColumnEdit,
     Sort,
 }
@@ -119,6 +125,7 @@ impl WriteKind {
             WriteSpec::Csv { rewrite, .. } => WriteKind::Csv(rewrite.clone()),
             WriteSpec::Lines { .. } => WriteKind::Lines,
             WriteSpec::TextOp { op, .. } => WriteKind::TextOp(*op),
+            WriteSpec::Affix { .. } => WriteKind::Affix,
             WriteSpec::ColumnEdit { .. } => WriteKind::ColumnEdit,
             WriteSpec::Sort { .. } => WriteKind::Sort,
             WriteSpec::Identity | WriteSpec::Eol(..) => WriteKind::Save,
@@ -134,6 +141,7 @@ impl WriteKind {
             WriteKind::Csv(_) => "Rewriting",
             WriteKind::Lines => "Deleting lines",
             WriteKind::TextOp(op) => op.name(),
+            WriteKind::Affix => "Prefix and suffix",
             WriteKind::ColumnEdit => "Column editor",
             WriteKind::Sort => "Sorting",
         }
@@ -471,6 +479,10 @@ impl BigTextApp {
                     op: *op,
                     range: range.clone(),
                 },
+                WriteSpec::Affix { spec, range } => Transform::Affix {
+                    spec,
+                    range: range.clone(),
+                },
                 WriteSpec::ColumnEdit { from, cells, gen } => Transform::ColumnEdit {
                     from: *from,
                     cells: *cells,
@@ -526,6 +538,7 @@ impl BigTextApp {
             WriteKind::Csv(_) => tr("Rewriting on disk…").into(),
             WriteKind::Lines => tr("Deleting lines on disk…").into(),
             WriteKind::TextOp(op) => trf("{op} on disk…", &[("op", tr(op.name()))]),
+            WriteKind::Affix => trf("{op} on disk…", &[("op", tr("Prefix and suffix"))]),
             WriteKind::ColumnEdit => tr("Filling the column on disk…").into(),
             WriteKind::Sort => tr("Sorting on disk…").into(),
         });
@@ -627,6 +640,7 @@ impl BigTextApp {
                     WriteKind::Sort => trf("Sorted into {n} lines; wrote {size} in {secs}s.", &[("n", &f.stats.count.to_string()), ("size", &human_bytes(d.buf.len())), ("secs", &format!("{secs:.2}"))]),
                     WriteKind::ColumnEdit => trf("Filled the column on {n} lines in {secs}s.", &[("n", &f.stats.count.to_string()), ("secs", &format!("{secs:.2}"))]),
                     WriteKind::TextOp(op) => trf("{op}: wrote {size} in {secs}s.", &[("op", tr(op.name())), ("size", &human_bytes(f.stats.bytes_out)), ("secs", &format!("{secs:.2}"))]),
+                    WriteKind::Affix => trf("{op}: wrote {size} in {secs}s.", &[("op", tr("Prefix and suffix")), ("size", &human_bytes(f.stats.bytes_out)), ("secs", &format!("{secs:.2}"))]),
                     WriteKind::Lines => trf("Kept {n} lines; wrote {size} in {secs}s.", &[("n", &f.stats.count.to_string()), ("size", &human_bytes(f.stats.bytes_out)), ("secs", &format!("{secs:.2}"))]),
                     WriteKind::Save if quick => trf("Saved {size}.", &[("size", &human_bytes(d.buf.len()))]),
                     WriteKind::Save => trf("Saved {size} in {secs}s.", &[("size", &human_bytes(d.buf.len())), ("secs", &format!("{secs:.2}"))]),

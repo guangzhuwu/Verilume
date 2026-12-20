@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::io::{self, Write};
 use std::ops::Range;
 
+use crate::encoding::Codec;
 use crate::jobs::{CancelToken, Progress};
 use crate::text::TextBuf;
 
@@ -806,6 +807,80 @@ fn copy_range(buf: &TextBuf, r: Range<u64>, out: &mut dyn Write) -> io::Result<u
     }
 }
 
+/// The piece of `pos..end` a streaming pass reads: at most `window` bytes, cut after a line break
+/// when `whole_lines` asks for it (a pass reading a line as a whole cannot start mid-line) and
+/// otherwise after a character, grown until a cut exists. With the bytes come their length and
+/// the text they hold. Bytes the document's own encoding would not give back are refused, because a
+/// pass that wrote them again would have changed the file.
+fn window_piece(
+    buf: &TextBuf,
+    codec: Codec,
+    pos: u64,
+    end: u64,
+    whole_lines: bool,
+    window: u64,
+) -> io::Result<(Vec<u8>, usize, String)> {
+    let bad = |e: String| io::Error::new(io::ErrorKind::InvalidData, e);
+    let unit = codec.unit();
+    let mut w = window;
+    loop {
+        let stop = (pos + w).min(end);
+        let bytes = buf
+            .read(pos..stop)
+            .ok_or_else(|| io::Error::other("Could not read the document"))?;
+        let cut = if stop == end {
+            // The window holds the rest of the text, so there is nothing left to cut at.
+            bytes.len()
+        } else {
+            match codec.rfind_nl(&bytes, pos) {
+                Some(i) => i + unit,
+                // Trimming and indentation look at a whole line.
+                None if whole_lines => {
+                    if w >= LINE_MAX {
+                        return Err(bad(format!("A line is longer than {} MB.", LINE_MAX >> 20)));
+                    }
+                    0
+                }
+                None => {
+                    let mut c = bytes.len() - bytes.len() % unit;
+                    if codec.enc == crate::encoding::Encoding::Utf8 {
+                        // Leave out the last character: it may go on past the window.
+                        while c > 0 && bytes[c - 1] & 0xC0 == 0x80 {
+                            c -= 1;
+                        }
+                        if c > 0 && bytes[c - 1] >= 0xC0 {
+                            c -= 1;
+                        }
+                    } else if unit == 2 && c >= 2 {
+                        let u = if codec.enc == crate::encoding::Encoding::Utf16Be {
+                            u16::from_be_bytes([bytes[c - 2], bytes[c - 1]])
+                        } else {
+                            u16::from_le_bytes([bytes[c - 2], bytes[c - 1]])
+                        };
+                        if (0xD800..0xDC00).contains(&u) {
+                            c -= 2;
+                        }
+                    }
+                    c
+                }
+            }
+        };
+        if cut == 0 {
+            w *= 2;
+            continue;
+        }
+        let chunk = bytes[..cut].to_vec();
+        let text = codec.decode_lossy(&chunk);
+        if codec.encode(&text) != chunk {
+            return Err(bad(format!(
+                "The text contains bytes that are not valid {}; the operation would change them.",
+                codec.enc.name()
+            )));
+        }
+        return Ok((chunk, cut, text));
+    }
+}
+
 /// Writes `buf` with `op` applied to `range` (the rest as it is) to `out`, whole lines at a
 /// time, for documents of any size. Returns the bytes written, or `None` when cancelled.
 pub fn text_op_to(
@@ -839,7 +914,6 @@ fn text_op_window(
     }
     let bad = |e: String| io::Error::new(io::ErrorKind::InvalidData, e);
     let codec = buf.codec;
-    let unit = codec.unit();
     let range = range.start.min(buf.len())..range.end.min(buf.len());
     if let Some(p) = progress {
         p.set_total(buf.len());
@@ -867,61 +941,7 @@ fn text_op_window(
             return Ok(None);
         }
         // Whole lines (or whole characters, in a line longer than the window).
-        let mut w = window;
-        let (bytes, cut) = loop {
-            let end = (pos + w).min(range.end);
-            let bytes = buf
-                .read(pos..end)
-                .ok_or_else(|| io::Error::other("Could not read the document"))?;
-            if end == range.end {
-                let n = bytes.len();
-                break (bytes, n);
-            }
-            let cut = match codec.rfind_nl(&bytes, pos) {
-                Some(i) => i + unit,
-                // Trimming and indentation look at a whole line.
-                None if whole_lines => {
-                    if w >= LINE_MAX {
-                        return Err(bad(format!("A line is longer than {} MB.", LINE_MAX >> 20)));
-                    }
-                    0
-                }
-                None => {
-                    let mut c = bytes.len() - bytes.len() % unit;
-                    if codec.enc == crate::encoding::Encoding::Utf8 {
-                        // Leave out the last character: it may go on past the window.
-                        while c > 0 && bytes[c - 1] & 0xC0 == 0x80 {
-                            c -= 1;
-                        }
-                        if c > 0 && bytes[c - 1] >= 0xC0 {
-                            c -= 1;
-                        }
-                    } else if unit == 2 && c >= 2 {
-                        let u = if codec.enc == crate::encoding::Encoding::Utf16Be {
-                            u16::from_be_bytes([bytes[c - 2], bytes[c - 1]])
-                        } else {
-                            u16::from_le_bytes([bytes[c - 2], bytes[c - 1]])
-                        };
-                        if (0xD800..0xDC00).contains(&u) {
-                            c -= 2;
-                        }
-                    }
-                    c
-                }
-            };
-            if cut > 0 {
-                break (bytes, cut);
-            }
-            w *= 2;
-        };
-        let chunk = &bytes[..cut];
-        let text = codec.decode_lossy(chunk);
-        if codec.encode(&text) != chunk {
-            return Err(bad(format!(
-                "The text contains bytes that are not valid {}; the operation would change them.",
-                codec.enc.name()
-            )));
-        }
+        let (_, cut, text) = window_piece(buf, codec, pos, range.end, whole_lines, window)?;
         if first {
             first = false;
             let eol = if text.contains("\r\n") {
@@ -960,6 +980,56 @@ fn text_op_window(
         let b = codec.encode(&text_out);
         out.write_all(&b)?;
         written += b.len() as u64;
+    }
+    written += copy_range(buf, range.end..buf.len(), out)?;
+    Ok(Some(written))
+}
+
+/// Writes `buf` with the affixes of `spec` on the lines of `range`, and the rest as it is, whatever
+/// the size of the document. Returns the bytes written, or `None` when cancelled.
+pub fn affix_to(
+    buf: &TextBuf,
+    range: Range<u64>,
+    spec: &AffixSpec,
+    out: &mut dyn Write,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+) -> io::Result<Option<u64>> {
+    affix_stream(buf, range, spec, out, cancel, progress, WINDOW)
+}
+
+/// [`affix_to`] with the window it reads at a time, which a test narrows to a few bytes.
+/// A line takes its affixes as a whole, so the pieces are cut at their breaks and the lines counted
+/// in `seen` carry the rhythm of `spec` from one piece to the next.
+fn affix_stream(
+    buf: &TextBuf,
+    range: Range<u64>,
+    spec: &AffixSpec,
+    out: &mut dyn Write,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+    window: u64,
+) -> io::Result<Option<u64>> {
+    let codec = buf.codec;
+    let range = range.start.min(buf.len())..range.end.min(buf.len());
+    if let Some(p) = progress {
+        p.set_total(buf.len());
+    }
+    let mut written = copy_range(buf, 0..range.start, out)?;
+    let mut seen = 0;
+    let mut pos = range.start;
+    while pos < range.end {
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        let (_, cut, text) = window_piece(buf, codec, pos, range.end, true, window)?;
+        let changed = codec.encode(&affix_window(&text, spec, &mut seen));
+        out.write_all(&changed)?;
+        written += changed.len() as u64;
+        pos += cut as u64;
+        if let Some(p) = progress {
+            p.set_done(pos);
+        }
     }
     written += copy_range(buf, range.end..buf.len(), out)?;
     Ok(Some(written))
@@ -1342,6 +1412,72 @@ mod tests {
             .unwrap()
             .unwrap();
             assert_eq!(String::from_utf8(out).unwrap(), "a\nb\n", "at {window}");
+        }
+    }
+
+    /// The point of the streaming writer: a document too large to hold at once comes out of it the
+    /// way the same text comes out of the dialog's in-memory pass, window after window.
+    #[test]
+    fn affixes_stream_whole_lines_at_any_window() {
+        for text in [
+            "ann\nbob\ncid\nzed",
+            "Straße\nzwei\n\nvier\n",
+            "a\r\nb\r\n c \r\n",
+        ] {
+            let (_f, b) = buf(text.as_bytes());
+            for spec in [
+                dressed("\"", "\",", 1, 1),
+                dressed("", "\n--", 2, 1),
+                dressed("* ", "", 3, 2),
+                dressed("", "", 1, 1),
+            ] {
+                let want = affix_lines(text, &spec);
+                for window in [1, 4, 9, 1000] {
+                    let mut out = Vec::new();
+                    affix_stream(
+                        &b,
+                        0..b.len(),
+                        &spec,
+                        &mut out,
+                        &CancelToken::new(),
+                        None,
+                        window,
+                    )
+                    .unwrap()
+                    .unwrap();
+                    assert_eq!(
+                        String::from_utf8(out).unwrap(),
+                        want,
+                        "{spec:?} at {window}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Only the lines of the range are dressed, and the rhythm counts from its first line, which is
+    /// what a selection that starts partway into a listing has to come out as.
+    #[test]
+    fn affixes_stream_only_the_range_and_count_within_it() {
+        let text = "head\nalpha\nbeta\ngamma\ntail\n";
+        let (_f, b) = buf(text.as_bytes());
+        // Every second line of the selection, counting from its own second line, is "beta" alone.
+        let spec = dressed("> ", " <", 2, 2);
+        let want = "head\nalpha\n> beta <\ngamma\ntail\n";
+        for window in [1, 5, 1000] {
+            let mut out = Vec::new();
+            affix_stream(
+                &b,
+                5..22,
+                &spec,
+                &mut out,
+                &CancelToken::new(),
+                None,
+                window,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(String::from_utf8(out).unwrap(), want, "at {window}");
         }
     }
 
