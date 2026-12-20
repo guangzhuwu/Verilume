@@ -2352,6 +2352,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Replacing on every tab…", "正在所有分頁中取代…"),
     ("Two tabs that take edits are needed to replace on every tab", "要在所有分頁中取代，需要兩個可編輯的分頁"),
     ("Two tabs that take edits are needed to replace on every tab.", "要在所有分頁中取代，需要兩個可編輯的分頁。"),
+    ("\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.", "\\u 與 \\l 將下一個字元寫成另一種大小寫，\\U 與 \\L 寫成直到 \\E 為止的所有字元。"),
     ("Type what to find first.", "請先輸入要尋找的內容。"),
     ("Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.", "已在 {tabs} 個分頁上播放 {count} 個步驟。按一次 Ctrl+Z 復原各自的一次執行。"),
     ("Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.", "已在 {all} 個分頁中的 {tabs} 個上播放 {count} 個步驟；其餘分頁無法接受。按一次 Ctrl+Z 復原各自的一次執行。"),

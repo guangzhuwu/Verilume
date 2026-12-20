@@ -2355,6 +2355,7 @@ pub static DE: &[(&str, &str)] = &[
     ("Replacing on every tab…", "Ersetzen in allen Reitern läuft…"),
     ("Two tabs that take edits are needed to replace on every tab", "Es sind zwei Reiter nötig, die Änderungen annehmen, um in allen Reitern zu ersetzen"),
     ("Two tabs that take edits are needed to replace on every tab.", "Es sind zwei Reiter nötig, die Änderungen annehmen, um in allen Reitern zu ersetzen."),
+    ("\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.", "\\u und \\l schreiben das nächste Zeichen in der anderen Groß- oder Kleinschreibung, \\U und \\L alle Zeichen bis \\E."),
     ("Type what to find first.", "Gib zuerst ein, was gesucht werden soll."),
     ("Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.", "{count} Schritte in {tabs} Tabs gespielt. Ein Strg+Z macht jeden Durchlauf zurück."),
     ("Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.", "{count} Schritte in {tabs} von {all} Tabs gespielt; die übrigen nahmen sie nicht. Ein Strg+Z macht jeden Durchlauf zurück."),

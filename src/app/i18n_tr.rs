@@ -2355,6 +2355,7 @@ pub static TR: &[(&str, &str)] = &[
     ("Replacing on every tab…", "Her sekmede değiştiriliyor…"),
     ("Two tabs that take edits are needed to replace on every tab", "Tüm sekmelerde değiştirmek için düzenlemeyi kabul eden iki sekme gerekir"),
     ("Two tabs that take edits are needed to replace on every tab.", "Tüm sekmelerde değiştirmek için düzenlemeyi kabul eden iki sekme gerekir."),
+    ("\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.", "\\u ve \\l sonraki harfi diğer büyük/küçük harfle yazar, \\U ve \\L \\E'ye kadar her harfi yazar."),
     ("Type what to find first.", "Önce ne aranacağını yazın."),
     ("Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.", "{count} adım {tabs} sekmede oynatıldı. Her çalıştırmayı tek bir Ctrl+Z geri alır."),
     ("Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.", "{count} adım {all} sekmenin {tabs} tanesinde oynatıldı; diğerleri kabul etmedi. Her çalıştırmayı tek bir Ctrl+Z geri alır."),

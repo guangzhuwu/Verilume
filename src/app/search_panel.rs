@@ -625,9 +625,12 @@ impl BigTextApp {
                 let r = ui.add(
                     TextEdit::singleline(&mut self.search.replace_with)
                         .desired_width(320.0)
-                        .hint_text("$1, ${name}, \\n, \\t")
+                        .hint_text("$1, ${name}, \\n, \\t, \\u, \\U..\\E")
                         .font(egui::TextStyle::Monospace),
                 );
+                let r = r.on_hover_text(tr(
+                    "\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.",
+                ));
                 if escaped(ui, &r) {
                     do_close = true;
                 }

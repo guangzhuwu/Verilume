@@ -2352,6 +2352,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("Replacing on every tab…", "正在所有标签页中替换…"),
     ("Two tabs that take edits are needed to replace on every tab", "要在所有标签页中替换，需要两个可编辑的标签页"),
     ("Two tabs that take edits are needed to replace on every tab.", "要在所有标签页中替换，需要两个可编辑的标签页。"),
+    ("\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.", "\\u 与 \\l 把下一个字符写成另一种大小写，\\U 与 \\L 写成直到 \\E 为止的所有字符。"),
     ("Type what to find first.", "请先输入要查找的内容。"),
     ("Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.", "已在 {tabs} 个标签页上播放 {count} 个步骤。按一次 Ctrl+Z 撤销各自的一次运行。"),
     ("Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.", "已在 {all} 个标签页中的 {tabs} 个上播放 {count} 个步骤；其余标签页无法接受。按一次 Ctrl+Z 撤销各自的一次运行。"),

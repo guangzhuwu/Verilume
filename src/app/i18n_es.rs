@@ -2355,6 +2355,7 @@ pub static ES: &[(&str, &str)] = &[
     ("Replacing on every tab…", "Reemplazando en todas las pestañas…"),
     ("Two tabs that take edits are needed to replace on every tab", "Se necesitan dos pestañas que acepten ediciones para reemplazar en todas"),
     ("Two tabs that take edits are needed to replace on every tab.", "Se necesitan dos pestañas que acepten ediciones para reemplazar en todas."),
+    ("\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.", "\\u y \\l escriben el siguiente carácter en otra capitalización, \\U y \\L todos los caracteres hasta \\E."),
     ("Type what to find first.", "Escribe primero qué buscar."),
     ("Played {count} steps on {tabs} tabs. One Ctrl+Z takes each run back.", "Reproducidos {count} pasos en {tabs} pestañas. Un Ctrl+Z deshace cada ejecución."),
     ("Played {count} steps on {tabs} of {all} tabs; the rest could not take it. One Ctrl+Z takes each run back.", "Reproducidos {count} pasos en {tabs} de {all} pestañas; las demás no lo admiten. Un Ctrl+Z deshace cada ejecución."),

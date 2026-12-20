@@ -3281,6 +3281,130 @@ impl SelfTest {
             }),
         );
         s(
+            "replace all with the case markers of a replacement",
+            Box::new(|app, c| {
+                // The sweep is built from what the find bar holds, so this is where the markers are
+                // asked of the field rather than of the library.
+                let name = "case-markers.txt";
+                let fixture = "alice smith\nbob jones\n";
+                // The bar is shared with the steps around this one, and the tab is this step's own,
+                // so both are handed back on every way out — a step that fails must not leave its
+                // file open for the next one to read as if it were its own.
+                let bar = (
+                    app.search.query.clone(),
+                    app.search.replace_with.clone(),
+                    app.search.in_selection,
+                );
+                let leave = |app: &mut BigTextApp| {
+                    let open = (0..app.docs.len()).find(|i| {
+                        app.docs[*i].path.as_deref().and_then(|p| p.file_name())
+                            == Some(std::ffi::OsStr::new(name))
+                    });
+                    if let Some(i) = open {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                    app.search.query = bar.0.clone();
+                    app.search.replace_with = bar.1.clone();
+                    app.search.in_selection = bar.2;
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                // The run is given up on 5 s before the harness calls a waiting step timed out, so
+                // that the giving up is this step's own and its file is closed by then.
+                let late = c.waited() > Duration::from_secs(15);
+                if !wait_ready(app) {
+                    return if late {
+                        leave(app);
+                        Step::Fail("the file of the marked sweep never came ready".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let settled = doc(app).save_job.is_none();
+                app.search.in_selection = false;
+                app.search.query = bigtext::search::Query {
+                    regex: true,
+                    case_sensitive: true,
+                    ..Default::default()
+                };
+                if c.mark == 1 {
+                    // `\u` asks the next character written, here the one a reference writes, so two
+                    // names come out with their initials raised and the rest of them as typed.
+                    app.search.query.pattern = r"([a-z]+) ([a-z]+)".into();
+                    app.search.replace_with = r"\u$2 \u$1".into();
+                    app.replace_all();
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if !settled {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the sweep of the one-shot case never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let t = whole(app);
+                    if t != "Smith Alice\nJones Bob\n" {
+                        leave(app);
+                        return Step::Fail(format!("one-shot case {t:?}"));
+                    }
+                    // `\U` asks it of every character after it, of the letters that are not from a
+                    // reference included, and `\E` leaves the mark that follows it plain.
+                    app.search.query.pattern = r"([A-Za-z]+) ([A-Za-z]+)".into();
+                    app.search.replace_with = r"\l$1 \U$2\E!".into();
+                    app.replace_all();
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if !settled {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the sweep of the running case never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let t = whole(app);
+                    if t != "smith ALICE!\njones BOB!\n" {
+                        leave(app);
+                        return Step::Fail(format!("running case {t:?}"));
+                    }
+                    c.key(Key::Z, CTRL);
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if !settled {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the undo of a sweep never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let back = whole(app);
+                    leave(app);
+                    return check(
+                        back == "Smith Alice\nJones Bob\n",
+                        format!("undo of a marked sweep {back:?}"),
+                    );
+                }
+                leave(app);
+                Step::Fail(format!("mark {}", c.mark))
+            }),
+        );
+        s(
             "Edit → Text: sort the selected lines, then undo",
             Box::new(|app, c| {
                 if c.first() {

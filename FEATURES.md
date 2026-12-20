@@ -133,8 +133,14 @@ keyboard shortcuts.
   numbers with no count. With the selected-block toggle on, the total is the matches of that block and
   the tooltip says so; the block is the one that was selected, not the match the last step left, so
   counting and stepping agree. Files read over SSH or the web are not counted.
-- **Replace** (Ctrl+H): replace current / replace all with `$1`, `${name}`, `\n`, `\t`. Up to
-  50,000 matches are applied as one undoable piece-table edit; beyond that the result is
+- **Replace** (Ctrl+H): replace current / replace all with `$1`, `${name}`, `\n`, `\t`, and the case
+  markers `\u` and `\l` for the next character written, `\U` and `\L` up to `\E` for the rest —
+  `$2 \u$1` swaps two names and raises the initial of each, and `\U$1\E` uppercases a group and
+  leaves what you typed after it alone. A reference runs to the longest run of letters, digits and
+  underscores, so `${1}a` is the group `1` with an `a` beside it where `$1a` names a group `1a`.
+  The same markers work in Replace in files, Replace in this column and `bigtext-cli replace -E`,
+  which keeps them out only when the replacement is asked of a plain-text search.
+  Up to 50,000 matches are applied as one undoable piece-table edit; beyond that the result is
   streamed to a temp file and swapped in atomically (optional `.bak`), with bounded memory and
   progress/cancel. Preview of the first 200 replacements.
 - **Editing**: piece table over the mmap + add buffer; insert/delete, cut/copy/paste (copies

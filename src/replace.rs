@@ -1,5 +1,6 @@
-//! Replacement: templates (`$1`, `${name}`, `\n`, `\t`), small batches as piece-table edits and
-//! the streaming replace-all that writes a new file with bounded memory.
+//! Replacement: templates (`$1`, `${name}`, `\n`, `\t`, and `\u`, `\l`, `\U`, `\L`, `\E` for case),
+//! small batches as piece-table edits and the streaming replace-all that writes a new file with
+//! bounded memory.
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -17,6 +18,197 @@ pub struct Template {
     text: String,
     /// `$` references are interpolated (regex mode only).
     interpolate: bool,
+    /// The replacement in pieces, which it is only when case markers were typed into it.
+    pieces: Option<Vec<Piece>>,
+}
+
+/// The case a replacement marker asks of the characters that follow it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Case {
+    #[default]
+    Same,
+    Upper,
+    Lower,
+}
+
+/// A piece of a replacement that was typed with case markers in it.
+#[derive(Clone, Debug)]
+enum Piece {
+    /// Text as it stands, its escapes resolved.
+    Text(String),
+    /// `$0`, `$1`, `$name`, `${name}`: what the group matched, or `raw`, the reference as written,
+    /// where nothing matches it. A reference of nothing but digits is a group number.
+    Group {
+        index: Option<usize>,
+        name: String,
+        raw: String,
+    },
+    /// `\u` and `\l`: the case of the next character written, from whatever it comes.
+    One(Case),
+    /// `\U`, `\L` and `\E`: the case of every character after this point.
+    Rest(Case),
+}
+
+/// The case still owed to the characters of a replacement. A marker for one character waits across
+/// a reference that wrote nothing, so that it is the next character that is written which takes it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Drift {
+    one: Case,
+    rest: Case,
+}
+
+impl Drift {
+    fn push(&mut self, out: &mut String, c: char) {
+        let owed = self.one != Case::Same;
+        let case = if owed { self.one } else { self.rest };
+        if owed {
+            self.one = Case::Same;
+        }
+        match case {
+            Case::Same => out.push(c),
+            Case::Upper => out.extend(c.to_uppercase()),
+            Case::Lower => out.extend(c.to_lowercase()),
+        }
+    }
+}
+
+/// The replacement the pieces give, with `group` saying what a reference stands for.
+fn render(pieces: &[Piece], mut group: impl FnMut(Option<usize>, &str, &str) -> String) -> String {
+    let mut out = String::new();
+    let mut drift = Drift::default();
+    for p in pieces {
+        match p {
+            Piece::Text(s) => s.chars().for_each(|c| drift.push(&mut out, c)),
+            Piece::Group { index, name, raw } => group(*index, name, raw)
+                .chars()
+                .for_each(|c| drift.push(&mut out, c)),
+            Piece::One(c) => drift.one = *c,
+            Piece::Rest(c) => drift.rest = *c,
+        }
+    }
+    out
+}
+
+/// What a reference of a match writes: the text its group took, from the bytes the pattern was run
+/// on, and nothing where the group did not take part.
+fn group_text(caps: &Captures, hay: &[u8], index: Option<usize>, name: &str) -> String {
+    let span = match index {
+        Some(i) => caps.get_group(i),
+        None => caps.get_group_by_name(name),
+    };
+    span.map(|sp| String::from_utf8_lossy(&hay[sp]).into_owned())
+        .unwrap_or_default()
+}
+
+/// A replacement typed with case markers in it, in pieces, with the text it gives where a group
+/// cannot answer a reference. `None` when no marker was typed, which is nearly always, and then
+/// the replacement is written from [`unescape`] as it has always been.
+///
+/// `\u` and `\l` change the next character, `\U` and `\L` everything to `\E`, and a `$` reference
+/// is the longest run of `[0-9A-Za-z_]` after it, so `$1a` names the group `1a` rather than the
+/// group `1` with an `a` after it; `${1}a` is how the second of those is written.
+fn split(raw: &str) -> Option<(Vec<Piece>, String)> {
+    let b = raw.as_bytes();
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut lit = String::new();
+    let mut marked = false;
+    let mut i = 0usize;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => {
+                let next = b.get(i + 1).copied();
+                let known = matches!(next, Some(b'n' | b'r' | b't' | b'0' | b'\\'));
+                i += 1;
+                match next {
+                    Some(b'n') => lit.push('\n'),
+                    Some(b'r') => lit.push('\r'),
+                    Some(b't') => lit.push('\t'),
+                    Some(b'0') => lit.push('\0'),
+                    Some(b'\\') => lit.push('\\'),
+                    Some(m @ (b'u' | b'l' | b'U' | b'L' | b'E')) => {
+                        i += 1;
+                        marked = true;
+                        flush(&mut pieces, &mut lit);
+                        pieces.push(match m {
+                            b'u' => Piece::One(Case::Upper),
+                            b'l' => Piece::One(Case::Lower),
+                            b'U' => Piece::Rest(Case::Upper),
+                            b'L' => Piece::Rest(Case::Lower),
+                            _ => Piece::Rest(Case::Same),
+                        });
+                        continue;
+                    }
+                    _ => lit.push('\\'),
+                }
+                // The byte an escape named stands for itself, so it is stepped over. Anything else
+                // keeps its backslash and is read again below, where a character of two bytes or
+                // more is taken whole.
+                if known {
+                    i += 1;
+                }
+            }
+            b'$' => {
+                let j = i + 1;
+                if b.get(j) == Some(&b'$') {
+                    lit.push('$');
+                    i = j + 1;
+                    continue;
+                }
+                let (name, end) = if b.get(j) == Some(&b'{') {
+                    match b[j + 1..].iter().position(|x| *x == b'}') {
+                        Some(k) => (&raw[j + 1..j + 1 + k], j + 2 + k),
+                        None => {
+                            lit.push('$');
+                            i = j;
+                            continue;
+                        }
+                    }
+                } else {
+                    let k = raw[j..]
+                        .bytes()
+                        .take_while(|x| x.is_ascii_alphanumeric() || *x == b'_')
+                        .count();
+                    if k == 0 {
+                        lit.push('$');
+                        i = j;
+                        continue;
+                    }
+                    (&raw[j..j + k], j + k)
+                };
+                flush(&mut pieces, &mut lit);
+                let digits = !name.is_empty() && name.bytes().all(|x| x.is_ascii_digit());
+                pieces.push(Piece::Group {
+                    index: digits.then(|| name.parse::<usize>().unwrap_or(usize::MAX)),
+                    name: if digits {
+                        String::new()
+                    } else {
+                        name.to_string()
+                    },
+                    raw: raw[i..end].to_string(),
+                });
+                i = end;
+            }
+            _ => {
+                // Both markers are ASCII bytes, so `i` only ever stops at the start of a character.
+                let c = raw[i..].chars().next().expect("a character boundary");
+                lit.push(c);
+                i += c.len_utf8();
+            }
+        }
+    }
+    flush(&mut pieces, &mut lit);
+    if !marked {
+        return None;
+    }
+    let text = render(&pieces, |_, _, raw| raw.to_string());
+    Some((pieces, text))
+}
+
+/// Ends the run of text collected so far.
+fn flush(pieces: &mut Vec<Piece>, lit: &mut String) {
+    if !lit.is_empty() {
+        pieces.push(Piece::Text(std::mem::take(lit)));
+    }
 }
 
 /// Resolves `\n`, `\r`, `\t`, `\0` and `\\`; other backslash sequences are kept verbatim.
@@ -51,13 +243,26 @@ impl Template {
         Template {
             text: replacement.to_string(),
             interpolate: false,
+            pieces: None,
         }
     }
 
     pub fn new(replacement: &str, regex_mode: bool) -> Template {
-        let text = unescape(replacement);
-        let interpolate = regex_mode && text.contains('$');
-        Template { text, interpolate }
+        let (pieces, text) = match split(replacement) {
+            Some((p, t)) => (Some(p), t),
+            None => (None, unescape(replacement)),
+        };
+        // Only a reference takes its text from the match, so a replacement without one is the same
+        // for every match, case markers and all.
+        let depends = pieces
+            .as_ref()
+            .is_some_and(|p| p.iter().any(|x| matches!(x, Piece::Group { .. })));
+        let interpolate = regex_mode && (depends || (pieces.is_none() && text.contains('$')));
+        Template {
+            text,
+            interpolate,
+            pieces,
+        }
     }
 
     /// Replacement bytes (in the document's encoding) for the match `s..e`.
@@ -121,6 +326,14 @@ impl<'a> Expander<'a> {
             return;
         }
         let caps = self.caps.as_ref().expect("captures");
+        if let Some(pieces) = &self.tpl.pieces {
+            // The case markers around a reference say what case the group's text is written in,
+            // which is why this walk is here rather than the library's own interpolation.
+            let hay = &self.hay;
+            let text = render(pieces, |i, n, _| group_text(caps, hay, i, n));
+            out.extend_from_slice(&codec.encode(&text));
+            return;
+        }
         if codec.enc == crate::encoding::Encoding::Utf8 {
             caps.interpolate_bytes_into(&self.hay, self.tpl.text.as_bytes(), out);
         } else {
@@ -272,6 +485,11 @@ fn expand_groups(
     );
     if !caps.is_match() {
         return false;
+    }
+    if let Some(pieces) = &tpl.pieces {
+        let caps = &*caps;
+        out.extend_from_slice(render(pieces, |i, n, _| group_text(caps, hay, i, n)).as_bytes());
+        return true;
     }
     caps.interpolate_bytes_into(hay, tpl.text.as_bytes(), out);
     true
@@ -708,5 +926,91 @@ mod tests {
         let lit = Matcher::new(&pat("a"), Codec::utf8()).unwrap();
         let (out, n) = replace_bytes(&lit, &Template::new("[$1]", true), b"ba");
         assert_eq!((String::from_utf8(out).unwrap(), n), ("b[$1]".into(), 1));
+    }
+
+    /// The case markers of a replacement: `\u` and `\l` ask the next character written, from
+    /// wherever it comes, to change its case, and `\U`, `\L` and `\E` ask it of all that follow.
+    #[test]
+    fn case_markers_shape_the_text() {
+        // What a reference brought back is written in the case it was asked for.
+        assert_eq!(
+            in_slice("ab cd", &rex(r"([a-z]+)"), r"\u$1"),
+            ("Ab Cd".into(), 2)
+        );
+        assert_eq!(
+            in_slice("ab cd", &rex(r"([a-z]+)"), r"\U$1"),
+            ("AB CD".into(), 2)
+        );
+        assert_eq!(
+            in_slice("ab cd", &rex(r"([a-z]+)"), r"\U$1\E-"),
+            ("AB- CD-".into(), 2)
+        );
+        // `\l` asks the one character after it and `\L` every character after it, which `\E` stops.
+        assert_eq!(
+            in_slice("AB CD", &rex(r"([A-Z]+)"), r"\l$1"),
+            ("aB cD".into(), 2)
+        );
+        assert_eq!(
+            in_slice("AB CD", &rex(r"([A-Z]+)"), r"\L$1\E."),
+            ("ab. cd.".into(), 2)
+        );
+        // The text written around them, with nothing to match at all.
+        assert_eq!(in_slice("x", &rex("x"), r"\uabc"), ("Abc".into(), 1));
+        assert_eq!(in_slice("x", &rex("x"), r"\Uabc\Ede"), ("ABCde".into(), 1));
+        assert_eq!(in_slice("abc", &pat("b"), r"\ufoo"), ("aFooc".into(), 1));
+        // The escapes keep their own shape beside a marker, and a backslash that names nothing an
+        // escape keeps the character after it, however many bytes that character is.
+        assert_eq!(in_slice("x", &rex("x"), r"\u\\b"), ("\\b".into(), 1));
+        assert_eq!(in_slice("x", &rex("x"), r"\u\0a"), ("\u{0}a".into(), 1));
+        assert_eq!(in_slice("x", &rex("x"), r"\u\d"), ("\\d".into(), 1));
+        assert_eq!(in_slice("x", &rex("x"), r"\u\éa"), ("\\éa".into(), 1));
+        // A reference that brought nothing leaves the marker waiting for the next character, which
+        // is the reason `$1` of a group that did not match does not eat the `\u` meant for `z`.
+        assert_eq!(in_slice("b", &rex(r"(a)?b"), r"$1\uz"), ("Z".into(), 1));
+        // A character with no case of its own is the character the marker was for, as in Perl.
+        assert_eq!(in_slice("x", &rex("x"), r"\u$$z"), ("$z".into(), 1));
+        assert_eq!(in_slice("x", &rex("x"), r"\t\uy"), ("\tY".into(), 1));
+        // `${1}` is the reference `1` with the `a` after it, where `$1a` is the reference `1a`.
+        assert_eq!(
+            in_slice("ab", &rex(r"([a-z]+)"), r"\u${1}a"),
+            ("Aba".into(), 1)
+        );
+        assert_eq!(in_slice("ab", &rex(r"([a-z]+)"), r"\U$1a"), ("".into(), 1));
+        // The case a character has is not always one character, which `\U` on `ß` shows.
+        assert_eq!(in_slice("ß", &rex(r"(ß)"), r"\U$1"), ("SS".into(), 1));
+        // A letter typed after a reference belongs to its name, so braces and `\E` are what leave
+        // the `ss` as an ending of its own.
+        assert_eq!(
+            in_slice("straße", &rex(r"(stra)ße"), r"\U${1}\Ess"),
+            ("STRAss".into(), 1)
+        );
+    }
+
+    /// The streaming path writes the same replacement as the slice of a column, in either encoding,
+    /// because a reference comes back as text before it is written down again.
+    #[test]
+    fn case_markers_reach_the_document() {
+        let (_f, t) = buf_with(b"alpha beta\n");
+        let tpl = Template::new(r"\u$1!", true);
+        assert_eq!(
+            replaced(&t, r"([a-z]+)", true, &tpl, 0..t.len()),
+            b"Alpha! Beta!\n"
+        );
+        let codec = Codec::new(
+            crate::encoding::Encoding::Utf16Le,
+            crate::encoding::NlByte::Lf,
+            0,
+        );
+        let data: Vec<u8> = "alpha\n"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        let (_f, t) = buf_in(&data, codec);
+        let tpl = Template::new(r"\U$1\E-", true);
+        let want: Vec<u8> = "ALPHA-\n"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        assert_eq!(replaced(&t, r"([a-z]+)", true, &tpl, 0..t.len()), want);
     }
 }
