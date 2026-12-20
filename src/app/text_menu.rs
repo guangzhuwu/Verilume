@@ -202,7 +202,7 @@ fn text_items(ui: &mut Ui, d: &Document, m: &mut Items) {
         ui,
         "Sort lines",
         edit,
-        ops(Op::is_line_op).chain(std::iter::once(Cmd::SortColumn)),
+        ops(Op::is_line_op).chain([Cmd::SortColumn, Cmd::AffixLines]),
     );
 }
 

@@ -241,7 +241,9 @@ keyboard shortcuts.
   rewrite on disk. Works without word wrap, up to 10,000 rows in the editor.
 - **Text operations** (Edit → Text) on the selection, or on the whole document up to 64 MB:
   sort lines (A→Z, Z→A, by leading number, by character count either way, or by one
-  column through **Sort by column…**), reverse,
+  column through **Sort by column…**), the same text at the start and the end of the lines, on every
+  nth of them from the line you name (EditPad Pro's prefix/suffix and UltraEdit's string every nth
+  line, through **Prefix and suffix…**), reverse,
   remove duplicate lines, renumber the first number of each line as a series rising from the
   first line's own, drop blank lines, merge all the lines into one with a single space for
   every break (the

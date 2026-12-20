@@ -7,6 +7,14 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Prefix and suffix on the lines** (**Edit → Text**, the right-click menu's Sort lines group):
+  the text you type is written at the start and the end of the lines of the selection, or of the
+  whole document, on every *nth* of them from the line you name — EditPad Pro's Block ▸
+  Prefix/Suffix and the string UltraEdit inserts every nth line, which is how a column of words
+  becomes `"word",` fields and a flat listing gains its indent. A backslash before `n`, `r` or `t`
+  writes the break or the tab it names, so a separator line can be put between the records too, and
+  a backslash before anything else is kept, so a path stays a path. Twelve lines are previewed
+  before and after as the fields are typed, and the write lands as one undo step.
 - **Line counts kept between runs**: a file of 8 MB or more that was opened once opens again with
   exact line numbers, an exact Go to Line and an exact status bar total before its first block is
   counted, because the count of newlines per 64 KB is remembered in the settings folder under the

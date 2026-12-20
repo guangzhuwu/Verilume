@@ -96,6 +96,9 @@ pub enum Cmd {
     /// Edit → Text → Sort by column…: the order taken from one field of each line rather than from
     /// its first byte, which is `sort -k` for the file on screen.
     SortColumn,
+    /// Edit → Text → Prefix and suffix…: the same text at the start and the end of the lines, on
+    /// every nth of them, which is what quotes a column and indents a listing.
+    AffixLines,
     CopyFileLine,
     ToggleBookmark,
     NextBookmark,
@@ -281,7 +284,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 176] = [
+    pub const ALL: [Cmd; 177] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -349,6 +352,7 @@ impl Cmd {
         Cmd::InsertTime,
         Cmd::HashSelection,
         Cmd::SortColumn,
+        Cmd::AffixLines,
         Cmd::CopyFileLine,
         Cmd::ToggleBookmark,
         Cmd::NextBookmark,
@@ -570,6 +574,7 @@ impl Cmd {
             Cmd::InsertTime => "Insert date/time…",
             Cmd::HashSelection => "Hash of selection…",
             Cmd::SortColumn => "Sort by column…",
+            Cmd::AffixLines => "Prefix and suffix…",
             Cmd::CopyFileLine => "Copy file:line",
             Cmd::ToggleBookmark => "Toggle bookmark",
             Cmd::NextBookmark => "Next bookmark",
@@ -780,6 +785,7 @@ impl Cmd {
             | Cmd::InsertTime
             | Cmd::HashSelection
             | Cmd::SortColumn
+            | Cmd::AffixLines
             | Cmd::Text(_) => "Edit",
             Cmd::Find
             | Cmd::Replace
@@ -1290,6 +1296,7 @@ impl BigTextApp {
             Cmd::InsertTime => self.open_insert_time(),
             Cmd::HashSelection => self.open_hash(),
             Cmd::SortColumn => self.open_sort_column(),
+            Cmd::AffixLines => self.open_affix_lines(),
             // Over a block, the mark lands on every line the selection touches.
             Cmd::ToggleBookmark => self.toggle_bookmark_lines(),
             Cmd::NextBookmark => doc(self).into_iter().for_each(|d| d.goto_bookmark(true)),
@@ -1742,7 +1749,7 @@ impl BigTextApp {
                 d.is_some_and(|d| d.editable())
             }
             // The dialog only writes, so a document that takes no edit has nothing to ask it for.
-            Cmd::SortColumn => d.is_some_and(|d| d.editable()),
+            Cmd::SortColumn | Cmd::AffixLines => d.is_some_and(|d| d.editable()),
             // The words to replace come from the panel and the second tab from the person; until
             // both stand there is nothing for the command to do but grey itself out.
             Cmd::ReplaceEveryTab => {

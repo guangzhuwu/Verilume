@@ -17377,6 +17377,205 @@ r-2
             }),
         );
         s(
+            "text: prefix and suffix dress the lines the dialog named, every nth of them from \
+             the first line it named, and one undo takes the whole of it back",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let name = "affix-lines.txt";
+                let fixture = "ann\nbob\ncid\nzed\n";
+                // A column of words quoted into the fields of a file: the pair of affixes every CSV
+                // writer wants, and the shape the preview promised before it was written.
+                let quoted = "\"ann\",\n\"bob\",\n\"cid\",\n\"zed\",\n";
+                // Two spaces on every second line, the first of them the second, so the line the
+                // listing leads with is left standing where it was.
+                let indented = "ann\n  bob\ncid\n  zed\n";
+                // A backslash and an n typed in a field is a line break: how a separator line
+                // comes between the records rather than at the end of one.
+                let broken = "ann\n--\nbob\n--\ncid\n--\nzed\n--\n";
+                // Only the two lines the selection holds, counted from the line it starts on.
+                let partly = "ann\nbob\n> cid\n> zed\n";
+                let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    app.run(&ctx, Cmd::AffixLines);
+                    if !app.affix.open {
+                        return Step::Fail("the command left the dialog shut".into());
+                    }
+                    app.affix.before = "\"".into();
+                    app.affix.after = "\",".into();
+                    let rows = app.affix_preview();
+                    let view: Vec<&str> = rows.iter().map(|(_, a)| a.as_str()).collect();
+                    let want: Vec<&str> = quoted.lines().collect();
+                    if view != want {
+                        return Step::Fail(format!(
+                            "the preview said {view:?}, the write gives {want:?}"
+                        ));
+                    }
+                    app.add_affixes();
+                    if app.affix.open {
+                        return Step::Fail("the write left the dialog open".into());
+                    }
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if whole(app) != quoted {
+                        return if over(c, 15) {
+                            Step::Fail(format!("the affixes left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if let Some(e) = app.test_take_error() {
+                        return Step::Fail(format!("the affixes errored: {e}"));
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // What was typed stays in the dialog, which is why the second ask says what it
+                    // means rather than inheriting a quote from the first.
+                    app.run(&ctx, Cmd::AffixLines);
+                    app.affix.before = "  ".into();
+                    app.affix.after = String::new();
+                    app.affix.every = 2;
+                    app.affix.start = 2;
+                    app.add_affixes();
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if whole(app) != indented {
+                        return if over(c, 15) {
+                            Step::Fail(format!("the rhythm left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 5;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the undo of the rhythm left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::AffixLines);
+                    app.affix.before = String::new();
+                    app.affix.after = r"\n--".into();
+                    app.affix.every = 1;
+                    app.affix.start = 1;
+                    let rows = app.affix_preview();
+                    let view: Vec<&str> = rows.iter().map(|(_, a)| a.as_str()).collect();
+                    let want: Vec<&str> = broken.lines().collect();
+                    if view != want {
+                        return Step::Fail(format!(
+                            "the preview of a break said {view:?}, the write gives {want:?}"
+                        ));
+                    }
+                    app.add_affixes();
+                    c.mark = 6;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 6 {
+                    if whole(app) != broken {
+                        return if over(c, 15) {
+                            Step::Fail(format!("the typed break left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 7;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 7 {
+                    if whole(app) != fixture {
+                        return if over(c, 5) {
+                            Step::Fail(format!("the undo of the break left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // A selection is the whole of what is dressed, and the count of lines begins at
+                    // its own first line rather than at the first line of the file.
+                    if let Some(d) = app.docs.get_mut(app.active) {
+                        d.select(8, 16);
+                    }
+                    app.run(&ctx, Cmd::AffixLines);
+                    app.affix.before = "> ".into();
+                    app.affix.after = String::new();
+                    app.add_affixes();
+                    c.mark = 8;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 8 {
+                    if whole(app) != partly {
+                        return if over(c, 15) {
+                            Step::Fail(format!("the selection left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 9;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 9 {
+                    let back = whole(app) == fixture;
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    let id = app
+                        .docs
+                        .iter()
+                        .find(|d| {
+                            d.path.as_deref().and_then(|p| p.file_name())
+                                == Some(std::ffi::OsStr::new(name))
+                        })
+                        .map(|d| d.id);
+                    if let Some(id) = id {
+                        app.close_tab(id, true);
+                    }
+                    app.affix = Default::default();
+                    return check(
+                        back && error.is_none() && !confirm,
+                        format!("undo of the selection {back}, error {error:?}, confirm {confirm}"),
+                    );
+                }
+                Step::Fail(format!("mark {}", c.mark))
+            }),
+        );
+        s(
             "search: find in open tabs sweeps only the tabs with names, and unticking the scope returns the folder walk with its closed files",
             Box::new(|app, c| {
                 let (da, db, dc) = (

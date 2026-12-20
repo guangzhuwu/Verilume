@@ -522,6 +522,66 @@ pub fn sort_lines_by(text: &str, spec: &crate::extsort::SortSpec) -> String {
     join(&v, eol, trailing)
 }
 
+/// What a dialog collects for the lines it is about to dress: the text at the start and the end
+/// of the lines it touches, and which lines those are. `before` and `after` are the characters
+/// themselves, not an escape naming them — the dialog has already turned `\n` and `\t` into what
+/// they stand for — so putting quotes around the fields of a listing and dropping a separator line
+/// between records are the same edit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AffixSpec {
+    /// Written at the start of each line the pass touches.
+    pub before: String,
+    /// Written at the end of each line the pass touches.
+    pub after: String,
+    /// Touches every nth line; below 2, all of them.
+    pub every: u32,
+    /// The first line touched, counted from 1.
+    pub start: u32,
+}
+
+impl AffixSpec {
+    /// Whether the line numbered `n` gets its affixes. Counting from 1 is what a person reading the
+    /// file does, and a `start` past the first line is how a header stays alone.
+    fn touches(&self, n: u64) -> bool {
+        let first = self.start.max(1) as u64;
+        let every = self.every.max(1) as u64;
+        n >= first && (n - first).is_multiple_of(every)
+    }
+}
+
+/// `text` with `spec`'s affixes added to its own lines, whose breaks it keeps. It is the prefix and
+/// the suffix of EditPad Pro's Block menu and the string UltraEdit inserts every nth line, in one
+/// pass over text that is already decoded.
+pub fn affix_lines(text: &str, spec: &AffixSpec) -> String {
+    let mut seen = 0;
+    affix_window(text, spec, &mut seen)
+}
+
+/// `affix_lines` over a piece of a larger text. The lines passed so far are counted in `seen`, which
+/// is what keeps the rhythm of `every` and `start` across the pieces a document is read in.
+fn affix_window(text: &str, spec: &AffixSpec, seen: &mut u64) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    let (lines, eol, trailing) = split_lines(text);
+    let last = lines.len();
+    let mut out = String::with_capacity(text.len());
+    for (i, l) in lines.iter().enumerate() {
+        *seen += 1;
+        if spec.touches(*seen) {
+            out.push_str(&spec.before);
+            out.push_str(l);
+            out.push_str(&spec.after);
+        } else {
+            out.push_str(l);
+        }
+        if i + 1 < last || trailing {
+            out.push_str(eol);
+        }
+    }
+    out
+}
+
 /// A decoding or encoding of `text`: the bytes it gives (decoded bytes need not be text).
 pub fn codec_apply(op: Op, text: &str) -> Result<Vec<u8>, String> {
     use crate::codec;
@@ -908,6 +968,50 @@ fn text_op_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The affixes a dialog was told to write, on every line but the rhythm it was told.
+    fn dressed(before: &str, after: &str, every: u32, start: u32) -> AffixSpec {
+        AffixSpec {
+            before: before.into(),
+            after: after.into(),
+            every,
+            start,
+        }
+    }
+
+    #[test]
+    fn affixes_dress_the_lines_they_are_given() {
+        let spec = dressed("\"", "\",", 1, 1);
+        assert_eq!(affix_lines("a\nb\n", &spec), "\"a\",\n\"b\",\n");
+        // The last line has no break of its own and is a line all the same.
+        assert_eq!(affix_lines("a\nb", &spec), "\"a\",\n\"b\",");
+        // CRLF text comes back with CRLF, and a file that has nothing has no lines to dress.
+        assert_eq!(affix_lines("a\r\nb\r\n", &spec), "\"a\",\r\n\"b\",\r\n");
+        assert_eq!(affix_lines("", &spec), "");
+    }
+
+    #[test]
+    fn affixes_can_fall_on_every_nth_line() {
+        // A break typed into the suffix is what inserts a line: UltraEdit's string every nth line.
+        let spec = dressed("", "\n--", 2, 1);
+        assert_eq!(affix_lines("a\nb\nc\nd\n", &spec), "a\n--\nb\nc\n--\nd\n");
+        let from_two = dressed("* ", "", 3, 2);
+        assert_eq!(
+            affix_lines("1\n2\n3\n4\n5\n6\n7\n", &from_two),
+            "1\n* 2\n3\n4\n* 5\n6\n7\n"
+        );
+        // A rhythm that never arrives (start past the text) changes nothing but is not an error.
+        assert_eq!(affix_lines("a\nb\n", &dressed(">", "", 1, 9)), "a\nb\n");
+    }
+
+    #[test]
+    fn the_rhythm_carries_across_pieces() {
+        let spec = dressed("", ",", 2, 1);
+        let mut seen = 0;
+        let first = affix_window("a\nb\n", &spec, &mut seen);
+        let second = affix_window("c\nd", &spec, &mut seen);
+        assert_eq!(first + &second, "a,\nb\nc,\nd");
+    }
 
     #[test]
     fn line_ops_keep_breaks() {

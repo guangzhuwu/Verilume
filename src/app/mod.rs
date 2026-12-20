@@ -1,5 +1,6 @@
 //! Application shell: tabs, menus, dialogs, status bar and background-job plumbing.
 
+pub mod affix_lines;
 pub mod ai_panel;
 pub mod ai_regex;
 pub mod ai_settings;
@@ -566,6 +567,8 @@ pub struct BigTextApp {
     pub hash_ui: hash_panel::HashUi,
     /// Edit → Text → Sort by column…: which field of the line decides the order.
     pub sort_col: sort_column::SortColUi,
+    /// Edit → Text → Prefix and suffix…: the text the last dialog was told to write.
+    pub affix: affix_lines::AffixUi,
     /// Search → Replace all in every tab: the run waiting on its workers, if one is going.
     pub replace_every: Option<ops::ReplaceEvery>,
     pub saved_ui: saved_searches::SavedUi,
@@ -1162,6 +1165,7 @@ impl BigTextApp {
             insert_time: Default::default(),
             hash_ui: Default::default(),
             sort_col: Default::default(),
+            affix: Default::default(),
             replace_every: None,
             saved_ui: saved_searches::SavedUi::default(),
             macro_ui: macros::Recorder::default(),
@@ -3805,6 +3809,7 @@ impl eframe::App for BigTextApp {
         self.insert_time_window(&ctx);
         self.hash_window(&ctx);
         self.sort_column_window(&ctx);
+        self.affix_lines_window(&ctx);
         self.find_in_files_window(&ctx);
         self.replace_in_files_window(&ctx);
         self.folder_compare_window(&ctx);

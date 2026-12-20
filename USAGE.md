@@ -732,6 +732,20 @@ disk behind the same question the whole-line sorts ask, with the same optional `
 that big is refused with the size named, because there is no merge answer for a block cut out of the
 middle of a file.
 
+**Edit → Text → Prefix and suffix…** writes the same text at the start and at the end of the lines of
+the selection, or of the whole document with nothing selected — the prefix and suffix of EditPad Pro's
+Block menu and the string UltraEdit inserts every nth line. *Every* and *Starting at line* are the
+rhythm: two spaces on every second line from the second indents a listing and leaves its first line
+standing alone, and because the count begins at the first line of what is being changed, a selection of
+the last two lines dresses those two and counts them as one and two. A backslash before an `n`, an `r`
+or a `t` writes the line break or the tab it names, which is how a separator line comes between the
+records rather than at the end of one; a backslash before anything else stays as it was typed, so a
+Windows path is the path it shows. **Tab** and **Line break** press those two escapes in for you, and
+the dialog shows the first twelve lines before and after under whatever you have set, so the text you
+accept is the text you saw. Pressing **Add prefix and suffix** writes it as one undo step. More than
+64 MB of it is refused with the limit named, because the rhythm is counted from the first line it
+touches and cannot be made a piece at a time.
+
 **View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,
 dimmed, so the letters keep their columns — the unprintable escape stands as the caret `cat -v`

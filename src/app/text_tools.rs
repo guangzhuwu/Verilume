@@ -15,31 +15,35 @@ use super::{BigTextApp, Msg};
 /// Text operations work in memory on at most this much text.
 pub const TEXT_OP_MAX: u64 = 64 * 1024 * 1024;
 
-/// What a text job was asked to do: one of the operations the menus and macros name, or a sort by
-/// the column a dialog collected. Both read the text, change it and come back with bytes, so they
-/// share the worker, the single undo step and the notice that follows.
-#[derive(Clone, Copy)]
+/// What a text job was asked to do: one of the operations the menus and macros name, a sort by the
+/// column a dialog collected, or the affixes another dialog collected. All of them read the text,
+/// change it and come back with bytes, so they share the worker, the one undo step and the notice
+/// that follows. What a dialog was told travels with the job rather than living in the menu item,
+/// which is why a job is cloned where an operation is copied.
+#[derive(Clone)]
 pub enum Job {
     Op(Op),
     Column(bigtext::extsort::SortSpec),
+    Affix(bigtext::textops::AffixSpec),
 }
 
 impl Job {
     /// What it is called, for the status line and the notice.
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &'static str {
         match self {
             Job::Op(op) => op.name(),
             Job::Column(_) => "Sort by column",
+            Job::Affix(_) => "Prefix and suffix",
         }
     }
 
     /// The rule a sort through temporary runs would use, which is what a document too big for memory
     /// gets: the operations that order lines, and the column the dialog collected. `None` for a
     /// change that can be made a piece at a time instead.
-    pub fn sort_spec(self) -> Option<bigtext::extsort::SortSpec> {
+    pub fn sort_spec(&self) -> Option<bigtext::extsort::SortSpec> {
         use bigtext::extsort::{SortMode, SortSpec};
         match self {
-            Job::Column(spec) => Some(spec),
+            Job::Column(spec) => Some(*spec),
             Job::Op(Op::SortAsc) => Some(SortSpec::default()),
             Job::Op(Op::SortDesc) => Some(SortSpec {
                 reverse: true,
@@ -68,18 +72,19 @@ impl Job {
 
     /// The outcome of running it on `text`, which the worker reads in the document's own encoding.
     fn run(
-        self,
+        &self,
         text: &str,
         codec: bigtext::encoding::Codec,
         crlf: bool,
         original: &[u8],
     ) -> Result<Outcome, String> {
         let out = match self {
-            Job::Op(op) if op.is_codec_op() => return judge(op, text, codec, crlf, original),
-            Job::Op(op) => textops::apply(op, text, bigtext::text::rows::TAB_WIDTH)?,
+            Job::Op(op) if op.is_codec_op() => return judge(*op, text, codec, crlf, original),
+            Job::Op(op) => textops::apply(*op, text, bigtext::text::rows::TAB_WIDTH)?,
             // The sorting engine's own comparison, so that a selection and a file of any size, which
             // goes through temporary runs, give the same order.
-            Job::Column(spec) => textops::sort_lines_by(text, &spec),
+            Job::Column(spec) => textops::sort_lines_by(text, spec),
+            Job::Affix(spec) => textops::affix_lines(text, spec),
         };
         Ok(if out == text {
             Outcome::Unchanged
@@ -299,6 +304,13 @@ impl BigTextApp {
             match ask {
                 // A sort cannot be made a piece at a time: the last line can belong first.
                 Job::Column(_) => self.error = Some(too_big),
+                // The dialog's affixes share that worker; nothing writes them on disk yet.
+                Job::Affix(_) => {
+                    self.error = Some(trf(
+                        "Prefix and suffix change up to {size} of text at a time.",
+                        &[("size", &human_bytes(TEXT_OP_MAX))],
+                    ));
+                }
                 Job::Op(op) if !op.streams() => self.error = Some(too_big),
                 Job::Op(_) if d.path.is_none() => {
                     self.error = Some(trf(
@@ -427,6 +439,12 @@ impl BigTextApp {
                     // it is the same engine asked about a column instead of the first byte.
                     if op == Op::CountDuplicates && ui.button(tr("Sort by column…")).clicked() {
                         self.open_sort_column();
+                        ui.close();
+                    }
+                    // The other edit a dialog collects its text in sits with the line changes
+                    // rather than being named by an operation of its own.
+                    if op == Op::FillNumbers && ui.button(tr("Prefix and suffix…")).clicked() {
+                        self.open_affix_lines();
                         ui.close();
                     }
                 }
@@ -682,6 +700,27 @@ impl BigTextApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dialogs_rule_travels_with_the_job() {
+        // Not the menu item: what the person typed comes back with the job, is named in the notice,
+        // is applied by the worker, and never reaches the sorter on disk.
+        let ask = Job::Affix(textops::AffixSpec {
+            before: "\"".into(),
+            after: "\",".into(),
+            every: 1,
+            start: 1,
+        });
+        assert_eq!(ask.name(), "Prefix and suffix");
+        assert!(ask.sort_spec().is_none());
+        let out = ask
+            .run("a\nb\n", bigtext::encoding::Codec::utf8(), false, b"a\nb\n")
+            .unwrap();
+        match out {
+            Outcome::Replace(bytes) => assert_eq!(bytes, b"\"a\",\n\"b\",\n"),
+            _ => panic!("the affixes were not written back"),
+        }
+    }
 
     #[test]
     fn length_ops_order_on_disk_through_the_engine_rule() {
