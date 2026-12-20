@@ -50,6 +50,11 @@ bigtext-cli head [-n N] FILE / tail [-n N] FILE                the first / last 
 bigtext-cli replace [-E] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--in-place [--bak] [--force]]
                                                                 Replace All, streamed; -r does every file
                                                                 of a folder, one atomic swap each
+bigtext-cli replace --pairs LIST FILE | --pairs LIST -r DIR --in-place [--bak] [--force]
+                                                                each line of LIST is a pair to swap:
+                                                                FIND<TAB>WITH or FIND=>WITH. All the
+                                                                pairs are found in one pass over the
+                                                                file, the list read top down.
 bigtext-cli rename [FILES...] | -r DIR [--names '*.jpg;*.png'] [--except 'vendor; *.bak'] [--take-out X --put-in Y] [-E] [--prefix P] [--suffix S] [--case lower|upper|title] [--number 1[,STEP[,WIDTH]]] [--whole] [--csv] | --apply
                                                                 the side bar's Rename files… as a batch: the plan answers, --apply writes
 bigtext-cli dupes DIR [--min 4KB] [--hidden] [--names '*.jpg;*.png'] [--top N] [--csv] [-o OUT]
@@ -135,6 +140,17 @@ of a thousand logs takes minutes, and a log is being written. `--bak` leaves `fi
 file it changed, and a later run passes those copies over, since a second sweep that edited them would
 spend the only way back. `--force` writes over the mark and over the newer text alike. Each changed
 file prints one line (`N replaced in FILE`); exit code 1 means nothing matched anywhere.
+`replace --pairs LIST FILE` swaps a whole list in one pass instead of one pair at a time, which is
+what a bulk correction of a text a program wrote wants: the name a transcript misheard, the term a
+project renamed. Each line of `LIST` is a pair, the finding and the writing split by a tab, or by
+`=>` where a tab is hard to type; `#` starts a comment line and an empty line is skipped. The list
+is read the way any file here is read, so a list saved by Notepad brings its Chinese whole. All the
+lines are searched at once, and where two of them reach the same place the earlier line of the list
+answers it, the way a person working down the list means it. A line's own writing may name its own
+groups: with `-E` each finding is a pattern and `$1` in its writing is that pattern's first group,
+while a plain line treats `$1` and `\u` as the text they were typed as. `-w` matches each line only
+as a whole word, and `-i` folds the case of every one. `-r DIR --in-place` does the same list to
+every file of a folder, one swap per file.
 `rename` is the one rule the side bar's Rename files… window uses, over a batch given by name or by
 `-r DIR` with `--names`. Nothing is written unless `--apply` says so: without it the command prints the
 name each file would take and, for the names the folder cannot hold, the reason that stands on the row —

@@ -198,6 +198,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
   replace [-i] [-w] [-E] PATTERN REPLACEMENT FILE [-o OUT | --in-place [--bak] [--force]]
   replace [-i] [-w] [-E] PATTERN REPLACEMENT -r DIR --in-place
           [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--bak] [--force]
+  replace [-i] [-w] [-E] --pairs LIST FILE [-o OUT | --in-place [--bak] [--force]]
+  replace [-i] [-w] [-E] --pairs LIST -r DIR --in-place
         Every match replaced by REPLACEMENT as written (with -E: $1, ${name},
         \\n and \\t in it), streamed, keeping the encoding and line breaks;
         --in-place swaps the file atomically (--bak keeps the old one) and
@@ -208,6 +210,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         passes over; a file another program wrote while the run worked is left as
         that program left it. A folder named in --except is not entered, which is
         how a vendor tree stays out of a sweep.
+        --pairs LIST takes the pairs from a file: a line per pair, the finding and the writing split
+        by a tab or by =>, # a comment, an empty line skipped, the list read in its own encoding.
+        Every line is searched in the same pass and the earlier line of the list answers where two
+        reach the same place, so a file is written once rather than once per pair. With -E a finding
+        is a pattern whose own groups the writing names with $1; a plain line writes what it was
+        typed as. --pairs beside PATTERN or REPLACEMENT is refused, and a list with no pair in it is
+        a mistake rather than a run that changes nothing.
         Exit code 1 when nothing matched.
   rename [FILES...] [-r DIR] [--names '*.jpg;*.png'] [--except 'vendor; *.bak']
           [--take-out X --put-in Y] [-E] [--prefix P] [--suffix S]
@@ -2703,6 +2712,53 @@ fn in_place_words(stale: Stale, path: &Path) -> String {
     }
 }
 
+/// `replace --pairs LIST`: the lines of a file are the searches and their replacements at once,
+/// which is the shape of a bulk correction — the name a transcript misheard, the term a project
+/// renamed — where one invocation has to fix a file and 40 of them would rewrite it 40 times over.
+/// The search is the alternation of the list's lines, each in a group of its own, so that a line's
+/// replacement can name its own groups; `-E` makes a line a pattern, `-w` matches only whole ones.
+///
+/// The list is bound to a search of its pattern as UTF-8: where the groups of an alternation land
+/// is the pattern's doing rather than the text's, so one binding serves a file of any encoding.
+fn search_and_template(
+    a: &Args,
+    list: Option<&str>,
+    pattern: &str,
+    replacement: &str,
+) -> Res<(Query, crate::replace::Template)> {
+    let Some(f) = list else {
+        let q = query(a, pattern);
+        let tpl = if q.regex {
+            crate::replace::Template::new(replacement, true)
+        } else {
+            crate::replace::Template::verbatim(replacement)
+        };
+        return Ok((q, tpl));
+    };
+    let here = Path::new(f);
+    let (lb, _) = open(here)?;
+    let Some(bytes) = lb.read(0..lb.len()) else {
+        return fail(format!("could not read the list {}", display_path(here)));
+    };
+    let pairs = crate::replace::pair_list(&lb.codec.decode_lossy(&bytes)).map_err(Fail)?;
+    let pending = crate::replace::Template::pairs(
+        &pairs,
+        a.flag(&["-E", "--regex"]),
+        a.flag(&["-w", "--word"]),
+    )
+    .map_err(Fail)?;
+    let q = Query {
+        pattern: pending.pattern().to_string(),
+        regex: true,
+        case_sensitive: !a.flag(&["-i", "--ignore-case"]),
+        whole_word: false,
+        dot_all: false,
+    };
+    let m = Matcher::new(&q, crate::encoding::Codec::utf8()).map_err(Fail)?;
+    let tpl = pending.bind(&m).map_err(Fail)?;
+    Ok((q, tpl))
+}
+
 fn cmd_replace(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
@@ -2717,13 +2773,30 @@ fn cmd_replace(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
             "--bak",
             "--force",
         ],
-        &["-o", "--output", "-r", "--recursive", "--names", "--except"],
+        &[
+            "-o",
+            "--output",
+            "-r",
+            "--recursive",
+            "--names",
+            "--except",
+            "--pairs",
+        ],
     )?;
     if let Some(dir) = a.opt(&["-r", "--recursive"]) {
         return replace_under(&a, dir, out, err);
     }
-    let [pattern, replacement, file] = &a.rest[..] else {
-        return fail("needs PATTERN, REPLACEMENT and FILE");
+    // A list stands for the pattern and the replacement, so only the file is named on the command
+    // line, and a run asked for both is refused rather than half read.
+    let (pattern, replacement, file) = match (a.opt(&["--pairs"]), &a.rest[..]) {
+        (Some(_), [file]) => ("", "", file.as_str()),
+        (Some(_), _) => {
+            return fail("a --pairs LIST is both the pattern and the replacement: give it one FILE")
+        }
+        (None, [pattern, replacement, file]) => {
+            (pattern.as_str(), replacement.as_str(), file.as_str())
+        }
+        (None, _) => return fail("needs PATTERN, REPLACEMENT and FILE"),
     };
     let path = Path::new(file);
     if a.flag(&["--in-place"]) && crate::decompress::detect(path).is_some() {
@@ -2739,13 +2812,8 @@ fn cmd_replace(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
     // against it: --in-place replaces bytes this command never saw if a program wrote the file
     // while it ran.
     let was = Witness::at(path);
-    let q = query(&a, pattern);
+    let (q, tpl) = search_and_template(&a, a.opt(&["--pairs"]), pattern, replacement)?;
     let m = Matcher::new(&q, buf.codec).map_err(Fail)?;
-    let tpl = if q.regex {
-        crate::replace::Template::new(replacement, true)
-    } else {
-        crate::replace::Template::verbatim(replacement)
-    };
     let cancel = CancelToken::new();
     let count = if a.flag(&["--in-place"]) {
         if let Some(m) = read_only_guard(path, a.flag(&["--force"])) {
@@ -2809,8 +2877,14 @@ fn cmd_replace(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
 /// code are the command line's; the writing itself is [`crate::replace_files`]'s, shared with the
 /// window, so a file is refused for the same reason in both.
 fn replace_under(a: &Args, dir: &str, out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
-    let [pattern, replacement] = &a.rest[..] else {
-        return fail("needs PATTERN and REPLACEMENT, and the folder with -r DIR");
+    let list = a.opt(&["--pairs"]);
+    let (pattern, replacement) = match (list, &a.rest[..]) {
+        (Some(_), []) => ("", ""),
+        (Some(_), _) => {
+            return fail("a --pairs LIST is both the pattern and the replacement of a sweep")
+        }
+        (None, [pattern, replacement]) => (pattern.as_str(), replacement.as_str()),
+        (None, _) => return fail("needs PATTERN and REPLACEMENT, and the folder with -r DIR"),
     };
     if !a.flag(&["--in-place"]) {
         return fail(
@@ -2830,12 +2904,7 @@ fn replace_under(a: &Args, dir: &str, out: &mut dyn Write, err: &mut dyn Write) 
     if files.is_empty() {
         return fail(format!("{dir} holds no file to replace in"));
     }
-    let q = query(a, pattern);
-    let tpl = if q.regex {
-        crate::replace::Template::new(replacement, true)
-    } else {
-        crate::replace::Template::verbatim(replacement)
-    };
+    let (q, tpl) = search_and_template(a, list, pattern, replacement)?;
     let cancel = CancelToken::new();
     let run = crate::replace_files::replace_paths(
         &files,
@@ -9800,6 +9869,166 @@ mod tests {
         // A file without a match is left alone: no write, no backup, nothing new beside it.
         assert_eq!(std::fs::read_to_string(&q).unwrap(), "nothing here\n");
         assert_eq!(std::fs::read_dir(root).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn replace_from_a_pair_list_writes_the_lines_of_the_list() {
+        let d = tempfile::tempdir().unwrap();
+        let log = file(&d, "t.log", b"alice: 1\nbob: 2\ncarol: 3\n");
+        let list = file(&d, "p.txt", "alice\tANN\nbob\tBOB\n".as_bytes());
+        let (code, out, err) = run_args(&["replace", "--pairs", &list, &log]);
+        assert_eq!((code, err), (0, String::new()));
+        assert_eq!(out, "ANN: 1\nBOB: 2\ncarol: 3\n");
+        // The list is read as any file here is: a UTF-16 list of Chinese arrives whole.
+        std::fs::write(&log, "carol: 3\n".as_bytes()).unwrap();
+        let mut wide: Vec<u8> = vec![0xff, 0xfe];
+        for u in "carol\t凯洛".encode_utf16() {
+            wide.extend_from_slice(&u.to_le_bytes());
+        }
+        let wide = file(&d, "w.txt", &wide);
+        let (code, out, err) = run_args(&["replace", "--pairs", &wide, &log, "--in-place"]);
+        assert_eq!(
+            (code, err, out),
+            (0, String::new(), "1 replaced\n".to_string())
+        );
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "凯洛: 3\n",
+            "a list of another encoding still names the text of this one"
+        );
+    }
+
+    #[test]
+    fn a_plain_pair_line_finds_the_text_and_not_a_pattern() {
+        let d = tempfile::tempdir().unwrap();
+        let log = file(&d, "t.log", b"1.5 and 1x5\nERROR one\n");
+        let list = file(&d, "p.txt", b"1.5\tONE\n");
+        // A plain line is the text it was typed as, dots included, and it is read with care for case.
+        assert_eq!(
+            run_args(&["replace", "--pairs", &list, &log]).1,
+            "ONE and 1x5\nERROR one\n"
+        );
+        // Asked as a pattern, the same line reaches the place a literal would not.
+        assert_eq!(
+            run_args(&["replace", "-E", "--pairs", &list, &log]).1,
+            "ONE and ONE\nERROR one\n"
+        );
+        let folded = file(&d, "i.txt", b"error\tWARN\n");
+        assert_eq!(
+            run_args(&["replace", "-i", "--pairs", &folded, &log]).1,
+            "1.5 and 1x5\nWARN one\n",
+            "-i is asked of every line of the list"
+        );
+        assert_eq!(
+            run_args(&["replace", "--pairs", &folded, &log]).0,
+            1,
+            "without -i the list finds nothing, which is what exit code 1 says"
+        );
+    }
+
+    #[test]
+    fn a_pair_list_of_regexes_names_its_own_groups() {
+        let d = tempfile::tempdir().unwrap();
+        let log = file(&d, "t.log", b"hi alice and bob\n");
+        let list = file(&d, "p.txt", b"(alice|bob)\t[$1]\n");
+        let (code, out, err) = run_args(&["replace", "-E", "--pairs", &list, &log]);
+        assert_eq!((code, err), (0, String::new()));
+        assert_eq!(out, "hi [alice] and [bob]\n");
+        // Without -E the same list writes the text it was typed as, references and marks included.
+        let plain = file(&d, "q.txt", b"alice\t[$1]\\u\n");
+        let (code, out, err) = run_args(&["replace", "--pairs", &plain, &log]);
+        assert_eq!((code, err), (0, String::new()));
+        assert_eq!(out, "hi [$1]\\u and bob\n");
+    }
+
+    #[test]
+    fn an_earlier_line_of_a_pair_list_answers_where_two_reach_one_place() {
+        let d = tempfile::tempdir().unwrap();
+        let log = file(&d, "t.log", b"about\n");
+        let list = file(&d, "p.txt", b"ab\tXX\nabout\tZZ\n");
+        assert_eq!(
+            run_args(&["replace", "--pairs", &list, &log]).1,
+            "XXout\n",
+            "the list is worked from its top, and the file is written once"
+        );
+        // Bounded as words, the short line no longer reaches inside the longer one's match.
+        assert_eq!(
+            run_args(&["replace", "-w", "--pairs", &list, &log]).1,
+            "ZZ\n"
+        );
+    }
+
+    #[test]
+    fn a_pair_list_is_refused_before_it_writes() {
+        let d = tempfile::tempdir().unwrap();
+        let log = file(&d, "t.log", b"ERROR\n");
+        let list = file(&d, "p.txt", b"ERROR\tWARN\n");
+        // The list stands for the pair, so the command line carries the file only.
+        let (code, out, err) = run_args(&["replace", "--pairs", &list, "x", "y", &log]);
+        assert_eq!((code, out.is_empty()), (2, true));
+        assert!(err.contains("one FILE"), "{err}");
+        // A list with no pair in it is a mistake rather than a run that changed nothing at all.
+        let none = file(&d, "e.txt", b"# only a note about the list\n\n");
+        let (code, _, err) = run_args(&["replace", "--pairs", &none, &log]);
+        assert_eq!(code, 2);
+        assert!(err.contains("pair"), "{err}");
+        // A line that finds nothing would replace everywhere.
+        let hole = file(&d, "h.txt", b"\tNOTHING\n");
+        let (code, _, err) = run_args(&["replace", "--pairs", &hole, &log]);
+        assert_eq!(code, 2);
+        assert!(err.contains("finds nothing"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "ERROR\n",
+            "a refused run leaves the file as it was"
+        );
+        // A list that is not there is said as its own mistake.
+        let gone = d.path().join("nope.txt");
+        let (code, _, err) = run_args(&["replace", "--pairs", &gone.to_string_lossy(), &log]);
+        assert_eq!((code, err.contains("nope.txt")), (2, true));
+    }
+
+    #[test]
+    fn a_pair_list_sweeps_a_folder_in_one_pass_per_file() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let a = file(&d, "a.log", b"ERROR one\nalice\n");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let b = root.join("sub/b.log");
+        std::fs::write(&b, b"quiet\ncannot open alice\n").unwrap();
+        let list = file(&d, "p.txt", b"ERROR\tWARN\nalice\tANN\ncannot\tCAN\n");
+        let (code, out, err) = run_args(&[
+            "replace",
+            "--pairs",
+            &list,
+            "-r",
+            &root.to_string_lossy(),
+            "--names",
+            "*.log",
+            "--in-place",
+        ]);
+        assert_eq!((code, err), (0, String::new()));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert!(lines[0].starts_with("2 replaced in "), "{lines:?}");
+        assert!(lines[1].starts_with("2 replaced in "), "{lines:?}");
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "WARN one\nANN\n");
+        assert_eq!(
+            std::fs::read_to_string(&b).unwrap(),
+            "quiet\nCAN open ANN\n",
+            "the lines of the list share one pass over the file"
+        );
+        // The list of a sweep needs no file of its own named beside it.
+        let (code, _, err) = run_args(&[
+            "replace",
+            "--pairs",
+            &list,
+            "x",
+            "-r",
+            &root.to_string_lossy(),
+            "--in-place",
+        ]);
+        assert_eq!((code, err.contains("--pairs")), (2, true));
     }
 
     #[test]

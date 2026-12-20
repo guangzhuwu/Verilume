@@ -20,6 +20,10 @@ pub struct Template {
     interpolate: bool,
     /// The replacement in pieces, which it is only when case markers were typed into it.
     pieces: Option<Vec<Piece>>,
+    /// A bulk replace: the pieces each line of the list writes, with the group that says the line
+    /// brought the match. The last of them is keyed on the whole match, so a match no line of the
+    /// list answers is written back as the document has it.
+    lines: Vec<(usize, Vec<Piece>)>,
 }
 
 /// The case a replacement marker asks of the characters that follow it.
@@ -100,16 +104,17 @@ fn group_text(caps: &Captures, hay: &[u8], index: Option<usize>, name: &str) -> 
         .unwrap_or_default()
 }
 
-/// A replacement typed with case markers in it, in pieces, with the text it gives where a group
-/// cannot answer a reference. `None` when no marker was typed, which is nearly always, and then
-/// the replacement is written from [`unescape`] as it has always been.
+/// A replacement in pieces, and whether a case marker was typed into it. A single replacement needs
+/// the pieces only where a marker was typed, because the interpolation the library already has is
+/// cheaper where no case is owed; a line of a bulk-replace list needs them always, since it has a
+/// group numbering of its own.
 ///
 /// `\u` and `\l` change the next character, `\U` and `\L` everything to `\E`, and a `$` reference
 /// is the longest run of `[0-9A-Za-z_]` after it, so `$1a` names the group `1a` rather than the
 /// group `1` with an `a` after it; `${1}a` is how the second of those is written. With `markers`
 /// off, which is a replacement asked of a plain-text search, the five letters stand for themselves
 /// like any other escape, because `C:\Users` is a path and not a demand on the case.
-fn split(raw: &str, markers: bool) -> Option<(Vec<Piece>, String)> {
+fn scan(raw: &str, markers: bool) -> (Vec<Piece>, bool) {
     let b = raw.as_bytes();
     let mut pieces: Vec<Piece> = Vec::new();
     let mut lit = String::new();
@@ -199,11 +204,13 @@ fn split(raw: &str, markers: bool) -> Option<(Vec<Piece>, String)> {
         }
     }
     flush(&mut pieces, &mut lit);
-    if !marked {
-        return None;
-    }
-    let text = render(&pieces, |_, _, raw| raw.to_string());
-    Some((pieces, text))
+    (pieces, marked)
+}
+
+/// The text a set of pieces stands for where no group answers a reference: the replacement with its
+/// escapes resolved and its markers gone, which is what is written when the search gave no groups.
+fn as_text(pieces: &[Piece]) -> String {
+    render(pieces, |_, _, raw| raw.to_string())
 }
 
 /// Ends the run of text collected so far.
@@ -246,25 +253,76 @@ impl Template {
             text: replacement.to_string(),
             interpolate: false,
             pieces: None,
+            lines: Vec::new(),
         }
     }
 
     pub fn new(replacement: &str, regex_mode: bool) -> Template {
-        let (pieces, text) = match split(replacement, regex_mode) {
-            Some((p, t)) => (Some(p), t),
-            None => (None, unescape(replacement)),
-        };
+        let (pieces, marked) = scan(replacement, regex_mode);
+        if !marked {
+            let text = unescape(replacement);
+            return Template {
+                interpolate: regex_mode && text.contains('$'),
+                text,
+                pieces: None,
+                lines: Vec::new(),
+            };
+        }
         // Only a reference takes its text from the match, so a replacement without one is the same
         // for every match, case markers and all.
-        let depends = pieces
-            .as_ref()
-            .is_some_and(|p| p.iter().any(|x| matches!(x, Piece::Group { .. })));
-        let interpolate = regex_mode && (depends || (pieces.is_none() && text.contains('$')));
+        let depends = pieces.iter().any(|x| matches!(x, Piece::Group { .. }));
         Template {
-            text,
-            interpolate,
-            pieces,
+            text: as_text(&pieces),
+            interpolate: regex_mode && depends,
+            pieces: Some(pieces),
+            lines: Vec::new(),
         }
+    }
+
+    /// The pattern of a bulk replace, with the lines of the list waiting to be bound to it. Each
+    /// line is wrapped in a named group of its own so that a match says which line brought it, and
+    /// the group numbers that follows are a matter for the compiled pattern, which is what
+    /// [`Pending::bind`] is handed.
+    ///
+    /// Lines are tried left to right at the byte they begin at, so two of them reaching for the
+    /// same place are settled by the order they were written in. `whole` bounds each line as a word
+    /// of its own, as a whole-word search of one pattern does. A line of a plain list finds text
+    /// rather than a pattern, and its replacement is the text it was typed as, references and
+    /// case marks included.
+    pub fn pairs(lines: &[Pair], regex: bool, whole: bool) -> Result<Pending, String> {
+        if lines.is_empty() {
+            return Err(
+                "no lines to replace: a list has text to find and text to put on each line".into(),
+            );
+        }
+        let mut alts: Vec<String> = Vec::with_capacity(lines.len());
+        let mut named: Vec<(String, Vec<Piece>)> = Vec::with_capacity(lines.len());
+        for (n, p) in lines.iter().enumerate() {
+            let num = n + 1;
+            if p.find.is_empty() {
+                return Err(format!("line {num} finds nothing, which is everywhere"));
+            }
+            let one = if regex {
+                p.find.clone()
+            } else {
+                regex_syntax::escape(&p.find)
+            };
+            let alt = if whole { bounded(&one, &p.find) } else { one };
+            let name = format!("__bigtext{num}");
+            alts.push(format!("(?P<{name}>{alt})"));
+            let (mut pieces, _) = scan(&p.with, regex);
+            if pieces.is_empty() {
+                // A line that writes nothing still has a piece to say so, which is what tells the
+                // empty replacement apart from a match no line of the list answers.
+                pieces.push(Piece::Text(String::new()));
+            }
+            named.push((name, pieces));
+        }
+        Ok(Pending {
+            pattern: alts.join("|"),
+            lines: named,
+            regex,
+        })
     }
 
     /// Replacement bytes (in the document's encoding) for the match `s..e`.
@@ -273,6 +331,159 @@ impl Template {
         Expander::new(self, m).expand_into(buf, s, e, &mut out);
         out
     }
+
+    /// What a match is written from: the pieces of a single replacement, or, of a list, the pieces
+    /// of the first line whose group took part. The last line of a bound list is keyed on the whole
+    /// match, which took part whenever there was a match at all, so a match no line of the list
+    /// answers is written back as it stands.
+    fn body(&self, caps: &Captures) -> &[Piece] {
+        if let Some(p) = &self.pieces {
+            return p;
+        }
+        self.lines
+            .iter()
+            .find(|(w, _)| caps.get_group(*w).is_some())
+            .map(|(_, p)| p.as_slice())
+            .unwrap_or_default()
+    }
+}
+
+/// One line of a bulk-replace list: the text or pattern to find, and what to write where the find
+/// lands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pair {
+    pub find: String,
+    pub with: String,
+}
+
+/// A bulk replace with its pattern built and its groups not yet numbered. The numbering belongs to
+/// the compiled pattern, since how many groups a line captures is a thing the parser answers better
+/// than a count of brackets does.
+#[derive(Clone, Debug)]
+pub struct Pending {
+    pattern: String,
+    lines: Vec<(String, Vec<Piece>)>,
+    regex: bool,
+}
+
+impl Pending {
+    /// What to search for: the lines of the list in one alternation, each wrapped in a group, which
+    /// is asked of the engine as a regex with the word bounds already in it.
+    pub fn pattern(&self) -> &str {
+        &self.pattern
+    }
+
+    /// The list as a template, its references moved out of each line's own numbering and into the
+    /// numbering the compiled pattern gave its groups.
+    pub fn bind(&self, m: &Matcher) -> Result<Template, String> {
+        let re = m.regex().ok_or("a bulk replace is searched as a pattern")?;
+        let names: Vec<Option<&str>> = re
+            .group_info()
+            .pattern_names(regex_automata::PatternID::ZERO)
+            .collect();
+        let at = |want: &str| names.iter().position(|n| *n == Some(want));
+        let mut bound: Vec<(usize, Vec<Piece>)> = Vec::with_capacity(self.lines.len() + 1);
+        for (i, (name, pieces)) in self.lines.iter().enumerate() {
+            let w = at(name)
+                .ok_or_else(|| format!("the group of line {} is not in the pattern", i + 1))?;
+            // The line's own groups are the ones that opened after its wrapper and before the next,
+            // which is all of them for the last line of the list.
+            let next = self
+                .lines
+                .get(i + 1)
+                .and_then(|(n, _)| at(n))
+                .unwrap_or(names.len());
+            let inner = next.saturating_sub(w + 1);
+            bound.push((w, renumber(pieces, w, inner, self.regex)));
+        }
+        bound.push((
+            0,
+            vec![Piece::Group {
+                index: Some(0),
+                name: String::new(),
+                raw: String::new(),
+            }],
+        ));
+        Ok(Template {
+            text: String::new(),
+            interpolate: true,
+            pieces: None,
+            lines: bound,
+        })
+    }
+}
+
+/// The references of one line's replacement in the numbering of the whole list: the line's own
+/// group `i` is the group `i` after the one that wrapped the line, and a reference past the groups
+/// the line has asks for a group that is not there, which writes nothing, as an absent group always
+/// does. `$0` is the whole match in either numbering. A line of a plain list is text, and text that
+/// names a group is still that text.
+fn renumber(pieces: &[Piece], wrapper: usize, inner: usize, regex: bool) -> Vec<Piece> {
+    if !regex {
+        return vec![Piece::Text(as_text(pieces))];
+    }
+    pieces
+        .iter()
+        .cloned()
+        .map(|p| match p {
+            Piece::Group {
+                index: Some(i),
+                name,
+                raw,
+            } if i > 0 => Piece::Group {
+                index: Some(if i <= inner { wrapper + i } else { usize::MAX }),
+                name,
+                raw,
+            },
+            p => p,
+        })
+        .collect()
+}
+
+/// A pattern bounded as a word, in the shape a whole-word search takes: an ASCII pattern asks for
+/// an ASCII boundary, which is what a word of letters, digits and underscores is, and any other
+/// asks for the boundary the engine draws between the letters it knows and the rest.
+fn bounded(one: &str, raw: &str) -> String {
+    if raw.is_ascii() {
+        format!(r"(?-u:\b)(?:{one})(?-u:\b)")
+    } else {
+        format!(r"\b(?:{one})\b")
+    }
+}
+
+/// The lines of a bulk-replace list: what to find and what to put, apart by a tab, which is how two
+/// columns come out of a spreadsheet, or by `=>` where a tab is a thing to type. A line that is
+/// empty and one that begins with `#` are a gap and a comment, so a list can be headed; the text of
+/// a pair is taken exactly as written, because a list that mends data is not served by spaces it
+/// dropped.
+pub fn pair_list(text: &str) -> Result<Vec<Pair>, String> {
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let line = line.strip_prefix('\u{feff}').unwrap_or(line);
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let (find, with) = match line.find('\t') {
+            Some(k) => (&line[..k], &line[k + 1..]),
+            None => match line.find("=>") {
+                Some(k) => (&line[..k], &line[k + 2..]),
+                None => {
+                    return Err(format!(
+                        "line {} has no tab or => between what to find and what to put",
+                        n + 1
+                    ))
+                }
+            },
+        };
+        out.push(Pair {
+            find: find.to_string(),
+            with: with.to_string(),
+        });
+    }
+    if out.is_empty() {
+        return Err("no pair to replace on any line of the list".into());
+    }
+    Ok(out)
 }
 
 /// Expands a [`Template`] for many matches of one search: a replacement without `$`
@@ -324,14 +535,24 @@ impl<'a> Expander<'a> {
             None => false,
         };
         if !found {
+            if !self.tpl.lines.is_empty() {
+                // A list has no line to answer a match whose groups cannot be read, and the bytes
+                // the document holds are the only answer that does not invent one.
+                if let Some(b) = buf.read(s..e) {
+                    out.extend_from_slice(&b);
+                    return;
+                }
+            }
             out.extend_from_slice(&codec.encode(&self.tpl.text));
             return;
         }
         let caps = self.caps.as_ref().expect("captures");
-        if let Some(pieces) = &self.tpl.pieces {
-            // The case markers around a reference say what case the group's text is written in,
-            // which is why this walk is here rather than the library's own interpolation.
+        if self.tpl.pieces.is_some() || !self.tpl.lines.is_empty() {
+            // The case markers around a reference, and the line of a list a match came from, both
+            // say what a group's text is written as, which is why this walk is here rather than the
+            // library's own interpolation.
             let hay = &self.hay;
+            let pieces = self.tpl.body(caps);
             let text = render(pieces, |i, n, _| group_text(caps, hay, i, n));
             out.extend_from_slice(&codec.encode(&text));
             return;
@@ -486,9 +707,16 @@ fn expand_groups(
         caps,
     );
     if !caps.is_match() {
+        if !tpl.lines.is_empty() {
+            // As on the document: a list writes back the text of a match it cannot read the groups
+            // of, rather than the replacement of a line it did not reach.
+            out.extend_from_slice(&hay[s..e]);
+            return true;
+        }
         return false;
     }
-    if let Some(pieces) = &tpl.pieces {
+    let pieces = tpl.body(caps);
+    if !pieces.is_empty() {
         let caps = &*caps;
         out.extend_from_slice(render(pieces, |i, n, _| group_text(caps, hay, i, n)).as_bytes());
         return true;
@@ -1031,5 +1259,256 @@ mod tests {
         assert_eq!(in_slice("x", &pat("x"), r"a\nb\\c"), ("a\nb\\c".into(), 1));
         // A regex search is where the marker means what Perl makes it mean.
         assert_eq!(in_slice("x", &rex("x"), r"\uabc"), ("Abc".into(), 1));
+    }
+
+    /// The lines of a list applied to a slice in one pass, which is how a cell and a column are
+    /// changed; a document takes the same template on the streaming path.
+    fn in_pairs(data: &str, list: &[(&str, &str)], regex: bool, whole: bool) -> (String, u64) {
+        let lines: Vec<Pair> = list
+            .iter()
+            .map(|(f, w)| Pair {
+                find: (*f).into(),
+                with: (*w).into(),
+            })
+            .collect();
+        let pending = Template::pairs(&lines, regex, whole).unwrap();
+        let q = Query {
+            pattern: pending.pattern().to_string(),
+            regex: true,
+            case_sensitive: true,
+            ..Default::default()
+        };
+        let m = Matcher::new(&q, Codec::utf8()).unwrap();
+        let tpl = pending.bind(&m).unwrap();
+        let (out, n) = replace_bytes(&m, &tpl, data.as_bytes());
+        (String::from_utf8(out).unwrap(), n)
+    }
+
+    /// A bulk replace: every line of a list is looked for at every byte in one pass over the text,
+    /// the line that begins earliest wins its place, and what a line wrote is not looked at again.
+    #[test]
+    fn a_pair_list_replaces_in_one_pass() {
+        // Two columns, tab apart, which is how they come out of a spreadsheet.
+        assert_eq!(
+            in_pairs(
+                "cat dog",
+                &[("cat", "feline"), ("dog", "canine")],
+                false,
+                false
+            ),
+            ("feline canine".into(), 2)
+        );
+        // A line with nothing on its right deletes what it finds.
+        assert_eq!(
+            in_pairs("cat", &[("cat", "")], false, false),
+            ("".into(), 1)
+        );
+        // One pass rather than a pass per line: the `a` a line wrote is not the `a` the next line
+        // would replace again, which is what keeps a list of mends from cascading into each other.
+        assert_eq!(
+            in_pairs("ab", &[("ab", "a"), ("a", "b")], false, false),
+            ("a".into(), 1)
+        );
+        // Where two lines begin at the same byte the one written first in the list speaks, and
+        // where they begin at different bytes the earlier byte decides, however the list ran.
+        assert_eq!(
+            in_pairs("ab", &[("a", "A"), ("ab", "B")], false, false),
+            ("Ab".into(), 1)
+        );
+        assert_eq!(
+            in_pairs("ab", &[("ab", "B"), ("a", "A")], false, false),
+            ("B".into(), 1)
+        );
+        assert_eq!(
+            in_pairs("cat", &[("at", "AT"), ("cat", "kit")], false, false),
+            ("kit".into(), 1)
+        );
+        // The finding side of a plain list is text, so a dot asks for a dot.
+        assert_eq!(
+            in_pairs("a.b aXb", &[("a.b", "X")], false, false),
+            ("X aXb".into(), 1)
+        );
+        // A regex line gives its groups to its own replacement, numbered from the line rather than
+        // from the whole list, so a later line's `$1` is that line's own first group.
+        assert_eq!(
+            in_pairs("2026-12", &[(r"(\d+)-(\d+)", "$2/$1")], true, false),
+            ("12/2026".into(), 1)
+        );
+        assert_eq!(
+            in_pairs(
+                "ab x",
+                &[(r"(a)(b)", "-$2$1-"), (r"(x)", "[$1]")],
+                true,
+                false
+            ),
+            ("-ba- [x]".into(), 2)
+        );
+        // A line that never matches is not in the way of the lines that do.
+        assert_eq!(
+            in_pairs(
+                "a1 b22",
+                &[("q", ""), (r"([a-z])(\d+)", "$2$1")],
+                true,
+                false
+            ),
+            ("1a 22b".into(), 2)
+        );
+        // A reference past the groups the line has writes nothing, as an absent group always does,
+        // and a name belongs to the line that declared it.
+        assert_eq!(
+            in_pairs("ab", &[(r"([a-z])", "[$3]")], true, false),
+            ("[][]".into(), 2)
+        );
+        assert_eq!(
+            in_pairs("2026", &[(r"(?P<y>\d+)", "${y}AD")], true, false),
+            ("2026AD".into(), 1)
+        );
+        // A case marker is asked of a line's replacement as of any other, and on a plain line it
+        // stays the text it was typed as.
+        assert_eq!(
+            in_pairs("cat", &[("cat", r"\u$0!")], true, false),
+            ("Cat!".into(), 1)
+        );
+        assert_eq!(
+            in_pairs("cat", &[("cat", r"\U$0!")], true, false),
+            ("CAT!".into(), 1)
+        );
+        assert_eq!(
+            in_pairs("cat", &[("cat", r"\uC")], false, false),
+            ("\\uC".into(), 1)
+        );
+        // Word bounds are each line's own, so a bounded line leaves a longer word alone.
+        assert_eq!(
+            in_pairs("cat cataract", &[("cat", "kit")], false, true),
+            ("kit cataract".into(), 1)
+        );
+        assert_eq!(
+            in_pairs("cat cataract", &[("cat", "kit")], false, false),
+            ("kit kitaract".into(), 2)
+        );
+    }
+
+    /// What a list refuses before anything is searched: a line that finds nothing would answer
+    /// every byte of the text, a list of no lines has nothing to do, and a line that does not parse
+    /// is the engine's own error to tell.
+    #[test]
+    fn a_pair_list_refuses_what_it_cannot_apply() {
+        let one = |f: &str| {
+            vec![Pair {
+                find: f.into(),
+                with: "x".into(),
+            }]
+        };
+        assert!(Template::pairs(&[], false, false).is_err());
+        assert!(Template::pairs(&one(""), false, false).is_err());
+        let bad = Template::pairs(&one(r"(a"), true, false).unwrap();
+        let q = Query {
+            pattern: bad.pattern().to_string(),
+            regex: true,
+            ..Default::default()
+        };
+        assert!(Matcher::new(&q, Codec::utf8()).is_err());
+    }
+
+    /// The list as it is pasted or typed: two columns apart by a tab or by `=>`, the gaps and the
+    /// comments skipped, and the text of a pair kept exactly as written.
+    #[test]
+    fn a_pair_list_is_read_line_by_line() {
+        let got = pair_list("# names\n\ncat\tfeline\ndog => canine\n").unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(
+            got[0],
+            Pair {
+                find: "cat".into(),
+                with: "feline".into()
+            }
+        );
+        // Spaces belong to the data, so a list that dropped them would write other text.
+        assert_eq!(
+            got[1],
+            Pair {
+                find: "dog ".into(),
+                with: " canine".into()
+            }
+        );
+        // A tab is the split wherever it is, and the first of either says where.
+        assert_eq!(
+            pair_list("a=>b\tc").unwrap(),
+            vec![Pair {
+                find: "a=>b".into(),
+                with: "c".into()
+            }]
+        );
+        assert_eq!(
+            pair_list("a\tb\tc").unwrap(),
+            vec![Pair {
+                find: "a".into(),
+                with: "b\tc".into()
+            }]
+        );
+        // Windows line endings, and the mark some editors put at the start of a file.
+        assert_eq!(pair_list("a\t1\r\nb\t2\r\n").unwrap().len(), 2);
+        assert_eq!(pair_list("\u{feff}a\t1").unwrap()[0].find, "a");
+        assert!(pair_list("nothing here\n").is_err());
+        assert!(pair_list("").is_err());
+        assert!(pair_list("# only a comment\n").is_err());
+    }
+
+    /// A list reaches the document as it reaches a cell, and the search's own flags reach it too:
+    /// what a case-insensitive search finds, a line writes as the line says.
+    #[test]
+    fn a_pair_list_reaches_the_document() {
+        let lines = vec![
+            Pair {
+                find: "cat".into(),
+                with: "fox".into(),
+            },
+            Pair {
+                find: "dog".into(),
+                with: "owl".into(),
+            },
+        ];
+        let pending = Template::pairs(&lines, false, false).unwrap();
+        let pat = pending.pattern().to_string();
+        let (_f, t) = buf_with(b"cat dog\ncat\n");
+        let q = Query {
+            pattern: pat.clone(),
+            regex: true,
+            ..Default::default()
+        };
+        let m = Matcher::new(&q, t.codec).unwrap();
+        let tpl = pending.bind(&m).unwrap();
+        assert_eq!(
+            replaced(&t, &pat, true, &tpl, 0..t.len()),
+            b"fox owl\nfox\n"
+        );
+        // A fold is the search's own, so it is asked of the matcher the list was bound to rather
+        // than of the helper, which searches its pattern for case.
+        let up = |case: bool| {
+            let q = Query {
+                pattern: pat.clone(),
+                regex: true,
+                case_sensitive: case,
+                ..Default::default()
+            };
+            let (_f, buf) = buf_with(b"CAT Dog\n");
+            let m = Matcher::new(&q, buf.codec).unwrap();
+            let tpl = pending.bind(&m).unwrap();
+            let mut out = Vec::new();
+            replace_all_to(
+                &buf,
+                &m,
+                &tpl,
+                0..buf.len(),
+                &mut out,
+                &CancelToken::new(),
+                None,
+            )
+            .unwrap()
+            .unwrap();
+            out
+        };
+        assert_eq!(up(false), b"fox owl\n".as_slice());
+        assert_eq!(up(true), b"CAT Dog\n".as_slice());
     }
 }

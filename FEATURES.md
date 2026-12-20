@@ -144,6 +144,13 @@ keyboard shortcuts.
   Up to 50,000 matches are applied as one undoable piece-table edit; beyond that the result is
   streamed to a temp file and swapped in atomically (optional `.bak`), with bounded memory and
   progress/cancel. Preview of the first 200 replacements.
+- **Replace from a pair list** (`bigtext-cli replace --pairs LIST FILE`, and `--pairs LIST -r DIR
+  --in-place` for a folder): a line per pair — find and write apart by a tab or by `=>`, `#` for a
+  note, an empty line skipped — with all of the lines searched in one pass, so the file is written
+  once for the whole list instead of once per pair. Two lines reaching the same place are settled by
+  the order of the list, and a match no line can write keeps the bytes the file has. The list is
+  read in its own encoding; `-E`, `-w` and `-i` ask of every line at once, and with `-E` each line's
+  writing names its own groups.
 - **Editing**: piece table over the mmap + add buffer; insert/delete, cut/copy/paste (copies
   above 100 MB ask first and run on a worker), undo/redo, multi-line selection, duplicate line
   (zero-copy), delete line, auto-indent, large-file-safe Select All.

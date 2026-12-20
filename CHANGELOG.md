@@ -20,6 +20,20 @@ All notable changes to BigText. Each release on
   markers hold no reference still costs one encoding for the whole run. Only a regex search reads
   them: asked of a plain-text search, `\u` and its kin stand for the text they were typed as, so a
   replacement of `C:\Users` writes the folder and not `C:SERS`.
+- **A list of pairs at once** (`bigtext-cli replace --pairs LIST FILE`, and the same list over a
+  folder with `-r DIR --in-place`): each line of `LIST` is a pair — the text to find and the text to
+  write, apart by a tab or by `=>`, with `#` for a note and an empty line for a gap — and all of
+  them are searched in one pass, so a file of a million lines is read and written once rather than
+  once per pair. This is what a bulk correction of a text a program wrote wants: a transcript whose
+  names were misheard, a term a project renamed, the punctuation a converter dropped. Where two
+  lines reach for the same place the earlier line of the list answers it, the way a person working
+  down the list means it, and the text the file holds is what a match no line can write comes back
+  as, so a list cannot silently delete what it did not claim. With `-E` each line is a pattern whose
+  own groups its writing names with `$1`, while a plain line writes `$1` and `\u` as the text they
+  were typed as; `-w` bounds every line as a word and `-i` folds the case of all of them. The list
+  is read as any file here is read, so a list saved by Notepad brings its Chinese whole. A dialog
+  that takes one pair at a time makes a person run the list by hand, once per pair, and cannot show
+  the whole correction as one file someone else can read before it is applied.
 - **Prefix and suffix on the lines** (**Edit → Text**, the right-click menu's Sort lines group):
   the text you type is written at the start and the end of the lines of the selection, or of the
   whole document, on every *nth* of them from the line you name — EditPad Pro's Block ▸
