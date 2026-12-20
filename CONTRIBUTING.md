@@ -255,11 +255,19 @@ path longer than 260 characters (open, edit, save), a Unicode path, the chunked 
 (forced, and via `\\localhost\E$` UNC), empty / no-trailing-newline / CR-only / BOM-in-the-middle
 / UTF-16 / Windows-1251 files, a binary file, and a 6 MB copy on a worker. The report's first line
 counts passed, failed and skipped checks (the SSH, container and notification checks are
-skipped without their variables) and gives the longest UI frame of the run; nothing may fail, and
+skipped without their variables) and its second the longest UI frame of the run beside the longest
+of those frames the app spent on its own; nothing may fail, and
 the same count is printed on stdout with a non-zero exit code, so `bigtext --self-test` gates a
-build without anyone reading a file. A check that spans several frames asserts its own result
-instead: `check` ends the step, so every step before the last one of a multi-frame check compares
-and returns `Step::Fail` or `Step::Wait` on its own, or its remaining marks are never reached and
+build without anyone reading a file. That header number is not the app being slow to answer: the
+harness reads document state, pushes synthetic events and writes screenshots inside the very frame
+it is timing, so a step that builds a 69 MB fixture reports a second-long frame the window never
+spent. What the harness spent in each frame is booked apart, and the report ends with the frames
+the app took for itself — the worst one of every step, worst first, counted against the 16 ms
+budget of the design — so a stall in the text view or behind a panel is named by the step that
+found it instead of hiding in one unattributed maximum. A check that spans several frames asserts
+its own result instead: `check` ends the step, so every step before the last one of a multi-frame
+check compares and returns `Step::Fail` or `Step::Wait` on its own, or its remaining marks are never
+reached and
 the check passes on the strength of the first frame alone. The `close-search` / `close-replace`
 scenarios close the window mid-job: the process exits within a second, no temp file is left and the
 original file's hash is unchanged.

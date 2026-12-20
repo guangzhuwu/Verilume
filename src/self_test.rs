@@ -78,6 +78,12 @@ const TRACES_JSONL: &str = concat!(
 /// or two, so a step that has waited this long while nothing was running is waiting on something
 /// that will not come, whatever else the box is doing.
 const STEP_SECS: u64 = 20;
+/// The UI-thread budget of the design: one frame of work at 60 fps. A frame past it is the app
+/// building a screen slower than the display asks for, which is what the report sorts steps by.
+const FRAME_BUDGET_MS: f32 = 16.0;
+/// Below this, a step's worst frame is the cost of painting whatever text is on screen and says
+/// nothing about it, so the report leaves it out rather than filling ten lines with noise.
+const FRAME_REPORT_FLOOR_MS: f32 = 8.0;
 /// The wall a step may stand at even while the app has work running: long enough for a machine
 /// shared with a build to finish sorting the biggest test file, short enough that a step waiting on
 /// something that never comes still fails on its own rather than at the end of the run.
@@ -142,6 +148,15 @@ pub struct SelfTest {
     /// Nothing is charged for the time before the first frame, which is the window's own startup.
     last_frame: Option<Instant>,
     max_frame_ms: f32,
+    /// What `before_frame` spent on the frame it is finishing, which is the harness reading state
+    /// and pushing events rather than the app building a screen. The idle time of a step is the
+    /// frame without it.
+    harness_ms: f32,
+    /// The worst frame of the step being run, counted the way a user would feel it.
+    step_app_ms: f32,
+    /// Every finished step with its worst frame, so a report names where the UI thread was slow
+    /// instead of only saying that it was.
+    slow: Vec<(&'static str, f32)>,
     /// Steps that needed more than a free machine's budget, so a report says whether the run was
     /// patient because the app was working or because the box was busy with something else.
     patient: usize,
@@ -23049,6 +23064,9 @@ r-2
             started: Instant::now(),
             last_frame: None,
             max_frame_ms: 0.0,
+            harness_ms: 0.0,
+            step_app_ms: 0.0,
+            slow: Vec::new(),
             patient: 0,
             shot_path: None,
             mods: NONE,
@@ -23091,7 +23109,15 @@ r-2
         }
     }
 
+    /// Runs the step machinery and books its cost, so a frame can be told apart from the harness
+    /// that drove it.
     pub fn before_frame(&mut self, app: &mut BigTextApp, ctx: &egui::Context) {
+        let t0 = Instant::now();
+        self.before_frame_inner(app, ctx);
+        self.harness_ms = t0.elapsed().as_secs_f32() * 1000.0;
+    }
+
+    fn before_frame_inner(&mut self, app: &mut BigTextApp, ctx: &egui::Context) {
         ctx.request_repaint();
         if self.finished {
             return;
@@ -23192,6 +23218,8 @@ r-2
                 self.max_frame_ms = 0.0;
                 self.skip_frame = true;
             }
+            self.slow
+                .push((name, std::mem::take(&mut self.step_app_ms)));
             self.results.push((name, status, msg));
             self.idx += 1;
             self.ctx.frames = 0;
@@ -23209,8 +23237,12 @@ r-2
         if let Some(since) = self.last_frame.replace(Instant::now()) {
             self.ctx.charge(since.elapsed(), busy);
         }
+        // What the harness spent inside the frame is not a frame the app was slow to draw; taken
+        // whether the frame counts or not, so a skipped one cannot hide the next one's cost.
+        let app_ms = (frame_ms - std::mem::take(&mut self.harness_ms)).max(0.0);
         if !std::mem::take(&mut self.skip_frame) {
             self.max_frame_ms = self.max_frame_ms.max(frame_ms);
+            self.step_app_ms = self.step_app_ms.max(app_ms);
         }
         let copied: Vec<String> = ctx.output(|o| {
             o.commands
@@ -23314,10 +23346,24 @@ r-2
             .as_deref()
             .map(|o| format!(" (filtered to {o})"))
             .unwrap_or_default();
+        // The raw maximum carries the harness's own work, which is the bulk of it; the figure
+        // beside it is the frame the app took for itself, which is what the design budgets.
+        let app_max = self.slow.iter().map(|(_, ms)| *ms).fold(0.0f32, f32::max);
         let mut out = format!(
-            "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped{filtered} in {:.1}s (max frame {:.2} ms, {patient} steps over {STEP_SECS} s of wall)\n\n",
-            self.started.elapsed().as_secs_f64(),
-            self.max_frame_ms,
+            concat!(
+                "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped{filtered} ",
+                "in {secs:.1}s ({patient} steps over {budget} s of wall)\n",
+                "frames: max {max:.2} ms, of which the app drew at most {app_max:.1} ms\n\n"
+            ),
+            pass = pass,
+            fail = fail,
+            skip = skip,
+            filtered = filtered,
+            secs = self.started.elapsed().as_secs_f64(),
+            patient = patient,
+            budget = STEP_SECS,
+            max = self.max_frame_ms,
+            app_max = app_max,
         );
         for (name, status, msg) in &self.results {
             out.push_str(&format!(
@@ -23329,6 +23375,40 @@ r-2
                 }
             ));
         }
+        // The frames the app took for itself, by the step that was running. The design puts a
+        // budget on exactly this number, so a run says which step went over it, not only that some
+        // frame somewhere did.
+        let mut slow: Vec<(&'static str, f32)> = self.slow.clone();
+        slow.sort_by(|a, b| b.1.total_cmp(&a.1));
+        slow.retain(|(_, ms)| *ms >= FRAME_REPORT_FLOOR_MS);
+        let over = self
+            .slow
+            .iter()
+            .filter(|(_, ms)| *ms > FRAME_BUDGET_MS)
+            .count();
+        out.push_str(&format!(
+            concat!(
+                "\nWorst frame per step, minus what the harness spent in it: {over} of {total} ",
+                "steps over the {budget} ms budget of the design.\n"
+            ),
+            over = over,
+            total = self.slow.len(),
+            budget = FRAME_BUDGET_MS,
+        ));
+        if slow.is_empty() {
+            out.push_str(&format!(
+                "  no step drew a frame of {FRAME_REPORT_FLOOR_MS} ms or more on its own.\n"
+            ));
+        }
+        for (name, ms) in slow.iter().take(10) {
+            let word = if *ms > FRAME_BUDGET_MS {
+                "over budget"
+            } else {
+                "within budget"
+            };
+            out.push_str(&format!("  {ms:8.1} ms  {word}: {name}\n"));
+        }
+        out.push('\n');
         for l in self.ctx.log.iter().chain(&self.shot_log) {
             out.push_str(&format!(
                 "note: {l}
