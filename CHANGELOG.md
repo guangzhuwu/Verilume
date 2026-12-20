@@ -32,6 +32,13 @@ All notable changes to BigText. Each release on
   the lone hit be seen beside the crowd. Bookmarks and the differences of File → Compare mark
   places rather than counts, so their lanes are painted as they were, and the count costs one
   addition on the walk of the results the bar already made.
+- **The view kept on the bar** (the vertical scrollbar): the marks are painted over the thumb, which
+  is the one thing the bar then says nothing about — where you are — so the thumb's span is
+  drawn back as a line over them, in the page's own background color. The bar paints nothing in
+  that color, which is why the line holds against the marks it crosses and against the fill it
+  lies on, and against the rows a search barely lit, which are the track showing through. A file
+  that fits the window fills the bar with its thumb and has no span left to show, so no line is
+  drawn there.
 - **Case in the replacement** (the find bar's Replace field, Replace in files, Replace in this
   column, and `replace` with `-E`): `\u` and `\l` put the next character written into upper or
   lower case, and `\U` and `\L` carry that to the `\E` which stops them, so `(\w+) (\w+)` with

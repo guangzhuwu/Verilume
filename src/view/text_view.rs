@@ -1812,6 +1812,14 @@ fn thumb_geometry(track_h: f32, start: u64, top: u64, end: u64, len: u64) -> (f3
     (thumb_h, top.saturating_sub(start) as f64 / span as f64)
 }
 
+/// Whether the thumb has a span of its own to keep: a search's marks are painted over it, and the
+/// line around the thumb is what is left of the view's span once they are. A thumb that fills the
+/// track says the whole of the file is on screen, where the same line would read as the bar's own
+/// frame, and one within a point of it has no span left between its edge and the track's.
+fn shows_viewport(thumb_h: f32, track_h: f32) -> bool {
+    thumb_h < track_h - 1.0
+}
+
 pub(crate) fn vertical_scrollbar(
     ui: &mut Ui,
     doc: &mut Document,
@@ -1854,6 +1862,12 @@ pub(crate) fn vertical_scrollbar(
     };
     painter.rect_filled(thumb, 4.0, color);
     paint_marks(&painter, doc, bar, v.dark_mode);
+    if shows_viewport(thumb_h, track_h) {
+        // In the page's own background, which the bar paints nothing in: the line lies on the
+        // thumb's fill and crosses the marks, so it would vanish in either one's own color.
+        let edge = egui::Stroke::new(1.0, v.extreme_bg_color);
+        painter.rect_stroke(thumb, 4.0, edge, egui::StrokeKind::Inside);
+    }
     let pointer = r.interact_pointer_pos();
     let to = super::scrollbar::thumb_drag(
         ui,
@@ -3362,7 +3376,9 @@ fn ensure_caret_visible(
 
 #[cfg(test)]
 mod tests {
-    use super::{density, edge_cells, thumb_geometry, within};
+    use super::{
+        density, edge_cells, pos2, shows_viewport, thumb_geometry, within, Color32, Document, Rect,
+    };
 
     #[test]
     fn a_table_that_fits_has_a_full_thumb() {
@@ -3427,5 +3443,141 @@ mod tests {
         assert_eq!(density(2, 2), 1.0);
         // A row whose count the bar cannot hold any more of is still the fullest row there is.
         assert!((density(u16::MAX, u16::MAX) - 1.0).abs() < 1e-6);
+    }
+
+    /// The bar is where a search's marks are painted, and they go over the thumb, so the line
+    /// around the view's own span has to come after them, on its own pixels, in a color the bar
+    /// uses for nothing else: mark, thumb or track would each bury a line worn in its color.
+    #[test]
+    fn the_view_is_stroked_over_the_marks_it_sits_on() {
+        #[derive(Copy, Clone)]
+        struct Drawn {
+            i: usize,
+            rect: Rect,
+            fill: Color32,
+            line: f32,
+            ink: Color32,
+            bend: u8,
+            kind: egui::StrokeKind,
+        }
+        let bar = Rect::from_min_max(pos2(10.0, 10.0), pos2(24.0, 110.0));
+        let painted = |bytes: &[u8], marks: &[u64]| {
+            let mut doc = Document::loading(1, "t.txt".into());
+            doc.state = crate::app::document::DocState::Ready;
+            doc.edit(0..0, bytes, crate::app::document::EditKind::Other);
+            doc.bookmarks = marks.to_vec();
+            let mut out = egui::Context::default().run_ui(Default::default(), |ui| {
+                super::vertical_scrollbar(ui, &mut doc, egui::Id::new("t"), bar, &[], None, 0);
+            });
+            // The frame's font atlas is nobody's business here; dropping it unapplied asserts.
+            out.textures_delta.clear();
+            out.shapes
+        };
+        // The frame's rectangles: order, span, fill, and the line's width, color, rounding, side.
+        let drawn = |shapes: &[egui::epaint::ClippedShape]| -> Vec<Drawn> {
+            shapes
+                .iter()
+                .enumerate()
+                .filter_map(|(i, c)| match &c.shape {
+                    egui::Shape::Rect(r) => Some(Drawn {
+                        i,
+                        rect: r.rect,
+                        fill: r.fill,
+                        line: r.stroke.width,
+                        ink: r.stroke.color,
+                        bend: r.corner_radius.nw,
+                        kind: r.stroke_kind,
+                    }),
+                    _ => None,
+                })
+                .collect()
+        };
+        // Transparent inside, with a line of its own: the only shape in the list that can be it.
+        let lined = |d: &[Drawn]| -> Vec<Drawn> {
+            d.iter()
+                .filter(|x| x.fill == Color32::TRANSPARENT && x.line > 0.0)
+                .copied()
+                .collect()
+        };
+        // A thousand bytes with a bookmark every tenth of them: no row of the bar is left bare.
+        let marks: Vec<u64> = (0u64..1000).step_by(10).collect();
+        let d = drawn(&painted(&[b'a'; 1000], &marks));
+        let rows: Vec<_> = d.iter().filter(|x| x.rect.height() == 2.0).collect();
+        assert!(
+            rows.len() > 50,
+            "{} mark rows on a bar 100 points high",
+            rows.len()
+        );
+        let edge = lined(&d);
+        assert_eq!(edge.len(), 1, "the view's span was not outlined");
+        let edge = edge[0];
+        assert_eq!(
+            edge.rect,
+            Rect::from_min_max(pos2(12.0, 10.0), pos2(22.0, 34.0))
+        );
+        assert!(
+            rows.iter().all(|x| x.i < edge.i),
+            "the marks were painted over the edge, at {}",
+            edge.i
+        );
+        // An outline the color of what it crosses is no outline, and it bends where the thumb it
+        // traces bends: a square line over a rounded span is two shapes, not the edge of one.
+        let thumb = d
+            .iter()
+            .find(|x| x.rect == edge.rect && x.fill != Color32::TRANSPARENT)
+            .copied()
+            .unwrap_or_else(|| panic!("no thumb under the edge"));
+        assert_ne!(edge.ink, thumb.fill, "the edge wore the thumb's own fill");
+        assert!(
+            rows.iter().all(|x| x.ink != edge.ink),
+            "the edge was the color of a mark"
+        );
+        assert_eq!(
+            edge.bend, thumb.bend,
+            "the edge did not round with the thumb"
+        );
+        // On the span's own pixels: drawn outside them the line is clipped by the bar at the file's
+        // start, and it claims a point of the marks above and below, so the band is not the view.
+        assert_eq!(
+            edge.kind,
+            egui::StrokeKind::Inside,
+            "the edge was drawn beyond the span it bounds"
+        );
+        // The track is the one color left that the line cannot wear: a mark row the search barely
+        // lit is that color showing through, which is where the band is hardest to see without it.
+        let track = d
+            .iter()
+            .find(|x| x.rect == bar && x.fill != Color32::TRANSPARENT)
+            .copied()
+            .unwrap_or_else(|| panic!("no track under the bar"));
+        assert_ne!(edge.ink, track.fill, "the edge wore the track's color");
+        // The span is outlined whether or not anything covers it: it is the view's own.
+        let bare = drawn(&painted(&[b'a'; 1000], &[]));
+        assert_eq!(
+            lined(&bare).len(),
+            1,
+            "an unmarked bar lost the view's edge"
+        );
+        // One byte on screen is the whole file, and the thumb fills the bar. There the same line
+        // would read as the bar's frame, so it stays off even with a mark painted across the thumb.
+        let whole = drawn(&painted(b"a", &[0]));
+        assert!(whole.iter().any(|x| x.rect.height() == 2.0), "no mark");
+        assert!(
+            lined(&whole).is_empty(),
+            "a thumb over the whole track got an edge"
+        );
+    }
+
+    #[test]
+    fn a_thumb_within_a_point_of_the_track_has_no_span_to_show() {
+        // The thumb is the whole track, which is what a file that fits the window paints.
+        assert!(!shows_viewport(100.0, 100.0));
+        // A thumb a point short of it has a line of its own nowhere near the bar's edge.
+        assert!(!shows_viewport(99.0, 100.0));
+        assert!(shows_viewport(98.5, 100.0));
+        // A thumb of its own on a tall bar, and a bar too short to hold one.
+        assert!(shows_viewport(24.0, 600.0));
+        assert!(!shows_viewport(24.0, 24.0));
+        assert!(!shows_viewport(24.0, 12.0));
     }
 }
