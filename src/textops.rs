@@ -16,6 +16,11 @@ pub enum Op {
     SortDesc,
     /// By the number at the start of each line (lines without one go last, in order).
     SortNumeric,
+    /// By the count of characters in each line, the shortest first, the way EmEditor's sort dialog
+    /// offers length and the sort extensions of VS Code came to be its most installed key.
+    SortLenAsc,
+    /// The same key flipped, the longest line first.
+    SortLenDesc,
     Reverse,
     /// Removes repeated lines, keeping the first of each.
     Unique,
@@ -53,10 +58,12 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 28] = [
+    pub const ALL: [Op; 30] = [
         Op::SortAsc,
         Op::SortDesc,
         Op::SortNumeric,
+        Op::SortLenAsc,
+        Op::SortLenDesc,
         Op::Reverse,
         Op::Unique,
         Op::CountDuplicates,
@@ -89,6 +96,8 @@ impl Op {
             Op::SortAsc => "Sort lines A → Z",
             Op::SortDesc => "Sort lines Z → A",
             Op::SortNumeric => "Sort lines by number",
+            Op::SortLenAsc => "Sort lines short → long",
+            Op::SortLenDesc => "Sort lines long → short",
             Op::Reverse => "Reverse line order",
             Op::Unique => "Remove duplicate lines",
             Op::CountDuplicates => "Count duplicate lines…",
@@ -142,6 +151,8 @@ impl Op {
             Op::SortAsc
                 | Op::SortDesc
                 | Op::SortNumeric
+                | Op::SortLenAsc
+                | Op::SortLenDesc
                 | Op::Reverse
                 | Op::Unique
                 | Op::CountDuplicates
@@ -260,6 +271,18 @@ pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
                 &v.into_iter().map(|x| x.1).collect::<Vec<_>>(),
                 eol,
                 trailing,
+            )
+        }
+        Op::SortLenAsc | Op::SortLenDesc => {
+            // The sorting engine's own comparison with its length key, so that a selection here and
+            // a file of any size on disk order the very same lines the same way.
+            sort_lines_by(
+                text,
+                &crate::extsort::SortSpec {
+                    length: true,
+                    reverse: op == Op::SortLenDesc,
+                    ..Default::default()
+                },
             )
         }
         Op::Reverse => {
@@ -802,6 +825,31 @@ mod tests {
             "a\nb\nc\n"
         );
         assert_eq!(apply(Op::TrimTrailing, "a  \nb\t\n", 4).unwrap(), "a\nb\n");
+    }
+
+    #[test]
+    fn length_sorts_count_characters_and_settle_ties_on_the_line() {
+        assert_eq!(
+            apply(Op::SortLenAsc, "ccc\na\nbb", 4).unwrap(),
+            "a\nbb\nccc"
+        );
+        assert_eq!(
+            apply(Op::SortLenDesc, "ccc\na\nbb", 4).unwrap(),
+            "ccc\nbb\na"
+        );
+        // Equal counts settle on the whole line, so a selection ordered in the window takes the
+        // same shape as the same lines ordered through temporary runs, whichever way it came.
+        assert_eq!(apply(Op::SortLenAsc, "bb\naa", 4).unwrap(), "aa\nbb");
+        assert_eq!(apply(Op::SortLenDesc, "aa\nbb", 4).unwrap(), "bb\naa");
+        // Characters and not bytes: three CJK stand at three against four letters' five bytes.
+        assert_eq!(
+            apply(Op::SortLenAsc, "日本語\nabcd", 4).unwrap(),
+            "日本語\nabcd"
+        );
+        assert_eq!(
+            apply(Op::SortLenAsc, "bb\r\na\r\n", 4).unwrap(),
+            "a\r\nbb\r\n"
+        );
     }
 
     #[test]

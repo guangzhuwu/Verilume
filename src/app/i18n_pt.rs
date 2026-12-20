@@ -95,6 +95,8 @@ pub static PT: &[(&str, &str)] = &[
     ("Sort lines A → Z", "Ordenar linhas A → Z"),
     ("Sort lines Z → A", "Ordenar linhas Z → A"),
     ("Sort lines by number", "Ordenar linhas por número"),
+    ("Sort lines short → long", "Ordenar linhas curtas → longas"),
+    ("Sort lines long → short", "Ordenar linhas longas → curtas"),
     ("Sort by column", "Classificar por coluna"),
     ("Sort by column…", "Classificar por coluna…"),
     ("Separator", "Separador"),

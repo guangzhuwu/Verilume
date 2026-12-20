@@ -95,6 +95,8 @@ pub static DE: &[(&str, &str)] = &[
     ("Sort lines A → Z", "Zeilen sortieren A → Z"),
     ("Sort lines Z → A", "Zeilen sortieren Z → A"),
     ("Sort lines by number", "Zeilen numerisch sortieren"),
+    ("Sort lines short → long", "Zeilen sortieren kurz → lang"),
+    ("Sort lines long → short", "Zeilen sortieren lang → kurz"),
     ("Sort by column", "Nach Spalte sortieren"),
     ("Sort by column…", "Nach Spalte sortieren…"),
     ("Separator", "Trennzeichen"),

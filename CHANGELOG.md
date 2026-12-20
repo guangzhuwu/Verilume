@@ -7,6 +7,15 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Sort lines short → long and long → short** (**Edit → Text → Sort lines**, the right-click
+  menu's same group): the fewest characters first, or the most — the length key of EmEditor's
+  sort dialog and the most installed of VS Code's sort extensions, for the text whose
+  sentences want ordering by size and the path listing that buries its deepest lines.
+  Length counts characters, so a line of Chinese stands at its spoken size and not at three
+  times it, and lines of one length settle between themselves on their text. That comparison
+  is the sorting engine's own, so a selection ordered in the window and a file too big for
+  memory, ordered through temporary runs on disk, give the very same lines the very same
+  order.
 - **Toggle case** (**Edit → Text → Convert the selection → Toggle case**, the right-click
   menu's same row, and `bigtext-cli transform --op toggle` on a file): upper letters fall and
   lower ones climb, letter by letter — UltraEdit's Convert inverse, for the shouty line and

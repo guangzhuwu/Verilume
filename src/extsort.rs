@@ -55,6 +55,10 @@ pub struct SortSpec {
     /// listing text into ordering by the column that matters. Equal keys still fall back to the whole
     /// line, and a line that has no such field goes last rather than being guessed at.
     pub key: Option<Key>,
+    /// By the count of characters in the line rather than by its text, counting characters and not
+    /// bytes so a line of CJK stands at its spoken length. Equal counts fall back to the whole line
+    /// the way every other key of this engine settles them.
+    pub length: bool,
 }
 
 /// The field a [`Key`] asks for, with its blanks taken off the ends.
@@ -174,6 +178,7 @@ fn compare(codec: &Codec, spec: &SortSpec, a: &[u8], b: &[u8]) -> Ordering {
     if codec.enc == crate::encoding::Encoding::Utf8
         && !spec.numeric
         && !spec.natural
+        && !spec.length
         && !spec.ignore_case
         && spec.key.is_none()
     {
@@ -198,6 +203,10 @@ fn compare(codec: &Codec, spec: &SortSpec, a: &[u8], b: &[u8]) -> Ordering {
                 }
             }
         };
+    }
+    if spec.length {
+        // The count decides it; the line as a whole settles what the count cannot.
+        return rev(x.chars().count().cmp(&y.chars().count()).then_with(by_text));
     }
     if !spec.numeric {
         return rev(by_text());

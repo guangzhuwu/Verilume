@@ -275,10 +275,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         without a date is on --from's day), found by binary search in a time-
         ordered log; --with-header puts line 1 first. Exit code 1 when nothing
         is in the range.
-  sort [-r] [-n] [-i] [-u] [--natural] [-k FIELD [-t SEP]] FILE [-o OUT]
+  sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]] FILE [-o OUT]
         The lines sorted (-r reversed, -n by the number at their start, -i
         ignoring case, -u each once, --natural with digit runs read as
-        numbers, so v1.2.10 follows v1.2.9), of a file of any size
+        numbers, so v1.2.10 follows v1.2.9, --length by the count of
+        characters in the line), of a file of any size
         (temporary runs and a merge). -k orders by one column of each line
         rather than by the line as a whole, counting fields from 1 and
         cutting at -t SEP (blanks
@@ -5607,7 +5608,7 @@ fn cmd_sort(args: &[String], out: &mut dyn Write, uniq: bool) -> Res<i32> {
     use crate::extsort::{Key, SortMode, SortSpec};
     let a = Args::parse(
         args,
-        &["-r", "-n", "-i", "-u", "-c", "--natural"],
+        &["-r", "-n", "-i", "-u", "-c", "--natural", "--length"],
         &["-o", "--output", "-k", "--column", "-t", "--sep"],
     )?;
     let [file] = &a.rest[..] else {
@@ -5648,6 +5649,7 @@ fn cmd_sort(args: &[String], out: &mut dyn Write, uniq: bool) -> Res<i32> {
         numeric: a.flag(&["-n"]),
         ignore_case: a.flag(&["-i"]),
         natural: a.flag(&["--natural"]),
+        length: a.flag(&["--length"]),
         mode,
         counts_csv: false,
         key: column,
@@ -10038,6 +10040,15 @@ mod tests {
             Some("10")
         );
         assert_eq!(run_args(&["sort", "-u", &f]).1, "10\n9\napple\npear\n");
+        // By the count of characters, the whole line settling equal counts, reversed or not.
+        assert_eq!(
+            run_args(&["sort", "--length", &f]).1,
+            "9\n10\npear\napple\napple\n"
+        );
+        assert_eq!(
+            run_args(&["sort", "--length", "-r", &f]).1,
+            "apple\napple\npear\n10\n9\n"
+        );
         assert_eq!(
             run_args(&["uniq", "-c", &f]).1,
             "2\tapple\n1\t10\n1\t9\n1\tpear\n"

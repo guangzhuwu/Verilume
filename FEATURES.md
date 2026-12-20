@@ -234,7 +234,8 @@ keyboard shortcuts.
   zero padding, hex) or the same text, on the block's rows or down to the end of the file as a
   rewrite on disk. Works without word wrap, up to 10,000 rows in the editor.
 - **Text operations** (Edit → Text) on the selection, or on the whole document up to 64 MB:
-  sort lines (A→Z, Z→A, by leading number, or by one column through **Sort by column…**), reverse,
+  sort lines (A→Z, Z→A, by leading number, by character count either way, or by one
+  column through **Sort by column…**), reverse,
   remove duplicate lines, renumber the first number of each line as a series rising from the
   first line's own, drop blank lines, UPPER, lower and toggled case, trim trailing whitespace,
   tabs ↔ spaces, and JSON pretty-print / minify (token by
@@ -246,7 +247,8 @@ keyboard shortcuts.
 - **Sorting files of any size**: with nothing selected, Sort lines and Remove duplicate lines on a
   document over 64 MB sort it through temporary runs and a k-way merge and replace it on disk;
   **Count duplicate lines…** opens each line with its count, most frequent first, as a table.
-  `bigtext-cli sort [-r] [-n] [-i] [-u] [--natural] [-k FIELD [-t SEP]]` and `uniq [-c]` do the same. **-k** orders
+  `bigtext-cli sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]]` and
+  `uniq [-c]` do the same. **-k** orders
   each line by one column instead of by its first byte, which is the whole point of sorting a log or a
   `df`-style listing: fields count from 1, they are cut at **-t** (a single character, `tab` for a tab,
   and blanks otherwise, where a run of spaces or tabs separates one field from the next), `-n` reads the

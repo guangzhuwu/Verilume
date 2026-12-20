@@ -95,6 +95,8 @@ pub static TR: &[(&str, &str)] = &[
     ("Sort lines A → Z", "Satırları sırala A → Z"),
     ("Sort lines Z → A", "Satırları sırala Z → A"),
     ("Sort lines by number", "Satırları sayıya göre sırala"),
+    ("Sort lines short → long", "Satırları sırala kısa → uzun"),
+    ("Sort lines long → short", "Satırları sırala uzun → kısa"),
     ("Sort by column", "Sütuna göre sırala"),
     ("Sort by column…", "Sütuna göre sırala…"),
     ("Separator", "Ayırıcı"),

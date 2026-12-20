@@ -126,6 +126,16 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Sort lines A → Z", "Сортировать строки А → Я", "Satrlarni saralash A → Z"],
     ["Sort lines Z → A", "Сортировать строки Я → А", "Satrlarni saralash Z → A"],
     ["Sort lines by number", "Сортировать строки по числу", "Satrlarni son bo'yicha saralash"],
+    [
+        "Sort lines short → long",
+        "Сортировать строки короткие → длинные",
+        "Satrlarni saralash qisqa → uzun",
+    ],
+    [
+        "Sort lines long → short",
+        "Сортировать строки длинные → короткие",
+        "Satrlarni saralash uzun → qisqa",
+    ],
     ["Sort by column", "Сортировать по столбцу", "Ustun bo'yicha saralash"],
     ["Sort by column…", "Сортировать по столбцу…", "Ustun bo'yicha saralash…"],
     ["Separator", "Разделитель", "Ajratgich"],

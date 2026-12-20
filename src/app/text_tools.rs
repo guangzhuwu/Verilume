@@ -49,6 +49,15 @@ impl Job {
                 numeric: true,
                 ..SortSpec::default()
             }),
+            Job::Op(Op::SortLenAsc) => Some(SortSpec {
+                length: true,
+                ..SortSpec::default()
+            }),
+            Job::Op(Op::SortLenDesc) => Some(SortSpec {
+                length: true,
+                reverse: true,
+                ..SortSpec::default()
+            }),
             Job::Op(Op::Unique) => Some(SortSpec {
                 mode: SortMode::Unique,
                 ..SortSpec::default()
@@ -550,5 +559,21 @@ impl BigTextApp {
                 }
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn length_ops_order_on_disk_through_the_engine_rule() {
+        // The two length orders reach the temporary runs with the length key on and the flip
+        // carried by the same spec the merge reads; orders that cannot be sorted stay None.
+        let asc = Job::Op(Op::SortLenAsc).sort_spec().unwrap();
+        assert!(asc.length && !asc.reverse && !asc.numeric && !asc.natural);
+        let desc = Job::Op(Op::SortLenDesc).sort_spec().unwrap();
+        assert!(desc.length && desc.reverse);
+        assert!(Job::Op(Op::Reverse).sort_spec().is_none());
     }
 }

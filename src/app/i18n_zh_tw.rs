@@ -92,6 +92,8 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Sort lines A → Z", "行排序 A → Z"),
     ("Sort lines Z → A", "行排序 Z → A"),
     ("Sort lines by number", "依數字排序行"),
+    ("Sort lines short → long", "行排序 短 → 長"),
+    ("Sort lines long → short", "行排序 長 → 短"),
     ("Sort by column", "依欄位排序"),
     ("Sort by column…", "依欄位排序…"),
     ("Separator", "分隔符號"),
