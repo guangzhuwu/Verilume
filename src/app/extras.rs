@@ -53,6 +53,8 @@ pub struct Persisted {
     /// Interface scale, per cent.
     pub scale: Option<u16>,
     pub backup_on_save: Option<bool>,
+    /// Replacements kept undoable: the limit of File → Save options.
+    pub undo_threshold: Option<usize>,
     pub syntax: Option<bool>,
     pub update_check: Option<bool>,
     /// The user has chosen whether to check for updates automatically.
@@ -482,6 +484,14 @@ pub(super) fn parse(text: &str) -> Persisted {
             "cvd" => p.cvd = Some(v == "1"),
             "scale" => p.scale = v.parse().ok().filter(|s| super::theme::SCALES.contains(s)),
             "backup_on_save" => p.backup_on_save = Some(v == "1"),
+            // A number out of a hand-edited file is brought back inside the bounds the field in the
+            // menu gives it; a number that is no number at all is forgotten.
+            "undo_threshold" => {
+                p.undo_threshold = v
+                    .parse::<usize>()
+                    .ok()
+                    .map(|n| n.clamp(super::ops::UNDO_LIMIT_MIN, super::ops::UNDO_LIMIT_MAX))
+            }
             "syntax" => p.syntax = Some(v == "1"),
             "level_bar" => p.level_bar = Some(v == "1"),
             "show_ws" => p.show_ws = Some(v == "1"),
@@ -614,6 +624,9 @@ pub(super) fn serialize(p: &Persisted) -> String {
     }
     if let Some(d) = p.backup_on_save {
         s.push_str(&format!("backup_on_save={}\n", b(d)));
+    }
+    if let Some(n) = p.undo_threshold {
+        s.push_str(&format!("undo_threshold={n}\n"));
     }
     if let Some(d) = p.syntax {
         s.push_str(&format!("syntax={}\n", b(d)));
@@ -1314,6 +1327,7 @@ impl BigTextApp {
             cvd: Some(self.settings.cvd),
             scale: Some(self.settings.scale),
             backup_on_save: Some(self.settings.backup_on_save),
+            undo_threshold: Some(self.settings.undo_threshold),
             syntax: Some(self.settings.syntax),
             update_check: Some(self.update.auto),
             update_asked: Some(self.update.asked),
@@ -1512,6 +1526,10 @@ impl BigTextApp {
         self.restore_look(&p);
         if let Some(b) = p.backup_on_save {
             self.settings.backup_on_save = b;
+        }
+        if let Some(n) = p.undo_threshold {
+            self.settings.undo_threshold =
+                n.clamp(super::ops::UNDO_LIMIT_MIN, super::ops::UNDO_LIMIT_MAX);
         }
         if let Some(s) = p.syntax {
             self.settings.syntax = s;
@@ -2446,6 +2464,7 @@ mod tests {
             cvd: Some(true),
             scale: Some(150),
             backup_on_save: Some(true),
+            undo_threshold: Some(super::super::ops::UNDO_THRESHOLD),
             index_cache: Some(false),
             syntax: Some(false),
             update_check: Some(false),

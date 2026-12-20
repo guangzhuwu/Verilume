@@ -21,6 +21,15 @@ All notable changes to BigText. Each release on
   in all 9 languages, and a self-test step covers the reading of a mixed list, the count, the
   escaping of a plain line, the group reference of a pattern line, the undo of both writes, and the
   refusal of a list whose line does not read.
+- **File → Save options → Replacements kept undoable**: the 50,000 that decides whether a Replace
+  All, a list of pairs or a Delete lines stays an undoable edit in memory or goes down the disk
+  path is a setting now, taken between 1,000 and 1,000,000, kept in `state.txt` and carried with the
+  exported settings. Lower it on a machine that is short of memory; raise it to keep a large
+  correction undoable. A run answers with the number it was measured against rather than the setting
+  as it stands when the answer arrives, so changing it while a write is on a worker cannot make the
+  confirm window report a limit that was never used. The block mark of Ctrl+F2 keeps its own bound,
+  which is the cost of walking a selection and holding a mark a line rather than the cost of an
+  undo step.
 - **The long menus are sorted into groups** (#41, the File and View menus of the bar): the rows that
   belong to one job belong behind one door, which is what EmEditor and UltraEdit do with a menu too
   long to read at a glance. File gained *Open in another way*, *Save options*, *Export*,

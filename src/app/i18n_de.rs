@@ -82,6 +82,8 @@ pub static DE: &[(&str, &str)] = &[
     ("Check for updates…", "Nach Updates suchen…"),
     ("About BigText", "Über BigText"),
     ("Keep backup (.bak) on save", "Beim Speichern Sicherung (.bak) behalten"),
+    ("Replacements kept undoable", "Rückgängig bleibende Ersetzungen"),
+    ("Up to this many replacements, Replace All and Delete lines change the document in memory, and one Ctrl+Z brings it back. Past it the write goes to a new file on disk, which undo cannot reach. Lower it to keep the undo stack small on a machine that is short of memory; raise it to keep a big correction undoable.", "Bis zu dieser Anzahl ändern „Alle ersetzen“ und „Zeilen löschen“ das Dokument im Speicher, und ein Strg+Z stellt es wieder her. Darüber hinaus schreibt die Aktion eine neue Datei auf der Platte, an die Rückgängig nicht kommt. Niedriger bei knappen Speicher; höher, damit eine große Korrektur rückgängig bleibt."),
     ("Line endings on save", "Zeilenenden beim Speichern"),
     ("Keep as is", "Unverändert lassen"),
     ("Convert to LF", "In LF umwandeln"),

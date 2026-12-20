@@ -110,6 +110,8 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Check for updates…", "Проверить обновления…", "Yangilanishlarni tekshirish…"],
     ["About BigText", "О программе BigText", "BigText haqida"],
     ["Keep backup (.bak) on save", "Сохранять резервную копию (.bak)", "Saqlashda zaxira nusxa (.bak)"],
+    ["Replacements kept undoable", "Замены, остающиеся отменяемыми", "Bekor qilinadigan almashtirishlar soni"],
+    ["Up to this many replacements, Replace All and Delete lines change the document in memory, and one Ctrl+Z brings it back. Past it the write goes to a new file on disk, which undo cannot reach. Lower it to keep the undo stack small on a machine that is short of memory; raise it to keep a big correction undoable.", "До этого числа замен «Заменить всё» и «Удалить строки» меняют документ в памяти, и одно нажатие Ctrl+Z всё возвращает. Больше этого числа запись идёт в новый файл на диске, откуда отмена не достаёт. Уменьшите, когда памяти мало; увеличьте, чтобы большая правка осталась отменяемой.", "Shu sondagiga qadar «Barchasini almashtirish» va «Satrlarni o‘chirish» hujjatni xotirada o‘zgartiradi, bitta Ctrl+Z hammasini qaytaradi. Undan ortiq bo‘lsa yozuv diskdagi yangi faylga o‘tadi, uni bekor qilib bo‘lmaydi. Xotira kam bo‘lsa kamaytiring; katta tuzatishni bekor qilinadigan qilish uchun oshiring."],
     ["Line endings on save", "Концы строк при сохранении", "Saqlashda satr oxirlari"],
     ["Keep as is", "Не менять", "O'zgartirmaslik"],
     ["Convert to LF", "Преобразовать в LF", "LF ga o'tkazish"],

@@ -17,6 +17,11 @@ use bigtext::witness::{Stale, Witness};
 /// Line commands (duplicate/delete line) scan at most this far on the UI thread; longer lines
 /// can still be selected and edited.
 const LINE_CMD_LIMIT: u64 = 8 * 1024 * 1024;
+/// Lines a block mark (Ctrl+F2) walks and holds at once. This is the cost of the walk and of a mark
+/// per line, not of an undo step, so it does not follow the undo limit of File → Save options:
+/// raising that one to keep a million replacements undoable should not make a million marks
+/// cheap, and lowering it should not stop a block from being marked.
+const MARK_LIMIT: usize = 50_000;
 /// A selection and the document version: (start, end, version).
 type SelKey = (u64, u64, u64);
 
@@ -1911,10 +1916,13 @@ impl Document {
     /// (the other way round): the lines that go are cut as one batch, so a single Ctrl+Z brings the
     /// file back whole, and the bookmarks and their notes move onto the lines that stay. The count is
     /// the lines that were bookmarked, which is what each of the two commands speaks about.
+    /// `limit` is the setting of File → Save options, which says how many separate edits the undo
+    /// stack is worth holding; the document does not know it, since the setting belongs to the app.
     pub fn drop_marked_lines(
         &mut self,
         marks: &[u64],
         drop_marked: bool,
+        limit: usize,
     ) -> Result<usize, &'static str> {
         if !self.editable() {
             return Err("The document is read-only (Edit → Read-only).");
@@ -1951,7 +1959,7 @@ impl Document {
                 gone.push(pos..len);
             }
         }
-        if gone.len() > super::ops::UNDO_THRESHOLD {
+        if gone.len() > limit {
             return Err("Too many separate lines to delete at once.");
         }
         let count = marked.len();
@@ -2005,7 +2013,7 @@ impl Document {
             pos = next;
             // Walking a whole huge file line by line, and remembering a mark for each of its lines, is
             // the work that would hang the window; the count is known no cheaper than by walking.
-            if starts.len() > super::ops::UNDO_THRESHOLD {
+            if starts.len() > MARK_LIMIT {
                 return Err("Too many lines to bookmark at once.");
             }
         }
@@ -2258,7 +2266,10 @@ mod tests {
         d.set_bookmarks(vec![12, 0], vec![(12, "third".into())]);
         // The marked lines go, and one Ctrl+Z brings the file back whole.
         let m = d.bookmarks.clone();
-        assert_eq!(d.drop_marked_lines(&m, true), Ok(2));
+        assert_eq!(
+            d.drop_marked_lines(&m, true, crate::app::ops::UNDO_THRESHOLD),
+            Ok(2)
+        );
         assert_eq!(bytes(&d), b"bravo\ndelta\n");
         assert!(d.bookmarks.is_empty() && d.bookmark_notes.is_empty());
         d.undo();
@@ -2267,7 +2278,10 @@ mod tests {
         // onto lines that do not begin at the head of the file, so the offset of each is worth checking.
         d.set_bookmarks(vec![20, 6], vec![(20, "last".into())]);
         let m = d.bookmarks.clone();
-        assert_eq!(d.drop_marked_lines(&m, false), Ok(2));
+        assert_eq!(
+            d.drop_marked_lines(&m, false, crate::app::ops::UNDO_THRESHOLD),
+            Ok(2)
+        );
         assert_eq!(bytes(&d), b"bravo\ndelta\n");
         assert_eq!(d.bookmarks, [0, 6]);
         assert_eq!(d.bookmark_notes.get(&6).map(String::as_str), Some("last"));
@@ -2275,10 +2289,27 @@ mod tests {
         d.read_only = true;
         let m = d.bookmarks.clone();
         assert_eq!(
-            d.drop_marked_lines(&m, true),
+            d.drop_marked_lines(&m, true, crate::app::ops::UNDO_THRESHOLD),
             Err("The document is read-only (Edit → Read-only).")
         );
         d.read_only = false;
+        // The limit is the setting's own number rather than a constant. Two marked lines that touch
+        // are one run, so a file whose marks are apart is the one that tests it: under a limit of
+        // one the cut is refused with the file and the marks left whole, and under two it goes as a
+        // single undoable step.
+        let (_t2, mut f) = doc(b"one\ntwo\nthree\nfour\n");
+        f.set_bookmarks(vec![4, 14], Vec::new());
+        let m = f.bookmarks.clone();
+        assert_eq!(
+            f.drop_marked_lines(&m, true, 1),
+            Err("Too many separate lines to delete at once.")
+        );
+        assert_eq!(bytes(&f), b"one\ntwo\nthree\nfour\n");
+        assert_eq!(f.bookmarks, [4, 14]);
+        assert_eq!(f.drop_marked_lines(&m, true, 2), Ok(2));
+        assert_eq!(bytes(&f), b"one\nthree\n");
+        f.undo();
+        assert_eq!(bytes(&f), b"one\ntwo\nthree\nfour\n");
         // Over a block, one press marks every line it touches, and the same press takes them back.
         let (_t, mut e) = doc(b"one\ntwo\nthree\n");
         e.select(0, 7);

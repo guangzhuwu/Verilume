@@ -82,6 +82,8 @@ pub static ZH: &[(&str, &str)] = &[
     ("Check for updates…", "检查更新…"),
     ("About BigText", "关于 BigText"),
     ("Keep backup (.bak) on save", "保存时保留备份（.bak）"),
+    ("Replacements kept undoable", "可撤销的替换数量"),
+    ("Up to this many replacements, Replace All and Delete lines change the document in memory, and one Ctrl+Z brings it back. Past it the write goes to a new file on disk, which undo cannot reach. Lower it to keep the undo stack small on a machine that is short of memory; raise it to keep a big correction undoable.", "不超过这个数量时，全部替换和删除行都在内存中修改文档，按一次 Ctrl+Z 即可恢复。超过之后写入改为在磁盘上生成新文件，撤销无法再触及它。内存紧张的机器可调小；要让大批修正仍可撤销就调大。"),
     ("Line endings on save", "保存时的换行符"),
     ("Keep as is", "保持不变"),
     ("Convert to LF", "转换为 LF"),

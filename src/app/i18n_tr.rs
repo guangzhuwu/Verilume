@@ -82,6 +82,8 @@ pub static TR: &[(&str, &str)] = &[
     ("Check for updates…", "Güncellemeleri denetle…"),
     ("About BigText", "BigText hakkında"),
     ("Keep backup (.bak) on save", "Kaydederken yedek (.bak) tut"),
+    ("Replacements kept undoable", "Geri alınabilir kalan değiştirme sayısı"),
+    ("Up to this many replacements, Replace All and Delete lines change the document in memory, and one Ctrl+Z brings it back. Past it the write goes to a new file on disk, which undo cannot reach. Lower it to keep the undo stack small on a machine that is short of memory; raise it to keep a big correction undoable.", "Bu sayıya kadar Tümünü değiştir ve Satırları sil belgeyi bellekte değiştirir, tek bir Ctrl+Z geri getirir. Sonra yazma diskte yeni bir dosyaya gider; geri alma oraya erişemez. Bellek azsa düşürün, büyük bir düzeltmenin geri alınabilir kalması için yükseltin."),
     ("Line endings on save", "Kaydederken satır sonları"),
     ("Keep as is", "Olduğu gibi bırak"),
     ("Convert to LF", "LF'ye dönüştür"),

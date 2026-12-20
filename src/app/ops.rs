@@ -24,8 +24,15 @@ use super::document::{Banner, DocState, FileStamp};
 use super::i18n::{tr, trf};
 use super::{open_worker, same_path, BigTextApp, Confirm, ConfirmAction, Msg, Opened};
 
-/// Replacements up to this count are applied as undoable piece-table edits.
+/// Replacements up to the limit of File → Save options are applied as undoable piece-table edits.
+/// This is the limit a first start uses and the one the setting goes back to.
 pub const UNDO_THRESHOLD: usize = 50_000;
+/// The narrowest limit the setting takes. Below it the on-disk path, which has no undo, starts on a
+/// correction that any editor would keep undoable.
+pub const UNDO_LIMIT_MIN: usize = 1_000;
+/// The widest limit it takes. Past a million edits the undo stack is worth more memory than the
+/// text it stands for, and a 50 GB file is opened to avoid exactly that.
+pub const UNDO_LIMIT_MAX: usize = 1_000_000;
 
 pub struct SaveJob {
     pub cancel: CancelToken,
@@ -819,6 +826,9 @@ impl BigTextApp {
         });
         let snap = d.buf.snapshot();
         let version = d.version;
+        // The limit is taken here rather than where the answer is read, so that the number the
+        // confirm window quotes is the one this walk was measured against.
+        let limit = self.settings.undo_threshold;
         let tx = self.tx.clone();
         let waker = self.waker.clone();
         jobs::spawn("replace-collect", move || {
@@ -827,7 +837,7 @@ impl BigTextApp {
                 &m,
                 &tpl,
                 range.clone(),
-                UNDO_THRESHOLD,
+                limit,
                 &cancel,
                 Some(&progress),
             ) {
@@ -846,6 +856,7 @@ impl BigTextApp {
                     matcher: m,
                     template: tpl,
                     range,
+                    limit,
                 },
                 Collected::Cancelled => Msg::JobFailed { doc: id, msg: None },
             };
@@ -974,6 +985,7 @@ impl BigTextApp {
         matcher: Arc<Matcher>,
         template: Template,
         range: std::ops::Range<u64>,
+        limit: usize,
     ) {
         // The tab-wide count closes on this answer even though the tab's own work goes on through
         // the disk path, which keeps its own notice.
@@ -987,7 +999,7 @@ impl BigTextApp {
             return;
         }
         if d.path.is_none() {
-            self.error = Some(trf("More than {n} matches. Save the document to a file first; large replacements are streamed to disk.", &[("n", &UNDO_THRESHOLD.to_string())]));
+            self.error = Some(trf("More than {n} matches. Save the document to a file first; large replacements are streamed to disk.", &[("n", &limit.to_string())]));
             return;
         }
         self.pending_replace = Some((doc, matcher, template, range));
@@ -997,7 +1009,7 @@ impl BigTextApp {
                 "{}{}",
                 trf(
                     "More than {n} matches. Replace All will stream the result to a new file and atomically replace “{file}”. Undo will not be available.",
-                    &[("n", &UNDO_THRESHOLD.to_string()), ("file", &d.title)]
+                    &[("n", &limit.to_string()), ("file", &d.title)]
                 ),
                 if d.is_modified() { tr(" Your unsaved edits are included.") } else { "" }
             ),

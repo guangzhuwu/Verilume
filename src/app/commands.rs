@@ -1980,6 +1980,26 @@ impl BigTextApp {
                         &mut self.settings.backup_on_save,
                         tr("Keep backup (.bak) on save"),
                     );
+                    // The number Replace All, the pair list and Delete lines measure against, kept
+                    // with the other choices about how a write happens. It takes effect on the next
+                    // run; a tab already walking the file ends under the number it started with.
+                    ui.horizontal(|ui| {
+                        ui.label(tr("Replacements kept undoable"));
+                        let mut n = self.settings.undo_threshold as u64;
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut n)
+                                    .range(super::ops::UNDO_LIMIT_MIN as u64
+                                        ..=super::ops::UNDO_LIMIT_MAX as u64)
+                                    .speed(1_000),
+                            )
+                            .on_hover_text(tr("Up to this many replacements, Replace All and Delete lines change the document in memory, and one Ctrl+Z brings it back. Past it the write goes to a new file on disk, which undo cannot reach. Lower it to keep the undo stack small on a machine that is short of memory; raise it to keep a big correction undoable."))
+                            .changed()
+                        {
+                            self.settings.undo_threshold = n as usize;
+                            self.persist_state();
+                        }
+                    });
                     if ui.checkbox(&mut self.recovery.enabled, tr("Keep a recovery journal of unsaved edits")).on_hover_text(tr("After a crash or a power cut, the next start offers to put the edits back")).changed() {
                         self.persist_state();
                     }

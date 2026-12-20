@@ -1,6 +1,7 @@
-//! Filter panel → Delete these lines / Keep only these lines: the open document changes in
-//! place, as one undoable edit up to [`UNDO_THRESHOLD`] runs of lines, beyond that rewritten on
-//! disk (temp file, atomic swap, optional .bak) like Replace All.
+//! Filter panel → Delete these lines / Keep only these lines: the open document changes in place,
+//! as one undoable edit up to the limit of File → Save options ([`super::ops::UNDO_THRESHOLD`] to
+//! begin with) runs of lines, beyond that rewritten on disk (temp file, atomic swap, optional
+//! .bak) like Replace All.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use bigtext::text::Batch;
 
 use super::filter_panel::{fmt_count, line_meets, term_refs, FilterTerm};
 use super::i18n::{tr, trf};
-use super::ops::{WriteSpec, UNDO_THRESHOLD};
+use super::ops::WriteSpec;
 use super::{BigTextApp, Confirm, ConfirmAction, Msg};
 
 /// The lines a filter shows, as a test of one line's bytes.
@@ -94,6 +95,7 @@ impl BigTextApp {
             terms: r.terms.clone(),
         });
         let (snap, doc, version) = (d.buf.snapshot(), d.id, d.version);
+        let limit = self.settings.undo_threshold;
         let (tx, waker) = (self.tx.clone(), self.waker.clone());
         self.search.status = tr("Finding the lines…").into();
         jobs::spawn("collect-lines", move || {
@@ -116,7 +118,7 @@ impl BigTextApp {
                         Some(last) if last.end == ls => last.end = le,
                         _ => runs.push(ls..le),
                     }
-                    too_many = runs.len() > UNDO_THRESHOLD;
+                    too_many = runs.len() > limit;
                     !too_many
                 },
             );
@@ -126,6 +128,7 @@ impl BigTextApp {
                     version,
                     sel,
                     keep,
+                    limit,
                 }
             } else {
                 let edits: Vec<(Range<u64>, Vec<u8>)> =
@@ -177,6 +180,7 @@ impl BigTextApp {
         version: u64,
         sel: Arc<LineSel>,
         keep: bool,
+        limit: usize,
     ) {
         let Some(d) = self.docs.iter().find(|d| d.id == doc) else {
             return;
@@ -185,14 +189,14 @@ impl BigTextApp {
             return;
         }
         if d.path.is_none() {
-            self.error = Some(trf("More than {n} separate runs of lines. Save the document to a file first; then they are deleted on disk.", &[("n", &fmt_count(UNDO_THRESHOLD as u64))]));
+            self.error = Some(trf("More than {n} separate runs of lines. Save the document to a file first; then they are deleted on disk.", &[("n", &fmt_count(limit as u64))]));
             return;
         }
         let message = format!(
             "{}{}",
             trf(
                 "More than {n} separate runs of lines. They will be left out of a new file that atomically replaces “{file}”; undo will not be available.",
-                &[("n", &fmt_count(UNDO_THRESHOLD as u64)), ("file", &d.title)]
+                &[("n", &fmt_count(limit as u64)), ("file", &d.title)]
             ),
             if d.is_modified() { tr(" Your unsaved edits are included.") } else { "" }
         );

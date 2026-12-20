@@ -686,6 +686,15 @@ with the confirm window it always shows. A count belongs to the text it was made
 file makes the window ask you to run it again rather than go on quoting the old number. The list
 stays between the times the window opens, which is what a list you are still correcting is.
 
+**Replacements kept undoable** (**File → Save options**) is the number that decides how a write
+happens. Up to it, Replace All, a list of pairs and Delete lines change the document in memory, so
+one Ctrl+Z brings the file back whole; past it the result is streamed to a new file that atomically
+replaces the one open, and undo cannot reach that. Fifty thousand is where it starts: lower it on a
+machine that runs short of memory while a large edit is on the stack, raise it to keep a correction
+of a hundred thousand replacements undoable. The offer of the disk path names the number its own run
+was measured against, so changing the setting while a replacement is on a worker leaves that window
+saying what was used rather than what stands now.
+
 **Find in open tabs** (Search, or the **Open tabs only** tick in the Find in Files dialog) searches the
 files that are already open instead of a folder — the sweep for "the line is wrong in one of these files
 on my screen", which needs no folder named and no assurance that the folder on disk still holds the tabs

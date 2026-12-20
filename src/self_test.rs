@@ -3482,6 +3482,155 @@ impl SelfTest {
             }),
         );
         s(
+            "the undo limit of File → Save options is the number Replace All measures itself against",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let name = "undo-limit.txt";
+                let fixture = "one alpha\ntwo alpha\nthree alpha\n";
+                let wrote = "one X\ntwo X\nthree X\n";
+                let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
+                let bar = (app.search.query.clone(), app.search.replace_with.clone());
+                let leave = |app: &mut BigTextApp| {
+                    app.settings.undo_threshold = crate::app::ops::UNDO_THRESHOLD;
+                    // The find bar belongs to the steps around this one, which read the pattern the
+                    // step before them left standing in it, so both halves come back as found.
+                    app.search.query = bar.0.clone();
+                    app.search.replace_with = bar.1.clone();
+                    // A window this step raised on purpose must not outlive it: the steps after
+                    // drive the text, and a modal standing over it takes their keys.
+                    app.test_dismiss();
+                    let open = (0..app.docs.len()).find(|i| {
+                        app.docs[*i]
+                            .path
+                            .as_deref()
+                            .and_then(|p| p.file_name())
+                            == Some(std::ffi::OsStr::new(name))
+                    });
+                    if let Some(i) = open {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    app.search.query.pattern = "alpha".into();
+                    app.search.replace_with = "X".into();
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return if over(c, 30) {
+                        leave(app);
+                        Step::Fail("the file of the limit never came ready".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    leave(app);
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    // The limit it starts with: three replacements under a ceiling of fifty
+                    // thousand, which is a batch in memory. The file on disk is the proof of that
+                    // half — an undoable replace has not written anything yet.
+                    app.replace_all();
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if doc(app).save_job.is_some() {
+                        return if over(c, 30) {
+                            Step::Fail("the undoable replace never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if whole(app) != wrote {
+                        leave(app);
+                        return Step::Fail(format!("the undoable replace left {:?}", whole(app)));
+                    }
+                    if std::fs::read_to_string(c.file(name)).unwrap_or_default() != fixture {
+                        leave(app);
+                        return Step::Fail("an undoable replace wrote to the file".into());
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if whole(app) != fixture {
+                        return if over(c, 10) {
+                            leave(app);
+                            Step::Fail(format!("the undo left {:?}", whole(app)))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // The same three replacements with the ceiling lowered to one: the walk stops
+                    // short of the batch, so the text on the screen is not touched, and the answer
+                    // is the confirm window that offers the write on disk.
+                    app.settings.undo_threshold = 1;
+                    app.replace_all();
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    let d = doc(app);
+                    if d.save_job.is_some() {
+                        return if over(c, 30) {
+                            leave(app);
+                            Step::Fail("the refused batch never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if whole(app) != fixture {
+                        leave(app);
+                        return Step::Fail(format!(
+                            "a limit of one still applied the batch: {:?}",
+                            whole(app)
+                        ));
+                    }
+                    // The offer of the disk path is the answer of a walk that passed its ceiling,
+                    // and it is the only thing that raises this window: a limit left at its default
+                    // takes the batch and asks nothing.
+                    let title = app.test_confirm_title();
+                    if title.as_deref() != Some("Replace All on disk") {
+                        leave(app);
+                        return Step::Fail(format!("the limit of one offered {title:?}"));
+                    }
+                    app.test_accept_confirm();
+                    c.mark = 5;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    if doc(app).save_job.is_some() {
+                        return if over(c, 60) {
+                            leave(app);
+                            Step::Fail("the write on disk never finished".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let on_disk = std::fs::read_to_string(c.file(name)).unwrap_or_default();
+                    if on_disk != wrote {
+                        leave(app);
+                        return Step::Fail(format!("the file on disk holds {on_disk:?}"));
+                    }
+                    leave(app);
+                    return Step::Next;
+                }
+                leave(app);
+                check(true, "the undo limit ended without a mark")
+            }),
+        );
+        s(
             "scrollbar: a row is painted for the matches it holds, not for the ones it does not",
             Box::new(|app, c| {
                 use crate::view::text_view::{MARK_FILTER, MARK_FOUND};

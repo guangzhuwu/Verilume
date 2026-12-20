@@ -215,6 +215,9 @@ pub enum Msg {
         matcher: Arc<Matcher>,
         template: Template,
         range: std::ops::Range<u64>,
+        /// The limit the walk was measured against, which is what the window quotes: the setting
+        /// can move between the walk and its answer.
+        limit: usize,
     },
     Preview {
         doc: u64,
@@ -241,6 +244,8 @@ pub enum Msg {
         version: u64,
         sel: Arc<lines_edit::LineSel>,
         keep: bool,
+        /// As in [`Msg::ReplaceTooMany`]: the limit the walk itself ran under.
+        limit: usize,
     },
     /// An archive's files, for the picker: (tab, archive, files).
     ArchiveListed(Box<(u64, PathBuf, Vec<bigtext::decompress::Member>)>),
@@ -290,6 +295,9 @@ pub struct Settings {
     pub scale: u16,
     pub show_perf: bool,
     pub backup_on_save: bool,
+    /// Replacements, and separate runs of lines, up to this count are applied as undoable edits in
+    /// memory; past it the write goes to disk and undo is gone. File → Save options.
+    pub undo_threshold: usize,
     /// Line counts of big files kept in the settings folder, so that reopening one is instant.
     pub index_cache: bool,
     pub syntax: bool,
@@ -1111,6 +1119,7 @@ impl BigTextApp {
                 scale: 100,
                 show_perf: false,
                 backup_on_save: false,
+                undo_threshold: ops::UNDO_THRESHOLD,
                 index_cache: true,
                 syntax: true,
                 marks: Vec::new(),
@@ -2008,7 +2017,8 @@ impl BigTextApp {
                     matcher,
                     template,
                     range,
-                } => self.on_replace_too_many(doc, version, matcher, template, range),
+                    limit,
+                } => self.on_replace_too_many(doc, version, matcher, template, range, limit),
                 Msg::Preview {
                     doc,
                     version,
@@ -2031,7 +2041,8 @@ impl BigTextApp {
                     version,
                     sel,
                     keep,
-                } => self.on_lines_too_many(doc, version, sel, keep),
+                    limit,
+                } => self.on_lines_too_many(doc, version, sel, keep, limit),
                 Msg::ArchiveListed(a) => {
                     let (doc, archive, members) = *a;
                     self.on_archive_listed(doc, archive, members);

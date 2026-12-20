@@ -331,6 +331,7 @@ fn assert_same(a: &Persisted, b: &Persisted) {
         cvd,
         scale,
         backup_on_save,
+        undo_threshold,
         index_cache,
         syntax,
         update_check,
@@ -429,6 +430,11 @@ fn assert_app_keeps(p: &Persisted) {
     }
     if let Some((n, _)) = p.filter_ctx {
         assert!(n <= bigtext::filter::CONTEXT_MAX);
+    }
+    // A threshold read from a file sits inside the bounds the menu gives it, which is the
+    // clamp on the reading side holding to it.
+    if let Some(n) = p.undo_threshold {
+        assert!((super::ops::UNDO_LIMIT_MIN..=super::ops::UNDO_LIMIT_MAX).contains(&n));
     }
     if let Some(l) = &p.log_sources {
         let mut ui = SourcesUi::default();

@@ -724,6 +724,13 @@ keyboard shortcuts.
   of the text it was made on; *Replace all* writes the way Replace All writes, as one undoable edit
   up to 50,000 replacements and the atomic on-disk rewrite beyond that, so one Ctrl+Z takes the
   whole list back.
+- **Replacements kept undoable** (File → Save options → *Replacements kept undoable*, 1,000 to
+  1,000,000 with 50,000 to begin with): the ceiling over the undoable path is a setting rather than
+  a fixed 50,000, so a machine short of memory lowers it and a correction worth the undo stack
+  raises it. Replace All, a list of pairs and Delete lines each measure themselves against it, and
+  each answers with the number its own walk was measured against: a change made while a worker is
+  running does not rewrite the offer its confirm window already makes. The number is kept in
+  `state.txt` and travels with the exported settings.
 - **Replace in files from a script** (`bigtext-cli replace PATTERN REPLACEMENT -r DIR --in-place
   [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--bak] [--force]`): the same engine with the same
   passes reported per file, in prose or as `--json` records, and `--bak` copies that the next run passes

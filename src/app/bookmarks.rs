@@ -397,10 +397,11 @@ impl BigTextApp {
     /// Edit → Bookmarks → Delete bookmarked lines, and Delete lines without a bookmark: the cut is one
     /// batch, so one Ctrl+Z brings the file back whole.
     pub(crate) fn drop_bookmark_lines(&mut self, drop_marked: bool) {
+        let limit = self.settings.undo_threshold;
         let found = match self.docs.get_mut(self.active) {
             Some(d) => {
                 let marks = d.bookmarks.clone();
-                d.drop_marked_lines(&marks, drop_marked)
+                d.drop_marked_lines(&marks, drop_marked, limit)
             }
             None => return,
         };
