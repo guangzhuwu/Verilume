@@ -7,6 +7,21 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **The long menus are sorted into groups** (#41, the File and View menus of the bar): the rows that
+  belong to one job belong behind one door, which is what EmEditor and UltraEdit do with a menu too
+  long to read at a glance. File gained *Open in another way*, *Save options*, *Export*,
+  *Comparison*, *Convert data* and *File in the system*; View gained *Marks*, *View mode*, *Window*,
+  *Follow file*, *Toolbars*, *Text size* and *Appearance*. A door keeps the submenus it already held
+  inside it, so a path reads `File → Save options → Line endings on save` now. In a 560 px window
+  File opens 24 rows and View 15, every one of them under the bar and inside the window, where the
+  ungrouped File menu began at a row drawn over the bar and ran to y 1,165. The 13 names are in all
+  9 languages, and the "File → …" and "View → …" paths of FEATURES.md, USAGE.md, README.md and the
+  entries below follow the items to their new places. Nothing else moved: the commands, their
+  shortcuts, the palette and the state each row shows are as they were, since the keymap is global
+  and does not care which row an item hangs under — only `menu_bar` changed. The performance overlay
+  (F12) left View for Help, the menu a diagnostic belongs to. A step of the self-test walks both
+  menus to a door and the door behind it, and fails on a row drawn over the bar, past the bottom or
+  past the edge.
 - **The words that moved** (`bigtext-cli diff A B --words`, or `--word-diff`): a changed line is
   written as one line with the words that came and went inside it marked, `The [-quick-]{+slow+}
   brown fox`, because a line diff of a file whose lines are paragraphs can say only that a line
@@ -29,7 +44,7 @@ All notable changes to BigText. Each release on
   count is read on the scale of how many times it is, not of what it adds up to, so a thousand
   matches in a pixel is not ten times a hundred; the fullest row of a lane takes the color whole
   whatever the search found in all, and a row of one match keeps a third of it, which is what lets
-  the lone hit be seen beside the crowd. Bookmarks and the differences of File → Compare mark
+  the lone hit be seen beside the crowd. Bookmarks and the differences of File → Comparison → Compare with… mark
   places rather than counts, so their lanes are painted as they were, and the count costs one
   addition on the walk of the results the bar already made.
 - **The view kept on the bar** (the vertical scrollbar): the marks are painted over the thumb, which
@@ -82,7 +97,7 @@ All notable changes to BigText. Each release on
   file. EmEditor's advertised reopen of a 48 GB file in a fiftieth of a second is the same trick,
   and it comes with the same promise kept here: the saved count is refused the moment the file's
   witness says its bytes moved, its length changed, or the text is read by another rule for lines
-  — a refused count costs a count, never a wrong number. **File → Remember line counts of big
+  — a refused count costs a count, never a wrong number. **File → Save options → Remember line counts of big
   files** turns the habit off and empties the folder; a hundred files' worth is the most it holds,
   oldest first out. Counts and a fingerprint live there, no text ever does.
 - **Merge lines** (**Edit → Text → Sort lines**, the right-click menu's same group): the whole
@@ -316,7 +331,7 @@ All notable changes to BigText. Each release on
   comma column, the same column read for numbers, an aligned listing, a line with no such column and a
   batch merged from runs of one line each; the command's own test covers the flags, `-k 0`, a separator
   with nothing in it and a `-t` given on its own.
-- **The batch that went wrong goes back** (**File → Undo the last rename**): the names a run of Rename
+- **The batch that went wrong goes back** (**File → File in the system → Undo the last rename**): the names a run of Rename
   files… wrote are remembered with the name each file stood under before, and this command walks them
   back in the reverse order, so a file inside a folder the batch renamed comes out of it before the
   folder does, with the tabs and the folder view carried the way the run carried them. The question the
@@ -333,7 +348,7 @@ All notable changes to BigText. Each release on
   inside it, brings the whole of it back with the tab, asks for the undo a second time and is told there
   is nothing to bring back, then moves one of the written names aside by hand and finds the batch refused
   with that file named and the rest of it standing as the run left it.
-- **One file out of the batch** (**File → Rename files…**): every row of the preview carries a tick
+- **One file out of the batch** (**File → File in the system → Rename files…**): every row of the preview carries a tick
   beside the name, and taking it off that row leaves the file under the name it has while the rest of
   the run goes ahead. This is how the rename dialogs of Bulk Rename Utility and Directory Opus correct
   a batch, and it answers the case the preview exists for: two thousand names are right and three are
@@ -497,7 +512,7 @@ All notable changes to BigText. Each release on
   gives the digest, the size and the whole path of every name, and a row's **Move to the Trash** asks
   the same question the side bar asks, so the group keeps its bytes under the name it keeps. A run that
   reached its group limit, its depth limit or its Cancel says which and keeps the groups it had found.
-- **ANSI colours** (**View → ANSI colours**, kept with the session): a log a program coloured as it
+- **ANSI colours** (**View → Appearance → ANSI colours**, kept with the session): a log a program coloured as it
   wrote it is read the way its author saw it — the failed line red, the passed one green, the field
   a test wanted looked at standing on the yellow it asked for. The sequences themselves stay on the
   screen, dimmed, rather than being swallowed: a colour is a fact about the text written *beside*
@@ -511,7 +526,7 @@ All notable changes to BigText. Each release on
   sideways still carries the colour its own line began with. **Strip ANSI escapes** (**Edit →
   Convert the selection → Strip ANSI escapes**, or `bigtext-cli transform --op ansi FILE`) is the other
   answer: the codes go, the words and the line breaks stay, and an undo brings the colours back.
-- **Rename files** (`Ctrl+Alt+R`, **File → Rename files…**, or **Rename these…** on a choice of rows
+- **Rename files** (`Ctrl+Alt+R`, **File → File in the system → Rename files…**, or **Rename these…** on a choice of rows
   in the side bar): the names a folder holds, the names a rule would give them, and the reasons a
   name stands out of the run — all of it read before a byte is written. Take out and Put in, with
   **Pattern** for a regular expression and `$1`…`$99` for its groups (`$$` writes the dollar sign
@@ -689,7 +704,7 @@ All notable changes to BigText. Each release on
   gives one record per file, and the exit code is 1 when anything was named, so a campaign checks its
   corpus in a CI step instead of by eye. The census behind it counts the records holding each path,
   which `stats --fields` now writes as its own CSV column and the JSON Schema sketch uses for
-  `required`. **View → JSON fields…** answers the same question over the open document: a line names
+  `required`. **View → View mode → JSON fields…** answers the same question over the open document: a line names
   how many fields the records do not agree on and shows the few fields held by the fewest records,
   **Show only those** narrows the list to exactly the paths it named, and the new **Records** column
   tells a field some records omit from one a record holds twice.
@@ -699,8 +714,9 @@ All notable changes to BigText. Each release on
   records that held the path, so a field lost from all of them reads apart from one that was already
   rare, and a share that merely moves is not reported, since two corpora of different sizes are not
   expected to fill alike. Exit code 0 when the shapes agree means the check belongs in a pipeline;
-  `jsondiff` stays the tool for two files that are meant to be the same document. **View → JSON
-  fields… → Compare shapes with…** does the same over the open document and any JSON file picked:
+  `jsondiff` stays the tool for two files that are meant to be the same document. **View → View
+  mode → JSON fields… → Compare shapes with…** does the same over the open document and any JSON
+  file picked:
   the differences are listed under the fields, with the records that held each one, so a round's
   output is read where its fields were already being read.
 - **`bigtext-cli gaps --top N`** lists the first N gaps of a log instead of every one: a service
@@ -827,7 +843,7 @@ All notable changes to BigText. Each release on
   the changes the round wrote, and every line of a ledger it could not parse, with the drifted values in
   `--json` rather than the first twenty pairs of them. No finding changes and no exit code moves; the sentence
   naming which columns a round moved most stays counted, because it is prose among the counts.
-- **File → Repair records from a patch file…** brings that engine to the window: it repairs the
+- **File → Comparison → Repair records from a patch file…** brings that engine to the window: it repairs the
   open document's own file from a patch the user picks, and the window asks what would change
   before it writes a byte — the records by line number, the fields with their values before and
   after, and the counts of what is already right, missing, ambiguous or not a record. The dialog
@@ -857,7 +873,7 @@ All notable changes to BigText. Each release on
   the road ends, a campaign's own ledger is enough to put an open document back, and what it writes is
   itself undoable, because the ledger it read still holds the values from before. The refusals an undo
   makes about a ledger are its refusals too, restated for the direction the values are being read.
-- **File → Reconcile a campaign against its ledgers…** asks the campaign the question
+- **File → Comparison → Reconcile a campaign against its ledgers…** asks the campaign the question
   `repair … --patch-dir` answers, with the ledgers picked from a dialog instead of typed: their rounds
   fold into one answer per records file, and every file the campaign names gets one of four answers —
   it still says what its rounds left, it says otherwise, it could not be read, it is not there — counted
@@ -1039,6 +1055,17 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A menu could not outgrow the 400 px it was measured in**: a bar menu capped to the room the
+  window leaves still opened too short to reach its rows. egui sizes a popup it has not seen before
+  to `Spacing::default_area_size`, which is 600 × 400, and an area keeps the size its content asked
+  for on that one frame — but a `ScrollArea` asks for the height the area already has, so a menu
+  carrying one is measured at 400 px, stores 400 px, and is handed 400 px again in every frame
+  after, whatever room the window has. The frame a menu is measured in is the frame it opens in, so
+  the scroll is left out of it: the rows ask for their own height, the area keeps the size the menu
+  really is, and the scroll governs only the frames that are drawn. In a 560 px window a menu whose
+  rows asked for 498 px was given 386 of them, and the door it opened hung from there with 5 of 25
+  rows drawn over the bar, at y −68 to 16. With the scroll out of that frame the same step finds
+  every row of the menu and of its door inside the window.
 - **A long menu covered the menu bar and was cut off all the same**: the File menu needs about
   1,160 px, and a laptop window with its taskbar leaves about 520 of them under the bar. egui does
   not clip a popup that tall; it pulls the menu up to the top of the window, so its first row was

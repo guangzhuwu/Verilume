@@ -21689,9 +21689,9 @@ r-2
                 Step::Wait
             }),
         );
-        // Measured with the cap away: this menu ran from y 7 to y 1165 in a 560 px window whose
-        // bar ended at 20, so its first row covered the bar and the rest fell past the window.
-        // The marks check the place the menu opens in and that a wheel reaches its last row.
+        // The longest menu on the bar now that File and View are sorted into groups: measured at 38
+        // rows over 762 px, which no 560 px window has room for. The marks check the place the menu
+        // opens in and that a wheel reaches its last row.
         s(
             "menu bar: a menu longer than the window opens under the bar and scrolls to its rows",
             Box::new({
@@ -21732,11 +21732,20 @@ r-2
                                 if !menu_rows(&ctx).is_empty() {
                                     break 'step late(c, "something was open over the text".into());
                                 }
-                                let Some(file) = bar_buttons(&ctx, "menu").first().copied() else {
-                                    break 'step late(c, "no File in the menu bar".into());
+                                let Some(search) = bar_buttons(&ctx, "menu").get(2).copied() else {
+                                    break 'step late(c, "no Search in the menu bar".into());
                                 };
-                                bar = file.bottom();
-                                c.click(file.center(), NONE);
+                                bar = search.bottom();
+                                c.click(search.center(), NONE);
+                                next(c, 5)
+                            }
+                            // The frame a menu opens in is the one it is measured in, and the frame
+                            // after it takes the room the window has: measuring the first one would
+                            // read the menu at the height of all of its rows.
+                            5 => {
+                                if menu_rows(&ctx).is_empty() {
+                                    break 'step late(c, "the menu never opened".into());
+                                }
                                 next(c, 1)
                             }
                             1 => {
@@ -21799,13 +21808,26 @@ r-2
                                     // never gets there at all.
                                     break 'step Step::Wait;
                                 }
-                                check(
-                                    ends <= room + 1.0,
-                                    format!(
-                                        "the last row ends at {ends:.0}, past the window at \
-                                         {room:.0}, after a wheel to its end"
-                                    ),
-                                )
+                                if ends > room + 1.0 {
+                                    break 'step check(
+                                        false,
+                                        format!(
+                                            "the last row ends at {ends:.0}, past the window at \
+                                             {room:.0}, after a wheel to its end"
+                                        ),
+                                    );
+                                }
+                                // Closed on a mark of its own: an input left behind by the frame a
+                                // step ends on is dropped with the queue, and the next step would
+                                // find this menu still open over its own rows.
+                                c.key(Key::Escape, NONE);
+                                next(c, 4)
+                            }
+                            4 => {
+                                if !menu_rows(&ctx).is_empty() {
+                                    break 'step late(c, "Escape left the menu open".into());
+                                }
+                                Step::Next
                             }
                             other => return Step::Fail(format!("ran past its marks to {other}")),
                         }
@@ -21816,9 +21838,321 @@ r-2
                             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
                         }
                         if !menu_rows(&ctx).is_empty() {
-                            if let Some(file) = bar_buttons(&ctx, "menu").first().copied() {
-                                c.click(file.center(), NONE);
+                            c.key(Key::Escape, NONE);
+                        }
+                    }
+                    step
+                }
+            }),
+        );
+        // What the groups are for: the File menu is a column of ten of them and the View menu a
+        // column of seven instead of a list of everything, so all of it opens inside a window the
+        // height of a laptop screen, and the groups open their own rows beside them, two deep,
+        // without leaving that window. The rows are found by their English key, which is what the
+        // bar records while it draws them.
+        s(
+            "menu bar: the groups of the File and View menus open inside a short window",
+            Box::new({
+                let mut size = egui::Vec2::ZERO;
+                let mut edge = 0.0f32;
+                let mut seen = 0usize;
+                move |app, c| {
+                    let Some(ctx) = app.test_ctx() else {
+                        return Step::Fail("no context".into());
+                    };
+                    let late = |c: &Ctx, what: String| {
+                        if c.over(Duration::from_secs(3)) {
+                            Step::Fail(what)
+                        } else {
+                            Step::Wait
+                        }
+                    };
+                    let next = |c: &mut Ctx, mark: u64| {
+                        c.mark = mark;
+                        c.mark_now();
+                        Step::Wait
+                    };
+                    let row = |app: &BigTextApp, want: &str| -> Option<egui::Rect> {
+                        app.menu_groups
+                            .iter()
+                            .find(|e| e.label == want)
+                            .map(|e| e.rect)
+                    };
+                    let labels = |app: &BigTextApp| -> String {
+                        app.menu_groups
+                            .iter()
+                            .map(|e| e.label)
+                            .collect::<Vec<_>>()
+                            .join("/")
+                    };
+                    // Where the rows of the open menus are: over the bar, past the bottom of the
+                    // window or past its edge is a row that cannot be reached, which is the whole
+                    // reason a long menu is cut into groups.
+                    let astray =
+                        |rows: &[egui::Rect], vp: egui::Rect, bar: f32| -> Option<String> {
+                            let said = |bad: Vec<egui::Rect>, what: &str, limit: f32| {
+                                (!bad.is_empty()).then(|| {
+                                    let where_ = bad
+                                        .iter()
+                                        .take(6)
+                                        .map(|r| {
+                                            format!(
+                                                "{:.0},{:.0} {:.0}x{:.0}",
+                                                r.left(),
+                                                r.top(),
+                                                r.width(),
+                                                r.height()
+                                            )
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join(" ");
+                                    format!(
+                                        "{} of {} rows {what} {:.0}: {where_}",
+                                        bad.len(),
+                                        rows.len(),
+                                        limit
+                                    )
+                                })
+                            };
+                            let under = |r: &egui::Rect| r.top() < bar - 1.0;
+                            let below = |r: &egui::Rect| r.bottom() > vp.bottom();
+                            let aside = |r: &egui::Rect| r.right() > vp.right();
+                            said(
+                                rows.iter().copied().filter(under).collect(),
+                                "over the bar at",
+                                bar,
+                            )
+                            .or_else(|| {
+                                said(
+                                    rows.iter().copied().filter(below).collect(),
+                                    "past the bottom at",
+                                    vp.bottom(),
+                                )
+                            })
+                            .or_else(|| {
+                                said(
+                                    rows.iter().copied().filter(aside).collect(),
+                                    "past the edge at",
+                                    vp.right(),
+                                )
+                            })
+                        };
+                    if c.first() {
+                        size = ctx.content_rect().size();
+                        let short = egui::vec2(size.x.max(700.0), 560.0);
+                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(short));
+                        return next(c, 0);
+                    }
+                    let step = 'step: {
+                        let vp = ctx.content_rect();
+                        match c.mark {
+                            // A menu is measured in the frame it opens in, so the window has to
+                            // have reached its new height before the bar is clicked on.
+                            0 => {
+                                if (vp.height() - 560.0).abs() > 8.0 {
+                                    break 'step late(c, "the window did not reach 560".into());
+                                }
+                                // A menu left over from the step before is closed here rather than
+                                // failed on: the key at a step's end is dropped with its queue,
+                                // so what is open now may only be the remains of that.
+                                if !menu_rows(&ctx).is_empty() || !app.menu_groups.is_empty() {
+                                    c.key(Key::Escape, NONE);
+                                    break 'step late(
+                                        c,
+                                        "nothing closed the menu that was open".into(),
+                                    );
+                                }
+                                next(c, 5)
                             }
+                            5 => {
+                                let Some(file) = bar_buttons(&ctx, "menu").first().copied() else {
+                                    break 'step late(c, "no File in the menu bar".into());
+                                };
+                                c.click(file.center(), NONE);
+                                next(c, 6)
+                            }
+                            // The frame a menu opens in is the one it is measured in and the next
+                            // takes the room the window has, so the rows are only read after both.
+                            6 => {
+                                if app.menu_groups.is_empty() {
+                                    break 'step late(c, "File opened no groups".into());
+                                }
+                                seen = menu_rows(&ctx).len();
+                                next(c, 1)
+                            }
+                            1 => {
+                                const WANT: [&str; 10] = [
+                                    "Open in another way",
+                                    "Save options",
+                                    "Save with encoding",
+                                    "Reopen with encoding",
+                                    "Sessions",
+                                    "Open recent",
+                                    "Export",
+                                    "Comparison",
+                                    "Convert data",
+                                    "File in the system",
+                                ];
+                                let have: Vec<&str> =
+                                    app.menu_groups.iter().map(|e| e.label).collect();
+                                let gone: Vec<&str> =
+                                    WANT.iter().copied().filter(|w| !have.contains(w)).collect();
+                                if !gone.is_empty() {
+                                    break 'step check(
+                                        false,
+                                        format!("no {} among [{}]", gone.join(","), labels(app)),
+                                    );
+                                }
+                                let rows = menu_rows(&ctx);
+                                let bar = bar_buttons(&ctx, "menu")
+                                    .first()
+                                    .map_or(0.0, |r| r.bottom());
+                                if let Some(bad) = astray(&rows, vp, bar) {
+                                    break 'step check(false, format!("the File menu: {bad}"));
+                                }
+                                let Some(group) = row(app, "Save options") else {
+                                    break 'step late(c, "Save options was not recorded".into());
+                                };
+                                // Hovered, not clicked: a click on a row of a menu is a click the
+                                // menu reads as outside itself, and with no submenu counted open
+                                // in that same frame it closes the whole thing.
+                                edge = group.right();
+                                c.event(Event::PointerMoved(group.center()), NONE);
+                                next(c, 7)
+                            }
+                            // The same two frames for the group: it is drawn at its own height on
+                            // the frame it opens in too.
+                            7 => {
+                                let rows = menu_rows(&ctx);
+                                if rows.len() <= seen {
+                                    break 'step late(c, "the group opened no rows".into());
+                                }
+                                next(c, 8)
+                            }
+                            8 => {
+                                if menu_rows(&ctx).len() <= seen {
+                                    break 'step late(c, "the group closed again".into());
+                                }
+                                next(c, 2)
+                            }
+                            2 => {
+                                let rows = menu_rows(&ctx);
+                                let bar = bar_buttons(&ctx, "menu")
+                                    .first()
+                                    .map_or(0.0, |r| r.bottom());
+                                if let Some(bad) = astray(&rows, vp, bar) {
+                                    break 'step check(false, format!("Save options opened {bad}"));
+                                }
+                                let Some(deep) = row(app, "Line endings on save") else {
+                                    break 'step late(
+                                        c,
+                                        format!("no group of its own: [{}]", labels(app)),
+                                    );
+                                };
+                                // A submenu belongs beside the menu it opens from, not over it.
+                                if deep.left() < edge - 1.0 {
+                                    break 'step check(
+                                        false,
+                                        format!(
+                                            "the group opened at {:.0} over the menu ending at \
+                                             {:.0}",
+                                            deep.left(),
+                                            edge
+                                        ),
+                                    );
+                                }
+                                edge = deep.right();
+                                seen = rows.len();
+                                c.event(Event::PointerMoved(deep.center()), NONE);
+                                next(c, 9)
+                            }
+                            9 => {
+                                if menu_rows(&ctx).len() <= seen {
+                                    break 'step late(c, "the last group opened no rows".into());
+                                }
+                                next(c, 3)
+                            }
+                            3 => {
+                                let rows = menu_rows(&ctx);
+                                let bar = bar_buttons(&ctx, "menu")
+                                    .first()
+                                    .map_or(0.0, |r| r.bottom());
+                                if rows.len() < 4 {
+                                    break 'step late(
+                                        c,
+                                        format!("{} rows after the group", rows.len()),
+                                    );
+                                }
+                                if let Some(bad) = astray(&rows, vp, bar) {
+                                    break 'step check(
+                                        false,
+                                        format!("Line endings on save opened {bad}"),
+                                    );
+                                }
+                                c.key(Key::Escape, NONE);
+                                next(c, 4)
+                            }
+                            4 => {
+                                if !menu_rows(&ctx).is_empty() || !app.menu_groups.is_empty() {
+                                    break 'step late(c, "Escape left a menu open".into());
+                                }
+                                let Some(view) = bar_buttons(&ctx, "menu").get(3).copied() else {
+                                    break 'step late(c, "no View in the menu bar".into());
+                                };
+                                c.click(view.center(), NONE);
+                                next(c, 10)
+                            }
+                            10 => {
+                                if app.menu_groups.is_empty() {
+                                    break 'step late(c, "View opened no groups".into());
+                                }
+                                next(c, 11)
+                            }
+                            11 => {
+                                const WANT: [&str; 7] = [
+                                    "Marks",
+                                    "View mode",
+                                    "Window",
+                                    "Follow file",
+                                    "Toolbars",
+                                    "Text size",
+                                    "Appearance",
+                                ];
+                                let have: Vec<&str> =
+                                    app.menu_groups.iter().map(|e| e.label).collect();
+                                let gone: Vec<&str> =
+                                    WANT.iter().copied().filter(|w| !have.contains(w)).collect();
+                                if !gone.is_empty() {
+                                    break 'step check(
+                                        false,
+                                        format!("no {} among [{}]", gone.join(","), labels(app)),
+                                    );
+                                }
+                                let rows = menu_rows(&ctx);
+                                let bar =
+                                    bar_buttons(&ctx, "menu").get(3).map_or(0.0, |r| r.bottom());
+                                if let Some(bad) = astray(&rows, vp, bar) {
+                                    break 'step check(false, format!("the View menu: {bad}"));
+                                }
+                                c.key(Key::Escape, NONE);
+                                next(c, 12)
+                            }
+                            12 => {
+                                if !menu_rows(&ctx).is_empty() || !app.menu_groups.is_empty() {
+                                    break 'step late(c, "Escape left the View menu open".into());
+                                }
+                                Step::Next
+                            }
+                            other => return Step::Fail(format!("ran past its marks to {other}")),
+                        }
+                    };
+                    // Also after a failure: the steps past this one want the window and no menus.
+                    if matches!(step, Step::Next | Step::Fail(_)) {
+                        if size != egui::Vec2::ZERO {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                        }
+                        if !menu_rows(&ctx).is_empty() {
+                            c.key(Key::Escape, NONE);
                         }
                     }
                     step

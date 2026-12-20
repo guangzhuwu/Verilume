@@ -657,6 +657,9 @@ pub struct BigTextApp {
     pub text_result: Option<text_tools::TextResult>,
     /// The entries of the text's right-click menu, while it is open.
     pub context_entries: Vec<text_menu::Entry>,
+    /// The rows of the bar's menus that open a group of their own, by their English key, while a
+    /// menu is open: the self-test opens a group by name rather than by counting rows.
+    pub menu_groups: Vec<text_menu::Entry>,
     pub column_editor: Option<column_editor::ColumnEditor>,
     /// Listening for other launches (dropped on exit, removing the lock).
     instance: Option<crate::instance::Server>,
@@ -1230,6 +1233,7 @@ impl BigTextApp {
             recovery: recovery::RecoveryState::new(),
             text_result: None,
             context_entries: Vec::new(),
+            menu_groups: Vec::new(),
             column_editor: None,
             instance: None,
             to_front: Arc::new(AtomicBool::new(false)),
@@ -3401,6 +3405,8 @@ impl eframe::App for BigTextApp {
 
         self.fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
         self.track_window(&ctx);
+        // Empty until the bar draws the groups it has open, so a frame with no menu says so.
+        self.menu_groups.clear();
         let zen = self.settings.zen;
         if zen {
             self.zen_menu(&ctx);

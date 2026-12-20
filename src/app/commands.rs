@@ -2,6 +2,7 @@
 //! can do, in one list with stable ids, labels and default shortcuts. Shortcuts can be changed
 //! in Help → Keyboard shortcuts and are kept in the session state.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use egui::{Key, KeyboardShortcut, Modifiers};
@@ -11,7 +12,7 @@ use bigtext::file;
 use bigtext::textops::Op;
 
 use super::i18n::{tr, trf};
-use super::{toggle_split, BigTextApp, GotoDialog, GotoMode};
+use super::{text_menu, toggle_split, BigTextApp, GotoDialog, GotoMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cmd {
@@ -862,6 +863,7 @@ impl Cmd {
             | Cmd::Portable
             | Cmd::UnpackDir
             | Cmd::CheckUpdates
+            | Cmd::PerfOverlay
             | Cmd::About => "Help",
             Cmd::AskAi | Cmd::AiSettings | Cmd::AiExplain | Cmd::AiReport => "AI",
             _ => "View",
@@ -1904,14 +1906,41 @@ impl BigTextApp {
 
         /// A top-level menu whose rows scroll at the room the window has left for them. The rows
         /// past that room are one wheel away instead of behind the bar or off the screen.
+        ///
+        /// The scroll area is left out of the frame the menu is measured in, which is the frame it
+        /// opens in: an area keeps the height its content asked for, and a scroll area asks for the
+        /// height the area already had, so a menu born in the 400 px an unnamed area is given
+        /// would stay 400 px however much room the window has. Measured without one the rows ask
+        /// for their own height, and the scroll only governs the frames that are drawn.
         fn top_menu(ui: &mut egui::Ui, room: f32, title: &str, add: impl FnOnce(&mut egui::Ui)) {
             ui.menu_button(title, |ui| {
                 // The child of a scroll area keeps the menu's own layout, so the rows are as wide
                 // as the widest of them, which is what a menu looks like without one.
-                egui::ScrollArea::vertical()
-                    .id_salt("rows")
-                    .max_height(room)
-                    .show(ui, |ui| add(ui));
+                if ui.is_sizing_pass() {
+                    add(ui);
+                } else {
+                    egui::ScrollArea::vertical()
+                        .id_salt("rows")
+                        .max_height(room)
+                        .show(ui, add);
+                }
+            });
+        }
+
+        /// A row of a menu that opens a group of its own, recorded by its English key so the suite
+        /// can open it by name. The rows are the ones this frame drew, wherever they landed.
+        fn group(
+            groups: &RefCell<Vec<text_menu::Entry>>,
+            ui: &mut egui::Ui,
+            title: &'static str,
+            add: impl FnOnce(&mut egui::Ui),
+        ) {
+            let enabled = ui.is_enabled();
+            let r = ui.menu_button(tr(title), add).response;
+            groups.borrow_mut().push(text_menu::Entry {
+                label: title,
+                rect: r.rect,
+                enabled,
             });
         }
 
@@ -1920,33 +1949,50 @@ impl BigTextApp {
         let bar_rect = egui::Id::new("menu-bar-rect");
         let room = menu_room(ui.ctx(), ui.ctx().data(|d| d.get_temp(bar_rect)));
         let mut run = None;
+        // Kept out of `self` while the bar draws so its rows can still reach the app, and shared
+        // rather than borrowed so a group nested in one can record itself too.
+        let groups = RefCell::new(std::mem::take(&mut self.menu_groups));
         egui::MenuBar::new().ui(ui, |ui| {
             top_menu(ui, room, tr("File"), |ui| {
-                for c in [Cmd::New, Cmd::Open, Cmd::OpenHex, Cmd::OpenFolder, Cmd::OpenRemote, Cmd::OpenLogSource, Cmd::CloseFolder, Cmd::Save, Cmd::SaveAs] {
+                for c in [Cmd::New, Cmd::Open] {
                     run = run.or(self.item(ui, c));
                 }
-                ui.checkbox(&mut self.settings.backup_on_save, tr("Keep backup (.bak) on save"));
-                if ui.checkbox(&mut self.recovery.enabled, tr("Keep a recovery journal of unsaved edits")).on_hover_text(tr("After a crash or a power cut, the next start offers to put the edits back")).changed() {
-                    self.persist_state();
+                // Everything that opens something which is not a plain file on disk.
+                group(&groups, ui, "Open in another way", |ui| {
+                    for c in [Cmd::OpenHex, Cmd::OpenFolder, Cmd::OpenRemote, Cmd::OpenLogSource] {
+                        run = run.or(self.item(ui, c));
+                    }
+                });
+                for c in [Cmd::CloseFolder, Cmd::Save, Cmd::SaveAs] {
+                    run = run.or(self.item(ui, c));
                 }
-                if ui.checkbox(&mut self.settings.index_cache, tr("Remember line counts of big files")).on_hover_text(tr("Opens such a file with its line numbers at once instead of counting them again. The counts are kept in the settings folder and hold none of the text.")).changed() {
-                    let on = self.settings.index_cache;
-                    super::extras::use_index_cache(self, on);
-                }
-                if let Some(d) = self.docs.get_mut(self.active) {
-                    ui.menu_button(tr("Line endings on save"), |ui| {
-                        ui.radio_value(&mut d.eol_on_save, None, tr("Keep as is"));
-                        ui.radio_value(&mut d.eol_on_save, Some(LineEnding::Lf), tr("Convert to LF"));
-                        ui.radio_value(&mut d.eol_on_save, Some(LineEnding::CrLf), tr("Convert to CRLF"));
-                        ui.radio_value(&mut d.eol_on_save, Some(LineEnding::Cr), tr("Convert to CR"));
-                        if super::status_bar::lone_cr_applies(d) {
-                            ui.separator();
-                            let can = matches!(d.eol_on_save, Some(LineEnding::Lf | LineEnding::CrLf));
-                            ui.add_enabled(can, egui::Checkbox::new(&mut d.eol_lone_cr, tr("Lone CR characters become line breaks too"))).on_hover_text(tr("Otherwise a CR not followed by LF (shown as ←) stays as it is"));
-                        }
-                    });
-                }
-                ui.menu_button(tr("Save with encoding"), |ui| {
+                group(&groups, ui, "Save options", |ui| {
+                    ui.checkbox(
+                        &mut self.settings.backup_on_save,
+                        tr("Keep backup (.bak) on save"),
+                    );
+                    if ui.checkbox(&mut self.recovery.enabled, tr("Keep a recovery journal of unsaved edits")).on_hover_text(tr("After a crash or a power cut, the next start offers to put the edits back")).changed() {
+                        self.persist_state();
+                    }
+                    if ui.checkbox(&mut self.settings.index_cache, tr("Remember line counts of big files")).on_hover_text(tr("Opens such a file with its line numbers at once instead of counting them again. The counts are kept in the settings folder and hold none of the text.")).changed() {
+                        let on = self.settings.index_cache;
+                        super::extras::use_index_cache(self, on);
+                    }
+                    if let Some(d) = self.docs.get_mut(self.active) {
+                        group(&groups, ui, "Line endings on save", |ui| {
+                            ui.radio_value(&mut d.eol_on_save, None, tr("Keep as is"));
+                            ui.radio_value(&mut d.eol_on_save, Some(LineEnding::Lf), tr("Convert to LF"));
+                            ui.radio_value(&mut d.eol_on_save, Some(LineEnding::CrLf), tr("Convert to CRLF"));
+                            ui.radio_value(&mut d.eol_on_save, Some(LineEnding::Cr), tr("Convert to CR"));
+                            if super::status_bar::lone_cr_applies(d) {
+                                ui.separator();
+                                let can = matches!(d.eol_on_save, Some(LineEnding::Lf | LineEnding::CrLf));
+                                ui.add_enabled(can, egui::Checkbox::new(&mut d.eol_lone_cr, tr("Lone CR characters become line breaks too"))).on_hover_text(tr("Otherwise a CR not followed by LF (shown as ←) stays as it is"));
+                            }
+                        });
+                    }
+                });
+                group(&groups, ui, "Save with encoding", |ui| {
                     let choices = [
                         (Encoding::Utf8, false, "UTF-8"),
                         (Encoding::Utf8, true, "UTF-8 with BOM"),
@@ -1963,7 +2009,7 @@ impl BigTextApp {
                         }
                     }
                 });
-                ui.menu_button(tr("Reopen with encoding"), |ui| {
+                group(&groups, ui, "Reopen with encoding", |ui| {
                     let forced = self.docs.get(self.active).and_then(|d| d.forced_enc);
                     let auto = ui.add_enabled(forced.is_some(), egui::Button::new(tr("Auto-detect (forget)")));
                     if auto.on_hover_text(tr("Detect the encoding again and stop remembering the one chosen for this file")).clicked() {
@@ -1976,11 +2022,11 @@ impl BigTextApp {
                         }
                     }
                 });
-                ui.menu_button(tr("Sessions"), |ui| self.sessions_menu(ui));
+                group(&groups, ui, "Sessions", |ui| self.sessions_menu(ui));
                 run = run.or(self.item(ui, Cmd::Case));
                 let recent = self.recent.clone();
                 ui.add_enabled_ui(!recent.is_empty(), |ui| {
-                    ui.menu_button(tr("Open recent"), |ui| {
+                    group(&groups, ui, "Open recent", |ui| {
                         for p in recent {
                             if ui.button(file::display_path(&p)).clicked() {
                                 self.open_path(p);
@@ -1994,61 +2040,94 @@ impl BigTextApp {
                     });
                 });
                 ui.separator();
-                for c in [
-                    Cmd::ExportLines,
-                    Cmd::SaveSelection,
-                    Cmd::ShareSafely,
-                    Cmd::SplitFile,
-                    Cmd::Compare,
-                    Cmd::CompareTexts,
-                    Cmd::CompareBytes,
-                    Cmd::CompareFolders,
-                    Cmd::FindDuplicates,
-                    Cmd::RenameAll,
-                    Cmd::UndoRename,
-                ] {
-                    run = run.or(self.item(ui, c));
-                }
-                // The other open files, to compare with in one click.
-                let others: Vec<(String, std::path::PathBuf)> = self
-                    .docs
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, d)| *i != self.active && d.is_ready() && !d.temporary)
-                    .filter_map(|(_, d)| Some((d.title.clone(), d.path.clone()?)))
-                    .collect();
-                let can = self.docs.get(self.active).is_some_and(|d| d.is_ready());
-                ui.add_enabled_ui(can && !others.is_empty(), |ui| {
-                    ui.menu_button(tr("Compare with tab"), |ui| {
-                        for (title, path) in others {
-                            if ui.button(title).clicked() {
-                                self.start_diff(path);
-                                ui.close();
+                group(&groups, ui, "Export", |ui| {
+                    for c in [
+                        Cmd::ExportLines,
+                        Cmd::SaveSelection,
+                        Cmd::ShareSafely,
+                        Cmd::SplitFile,
+                    ] {
+                        run = run.or(self.item(ui, c));
+                    }
+                    let table = self.docs.get(self.active).is_some_and(|d| d.table && d.is_ready() && d.table_state.dialect.is_some());
+                    ui.add_enabled_ui(table, |ui| {
+                        group(&groups, ui, "Export table as", |ui| {
+                            for format in bigtext::table_export::Format::ALL {
+                                if ui.button(format!("{}…", tr(format.name()))).clicked() {
+                                    ui.close();
+                                    self.export_table(None, format);
+                                }
                             }
-                        }
+                        });
                     });
                 });
-                for c in [Cmd::CompareSaved, Cmd::CompareBackup, Cmd::ApplyPatch, Cmd::RepairRecords, Cmd::ReconcileCampaign, Cmd::Properties, Cmd::ColumnarInfo] {
-                    run = run.or(self.item(ui, c));
-                }
-                ui.separator();
-                for c in [Cmd::RevealFile, Cmd::OpenTerminal, Cmd::OpenWithDefault] {
-                    run = run.or(self.item(ui, c));
-                }
-                for c in [Cmd::CompareJson, Cmd::MergeLogs, Cmd::JoinTables, Cmd::ArrayToLines, Cmd::LinesToArray, Cmd::LogfmtTable, Cmd::LogFormats, Cmd::SqlDump] {
-                    run = run.or(self.item(ui, c));
-                }
-                let table = self.docs.get(self.active).is_some_and(|d| d.table && d.is_ready() && d.table_state.dialect.is_some());
-                ui.add_enabled_ui(table, |ui| {
-                    ui.menu_button(tr("Export table as"), |ui| {
-                        for format in bigtext::table_export::Format::ALL {
-                            if ui.button(format!("{}…", tr(format.name()))).clicked() {
-                                ui.close();
-                                self.export_table(None, format);
+                group(&groups, ui, "Comparison", |ui| {
+                    for c in [
+                        Cmd::Compare,
+                        Cmd::CompareTexts,
+                        Cmd::CompareBytes,
+                        Cmd::CompareFolders,
+                        Cmd::CompareSaved,
+                        Cmd::CompareBackup,
+                        Cmd::CompareJson,
+                    ] {
+                        run = run.or(self.item(ui, c));
+                    }
+                    // The other open files, to compare with in one click.
+                    let others: Vec<(String, std::path::PathBuf)> = self
+                        .docs
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, d)| *i != self.active && d.is_ready() && !d.temporary)
+                        .filter_map(|(_, d)| Some((d.title.clone(), d.path.clone()?)))
+                        .collect();
+                    let can = self.docs.get(self.active).is_some_and(|d| d.is_ready());
+                    ui.add_enabled_ui(can && !others.is_empty(), |ui| {
+                        group(&groups, ui, "Compare with tab", |ui| {
+                            for (title, path) in others {
+                                if ui.button(title).clicked() {
+                                    self.start_diff(path);
+                                    ui.close();
+                                }
                             }
-                        }
+                        });
                     });
+                    for c in [
+                        Cmd::ApplyPatch,
+                        Cmd::FindDuplicates,
+                        Cmd::RepairRecords,
+                        Cmd::ReconcileCampaign,
+                    ] {
+                        run = run.or(self.item(ui, c));
+                    }
                 });
+                group(&groups, ui, "Convert data", |ui| {
+                    for c in [
+                        Cmd::MergeLogs,
+                        Cmd::JoinTables,
+                        Cmd::ArrayToLines,
+                        Cmd::LinesToArray,
+                        Cmd::LogfmtTable,
+                        Cmd::LogFormats,
+                        Cmd::SqlDump,
+                    ] {
+                        run = run.or(self.item(ui, c));
+                    }
+                });
+                group(&groups, ui, "File in the system", |ui| {
+                    for c in [
+                        Cmd::RevealFile,
+                        Cmd::OpenTerminal,
+                        Cmd::OpenWithDefault,
+                        Cmd::RenameAll,
+                        Cmd::UndoRename,
+                    ] {
+                        run = run.or(self.item(ui, c));
+                    }
+                });
+                for c in [Cmd::Properties, Cmd::ColumnarInfo] {
+                    run = run.or(self.item(ui, c));
+                }
                 ui.separator();
                 for c in [
                     Cmd::CloseTab,
@@ -2085,18 +2164,18 @@ impl BigTextApp {
                 ] {
                     run = run.or(self.item(ui, c));
                 }
-                ui.menu_button(tr("Multiple cursors"), |ui| {
+                group(&groups, ui, "Multiple cursors", |ui| {
                     for c in Cmd::CURSORS {
                         run = run.or(self.item(ui, c));
                     }
                 });
-                ui.menu_button(tr("Copy as"), |ui| {
+                group(&groups, ui, "Copy as", |ui| {
                     for c in [Cmd::CopyMarkdown, Cmd::CopyHtml] {
                         run = run.or(self.item(ui, c));
                     }
                 });
                 run = run.or(self.item(ui, Cmd::RunCommand));
-                ui.menu_button(tr("Macros"), |ui| self.macros_menu(ui));
+                group(&groups, ui, "Macros", |ui| self.macros_menu(ui));
                 self.tools_menu(ui);
                 self.text_menu(ui);
                 run = run.or(self.item(ui, Cmd::ColumnEditor));
@@ -2122,88 +2201,114 @@ impl BigTextApp {
                 ui.separator();
                 run = run.or(self.item(ui, Cmd::WordWrap));
                 self.wrap_menu(ui);
-                for c in [Cmd::HexView, Cmd::TableView, Cmd::CheckRows, Cmd::JsonStructure, Cmd::JsonFields, Cmd::LogFields, Cmd::JsonlTable, Cmd::Follow, Cmd::Alerts, Cmd::SplitView, Cmd::CompareSideBySide] {
-                    run = run.or(self.item(ui, c));
-                }
-                self.link_menu(ui);
-                ui.menu_button(tr("Folding"), |ui| {
-                    for c in Cmd::FOLDING {
+                group(&groups, ui, "Marks", |ui| {
+                    for c in [Cmd::ShowWhitespace, Cmd::ShowBreaks, Cmd::ReadingOrder] {
+                        run = run.or(self.item(ui, c));
+                    }
+                    run = run.or(self.item(ui, Cmd::Highlights));
+                });
+                group(&groups, ui, "View mode", |ui| {
+                    for c in [
+                        Cmd::HexView,
+                        Cmd::TableView,
+                        Cmd::CheckRows,
+                        Cmd::JsonStructure,
+                        Cmd::JsonFields,
+                        Cmd::LogFields,
+                        Cmd::JsonlTable,
+                    ] {
+                        run = run.or(self.item(ui, c));
+                    }
+                    group(&groups, ui, "Folding", |ui| {
+                        for c in Cmd::FOLDING {
+                            run = run.or(self.item(ui, c));
+                        }
+                    });
+                });
+                group(&groups, ui, "Window", |ui| {
+                    for c in [Cmd::SplitView, Cmd::CompareSideBySide] {
+                        run = run.or(self.item(ui, c));
+                    }
+                    self.link_menu(ui);
+                    ui.separator();
+                    for c in [Cmd::Fullscreen, Cmd::Zen] {
                         run = run.or(self.item(ui, c));
                     }
                 });
-                ui.separator();
-                for c in [
-                    Cmd::Syntax,
-                    Cmd::ShowWhitespace,
-                    Cmd::ShowBreaks,
-                    Cmd::AnsiColours,
-                    Cmd::ReadingOrder,
-                    Cmd::JsonCrumb,
-                ] {
-                    run = run.or(self.item(ui, c));
-                }
-                let mut lang_changed = false;
-                if let Some(d) = self.docs.get_mut(self.active) {
-                    let auto = d.auto_lang();
-                    ui.menu_button(tr("Highlight as"), |ui| {
-                        if ui.radio(d.lang.is_none(), trf("Auto ({lang})", &[("lang", auto.name())])).clicked() {
-                            d.lang = None;
-                            lang_changed = true;
-                        }
-                        for l in crate::view::highlight::Lang::ALL {
-                            // Data and log formats, then programming languages.
-                            if l == crate::view::highlight::Lang::C {
-                                ui.separator();
-                            }
-                            if ui.radio(d.lang == Some(l), l.name()).clicked() {
-                                d.lang = Some(l);
+                group(&groups, ui, "Follow file", |ui| {
+                    run = run.or(self.item(ui, Cmd::Follow));
+                    run = run.or(self.item(ui, Cmd::Alerts));
+                });
+                group(&groups, ui, "Toolbars", |ui| {
+                    for c in [Cmd::Toolbar, Cmd::CsvBar, Cmd::LevelBar, Cmd::JsonCrumb] {
+                        run = run.or(self.item(ui, c));
+                    }
+                });
+                group(&groups, ui, "Text size", |ui| {
+                    for c in [Cmd::ZoomIn, Cmd::ZoomOut, Cmd::ZoomReset] {
+                        run = run.or(self.item(ui, c));
+                    }
+                });
+                group(&groups, ui, "Appearance", |ui| {
+                    for c in [Cmd::Syntax, Cmd::AnsiColours] {
+                        run = run.or(self.item(ui, c));
+                    }
+                    let mut lang_changed = false;
+                    if let Some(d) = self.docs.get_mut(self.active) {
+                        let auto = d.auto_lang();
+                        group(&groups, ui, "Highlight as", |ui| {
+                            if ui.radio(d.lang.is_none(), trf("Auto ({lang})", &[("lang", auto.name())])).clicked() {
+                                d.lang = None;
                                 lang_changed = true;
                             }
+                            for l in crate::view::highlight::Lang::ALL {
+                                // Data and log formats, then programming languages.
+                                if l == crate::view::highlight::Lang::C {
+                                    ui.separator();
+                                }
+                                if ui.radio(d.lang == Some(l), l.name()).clicked() {
+                                    d.lang = Some(l);
+                                    lang_changed = true;
+                                }
+                            }
+                        });
+                    }
+                    if lang_changed {
+                        self.persist_state();
+                    }
+                    group(&groups, ui, "Theme", |ui| {
+                        if ui.radio(self.settings.theme_system, tr(Cmd::SystemTheme.label())).clicked() {
+                            run = Some(Cmd::SystemTheme);
                         }
+                        for t in super::theme::Theme::ALL {
+                            if ui.radio(!self.settings.theme_system && self.settings.theme == t, tr(t.label())).clicked() {
+                                run = Some(Cmd::Theme(t));
+                            }
+                        }
+                        ui.separator();
+                        run = run.or(self.item(ui, Cmd::DarkTheme));
+                        run = run.or(self.item(ui, Cmd::ColourBlind));
+                        ui.separator();
+                        group(&groups, ui, "Code colours", |ui| {
+                            for t in super::theme::CodeTheme::ALL {
+                                if ui.radio(self.settings.code_theme == t, tr(t.label())).clicked() {
+                                    run = Some(Cmd::CodeTheme(t));
+                                }
+                            }
+                        });
                     });
-                }
-                if lang_changed {
-                    self.persist_state();
-                }
-                for c in [Cmd::Highlights, Cmd::LevelBar] {
-                    run = run.or(self.item(ui, c));
-                }
-                ui.separator();
-                ui.menu_button(tr("Theme"), |ui| {
-                    if ui.radio(self.settings.theme_system, tr(Cmd::SystemTheme.label())).clicked() {
-                        run = Some(Cmd::SystemTheme);
-                    }
-                    for t in super::theme::Theme::ALL {
-                        if ui.radio(!self.settings.theme_system && self.settings.theme == t, tr(t.label())).clicked() {
-                            run = Some(Cmd::Theme(t));
-                        }
-                    }
-                    ui.separator();
-                    run = run.or(self.item(ui, Cmd::DarkTheme));
-                    run = run.or(self.item(ui, Cmd::ColourBlind));
-                    ui.separator();
-                    ui.menu_button(tr("Code colours"), |ui| {
-                        for t in super::theme::CodeTheme::ALL {
-                            if ui.radio(self.settings.code_theme == t, tr(t.label())).clicked() {
-                                run = Some(Cmd::CodeTheme(t));
+                    group(&groups, ui, "Interface scale", |ui| {
+                        for s in super::theme::SCALES {
+                            if ui.radio(self.settings.scale == s, format!("{s} %")).on_hover_text(tr("Menus and dialogs; the text has its own size (Ctrl+wheel)")).clicked() {
+                                run = Some(Cmd::Scale(s));
                             }
                         }
                     });
+                    self.language_menu(ui);
+                    run = run.or(self.item(ui, Cmd::Font));
                 });
-                ui.menu_button(tr("Interface scale"), |ui| {
-                    for s in super::theme::SCALES {
-                        if ui.radio(self.settings.scale == s, format!("{s} %")).on_hover_text(tr("Menus and dialogs; the text has its own size (Ctrl+wheel)")).clicked() {
-                            run = Some(Cmd::Scale(s));
-                        }
-                    }
-                });
-                self.language_menu(ui);
-                run = run.or(self.item(ui, Cmd::Font));
                 ui.separator();
-                for c in [Cmd::Fullscreen, Cmd::Zen, Cmd::Toolbar, Cmd::CsvBar, Cmd::LineNumbers, Cmd::ColumnRuler] {
-                    run = run.or(self.item(ui, c));
-                }
-                for c in [Cmd::ZoomIn, Cmd::ZoomOut, Cmd::ZoomReset, Cmd::PerfOverlay] {
+                for c in [Cmd::LineNumbers, Cmd::ColumnRuler] {
                     run = run.or(self.item(ui, c));
                 }
             });
@@ -2229,9 +2334,12 @@ impl BigTextApp {
                     self.persist_state();
                 }
                 ui.separator();
+                // The frame-rate and frame-time overlay: a thing to turn on when something is slow.
+                run = run.or(self.item(ui, Cmd::PerfOverlay));
                 run = run.or(self.item(ui, Cmd::About));
             });
         });
+        self.menu_groups = groups.into_inner();
         ui.ctx()
             .data_mut(|d| d.insert_temp(bar_rect, ui.min_rect()));
         if let Some(c) = run {

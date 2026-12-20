@@ -46,7 +46,7 @@ keyboard shortcuts.
   UTF-8 (with or without BOM), UTF-16 LE/BE, Windows-1251/1252 or ISO-8859-1, streaming
   (with the line-ending conversion if one is chosen); characters the target cannot represent
   become `?` and are counted in the message. Binary-looking files open as text with a one-click
-  **hex view**; **File → Open in hex view…** (or `bigtext --hex FILE`) opens a file straight in
+  **hex view**; **File → Open in another way → Open in hex view…** (or `bigtext --hex FILE`) opens a file straight in
   it. The hex view selects bytes (Shift+arrows, Shift+click, drag, Ctrl+A) and copies them as hex
   pairs with Ctrl+C (up to 1 MB), or the caret's offset from the right-click menu. **It edits them
   too**: type two hex digits over a byte, which arrive together — the first one waits on the row as
@@ -103,11 +103,11 @@ keyboard shortcuts.
   **Delete these** / **Keep only these** change the document itself (drop every DEBUG line,
   keep only the errors): one undo step up to 50,000 runs of lines, beyond that rewritten on disk
   like Replace All, with an optional `.bak`.
-- **Highlights** (View → Highlights…, or **Mark** in the search bar): patterns painted in their
+- **Highlights** (View → Marks → Highlights…, or **Mark** in the search bar): patterns painted in their
   own colours in every document — `ERROR` in red, a request id in blue — kept across sessions.
   Selecting a word (double click) also highlights its other occurrences on screen.
 - **Scrollbar marks**: Find All matches, filter lines, bookmarks and the differences from
-  File → Compare are marked on the vertical scrollbar, so you see where they cluster in a 50 GB
+  File → Comparison → Compare with… are marked on the vertical scrollbar, so you see where they cluster in a 50 GB
   file at a glance. The search and filter lanes count what falls in each pixel and are shaded by
   it: a pixel that holds a thousand matches is painted stronger than one that holds a single
   match, on the scale of how many times rather than of what they add up to, so a search that hits
@@ -117,7 +117,7 @@ keyboard shortcuts.
   show and gets no line.
 - **Logs in step**: **Search → Go to this time in all tabs** (Ctrl+Alt+T) moves every other open
   log to the caret line's time (marked ◆; UTC offsets are converted when both logs give them), and
-  **View → Link scrolling with ▸** shows two logs side by side, the second following the first
+  **View → Window → Link scrolling with ▸** shows two logs side by side, the second following the first
   by time (with a skew in the status bar), line number or position in the file.
 - **Go to time** (Ctrl+Shift+T): type `14:32:05` or `2024-05-01 14:32:05` to jump to the first
   log line at or after that time. A binary search over byte offsets reads only a few hundred
@@ -165,8 +165,9 @@ keyboard shortcuts.
   text beside it) for mail, wikis and documents.
 - **Paste from history** (Edit, Ctrl+Shift+V): the last 30 texts copied in BigText (up to 1 MB
   each), to paste again with ↑ ↓ and Enter; kept across restarts only when you tick it.
-- **Show in folder**, **Open terminal here** and **Open with the default app** (File menu and a
-  tab's right-click menu; for an unpacked copy, the compressed file it came from); the notice
+- **Show in folder**, **Open terminal here** and **Open with the default app** (**File → File in
+  the system** and a tab's right-click menu; for an unpacked copy, the compressed file it came
+  from); the notice
   after a save or an export has a Show in folder link, and an exported `.xlsx` opens in the
   spreadsheet app.
 - **One window**: opening a file while BigText runs (`bigtext app.log:120`, Explorer's Open with, a
@@ -181,11 +182,11 @@ keyboard shortcuts.
   document (its piece list and the bytes typed — a few KB for a thousand edits to a 50 GB file)
   are written next to the settings; after a crash or a power cut the next start offers
   Restore / Save text as… / Discard, once the file on disk is checked to be unchanged
-  (File → Keep a recovery journal of unsaved edits; the journal holds typed text in plain form).
+  (File → Save options → Keep a recovery journal of unsaved edits; the journal holds typed text in plain form).
 - **Crash-safe save**: stream to a temp file in the same folder → fsync → atomic replace
   (`ReplaceFileW` on Windows, keeps attributes/ACLs). Any failure leaves the original intact;
   "file in use" / permission errors produce clear messages. Save As, optional `.bak` backup
-  (File → Keep backup), unsaved-changes prompts. Closing the window during a save waits for a
+  (File → Save options → Keep backup), unsaved-changes prompts. Closing the window during a save waits for a
   clean cancel or for the atomic swap to finish.
 - **Status bar**: line and column of the caret, byte offset, the number of lines (exact once
   indexing has finished, `~` before), and for a selection its lines, characters (up to 4 MB)
@@ -193,29 +194,29 @@ keyboard shortcuts.
 - **Screen readers**: menus, dialogs, the search bar and lists go to screen readers through
   AccessKit; the text view is a multi-line text field with the rows on screen, the caret, the
   selection and "Ln N, Col M", and finished work (file opened, saved, matches found) is announced.
-- **Themes**: View → Theme offers **Same as the system** (the default until a theme is chosen:
+- **Themes**: View → Appearance → Theme offers **Same as the system** (the default until a theme is chosen:
   dark or light as Windows, macOS or the Linux desktop is set, also when that changes on Windows
   and macOS; light when the system does not say), Dark, Light, High contrast dark and High
   contrast light, and
   **Colour-blind-safe colours** (the Okabe-Ito palette) for everything BigText paints itself:
   syntax and log levels, highlights, merged logs, scrollbar marks, search hits, the histogram and
-  the status bar. **View → Interface scale** (100–200 %) enlarges menus and dialogs, leaving the
+  the status bar. **View → Appearance → Interface scale** (100–200 %) enlarges menus and dialogs, leaving the
   text at its own size.
 - **Menus**: File, Edit, Search, View, AI and Help hang from the menu bar, and one taller than the
   room the window leaves under the bar scrolls within that room instead of sliding up over the bar
   and losing its bottom rows, so the whole of a long menu is reachable in a short window.
-- **Full screen and zen mode**: F11 for full screen; View → Zen mode (Ctrl+Shift+F11) hides the
+- **Full screen and zen mode**: F11 for full screen; View → Window → Zen mode (Ctrl+Shift+F11) hides the
   menu, tab, level and status bars (the menu comes back at the top edge, Esc leaves); View → Line
   numbers turns the gutter off in the text and table views; View → Column ruler shows a scale of
   columns above the text (a tick per column, numbers every 10, counted from 0) with the caret's
   column marked, scrolling with the text and following tabs, wide characters and wrapped rows.
-- **Toolbar** (View → Toolbar, off by default): icon buttons under the menu for new, open, save,
+- **Toolbar** (View → Toolbars → Toolbar, off by default): icon buttons under the menu for new, open, save,
   cut, copy, paste, undo, redo, find (previous, next, replace, go to line), find in files, filter,
   word wrap, font, line numbers, column ruler, spaces and tabs, line breaks, table, hex and split
   views, read-only, follow and the command palette. Toggles show pressed while on, Save is grey
   until there is an edit, and the buttons that do not fit the window go into a » menu. Edit →
   Cut, Copy and Paste are in the menu too.
-- **CSV toolbar** (under the tab bar: always over a table, over text with View → CSV toolbar):
+- **CSV toolbar** (under the tab bar: always over a table, over text with View → Toolbars → CSV toolbar):
   Text, then Comma, Semicolon, Tab, Pipe and Custom (your own character, chosen with ▾) split
   the document into columns as a table without changing the file; Columns ▾ has the selected
   column's commands (sort, statistics, chart, filters, group, pivot, compare, rename, move,
@@ -234,7 +235,7 @@ keyboard shortcuts.
   `tail -F` it survives log rotation: when the file is truncated (copytruncate) or renamed away
   and created again, it goes on in the new file, with a button to open the rotated one
   (`app.log.1`); the status bar shows FOLLOW ×n.
-- **Alerts on new lines** (View → Alerts on new lines…): patterns for a followed tab — text or
+- **Alerts on new lines** (View → Follow file → Alerts on new lines…): patterns for a followed tab — text or
   regex, with case and whole-word options, and a menu of recent ones. Each complete line added
   from then on that matches one is listed (a click goes to it), counted on the tab (🔔3 while you
   are elsewhere) and in the status bar, and announced with a **system notification** (Windows'
@@ -353,7 +354,7 @@ keyboard shortcuts.
   are if you ask; a block too large, a line whose bytes the document's encoding cannot hold, and a block of
   nothing but blanks are each refused with the reason said in the error panel instead of written into the
   text, and every line keeps the break it arrived with.
-- **Font** (View → Font…): the monospaced fonts installed on the system (Consolas, Cascadia,
+- **Font** (View → Appearance → Font…): the monospaced fonts installed on the system (Consolas, Cascadia,
   JetBrains Mono, DejaVu Sans Mono, Menlo, …) or any `.ttf`/`.otf`/`.ttc` file, with a preview
   and a warning for fonts that are not monospaced; the built-in font stays as the fallback
   for missing characters. Kept across sessions.
@@ -377,10 +378,10 @@ keyboard shortcuts.
   letters cost nothing more: their bytes are only scanned for them (about 35 ns for a log
   line); a row with them takes about 7 µs for 120 characters. Explicit direction controls
   (U+202A–U+202E, U+2066–U+2069) are not applied, so they cannot rearrange code the way the
-  "Trojan Source" attack does. **View → Right-to-left text in reading order** turns it off (the
+  "Trojan Source" attack does. **View → Marks → Right-to-left text in reading order** turns it off (the
   stored order, as before); kept across sessions.
 - **Interface languages**: English, Russian, Uzbek, Simplified Chinese, Spanish, Brazilian
-  Portuguese, German, Turkish and Traditional Chinese (Taiwan) (View → Language), kept across
+  Portuguese, German, Turkish and Traditional Chinese (Taiwan) (View → Appearance → Language), kept across
   sessions; a first start speaks the system's language when it is one of them (`zh-TW`,
   `zh-HK`, `zh-MO` and `zh-Hant` pick Traditional Chinese). In Chinese a system font with its
   characters (Microsoft YaHei, or Microsoft JhengHei for Traditional, PingFang, Noto Sans CJK…)
@@ -428,11 +429,11 @@ keyboard shortcuts.
   comments, types, function calls, constants, variables, annotations, decorators, attributes,
   macros, lifetimes, regular expressions, heredocs and preprocessor lines (and the HTML around
   PHP's `<?php … ?>`) — computed only for the visible slice of the
-  visible rows; View → Highlight as overrides the extension. Comments, strings and tags that
+  visible rows; View → Appearance → Highlight as overrides the extension. Comments, strings and tags that
   span lines are followed: each row starts in the state the row above left (remembered while
   you scroll), and after a jump the 64 KB above the screen are read to find it, starting at a
   line that begins a declaration.
-- **ANSI colours** (View → ANSI colours): a log a program coloured as it wrote it reads the way
+- **ANSI colours** (View → Appearance → ANSI colours): a log a program coloured as it wrote it reads the way
   its author saw it — the failed line red, the passed one green, a 256-colour field standing on
   the yellow it asked for. The escape sequences themselves stay on the screen, dimmed: a row whose
   letters vanished where a code had been would no longer line up with the column ruler, a
@@ -450,11 +451,11 @@ keyboard shortcuts.
   guides at each level instead of whitespace marks (the step — 2 or 4 spaces, or tabs — is
   guessed from the start of the file; blank lines carry the guides of the lines around them).
   Show spaces and tabs is switched for code apart from other text, so logs can keep showing it.
-  **View → Theme → Code colours** picks the palette of code apart from the interface's theme:
+  **View → Appearance → Theme → Code colours** picks the palette of code apart from the interface's theme:
   One Dark / One Light (following the theme), Monokai, GitHub Dark, GitHub Light, Solarized Dark
   or Solarized Light — background, text, line numbers, caret and every kind of token; Copy as
   HTML uses it too. The high-contrast themes and colour-blind-safe colours keep their own.
-- **CSV / TSV table view**: `.csv` and `.tsv` files open as a table (View → Table view or
+- **CSV / TSV table view**: `.csv` and `.tsv` files open as a table (View → View mode → Table view or
   Ctrl+T switches any file between table and text). The delimiter (comma, semicolon, tab, pipe)
   is detected from the first records and can be changed in the CSV toolbar; quoted fields follow
   RFC 4180, and a record whose quoted fields hold line breaks is one row (the gutter shows the
@@ -477,8 +478,8 @@ keyboard shortcuts.
   from every row, after a confirmation that names them. Files up to 64 MB change as one undoable
   edit (Ctrl+Z); larger files are rewritten on disk like Replace All (temp file, atomic swap,
   optional `.bak`) in one streaming pass with bounded memory.
-- **Share safely** (File menu): the selection, or the whole document, with secrets and personal
-  data hidden before it goes into an issue or a ticket: tokens (Bearer, Basic, JWT, and
+- **Share safely** (**File → Export**): the selection, or the whole document, with secrets and
+  personal data hidden before it goes into an issue or a ticket: tokens (Bearer, Basic, JWT, and
   GitHub tokens, AWS access key ids, Slack tokens, Stripe secret keys and Google API keys even
   with no name in front), Authorization, API key and Cookie headers, secrets in URLs (`?token=`, `&sig=`), named
   secrets (`password=`, `"secret": "…"`; the name stays), e-mail addresses, and on request IP
@@ -489,8 +490,9 @@ keyboard shortcuts.
   of each kind were hidden; then **Copy** (up to 4 MB) or **Save as…** (any size, streamed with
   progress). The rules find common secrets, not every one: look at the preview before you
   share (`bigtext-cli redact`).
-- **Export and split** (File menu): **Export lines…** writes a line range (say 100,000–200,000)
-  to a new file, **Save selection as…** writes the selection, and **Split file…** cuts the
+- **Export and split** (**File → Export**): **Export lines…** writes a line range (say
+  100,000–200,000) to a new file, **Save selection as…** writes the selection, and **Split file…**
+  cuts the
   document into `name.part001.ext`, `name.part002.ext`, … of a given size in MB or number of
   lines, always at line breaks (UTF-16 parts each get the byte order mark); a CSV shown as a
   table is cut only between records, and its number of lines counts records; **Repeat the
@@ -505,18 +507,18 @@ keyboard shortcuts.
   the column or the selected columns to a new CSV. Like Delete columns, changes to files up
   to 64 MB are one undo step; larger files are rewritten on disk (temp file, atomic swap,
   optional `.bak`).
-- **Compare files** (File → Compare with…): streaming line diff of two huge files with bounded
+- **Compare files** (File → Comparison → Compare with…): streaming line diff of two huge files with bounded
   memory; identical stretches are skipped at memory speed (1 GB vs 1 GB with two changed lines:
   0.6 s, ~2 MB of memory). Click a difference to jump there in either file; F7 / Shift+F7 step
   through them; **Compare with tab ▸** picks another open file; Swap A↔B turns it round.
   It can ignore white space, case, timestamps and a mask regex (`bigtext diff -w -i -t --mask`).
   Unsaved edits are compared too; **Compare with the saved file** shows what you changed
   before Ctrl+S, **Compare with the backup (.bak)** what the last save changed.
-  **View → Compare side by side** shows the other file beside the document: removed lines red
+  **View → Window → Compare side by side** shows the other file beside the document: removed lines red
   with −, added green with +, the changed part of a changed line brighter, and the two panes
   scroll together (the pane under the pointer leads).
   **Save as .diff…** in the compare panel writes a standard unified diff (3 lines of context,
-  streamed, any size); **File → Apply patch…** applies a .diff/.patch to the document as one undo
+  streamed, any size); **File → Comparison → Apply patch…** applies a .diff/.patch to the document as one undo
   step, finding a hunk up to 4,096 lines away when it matches only one place there and listing
   the hunks it could not place.
 - **Which words moved** (`bigtext-cli diff A B --words`, or `--word-diff`): a changed line is
@@ -527,12 +529,12 @@ keyboard shortcuts.
   keeps its extra lines as a change of their own, which is what stops a mark crossing a line break;
   a side that ends in mid-line and a hunk past a megabyte fall back to the plain `-` and `+`. The
   changed lines carry no `-` and `+` at the start, so nothing applies such a hunk back.
-- **Compare two texts** (File → Compare two texts…, also on the toolbar and the start screen):
+- **Compare two texts** (File → Comparison → Compare two texts…, also on the toolbar and the start screen):
   two sides to paste or type a text into, or to open a file on each. A paste or a file that
   fills the second side starts the comparison: side A opens as a tab with B beside it, as
-  above. Pasted texts are temporary files, deleted on exit. File → Compare with… with no file
+  above. Pasted texts are temporary files, deleted on exit. File → Comparison → Compare with… with no file
   open opens it too.
-- **Compare binary files** (File → Compare binary files…): two files compared byte by byte at
+- **Compare binary files** (File → Comparison → Compare binary files…): two files compared byte by byte at
   the same offsets, as `cmp` does, of any size. They open side by side in the hex view and
   scroll together; the bytes that differ are marked on both sides and on the scroll bar, and
   F7 / Shift+F7 go through the differences. A panel below lists them (offset, length, the first
@@ -541,7 +543,7 @@ keyboard shortcuts.
   Archives and compressed files are compared as they are on disk, not unpacked. The Compare two
   texts window switches to it when a file opened on a side looks binary, and File → Compare
   with… does it for a file in the hex view. `bigtext-cli diff-bytes A B [-l]`.
-- **Compare folders** (File → Compare folders…, `Ctrl+Alt+D`, or **Compare folders…** on a folder
+- **Compare folders** (File → Comparison → Compare folders…, `Ctrl+Alt+D`, or **Compare folders…** on a folder
   in the side bar): two folders, and the list of names they do not agree about — different bytes,
   only in the first, only in the second, a folder where the other has a file, and names neither
   side could answer for. Names that match are counted and never listed, and a folder one side holds
@@ -560,7 +562,7 @@ keyboard shortcuts.
   ask whether a tree drifted. `--by size` is **Sizes only**, and `--csv` gives one row per name as
   `kind,path,size_a,size_b,files,bytes` — a folder leaves both size cells empty and the last two columns
   are what its subtree costs.
-- **Find duplicate files** (File → Find duplicate files…, `Ctrl+Alt+U`, or **Find duplicate files
+- **Find duplicate files** (File → Comparison → Find duplicate files…, `Ctrl+Alt+U`, or **Find duplicate files
   here** on a folder in the side bar): one folder and the names inside it that hold the same bytes,
   the groups that waste most first, each saying what giving the copies up frees. The listing answers
   what it can: a size that occurs once belongs to a file that is never read, and names whose size
@@ -578,7 +580,7 @@ keyboard shortcuts.
   `bigtext-cli dupes DIR` walks the same folder for a script, with the same floor and masks, and says
   on stderr what it could not see; `--csv` gives one row per name with the group's digest and size and
   a `keep` column, which is the row a sweep leaves alone.
-- **Rename files** (File → Rename files…, `Ctrl+Alt+R`, or **Rename these…** on a choice of rows in
+- **Rename files** (File → File in the system → Rename files…, `Ctrl+Alt+R`, or **Rename these…** on a choice of rows in
   the side bar): one rule over the chosen names, with every old name and its new one in the list before
   anything is written. Take out and Put in (with **Pattern** for a regular expression, `$1`…`$99` for
   its groups and `$$` for a dollar sign), Before and After, **Whole name** to include what follows the
@@ -594,7 +596,7 @@ keyboard shortcuts.
   three wrong names among two thousand are answered without losing the batch: the tick is held by the
   name the file has, so it stands where it was put across every rule tried and across the run that
   renamed the folder it sits in, and the count under the buttons keeps the omissions a hand chose apart
-  from the names the folder refused. **File → Undo the last rename** walks the batch back: the names a run
+  from the names the folder refused. **File → File in the system → Undo the last rename** walks the batch back: the names a run
   wrote are kept, each with the name the file stood under before, so the undo reaches a folder renamed a
   minute ago and a window closed since. Its moves go in the reverse order, so a file inside a folder the
   batch renamed comes out of it before the folder does, and the tabs and the folder view are carried the
@@ -615,7 +617,7 @@ keyboard shortcuts.
 - **Log tools**: a **level bar** above logs (ERROR / WARN / INFO / DEBUG lines in the filter view,
   F8 / Shift+F8 to the next / previous error); **Search → Time histogram** (Ctrl+Shift+H), a bar
   chart of lines and errors per second, minute, hour or day, click a bar to go there;
-  **File → Merge logs by time…**, several logs in timestamp order with each line labelled in its
+  **File → Convert data → Merge logs by time…**, several logs in timestamp order with each line labelled in its
   file's colour. Timestamps: ISO 8601 with time zones, Unix seconds / milliseconds, syslog,
   Apache, Java and .NET formats with AM/PM; hovering a Unix time shows it as a date.
 - **Follow an id**: request, trace, span and session ids on the caret's line (`request_id=…`,
@@ -659,11 +661,11 @@ keyboard shortcuts.
   as nginx's `$request_time`, is the request time), AWS Application and Classic Load Balancer
   logs, IIS logs (W3C extended: the `#Fields:` lines name the columns, also when they change in
   the middle of a file) and syslog (RFC 3164, also with RFC 3339 times as rsyslog writes them,
-  and RFC 5424) are recognised from their first lines. **File → Open log as table** splits such
+  and RFC 5424) are recognised from their first lines. **File → Convert data → Open log as table** splits such
   a log into a table with a column per field — method, URL, status, user agent, AWS's
   processing times, syslog's facility and severity — with access log times as ISO 8601, ready
   for sorting, statistics and pivots (`bigtext-cli convert FILE --to csv`).
-- **Log formats of your own** (File → Log formats…): a regular expression with a named group per
+- **Log formats of your own** (File → Convert data → Log formats…): a regular expression with a named group per
   column, such as `(?P<time>\S+ \S+) \[(?P<thread>[^\]]+)\] (?P<level>\w+)\s+(?P<msg>.*)` for an
   application's log. The window tries the pattern on the open log as it is typed — the mistake
   in it, the columns, how many of the first lines match and the first rows split into the
@@ -747,14 +749,14 @@ keyboard shortcuts.
   Delete, Enter and Tab change the text at all of them, and the arrows (by words with Ctrl)
   move them all.
 - **Matching brackets and tags** highlighted next to the caret; Ctrl+] jumps to the partner.
-  **View → Show spaces and tabs** shows them as `·` and `→` (on or off for code and for other
-  text separately); **View → Show line breaks and end of file** marks LF / CRLF / CR as `↓` / `↵` /
+  **View → Marks → Show spaces and tabs** shows them as `·` and `→` (on or off for code and for other
+  text separately); **View → Marks → Show line breaks and end of file** marks LF / CRLF / CR as `↓` / `↵` /
   `←` and the end of the file as `[EOF]`.
-- **JSON and XML**: **View → Structure** (Ctrl+Shift+J), an outline opened node by node (fine for a
+- **JSON and XML**: **View → View mode → Structure** (Ctrl+Shift+J), an outline opened node by node (fine for a
   root array of millions of items, or an XML element tree), jumping to a path like `$.items[1234].id`
   (or `/catalog/item[1234]/price`) and copying the
-  path at the caret; **View → Open JSON Lines as table**.
-- **Folding**: View → Folding ▸ Fold (Ctrl+Shift+{) folds the object, array or XML element at
+  path at the caret; **View → View mode → Open JSON Lines as table**.
+- **Folding**: View → View mode → Folding ▸ Fold (Ctrl+Shift+{) folds the object, array or XML element at
   the caret into one row with a "… 1,234 lines …" chip (a click opens it again); Fold all at
   level 1 or 2 folds a JSON document's values at that depth. The ranges are found in the
   background, so folding the root of a multi-GB array does not block.
@@ -770,7 +772,7 @@ keyboard shortcuts.
   `contains`, `~` (a regular expression), `exists` and `missing`, joined with `and`, `or`,
   `not` and parentheses (`and` binds tighter). A mistake is shown with the character it is at
   (`bigtext-cli query FILE -q …`, also as `jsonl`).
-- **SQL dump tables** (File → SQL dump tables…): a mysqldump (MySQL, MariaDB), a pg_dump in
+- **SQL dump tables** (File → Convert data → SQL dump tables…): a mysqldump (MySQL, MariaDB), a pg_dump in
   plain format or an SQLite `.dump`, read in one pass (about 1 GB a second): its tables with
   their rows (INSERT rows or COPY lines) and sizes, in the dump's order or largest first. A
   click goes to a table's CREATE TABLE. **Save this table as…** (or several checked tables as
@@ -815,7 +817,7 @@ keyboard shortcuts.
   `--head N`, `-o OUT`). Parquet and Arrow support is the `parquet` Cargo feature, on by
   default; a build without it says so when such a file opens.
 - **Convert**: a JSON array to JSON Lines and back, and logfmt (`key=value`) logs to a table
-  (File → Open log as table, `bigtext-cli convert`).
+  (File → Convert data → Open log as table, `bigtext-cli convert`).
 - **Check JSON** (Search): strict checking of a JSON document or of JSON Lines line by line, with
   the problems listed and clickable (`bigtext-cli validate`).
 - **Repair records in bulk**: `bigtext-cli repair TARGET --patches PATCH --in-place --key id`
@@ -1077,7 +1079,7 @@ keyboard shortcuts.
   read that is not a walk names every line of a ledger it could not parse instead of the first twenty. The
   counts it closes with and the exit code are the sample's own, and a `--patch-dir` cut holds the same patches
   either way, because the rounds carry the records rather than the report having room for them.
-  The window agrees: **File → Repair records from a patch file…** runs the same engine on the
+  The window agrees: **File → Comparison → Repair records from a patch file…** runs the same engine on the
   open document's own file, shows first what the patch would change (which records, which fields,
   before and after) and writes nothing until asked, then repairs through a temp file with a ledger
   beside the records and reads the file back. Its dialog picks several files at once, and **Add
@@ -1110,7 +1112,7 @@ keyboard shortcuts.
   is gone from the patches as well. It takes the file the ledger box names, so an undo is not where the
   road ends, a campaign's own ledger is enough to put an open document back, and the run it writes is
   itself undoable, because the ledger it read still holds what was there before.
-- **File → Reconcile a campaign against its ledgers…** is that walk behind a dialog rather than behind a
+- **File → Comparison → Reconcile a campaign against its ledgers…** is that walk behind a dialog rather than behind a
   command line: several ledgers are chosen at once, their rounds fold into one answer per records file, and
   every file the campaign names is given one of the four answers a campaign has — it holds what its rounds
   left, it says otherwise, it could not be read, it is not there — with the counts above the rows, because
@@ -1181,7 +1183,7 @@ keyboard shortcuts.
   **Header** menu switches the header row and sets the lines to skip and the quote (`"` or `'`).
 - **Freeze and hide columns** in tables (a header's right-click menu): frozen columns stay on the
   left while the rest scroll; hidden ones leave the view, not the file.
-- **Join tables** (File → Join tables…): the rows of one table with the matching rows of another,
+- **Join tables** (File → Convert data → Join tables…): the rows of one table with the matching rows of another,
   by a key column, as a new table (`bigtext-cli join`).
 - **Compare tables by key** (a column's menu → Compare table by this column…): two tables paired
   by a key whatever their row order; the rows changed (with the changed columns and
@@ -1199,13 +1201,13 @@ keyboard shortcuts.
   through the quoting rules, so a value with a comma inside it stays one field.
 - **Chart…** of a column: the distribution of its numbers, times or most frequent texts as bars
   under the table; a bar filters the rows to it.
-- **Check rows…** (a column's menu, or View → Check table rows…): every record with another field
+- **Check rows…** (a column's menu, or View → View mode → Check table rows…): every record with another field
   count, a stray or unclosed quote, a control character or text in a number column, listed under
   the table with its line; **Save rows…** writes them to a file.
 - **More table tools**: **Group rows by this column…** (counts, with sums of another column),
   **Filter rows by conditions…** (several conditions at once), and export as JSON, JSON Lines,
   Markdown or Excel (.xlsx).
-- **Folder side bar** (File → Open folder…, Ctrl+Shift+O; View → Side bar, Ctrl+Shift+E): a
+- **Folder side bar** (File → Open in another way → Open folder…, Ctrl+Shift+O; View → Side bar, Ctrl+Shift+E): a
   folder's files as a tree on the left, as in Sublime Text — folders first, names in natural
   order (`file2` before `file10`), each file's size, the open file and every chosen row marked. A
   click opens a file or expands a folder; a folder is read only when it is expanded, on a worker, so
@@ -1238,7 +1240,7 @@ keyboard shortcuts.
   kept with the session, and the folders are read again when BigText comes back to the front.
   Find in files starts in the open folder. `.git`, `.svn`, `.hg`, `.DS_Store` and `Thumbs.db`
   are hidden.
-- **Remote files and URLs** (File → Open remote file or URL…, Ctrl+Shift+U, or on the command
+- **Remote files and URLs** (File → Open in another way → Open remote file or URL…, Ctrl+Shift+U, or on the command
   line): `user@server:/var/log/app.log` or `ssh://user@server:2222/path` is read with the
   system's `ssh` and your keys or agent (no password prompts); `https://…` addresses over the
   web; and `s3://bucket/key` objects (see **Private S3 objects** below). **Read only what is
@@ -1270,7 +1272,7 @@ keyboard shortcuts.
   expired session token, no permission) and where the keys came from, never the keys. Profiles
   that sign in with AWS SSO, take on a role or get their keys from a program are not read, and
   the error says so. Investigation cases check their `s3://` sources the same way.
-- **Container and service logs** (File → Open container or service log…): a picker of
+- **Container and service logs** (File → Open in another way → Open container or service log…): a picker of
   **Docker** (or Podman) containers, also stopped ones, with their state; **Kubernetes** pods
   of the kubeconfig's contexts, with namespace, ready containers, status (CrashLoopBackOff in
   red) and restarts, a pod's container or all of them, and **its run before the last restart**

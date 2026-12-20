@@ -592,14 +592,14 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Drag onto a folder (side bar) | Move the row, or the whole choice; Alt+drag copies instead of moving |
 | F12 | Performance overlay (frame time, private memory, index size) |
 
-View → Hex view (File → Open in hex view… opens a file in it; there Shift+arrows or a drag
-select bytes and Ctrl+C copies them as hex), View → Follow (tail), View → Syntax highlighting,
-View → ANSI colours, View → Right-to-left text in reading order, File → Open recent,
-File → Compare with…, File → Compare folders…, File → Find duplicate files…, File → Rename files…, File → Repair records from a patch file…,
-File → Reopen with encoding, File → Line endings on save,
-File → Keep backup (.bak) on save, Edit → Read-only, Help → About.
+View → View mode → Hex view (File → Open in another way → Open in hex view… opens a file in it; there Shift+arrows or a drag
+select bytes and Ctrl+C copies them as hex), View → Follow file → Follow (tail), View → Appearance → Syntax highlighting,
+View → Appearance → ANSI colours, View → Marks → Right-to-left text in reading order, File → Open recent,
+File → Comparison → Compare with…, File → Comparison → Compare folders…, File → Comparison → Find duplicate files…, File → File in the system → Rename files…, File → Comparison → Repair records from a patch file…,
+File → Reopen with encoding, File → Save options → Line endings on save,
+File → Save options → Keep backup (.bak) on save, Edit → Read-only, Help → About.
 
-**File → Remember line counts of big files** (on by default) keeps the count of newlines per 64 KB
+**File → Save options → Remember line counts of big files** (on by default) keeps the count of newlines per 64 KB
 of a file of 8 MB or more, so that opening such a file again gives its exact line numbers at once
 instead of counting them a second time. The count is used only while the file still holds the bytes
 it was counted of; a file that was rewritten, grown or read with another encoding is counted again.
@@ -769,7 +769,7 @@ file is rewritten piece by piece in the rhythm the preview showed, and the resul
 the place of the old one — which, as with a sort of the same size, leaves no undo and wants the
 document saved to a file first.
 
-**View → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
+**View → Appearance → ANSI colours** is for a log a program coloured as it wrote it: the words take the red or
 the green the line asked for, and the escape sequences that asked for them stay on the screen,
 dimmed, so the letters keep their columns — the unprintable escape stands as the caret `cat -v`
 writes it with, so the line reads `^[31m` rather than hiding a byte. It is a way of *looking*, and
@@ -778,7 +778,7 @@ escapes** is the answer when the codes are the junk to get rid of — the words 
 stay and one undo brings the sequences back; `bigtext-cli transform --op ansi FILE -o OUT` does the
 same to a file, and `--op` there also takes `upper`, `lower`, `trim` and `tabs`.
 
-**File → Rename files…** (Ctrl+Alt+R) renames the rows chosen in the side bar — two of them or two
+**File → File in the system → Rename files…** (Ctrl+Alt+R) renames the rows chosen in the side bar — two of them or two
 thousand — and shows the whole plan before it touches the folder. *Take out* and *Put in* are the
 middle of a name: with **Pattern** off, *Take out* is the text itself and every place it occurs goes;
 with it on, *Put in* may write `$1` to `$99` for the groups of the match and `$$` for a dollar sign.
@@ -805,7 +805,7 @@ does not move a tick onto another file, and a run that renames a folder carries 
 inside it to the folder's new name. The count under the buttons keeps the files a hand left out apart
 from the names the folder refused; when the ticks have emptied the run, it says so.
 
-**File → Undo the last rename** takes the batch back. What a run wrote is remembered with the name each
+**File → File in the system → Undo the last rename** takes the batch back. What a run wrote is remembered with the name each
 file stood under before, so the command works after the window is closed and after the folder list has
 moved on; the names go back in the reverse order, which is what lets a file inside a folder the batch
 renamed return before the folder does. Nothing is asked per file, and nothing is half-done: every name
@@ -832,7 +832,7 @@ undo (Ctrl+Z); a bigger file is asked about first and then rewritten as a new fi
 of a cell's value the same way; the table goes to stdout or to `-o OUT`, and nothing matched is the
 exit code 1 with the column named on stderr.
 
-File → Repair records from a patch file… opens the window that answers before it writes (see
+File → Comparison → Repair records from a patch file… opens the window that answers before it writes (see
 [FEATURES.md](FEATURES.md)); its dialog picks several patch files, and **Add files…** joins more
 rounds to the list, which merge into one set of corrections as `--patches` does. **Verify the file**
 is the same question as `repair --verify`: what the records still fail to say, and which corrections
@@ -856,7 +856,7 @@ they found, which is the run no patch list can be: a field a round took out of a
 the patches too. It reads the file the ledger box names, so an undo is not where the road ends, and a
 ledger a campaign left behind is enough to put an open document back.
 
-File → Reconcile a campaign against its ledgers… asks the campaign, rather than one file, what its
+File → Comparison → Reconcile a campaign against its ledgers… asks the campaign, rather than one file, what its
 files say now: its ledgers are picked together, their rounds fold into one answer per records file, and
 each file is answered as holding what its rounds left, saying otherwise, not being readable, or not
 being there. A file that disagrees names the record, the field and the value on each side, so a hand edit

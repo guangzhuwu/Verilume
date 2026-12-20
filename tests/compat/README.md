@@ -50,7 +50,7 @@ and came out byte for byte the same; a newer fixture fed to an older release doe
 
 ## Found by these tests
 
-v0.4.0 to v0.6.0 saved View → Highlight as INI as `INI / TOML / YAML` in `fileopt=` lines
+v0.4.0 to v0.6.0 saved View → Appearance → Highlight as INI as `INI / TOML / YAML` in `fileopt=` lines
 (`state.txt` and sessions). v0.7.0 renamed it `INI / TOML`, and from then on the choice was
 dropped on reading. `extras::parse_file_opts` reads the old name as INI since 2026-11-24
 (`old_ini_highlighting_survives`).
