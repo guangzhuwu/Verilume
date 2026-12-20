@@ -35,6 +35,9 @@ pub enum Op {
     FillNumbers,
     /// Lines that hold nothing, or only spaces and tabs: UltraEdit's Delete Blank Lines.
     DropBlankLines,
+    /// All lines at once into one, a single space standing where each break was: the merge of
+    /// Notepad++ and UltraEdit that unwraps the paragraph a PDF paste broke every 80 characters.
+    MergeLines,
     TrimTrailing,
     /// ANSI escape sequences: the colour a log was written with, and the junk it leaves as text.
     StripAnsi,
@@ -60,7 +63,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Op; 31] = [
+    pub const ALL: [Op; 32] = [
         Op::SortAsc,
         Op::SortDesc,
         Op::SortNumeric,
@@ -76,6 +79,7 @@ impl Op {
         Op::ToggleCase,
         Op::FillNumbers,
         Op::DropBlankLines,
+        Op::MergeLines,
         Op::TrimTrailing,
         Op::StripAnsi,
         Op::TabsToSpaces,
@@ -111,6 +115,7 @@ impl Op {
             Op::ToggleCase => "Toggle case",
             Op::FillNumbers => "Renumber lines 1, 2, 3…",
             Op::DropBlankLines => "Remove blank lines",
+            Op::MergeLines => "Merge lines",
             Op::TrimTrailing => "Trim trailing whitespace",
             Op::StripAnsi => "Strip ANSI escapes",
             Op::TabsToSpaces => "Tabs to spaces",
@@ -163,6 +168,7 @@ impl Op {
                 | Op::CountWords
                 | Op::FillNumbers
                 | Op::DropBlankLines
+                | Op::MergeLines
         )
     }
 }
@@ -250,6 +256,21 @@ fn fill_lines(text: &str, next: &mut Option<i64>) -> String {
     let (lines, eol, trailing) = split_lines(text);
     let v: Vec<String> = lines.iter().map(|l| fill_number(l, next)).collect();
     join(&v, eol, trailing)
+}
+
+/// `Op::MergeLines` over a piece of text. The space before every line but the first is what
+/// stands for the break, so `first` carries across windows whether any line came before.
+fn merge_lines(text: &str, first: &mut bool) -> String {
+    let (lines, ..) = split_lines(text);
+    let mut out = String::with_capacity(text.len());
+    for l in lines {
+        if !*first {
+            out.push(' ');
+        }
+        out.push_str(l);
+        *first = false;
+    }
+    out
 }
 
 pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
@@ -371,6 +392,10 @@ pub fn apply(op: Op, text: &str, tab_width: usize) -> Result<String, String> {
             } else {
                 join(&v, eol, trailing)
             }
+        }
+        Op::MergeLines => {
+            // One space for every break, and no break left at the end: the text becomes a line.
+            lines.join(" ")
         }
         Op::TrimTrailing => join(
             &lines
@@ -691,6 +716,7 @@ impl Op {
                 | Op::TrimTrailing
                 | Op::FillNumbers
                 | Op::DropBlankLines
+                | Op::MergeLines
                 | Op::TabsToSpaces
                 | Op::SpacesToTabs
                 | Op::JsonPretty
@@ -762,6 +788,8 @@ fn text_op_window(
     let mut json: Option<JsonFormatter> = None;
     // The series value Renumber carries from window to window, and the reason it needs whole lines.
     let mut series: Option<i64> = None;
+    // Whether the merged output has taken its first line yet, across windows.
+    let mut merged_first = true;
     let whole_lines = matches!(
         op,
         Op::TrimTrailing
@@ -769,6 +797,7 @@ fn text_op_window(
             | Op::SpacesToTabs
             | Op::FillNumbers
             | Op::DropBlankLines
+            | Op::MergeLines
     );
     let mut text_out = String::new();
     let mut pos = range.start;
@@ -855,6 +884,7 @@ fn text_op_window(
                 codec.encode(&text_out)
             }
             None if op == Op::FillNumbers => codec.encode(&fill_lines(&text, &mut series)),
+            None if op == Op::MergeLines => codec.encode(&merge_lines(&text, &mut merged_first)),
             None => codec.encode(&apply(op, &text, tab_width).map_err(bad)?),
         };
         out.write_all(&changed)?;
@@ -924,6 +954,42 @@ mod tests {
             "2\tdon't\n1\tx"
         );
         assert_eq!(apply(Op::CountWords, "!!!", 4).unwrap(), "");
+    }
+
+    #[test]
+    fn merging_lines_leaves_one_space_where_the_break_was() {
+        assert_eq!(apply(Op::MergeLines, "a\nb\nc\n", 4).unwrap(), "a b c");
+        assert_eq!(apply(Op::MergeLines, "a\r\nb\r\nc", 4).unwrap(), "a b c");
+        // The blank line stands as a line too: its break becomes a space like any other,
+        // so nothing but the breaks change. The last break is only there to be taken.
+        assert_eq!(apply(Op::MergeLines, "a\n\nb", 4).unwrap(), "a  b");
+        assert_eq!(apply(Op::MergeLines, "", 4).unwrap(), "");
+        assert_eq!(apply(Op::MergeLines, "only", 4).unwrap(), "only");
+    }
+
+    #[test]
+    fn merging_streams_window_for_window_exactly_as_apply() {
+        let src = "alpha\n\nbeta gamma\ndelta\nepsilon";
+        let want = apply(Op::MergeLines, src, 4).unwrap();
+        assert_eq!(want, "alpha  beta gamma delta epsilon");
+        let (_f, b) = buf(src.as_bytes());
+        // Windows a byte wide: every seam must carry the space it owes to the line before.
+        for window in [1, 2, 5, 11, 4096] {
+            let mut out = Vec::new();
+            text_op_window(
+                &b,
+                0..b.len(),
+                Op::MergeLines,
+                4,
+                &mut out,
+                &CancelToken::new(),
+                None,
+                window,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(String::from_utf8(out).unwrap(), want, "window {window}");
+        }
     }
 
     #[test]

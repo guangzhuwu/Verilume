@@ -108,6 +108,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("Reverse line order", "反转行顺序"),
     ("Renumber lines 1, 2, 3…", "行按 1、2、3… 重新编号"),
     ("Remove blank lines", "删除空行"),
+    ("Merge lines", "合并行"),
     ("Remove duplicate lines", "删除重复行"),
     ("UPPERCASE", "大写"),
     ("lowercase", "小写"),

@@ -111,6 +111,7 @@ pub static DE: &[(&str, &str)] = &[
     ("Reverse line order", "Zeilenreihenfolge umkehren"),
     ("Renumber lines 1, 2, 3…", "Zeilen mit 1, 2, 3… nummerieren"),
     ("Remove blank lines", "Leere Zeilen entfernen"),
+    ("Merge lines", "Zeilen zusammenfügen"),
     ("Remove duplicate lines", "Doppelte Zeilen entfernen"),
     ("UPPERCASE", "GROSSBUCHSTABEN"),
     ("lowercase", "kleinbuchstaben"),

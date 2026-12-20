@@ -63,8 +63,8 @@ bigtext-cli diff-dir A B [--by content|size] [--names '*.c;*.h'] [-i] [--hidden]
 bigtext-cli only-in A B [-t] [--mask RE]                       lines of A nowhere in B
 bigtext-cli diff-table A B --on COL                            tables compared by key
 bigtext-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT]   JSON Lines records compared by key
-bigtext-cli sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]] FILE / uniq [-c] FILE    any size, temp runs; -k by column
-bigtext-cli transform --op upper|lower|title|toggle|numbers|noblanks|trim FILE  text ops, streamed
+bigtext-cli sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]] FILE / uniq [-c] FILE / words FILE    any size, temp runs; -k by column; words gives count word
+bigtext-cli transform --op upper|lower|title|toggle|numbers|noblanks|merge|trim FILE  text ops, streamed
 bigtext-cli hash FILE... [--algo sha256|all]           the SHA-2 digests, as shasum writes them
 bigtext-cli format FILE [--style pretty|minify]                JSON formatting, streamed
 bigtext-cli stats FILE...                                      size, lines, encoding, first/last time

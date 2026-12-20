@@ -111,6 +111,7 @@ pub static ES: &[(&str, &str)] = &[
     ("Reverse line order", "Invertir el orden de las líneas"),
     ("Renumber lines 1, 2, 3…", "Renumerar líneas 1, 2, 3…"),
     ("Remove blank lines", "Quitar líneas en blanco"),
+    ("Merge lines", "Combinar líneas"),
     ("Remove duplicate lines", "Quitar líneas duplicadas"),
     ("UPPERCASE", "MAYÚSCULAS"),
     ("lowercase", "minúsculas"),

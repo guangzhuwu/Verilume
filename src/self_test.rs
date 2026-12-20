@@ -18047,6 +18047,72 @@ r-2
             }),
         );
         s(
+            "text: merging lines puts one space where every break was, undo back",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use bigtext::textops::Op;
+                let name = "merge.txt";
+                let fixture = "one\n  two\n\nthree";
+                let want = "one   two  three";
+                // A failing mark must still hand the later steps back a screen without this tab,
+                // or they measure their own work on the wrong document.
+                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                    if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    leave(app, c.file(name).as_path());
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    // Nothing selected: the whole document is merged into its one line.
+                    app.run(&ctx, Cmd::Text(Op::MergeLines));
+                    c.mark = 2;
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if whole(app) != want {
+                        if c.over(Duration::from_secs(5)) {
+                            leave(app, c.file(name).as_path());
+                            return Step::Fail(format!("merge left {:?}", whole(app)));
+                        }
+                        return Step::Wait;
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 3;
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    let (t, groups) = (whole(app), doc(app).undo.len());
+                    if t != fixture || groups != 0 {
+                        if c.over(Duration::from_secs(5)) {
+                            leave(app, c.file(name).as_path());
+                            return Step::Fail(format!("merge undo left {t:?} in {groups} groups"));
+                        }
+                        return Step::Wait;
+                    }
+                }
+                let id = doc(app).id;
+                app.close_tab(id, true);
+                let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                check(
+                    error.is_none() && !confirm,
+                    format!("merge: error {error:?}, confirm {confirm}"),
+                )
+            }),
+        );
+        s(
             "text: sorting lines short to long puts the fewest characters first, undo back",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

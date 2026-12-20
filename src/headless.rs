@@ -295,11 +295,12 @@ COMMAND --help (or -h) prints only that command's part of this help;
         lowercased, and each stands as it is written: don't, state-of-the-art
         and 10,000 are one word apiece. Equal counts fall to the word that
         comes first in the alphabet, the way every tie does here.
-  transform --op upper|lower|title|toggle|numbers|noblanks|trim|ansi|tabs|untabs FILE [-o OUT]
+  transform --op upper|lower|title|toggle|numbers|noblanks|merge|trim|ansi|tabs|untabs FILE [-o OUT]
         The file in UPPERCASE or lowercase, with each word capitalised, every
         letter's case flipped, its line numbers filled as a series rising
-        from the first, blank lines dropped, trailing white space trimmed,
-        ANSI colour escapes removed, tabs as spaces or leading spaces as
+        from the first, blank lines dropped, all lines merged into one with a
+        single space for every break, trailing white space trimmed, ANSI
+        colour escapes removed, tabs as spaces or leading spaces as
         tabs (width 4), streamed.
   hash [--algo sha224|sha256|sha384|sha512|all] FILE...
         The SHA-2 digest of each file as the tools write it: the hex, two
@@ -5779,6 +5780,7 @@ fn cmd_transform(args: &[String], out: &mut dyn Write) -> Res<i32> {
         Some("title") => Op::TitleCase,
         Some("numbers") => Op::FillNumbers,
         Some("noblanks") => Op::DropBlankLines,
+        Some("merge") => Op::MergeLines,
         Some("toggle") => Op::ToggleCase,
         Some("trim") => Op::TrimTrailing,
         Some("tabs") => Op::TabsToSpaces,
@@ -5787,12 +5789,12 @@ fn cmd_transform(args: &[String], out: &mut dyn Write) -> Res<i32> {
         Some(o) => {
             return fail(format!(
                 "unknown --op {o} \
-                 (upper|lower|title|numbers|noblanks|toggle|trim|ansi|tabs|untabs)"
+                 (upper|lower|title|numbers|noblanks|merge|toggle|trim|ansi|tabs|untabs)"
             ))
         }
         None => {
             return fail(
-                "give --op upper|lower|title|numbers|noblanks|toggle|trim|ansi|tabs|untabs",
+                "give --op upper|lower|title|numbers|noblanks|merge|toggle|trim|ansi|tabs|untabs",
             );
         }
     };
@@ -10257,6 +10259,9 @@ mod tests {
             "hELLO\tWORLD  \nsECOND\n"
         );
         assert_eq!(run_args(&["transform", "--op", "sort", &t]).0, 2);
+        // Merge turns every break into a single space: the paragraph a paste broke up, whole.
+        // The spaces-only line keeps its own spaces between the breaks that became spaces.
+        assert_eq!(run_args(&["transform", "--op", "merge", &l]).1, "a     b");
         let j = file(&d, "j.json", b"{\"a\": [1, {\"b\": null}]}\n");
         assert_eq!(
             run_args(&["format", &j, "--style", "minify"]).1,

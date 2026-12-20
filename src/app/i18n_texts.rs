@@ -150,6 +150,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Reverse line order", "Обратный порядок строк", "Satrlar tartibini teskari qilish"],
     ["Renumber lines 1, 2, 3…", "Перенумеровать строки 1, 2, 3…", "Satrlarni 1, 2, 3… raqamlash"],
     ["Remove blank lines", "Удалить пустые строки", "Bo'sh satrlarni o'chirish"],
+    ["Merge lines", "Объединить строки", "Satrlarni birlashtirish"],
     ["Remove duplicate lines", "Удалить повторяющиеся строки", "Takroriy satrlarni o'chirish"],
     ["UPPERCASE", "ВЕРХНИЙ РЕГИСТР", "KATTA HARFLAR"],
     ["lowercase", "нижний регистр", "kichik harflar"],

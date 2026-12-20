@@ -237,13 +237,16 @@ keyboard shortcuts.
   sort lines (A→Z, Z→A, by leading number, by character count either way, or by one
   column through **Sort by column…**), reverse,
   remove duplicate lines, renumber the first number of each line as a series rising from the
-  first line's own, drop blank lines, UPPER, lower and toggled case, trim trailing whitespace,
+  first line's own, drop blank lines, merge all the lines into one with a single space for
+  every break (the
+  way to unwrap a PDF's paragraph), UPPER, lower and toggled case, trim trailing whitespace,
   tabs ↔ spaces, and JSON pretty-print / minify (token by
   token: key order, numbers and escapes stay as written; JSON Lines stay one value per line).
   Runs on a worker and is one undo step. Above 64 MB, case, renumbering, dropping blank
-  lines, trimming, tabs and JSON formatting stream through the whole file instead and replace
-  it on disk (optional `.bak`); the same code runs as `bigtext-cli transform --op` with one
-  of upper, lower, title, numbers, noblanks, trim, tabs or untabs, and `format --json`.
+  lines, merging, trimming, tabs and JSON formatting stream through the whole file instead
+  and replace it on disk (optional `.bak`); the same code runs as
+  `bigtext-cli transform --op` with one of upper, lower, title, numbers, noblanks,
+  merge, trim, tabs or untabs, and `format --json`.
 - **Sorting files of any size**: with nothing selected, Sort lines and Remove duplicate lines on a
   document over 64 MB sort it through temporary runs and a k-way merge and replace it on disk;
   **Count duplicate lines…** opens each line with its count, most frequent first, as a table.

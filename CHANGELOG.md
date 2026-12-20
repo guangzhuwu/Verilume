@@ -7,6 +7,12 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Merge lines** (**Edit → Text → Sort lines**, the right-click menu's same group): the whole
+  text becomes one line with a single space standing where every break was, Notepad++'s and
+  UltraEdit's remedy for the paragraph a PDF paste broke every 80 characters. Blank lines
+  contribute their nothing between the spaces like anywhere else, so only the breaks change.
+  It streams window by window, so a file of any size merges the same way it does in a
+  selection, and `transform --op merge` says the same in the shell.
 - **Count words…** (**Edit → Text → Sort lines**, the right-click menu's same group): the
   document's words — runs of letters and digits that may carry an apostrophe, a hyphen or a
   comma between digits inside, so `don't`, `state-of-the-art` and `10,000` are one word each
