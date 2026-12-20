@@ -17,7 +17,9 @@ All notable changes to BigText. Each release on
   letter you meant as text belongs to the group's name until `${1}` ends it, and a group that did
   not take part writes nothing, which leaves a marker waiting for the next character instead of
   spending it. A replacement with no marker in it is built exactly as it was, and one whose
-  markers hold no reference still costs one encoding for the whole run.
+  markers hold no reference still costs one encoding for the whole run. Only a regex search reads
+  them: asked of a plain-text search, `\u` and its kin stand for the text they were typed as, so a
+  replacement of `C:\Users` writes the folder and not `C:SERS`.
 - **Prefix and suffix on the lines** (**Edit → Text**, the right-click menu's Sort lines group):
   the text you type is written at the start and the end of the lines of the selection, or of the
   whole document, on every *nth* of them from the line you name — EditPad Pro's Block ▸

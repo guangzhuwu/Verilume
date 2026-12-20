@@ -106,8 +106,10 @@ fn group_text(caps: &Captures, hay: &[u8], index: Option<usize>, name: &str) -> 
 ///
 /// `\u` and `\l` change the next character, `\U` and `\L` everything to `\E`, and a `$` reference
 /// is the longest run of `[0-9A-Za-z_]` after it, so `$1a` names the group `1a` rather than the
-/// group `1` with an `a` after it; `${1}a` is how the second of those is written.
-fn split(raw: &str) -> Option<(Vec<Piece>, String)> {
+/// group `1` with an `a` after it; `${1}a` is how the second of those is written. With `markers`
+/// off, which is a replacement asked of a plain-text search, the five letters stand for themselves
+/// like any other escape, because `C:\Users` is a path and not a demand on the case.
+fn split(raw: &str, markers: bool) -> Option<(Vec<Piece>, String)> {
     let b = raw.as_bytes();
     let mut pieces: Vec<Piece> = Vec::new();
     let mut lit = String::new();
@@ -125,7 +127,7 @@ fn split(raw: &str) -> Option<(Vec<Piece>, String)> {
                     Some(b't') => lit.push('\t'),
                     Some(b'0') => lit.push('\0'),
                     Some(b'\\') => lit.push('\\'),
-                    Some(m @ (b'u' | b'l' | b'U' | b'L' | b'E')) => {
+                    Some(m @ (b'u' | b'l' | b'U' | b'L' | b'E')) if markers => {
                         i += 1;
                         marked = true;
                         flush(&mut pieces, &mut lit);
@@ -248,7 +250,7 @@ impl Template {
     }
 
     pub fn new(replacement: &str, regex_mode: bool) -> Template {
-        let (pieces, text) = match split(replacement) {
+        let (pieces, text) = match split(replacement, regex_mode) {
             Some((p, t)) => (Some(p), t),
             None => (None, unescape(replacement)),
         };
@@ -957,7 +959,7 @@ mod tests {
         // The text written around them, with nothing to match at all.
         assert_eq!(in_slice("x", &rex("x"), r"\uabc"), ("Abc".into(), 1));
         assert_eq!(in_slice("x", &rex("x"), r"\Uabc\Ede"), ("ABCde".into(), 1));
-        assert_eq!(in_slice("abc", &pat("b"), r"\ufoo"), ("aFooc".into(), 1));
+        assert_eq!(in_slice("abc", &rex("b"), r"\ufoo"), ("aFooc".into(), 1));
         // The escapes keep their own shape beside a marker, and a backslash that names nothing an
         // escape keeps the character after it, however many bytes that character is.
         assert_eq!(in_slice("x", &rex("x"), r"\u\\b"), ("\\b".into(), 1));
@@ -1012,5 +1014,22 @@ mod tests {
             .flat_map(|u| u.to_le_bytes())
             .collect();
         assert_eq!(replaced(&t, r"([a-z]+)", true, &tpl, 0..t.len()), want);
+    }
+
+    /// A replacement asked of a plain-text search keeps the backslashes typed into it: the markers
+    /// belong to the regex mode, and `C:\Users` is a folder rather than a demand on the case of
+    /// what follows it.
+    #[test]
+    fn a_plain_search_leaves_the_markers_alone() {
+        assert_eq!(
+            in_slice("x", &pat("x"), r"C:\Users"),
+            ("C:\\Users".into(), 1)
+        );
+        assert_eq!(in_slice("x", &pat("x"), r"\uabc"), ("\\uabc".into(), 1));
+        assert_eq!(in_slice("x", &pat("x"), r"a\Eb"), ("a\\Eb".into(), 1));
+        // The escapes that were always resolved stay resolved, marker letters or not.
+        assert_eq!(in_slice("x", &pat("x"), r"a\nb\\c"), ("a\nb\\c".into(), 1));
+        // A regex search is where the marker means what Perl makes it mean.
+        assert_eq!(in_slice("x", &rex("x"), r"\uabc"), ("Abc".into(), 1));
     }
 }
