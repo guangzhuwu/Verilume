@@ -80,6 +80,7 @@ pub mod patterns_window;
 pub mod pivot;
 pub mod portable;
 pub mod preview;
+pub mod print_ui;
 pub mod problems_panel;
 pub mod properties;
 pub mod quick_open;
@@ -587,6 +588,8 @@ pub struct BigTextApp {
     pub notice: Option<tasks::Notice>,
     pub marks: marks::MarksUi,
     pub export: export::ExportUi,
+    /// File → Print…: the sheet the last run was told to cut.
+    pub print: print_ui::PrintUi,
     pub csv: csv_tools::CsvUi,
     pub merge: merge_logs::MergeUi,
     /// Edit → Run command on selection.
@@ -1211,6 +1214,7 @@ impl BigTextApp {
             notice: None,
             marks: marks::MarksUi::default(),
             export: export::ExportUi::default(),
+            print: print_ui::PrintUi::default(),
             csv: csv_tools::CsvUi::default(),
             merge: merge_logs::MergeUi::default(),
             run_cmd: Default::default(),
@@ -3415,6 +3419,7 @@ impl eframe::App for BigTextApp {
             || self.switcher.is_some()
             || self.files.open
             || self.export.is_open()
+            || self.print.open
             || self.csv.rename.is_some()
             || self.palette.is_some()
             || self.quick_open.is_some()
@@ -3960,6 +3965,7 @@ impl eframe::App for BigTextApp {
         self.whats_new_ui(&ctx);
         self.marks_window(&ctx);
         self.export_windows(&ctx);
+        self.print_window(&ctx);
         self.csv_windows(&ctx);
         self.merge_window(&ctx);
         self.run_command_window(&ctx);

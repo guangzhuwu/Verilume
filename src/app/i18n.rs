@@ -247,6 +247,7 @@ mod tests {
         "app" / "ops.rs",
         "app" / "patterns_window.rs",
         "app" / "preview.rs",
+        "app" / "print_ui.rs",
         "app" / "log_report.rs",
         "app" / "log_sources.rs",
         "app" / "alerts.rs",

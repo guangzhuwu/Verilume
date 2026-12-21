@@ -1472,6 +1472,17 @@ keyboard shortcuts.
   the same where no Chinese font is installed and still hands its text back to be copied and
   searched. Such a face decides how many places fit across a sheet, which is why a serif Roman
   holds fewer than a terminal width, and a page tighter than its font is said rather than crowded.
+- **Printed pages in a window** (**File → Print…**, **Ctrl+Alt+Shift+P**): the same sheet with its
+  fields as boxes — the paper and **Landscape**, the margins in millimetres, the type size in
+  points, **Line numbers**, **Wrap long lines**, and the **Header** and **Footer** bands answering
+  `{file}`, `{page}`, `{pages}`, `{date}` and `{time}`. The line under them says what one page holds
+  while the fields are being typed (`A4 portrait: 80 places across, 52 rows down`), and the notice
+  says what was written. **Write it as** picks the file: **PDF** set in a real face (**Browse…**
+  names one whose shapes the document needs, since a Chinese file prints in a Chinese face or it
+  prints boxes), **HTML** for the browser to print, or **Plain text** with a form feed between the
+  pages. **Send it to the default printer** puts the sheet in the system's queue as well as in a
+  file, and a queue that refuses the job says so with the file it left behind. The document does not
+  change, and the run is a worker with the status bar's progress and Cancel.
 - **Your own commands, as another program's tools** (`bigtext-cli mcp`, or `bigtext --mcp`): the
   server side of the Model Context Protocol, revision `2026-07-28` with the older `initialize`
   handshake understood, spoken over the process's own standard input and output — so an agent in

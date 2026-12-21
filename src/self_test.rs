@@ -7486,6 +7486,79 @@ impl SelfTest {
             }),
         );
         s(
+            "Print: the document is cut into a PDF sheet of its own",
+            Box::new(|app, c| {
+                let sheet = c.file("levels.print.pdf");
+                if c.first() {
+                    let _ = std::fs::remove_file(&sheet);
+                    app.open_path(c.file("levels.log"));
+                    return Step::Wait;
+                }
+                if c.mark == 0 {
+                    if !wait_ready(app) {
+                        return Step::Wait;
+                    }
+                    app.print_to(Some(sheet.clone()));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !app.tasks.is_empty() || !sheet.exists() {
+                    return if c.waited() > Duration::from_secs(10) {
+                        Step::Fail("the sheet was never written".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let body = String::from_utf8_lossy(&std::fs::read(&sheet).unwrap_or_default())
+                    .into_owned();
+                let declared = match body.find("/Count ") {
+                    Some(at) => body[at + 7..]
+                        .bytes()
+                        .take_while(u8::is_ascii_digit)
+                        .map(|b| (b - b'0') as usize)
+                        .fold(0, |n, d| n * 10 + d),
+                    None => 0,
+                };
+                let pages = body.matches("/Type /Page ").count();
+                check(
+                    body.starts_with("%PDF-1.") && declared == pages && declared == 1,
+                    format!("{} bytes, {pages} pages", body.len()),
+                )
+            }),
+        );
+        s(
+            "Print window: the command opens the sheet and Escape closes it",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 0 {
+                    if !wait_ready(app) {
+                        return Step::Wait;
+                    }
+                    app.run(&ctx, Cmd::Print);
+                    if !app.print.open {
+                        return Step::Fail("the command left the window shut".into());
+                    }
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if app.print.open {
+                    if c.waited() > Duration::from_secs(3) {
+                        app.print = Default::default();
+                        return Step::Fail("Escape left the window open".into());
+                    }
+                    c.key(Key::Escape, NONE);
+                    return Step::Wait;
+                }
+                // The step's own window must not outlive it: the steps after drive the text, and a
+                // modal standing over it takes their keys.
+                app.print = Default::default();
+                Step::Next
+            }),
+        );
+        s(
             "compare files (streaming diff)",
             Box::new(|app, c| {
                 if c.first() {

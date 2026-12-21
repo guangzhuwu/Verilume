@@ -196,6 +196,10 @@ impl BigTextApp {
             self.dupes.busy = false;
             self.dupes.task = None;
         }
+        if self.print.task == Some(id) {
+            self.print.busy = false;
+            self.print.task = None;
+        }
         if self.ren.task == Some(id) {
             self.ren.busy = None;
             self.ren.task = None;
@@ -354,10 +358,11 @@ impl BigTextApp {
         if let Some(p) = reveal {
             self.shell_file(&p, super::shell::ShellAction::Reveal);
         }
-        // A spreadsheet opens in the spreadsheet app.
+        // A spreadsheet opens in the spreadsheet app and a printed sheet in the viewer, because
+        // both are documents this one is not: text of their own opened as text reads as garbage.
         if let Some(p) = open {
             if p.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("xlsx"))
+                .is_some_and(|e| e.eq_ignore_ascii_case("xlsx") || e.eq_ignore_ascii_case("pdf"))
             {
                 self.shell_file(&p, super::shell::ShellAction::Default);
             } else {

@@ -27,6 +27,19 @@ All notable changes to BigText. Each release on
   text back to be copied and searched. The columns are counted from that face rather than from a
   terminal's 0.6 em, which is why a serif Roman holds fewer places across a sheet than a monospace
   one, and a sheet tighter than its font says so instead of crowding the letters unannounced.
+- **The same sheet from a window** (**File → Print…**, **Ctrl+Alt+Shift+P**): the paper and its
+  direction, the margins in millimetres and the type size in points, the line numbers and the
+  wrapping, and the **Header** and **Footer** bands answering `{file}`, `{page}`, `{pages}`,
+  `{date}` and `{time}` — the fields of the command as boxes, with how much of the document a page
+  holds answered while they are being typed (`A4 portrait: 80 places across, 52 rows down`) rather
+  than after the fact. **Write it as** chooses what the run makes: a PDF set in a real face, with
+  **Font** naming one whose shapes the document needs (a Chinese file prints in a Chinese face or
+  it prints boxes), a print-ready HTML file, or plain text with a form feed between the pages.
+  **Send it to the default printer** is the sheet going to the queue as well — `lp` on macOS and
+  wherever CUPS answers, `lpr` where it does not, the file type's own print verb on Windows — and
+  because a queue can refuse a job the notice then names the file that was written rather than
+  leaving a person to guess where the page went. Everything goes through a worker with the status
+  bar's progress and Cancel, and a run that is cancelled leaves no file behind.
 - **BigText's own commands are tools another program can call** (`bigtext-cli mcp`, `bigtext
   --mcp`): the server side of the Model Context Protocol, revision `2026-07-28` with the older
   `initialize` handshake understood, over the process's standard input and output. The reason an

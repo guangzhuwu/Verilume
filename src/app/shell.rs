@@ -15,6 +15,8 @@ pub enum ShellAction {
     Terminal,
     /// The file in the program the system opens it with.
     Default,
+    /// The file through the queue the system prints from.
+    Print,
 }
 
 fn folder_of(path: &Path) -> PathBuf {
@@ -55,11 +57,34 @@ pub fn command(action: ShellAction, path: &Path) -> Command {
             c.arg("url.dll,FileProtocolHandler").arg(shown);
             c
         }
+        ShellAction::Print => {
+            // The print verb of the file type's own handler, which is the quiet print a queue
+            // wants. Single quotes take the doubled kind, so a name with one still reaches it.
+            let mut c = Command::new("powershell.exe");
+            c.args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &format!(
+                    "Start-Process -FilePath '{}' -Verb Print",
+                    shown.replace('\'', "''")
+                ),
+            ]);
+            c
+        }
     }
 }
 
 #[cfg(target_os = "macos")]
 pub fn command(action: ShellAction, path: &Path) -> Command {
+    // CUPS comes with macOS, and its command takes the file itself rather than the window the
+    // viewer would open on it.
+    if action == ShellAction::Print {
+        let mut c = Command::new("lp");
+        c.arg("--").arg(path);
+        return c;
+    }
     let mut c = Command::new("open");
     match action {
         ShellAction::Reveal if path.exists() => c.arg("-R").arg(path),
@@ -70,9 +95,19 @@ pub fn command(action: ShellAction, path: &Path) -> Command {
             .args(["-a", "Terminal"])
             .arg(folder_of(path))
             .current_dir(folder_of(path)),
-        ShellAction::Default => c.arg(path),
+        ShellAction::Default | ShellAction::Print => c.arg(path),
     };
     c
+}
+
+/// Where a queue command lives on this system's `PATH`.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn print_program() -> &'static str {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if std::env::split_paths(&path).any(|dir| dir.join("lp").is_file()) {
+        return "lp";
+    }
+    "lpr"
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -95,6 +130,17 @@ pub fn command(action: ShellAction, path: &Path) -> Command {
         }
         ShellAction::Default => {
             let mut c = Command::new("xdg-open");
+            c.arg(path);
+            c
+        }
+        ShellAction::Print => {
+            // `lp` names the queue it took the job; `lpr` is the older command a system without
+            // CUPS' wrapper still answers to, and it has no option terminator of its own.
+            let prog = print_program();
+            let mut c = Command::new(prog);
+            if prog == "lp" {
+                c.arg("--");
+            }
             c.arg(path);
             c
         }
@@ -260,6 +306,7 @@ impl BigTextApp {
                     tr("Could not open a terminal (set the TERMINAL variable to yours)")
                 }
                 ShellAction::Default => tr("Could not open the file with its default app"),
+                ShellAction::Print => tr("Could not send the file to the printer"),
             };
             self.error = Some(format!("{what}: {e}"));
         }
@@ -289,6 +336,20 @@ mod tests {
         let gone = argv(&command(ShellAction::Reveal, &dir.path().join("gone.log")));
         let term = command(ShellAction::Terminal, &f);
         assert_eq!(term.get_current_dir(), Some(dir.path()));
+        // The queue command is only ever named here; a test that ran it would print a page.
+        let (pprog, pargs) = argv(&command(ShellAction::Print, &f));
+        if cfg!(windows) {
+            assert_eq!(pprog, "powershell.exe");
+            assert!(
+                pargs
+                    .iter()
+                    .any(|a| a.contains("-Verb Print") && a.contains("Start-Process -FilePath")),
+                "{pargs:?}"
+            );
+        } else {
+            assert!(["lp", "lpr"].contains(&pprog.as_str()), "{pprog}");
+            assert_eq!(pargs.last().map(Path::new), Some(f.as_path()));
+        }
         if cfg!(windows) {
             assert_eq!(
                 (prog.as_str(), args[0].as_str()),

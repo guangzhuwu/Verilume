@@ -37,6 +37,8 @@ pub enum Cmd {
     /// Ctrl+1 … Ctrl+9.
     GotoTab(u8),
     Exit,
+    /// File → Print…: the sheet, cut on a worker into a file or a print queue.
+    Print,
     ExportLines,
     SaveSelection,
     ShareSafely,
@@ -278,6 +280,13 @@ const CTRL_ALT: Modifiers = Modifiers {
     mac_cmd: false,
     command: true,
 };
+const CTRL_ALT_SHIFT: Modifiers = Modifiers {
+    alt: true,
+    ctrl: false,
+    shift: true,
+    mac_cmd: false,
+    command: true,
+};
 
 impl Cmd {
     /// The multiple-cursor commands, as the menus list them.
@@ -312,7 +321,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 186] = [
+    pub const ALL: [Cmd; 187] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -331,6 +340,7 @@ impl Cmd {
         Cmd::NextTabBar,
         Cmd::PrevTabBar,
         Cmd::Exit,
+        Cmd::Print,
         Cmd::ExportLines,
         Cmd::SaveSelection,
         Cmd::ShareSafely,
@@ -562,6 +572,7 @@ impl Cmd {
                 "Tab 1", "Tab 2", "Tab 3", "Tab 4", "Tab 5", "Tab 6", "Tab 7", "Tab 8", "Last tab",
             ][(n.clamp(1, 9) - 1) as usize],
             Cmd::Exit => "Exit",
+            Cmd::Print => "Print…",
             Cmd::ExportLines => "Export lines…",
             Cmd::SaveSelection => "Save selection as…",
             Cmd::ShareSafely => "Share safely…",
@@ -761,6 +772,7 @@ impl Cmd {
             | Cmd::NextTab
             | Cmd::PrevTab
             | Cmd::Exit
+            | Cmd::Print
             | Cmd::ExportLines
             | Cmd::SaveSelection
             | Cmd::ShareSafely
@@ -981,6 +993,9 @@ impl Cmd {
             ),
             Cmd::NavBack => key(Modifiers::ALT, Key::ArrowLeft),
             Cmd::NavForward => key(Modifiers::ALT, Key::ArrowRight),
+            // The print sheet takes the third hand: Ctrl+P, Ctrl+Shift+P and Ctrl+Alt+P are the
+            // goto, the palette and the preview here, and none of them gives way.
+            Cmd::Print => key(CTRL_ALT_SHIFT, Key::P),
             Cmd::GotoFile => key(CTRL, Key::P),
             Cmd::GotoSymbol => key(CTRL, Key::R),
             Cmd::GotoLine => key(CTRL, Key::G),
@@ -1267,6 +1282,7 @@ impl BigTextApp {
                 }
             }
             Cmd::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Cmd::Print => self.open_print(),
             Cmd::ExportLines => self.open_export_lines(),
             Cmd::SaveSelection => self.save_selection_as(),
             Cmd::ShareSafely => self.open_share(),
@@ -1803,6 +1819,7 @@ impl BigTextApp {
             Cmd::ColumnarInfo => d.is_some_and(|d| d.columnar.is_some()),
             Cmd::Fold => self.foldable(),
             Cmd::RunCommand => d.is_some_and(|d| d.is_ready()),
+            Cmd::Print => d.is_some_and(|d| d.is_ready()),
             // A copy still being unpacked stays read-only.
             Cmd::ReadOnly => d.is_none_or(|d| d.growing.is_none()),
             Cmd::FoldAll1 | Cmd::FoldAll2 => {
@@ -2112,6 +2129,7 @@ impl BigTextApp {
                 ui.separator();
                 group(&groups, ui, "Export", |ui| {
                     for c in [
+                        Cmd::Print,
                         Cmd::ExportLines,
                         Cmd::SaveSelection,
                         Cmd::ShareSafely,
