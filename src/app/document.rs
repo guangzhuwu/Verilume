@@ -811,6 +811,19 @@ impl Document {
         self.view.anchor != self.view.caret
     }
 
+    /// The text a tool over whole lines works on: the selection when there is one, and the whole
+    /// document from its first writable line when the caret sits on nothing. Line tools such as the
+    /// column sort and the prefix and suffix pass read and write this, so the lines their
+    /// dialogs show are the lines their buttons change.
+    pub fn selection_or_all(&self) -> std::ops::Range<u64> {
+        let (s, e) = self.selection();
+        if s == e {
+            self.min_caret()..self.buf.len()
+        } else {
+            s..e
+        }
+    }
+
     /// The block a search is confined to while the find bar's `Sel` toggle stands: the region that
     /// was selected when it was set, and not whatever the caret sits on now — the step keys select
     /// the match they found, which would otherwise narrow the block to that single match. A click

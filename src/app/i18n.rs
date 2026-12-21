@@ -245,6 +245,7 @@ mod tests {
         "app" / "only_in.rs",
         "app" / "ops.rs",
         "app" / "patterns_window.rs",
+        "app" / "preview.rs",
         "app" / "log_report.rs",
         "app" / "log_sources.rs",
         "app" / "alerts.rs",

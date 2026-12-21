@@ -1122,6 +1122,26 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **The line dialogs previewed fewer lines than their button changed**: *Sort lines by column* and
+  *Add prefixes and suffixes* each promise that the table on the screen is the text the write
+  leaves behind, and each kept its own copy of what that text is — which bytes the selection
+  covers, how far a 64 KB window reads, where a line is cut so the last row shown is not half a
+  record. Two copies drift, and this one had: the cut ran whenever the text ended inside a line,
+  which is wrong where the person selected as far as the middle of that line, because the button
+  writes exactly as far. A selection of `two\nthree` therefore listed one line and dressed two, so
+  the dialog understated its own change by the line the caret sat in. The rule is told once now:
+  the range a line tool works on is `Document::selection_or_all`, and `src/app/preview.rs` reads
+  the first 64 KB of it and keeps whole lines only where that window ends inside one, then pairs
+  and draws the two columns. Both dialogs gave up their copies of the reading, the budget, the
+  cut, the column width and the grid, which is how the next line tools inherit the promise rather
+  than re-making it. Five unit tests hold the seam, and a self-test step of four marks holds the
+  dialogs to it: the middle two lines selected, what the button writes, what the undo gives back,
+  nothing selected, and a document whose three lines overflow the window. Taking the cut out turns
+  the whole-line test red; making it unconditional reads `["two"]` for a change of two lines, which
+  is the defect's own shape; ignoring the selection lists all four lines rather than the two;
+  always writing `s..e` leaves a caret on nothing previewing nothing at all; and no cut at all
+  draws a third of a long line as if it were a whole one. The library counts 850 passed with 7
+  ignored, the binary 231, and the interface self-test 429 passed, none failed, 45 skipped.
 - **A rule typed over a big batch walked the folders on the frame that took the letter**: the
   preview is what a batch of names is answered by, so *Rename files…* rebuilt it whenever a letter
   moved, and a rebuilding walks the folders the names sit in to say which places are taken — 38 to

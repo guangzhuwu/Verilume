@@ -78,6 +78,7 @@ pub mod ops;
 pub mod patterns_window;
 pub mod pivot;
 pub mod portable;
+pub mod preview;
 pub mod problems_panel;
 pub mod properties;
 pub mod quick_open;

@@ -20457,6 +20457,146 @@ r-2
             }),
         );
         s(
+            "text: the line dialogs preview and write the selection they were given, and the whole \
+             document when the caret sits on nothing",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let name = "line-scope.txt";
+                let fixture = "one\ntwo\nthree\nfour\n";
+                let dressed = "one\n> two\n> three\nfour\n";
+                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                    if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                    app.affix = Default::default();
+                };
+                let lines_of = |app: &BigTextApp| -> (Vec<String>, Vec<String>) {
+                    // The left column of each dialog: both read it through one seam, so a rule kept
+                    // in only one of them would show up here as two answers instead of one.
+                    (
+                        app.affix_preview()
+                            .iter()
+                            .map(|(b, _)| b.clone())
+                            .collect(),
+                        app.sort_preview().iter().map(|(b, _)| b.clone()).collect(),
+                    )
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    leave(app, c.file(name).as_path());
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    app.run(&ctx, Cmd::AffixLines);
+                    if !app.affix.open {
+                        return Step::Fail("the command left the dialog shut".into());
+                    }
+                    app.affix.before = "> ".into();
+                    app.affix.after = String::new();
+                    app.affix.every = 1;
+                    app.affix.start = 1;
+                    // The middle two lines, whole: what the dialog shows is these two, and what its
+                    // button writes is these two and not the header or the tail.
+                    doc(app).select(4, 13);
+                    let want = vec!["two".to_string(), "three".to_string()];
+                    let (affix, sort) = lines_of(app);
+                    if affix != want || sort != want {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!(
+                            "the preview of a selection said {affix:?} and {sort:?}, want {want:?}"
+                        ));
+                    }
+                    let after = app
+                        .affix_preview()
+                        .iter()
+                        .map(|(_, a)| a.clone())
+                        .collect::<Vec<_>>();
+                    if after != vec!["> two".to_string(), "> three".to_string()] {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!("the affix preview said {after:?}"));
+                    }
+                    app.add_affixes();
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if whole(app) != dressed {
+                        if c.over(Duration::from_secs(10)) {
+                            leave(app, c.file(name).as_path());
+                            let got = whole(app);
+                            return Step::Fail(format!("the affixes on a selection left {got:?}"));
+                        }
+                        return Step::Wait;
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    let (t, groups) = (whole(app), doc(app).undo.len());
+                    if t != fixture || groups != 0 {
+                        if c.over(Duration::from_secs(5)) {
+                            leave(app, c.file(name).as_path());
+                            return Step::Fail(format!("undo left {t:?} in {groups} groups"));
+                        }
+                        return Step::Wait;
+                    }
+                    // Nothing selected now: the lines are the document's own, all four of them.
+                    doc(app).select(0, 0);
+                    let (affix, sort) = lines_of(app);
+                    let whole = fixture.lines().map(str::to_string).collect::<Vec<_>>();
+                    if affix != whole || sort != whole {
+                        leave(app, c.file(name).as_path());
+                        app.sort_col = Default::default();
+                        return Step::Fail(format!(
+                            "collapsed preview {affix:?} and {sort:?}, want {whole:?}"
+                        ));
+                    }
+                    // A document whose lines are longer than the window the preview reads: the line
+                    // the window stopped inside is a line the button dresses whole, so the
+                    // dialog shows the lines it has all of rather than a piece as if it were one.
+                    let long = "line-scope-long.txt";
+                    let row = |tag: char| format!("{tag}{}", "x".repeat(30_000));
+                    let bytes = format!("{}\n{}\n{}\n", row('a'), row('b'), row('c'));
+                    std::fs::write(c.file(long), &bytes).ok();
+                    let id = doc(app).id;
+                    app.close_tab(id, true);
+                    app.open_path(c.file(long));
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if !wait_ready(app) {
+                        return Step::Wait;
+                    }
+                    let rows = app.affix_preview().len();
+                    let id = doc(app).id;
+                    app.close_tab(id, true);
+                    app.affix = Default::default();
+                    app.sort_col = Default::default();
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    return check(
+                        rows == 2 && error.is_none() && !confirm,
+                        format!("the window left {rows} lines of 3, error {error:?}, confirm \
+                                {confirm}"),
+                    );
+                }
+                Step::Fail(format!("mark {}", c.mark))
+            }),
+        );
+        s(
             "search: replace all in every tab rewrites the tabs that take edits once, gives each its own undo, and passes over the ones that do not",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

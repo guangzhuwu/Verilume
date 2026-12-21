@@ -7,13 +7,9 @@
 use bigtext::extsort::{Key, SortSpec};
 
 use super::i18n::tr;
+use super::preview;
 use super::text_tools::Job;
 use super::{form, BigTextApp};
-
-/// Lines shown in the preview, which is enough to recognise a listing by.
-const PREVIEW_LINES: usize = 12;
-/// Bytes read for it, so that a document of long lines still gives the lines above.
-const PREVIEW_BYTES: u64 = 64 * 1024;
 
 /// The separators offered as buttons: the ones a machine writes between fields.
 pub const SEPS: [char; 5] = [',', ';', '\t', '|', ' '];
@@ -91,11 +87,6 @@ impl SortColUi {
     }
 }
 
-/// The lines `text` has, up to what the preview can show.
-fn head(text: &str) -> Vec<&str> {
-    text.lines().take(PREVIEW_LINES).collect()
-}
-
 impl BigTextApp {
     pub(crate) fn open_sort_column(&mut self) {
         let ui = &mut self.sort_col;
@@ -107,50 +98,17 @@ impl BigTextApp {
     /// What the person is sorting: the selection, or the whole document with nothing in it.
     fn sort_range(&self) -> Option<std::ops::Range<u64>> {
         let d = self.docs.get(self.active)?;
-        let (s, e) = d.selection();
-        Some(if s == e {
-            d.min_caret()..d.buf.len()
-        } else {
-            s..e
-        })
+        Some(d.selection_or_all())
     }
 
     /// The lines before and after, of the first bytes of what is being sorted, so that the order the
     /// dialog will write is the order on the screen when Apply is pressed.
     pub(crate) fn sort_preview(&self) -> Vec<(String, String)> {
-        let Some(range) = self.sort_range() else {
-            return Vec::new();
-        };
         let Some(d) = self.docs.get(self.active) else {
             return Vec::new();
         };
-        let Some(bytes) = d
-            .buf
-            .read(range.start..(range.start + PREVIEW_BYTES).min(range.end))
-        else {
-            return Vec::new();
-        };
-        // Cut at a whole line so that the last one shown is not half of a record.
-        let text = d.buf.codec.decode_lossy(&bytes);
-        let cut = text
-            .rfind('\n')
-            .filter(|i| *i + 1 < text.len())
-            .map(|i| i + 1);
-        let text = match cut {
-            Some(i) => text[..i].to_string(),
-            None => text,
-        };
         let spec = self.sort_col.spec();
-        let sorted = bigtext::textops::sort_lines_by(&text, &spec);
-        let (before, after) = (head(&text), head(&sorted));
-        (0..before.len().max(after.len()))
-            .map(|i| {
-                (
-                    before.get(i).copied().unwrap_or("").to_string(),
-                    after.get(i).copied().unwrap_or("").to_string(),
-                )
-            })
-            .collect()
+        preview::before_after(d, |text| bigtext::textops::sort_lines_by(text, &spec))
     }
 
     pub(super) fn sort_column_window(&mut self, ctx: &egui::Context) {
@@ -230,25 +188,7 @@ impl BigTextApp {
                 if rows.is_empty() {
                     ui.weak(tr("Nothing to sort."));
                 } else {
-                    let scope = if selected {
-                        tr("Selection")
-                    } else {
-                        tr("Whole document")
-                    };
-                    ui.horizontal(|ui| {
-                        ui.weak(tr("Preview"));
-                        ui.weak(scope);
-                    });
-                    egui::Grid::new("sort-column-preview")
-                        .num_columns(2)
-                        .striped(true)
-                        .show(ui, |ui| {
-                            for (b, a) in rows.iter() {
-                                ui.label(egui::RichText::new(short(b)).monospace().weak());
-                                ui.label(egui::RichText::new(short(a)).monospace().strong());
-                                ui.end_row();
-                            }
-                        });
+                    preview::columns(ui, "sort-column-preview", &rows, selected);
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -280,13 +220,4 @@ impl BigTextApp {
         self.sort_col.open = false;
         self.change_text(Job::Column(spec), range);
     }
-}
-
-/// A line of the preview, kept to the width of the dialog.
-fn short(s: &str) -> String {
-    let mut out: String = s.chars().take(64).collect();
-    if out.chars().count() < s.chars().count() {
-        out.push('…');
-    }
-    out.replace('\t', " ")
 }
