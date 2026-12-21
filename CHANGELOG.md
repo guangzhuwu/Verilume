@@ -1078,6 +1078,29 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **The rename preview read the same order again on every frame**: settling a plan walks the rows to
+  say who claims what, and in walking them it finds the sequence a run has to take them in — the
+  answer that lets `a.txt` move to `b.txt` while `b.txt` is on its way to `c.txt`. That sequence was
+  thrown away at the end, and both callers read it back out of the rows they were handed: the
+  *Rename files…* window on every frame it drew the list, not only the frame a letter was typed
+  in, and `bigtext-cli rename` right after the plan. A plan is a `rename::Plan` now, the rows
+  with the order settled beside them, so the asking answers both halves once and hands both
+  over. Keeping them as one value is also the reason the window can be trusted: the two fields this
+  began as let a test write new rows over an order read from the old list, where the read of that
+  list then walked past its end. Cost, on the machine these numbers come from: 30.3 ms for an
+  asking that keeps its order against 36.7 ms for the asking with the order derived from the rows
+  again, over 20,000 names, and 2.8 against 3.4 ms at 2,000 — the 6 to 7 ms the bench's two runs
+  put between them is what `order` over 20,000 names measures on its own, 6.2 ms. At 500 names the
+  pair reads 1.0 against 1.3 ms, which is under what a run separates. The 424-step GUI suite ran
+  unseen six times across the change and passed every step each time; what it reports for the rename
+  batch over 2,000 names was the frame that asked the plan at 1.7 to 3.2 ms and its worst planning
+  frame at 6.4 to 11.6 ms, so inside the 16 ms a frame is given on every one of those runs. The
+  number of steps a report puts over that budget moved between 0 and 2 across them, the side bar's
+  expand the most often and otherwise a mouse drag, a delete banner and the tab list, never the
+  rename step. rustfmt and clippy over all targets without a word, 840 lib and 211 bin tests, the
+  release build. What is left of a keystroke is still the writing of 20,000 names and the
+  bookkeeping of who claims what, about 20 ms of it, so a batch that size is rebuilt off the
+  frame or not at all, which is the next thing.
 - **A rule asked the folder about every name it was given**: what the side bar's *Rename files…*
   window rebuilds on each letter typed is a plan, and a plan asked whether a place is taken by
   looking at each name where it would be written. Over 20,000 names the bench reads 40.3 ms of it

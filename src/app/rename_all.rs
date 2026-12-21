@@ -42,7 +42,10 @@ pub struct RenameUi {
     pub width: String,
     /// The names chosen when the window was opened: a plan is only ever about these.
     pub files: Vec<PathBuf>,
-    pub rows: Vec<Row>,
+    /// The answer to the rule as it stands: what each name would be called, and the sequence a run
+    /// takes them in. One asking makes both halves, so they are kept as one value — an order read
+    /// apart from the rows it was settled with says nothing about which list it came from.
+    pub plan: rename::Plan,
     /// The files left out of the run by hand, kept by the name they have rather than by the place in
     /// the list, because the list is read again whenever the rule is edited and a row would move under
     /// the tick. A file the run renames is not in here; a file the run leaves alone still is, so the
@@ -89,15 +92,17 @@ impl RenameUi {
         }
     }
 
-    /// The rows a run would carry out, which is every name the rule changes and the folder can take,
-    /// in the order that makes each name free before it is claimed, minus the ones ticked out by hand.
-    /// The order is read from the whole list on purpose: a name the batch refused because a rival of
-    /// itself wanted it stays refused when that rival is left out, because the folder is asked what it
-    /// holds now, and the rival is still standing in it.
+    /// The rows a run would carry out: every name the rule changes and the folder can take, in the
+    /// order that makes each name free before it is claimed, minus the ones ticked out by hand. The
+    /// order is the settled one: the plan looked at the whole list on purpose, so a name the batch
+    /// refused because a rival of itself wanted it stays refused when that rival is left out,
+    /// because the folder is asked what it holds now and the rival is still standing in it.
     pub(crate) fn todo(&self) -> Vec<usize> {
-        rename::order(&self.rows)
-            .into_iter()
-            .filter(|&i| !self.left_out(&self.rows[i].from))
+        self.plan
+            .at
+            .iter()
+            .copied()
+            .filter(|&i| !self.left_out(&self.plan.rows[i].from))
             .collect()
     }
 }
@@ -259,14 +264,14 @@ impl BigTextApp {
                     {
                         apply = true;
                     }
-                    ui.strong(self.rename_said(&self.ren.rows, &at));
+                    ui.strong(self.rename_said(&self.ren.plan.rows, &at));
                 });
                 ui.separator();
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let moved =
-                            self.rename_list(ui, &self.ren.rows, &font, base.as_deref(), &at);
+                            self.rename_list(ui, &self.ren.plan.rows, &font, base.as_deref(), &at);
                         for (from, in_run) in moved {
                             if !busy {
                                 self.ren.leave_out(&from, !in_run);
@@ -286,8 +291,9 @@ impl BigTextApp {
     /// under it. The folders of the batch are read once each to say what they hold, which is
     /// why a row can be refused for a name the batch does not move away — and why a rule typed
     /// over twenty thousand names asks for a quarter less than a look at each of them did. The
-    /// rows are kept rather than returned: a list of two thousand names is not something to
-    /// copy on every frame the window is drawn.
+    /// sequence the rows go in comes from the same asking and is kept with them, because the
+    /// window reads it on every frame it draws the list. The plan is kept rather than returned:
+    /// a list of two thousand names is not something to copy on every frame the window is drawn.
     fn rename_refresh(&mut self) {
         // A batch on a worker is a folder whose names are on their way: asking it what it holds
         // would draw a plan out of half the names arriving. The answer clears `seen`, so the list
@@ -297,7 +303,7 @@ impl BigTextApp {
         }
         let rule = self.ren.rule();
         if self.ren.seen.as_ref() != Some(&rule) {
-            self.ren.rows = rename::plan_on_disk(&rule, &self.ren.files);
+            self.ren.plan = rename::settled_on_disk(&rule, &self.ren.files);
             self.ren.seen = Some(rule);
         }
     }
@@ -431,7 +437,7 @@ impl BigTextApp {
         if at.is_empty() {
             return;
         }
-        let moves = planned(&self.ren.rows, &at);
+        let moves = planned(&self.ren.plan.rows, &at);
         self.start_moves(moves, false, Vec::new());
     }
 
@@ -742,15 +748,24 @@ mod tests {
         }
     }
 
+    /// The list a rebuilt rule leaves behind: the rows with the order that goes with them, which is
+    /// the pair `rename_refresh` writes and never one of the two on its own.
+    fn replan(ui: &mut RenameUi, rows: Vec<Row>) {
+        let at = rename::order(&rows);
+        ui.plan = rename::Plan { rows, at };
+    }
+
     fn plan() -> RenameUi {
-        RenameUi {
-            rows: vec![
+        let mut ui = RenameUi::default();
+        replan(
+            &mut ui,
+            vec![
                 row("a.txt", "x.txt"),
                 row("b.txt", "y.txt"),
                 row("c.txt", "z.txt"),
             ],
-            ..Default::default()
-        }
+        );
+        ui
     }
 
     /// A tick takes one file out of the run and leaves the order of the rest of them alone.
@@ -774,11 +789,11 @@ mod tests {
     fn a_tick_follows_the_file_into_the_next_rule() {
         let mut ui = plan();
         ui.skip.insert(PathBuf::from("c.txt"));
-        ui.rows = vec![row("c.txt", "q.txt"), row("a.txt", "w.txt")];
+        replan(&mut ui, vec![row("c.txt", "q.txt"), row("a.txt", "w.txt")]);
         assert_eq!(ui.todo(), vec![1]);
         // A rule that leaves the ticked file under its own name has nothing there to take out of the
         // run, and the tick that still stands on it costs the batch nothing.
-        ui.rows = vec![row("c.txt", "c.txt"), row("a.txt", "w.txt")];
+        replan(&mut ui, vec![row("c.txt", "c.txt"), row("a.txt", "w.txt")]);
         assert_eq!(ui.todo(), vec![1]);
     }
 }

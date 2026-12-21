@@ -10675,8 +10675,9 @@ r-2
                         }
                         Err(e) => Step::Fail(e),
                     },
-                    1 if app.ren.rows.len() == 5 => {
-                        let got: Vec<&str> = app.ren.rows.iter().map(|r| r.to.as_str()).collect();
+                    1 if app.ren.plan.rows.len() == 5 => {
+                        let got: Vec<&str> =
+                            app.ren.plan.rows.iter().map(|r| r.to.as_str()).collect();
                         let want = [
                             "photo 1-x.jpg",
                             "photo 2-x.jpg",
@@ -10689,6 +10690,7 @@ r-2
                         }
                         let refused: Vec<&str> = app
                             .ren
+                            .plan
                             .rows
                             .iter()
                             .filter(|r| r.why.is_some())
@@ -10705,7 +10707,9 @@ r-2
                         }
                         Step::Next
                     }
-                    _ if late => Step::Fail(format!("step {} rows {}", c.mark, app.ren.rows.len())),
+                    _ if late => {
+                        Step::Fail(format!("step {} rows {}", c.mark, app.ren.plan.rows.len()))
+                    }
                     _ => Step::Wait,
                 }
             }),
@@ -10750,7 +10754,7 @@ r-2
                         c.mark = 1;
                         Step::Wait
                     }
-                    1 if app.ren.rows.len() == NAMES => {
+                    1 if app.ren.plan.rows.len() == NAMES => {
                         let plan_ms = std::mem::take(&mut c.worst_app_ms);
                         // What the frame that answers Apply pays for the batch. The
                         // harness takes the step's own time out of a frame, so the call
@@ -10819,7 +10823,7 @@ r-2
                         }
                         Err(e) => Step::Fail(e),
                     },
-                    1 if app.ren.rows.len() == 5 => {
+                    1 if app.ren.plan.rows.len() == 5 => {
                         app.apply_rename_all();
                         c.mark = 2;
                         Step::Wait
@@ -10832,7 +10836,7 @@ r-2
                         let deep = root.join("docs-x").join("inner-x.md").is_file();
                         let tab = rename_tab(app, &Path::new("many").join("docs-x").join("inner-x.md"));
                         let listed = app
-                            .ren
+                            .ren.plan
                             .rows
                             .first()
                             .is_some_and(|r| r.from == root.join("photo 1-x.jpg"));
@@ -10863,7 +10867,9 @@ r-2
                         wipe(app);
                         check(busy.is_none(), "the run is still on its worker".to_string())
                     }
-                    _ if late => Step::Fail(format!("step {} rows {}", c.mark, app.ren.rows.len())),
+                    _ if late => {
+                        Step::Fail(format!("step {} rows {}", c.mark, app.ren.plan.rows.len()))
+                    }
                     _ => Step::Wait,
                 }
             }),
@@ -10882,7 +10888,7 @@ r-2
                         }
                         Err(e) => Step::Fail(e),
                     },
-                    1 if app.ren.rows.len() == 5 => {
+                    1 if app.ren.plan.rows.len() == 5 => {
                         // Two files stand out of the run: one by its own name, one from inside the
                         // folder the run renames, which is the case a tick kept by its old place in
                         // the folder would get wrong.
@@ -10892,7 +10898,7 @@ r-2
                         if at != [0, 2, 3] {
                             return Step::Fail(format!("run order {at:?}"));
                         }
-                        let said = app.rename_said(&app.ren.rows, &at);
+                        let said = app.rename_said(&app.ren.plan.rows, &at);
                         let want = format!(
                             "{}{}",
                             trf("{n} of {all} names change.", &[("n", "3"), ("all", "5")]),
@@ -10944,7 +10950,9 @@ r-2
                         wipe(app);
                         check(busy.is_none(), "the run is still on its worker".to_string())
                     }
-                    _ if late => Step::Fail(format!("step {} rows {}", c.mark, app.ren.rows.len())),
+                    _ if late => {
+                        Step::Fail(format!("step {} rows {}", c.mark, app.ren.plan.rows.len()))
+                    }
                     _ => Step::Wait,
                 }
             }),
@@ -10977,7 +10985,7 @@ r-2
                         }
                         Err(e) => Step::Fail(e),
                     },
-                    1 if app.ren.rows.len() == 5 => {
+                    1 if app.ren.plan.rows.len() == 5 => {
                         app.apply_rename_all();
                         c.mark = 2;
                         Step::Wait
@@ -11042,8 +11050,8 @@ r-2
                         c.mark = 4;
                         Step::Wait
                     }
-                    4 if app.ren.rows.len() == 5
-                        && app.ren.rows[0].from == root.join("photo 1.jpg") =>
+                    4 if app.ren.plan.rows.len() == 5
+                        && app.ren.plan.rows[0].from == root.join("photo 1.jpg") =>
                     {
                         // The list speaks of the names the folder holds now, which after the undo are
                         // the names the batch started from. Writing them again sets up the refusal.
@@ -11078,7 +11086,7 @@ r-2
                                 })
                                 .unwrap_or_default();
                             let rows: Vec<String> = app
-                                .ren
+                                .ren.plan
                                 .rows
                                 .iter()
                                 .map(|r| {
@@ -11119,7 +11127,7 @@ r-2
                     }
                     _ if late => {
                         wipe(app, &root);
-                        Step::Fail(format!("step {} rows {}", c.mark, app.ren.rows.len()))
+                        Step::Fail(format!("step {} rows {}", c.mark, app.ren.plan.rows.len()))
                     }
                     _ => Step::Wait,
                 }
@@ -11157,9 +11165,9 @@ r-2
                         Step::Wait
                     }
                     // Two names ask for one place: only one of them may be written.
-                    1 if app.ren.rows.len() == 2 => {
+                    1 if app.ren.plan.rows.len() == 2 => {
                         let at = app.ren.todo();
-                        let why = app.ren.rows[1].why.clone();
+                        let why = app.ren.plan.rows[1].why.clone();
                         if at != [0] || why != Some(Why::Clashes) {
                             return Step::Fail(format!("order {at:?}, second row {why:?}"));
                         }
@@ -11170,8 +11178,8 @@ r-2
                         Step::Wait
                     }
                     // The name is in the folder already and nothing in the batch gives it up.
-                    2 if app.ren.rows[0].why.is_some() => {
-                        let why = app.ren.rows[0].why.clone();
+                    2 if app.ren.plan.rows[0].why.is_some() => {
+                        let why = app.ren.plan.rows[0].why.clone();
                         let at = app.ren.todo();
                         if why != Some(Why::Exists) || !at.is_empty() {
                             return Step::Fail(format!("first row {why:?}, order {at:?}"));
@@ -11181,8 +11189,8 @@ r-2
                         Step::Wait
                     }
                     // A rule can write a place rather than a name, which is not a name at all.
-                    3 if app.ren.rows[0].why.is_some() => {
-                        let why = app.ren.rows[0].why.clone();
+                    3 if app.ren.plan.rows[0].why.is_some() => {
+                        let why = app.ren.plan.rows[0].why.clone();
                         let at = app.ren.todo();
                         if why != Some(Why::Illegal) || !at.is_empty() {
                             return Step::Fail(format!("first row {why:?}, order {at:?}"));
@@ -11194,8 +11202,8 @@ r-2
                         Step::Wait
                     }
                     // A pattern that cannot be read is said on every row rather than half applied.
-                    4 if app.ren.rows.iter().all(|r| r.why.is_some()) => {
-                        let why = app.ren.rows[0].why.clone();
+                    4 if app.ren.plan.rows.iter().all(|r| r.why.is_some()) => {
+                        let why = app.ren.plan.rows[0].why.clone();
                         let at = app.ren.todo();
                         if !matches!(why, Some(Why::Pattern(_))) || !at.is_empty() {
                             return Step::Fail(format!("rows {why:?}, order {at:?}"));
@@ -11204,7 +11212,7 @@ r-2
                         c.mark = 5;
                         Step::Wait
                     }
-                    5 if app.ren.rows.len() == 2 => {
+                    5 if app.ren.plan.rows.len() == 2 => {
                         app.apply_rename_all();
                         c.mark = 6;
                         Step::Wait
@@ -11212,7 +11220,8 @@ r-2
                     6 => {
                         let wrote = root.join("1.txt").is_file() && !root.join("a1.txt").exists();
                         let left = root.join("b1.txt").is_file() && root.join("taken.txt").is_file();
-                        let still = app.ren.rows.len() == 2 && app.ren.rows[1].why.is_some();
+                        let rows = &app.ren.plan.rows;
+                        let still = rows.len() == 2 && rows[1].why.is_some();
                         let busy = app.ren.busy;
                         let said = app.test_error();
                         // The one name that is written goes through a worker, and the list is
@@ -11238,7 +11247,7 @@ r-2
                     _ if late => Step::Fail(format!(
                         "step {} rows {:?}",
                         c.mark,
-                        app.ren.rows.iter().map(|r| r.why.clone()).collect::<Vec<_>>()
+                        app.ren.plan.rows.iter().map(|r| r.why.clone()).collect::<Vec<_>>()
                     )),
                     _ => Step::Wait,
                 }

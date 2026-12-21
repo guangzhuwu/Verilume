@@ -15,9 +15,10 @@
 //! a folder this batch renamed carries its contents along, so the next row is read against the place
 //! the earlier rename left rather than the one `plan` was asked about.
 //!
-//! Nothing here asks the user, and only [`plan_on_disk`] looks in a folder: the side bar's Rename
-//! files… window and `bigtext-cli rename` both draw what it found and hand the same [`order`] to
-//! their renames, so a name cannot mean one thing in the preview and another in the script.
+//! Nothing here asks the user, and only [`plan_on_disk`] and [`settled_on_disk`] look in a folder.
+//! The side bar's Rename files… window and `bigtext-cli rename` both draw what one such asking
+//! found: the rows with the [`order`] settled beside them, so a name cannot mean one thing in the
+//! preview and another in the script.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -311,20 +312,44 @@ fn expand(caps: &regex_automata::util::captures::Captures, stem: &str, with: &st
 /// are really in a folder, [`plan_on_disk`] answers the same question without a look per name; this
 /// form is the question with the answer handed over, which is how a plan can be reasoned about
 /// without a folder to make one in.
+///
+/// A caller about to write the batch wants the sequence too, and [`settled`] hands over the one it
+/// derived on the way to knowing which rows a ring leaves undone.
 pub fn plan(spec: &Spec, paths: &[PathBuf], held: &dyn Fn(&Path) -> bool) -> Vec<Row> {
+    settled(spec, paths, held).rows
+}
+
+/// A batch of names with the sequence its rows would be carried out in, both from one asking. The
+/// two are one value because one asking made them: rows kept apart from the order settled with them
+/// say nothing about which list that order was read from.
+#[derive(Default)]
+pub struct Plan {
+    /// What each file would be called, in the order given, with the reason it cannot.
+    pub rows: Vec<Row>,
+    /// Which rows a run takes and in what sequence. A row of `rows` that is not here is one a run
+    /// leaves: refused for a reason of its own, or reached by a ring that has no free end.
+    pub at: Vec<usize>,
+}
+
+/// [`plan`] with the sequence its rows go in, which is what a caller that goes on to rename needs;
+/// asked apart, the two halves walk the batch once each instead of once.
+pub fn settled(spec: &Spec, paths: &[PathBuf], held: &dyn Fn(&Path) -> bool) -> Plan {
     let re = match pattern(spec) {
         Ok(re) => re,
         Err(w) => {
             // Nothing can be said about any name until the pattern can be read, so the one answer
-            // every row gives is that one.
-            return paths
-                .iter()
-                .map(|p| Row {
-                    from: p.clone(),
-                    to: String::new(),
-                    why: Some(w.clone()),
-                })
-                .collect();
+            // every row gives is that one, and there is no sequence to write it in.
+            return Plan {
+                rows: paths
+                    .iter()
+                    .map(|p| Row {
+                        from: p.clone(),
+                        to: String::new(),
+                        why: Some(w.clone()),
+                    })
+                    .collect(),
+                at: Vec::new(),
+            };
         }
     };
     let rows: Vec<Row> = paths
@@ -345,7 +370,8 @@ pub fn plan(spec: &Spec, paths: &[PathBuf], held: &dyn Fn(&Path) -> bool) -> Vec
             },
         )
         .collect();
-    settle(rows, held)
+    let (rows, at) = settle(rows, held);
+    Plan { rows, at }
 }
 
 /// What a folder was found to hold, split by whether the folder's own answer is enough.
@@ -365,18 +391,23 @@ impl Listing {
     }
 }
 
-/// The plan for a batch of files that are where the paths say they are, asked of each folder
-/// once rather than once per name. [`plan`] answers whether a place is taken by asking the
-/// file standing there, which for a batch of twenty thousand names is twenty thousand looks at
-/// the folder — as much of a rule's rebuild as the name writing itself, and the part a person
-/// feels with every letter they type. A folder will say all of its names at once for less, and
-/// will say what kind of thing each one is while it does, so this reads each folder in the
-/// batch once and asks a file only about the names whose kind makes a look matter. The rows
-/// are those [`plan`] gives with `|p| p.exists()` as its `held`, with one allowance: a folder
-/// whose names can be read is taken to be a folder whose files can be looked at, which is what
-/// any caller that got these paths out of it has already found. A folder that would not answer
-/// at all is asked name by name, as [`plan`] would.
+/// [`settled_on_disk`] with the order it derived left out, for a caller that only draws the rows.
 pub fn plan_on_disk(spec: &Spec, paths: &[PathBuf]) -> Vec<Row> {
+    settled_on_disk(spec, paths).rows
+}
+
+/// The plan for a batch of files that are where the paths say they are, asked of each folder
+/// once rather than once per name, with the sequence its rows go in. [`plan`] answers whether a
+/// place is taken by asking the file standing there, which for a batch of twenty thousand names is
+/// twenty thousand looks at the folder — as much of a rule's rebuild as the name writing itself,
+/// and the part a person feels with every letter they type. A folder will say all of its names at
+/// once for less, and will say what kind of thing each one is while it does, so this reads each
+/// folder in the batch once and asks a file only about the names whose kind makes a look matter.
+/// The rows are those [`plan`] gives with `|p| p.exists()` as its `held`, with one allowance: a
+/// folder whose names can be read is taken to be a folder whose files can be looked at, which is
+/// what any caller that got these paths out of it has already found. A folder that would not
+/// answer at all is asked name by name, as [`plan`] would.
+pub fn settled_on_disk(spec: &Spec, paths: &[PathBuf]) -> Plan {
     // Each folder once, its names folded as the folder itself compares them. A folder that would
     // not answer is left as nothing, so its rows fall back to the look name by name.
     let mut lists: HashMap<String, Option<Listing>> = HashMap::new();
@@ -421,12 +452,14 @@ pub fn plan_on_disk(spec: &Spec, paths: &[PathBuf]) -> Vec<Row> {
         }
         _ => place.exists(),
     };
-    plan(spec, paths, &held)
+    settled(spec, paths, &held)
 }
 
-/// Why each row of a set of proposals cannot stand, which is what a caller showing a preview needs
-/// and what a caller about to rename needs in order to know the sequence to work in.
-fn settle(mut rows: Vec<Row>, held: &dyn Fn(&Path) -> bool) -> Vec<Row> {
+/// Why each row of a batch cannot stand, with the sequence the rows that can stand go in. The two
+/// are answered together because each needs the other: a row whose name no chain reaches is
+/// refused for the ring it waits on, and a caller about to write the batch wants that same sequence
+/// rather than a third derivation of it.
+fn settle(mut rows: Vec<Row>, held: &dyn Fn(&Path) -> bool) -> (Vec<Row>, Vec<usize>) {
     // Who stands where now, and who has already claimed a name: a name another row of the batch is
     // leaving is not in the way, but a name two rows both want is.
     let mut moving: HashMap<(String, String), usize> = HashMap::new();
@@ -469,7 +502,7 @@ fn settle(mut rows: Vec<Row>, held: &dyn Fn(&Path) -> bool) -> Vec<Row> {
             r.why = Some(Why::Cycle);
         }
     }
-    rows
+    (rows, placed)
 }
 
 /// The rows a run should carry out, in the order that makes them possible: a name is only taken
@@ -1192,7 +1225,7 @@ mod tests {
     #[test]
     fn a_name_another_row_is_leaving_is_free_in_the_right_order() {
         // a -> b while b moves to c: doing b first leaves b for a.
-        let rows = settle(
+        let (rows, at) = settle(
             vec![
                 Row {
                     from: PathBuf::from("/d/a.txt"),
@@ -1207,14 +1240,18 @@ mod tests {
             ],
             &folder(&["a.txt", "b.txt"]),
         );
-        let at = order(&rows);
         assert_eq!(at, vec![1, 0], "the vacating name goes first");
+        assert_eq!(
+            at,
+            order(&rows),
+            "the order of the settling is the derived one"
+        );
         assert!(rows.iter().all(|r| r.why.is_none()));
     }
 
     #[test]
     fn a_swap_has_no_order_and_says_so() {
-        let rows = settle(
+        let (rows, at) = settle(
             vec![
                 Row {
                     from: PathBuf::from("/d/a.txt"),
@@ -1231,7 +1268,8 @@ mod tests {
         );
         assert_eq!(rows[0].why, Some(Why::Cycle));
         assert_eq!(rows[1].why, Some(Why::Cycle));
-        assert!(order(&rows).is_empty());
+        assert!(at.is_empty());
+        assert_eq!(at, order(&rows), "a ring is refused the same twice");
     }
 
     #[test]
@@ -1415,13 +1453,14 @@ mod tests {
     }
 
     /// What a batch of names costs the pieces that ask for it. `plan` asks the folder what it
-    /// holds, so it walks the disk once per name, and the window reads `order` twice a frame: those
-    /// two are what a frame keeps. `plan_on_disk` is the same plan read from the folder's own list
-    /// of names, so its timings are what is left of the asking. The renames are the part a worker
-    /// takes, and the last timing is the same batch through [`crate::fsops::rename_all`], the loop
-    /// that left the frame. The chained case is the one a counter makes, where each file takes the
-    /// name of the next, because that is also the shape where a wave-by-wave order has as many
-    /// waves as names.
+    /// holds, so it walks the disk once per name, and the sequence the rows go in is the other half
+    /// a frame keeps. `plan_on_disk` is the same plan read from the folder's own list of names, so
+    /// its timings are what is left of the asking. `settled_on_disk` is that asking with the order
+    /// it derived on the way kept rather than thrown away, which is the pair the window draws, so
+    /// the two are timed against each other. The renames are the part a worker takes, and the last
+    /// timing is the same batch through [`crate::fsops::rename_all`], the loop that left the frame.
+    /// The chained case is the one a counter makes, where each file takes the name of the next,
+    /// because that is also the shape where a wave-by-wave order has as many waves as names.
     ///
     /// `cargo test --release --lib bench_a_batch_of_names_costs -- --ignored --nocapture`
     #[test]
@@ -1503,6 +1542,41 @@ mod tests {
             let was = order_by_sweeps(&rows);
             let waves_flat = ms(t);
             assert_eq!(at, was);
+
+            // What the window asks of a batch: the rows and the sequence they go in. Deriving the
+            // two apart is what it did while the order was settled and then thrown away, and the
+            // second derivation is one every draw of the list paid for.
+            let _ = settled_on_disk(&spec, &paths);
+            let t = Instant::now();
+            let one = settled_on_disk(&spec, &paths);
+            let plan_whole = ms(t);
+            let _ = {
+                let rows = plan_on_disk(&spec, &paths);
+                order(&rows)
+            };
+            let t = Instant::now();
+            let apart = {
+                let rows = plan_on_disk(&spec, &paths);
+                order(&rows)
+            };
+            let plan_apart = ms(t);
+            assert_eq!(
+                said(&one.rows),
+                said(&listed),
+                "the asking that keeps its order answered different rows"
+            );
+            assert_eq!(
+                one.at, apart,
+                "the order kept from the settling is not the order derived from the rows"
+            );
+            // The keeping is meant to be the cheaper half, which is what the bound is for: an
+            // answering that left the sequence behind would still be right and would cost the frame
+            // the derivation all over again.
+            assert!(
+                plan_whole <= plan_apart * 1.1 + 0.3,
+                "keeping the settled order cost {plan_whole:.1} ms against {plan_apart:.1} ms of \
+                 deriving it from the rows again"
+            );
 
             // The writes as the folder answers them, which is the part no index of names removes,
             // with the read an undo makes before it writes the batch back along them.
@@ -1622,7 +1696,9 @@ mod tests {
             println!(
                 "N={n}: plan flat {plan_flat:.1} ms against the folder read once \
                  {plan_listed:.1} ms and {plan_names:.1} ms of it asking no disk at all \
-                 (order {order_flat:.1} against {waves_flat:.1} the waves used to take); plan \
+                 (order {order_flat:.1} against {waves_flat:.1} the waves used to take), the rows \
+                 with their order {plan_whole:.1} ms against {plan_apart:.1} ms of deriving that \
+                 order again; plan \
                  chained {plan_chain:.1} ms against {plan_chain_listed:.1} ms, order chained \
                  {order_chain:.1} against {waves_chain:.1} ms for {} of {} rows; follow {n} \
                  names over {} moves {walk:.1} ms against the index's {index:.1} ms ({} rows \

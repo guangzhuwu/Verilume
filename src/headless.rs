@@ -3064,13 +3064,12 @@ fn cmd_rename(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
             return fail(format!("{} is not there", display_path(p)));
         }
     }
-    let rows = crate::rename::plan_on_disk(&spec, &files);
+    let crate::rename::Plan { rows, at } = crate::rename::settled_on_disk(&spec, &files);
     // A pattern that cannot be read is the command's mistake rather than the folder's, and the engine
     // says it once on every row, so it is heard from here rather than from a list of refusals.
     if let Some(Why::Pattern(e)) = rows.iter().find_map(|r| r.why.as_ref()) {
         return fail(format!("the pattern cannot be read: {e}"));
     }
-    let at = crate::rename::order(&rows);
     let stuck = rows.iter().filter(|r| r.why.is_some()).count();
     let kept = rows.iter().filter(|r| r.why.is_none() && r.same()).count();
     let quote = |s: &str| {
