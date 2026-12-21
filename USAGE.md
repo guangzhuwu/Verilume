@@ -952,16 +952,16 @@ just written away. Pressing either button before any ledger is chosen writes not
 ledgers of the campaign first, because a run over an empty folder of rounds would report a campaign it never ran.
 
 File → Print… (Ctrl+Alt+Shift+P) is the `print` command's sheet inside a window: the paper with its
-direction, the margins in millimetres and the type size in points, the line numbers and the wrapping,
+direction, the margins in millimetres and the type size in points, the line numbers and wrapping,
 and the two bands answering `{file}`, `{page}`, `{pages}`, `{date}` and `{time}` — a tab in a band
 moves its words to the centre or the right edge, where a page usually carries a name, a title and a
 number. The line under the fields says what one page holds at the sizes typed
 (`A4 portrait: 80 places across, 52 rows down`), so a sheet is measured before it is written; a PDF
 set in a real face has that face's own widths, and the notice names the places and rows it used.
-**Write it as** decides the file: a PDF, an HTML sheet whose `@page` rule tells the browser where its
-pages end, or plain text with a form feed between the pages, which is what `lpr` and `enscript` have
-always cut on. **Send it to the default printer** adds the queue to that, and because the file is
-written first, a printer that is off or that refuses the job leaves the sheet behind and says where it
-lies rather than leaving nothing. **Pages** takes one page or the first and last of a run (`7`,
+**Write it as** picks the file: a PDF, an HTML sheet whose `@page` rule tells the browser where
+its pages end, or plain text with a form feed between the pages, which is what `lpr` and `enscript`
+have always cut on. **Send it to the default printer** adds the queue to that, and since the file is
+written first, a printer that is off or that refuses the job leaves the sheet behind and names the
+file rather than leaving nothing. **Pages** takes one page or the first and last of a run (`7`,
 `3-9`); a page the document never makes is refused with the count it did make, and **Cancel** in the
 status bar stops a long run without leaving a part-written file.
