@@ -3064,7 +3064,7 @@ fn cmd_rename(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
             return fail(format!("{} is not there", display_path(p)));
         }
     }
-    let rows = crate::rename::plan(&spec, &files, &|p: &Path| p.exists());
+    let rows = crate::rename::plan_on_disk(&spec, &files);
     // A pattern that cannot be read is the command's mistake rather than the folder's, and the engine
     // says it once on every row, so it is heard from here rather than from a list of refusals.
     if let Some(Why::Pattern(e)) = rows.iter().find_map(|r| r.why.as_ref()) {

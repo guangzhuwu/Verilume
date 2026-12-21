@@ -1078,6 +1078,32 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A rule asked the folder about every name it was given**: what the side bar's *Rename files…*
+  window rebuilds on each letter typed is a plan, and a plan asked whether a place is taken by
+  looking at each name where it would be written. Over 20,000 names the bench reads 40.3 ms of it
+  against the 16 ms a frame is given, and 19.8 ms of those are spent with no folder asked at all, so
+  a walk of the disk once per name was just over half of a keystroke. A folder will say all of its
+  names at once and say what kind of thing each one is, so `rename::plan_on_disk` reads each folder
+  of the batch once and answers from that list: a name the folder carries for something that stands
+  is taken without a look at it, and only an entry the folder calls a link, or will not describe, is
+  looked at — a link to nowhere is in the list and not in the way. The asking is the same question
+  with the same answer, and a new test says so over seven rules: a name the folder holds for a file
+  the batch leaves alone, the other case of such a name, a link that goes nowhere, a link that
+  reaches, a name outside every folder of the batch, a target with a slash in it, and a pattern that
+  cannot be read. Cost, on the machine these numbers come from: 40.3 ms against 30.3 ms for a prefix
+  rule over 20,000 names, 52.9 against 31.0 ms for the counter's chain where every name the rule
+  writes is one the folder already carries, and 3.7 against 2.8 ms at 2,000 names. One allowance is
+  part of the deal and is written where the function is: a folder whose names can be read is taken
+  to be a folder whose files can be looked at, which is what any caller that got these paths out of
+  it has already found — a folder that would not answer at all is asked name by name, as before.
+  `bigtext-cli rename` reads through the same form after it has checked that each input is there.
+  What is left is the plan itself, since 19.8 ms of those 30.3 is the writing of the names and the
+  bookkeeping of who claims what, so a batch that size still cannot be rebuilt in a frame and the
+  rebuild is the next thing to move off it. The six gates ran clean: rustfmt and clippy without a
+  word, 840 lib and 211 bin tests, the release build, and the 424-step GUI suite unseen twice — 0 of
+  469 steps over budget on the second run, the frame the first run put over budget being the side
+  bar's expand that the entry below already records as over beforehand, and the rename step
+  reporting its worst planning frame at 7.5 ms over 2,000 names.
 - **A batch of names held the frame it was asked in**: reading a batch through an index took the
   square out of Rename All, but the folder still answers twenty thousand renames one name at a
   time, and every one of them ran in the frame *Apply* was clicked in. The bench reads that as

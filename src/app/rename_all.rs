@@ -282,10 +282,12 @@ impl BigTextApp {
         }
     }
 
-    /// The plan for the rule as it now stands, rebuilt only when the rule or the names moved under
-    /// it. The folder is asked what it holds, which is why a row can be refused for a name the batch
-    /// does not move away. The rows are kept rather than returned: a list of two thousand names is
-    /// not something to copy on every frame the window is drawn.
+    /// The plan for the rule as it now stands, rebuilt only when the rule or the names moved
+    /// under it. The folders of the batch are read once each to say what they hold, which is
+    /// why a row can be refused for a name the batch does not move away — and why a rule typed
+    /// over twenty thousand names asks for a quarter less than a look at each of them did. The
+    /// rows are kept rather than returned: a list of two thousand names is not something to
+    /// copy on every frame the window is drawn.
     fn rename_refresh(&mut self) {
         // A batch on a worker is a folder whose names are on their way: asking it what it holds
         // would draw a plan out of half the names arriving. The answer clears `seen`, so the list
@@ -295,8 +297,7 @@ impl BigTextApp {
         }
         let rule = self.ren.rule();
         if self.ren.seen.as_ref() != Some(&rule) {
-            let held = |p: &Path| p.exists();
-            self.ren.rows = rename::plan(&rule, &self.ren.files, &held);
+            self.ren.rows = rename::plan_on_disk(&rule, &self.ren.files);
             self.ren.seen = Some(rule);
         }
     }

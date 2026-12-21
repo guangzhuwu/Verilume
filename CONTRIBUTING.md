@@ -205,7 +205,8 @@ BIGTEXT_FUZZ_ROUNDS=50 cargo test --release --lib robustness
                                      # random and broken input for the file parsers and compressed
                                      # files, 50 times as many
 cargo test --release --lib bench_a_batch_of_names_costs -- --ignored --nocapture
-                                     # a Rename All batch at 500, 2,000 and 20,000 names: the order
+                                     # a Rename All batch at 500, 2,000 and 20,000 names: the plan
+                                     # asked of every name against the folder read once, the order
                                      # the batch is written in, reading a name back through it, and
                                      # the renames the frame hands to a worker
 target/release/bigtext --self-test --report report.txt [--screenshot shots/x.png]

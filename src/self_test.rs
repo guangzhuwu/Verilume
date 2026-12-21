@@ -10740,10 +10740,18 @@ r-2
                         app.ren.spec.suffix = "-w".into();
                         app.open_folder(root.clone());
                         app.open_rename_all((0..NAMES).map(|i| root.join(name(i))).collect());
+                        // Counted from the frame the plan is read on, so the fixture above is
+                        // not charged to it. What the worst of those frames was is reported at
+                        // the next mark rather than bounded there: at two thousand names both
+                        // the folder read once and a look per name fit a frame, so a bound
+                        // would not bite. The cost of the asking itself is bounded in the
+                        // rename bench, which is run to be measured.
+                        c.worst_app_ms = 0.0;
                         c.mark = 1;
                         Step::Wait
                     }
                     1 if app.ren.rows.len() == NAMES => {
+                        let plan_ms = std::mem::take(&mut c.worst_app_ms);
                         // What the frame that answers Apply pays for the batch. The
                         // harness takes the step's own time out of a frame, so the call
                         // is timed here: a run written where it was asked for costs the
@@ -10755,7 +10763,7 @@ r-2
                         let busy = app.ren.busy;
                         c.log.push(format!(
                             "about step rename batch: {NAMES} names, the frame that asked paid \
-                             {ms:.1} ms, run {busy:?}"
+                             {ms:.1} ms, run {busy:?}, worst frame of the plan {plan_ms:.1} ms"
                         ));
                         if busy.is_none() {
                             wipe(app);

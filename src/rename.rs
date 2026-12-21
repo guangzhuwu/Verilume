@@ -15,11 +15,11 @@
 //! a folder this batch renamed carries its contents along, so the next row is read against the place
 //! the earlier rename left rather than the one `plan` was asked about.
 //!
-//! Nothing here asks the user or touches the folder: the side bar's Rename files… window and
-//! `bigtext-cli rename` both draw what [`plan`] found and hand the same [`order`] to their renames, so
-//! a name cannot mean one thing in the preview and another in the script.
+//! Nothing here asks the user, and only [`plan_on_disk`] looks in a folder: the side bar's Rename
+//! files… window and `bigtext-cli rename` both draw what it found and hand the same [`order`] to
+//! their renames, so a name cannot mean one thing in the preview and another in the script.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// What to do with the letters of a name.
@@ -307,7 +307,10 @@ fn expand(caps: &regex_automata::util::captures::Captures, stem: &str, with: &st
 ///
 /// `held` answers whether a place in a folder is taken. A batch renames files where they are, so
 /// the folders come from the paths themselves: a selection spread over an expanded tree renames in
-/// each of them, and a name is only in the way of another name in the same folder.
+/// each of them, and a name is only in the way of another name in the same folder. For names that
+/// are really in a folder, [`plan_on_disk`] answers the same question without a look per name; this
+/// form is the question with the answer handed over, which is how a plan can be reasoned about
+/// without a folder to make one in.
 pub fn plan(spec: &Spec, paths: &[PathBuf], held: &dyn Fn(&Path) -> bool) -> Vec<Row> {
     let re = match pattern(spec) {
         Ok(re) => re,
@@ -343,6 +346,82 @@ pub fn plan(spec: &Spec, paths: &[PathBuf], held: &dyn Fn(&Path) -> bool) -> Vec
         )
         .collect();
     settle(rows, held)
+}
+
+/// What a folder was found to hold, split by whether the folder's own answer is enough.
+struct Listing {
+    /// Names the folder carries for something that stands: a file, a folder, anything the folder
+    /// itself says is not a link. A name here is taken, and the file needs no look to say so.
+    stands: HashSet<String>,
+    /// Names the folder carries for a link, or for an entry the folder would not describe. Whether
+    /// such a place is taken is what [`plan`]'s `held` asks, and only the file answers it: a link
+    /// to nowhere is in the list and not in the way.
+    asks: HashSet<String>,
+}
+
+impl Listing {
+    fn holds(&self, name: &str, place: &Path) -> bool {
+        self.stands.contains(name) || (self.asks.contains(name) && place.exists())
+    }
+}
+
+/// The plan for a batch of files that are where the paths say they are, asked of each folder
+/// once rather than once per name. [`plan`] answers whether a place is taken by asking the
+/// file standing there, which for a batch of twenty thousand names is twenty thousand looks at
+/// the folder — as much of a rule's rebuild as the name writing itself, and the part a person
+/// feels with every letter they type. A folder will say all of its names at once for less, and
+/// will say what kind of thing each one is while it does, so this reads each folder in the
+/// batch once and asks a file only about the names whose kind makes a look matter. The rows
+/// are those [`plan`] gives with `|p| p.exists()` as its `held`, with one allowance: a folder
+/// whose names can be read is taken to be a folder whose files can be looked at, which is what
+/// any caller that got these paths out of it has already found. A folder that would not answer
+/// at all is asked name by name, as [`plan`] would.
+pub fn plan_on_disk(spec: &Spec, paths: &[PathBuf]) -> Vec<Row> {
+    // Each folder once, its names folded as the folder itself compares them. A folder that would
+    // not answer is left as nothing, so its rows fall back to the look name by name.
+    let mut lists: HashMap<String, Option<Listing>> = HashMap::new();
+    for p in paths {
+        let key = folder_of(p);
+        if lists.contains_key(&key) {
+            continue;
+        }
+        let read = p.parent().and_then(|d| std::fs::read_dir(d).ok());
+        let found = read.map(|rd| {
+            let mut found = Listing {
+                stands: HashSet::new(),
+                asks: HashSet::new(),
+            };
+            for e in rd.filter_map(|e| e.ok()) {
+                let mut name = e.file_name().to_string_lossy().into_owned();
+                let kind = e.file_type();
+                // Folded as it is stored, so a row looks its place up by the lowercase name it is
+                // about to write without the listing folding again per ask.
+                name.make_ascii_lowercase();
+                match kind {
+                    Ok(t) if !t.is_symlink() => {
+                        found.stands.insert(name);
+                    }
+                    Ok(_) | Err(_) => {
+                        found.asks.insert(name);
+                    }
+                }
+            }
+            found
+        });
+        lists.insert(key, found);
+    }
+    let held = |place: &Path| match lists.get(&folder_of(place)) {
+        // `folder_of` gives the folder a path stands in, which is the key its list was kept
+        // under, and the name a folder answers for is the last part of the place rather than
+        // of the file the row began with.
+        Some(Some(found)) => {
+            let mut want = name_of(place);
+            want.make_ascii_lowercase();
+            found.holds(&want, place)
+        }
+        _ => place.exists(),
+    };
+    plan(spec, paths, &held)
 }
 
 /// Why each row of a set of proposals cannot stand, which is what a caller showing a preview needs
@@ -1198,12 +1277,151 @@ mod tests {
         );
     }
 
+    /// The answer of [`plan_on_disk`], the fast form, against the answer of [`plan`] asked name
+    /// by name. A folder read once has to refuse and allow the very same rows, or the preview
+    /// and the run would part ways depending on how the asking was done — so this is the row a
+    /// folder of one case holds, the link that goes nowhere, the link that reaches, the file
+    /// outside every folder of the batch, and the name two rows want at once.
+    #[test]
+    fn asking_the_folder_once_answers_the_names_as_looking_at_each_one_did() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |s: &str| dir.path().join(s);
+        for name in ["a.txt", "b.txt", "C.JPG", "keep.txt"] {
+            std::fs::write(at(name), b"x").unwrap();
+        }
+        std::fs::create_dir(at("sub")).unwrap();
+        std::fs::write(at("sub/d.txt"), b"x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("gone.png", at("gone.png")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("a.txt", at("link.png")).unwrap();
+
+        let mut files = vec![at("a.txt"), at("b.txt"), at("C.JPG"), at("sub/d.txt")];
+        #[cfg(unix)]
+        files.push(at("gone.png"));
+        // A name the folder cannot give is a row too, and neither form may make it into a promise.
+        files.push(at("elsewhere/e.txt"));
+
+        let said = |rows: &[Row]| -> Vec<(PathBuf, String, Option<Why>)> {
+            rows.iter()
+                .map(|r| (r.from.clone(), r.to.clone(), r.why.clone()))
+                .collect()
+        };
+        let specs = [
+            // Everything takes a new name, so nothing stands in the way.
+            Spec {
+                suffix: "-w".into(),
+                ..Default::default()
+            },
+            // Everything is called the same thing, which is the batch's own doing.
+            Spec {
+                prefix: "one-".into(),
+                find: ".*".into(),
+                with: "x".into(),
+                regex: true,
+                whole: true,
+                ..Default::default()
+            },
+            // A name the folder holds for something the batch leaves in place.
+            Spec {
+                find: "a".into(),
+                with: "keep".into(),
+                ..Default::default()
+            },
+            // The same question asked only about letters: the folder is read folded, and the name
+            // it carries is the one with other case.
+            Spec {
+                find: "a.txt".into(),
+                with: "C.JPG".into(),
+                whole: true,
+                ..Default::default()
+            },
+            // A link that goes nowhere stands in the folder's list and not where a look reaches, so
+            // the row that wants its name is the one the two forms must not fall out over.
+            Spec {
+                find: "b.txt".into(),
+                with: "gone.png".into(),
+                whole: true,
+                ..Default::default()
+            },
+            // A slash written into a name is a path rather than a name.
+            Spec {
+                suffix: "/no".into(),
+                whole: true,
+                ..Default::default()
+            },
+            // A rule that cannot be read says the same thing on every row, folder or no folder.
+            Spec {
+                find: "(".into(),
+                regex: true,
+                ..Default::default()
+            },
+        ];
+        for spec in specs.iter() {
+            let looked = plan(spec, &files, &|p: &Path| p.exists());
+            let listed = plan_on_disk(spec, &files);
+            assert_eq!(
+                said(&listed),
+                said(&looked),
+                "the rule {spec:?} was answered differently by the two askings"
+            );
+        }
+
+        // And not over a list of nothing: the askings have to agree on a refusal as well, which is
+        // what the rules below are read out of the folder for.
+        let why_of = |rows: &[Row], name: &str| -> Option<Why> {
+            rows.iter()
+                .find(|r| name_of(&r.from) == name)
+                .and_then(|r| r.why.clone())
+        };
+        assert_eq!(
+            why_of(&plan_on_disk(&specs[2], &files), "a.txt"),
+            Some(Why::Exists),
+            "the folder keeps that name for a file the batch leaves where it is"
+        );
+        assert_eq!(
+            why_of(&plan_on_disk(&specs[3], &files), "a.txt"),
+            Some(Why::Exists),
+            "the folder is read as it compares names, so the other case of a name \
+             it carries is still that name"
+        );
+        if cfg!(unix) {
+            assert_eq!(
+                why_of(&plan_on_disk(&specs[4], &files), "b.txt"),
+                None,
+                "a link the folder lists but which goes nowhere is not standing in the way"
+            );
+            // A link that reaches something is the other half of the same answer: the folder lists
+            // it and the look says it stands, so the row below that wants its name is refused by
+            // both askings for the one reason.
+            let wanted = Spec {
+                find: "b.txt".into(),
+                with: "link.png".into(),
+                whole: true,
+                ..Default::default()
+            };
+            let looked = plan(&wanted, &files, &|p: &Path| p.exists());
+            assert_eq!(
+                said(&plan_on_disk(&wanted, &files)),
+                said(&looked),
+                "a link that reaches a file was answered differently by the two askings"
+            );
+            assert_eq!(
+                why_of(&plan_on_disk(&wanted, &files), "b.txt"),
+                Some(Why::Exists),
+                "the name a standing link holds is a name the folder holds"
+            );
+        }
+    }
+
     /// What a batch of names costs the pieces that ask for it. `plan` asks the folder what it
     /// holds, so it walks the disk once per name, and the window reads `order` twice a frame: those
-    /// two are what a frame keeps. The renames are the part a worker takes, and the last timing is
-    /// the same batch through [`crate::fsops::rename_all`], the loop that left the frame. The
-    /// chained case is the one a counter makes, where each file takes the name of the next, because
-    /// that is also the shape where a wave-by-wave order has as many waves as names.
+    /// two are what a frame keeps. `plan_on_disk` is the same plan read from the folder's own list
+    /// of names, so its timings are what is left of the asking. The renames are the part a worker
+    /// takes, and the last timing is the same batch through [`crate::fsops::rename_all`], the loop
+    /// that left the frame. The chained case is the one a counter makes, where each file takes the
+    /// name of the next, because that is also the shape where a wave-by-wave order has as many
+    /// waves as names.
     ///
     /// `cargo test --release --lib bench_a_batch_of_names_costs -- --ignored --nocapture`
     #[test]
@@ -1229,9 +1447,54 @@ mod tests {
                 prefix: "new-".into(),
                 ..Default::default()
             };
+            // A first pass over a batch of names warms the caches the folder keeps for it, which
+            // can be worth more than the asking compared here. Each form therefore runs once
+            // untimed before it is timed, so both are timed the same way.
+            let said = |rows: &[Row]| -> Vec<(PathBuf, String, Option<Why>)> {
+                rows.iter()
+                    .map(|r| (r.from.clone(), r.to.clone(), r.why.clone()))
+                    .collect()
+            };
+            let _ = plan(&spec, &paths, &held);
             let t = Instant::now();
             let rows = plan(&spec, &paths, &held);
             let plan_flat = t.elapsed().as_secs_f64() * 1000.0;
+            // The same rule asked of each folder once rather than of every name, which is the
+            // form the window rebuilds on a keystroke and the command reads before it writes.
+            // The rows have to agree, and the asking that reads a folder has to be the cheaper
+            // one — a key that failed to match would answer correctly and cost the earth, so the
+            // cost is what is checked here.
+            let _ = plan_on_disk(&spec, &paths);
+            let t = Instant::now();
+            let listed = plan_on_disk(&spec, &paths);
+            let plan_listed = ms(t);
+            // The floor of the whole asking: the same rows with nothing said about the folder,
+            // which leaves the name writing and the bookkeeping of who claims what, and asks
+            // no disk at all.
+            let _ = plan(&spec, &paths, &|_: &Path| false);
+            let t = Instant::now();
+            let none = plan(&spec, &paths, &|_: &Path| false);
+            let plan_names = ms(t);
+            assert_eq!(
+                said(&none),
+                said(&rows),
+                "nothing being taken answered a different plan, which the folder was \
+                 never the question of"
+            );
+            assert_eq!(
+                said(&listed),
+                said(&rows),
+                "the folder read once answered a different plan from a name looked at once"
+            );
+            // Reading the folder is allowed to be no more than a little worse than a look per
+            // name, which is what a key that failed to match would be: the answer stays right
+            // and the cost arrives twice. The margin is the noise these sizes make on this
+            // machine.
+            assert!(
+                plan_listed <= plan_flat * 1.1 + 0.3,
+                "reading each folder once cost {plan_listed:.1} ms against {plan_flat:.1} ms of \
+                 looking at {n} names, which is the asking the folder was read to avoid"
+            );
             let t = Instant::now();
             let at = order(&rows);
             let order_flat = ms(t);
@@ -1301,9 +1564,27 @@ mod tests {
                 }),
                 ..Default::default()
             };
+            let _ = plan(&num, &chain, &held);
             let t = Instant::now();
             let moved = plan(&num, &chain, &held);
             let plan_chain = ms(t);
+            let _ = plan_on_disk(&num, &chain);
+            let t = Instant::now();
+            let listed_chain = plan_on_disk(&num, &chain);
+            let plan_chain_listed = ms(t);
+            assert_eq!(
+                said(&listed_chain),
+                said(&moved),
+                "the counter's chain was answered differently by the two askings"
+            );
+            // The counter's chain is the shape where every name the rule writes is one the
+            // folder already carries, so it is the case a folder is read for as well: answered
+            // here from the list, without the look per name the answer used to need.
+            assert!(
+                plan_chain_listed <= plan_chain * 1.1 + 0.3,
+                "the chain read from the folder cost {plan_chain_listed:.1} ms against \
+                 {plan_chain:.1} ms of looking at {n} names"
+            );
             let t = Instant::now();
             let done = order(&moved);
             let order_chain = ms(t);
@@ -1339,12 +1620,14 @@ mod tests {
             assert_eq!(indexed, walked);
 
             println!(
-                "N={n}: plan flat {plan_flat:.1} ms (order {order_flat:.1} against {waves_flat:.1} \
-                 the waves used to take); plan chained {plan_chain:.1} ms, order chained \
-                 {order_chain:.1} against {waves_chain:.1} ms for {} of {} rows; follow {n} names \
-                 over {} moves {walk:.1} ms against the index's {index:.1} ms ({} rows carried); \
-                 {write:.1} ms for the renames and {undo_read:.1} ms for the read an undo makes, \
-                 {worker:.1} ms for the same batch on the worker's own loop",
+                "N={n}: plan flat {plan_flat:.1} ms against the folder read once \
+                 {plan_listed:.1} ms and {plan_names:.1} ms of it asking no disk at all \
+                 (order {order_flat:.1} against {waves_flat:.1} the waves used to take); plan \
+                 chained {plan_chain:.1} ms against {plan_chain_listed:.1} ms, order chained \
+                 {order_chain:.1} against {waves_chain:.1} ms for {} of {} rows; follow {n} \
+                 names over {} moves {walk:.1} ms against the index's {index:.1} ms ({} rows \
+                 carried); {write:.1} ms for the renames and {undo_read:.1} ms for the read an \
+                 undo makes, {worker:.1} ms for the same batch on the worker's own loop",
                 done.len(),
                 at.len(),
                 pairs.len(),
