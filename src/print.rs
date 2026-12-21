@@ -106,11 +106,25 @@ pub fn reserved(header: Option<&str>, footer: Option<&str>) -> usize {
 /// The columns and rows of text a sheet holds at `size` points, `margin` millimetres of it left
 /// empty and `bands` lines given up to the header and the footer.
 pub fn fit(p: &Paper, landscape: bool, margin: f64, size: f64, bands: usize) -> (usize, usize) {
+    fit_mm(p, landscape, margin, char_mm(size), line_mm(size), bands)
+}
+
+/// The same with the measures a real face gives: how far one place advances and how tall one row
+/// stands, both in millimetres. A font whose Chinese characters are not twice its letters wide, or
+/// whose type is not 0.6 em, gets a page that says so rather than one that cuts the text off.
+pub fn fit_mm(
+    p: &Paper,
+    landscape: bool,
+    margin: f64,
+    cell: f64,
+    row: f64,
+    bands: usize,
+) -> (usize, usize) {
     let (w, h) = if landscape { (p.h, p.w) } else { (p.w, p.h) };
     let across = w as f64 / 10.0 - 2.0 * margin;
     let down = h as f64 / 10.0 - 2.0 * margin;
-    let cols = (across / char_mm(size)).floor().max(1.0) as usize;
-    let rows = (down / line_mm(size)).floor() as usize;
+    let cols = (across / cell.max(0.01)).floor().max(1.0) as usize;
+    let rows = (down / row.max(0.01)).floor() as usize;
     (cols, rows.saturating_sub(bands).max(1))
 }
 
@@ -593,6 +607,19 @@ mod tests {
             size: 10.0,
         };
         assert_eq!(sheet.fit(0), (cols, rows));
+        // A face that advances further, or stands taller, takes places off the page.
+        let (few, short) = fit_mm(paper("A4").unwrap(), false, 20.0, 2.6, 6.0, 0);
+        assert!(few < cols && short < rows, "{few}x{short} vs {cols}x{rows}");
+        // The words spelled out are the same page the type-alone arithmetic gives.
+        let exact = fit_mm(
+            paper("A4").unwrap(),
+            false,
+            20.0,
+            char_mm(10.0),
+            line_mm(10.0),
+            0,
+        );
+        assert_eq!(exact, (cols, rows));
         // A sheet with no room left still prints one character at a time rather than nothing.
         let (c, r) = fit(paper("A5").unwrap(), false, 200.0, 10.0, 90);
         assert_eq!((c, r), (1, 1));

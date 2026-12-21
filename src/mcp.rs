@@ -61,7 +61,10 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 /// aloud in `instructions`, so a caller that looks for one learns why it is not there.
 const HIDDEN: [(&str, &str); 10] = [
     ("replace", "it rewrites the file it is given (--in-place)"),
-    ("print", "it writes the sheet it is told to (-o OUT)"),
+    (
+        "print",
+        "it writes the sheet it is told to (--pdf, --html, -o OUT)",
+    ),
     ("rename", "--apply renames the files"),
     ("repair", "it applies a patch set to the files"),
     ("ledger", "--patch-dir writes a folder of patches"),

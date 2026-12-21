@@ -412,18 +412,21 @@ COMMAND --help (or -h) prints only that command's part of this help;
         --header / --no-header, --skip N and --quote ' override that (also
         for validate).
   print [--paper A4|A3|A5|LETTER|LEGAL|TABLOID] [--landscape] [--margins MM]
-        [--font-size PT] [--cols N] [--rows N] [--numbers] [--no-wrap]
-        [--tab N] [--header TEXT] [--footer TEXT] [--pages A[-B]] [--html]
-        [-o OUT] FILE
+        [--font-size PT] [--font PATH] [--cols N] [--rows N] [--numbers]
+        [--tab N] [--header TEXT] [--footer TEXT] [--pages A[-B]] [--no-wrap]
+        [--html | --pdf] [-o OUT] FILE
         The file as the pages of a sheet: text with a form feed between the
         pages, which is what a spooler cuts sheets on, or (--html) one HTML
-        file whose @page rule says where its own sheets end. --cols and
-        --rows win over the sheet, and a page holds the text the window at
-        that width shows, a Chinese character taking the two places it is
-        drawn in. --header and --footer print on every page, where {file}
-        {page} {pages} {date} {time} are answered and a tab moves the words
-        to the centre or the right edge. --numbers prints the line numbers.
-        Exit code 1 when the range holds no page of the file.
+        file whose @page rule says where its own sheets end, or (--pdf) a PDF
+        set in a real face, with its own copy of the letters it needs, so that
+        Chinese comes back out of it as Chinese. --cols and --rows win over
+        the sheet, and a page holds the text the window at that width shows, a
+        Chinese character taking the two places it is drawn in. --header and
+        --footer print on every page, where {file} {page} {pages} {date}
+        {time} are answered and a tab moves the words to the centre or the
+        right edge. --numbers prints the line numbers. --pdf is set in --font,
+        or the first installed face that has Chinese in it, and counts the
+        places that face holds. Exit code 1 when the range holds no page.
   repair TARGET [TARGET...] --patches PATCH [--patches PATCH...]
           [--patch-dir DIR] [-o OUT | --in-place [--bak] [--force]]
           [--key F[,F...]] [--dry-run] [--verify] [--no-add] [--merge-patch]
@@ -1920,15 +1923,23 @@ fn pages_of(spec: &str) -> Res<(usize, Option<usize>)> {
     Ok((from, to))
 }
 
+/// The face a sheet is set in, or the reason it is not: a file that is not a TrueType font is a
+/// mistake to stop on, not a page to print as boxes.
+fn face_of(path: &Path) -> Res<crate::pdf::Face> {
+    let name = display_path(path);
+    crate::pdf::Face::load(path).map_err(|e| Fail(format!("{name}: {e}")))
+}
+
 fn cmd_print(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     use crate::print as pg;
     let a = Args::parse(
         args,
-        &["--landscape", "--numbers", "--no-wrap", "--html"],
+        &["--landscape", "--numbers", "--no-wrap", "--html", "--pdf"],
         &[
             "--paper",
             "--margins",
             "--font-size",
+            "--font",
             "--cols",
             "--rows",
             "--header",
@@ -1986,7 +1997,33 @@ fn cmd_print(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i
         margin: margin.unwrap_or(PRINT_MARGIN),
         size: size.unwrap_or(PRINT_SIZE),
     };
-    let (auto_cols, auto_rows) = sheet.fit(bands);
+    // A PDF is set in a real face, and a real face decides how many places fit across a sheet: the
+    // font is chosen before the page is measured so that the columns it needs are the columns cut.
+    // `--cols` and `--rows` still win over both.
+    let pdf = a.flag(&["--pdf"]);
+    if pdf && a.flag(&["--html"]) {
+        return fail("takes one shape, --html for the browser or --pdf for the printer");
+    }
+    if !pdf && a.opt(&["--font"]).is_some() {
+        return fail("--font measures a sheet that is set in a face, which only --pdf is");
+    }
+    let face = if !pdf {
+        None
+    } else if let Some(p) = a.opt(&["--font"]) {
+        Some(face_of(Path::new(p))?)
+    } else {
+        match crate::pdf::system_font() {
+            Some(p) => Some(face_of(&p)?),
+            None => return fail("no TrueType font here to print with; name one with --font PATH"),
+        }
+    };
+    let (auto_cols, auto_rows) = match &face {
+        None => sheet.fit(bands),
+        Some(f) => {
+            let (cell, row) = f.metrics(sheet.size);
+            pg::fit_mm(sheet.paper, sheet.landscape, sheet.margin, cell, row, bands)
+        }
+    };
     let mut lay = pg::Layout {
         cols: a
             .opt(&["--cols"])
@@ -2051,13 +2088,30 @@ fn cmd_print(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i
     };
     let html = a.flag(&["--html"]);
     let mut pages = 0usize;
+    let mut note = String::new();
     with_output(a.opt(&["-o", "--output"]), out, |w| {
-        pages = if html {
-            pg::write_html(&buf, &job, &cancel, &progress, &sheet, w)
-        } else {
-            pg::write_text(&buf, &job, &cancel, &progress, w)
-        }
-        .map_err(&read)?;
+        pages = match (&face, html) {
+            (Some(f), _) => {
+                let rep = crate::pdf::write(w, &buf, &job, &sheet, f, &cancel, &progress)
+                    .map_err(&read)?;
+                // Both of these are about the sheet being wrong rather than the file, so they are
+                // said once the page count is known and never change what was written.
+                if rep.missing > 0 {
+                    note = format!(
+                        "{} characters the font has no shape for, drawn as a box\n",
+                        rep.missing
+                    );
+                }
+                if rep.tight {
+                    note.push_str("the sheet is tighter than the font, so the places crowd\n");
+                }
+                rep.pages
+            }
+            (None, true) => {
+                pg::write_html(&buf, &job, &cancel, &progress, &sheet, w).map_err(&read)?
+            }
+            (None, false) => pg::write_text(&buf, &job, &cancel, &progress, w).map_err(&read)?,
+        };
         Ok(())
     })?;
     // `pages` counts the file's pages, which is what a range beyond the end still lays out to find.
@@ -2071,6 +2125,19 @@ fn cmd_print(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i
         None => "the console".to_string(),
     };
     let _ = writeln!(err, "{pages} pages, {printed} of them printed to {where_}");
+    if let Some(f) = &face {
+        if !f.monospaced() {
+            // The grid is honest only if a letter fits its place, so a serif face is
+            // spaced by its broadest one: fewer places across the sheet than a terminal would show.
+            let _ = writeln!(
+                err,
+                "the font is not monospaced, so its places are spaced for its widest letter"
+            );
+        }
+    }
+    if !note.is_empty() {
+        let _ = write!(err, "{note}");
+    }
     Ok(i32::from(printed == 0))
 }
 
@@ -10955,6 +11022,64 @@ mod tests {
         assert_eq!(code, 0);
         let text = std::fs::read_to_string(&h).unwrap();
         assert!(text.contains("size: LETTER landscape"), "{text}");
+    }
+
+    #[test]
+    fn print_sets_a_pdf_in_a_face_the_reader_can_read() {
+        let Some(path) = crate::pdf::system_font() else {
+            eprintln!("no TrueType font installed, so there is no sheet to set in one");
+            return;
+        };
+        let d = tempfile::tempdir().unwrap();
+        let t = file(&d, "han.txt", "中文行 1\nlog line\n".as_bytes());
+        let o = d.path().join("job.pdf");
+        let os = o.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&["print", "--pdf", "-o", &os, &t]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "", "the sheet is a file, not console text");
+        let pdf = std::fs::read(&o).unwrap();
+        assert!(
+            pdf.starts_with(b"%PDF-1."),
+            "{}",
+            String::from_utf8_lossy(&pdf[..8])
+        );
+        assert!(pdf.windows(5).any(|w| w == b"%%EOF"), "no trailer");
+        assert!(
+            pdf.windows(10).any(|w| w == b"/FontFile2"),
+            "no face inside"
+        );
+        assert!(
+            pdf.windows(10).any(|w| w == b"/ToUnicode"),
+            "no way to read it back"
+        );
+        assert!(
+            pdf.windows(14).any(|w| w == b"/Identity-H /D"),
+            "not a CID font"
+        );
+        // One shape only, and a file that is not a face is refused before a sheet is cut.
+        assert_eq!(run_args(&["print", "--html", "--pdf", "-o", &os, &t]).0, 2);
+        assert_eq!(
+            run_args(&["print", "--pdf", "--font", "/etc/hostname", "-o", &os, &t]).0,
+            2
+        );
+        assert_eq!(
+            run_args(&["print", "--font", &path.to_string_lossy(), &t]).0,
+            2
+        );
+        // The face the sheet was set in can be named, and a page of it still holds the file.
+        let (code, _, _) = run_args(&[
+            "print",
+            "--pdf",
+            "--font",
+            &path.to_string_lossy(),
+            "--rows",
+            "1",
+            "-o",
+            &os,
+            &t,
+        ]);
+        assert_eq!(code, 0, "one row a page over two lines");
+        assert!(std::fs::metadata(&o).unwrap().len() > 1000);
     }
 
     #[test]

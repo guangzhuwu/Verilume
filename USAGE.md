@@ -185,7 +185,12 @@ the edge instead of continuing it below; `--tab N` moves the tab stops. `--heade
 `--footer` print once on every page, where `{file}`, `{page}`, `{pages}`, `{date}` and `{time}`
 are answered and a tab divides the words between the left edge, the centre and the right edge.
 `--pages A` or `--pages A-B` prints part of the file, and exit code 1 says the range holds no
-page of it. `-o OUT` writes a file instead of the console.
+page of it. `-o OUT` writes a file instead of the console. `--pdf` prints the sheet itself: the
+page is set in a real TrueType face — `--font PATH`, or the first installed one that has Chinese
+in it — and the glyphs the file needed travel inside the document, so the pages read the same on
+a machine with no Chinese font and still give their text back to be copied and searched. The
+columns are counted from that face, which is why a serif one holds fewer of them than a terminal
+width; `--cols` and `--rows` still win, and a sheet tighter than the font says so on stderr.
 `mcp` serves the commands above to another program as an [MCP](https://modelcontextprotocol.io)
 server over the process's own standard input and output — one JSON-RPC message per line, the answer
 on the line back, revision `2026-07-28`, with the older `initialize` handshake understood — so an

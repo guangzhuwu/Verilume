@@ -21,6 +21,12 @@ All notable changes to BigText. Each release on
   The widths are the editor's own, so a page at 120 columns holds the text the window at 120
   columns shows, a Chinese character taking the two places it is drawn in. `--pages 3-9` prints a
   range, and a range the file does not reach closes with exit code 1 rather than printing silence.
+  `--pdf` prints the sheet itself: the page is set in a real TrueType face — `--font PATH`, or the
+  first installed one that has Chinese in it — and only the glyphs the file needed travel inside
+  the document, so the pages read the same on a machine with no Chinese font and still give their
+  text back to be copied and searched. The columns are counted from that face rather than from a
+  terminal's 0.6 em, which is why a serif Roman holds fewer places across a sheet than a monospace
+  one, and a sheet tighter than its font says so instead of crowding the letters unannounced.
 - **BigText's own commands are tools another program can call** (`bigtext-cli mcp`, `bigtext
   --mcp`): the server side of the Model Context Protocol, revision `2026-07-28` with the older
   `initialize` handshake understood, over the process's standard input and output. The reason an

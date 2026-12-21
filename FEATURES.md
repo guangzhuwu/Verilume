@@ -1463,7 +1463,12 @@ keyboard shortcuts.
   numbers, `--no-wrap` cuts a line at the edge instead of continuing it, `--header` and `--footer`
   answer `{file}`, `{page}`, `{pages}`, `{date}` and `{time}` on every page with a tab moving the
   words to the centre or the right edge, and `--pages 3-9` prints a range. A page holds the text
-  the window at the same width shows, because the widths are the editor's own.
+  the window at the same width shows, because the widths are the editor's own. `--pdf` prints the
+  sheet itself: the page is set in a real TrueType face (`--font PATH`, or the first installed one
+  with Chinese in it) and only the glyphs the file needed travel inside the document, so it reads
+  the same where no Chinese font is installed and still hands its text back to be copied and
+  searched. Such a face decides how many places fit across a sheet, which is why a serif Roman
+  holds fewer than a terminal width, and a page tighter than its font is said rather than crowded.
 - **Your own commands, as another program's tools** (`bigtext-cli mcp`, or `bigtext --mcp`): the
   server side of the Model Context Protocol, revision `2026-07-28` with the older `initialize`
   handshake understood, spoken over the process's own standard input and output — so an agent in
