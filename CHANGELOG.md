@@ -7,6 +7,20 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **The compared panes mark the words that moved**: a changed line in a side-by-side comparison was
+  bright from its first disagreement to its last, which is the whole of the phrase between two
+  edits rather than the edits themselves. Where a pair of lines agrees on a word standing between
+  their changes, each run of changed words is painted now — `quick` and `jumps` rather than the
+  words that stay the same between them — because a reader with the red side beside the green one
+  wants the word that moved. A line whose changes nothing parts keeps the band, since word by word
+  it says no more than the band already said, and a line whose middle costs more than a frame is
+  paid to line up keeps it too, so the square of a long line's words is never spent on a screen.
+  The runs come from the engine behind `bigtext-cli diff --words`, which answers a caller that must
+  finish within a frame under a budget of 128 words either side of a pair's middle: prose, not a
+  whole line of JSON. 1 engine test, 5 pane tests and a self-test step cover the budget as a
+  product and not a length, the agreed word and the blank that is not one, the line ending no mark
+  crosses, and the band a frame cannot afford.
+
 - **The scroll bar answers a press aimed at one of its marks**: the rows a Find All, a filter, a
   bookmark or a compared difference paints on the bar of a text file are the only things on it worth
   aiming at, and until now a press went to the pixels under the pointer wherever those were. Within

@@ -609,6 +609,11 @@ pub struct WordSpan {
 /// the line, and what is left of the pair is called changed whole.
 const WORD_CAP: usize = 512;
 
+/// The word pairs a caller answering within a frame is paid to line up: 128 words either side of
+/// the middle, which is a long line of prose. Past it the pair is called changed whole rather than
+/// lined up at a cost the screen cannot ask of every changed line it shows.
+pub const WORD_PAIRS: usize = 128 * 128;
+
 /// The words of a line: runs of letters, digits and underscores, runs of blanks, and one word of
 /// every other character. A script written with no space between its words has nothing to split
 /// on, so its characters are the words, and a Chinese line changes one character at a time.
@@ -663,6 +668,13 @@ fn standalone(u: u32) -> bool {
 /// so that a reader of a changed pair sees the words that moved rather than the whole of both
 /// lines. A pair that shares no word, or has too many to line up, comes back as one change.
 pub fn word_spans(a: &[u8], b: &[u8]) -> Vec<WordSpan> {
+    word_spans_within(a, b, usize::MAX)
+}
+
+/// As `word_spans`, with the middle of the pair lined up only while it costs at most `pairs` word
+/// pairs: a caller that answers within a frame cannot pay for the square of every long line it
+/// shows, and is told the middle back as one change instead of word by word.
+pub fn word_spans_within(a: &[u8], b: &[u8], pairs: usize) -> Vec<WordSpan> {
     let (ta, tb) = (words(a), words(b));
     let mut lo = 0;
     while lo < ta.len() && lo < tb.len() && same(a, b, &ta[lo], &tb[lo]) {
@@ -682,7 +694,7 @@ pub fn word_spans(a: &[u8], b: &[u8]) -> Vec<WordSpan> {
         );
     }
     let (ma, mb) = (&ta[lo..ha], &tb[lo..hb]);
-    if !ma.is_empty() && !mb.is_empty() && ma.len() <= WORD_CAP && mb.len() <= WORD_CAP {
+    if !ma.is_empty() && !mb.is_empty() && fits(ma, mb, pairs) {
         line_up(&mut out, a, b, ma, mb);
     } else {
         let (ra, rb) = (span(ma, &ta, lo, ha), span(mb, &tb, lo, hb));
@@ -703,6 +715,15 @@ pub fn word_spans(a: &[u8], b: &[u8]) -> Vec<WordSpan> {
         );
     }
     out
+}
+
+/// Whether a pair's middles are worth lining up word by word: each side must still be
+/// the length of a line, and their product, which is both what the lining up costs and
+/// what it allocates, must fit the budget the caller named. A caller that names no
+/// budget leaves only the old rule of one side at a time, because no pair of lines that
+/// fit it can overflow even the widest of budgets.
+fn fits(ma: &[Range<usize>], mb: &[Range<usize>], pairs: usize) -> bool {
+    ma.len() <= WORD_CAP && mb.len() <= WORD_CAP && ma.len() * mb.len() <= pairs
 }
 
 /// The bytes the words of `parts` cover, which is all of the line between the words cut from it.
@@ -1210,6 +1231,45 @@ mod tests {
             format!("{head} [-one-]{{+two+}} {tail}"),
             "a long line came back as one change"
         );
+    }
+
+    #[test]
+    fn a_frame_budget_is_a_product_and_not_a_length() {
+        // A word the pair agrees on with n it disagrees on either side leaves a middle of
+        // 4n+1 words and blanks: 125 of them multiply to less than a frame is paid for, and
+        // 129 to more.
+        let row = |x: &str, y: &str, n: usize| {
+            (
+                format!("{} shared {}", many(x, n), many("old", n)),
+                format!("{} shared {}", many(y, n), many("new", n)),
+            )
+        };
+        let (a, b) = row("a", "b", 32);
+        let spent = word_spans_within(a.as_bytes(), b.as_bytes(), WORD_PAIRS);
+        assert!(
+            !spent.iter().any(|s| s.kind == WordKind::Same),
+            "lined up past the budget: {spent:?}"
+        );
+        // The same pair costs a frame more than it is worth and nothing more than the cap
+        // allows, so it is the budget that refused it: the command line is paid per run, not
+        // per frame.
+        let free = word_spans(a.as_bytes(), b.as_bytes());
+        assert!(
+            free.iter().any(|s| s.kind == WordKind::Same),
+            "no shared word found at no budget: {free:?}"
+        );
+        let (a, b) = row("a", "b", 31);
+        let fits = word_spans_within(a.as_bytes(), b.as_bytes(), WORD_PAIRS);
+        assert!(
+            fits.iter().any(|s| s.kind == WordKind::Same),
+            "refused a pair inside the budget: {fits:?}"
+        );
+        // A pair that shares nothing has one change to report either way, budget or none, and the
+        // runs of the pair are still every byte of both lines, which is what the caller draws.
+        for n in [30, 31, 32, 40] {
+            let (a, b) = row("a", "b", n);
+            check_cover(a.as_bytes(), b.as_bytes());
+        }
     }
 
     /// What a word diff promises: every byte of both lines is in it, once, in order.

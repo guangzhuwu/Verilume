@@ -938,6 +938,16 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
         base.replace("row 100\n", "row one hundred\n")
             .replace("row 1500\n", "row 1500\nextra line\n"),
     )?;
+    // A pair whose changed line keeps a word between its two changes, followed by one too
+    // long for a frame to line up word by word, for the marks the two panes draw.
+    std::fs::write(
+        dir.join("words-a.txt"),
+        format!("keep\nthe quick brown fox jumps\n{}\n", wordy('w')),
+    )?;
+    std::fs::write(
+        dir.join("words-b.txt"),
+        format!("keep\nthe slow brown fox leaps\n{}\n", wordy('v')),
+    )?;
     let times = |h: u32| {
         (0..200)
             .map(|i| {
@@ -961,6 +971,23 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
 
 /// A code file with 6,000 functions, for the listing Go to symbol has to keep short: the symbol
 /// `f5999` is the 6,000th, so a window of the first ones cannot reach it and a query must.
+/// A line of 200 words, the fifth of them standing in both files so a word always parts two of the
+/// changes, and none of the rest sharing a byte with its opposite number but the last four: the
+/// middle costs more word pairs than a frame is paid to line up, and few enough words that the
+/// engine's cap on the length of a line is not what refuses it.
+fn wordy(first: char) -> String {
+    (0..200)
+        .map(|i| {
+            if i > 0 && i % 5 == 0 {
+                format!("s{i:04}")
+            } else {
+                format!("{first}{i:04}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn many_defs() -> String {
     (0..6_000)
         .map(|i| format!("def f{i}():\n    pass\n"))
@@ -7134,6 +7161,99 @@ impl SelfTest {
                 check(
                     b_top == 1601 && spans == 2,
                     format!("B top line {b_top}, {spans} spans in B"),
+                )
+            }),
+        );
+        s(
+            "side by side: the panes mark the words that moved and the line too long to line up",
+            Box::new(|app, c| {
+                if c.first() {
+                    app.open_path(c.file("words-a.txt"));
+                    return Step::Wait;
+                }
+                // A comparison of a document still loading is a document of nothing: the
+                // hunks of the whole of B as added lines, which is a mark of the step's own
+                // impatience and not of the pair. A is waited for, and only then is the other
+                // file opened beside it.
+                if c.mark == 0 {
+                    if !doc(app).is_ready() {
+                        return if c.waited() > Duration::from_secs(8) {
+                            Step::Fail("words-a.txt did not open".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.side_by_side = true;
+                    app.start_diff(c.file("words-b.txt"));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let ready = app.diff.as_ref().is_some_and(|r| {
+                    r.data.lock().unwrap().done && r.side.as_ref().is_some_and(|s| s.doc.is_ready())
+                });
+                if !ready {
+                    if c.waited() > Duration::from_secs(8) {
+                        // The pane beside the document is left no standing to keep: a step that
+                        // ends with one open hands the next one a comparison it never asked for.
+                        app.side_by_side = false;
+                        app.diff = None;
+                        return Step::Fail("the word pair never compared".into());
+                    }
+                    return Step::Wait;
+                }
+                // Both buffers and the hunks are cloned off the comparison so that the marks can be
+                // read as the two panes read them without holding the document open beside them.
+                let (hunks, b) = {
+                    let r = app.diff.as_ref().unwrap();
+                    (
+                        r.data.lock().unwrap().hunks.clone(),
+                        r.side.as_ref().unwrap().doc.buf.clone(),
+                    )
+                };
+                let a = doc(app).buf.clone();
+                let red = egui::Color32::RED;
+                let marks = |own: &bigtext::text::TextBuf,
+                             other: &bigtext::text::TextBuf,
+                             is_a: bool|
+                 -> Vec<String> {
+                    crate::app::extras::changed_parts(&hunks, own, other, 0..u64::MAX, is_a, red)
+                        .into_iter()
+                        .map(|(s, e, _)| {
+                            let bytes = own.read(s..e).map(|b| b.into_owned()).unwrap_or_default();
+                            String::from_utf8_lossy(&bytes).into_owned()
+                        })
+                        .collect()
+                };
+                let on_a = marks(&a, &b, true);
+                let on_b = marks(&b, &a, false);
+                app.side_by_side = false;
+                app.diff = None;
+                // The long line is one band, and a band of all but the bytes the two lines
+                // agree on at its end: the words of it were never lined up, which is the
+                // point of the budget.
+                let band = |first: char| -> String {
+                    let line = wordy(first);
+                    line[..line.len() - 4].to_string()
+                };
+                let want = |moved: &str, kept: &str, first: char| {
+                    vec![moved.to_string(), kept.to_string(), band(first)]
+                };
+                // A mark of a thousand bytes is not worth printing whole, and the count of them and
+                // their heads is what tells a reader which of the two the pane settled on.
+                let brief = |m: &[String]| -> Vec<String> {
+                    m.iter()
+                        .map(|s| {
+                            if s.len() > 16 {
+                                format!("{}..{}", s.chars().take(8).collect::<String>(), s.len())
+                            } else {
+                                s.clone()
+                            }
+                        })
+                        .collect()
+                };
+                check(
+                    on_a == want("quick", "jumps", 'w') && on_b == want("slow", "leaps", 'v'),
+                    format!("A marked {:?}, B marked {:?}", brief(&on_a), brief(&on_b)),
                 )
             }),
         );

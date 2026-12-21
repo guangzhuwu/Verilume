@@ -1033,9 +1033,32 @@ fn prefix_suffix(a: &[u8], b: &[u8]) -> (usize, usize) {
     (p, s)
 }
 
-/// The changed middle of each line of the hunks that replace as many lines as they remove (and
-/// are not long), on one side, within `range`.
-fn changed_parts(
+/// The words a pair of lines disagrees on, as runs of the first line's bytes, or `None` when
+/// marking them word by word would tell a reader no more than the band between their first and
+/// last change does. The runs are worth the difference only when the lines agree on a word
+/// standing between two of the changes: without such a word to part them, the runs are one band
+/// of color however finely the line is cut up, and the band the caller already draws is the
+/// cheaper way to say it.
+fn word_runs(own: &[u8], theirs: &[u8]) -> Option<Vec<std::ops::Range<usize>>> {
+    let runs: Vec<_> = diff::word_spans_within(own, theirs, diff::WORD_PAIRS)
+        .iter()
+        .filter(|s| s.kind != diff::WordKind::Same)
+        .map(|s| s.a.clone())
+        .filter(|r| !r.is_empty())
+        .collect();
+    runs.windows(2)
+        .any(|w| {
+            own[w[0].end..w[1].start]
+                .iter()
+                .any(|c| !c.is_ascii_whitespace())
+        })
+        .then_some(runs)
+}
+
+/// The changed part of each line of the hunks that replace as many lines as they remove (and are
+/// not long), on one side, within `range`: the words the line disagrees on where telling them apart
+/// from the line's changed middle is worth it, and the middle itself where it is not.
+pub fn changed_parts(
     hunks: &[Hunk],
     own: &bigtext::text::TextBuf,
     other: &bigtext::text::TextBuf,
@@ -1078,7 +1101,13 @@ fn changed_parts(
             let (nx, ny) = (trim(lx), trim(ly));
             if nx <= MAX_LINE && ny <= MAX_LINE && lx[..nx] != ly[..ny] {
                 let (p, s) = prefix_suffix(&lx[..nx], &ly[..ny]);
-                out.push((at + p as u64, at + (nx - s) as u64, color));
+                match word_runs(&lx[..nx], &ly[..ny]) {
+                    Some(runs) => out.extend(
+                        runs.into_iter()
+                            .map(|r| (at + r.start as u64, at + r.end as u64, color)),
+                    ),
+                    None => out.push((at + p as u64, at + (nx - s) as u64, color)),
+                }
             }
             at += lx.len() as u64;
         }
@@ -2349,6 +2378,149 @@ impl BigTextApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pair of files as the two buffers the panes read, with the files held open by the caller.
+    fn panes(data: &[u8]) -> (tempfile::NamedTempFile, bigtext::text::TextBuf) {
+        use std::io::Write as _;
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(data).unwrap();
+        f.flush().unwrap();
+        let src = Source::open(f.path(), OpenMode::Auto).unwrap();
+        let len = src.len();
+        let mut buf = bigtext::text::TextBuf::new(
+            Arc::new(src),
+            bigtext::index::LineIndex::new(len),
+            bigtext::encoding::Codec::utf8(),
+        );
+        buf.blocking = true;
+        (f, buf)
+    }
+
+    /// What the marks of a pane cover, in order, as the text of the file itself.
+    fn marked(
+        hunks: &[Hunk],
+        own: &bigtext::text::TextBuf,
+        other: &bigtext::text::TextBuf,
+        a: bool,
+    ) -> Vec<String> {
+        let red = egui::Color32::RED;
+        changed_parts(hunks, own, other, 0..u64::MAX, a, red)
+            .into_iter()
+            .map(|(s, e, _)| {
+                let bytes = own.read(s..e).map(|b| b.into_owned()).unwrap_or_default();
+                String::from_utf8_lossy(&bytes).into_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_panes_mark_the_words_that_moved() {
+        let (_ta, ta) = panes(b"keep\nthe quick brown fox jumps\n");
+        let (_tb, tb) = panes(b"keep\nthe slow brown fox leaps\n");
+        let hunks = diff::diff_all(&ta, &tb);
+        // Each pane is told its own words: the agreed middle of the line stands unmarked between
+        // them, which is the whole of what a band over the changed middle could not say.
+        assert_eq!(marked(&hunks, &ta, &tb, true), ["quick", "jumps"]);
+        assert_eq!(marked(&hunks, &tb, &ta, false), ["slow", "leaps"]);
+    }
+
+    #[test]
+    fn a_line_that_agrees_on_nothing_between_its_changes_keeps_its_band() {
+        let (_ta, ta) = panes(b"keep\none two three\n");
+        let (_tb, tb) = panes(b"keep\nxxx yyy zzz\n");
+        let hunks = diff::diff_all(&ta, &tb);
+        // Nothing of the line is agreed on, so cutting it at words makes one band out of it anyway.
+        // The middle the panes marked before is the same mark for less work, and no thinner.
+        assert_eq!(marked(&hunks, &ta, &tb, true), ["one two three"]);
+        assert_eq!(marked(&hunks, &tb, &ta, false), ["xxx yyy zzz"]);
+        // Two changes a blank part only are a band too: the gap between them is nothing a
+        // reader can rest on, so the pane keeps the band of the byte trim, which is not cut
+        // at word edges.
+        let (_ua, ua) = panes(b"keep\nx 1 2 y\n");
+        let (_ub, ub) = panes(b"keep\nx 1a 2b y\n");
+        let hunks = diff::diff_all(&ua, &ub);
+        assert_eq!(marked(&hunks, &ua, &ub, true), [" 2"]);
+    }
+
+    #[test]
+    fn a_line_too_long_for_a_frame_keeps_its_band() {
+        // An agreed word with 31 words of change either side of it is a middle of 125 words
+        // and blanks, whose product a frame is paid to line up. One word more either side is
+        // 129, and the square of that is more than it is paid for, so the pane keeps the band
+        // it drew before.
+        let row = |x: &str, y: &str, n: usize| -> String {
+            let run = |p: &str| vec![p.to_string(); n].join(" ");
+            format!("{} shared {}\n", run(x), run(y))
+        };
+        let (over_a, over_b) = (row("aaa", "ccc", 32), row("bbb", "ddd", 32));
+        let (_ta, ta) = panes(over_a.as_bytes());
+        let (_tb, tb) = panes(over_b.as_bytes());
+        let hunks = diff::diff_all(&ta, &tb);
+        assert_eq!(
+            marked(&hunks, &ta, &tb, true),
+            [over_a.trim_end_matches('\n')]
+        );
+        let (fit_a, fit_b) = (row("aaa", "ccc", 31), row("bbb", "ddd", 31));
+        let (_ua, ua) = panes(fit_a.as_bytes());
+        let (_ub, ub) = panes(fit_b.as_bytes());
+        let hunks = diff::diff_all(&ua, &ub);
+        let all = marked(&hunks, &ua, &ub, true);
+        assert!(
+            all.len() > 1,
+            "a line the frame can afford came back as one band"
+        );
+        assert!(
+            all.iter().all(|m| m == "aaa" || m == "ccc"),
+            "the word the pair agrees on was marked too: {all:?}"
+        );
+    }
+
+    #[test]
+    fn the_marks_stop_where_the_line_does() {
+        let (_ta, ta) = panes(b"hold\r\nthe quick brown fox jumps\r\n");
+        let (_tb, tb) = panes(b"hold\r\nthe slow brown fox leaps\r\n");
+        let hunks = diff::diff_all(&ta, &tb);
+        // The end of the line is not part of it, in either file's telling, and a mark that ran over
+        // it would carry the line break of a file the other pane has not changed.
+        let all = marked(&hunks, &ta, &tb, true);
+        assert_eq!(all, ["quick", "jumps"]);
+        assert!(all.iter().all(|m| !m.contains('\r')));
+        // A pair that disagrees in its words and in its line ending: the ending is not a
+        // word, so the marks stop at the text even though the bytes the panes hand over run
+        // past it.
+        let (_tc, tc) = panes(b"a quick b slow\r\n");
+        let (_td, td) = panes(b"a FAST b SLOW\n");
+        let hunks = diff::diff_all(&tc, &td);
+        assert_eq!(marked(&hunks, &tc, &td, true), ["quick", "slow"]);
+    }
+
+    #[test]
+    fn words_of_a_line_are_marked_only_where_an_agreed_word_stands_between() {
+        let runs = |a: &str, b: &str| word_runs(a.as_bytes(), b.as_bytes());
+        let cut = |a: &str, b: &str| -> Vec<String> {
+            runs(a, b)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| a[r].to_string())
+                .collect()
+        };
+        assert_eq!(cut("a bc d ef g", "a XY d ZG g"), ["bc", "ef"]);
+        // One change only: the band already stops at it, and a word cut at its edges is the same
+        // mark the byte trim makes, so the projection has nothing to add.
+        assert!(runs("row 100", "row one hundred").is_none());
+        assert!(runs("same", "same").is_none());
+        assert!(runs("", "").is_none());
+        // The parts have to be a word: two changes with nothing but a blank between them
+        // read as one band, and the band the panes drew before is the mark they have always
+        // had for the line.
+        assert!(runs("x 1 2 y", "x 1a 2b y").is_none());
+        // A script with no spaces is one character to a word, so a character the pair agrees on
+        // parts the changes, and each of the two runs is a word of the line rather than a letter.
+        assert_eq!(
+            cut("处理请求并且返回结果", "处理请求却返回答案"),
+            ["并且", "结果"]
+        );
+    }
 
     #[test]
     fn file_opts_are_kept_while_they_say_something() {

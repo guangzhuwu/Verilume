@@ -528,7 +528,10 @@ keyboard shortcuts.
   before Ctrl+S, **Compare with the backup (.bak)** what the last save changed.
   **View → Window → Compare side by side** shows the other file beside the document: removed lines red
   with −, added green with +, the changed part of a changed line brighter, and the two panes
-  scroll together (the pane under the pointer leads).
+  scroll together (the pane under the pointer leads). Where a changed line's pair agrees on a word
+  standing between its changes, that brighter part is the runs of words that moved rather than the
+  stretch between them; a line nothing parts between its changes, or one whose words cost more than
+  a frame is paid to line up, keeps the stretch it drew.
   **Save as .diff…** in the compare panel writes a standard unified diff (3 lines of context,
   streamed, any size); **File → Comparison → Apply patch…** applies a .diff/.patch to the document as one undo
   step, finding a hunk up to 4,096 lines away when it matches only one place there and listing
@@ -540,7 +543,8 @@ keyboard shortcuts.
   line changes one character at a time. The lines of a hunk pair from its start and the longer side
   keeps its extra lines as a change of their own, which is what stops a mark crossing a line break;
   a side that ends in mid-line and a hunk past a megabyte fall back to the plain `-` and `+`. The
-  changed lines carry no `-` and `+` at the start, so nothing applies such a hunk back.
+  changed lines carry no `-` and `+` at the start, so nothing applies such a hunk back. The panes of
+  a side-by-side comparison paint the same runs, within the smaller budget a frame is paid for.
 - **Compare two texts** (File → Comparison → Compare two texts…, also on the toolbar and the start screen):
   two sides to paste or type a text into, or to open a file on each. A paste or a file that
   fills the second side starts the comparison: side A opens as a tab with B beside it, as
