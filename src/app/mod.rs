@@ -85,6 +85,7 @@ pub mod quick_open;
 pub mod raise;
 pub mod reconcile;
 pub mod recovery;
+pub mod registers;
 pub mod remote;
 pub mod rename_all;
 pub mod repair_window;
@@ -687,6 +688,8 @@ pub struct BigTextApp {
     #[cfg(target_os = "macos")]
     pub(crate) unseen: bool,
     pub clips: clipboard::ClipHistory,
+    /// Edit → Registers…: the eight slots a text is put in until it is taken out again.
+    pub registers: registers::Registers,
     pub files: find_in_files::FilesUi,
     /// File → Open folder: the side bar's tree.
     pub folder: folder_tree::FolderUi,
@@ -1263,6 +1266,7 @@ impl BigTextApp {
             #[cfg(target_os = "macos")]
             unseen: false,
             clips: clipboard::ClipHistory::default(),
+            registers: registers::Registers::default(),
             files: find_in_files::FilesUi::default(),
             folder: folder_tree::FolderUi::default(),
             icons: file_icons::Icons::default(),
@@ -3395,6 +3399,7 @@ impl eframe::App for BigTextApp {
         self.tick_complete(&ctx);
         self.switcher_keys(&ctx);
         self.paste_history_keys(&ctx);
+        self.registers_keys(&ctx);
         self.track_mru();
 
         for d in &mut self.docs {
@@ -3877,6 +3882,7 @@ impl eframe::App for BigTextApp {
         self.text_result_window(&ctx);
         self.column_editor_window(&ctx);
         self.paste_history_window(&ctx);
+        self.registers_window(&ctx);
         self.pivot_window(&ctx);
         self.derive_window(&ctx);
         self.replace_col_window(&ctx);

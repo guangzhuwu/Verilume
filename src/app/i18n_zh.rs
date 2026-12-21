@@ -1263,6 +1263,13 @@ pub static ZH: &[(&str, &str)] = &[
     ("The document is read-only: the text was copied to the clipboard.", "文档为只读：文本已复制到剪贴板。"),
     ("↑ ↓ to choose, Enter to paste, Esc to close", "↑ ↓ 选择，Enter 粘贴，Esc 关闭"),
     ("Keep across restarts", "重启后保留"),
+    // Named registers.
+    ("Registers…", "暂存槽…"),
+    ("Registers", "暂存槽"),
+    ("Append", "追加"),
+    ("Swap", "交换"),
+    ("Nothing selected to keep.", "没有选中要保留的内容。"),
+    ("The selection is too long to keep.", "选中内容太长，无法保留。"),
     ("Writes the copied texts into the settings file; off, they are forgotten when BigText closes", "将复制的文本写入设置文件；关闭此项则在 BigText 关闭时清除"),
     ("Copy as", "复制为"),
     ("Copy as Markdown", "复制为 Markdown"),

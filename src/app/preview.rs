@@ -33,7 +33,7 @@ pub fn before_after(d: &Document, make: impl FnOnce(&str) -> String) -> Vec<(Str
         text
     };
     let dressed = make(text);
-    paired(text, &dressed)
+    pair(text, &dressed)
 }
 
 /// The front of `text` down to its last whole line, so that the last line shown is not half of a
@@ -47,8 +47,9 @@ fn whole_lines(text: &str) -> &str {
 
 /// The first [`LINES`] lines of each text, lined up from the top: a pass that adds lines, such as
 /// an affix with a break in it, leaves the before column short, and a pass that drops them, such
-/// as a sort that keeps the first of each value, leaves the after column short.
-fn paired(before: &str, after: &str) -> Vec<(String, String)> {
+/// as a sort that keeps the first of each value, leaves the after column short. Two texts that
+/// simply differ, such as a selection and the register it would be swapped with, line up the same.
+pub fn pair(before: &str, after: &str) -> Vec<(String, String)> {
     let (before, after) = (head(before), head(after));
     (0..before.len().max(after.len()))
         .map(|i| {
@@ -121,12 +122,12 @@ mod tests {
         // An affix with a break in it writes more lines than it was given, and the columns are the
         // two lists lined up from the top, so the new one runs past the old one rather than losing
         // its tail.
-        let rows = paired("a\nb\n", "a\nx\nb\ny\n");
+        let rows = pair("a\nb\n", "a\nx\nb\ny\n");
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[1], ("b".to_string(), "x".to_string()));
         assert_eq!(rows[3], (String::new(), "y".to_string()));
         // And a sort that drops repeats leaves the after column short instead.
-        let rows = paired("a\nb\nc\n", "a\n");
+        let rows = pair("a\nb\nc\n", "a\n");
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[2], ("c".to_string(), String::new()));
     }
@@ -134,7 +135,7 @@ mod tests {
     #[test]
     fn the_preview_stops_at_the_line_budget() {
         let many: String = (0..40).map(|i| format!("line {i}\n")).collect();
-        let rows = paired(&many, &many);
+        let rows = pair(&many, &many);
         assert_eq!(rows.len(), LINES);
         assert_eq!(rows[0].0, "line 0");
         assert_eq!(rows[LINES - 1].0, format!("line {}", LINES - 1));

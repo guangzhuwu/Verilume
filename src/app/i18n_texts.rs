@@ -1534,6 +1534,13 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["The document is read-only: the text was copied to the clipboard.", "Документ только для чтения: текст скопирован в буфер обмена.", "Hujjat faqat o'qish uchun: matn almashish buferiga nusxalandi."],
     ["↑ ↓ to choose, Enter to paste, Esc to close", "↑ ↓ — выбор, Enter — вставить, Esc — закрыть", "↑ ↓ — tanlash, Enter — qo'yish, Esc — yopish"],
     ["Keep across restarts", "Сохранять между запусками", "Qayta ishga tushirishlarda saqlash"],
+    // Named registers.
+    ["Registers…", "Регистры…", "Registrlar…"],
+    ["Registers", "Регистры", "Registrlar"],
+    ["Append", "Добавить", "Qo'shish"],
+    ["Swap", "Поменять", "Almashtirish"],
+    ["Nothing selected to keep.", "Ничего не выделено для сохранения.", "Saqlash uchun hech narsa tanlanmagan."],
+    ["The selection is too long to keep.", "Выделение слишком длинное для сохранения.", "Tanlov saqlash uchun juda uzun."],
     ["Writes the copied texts into the settings file; off, they are forgotten when BigText closes", "Записывает скопированные тексты в файл настроек; если выключено, они забываются при закрытии BigText", "Nusxalangan matnlarni sozlamalar fayliga yozadi; o'chiq bo'lsa, BigText yopilganda unutiladi"],
     // Copy as.
     ["Copy as", "Копировать как", "Qanday nusxalash"],

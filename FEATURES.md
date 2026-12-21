@@ -177,6 +177,12 @@ keyboard shortcuts.
   text beside it) for mail, wikis and documents.
 - **Paste from history** (Edit, Ctrl+Shift+V): the last 30 texts copied in BigText (up to 1 MB
   each), to paste again with ↑ ↓ and Enter; kept across restarts only when you tick it.
+- **Registers** (Edit → Registers…, Ctrl+Alt+V): eight numbered slots a selection is put in and
+  taken out of again, which is how one field travels from a file to another while the copy ring
+  forgets it. **Copy** keeps the file as it was, **Append** adds a second selection to what the slot
+  holds, **Cut** keeps the text and takes it out, **Swap** gives the slot the selection and writes
+  the slot's former text over it as one undoable edit, and **Paste** puts it back at the caret;
+  ↑ ↓ choose the slot, Enter pastes. Kept across restarts only when you tick it.
 - **Show in folder**, **Open terminal here** and **Open with the default app** (**File → File in
   the system** and a tab's right-click menu; for an unpacked copy, the compressed file it came
   from); the notice

@@ -86,6 +86,10 @@ pub struct Persisted {
     pub recovery: Option<bool>,
     /// The copy history, when it is kept across restarts.
     pub clips: Vec<String>,
+    /// The registers that hold a text, as the slot each is kept under, when they are kept across
+    /// restarts. A file written before the panel existed says nothing about them, and a file with a
+    /// slot the panel no longer has is read as though that row were absent.
+    pub regs: Vec<(usize, String)>,
     pub level_bar: Option<bool>,
     /// Saved searches.
     pub saved: Vec<super::saved_searches::SavedSearch>,
@@ -532,6 +536,13 @@ pub(super) fn parse(text: &str) -> Persisted {
             "recovery" => p.recovery = Some(v == "1"),
             "index_cache" => p.index_cache = Some(v == "1"),
             "clip" => p.clips.push(super::clipboard::unescape(v)),
+            "reg" => {
+                if let Some((i, t)) = v.split_once('=') {
+                    if let Ok(i) = i.parse::<usize>() {
+                        p.regs.push((i, super::clipboard::unescape(t)));
+                    }
+                }
+            }
             "key" => p.keys.extend(
                 v.split_once('=')
                     .map(|(a, b)| (a.to_string(), b.to_string())),
@@ -765,6 +776,9 @@ pub(super) fn serialize(p: &Persisted) -> String {
     }
     for c in &p.clips {
         s.push_str(&format!("clip={}\n", super::clipboard::escape(c)));
+    }
+    for (i, t) in &p.regs {
+        s.push_str(&format!("reg={i}={}\n", super::clipboard::escape(t)));
     }
     if let Some(r) = p.recovery {
         s.push_str(&format!("recovery={}\n", if r { "1" } else { "0" }));
@@ -1324,7 +1338,7 @@ impl BigTextApp {
         self.persist_state();
     }
 
-    pub(super) fn persisted(&self) -> Persisted {
+    pub(crate) fn persisted(&self) -> Persisted {
         Persisted {
             recent: self.recent.clone(),
             tabs: self
@@ -1374,6 +1388,11 @@ impl BigTextApp {
             recovery: Some(self.recovery.enabled),
             clips: if self.clips.keep {
                 self.clips.items.iter().cloned().collect()
+            } else {
+                Vec::new()
+            },
+            regs: if self.registers.keep {
+                self.registers.saved()
             } else {
                 Vec::new()
             },
@@ -1541,6 +1560,7 @@ impl BigTextApp {
         // Kept clips mean keeping was on.
         self.clips.keep = !p.clips.is_empty();
         self.clips.items = p.clips.iter().cloned().collect();
+        self.registers.load(&p.regs);
         self.settings.unpack_dir = p.unpack_dir.clone();
         bigtext::decompress::set_unpack_dir(p.unpack_dir.clone());
         self.settings.index_cache = p.index_cache.unwrap_or(true);
@@ -2667,6 +2687,7 @@ mod tests {
             unpack_dir: Some(PathBuf::from(r"D:\scratch")),
             recovery: Some(false),
             clips: vec!["two\nlines".into(), "a=b\\c".into()],
+            regs: vec![(2, "a=b\nline".into()), (7, "last".into())],
             level_bar: Some(false),
             status: Some(super::super::status_bar::StatusFields {
                 path: true,
@@ -2883,6 +2904,7 @@ mod tests {
         assert_eq!(parse(&serialize(&p)).index_cache, p.index_cache);
         assert_eq!(parse(&serialize(&p)).recovery, Some(false));
         assert_eq!(parse(&serialize(&p)).clips, p.clips);
+        assert_eq!(parse(&serialize(&p)).regs, p.regs);
         assert_eq!(parse(&serialize(&p)).level_bar, Some(false));
         assert_eq!(parse(&serialize(&p)).bidi, Some(false));
         assert_eq!(parse(&serialize(&p)).lang.as_deref(), Some("uz"));

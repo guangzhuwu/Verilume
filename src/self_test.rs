@@ -20597,6 +20597,258 @@ r-2
             }),
         );
         s(
+            "registers: a slot keeps a text without touching the file, gathers what Append adds, \
+             trades with the selection it is swapped with, and is back in its slot after a restart",
+            Box::new(|app, c| {
+                use crate::app::clipboard::CLIP_BYTES_MAX;
+                use crate::app::commands::Cmd;
+                use crate::app::registers::Registers;
+                let name = "registers.txt";
+                let big = "registers-big.txt";
+                let fixture = "alpha\nbravo\ncharlie\ndelta\n";
+                let cut_back = "alpha\nbravo\ncharlie\n";
+                let swapped = "alpha\ndelta\ncharlie\n";
+                let pasted = "bravoalpha\nbravo\ncharlie\n";
+                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                    if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                    app.registers = Registers::default();
+                };
+                let cols = |app: &BigTextApp, i: usize| -> (Vec<String>, Vec<String>) {
+                    let rows = app.reg_rows(i).unwrap_or_default();
+                    (
+                        rows.iter().map(|(b, _)| b.clone()).collect(),
+                        rows.iter().map(|(_, a)| a.clone()).collect(),
+                    )
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                let Some(ctx) = app.test_ctx() else {
+                    leave(app, c.file(name).as_path());
+                    return Step::Fail("no context".into());
+                };
+                if c.mark == 1 {
+                    app.run(&ctx, Cmd::Registers);
+                    if app.registers.open != Some(0) {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail("the command left the panel shut".into());
+                    }
+                    // A copy leaves the file as it was and costs no undo group: the text stays
+                    // where it was found, which is the whole reason a slot exists beside a file.
+                    doc(app).select(0, 5);
+                    app.reg_take(2, false, false);
+                    let kept = app.registers.slot(2).map(str::to_string);
+                    let (text, groups) = (whole(app), doc(app).undo.len());
+                    if kept.as_deref() != Some("alpha") || text != fixture || groups != 0 {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!(
+                            "Copy gave slot {kept:?} and left {text:?} in {groups} groups"
+                        ));
+                    }
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    // A second selection far from the first, added to the same slot: two halves of
+                    // a field gathered where the ring would go on to forget the first one.
+                    doc(app).select(12, 19);
+                    app.reg_take(2, true, false);
+                    let kept = app.registers.slot(2).map(str::to_string);
+                    let text = whole(app);
+                    let (before, after) = cols(app, 2);
+                    if kept.as_deref() != Some("alphacharlie")
+                        || text != fixture
+                        || before != ["charlie"]
+                        || after != ["alphacharlie"]
+                    {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!(
+                            "Append gave slot {kept:?}, the file {text:?}, preview {before:?} \
+                             over {after:?}"
+                        ));
+                    }
+                    c.key(Key::Escape, NONE);
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if app.registers.open.is_some() {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail("Esc left the panel open".into());
+                    }
+                    app.run(&ctx, Cmd::Registers);
+                    c.key(Key::ArrowDown, NONE);
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    // The arrow belongs to the panel rather than the file, so it moved the chosen
+                    // slot and left the caret where the copy put it.
+                    let where_ = app.registers.open;
+                    if where_ != Some(1) {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!("the arrow left the choice at {where_:?}"));
+                    }
+                    doc(app).select(20, 26);
+                    app.reg_take(0, false, true);
+                    c.mark = 5;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    let kept = app.registers.slot(0).map(str::to_string);
+                    let (text, groups) = (whole(app), doc(app).undo.len());
+                    if kept.as_deref() != Some("delta\n") || text != cut_back || groups != 1 {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!(
+                            "Cut gave slot {kept:?} and left {text:?} in {groups} groups"
+                        ));
+                    }
+                    doc(app).select(6, 12);
+                    app.reg_swap(0);
+                    c.mark = 6;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 6 {
+                    // One exchange costs one undo group. Written as a delete and then an insert it
+                    // would cost two, and the first undo would leave the file a line the shorter.
+                    let kept = app.registers.slot(0).map(str::to_string);
+                    let (text, groups) = (whole(app), doc(app).undo.len());
+                    if text != swapped || kept.as_deref() != Some("bravo\n") || groups != 2 {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!(
+                            "Swap left {text:?} and slot {kept:?} in {groups} groups"
+                        ));
+                    }
+                    app.run(&ctx, Cmd::Undo);
+                    c.mark = 7;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 7 {
+                    let kept = app.registers.slot(0).map(str::to_string);
+                    let text = whole(app);
+                    if text != cut_back || kept.as_deref() != Some("bravo\n") {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!(
+                            "undoing a swap left {text:?} and slot {kept:?}"
+                        ));
+                    }
+                    // Enter is the paste the panel's own hint promises: the slot's text goes in at
+                    // the caret over nothing, and the panel steps out of the way.
+                    doc(app).select(0, 0);
+                    app.registers.put(5, "bravo");
+                    app.registers.open = Some(5);
+                    c.key(Key::Enter, NONE);
+                    c.mark = 8;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 8 {
+                    let text = whole(app);
+                    if text != pasted {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!("Enter pasted {text:?}"));
+                    }
+                    if app.registers.open.is_some() {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail("the paste left the panel open".into());
+                    }
+                    // A cut the file cannot answer for is refused before the slot is written, since
+                    // a slot holding a line the file still shows is a promise of nothing.
+                    doc(app).read_only = true;
+                    doc(app).select(0, 5);
+                    app.reg_take(1, false, true);
+                    let kept = app.registers.slot(1).map(str::to_string);
+                    let (text, heard) = (whole(app), app.announcement.clone());
+                    let want = crate::app::i18n::tr("The document is read-only");
+                    if kept.is_some() || text != pasted || heard.as_deref() != Some(want) {
+                        leave(app, c.file(name).as_path());
+                        return Step::Fail(format!(
+                            "a cut into a read-only file gave slot {kept:?} and {heard:?}"
+                        ));
+                    }
+                    let pad = "x".repeat(CLIP_BYTES_MAX + 1);
+                    std::fs::write(c.file(big), format!("{pad}\n")).ok();
+                    let id = doc(app).id;
+                    app.close_tab(id, true);
+                    app.open_path(c.file(big));
+                    c.mark = 9;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 9 {
+                    if !wait_ready(app) {
+                        return Step::Wait;
+                    }
+                    // The ceiling a slot shares with the ring of copies, proved at both of its
+                    // sides: a text of exactly the limit is kept, and one byte more is refused.
+                    let over = CLIP_BYTES_MAX as u64;
+                    doc(app).select(0, over);
+                    app.reg_take(6, false, false);
+                    let len = app.registers.slot(6).map(str::len);
+                    doc(app).select(0, over + 1);
+                    app.reg_take(3, false, false);
+                    let heard = app.announcement.clone();
+                    let want = crate::app::i18n::tr("The selection is too long to keep.");
+                    let (text, groups) = (whole(app), doc(app).undo.len());
+                    let refused = app.registers.slot(3).is_some();
+                    if len != Some(CLIP_BYTES_MAX)
+                        || refused
+                        || heard.as_deref() != Some(want)
+                        || text.len() != CLIP_BYTES_MAX + 2
+                        || groups != 0
+                    {
+                        leave(app, c.file(big).as_path());
+                        return Step::Fail(format!(
+                            "the ceiling kept {len:?}, refused with {heard:?}, left {groups} \
+                             groups and {} bytes",
+                            text.len()
+                        ));
+                    }
+                    // The next start reads the same rows this one would write, in the slot each was
+                    // put under, and forgets them again when the keeping is turned back off.
+                    app.registers = Registers::default();
+                    app.registers.keep = true;
+                    app.registers.put(4, "kept across a restart");
+                    let rows = app.test_state_round_trip().regs;
+                    let mut fresh = Registers::default();
+                    fresh.load(&rows);
+                    app.registers.keep = false;
+                    let gone = app.test_state_round_trip().regs;
+                    let kept = fresh.slot(4).map(str::to_string);
+                    let off = fresh.keep;
+                    app.registers = Registers::default();
+                    let id = doc(app).id;
+                    app.close_tab(id, true);
+                    let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    check(
+                        kept.as_deref() == Some("kept across a restart")
+                            && off
+                            && gone.is_empty()
+                            && error.is_none()
+                            && !confirm,
+                        format!("a restart gave slot {kept:?} with keep {off}, off wrote {gone:?}"),
+                    )
+                } else {
+                    Step::Fail(format!("mark {}", c.mark))
+                }
+            }),
+        );
+        s(
             "search: replace all in every tab rewrites the tabs that take edits once, gives each its own undo, and passes over the ones that do not",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

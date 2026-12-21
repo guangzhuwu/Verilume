@@ -58,6 +58,7 @@ pub enum Cmd {
     ReconcileCampaign,
     ColumnEditor,
     PasteHistory,
+    Registers,
     CopyMarkdown,
     CopyHtml,
     RevealFile,
@@ -308,7 +309,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 182] = [
+    pub const ALL: [Cmd; 183] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -348,6 +349,7 @@ impl Cmd {
         Cmd::ReconcileCampaign,
         Cmd::ColumnEditor,
         Cmd::PasteHistory,
+        Cmd::Registers,
         Cmd::CopyMarkdown,
         Cmd::CopyHtml,
         Cmd::RevealFile,
@@ -575,6 +577,7 @@ impl Cmd {
             Cmd::ReconcileCampaign => "Reconcile a campaign against its ledgers…",
             Cmd::ColumnEditor => "Column editor…",
             Cmd::PasteHistory => "Paste from history…",
+            Cmd::Registers => "Registers…",
             Cmd::CopyMarkdown => "Copy as Markdown",
             Cmd::CopyHtml => "Copy as HTML",
             Cmd::RevealFile => "Show in folder",
@@ -812,6 +815,7 @@ impl Cmd {
             | Cmd::AddToCase
             | Cmd::ColumnEditor
             | Cmd::PasteHistory
+            | Cmd::Registers
             | Cmd::CopyMarkdown
             | Cmd::CopyHtml
             | Cmd::ReadOnly
@@ -943,6 +947,7 @@ impl Cmd {
             Cmd::FollowId => key(CTRL_SHIFT, Key::I),
             Cmd::Properties => key(CTRL, Key::I),
             Cmd::PasteHistory => key(CTRL_SHIFT, Key::V),
+            Cmd::Registers => key(CTRL_ALT, Key::V),
             Cmd::NextDiff => key(Modifiers::NONE, Key::F7),
             Cmd::Fullscreen => key(Modifiers::NONE, Key::F11),
             Cmd::Zen => key(CTRL_SHIFT, Key::F11),
@@ -1274,6 +1279,7 @@ impl BigTextApp {
             Cmd::ReconcileCampaign => self.reconcile_campaign(),
             Cmd::ColumnEditor => self.open_column_editor(),
             Cmd::PasteHistory => self.open_paste_history(),
+            Cmd::Registers => self.open_registers(),
             Cmd::CopyMarkdown => self.copy_as(ctx, super::copy_as::CopyAs::Markdown),
             Cmd::CopyHtml => self.copy_as(ctx, super::copy_as::CopyAs::Html),
             Cmd::RevealFile | Cmd::OpenTerminal | Cmd::OpenWithDefault => {
@@ -1761,6 +1767,7 @@ impl BigTextApp {
                 d.is_some_and(|d| d.path.is_some())
             }
             Cmd::PasteHistory => !self.clips.items.is_empty(),
+            Cmd::Registers => d.is_some_and(|d| d.is_ready()),
             Cmd::CopyMarkdown | Cmd::CopyHtml => d.is_some_and(|d| d.has_selection()),
             // The dialog wants a selection but says so with a banner; greying the row out before
             // the person knows what it does teaches less than the refusal line does.
@@ -2209,6 +2216,7 @@ impl BigTextApp {
                 self.text_menu(ui);
                 run = run.or(self.item(ui, Cmd::ColumnEditor));
                 run = run.or(self.item(ui, Cmd::PasteHistory));
+                run = run.or(self.item(ui, Cmd::Registers));
                 ui.separator();
                 for c in Cmd::BOOKMARKS {
                     run = run.or(self.item(ui, c));

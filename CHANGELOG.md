@@ -7,6 +7,38 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Eight registers, so one field travels between files** (Edit → Registers…, Ctrl+Alt+V): the ring
+  of copies remembers the last thirty texts and drops the oldest as the thirty-first arrives, which
+  is the wrong shape for the work this product is for — carrying a header, an id, one column of a
+  file open in one tab to a file open in another, an hour later. A register is a slot with a number
+  on it that holds its text until it is put elsewhere: **Copy** takes the selection without touching
+  the file, **Append** adds a second selection to what the slot already holds, which is how the two
+  halves of one field are gathered before either is moved, **Cut** keeps the text and takes it out,
+  **Swap** gives the slot the selection and writes the slot's former text over it, and **Paste**
+  puts it back at the caret. A swap is one edit rather than a removal and an insertion, so one undo
+  returns the line it moved; undoing does not empty the slot, because a register is not part of the
+  file's own history. A cut into a read-only file is refused before the slot is written, since a
+  slot holding a line the file still shows is a promise of a removal that never happened, and a
+  selection longer than the ring's own 1 MB is refused by name rather than kept in halves. For the
+  chosen slot the window shows the two halves of the exchange its **Swap** button offers, drawn by
+  the same preview the line dialogs were given last round, so what it lists is what it changes. The
+  slots are written into the settings file as `reg=<slot>=<text>` when **Keep across restarts** is
+  ticked — a key an older BigText reads as nothing at all, and a row for a slot this one has not is
+  left out. The new text is in all 9 languages. Four unit tests hold the slot itself — one text per
+  slot, the gather, the ceiling at each of its sides, a file's rows read back — and a self-test step
+  of nine marks holds the live panel to it: the copy that costs no edit, the append across the file,
+  what the swap preview lists, the cut, the one undo group, the undo that returns the text and keeps
+  the slot, Enter at the caret, the read-only refusal, the ceiling, and the slots coming back
+  through the settings file. Writing over rather than gathering turns the append red;
+  dropping the cut leaves the line in the file; a swap that gives without taking leaves both texts
+  standing; leaving the refusal to the write alone lets a read-only file's line into a slot anyway;
+  cutting the ceiling lets a text over the limit into a slot, which is a unit test's failure rather
+  than the panel's, since the panel reads the selection through the ring's own cap first; a dead
+  arrow leaves the choice on the slot it was on; a dead Esc leaves the panel in the way; a paste
+  that does not step out leaves the window open; and a builder that never writes the rows loses
+  every slot at the next start. The library counts 850 passed with 7 ignored, the binary 235, and
+  the interface self-test 430 passed, none failed, 45 skipped.
+
 - **The compared panes mark the words that moved**: a changed line in a side-by-side comparison was
   bright from its first disagreement to its last, which is the whole of the phrase between two
   edits rather than the edits themselves. Where a pair of lines agrees on a word standing between

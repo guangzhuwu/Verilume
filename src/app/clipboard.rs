@@ -36,7 +36,7 @@ impl ClipHistory {
 }
 
 /// An entry as it is listed: its first line, shortened, and its size.
-fn label(text: &str) -> String {
+pub(crate) fn label(text: &str) -> String {
     let first = text
         .lines()
         .find(|l| !l.trim().is_empty())

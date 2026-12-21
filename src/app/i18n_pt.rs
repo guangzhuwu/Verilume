@@ -1266,6 +1266,13 @@ pub static PT: &[(&str, &str)] = &[
     ("The document is read-only: the text was copied to the clipboard.", "O documento é somente leitura: o texto foi copiado para a área de transferência."),
     ("↑ ↓ to choose, Enter to paste, Esc to close", "↑ ↓ para escolher, Enter para colar, Esc para fechar"),
     ("Keep across restarts", "Manter entre reinicializações"),
+    // Named registers.
+    ("Registers…", "Registradores…"),
+    ("Registers", "Registradores"),
+    ("Append", "Acrescentar"),
+    ("Swap", "Trocar"),
+    ("Nothing selected to keep.", "Nada selecionado para guardar."),
+    ("The selection is too long to keep.", "A seleção é longa demais para guardar."),
     ("Writes the copied texts into the settings file; off, they are forgotten when BigText closes", "Grava os textos copiados no arquivo de configurações; desativado, eles são esquecidos quando o BigText fecha"),
     ("Copy as", "Copiar como"),
     ("Copy as Markdown", "Copiar como Markdown"),

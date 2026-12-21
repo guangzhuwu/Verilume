@@ -1266,6 +1266,13 @@ pub static TR: &[(&str, &str)] = &[
     ("The document is read-only: the text was copied to the clipboard.", "Belge salt okunur: metin panoya kopyalandı."),
     ("↑ ↓ to choose, Enter to paste, Esc to close", "↑ ↓ seçmek, Enter yapıştırmak, Esc kapatmak için"),
     ("Keep across restarts", "Yeniden başlatmalar arasında tut"),
+    // Named registers.
+    ("Registers…", "Kayıt bölmeleri…"),
+    ("Registers", "Kayıt bölmeleri"),
+    ("Append", "Ekle"),
+    ("Swap", "Değiştir"),
+    ("Nothing selected to keep.", "Saklanacak bir şey seçili değil."),
+    ("The selection is too long to keep.", "Seçim saklamak için çok uzun."),
     ("Writes the copied texts into the settings file; off, they are forgotten when BigText closes", "Kopyalanan metinleri ayarlar dosyasına yazar; kapalıysa BigText kapanınca unutulurlar"),
     ("Copy as", "Farklı kopyala"),
     ("Copy as Markdown", "Markdown olarak kopyala"),
