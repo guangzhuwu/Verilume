@@ -7,6 +7,20 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **A file of any size prints as the pages it would occupy on paper** (`bigtext-cli print FILE`,
+  `bigtext --print`): a sheet named by `--paper A4|A3|A5|LETTER|LEGAL|TABLOID`, turned by
+  `--landscape`, measured with `--margins MM` and `--font-size PT` — or with `--cols N` and
+  `--rows N` said outright. What comes out is text with a form feed between the pages, which is
+  the shape `lpr` and `enscript` have always been cut on and so goes straight into a queue, or
+  with `--html` one file whose `@page` rule tells the browser where its own sheets end: the
+  document carries the text's characters rather than a font's glyphs, which is what lets Chinese
+  arrive as Chinese instead of boxes. `--numbers` prints the file's line numbers, `--no-wrap` cuts
+  a line that runs past the edge instead of continuing it below, and `--header` / `--footer`
+  answer `{file}`, `{page}`, `{pages}`, `{date}` and `{time}` on every page, a tab moving the
+  words to the centre or the right edge where a band usually carries a name, a title and a number.
+  The widths are the editor's own, so a page at 120 columns holds the text the window at 120
+  columns shows, a Chinese character taking the two places it is drawn in. `--pages 3-9` prints a
+  range, and a range the file does not reach closes with exit code 1 rather than printing silence.
 - **BigText's own commands are tools another program can call** (`bigtext-cli mcp`, `bigtext
   --mcp`): the server side of the Model Context Protocol, revision `2026-07-28` with the older
   `initialize` handshake understood, over the process's standard input and output. The reason an

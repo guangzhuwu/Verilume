@@ -411,6 +411,19 @@ COMMAND --help (or -h) prints only that command's part of this help;
         The header and lines before the table (sep=;, comments) are detected;
         --header / --no-header, --skip N and --quote ' override that (also
         for validate).
+  print [--paper A4|A3|A5|LETTER|LEGAL|TABLOID] [--landscape] [--margins MM]
+        [--font-size PT] [--cols N] [--rows N] [--numbers] [--no-wrap]
+        [--tab N] [--header TEXT] [--footer TEXT] [--pages A[-B]] [--html]
+        [-o OUT] FILE
+        The file as the pages of a sheet: text with a form feed between the
+        pages, which is what a spooler cuts sheets on, or (--html) one HTML
+        file whose @page rule says where its own sheets end. --cols and
+        --rows win over the sheet, and a page holds the text the window at
+        that width shows, a Chinese character taking the two places it is
+        drawn in. --header and --footer print on every page, where {file}
+        {page} {pages} {date} {time} are answered and a tab moves the words
+        to the centre or the right edge. --numbers prints the line numbers.
+        Exit code 1 when the range holds no page of the file.
   repair TARGET [TARGET...] --patches PATCH [--patches PATCH...]
           [--patch-dir DIR] [-o OUT | --in-place [--bak] [--force]]
           [--key F[,F...]] [--dry-run] [--verify] [--no-add] [--merge-patch]
@@ -679,7 +692,7 @@ Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 52] = [
+const COMMANDS: [&str; 53] = [
     "filter",
     "levels",
     "count",
@@ -688,6 +701,7 @@ const COMMANDS: [&str; 52] = [
     "merge",
     "convert",
     "report",
+    "print",
     "sqldump",
     "redact",
     "values",
@@ -1866,6 +1880,198 @@ fn cmd_redact(args: &[String], out: &mut dyn Write) -> Res<i32> {
         }
     );
     Ok(0)
+}
+
+/// What a sheet is printed with when the caller does not say: 20mm of margin and 10-point type,
+/// which is how a log printed for reading at a desk has always been printed.
+const PRINT_MARGIN: f64 = 20.0;
+const PRINT_SIZE: f64 = 10.0;
+
+/// `--pages 3` or `--pages 3-9`: the first page wanted and the last, or `None` for the end.
+fn pages_of(spec: &str) -> Res<(usize, Option<usize>)> {
+    let bad = || Fail(format!("--pages wants A or A-B, not {spec}"));
+    let (head, tail) = match spec.split_once('-') {
+        Some((_, "")) | None => (spec, None),
+        Some((a, b)) => {
+            if b.contains('-') {
+                return Err(bad());
+            }
+            (a, Some(b))
+        }
+    };
+    let count = |s: &str| -> Res<usize> {
+        s.trim()
+            .parse::<usize>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(bad)
+    };
+    let from = count(head)?;
+    let to = match tail {
+        Some(b) => {
+            let last = count(b)?;
+            if last < from {
+                return fail(format!("--pages {spec} counts back from page {from}"));
+            }
+            Some(last)
+        }
+        None => None,
+    };
+    Ok((from, to))
+}
+
+fn cmd_print(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    use crate::print as pg;
+    let a = Args::parse(
+        args,
+        &["--landscape", "--numbers", "--no-wrap", "--html"],
+        &[
+            "--paper",
+            "--margins",
+            "--font-size",
+            "--cols",
+            "--rows",
+            "--header",
+            "--footer",
+            "--tab",
+            "--pages",
+            "-o",
+            "--output",
+        ],
+    )?;
+    let [file] = &a.rest[..] else {
+        return fail("needs FILE");
+    };
+    let paper = match a.opt(&["--paper"]) {
+        None => pg::paper("A4").unwrap_or(&pg::PAPERS[0]),
+        Some(n) => pg::paper(n).ok_or_else(|| {
+            let names: Vec<&str> = pg::PAPERS.iter().map(|p| p.name).collect();
+            Fail(format!(
+                "no paper {n} ({}; --landscape turns any of them)",
+                names.join(", ")
+            ))
+        })?,
+    };
+    let landscape = a.flag(&["--landscape"]);
+    let margin = a
+        .opt(&["--margins"])
+        .map(|v| -> Res<f64> {
+            v.parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite() && *x >= 0.0)
+                .ok_or_else(|| Fail(format!("--margins wants millimetres, not {v}")))
+        })
+        .transpose()?;
+    let size = a
+        .opt(&["--font-size"])
+        .map(|v| -> Res<f64> {
+            v.parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite() && *x > 0.0)
+                .ok_or_else(|| Fail(format!("--font-size wants points, not {v}")))
+        })
+        .transpose()?;
+    let whole = |key: &str, v: &str| -> Res<usize> {
+        v.parse::<usize>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| Fail(format!("{key} wants a count of at least 1, not {v}")))
+    };
+    let header = a.opt(&["--header"]).map(str::to_string);
+    let footer = a.opt(&["--footer"]).map(str::to_string);
+    let bands = pg::reserved(header.as_deref(), footer.as_deref());
+    let sheet = pg::Sheet {
+        paper,
+        landscape,
+        margin: margin.unwrap_or(PRINT_MARGIN),
+        size: size.unwrap_or(PRINT_SIZE),
+    };
+    let (auto_cols, auto_rows) = sheet.fit(bands);
+    let mut lay = pg::Layout {
+        cols: a
+            .opt(&["--cols"])
+            .map(|v| whole("--cols", v))
+            .transpose()?
+            .unwrap_or(auto_cols),
+        rows: a
+            .opt(&["--rows"])
+            .map(|v| whole("--rows", v))
+            .transpose()?
+            .unwrap_or(auto_rows),
+        gutter: 0,
+        header,
+        footer,
+        wrap: !a.flag(&["--no-wrap"]),
+        tab: a
+            .opt(&["--tab"])
+            .map(|v| whole("--tab", v))
+            .transpose()?
+            .unwrap_or(crate::text::rows::TAB_WIDTH),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let zone = crate::sysinfo::local_offset(now / 1000).unwrap_or(0);
+    let v = pg::Vars {
+        file: display_path(Path::new(file)),
+        date: crate::timestamp::wall_text(now, zone, "%F"),
+        time: crate::timestamp::wall_text(now, zone, "%R"),
+    };
+    let (from, to) = match a.opt(&["--pages"]) {
+        None => (1, None),
+        Some(spec) => pages_of(spec)?,
+    };
+    let (buf, _) = open(Path::new(file))?;
+    let cancel = CancelToken::new();
+    let progress = Progress::default();
+    let read = |e: std::io::Error| Fail(format!("{file}: {e}"));
+    // A line-number column wants the file's largest number, and `{pages}` wants the page count:
+    // either one is a pass of its own before the text can be written.
+    if a.flag(&["--numbers"]) {
+        let (_, lines) = pg::measure(&buf, &lay, &cancel, &progress).map_err(&read)?;
+        lay.gutter = pg::gutter(lines);
+    }
+    let counted = lay.header.as_deref().is_some_and(|s| s.contains("{pages}"))
+        || lay.footer.as_deref().is_some_and(|s| s.contains("{pages}"));
+    let total = if counted {
+        Some(
+            pg::measure(&buf, &lay, &cancel, &progress)
+                .map_err(&read)?
+                .0,
+        )
+    } else {
+        None
+    };
+    let job = pg::Job {
+        lay: &lay,
+        v: &v,
+        from,
+        to,
+        pages: total,
+    };
+    let html = a.flag(&["--html"]);
+    let mut pages = 0usize;
+    with_output(a.opt(&["-o", "--output"]), out, |w| {
+        pages = if html {
+            pg::write_html(&buf, &job, &cancel, &progress, &sheet, w)
+        } else {
+            pg::write_text(&buf, &job, &cancel, &progress, w)
+        }
+        .map_err(&read)?;
+        Ok(())
+    })?;
+    // `pages` counts the file's pages, which is what a range beyond the end still lays out to find.
+    let printed = if pages >= from {
+        to.unwrap_or(pages).min(pages) - from + 1
+    } else {
+        0
+    };
+    let where_ = match a.opt(&["-o", "--output"]) {
+        Some(o) => display_path(Path::new(o)),
+        None => "the console".to_string(),
+    };
+    let _ = writeln!(err, "{pages} pages, {printed} of them printed to {where_}");
+    Ok(i32::from(printed == 0))
 }
 
 fn cmd_sqldump(args: &[String], out: &mut dyn Write) -> Res<i32> {
@@ -8376,6 +8582,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "merge" => cmd_merge(rest, out),
         "convert" => cmd_convert(rest, out),
         "report" => cmd_report(rest, out),
+        "print" => cmd_print(rest, out, err),
         "sqldump" => cmd_sqldump(rest, out),
         "values" => cmd_values(rest, out),
         "gaps" => cmd_gaps(rest, out, err),
@@ -10654,6 +10861,100 @@ mod tests {
         assert_eq!(run_args(&["hash", "--algo", "md5", &t]).0, 2);
         assert_eq!(run_args(&["hash"]).0, 2);
         assert_eq!(run_args(&["hash", "/no/such/file"]).0, 2);
+    }
+
+    #[test]
+    fn print_cuts_the_file_into_pages_a_spooler_can_take() {
+        let d = tempfile::tempdir().unwrap();
+        let t = file(&d, "log.txt", b"1\n2\n3\n4\n5\n");
+        // Four rows a page over five lines: two sheets, cut where a queue cuts its own.
+        let (code, out, err) = run_args(&["print", "--rows", "4", "--cols", "10", &t]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "1\n2\n3\n4\n\x0c5\n");
+        assert!(
+            err.contains("2 pages, 2 of them printed to the console"),
+            "{err}"
+        );
+        // The bands and the numbers are the caller's, and {pages} is answered by a pass of its own.
+        let (code, out, err) = run_args(&[
+            "print",
+            "--rows",
+            "4",
+            "--cols",
+            "20",
+            "--numbers",
+            "--header",
+            "= {page} of {pages}",
+            "--footer",
+            "- {page} -",
+            &t,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out,
+            "= 1 of 2\n\n  1 1\n  2 2\n  3 3\n  4 4\n\n- 1 -\n\
+             \x0c= 2 of 2\n\n  5 5\n\n- 2 -\n"
+        );
+        // One page of the file, or pages the file does not have: the second is what 1 means.
+        assert_eq!(
+            run_args(&["print", "--rows", "4", "--pages", "2", &t]).1,
+            "5\n"
+        );
+        let (code, out, _) = run_args(&["print", "--rows", "4", "--pages", "9", &t]);
+        assert_eq!((code, out.as_str()), (1, ""));
+        // A cut-off line, and a wide character that takes the two places it is drawn in.
+        let long = file(&d, "wide.txt", b"abcdefgh\n");
+        let (code, out, _) = run_args(&["print", "--cols", "3", "--no-wrap", &long]);
+        assert_eq!(code, 0);
+        assert_eq!(out, "abc\n");
+        let (_, out, _) = run_args(&["print", "--cols", "3", &long]);
+        assert_eq!(out, "abc\ndef\ngh\n");
+        let cjk = file(&d, "han.txt", "中文中文\n".as_bytes());
+        let (_, out, _) = run_args(&["print", "--cols", "5", "--rows", "40", &cjk]);
+        assert_eq!(out, "中文\n中文\n");
+        // Refused before a sheet is cut.
+        assert_eq!(run_args(&["print", "--paper", "FOOLSCAP", &t]).0, 2);
+        assert_eq!(run_args(&["print", "--pages", "2-1", &t]).0, 2);
+        assert_eq!(run_args(&["print", "--rows", "0", &t]).0, 2);
+        assert_eq!(run_args(&["print"]).0, 2);
+    }
+
+    #[test]
+    fn print_writes_its_own_file_and_a_sheet_for_the_browser() {
+        let d = tempfile::tempdir().unwrap();
+        let t = file(&d, "a.txt", b"x\ny\n");
+        let o = d.path().join("job.ps");
+        let os = o.to_string_lossy().into_owned();
+        let (code, out, _) = run_args(&["print", "--rows", "1", "-o", &os, &t]);
+        assert_eq!(code, 0);
+        assert_eq!(out, "");
+        assert_eq!(std::fs::read_to_string(&o).unwrap(), "x\n\x0cy\n");
+        // The HTML says where its sheets end and escapes what would end the text early.
+        let h = d.path().join("a.html");
+        let hs = h.to_string_lossy().into_owned();
+        let marks = file(&d, "b.txt", b"a<b>&c\n");
+        let (code, _, _) = run_args(&["print", "--html", "-o", &hs, &marks]);
+        assert_eq!(code, 0);
+        let text = std::fs::read_to_string(&h).unwrap();
+        assert!(
+            text.contains("@page { size: A4 portrait; margin: 20mm; }"),
+            "{text}"
+        );
+        assert!(text.contains("a&lt;b&gt;&amp;c"), "{text}");
+        // The sheet the caller names, in the spelling a driver's list uses, turned the other way.
+        let (code, _, _) = run_args(&[
+            "print",
+            "--html",
+            "--paper",
+            "us-letter",
+            "--landscape",
+            "-o",
+            &hs,
+            &marks,
+        ]);
+        assert_eq!(code, 0);
+        let text = std::fs::read_to_string(&h).unwrap();
+        assert!(text.contains("size: LETTER landscape"), "{text}");
     }
 
     #[test]

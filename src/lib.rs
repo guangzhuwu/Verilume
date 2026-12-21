@@ -59,6 +59,7 @@ pub mod net_proxy;
 pub mod patch;
 pub mod patterns;
 pub mod pipe;
+pub mod print;
 pub mod redact;
 pub mod remote;
 pub mod rename;

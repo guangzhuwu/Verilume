@@ -174,6 +174,18 @@ or `ANTHROPIC_WORKSPACE_ID` for an Anthropic organization key not scoped to a wo
 BigText's steps, which run on your computer, and gets only the file's profile and the steps'
 short results. It prints each step on stderr and the answer on stdout, never changes the file,
 and `--plan` prints the first step planned without running it.
+`print` cuts the file into the pages a sheet would hold: `--paper
+A4|A3|A5|LETTER|LEGAL|TABLOID` (A4 by default), `--landscape`, `--margins MM` (20) and
+`--font-size PT` (10) describe the sheet, or `--cols N` and `--rows N` say the page outright.
+Text comes out with a form feed between the pages, which is what a print queue cuts sheets on,
+and `--html` writes one file whose `@page` rule says where its own sheets end — carrying the
+text's characters rather than a font's glyphs, so Chinese prints as Chinese. `--numbers` prints
+the file's line numbers, which cost width as they do in the window; `--no-wrap` cuts a line at
+the edge instead of continuing it below; `--tab N` moves the tab stops. `--header` and
+`--footer` print once on every page, where `{file}`, `{page}`, `{pages}`, `{date}` and `{time}`
+are answered and a tab divides the words between the left edge, the centre and the right edge.
+`--pages A` or `--pages A-B` prints part of the file, and exit code 1 says the range holds no
+page of it. `-o OUT` writes a file instead of the console.
 `mcp` serves the commands above to another program as an [MCP](https://modelcontextprotocol.io)
 server over the process's own standard input and output — one JSON-RPC message per line, the answer
 on the line back, revision `2026-07-28`, with the older `initialize` handshake understood — so an

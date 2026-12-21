@@ -59,8 +59,9 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 
 /// The commands not offered, and what each would have done to the files it was pointed at. Read
 /// aloud in `instructions`, so a caller that looks for one learns why it is not there.
-const HIDDEN: [(&str, &str); 9] = [
+const HIDDEN: [(&str, &str); 10] = [
     ("replace", "it rewrites the file it is given (--in-place)"),
+    ("print", "it writes the sheet it is told to (-o OUT)"),
     ("rename", "--apply renames the files"),
     ("repair", "it applies a patch set to the files"),
     ("ledger", "--patch-dir writes a folder of patches"),

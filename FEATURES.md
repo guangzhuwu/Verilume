@@ -1454,6 +1454,16 @@ keyboard shortcuts.
   first step planned without running it. A question may take up to 8 steps (an
   investigation: histogram, patterns over a time range, the context of a line) or 1; the panel
   shows the tokens used and, for Anthropic's models, the cost.
+- **Printed pages** (`bigtext-cli print FILE`, or `bigtext --print`): the file as the pages it would
+  occupy on paper — `--paper A4|A3|A5|LETTER|LEGAL|TABLOID`, `--landscape`, `--margins MM`,
+  `--font-size PT`, or `--cols N` and `--rows N` said outright. Plain text comes out with a form
+  feed between the pages, the shape a print queue has always cut sheets on; `--html` gives one
+  file whose `@page` rule tells the browser where its sheets end, carrying the text's characters
+  rather than a font's glyphs so that Chinese prints as Chinese. `--numbers` prints the line
+  numbers, `--no-wrap` cuts a line at the edge instead of continuing it, `--header` and `--footer`
+  answer `{file}`, `{page}`, `{pages}`, `{date}` and `{time}` on every page with a tab moving the
+  words to the centre or the right edge, and `--pages 3-9` prints a range. A page holds the text
+  the window at the same width shows, because the widths are the editor's own.
 - **Your own commands, as another program's tools** (`bigtext-cli mcp`, or `bigtext --mcp`): the
   server side of the Model Context Protocol, revision `2026-07-28` with the older `initialize`
   handshake understood, spoken over the process's own standard input and output — so an agent in
