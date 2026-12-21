@@ -1454,6 +1454,19 @@ keyboard shortcuts.
   first step planned without running it. A question may take up to 8 steps (an
   investigation: histogram, patterns over a time range, the context of a line) or 1; the panel
   shows the tokens used and, for Anthropic's models, the cost.
+- **Your own commands, as another program's tools** (`bigtext-cli mcp`, or `bigtext --mcp`): the
+  server side of the Model Context Protocol, revision `2026-07-28` with the older `initialize`
+  handshake understood, spoken over the process's own standard input and output — so an agent in
+  another program asks BigText what is in a file of any size and gets the few hundred bytes of what
+  BigText found, while the file never leaves the machine. Nothing listens on a port, because the
+  program that launches the server is the one that already trusts it, and the server stops when that
+  program closes the pipe. Each command that only reads is one tool, and its parameters are that
+  command's own switches and paths read back out of the help, so a command added to BigText is
+  callable there without a second list kept in step; the commands that would change a file, and the
+  one that would spend the provider's credits, are not offered and say why when named. What comes
+  back has the secrets in it hidden as **AI → AI settings** say, at most 16K bytes of it by default,
+  and only from the folders `--root` named: a path reaching outside one, or a link leading out of
+  it, is refused rather than run. Writing needs `--allow-write` and a name that is not there yet.
 - **AI providers** (**AI → AI settings…**): Anthropic's Messages API (Claude; Claude Opus 5.5 by
   default, with prompt caching and a thinking effort to choose) and the OpenAI-compatible API
   for OpenAI, Google Gemini, Mistral, DeepSeek, xAI, Groq, OpenRouter, Qwen (DashScope), Kimi

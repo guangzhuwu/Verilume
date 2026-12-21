@@ -648,13 +648,38 @@ COMMAND --help (or -h) prints only that command's part of this help;
         organization key that is not scoped to one (or ANTHROPIC_WORKSPACE_ID).
         Exit code 2 when the provider fails.
 
+  mcp [--root DIR]... [--settings FILE] [--limit N] [--no-redact]
+          [--allow-write]
+        Serves the commands above to another program as an MCP server, over
+        this process's own standard input and output: one JSON-RPC message per
+        line, the answer on the line back, revision 2026-07-28 with the
+        initialize era understood. Nothing listens on a port, because the
+        program that launches the server is the one that trusts it, and the
+        server stops when that program closes the pipe. Each command that only
+        reads is a tool whose parameters are its own switches and paths, so a
+        model asks for the report instead of being shown the file; what comes
+        back is the text the command printed, with the secrets in it hidden as
+        the AI settings say and at most --limit bytes of it (default 16K, a
+        size spelled like one: 4096, 64K). replace, rename, repair, ledger,
+        case, split, sqldump and ask are not offered, because they would
+        change the user's files or spend their credits, and naming one says
+        why. -o and its like write nothing unless --allow-write was given, and
+        then only to a file that is not there yet. --root DIR is a folder the
+        caller may read, repeatable, and the working directory without it: a
+        path a tool spells that reaches outside every --root is refused, as is
+        a link that leads out of one. --settings FILE takes the privacy of
+        another settings file than the app's, and --no-redact passes the text
+        through as it is. The server reads until its input closes, and its own
+        lines go to stderr, which keeps the protocol's channel clean.
+        Exit code 2 for an option that does not make sense.
+
 -o OUT ending in .gz, .zst, .xz or .bz2 is written compressed.
 
 Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 51] = [
+const COMMANDS: [&str; 52] = [
     "filter",
     "levels",
     "count",
@@ -706,7 +731,15 @@ const COMMANDS: [&str; 51] = [
     "saved",
     "csv",
     "ask",
+    "mcp",
 ];
+
+/// Every command named in [`USAGE`], in the order the help lists them. Another interface over the
+/// engine — the MCP server in [`crate::mcp`] — reads its own surface out of this list and the help,
+/// so a command added here is callable there without a second list to keep in step.
+pub fn commands() -> &'static [&'static str] {
+    &COMMANDS
+}
 
 /// Whether `arg` starts a command of the windowed program: `--filter`. A bare `filter` is a
 /// file name there, so a file named like a command opens; `bigtext-cli` takes both forms.
@@ -8376,6 +8409,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "csv" => cmd_csv(rest, out, err),
         "saved" => cmd_saved(rest, out),
         "ask" => cmd_ask(rest, out, err),
+        "mcp" => Ok(crate::mcp::command(rest, out, err)),
         "head" => cmd_head_tail(rest, out, true),
         "tail" => cmd_head_tail(rest, out, false),
         "slice" => cmd_slice(rest, out),

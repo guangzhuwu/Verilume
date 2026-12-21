@@ -7,6 +7,25 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **BigText's own commands are tools another program can call** (`bigtext-cli mcp`, `bigtext
+  --mcp`): the server side of the Model Context Protocol, revision `2026-07-28` with the older
+  `initialize` handshake understood, over the process's standard input and output. The reason an
+  editor of huge files wants this is specific — the file does not leave. An agent asked to say what
+  is in a 4 GB log would otherwise have to be shown the log; here it asks `stats`, `gaps`, `filter`
+  or `csv` and gets the few hundred bytes of what BigText found, with the secrets in those bytes
+  hidden the way the user's own **AI → AI settings** say, capped at 16K unless `--limit` says
+  otherwise. The commands were already written, already named and already documented in one place,
+  so this is a translation layer and it stays one: every tool, its parameters and their descriptions
+  are read back out of the help text, which is what lets a command added next month be callable here
+  without a second list to keep in step (and what makes the help drift visible to a test). It is
+  stdio rather than a socket because whoever launched the process is already trusted, so there is no
+  port to defend and no token to keep, and nothing listening once that program closes the pipe. Only
+  the commands that read are offered: `replace`, `rename`, `repair`, `ledger`, `case`, `split`,
+  `sqldump` and `ask` would change files or spend the user's credits, and a call that names one is
+  told which and why. Of the rest, an output switch writes nothing unless the server runs with
+  `--allow-write`, and then only to a name that is not there yet; a path given to a tool is taken
+  from a `--root` folder; one that reaches past every root, or a link that leads out of one, is
+  refused rather than run.
 - **A Markdown file reads as the document it describes** (View → Markdown preview, Ctrl+Alt+P, and
   **View → Markdown preview beside the text**, Ctrl+Alt+M): the `#` and the `*` were always shown as
   they were written, which is what an editor is for and not what a reader wants. The blocks are found

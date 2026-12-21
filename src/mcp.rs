@@ -1,0 +1,1770 @@
+//! BigText's commands as tools for another program, over the process's own standard input and
+//! output (the Model Context Protocol, revision 2026-07-28, with the handshake era understood).
+//!
+//! The reason a text tool wants a server like this is specific: the file does not leave. An agent
+//! asked to say what is in a 4 GB log would otherwise have to be shown the log; here it asks
+//! [`crate::headless`] — `stats`, `gaps`, `filter`, `csv` — and gets the few hundred bytes of what
+//! BigText found, with the secrets in those bytes hidden the way the user's own AI settings say.
+//! The commands are already written, already named and already documented in one place, so this
+//! module is a translation layer, and it goes out of its way to stay one: the tools, their
+//! parameters and their descriptions are read back out of [`headless::USAGE`], which is what lets a
+//! command added tomorrow be callable here without a change to this file.
+//!
+//! Three choices are worth their reasons:
+//!
+//! * **stdio, not a socket.** The client launches this process, so whoever launched it is already
+//!   trusted. There is no port to defend, no token to keep secret, and nothing listening once the
+//!   app is closed. [`crate::instance`] stays the only thing in BigText that opens one.
+//! * **The commands that read, and none that write.** `replace`, `rename`, `repair`, `ledger`,
+//!   `case`, `split`, `sqldump` and `ask` change files or spend the user's AI credits, so they are
+//!   not offered at all ([`HIDDEN`]), and neither is `mcp`, which would only open another server.
+//!   Of the rest, only `-o OUT`-style output would have written
+//!   anything, and that is refused unless the server was started with `--allow-write` — and then
+//!   only to a file that is not there yet, under a root.
+//! * **One request at a time.** A run over a folder can take minutes. Answering it while a second
+//!   is open would mean the engine being reentrant, which it is not and the protocol does not ask.
+//!   `notifications/cancelled` is accepted, and a result says when the work it describes had
+//!   already gone past the point where it could be stopped.
+//!
+//! Absent on purpose: resources and prompts (the file is not a prompt and the commands are the
+//! interface), server-initiated requests (forbidden on stdio), and HTTP or SSE.
+
+use std::io::{BufRead, Write};
+use std::path::{Component, Path, PathBuf};
+
+use serde_json::{json, Map, Value};
+
+use crate::ai::config::AiConfig;
+use crate::ai::privacy::{Privacy, Redact};
+use crate::headless;
+
+/// The revision this speaks without a handshake: every request says what it speaks.
+const MODERN: &str = "2026-07-28";
+
+/// The revisions of the `initialize` era this answers as well, newest first. A client that opens
+/// with `server/discover` is modern; one that opens with `initialize` is not, and gets the shape
+/// its own era expects — including no `resultType`, which an era-2025 client would not know.
+const LEGACY: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+const K_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+const K_CAPS: &str = "io.modelcontextprotocol/clientCapabilities";
+const K_SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
+
+const PARSE_ERROR: i64 = -32700;
+const INVALID_REQUEST: i64 = -32600;
+const METHOD_NOT_FOUND: i64 = -32601;
+const INVALID_PARAMS: i64 = -32602;
+/// The revision a request asked for is not one this speaks.
+const UNSUPPORTED_VERSION: i64 = -32022;
+
+/// The commands not offered, and what each would have done to the files it was pointed at. Read
+/// aloud in `instructions`, so a caller that looks for one learns why it is not there.
+const HIDDEN: [(&str, &str); 9] = [
+    ("replace", "it rewrites the file it is given (--in-place)"),
+    ("rename", "--apply renames the files"),
+    ("repair", "it applies a patch set to the files"),
+    ("ledger", "--patch-dir writes a folder of patches"),
+    ("case", "add and check --relocate save the case file"),
+    (
+        "split",
+        "it writes its parts beside the file unless told where",
+    ),
+    ("sqldump", "its split action writes beside the file"),
+    ("ask", "it spends the user's AI provider credits"),
+    (
+        "mcp",
+        "starting another server is the caller's own business",
+    ),
+];
+
+/// Switches refused in any call, from any source: they change a file that is already there.
+const NEVER: [&str; 10] = [
+    "--in-place",
+    "--apply",
+    "--force",
+    "--bak",
+    "--revert",
+    "--replay",
+    "--merge",
+    "--merge-patch",
+    "--all-files",
+    "--relocate",
+];
+
+/// Switches whose value is a file or folder the command writes.
+const WRITE: [&str; 6] = [
+    "-o",
+    "--out",
+    "--output",
+    "--out-dir",
+    "--patch",
+    "--patch-dir",
+];
+
+/// The placeholders in a synopsis that stand for something on disk, which is what a root is
+/// compared against. Anything else a command asks for is text — a pattern, a column, a time.
+const PATHS: [&str; 17] = [
+    "FILE", "FILES", "OUT", "DIR", "A", "B", "PATH", "FOLDER", "TARGET", "TARGETS", "LEFT",
+    "RIGHT", "BEFORE", "AFTER", "LEDGER", "PATCH", "CASE",
+];
+
+/// How much of a command's own error text is passed back beside the result.
+const ERR_TAIL: usize = 2048;
+
+/// Which shape of the protocol a message is being answered in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Era {
+    Modern,
+    Legacy,
+}
+
+/// One parameter of one command, as its part of the help spells it.
+#[derive(Clone)]
+struct Param {
+    /// Its name in the tool's `inputSchema`: the switch without its dashes, or the placeholder
+    /// lowercased for something that stands on its own.
+    key: String,
+    /// As it is typed, empty for a positional.
+    switch: String,
+    /// `None` for a switch that only turns something on.
+    value: Option<Value>,
+    /// A path, and so one of the roots' business.
+    path: bool,
+    /// `FILE...`, which is given as a list.
+    many: bool,
+    /// Whether every call of the command wants it, which is true only of what stands outside the
+    /// brackets ahead of any alternative or operation: `csv FILE cut COLS | where COND` needs the
+    /// file either way and the columns in only one of the branches.
+    fixed: bool,
+    /// The synopsis fragment itself, which is the clearest thing to say about a parameter.
+    doc: String,
+}
+
+impl Param {
+    /// The JSON Schema of this parameter, which never says `number`: the protocol does not allow a
+    /// tool to ask for one, so a count or a size goes to the command as the text it would read.
+    fn schema(&self) -> Value {
+        let item = self
+            .value
+            .clone()
+            .unwrap_or_else(|| json!({ "type": "boolean" }));
+        let mut v = if self.value.is_some() && self.many {
+            json!({ "type": "array", "items": item })
+        } else {
+            item
+        };
+        if let Some(o) = v.as_object_mut() {
+            // Said rather than required: a caller can give the same thing through `args`, and a
+            // schema that demanded it here would refuse a call the command would have run.
+            let mut d = self.doc.clone();
+            if self.fixed {
+                d.push_str(" — the command wants this");
+            }
+            o.insert("description".into(), json!(d));
+        }
+        v
+    }
+}
+
+/// The name the help gives a parameter: `--out-dir` is `out_dir`, `FILE...` is `file`.
+fn key_of(word: &str) -> String {
+    let mut k = String::new();
+    for c in word.chars() {
+        if c.is_ascii_alphanumeric() {
+            k.push(c.to_ascii_lowercase());
+        } else if !k.ends_with('_') {
+            k.push('_');
+        }
+    }
+    let k = k.trim_matches('_').to_string();
+    if k.is_empty() {
+        "arg".to_string()
+    } else {
+        k
+    }
+}
+
+/// Whether `w` is a placeholder for a value (`FILE`, `TRACE_ID`, `ERROR,WARN,INFO,DEBUG`) rather
+/// than a word of English or one of the operations a command takes.
+fn placeholder(w: &str) -> bool {
+    let mut letters = false;
+    for c in w.chars() {
+        if c.is_ascii_uppercase() || c.is_ascii_digit() {
+            letters = true;
+        } else if !(c.is_ascii_uppercase() || "_.,[]$".contains(c)) {
+            return false;
+        }
+    }
+    letters
+}
+
+/// Whether `w` stands for something on disk. A placeholder made of several words (`A,B`,
+/// `a,b.c`) is a list of columns, which is why the name has to be one of them on its own.
+fn path_like(w: &str) -> bool {
+    let one = w.trim_end_matches('.');
+    !one.contains(',') && PATHS.iter().any(|p| p.eq_ignore_ascii_case(one))
+}
+
+/// The synopsis of `cmd` out of its own part of the help: the line naming it — or naming a command
+/// that shares the entry, as head and tail do — and the lines indented under it. The description
+/// eight spaces in is not part of it, so it ends the synopsis. With `keep` false the word
+/// naming the command is cut off each line, which is what leaves only what the caller can type.
+fn walk(cmd: &str, keep: bool) -> String {
+    let Some(help) = headless::command_help(cmd) else {
+        return String::new();
+    };
+    let cmds = headless::commands();
+    let mut out = String::new();
+    for line in help.lines() {
+        let depth = line.len() - line.trim_start_matches(' ').len();
+        let mut text = line.trim();
+        let word = text.split_whitespace().next().unwrap_or("");
+        let names = word == cmd || cmds.iter().any(|c| word.starts_with(c));
+        if depth == 2 && names {
+            if !keep {
+                text = text[word.len()..].trim_start();
+            }
+        } else if !(depth >= 10 && !out.is_empty()) {
+            break;
+        }
+        out.push_str(text);
+        out.push(' ');
+    }
+    out.trim().to_string()
+}
+
+/// The synopsis of `cmd` as the help prints it, with the command's own name on it.
+fn synopsis(cmd: &str) -> String {
+    walk(cmd, true)
+}
+
+/// What a caller of `cmd` types, which is the same lines without the names.
+fn sig(cmd: &str) -> String {
+    walk(cmd, false)
+}
+
+/// The synopsis cut into atoms, with the characters that group it standing on their own, so that
+/// `[-o OUT]` and `(--size 100MB | --lines 1000000)` come out as the same kind of thing.
+fn atoms(s: &str) -> Vec<String> {
+    s.replace('[', " [ ")
+        .replace(']', " ] ")
+        .replace('(', " ( ")
+        .replace(')', " ) ")
+        .replace('|', " | ")
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+/// What `cmd`'s caller can give it, in the order the synopsis meets it, with `op` for the
+/// operations a subcommand-shaped command takes. Repeated names come once: `head` and `tail` say
+/// the same thing twice, and so does an option that appears in every branch of an alternative.
+fn params(cmd: &str) -> Vec<Param> {
+    let toks = atoms(&sig(cmd));
+    let mut ps: Vec<Param> = Vec::new();
+    let mut depth = 0i32;
+    let mut aside = 0i32;
+    // Once the synopsis offers a choice, what follows belongs to one branch rather than to every
+    // call, so nothing past it is something the caller has to give.
+    let mut branch = false;
+    let mut i = 0;
+    while i < toks.len() {
+        let t = toks[i].clone();
+        match t.as_str() {
+            "[" | "(" => {
+                depth += 1;
+                // `(--size 100MB | --lines 1000000)` lists parameters; `(the same)` says something.
+                if t == "("
+                    && !toks
+                        .get(i + 1)
+                        .is_some_and(|n| n.starts_with('-') || placeholder(n))
+                {
+                    aside = depth;
+                }
+                i += 1;
+                continue;
+            }
+            "]" | ")" => {
+                if aside == depth {
+                    aside = 0;
+                }
+                depth -= 1;
+                i += 1;
+                continue;
+            }
+            "|" => {
+                if depth == 0 {
+                    branch = true;
+                }
+                i += 1;
+                continue;
+            }
+            _ => {}
+        }
+        if aside != 0 || t == "--" || t.chars().all(|c| c == '.') {
+            i += 1;
+            continue;
+        }
+        let optional = depth > 0;
+        let fixed =
+            !optional && !branch && !ps.iter().any(|p| p.key == "op" && p.switch.is_empty());
+        if t.starts_with('-') && t.len() > 1 {
+            let next = toks.get(i + 1).cloned().unwrap_or_default();
+            let takes = !next.is_empty()
+                && !next.starts_with('-')
+                && !matches!(next.as_str(), "[" | "]" | "(" | ")" | "|");
+            let mut value = None;
+            let mut ph = String::new();
+            if takes {
+                i += 1;
+                ph = toks[i].trim_matches('\'').to_string();
+                let mut alts = vec![ph.clone()];
+                // `--agg sum|mean|min` lists values for this option; `--size 100MB | --lines N`
+                // starts a new parameter after the bar, which is not one of this option's values.
+                while toks.get(i + 1).map(String::as_str) == Some("|") {
+                    match toks.get(i + 2) {
+                        Some(w) if !w.starts_with('-') => {
+                            alts.push(w.clone());
+                            i += 2;
+                        }
+                        _ => break,
+                    }
+                }
+                value = Some(
+                    if alts.len() > 1
+                        && alts
+                            .iter()
+                            .all(|a| a.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+                    {
+                        json!({ "type": "string", "enum": alts })
+                    } else {
+                        json!({ "type": "string" })
+                    },
+                );
+            }
+            let doc = if takes {
+                format!("{t} {ph}")
+            } else {
+                t.clone()
+            };
+            push(
+                &mut ps,
+                Param {
+                    key: key_of(&t),
+                    switch: t,
+                    value,
+                    path: takes && path_like(&ph),
+                    many: false,
+                    fixed,
+                    doc,
+                },
+            );
+            i += 1;
+            continue;
+        }
+        let many = t.ends_with("...");
+        let word = t.trim_end_matches('.').trim_matches('\'').to_string();
+        if word.is_empty() {
+            i += 1;
+            continue;
+        }
+        if placeholder(&word) {
+            // Not a parameter: a name for the group of switches that pull lines around a match,
+            // which each command spells out in its own note rather than in its synopsis.
+            if word != "CONTEXT" {
+                push(
+                    &mut ps,
+                    Param {
+                        key: key_of(&word),
+                        switch: String::new(),
+                        value: Some(json!({ "type": "string" })),
+                        path: path_like(&word),
+                        many,
+                        fixed,
+                        doc: t,
+                    },
+                );
+            }
+        } else if word.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+            // A subcommand-shaped command: `csv FILE cut COLS`. The first word names the position
+            // the operation is typed at, and the rest of them join its list of choices.
+            if let Some(p) = ps.iter_mut().find(|x| x.key == "op") {
+                if let Some(Value::Array(alt)) = p.value.as_mut().and_then(|v| v.get_mut("enum")) {
+                    if !alt.iter().any(|a| a.as_str() == Some(word.as_str())) {
+                        alt.push(json!(word));
+                    }
+                }
+            } else {
+                push(
+                    &mut ps,
+                    Param {
+                        key: "op".into(),
+                        switch: String::new(),
+                        value: Some(json!({ "type": "string", "enum": [word] })),
+                        path: false,
+                        many: false,
+                        fixed,
+                        doc: t,
+                    },
+                );
+                // What follows belongs to the branch this operation opened, not to every call.
+                branch = true;
+            }
+        }
+        i += 1;
+    }
+    ps
+}
+
+/// Adds a parameter unless one of that name is already there, which is how `head` and `tail`, or an
+/// option repeated in every branch of an alternative, come once. `merge FILE FILE...` says the same
+/// thing twice with the second one open-ended, so the wider form wins.
+fn push(ps: &mut Vec<Param>, p: Param) {
+    if let Some(x) = ps
+        .iter_mut()
+        .find(|x| x.key == p.key && x.switch == p.switch)
+    {
+        x.many |= p.many;
+        return;
+    }
+    if ps.iter().any(|x| x.key == p.key) {
+        let mut p = p;
+        let mut n = 2;
+        while ps.iter().any(|x| x.key == format!("{}_{}", p.key, n)) {
+            n += 1;
+        }
+        p.key = format!("{}_{}", p.key, n);
+        p.doc = format!("{} (#{n})", p.doc);
+        ps.push(p);
+        return;
+    }
+    ps.push(p);
+}
+
+/// Why a command is not among the tools, if it is not.
+fn hidden(cmd: &str) -> Option<&'static str> {
+    HIDDEN.iter().find(|(c, _)| *c == cmd).map(|(_, why)| *why)
+}
+
+/// What the commands are for, in the words the commands themselves use.
+fn describe(cmd: &str) -> String {
+    let help = headless::command_help(cmd).unwrap_or_default();
+    format!(
+        "Runs bigtext-cli {cmd} and returns what it printed: the report, not the file. \
+         Switches and paths the synopsis lists are parameters below; anything else it takes \
+         goes in args. Exit code 1 means nothing was found or the files disagree; 2 is an \
+         error, which comes back as isError.\n{help}"
+    )
+}
+
+/// How to use this server, for the model rather than the programmer.
+fn instructions() -> String {
+    let mut s = format!(
+        "BigText reads files of any size; its tools are its command line. Each returns the \
+         command's own output as text, capped at {} bytes, with secrets in it hidden as the \
+         user's AI settings say. Nothing here writes unless the server was started with \
+         --allow-write, and paths given as parameters are taken from the folder (or folders) \
+         the server was started with; the args list is taken from the working directory. \
+         A command with no matches answers exit 1, which is a result and not an error. \
+         Use bigtext_help with no argument to see every command, and with one to read that \
+         command's whole help.",
+        Privacy::default().limit
+    );
+    let held: Vec<String> = HIDDEN
+        .iter()
+        .map(|(c, why)| format!("{c} ({why})"))
+        .collect();
+    s.push_str(&format!(
+        "\nThese are not offered, because they would change the user's files: {}.",
+        held.join(", ")
+    ));
+    s
+}
+
+/// One tool per command this server is willing to run, and a way to read the help beside them.
+fn tools() -> Vec<Value> {
+    let mut ts: Vec<Value> = headless::commands()
+        .iter()
+        .filter(|c| hidden(c).is_none())
+        .map(|c| {
+            let mut props = Map::new();
+            for p in params(c) {
+                props.insert(p.key.clone(), p.schema());
+            }
+            props.insert(
+                "args".into(),
+                json!({
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Anything else the command takes, spelled as it would be on the \
+                                    command line: the CONTEXT groups (-A, -B, -C, -n, --entries, \
+                                    --from, --to), repeated -e patterns, --json where the help has \
+                                    it. Taken from the server's working directory, not its roots.",
+                }),
+            );
+            let schema = json!({ "type": "object", "properties": props });
+            json!({
+                "name": format!("bigtext_{c}"),
+                "title": format!("BigText {c}"),
+                "description": describe(c),
+                "inputSchema": schema,
+            })
+        })
+        .collect();
+    ts.push(json!({
+        "name": "bigtext_help",
+        "title": "BigText help",
+        "description": "The help text BigText carries for its own commands: every command \
+                        with its synopsis when asked for nothing, or one command's whole entry \
+                        when its name is given.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": { "type": "string", "description": "the command to read up on" },
+            },
+        },
+    }));
+    ts
+}
+
+/// The versions this server speaks, modern first, which is what a client picks from after a
+/// refusal and what `server/discover` reports.
+fn supported() -> Vec<&'static str> {
+    let mut v = vec![MODERN];
+    v.extend(LEGACY);
+    v
+}
+
+fn server_info() -> Value {
+    json!({ "name": "bigtext", "version": env!("CARGO_PKG_VERSION"), "title": "BigText" })
+}
+
+fn error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value {
+    let mut e = Map::new();
+    e.insert("code".into(), json!(code));
+    e.insert("message".into(), json!(message));
+    if let Some(d) = data {
+        e.insert("data".into(), d);
+    }
+    let mut m = Map::new();
+    m.insert("jsonrpc".into(), json!("2.0"));
+    m.insert("id".into(), id);
+    m.insert("error".into(), Value::Object(e));
+    Value::Object(m)
+}
+
+/// An answer, in the shape the era that asked for it reads: the modern one names the result's
+/// kind and says who answered, the old one does neither.
+fn reply(id: Value, era: Era, mut result: Map<String, Value>) -> Value {
+    if era == Era::Modern {
+        result.insert("resultType".into(), json!("complete"));
+        let mut meta = Map::new();
+        meta.insert(K_SERVER_INFO.into(), server_info());
+        result.insert("_meta".into(), Value::Object(meta));
+    }
+    let mut m = Map::new();
+    m.insert("jsonrpc".into(), json!("2.0"));
+    m.insert("id".into(), id);
+    m.insert("result".into(), Value::Object(result));
+    Value::Object(m)
+}
+
+/// A whole result object with the keys an ordered iterator gives, so that the shape of a `discover`
+/// answer is written once.
+fn map(rows: Vec<(&'static str, Value)>) -> Map<String, Value> {
+    let mut m = Map::new();
+    for (k, v) in rows {
+        m.insert(k.to_string(), v);
+    }
+    m
+}
+
+/// The path `p` means with `.` and `..` carried out, which is how a root is compared without
+/// touching the file system.
+fn clean(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Where the caller's words are relative to. Every root is made absolute first, because `.` cleaned
+/// on its own would be nothing at all, and then nothing could be shown to lie inside it.
+fn roots_or_cwd(roots: Vec<PathBuf>) -> Vec<PathBuf> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let mut rs: Vec<PathBuf> = Vec::with_capacity(roots.len().max(1));
+    if roots.is_empty() {
+        rs.push(cwd.clone());
+    } else {
+        for r in roots {
+            let joined = if r.is_absolute() { r } else { cwd.join(r) };
+            rs.push(clean(&joined));
+        }
+    }
+    rs
+}
+
+/// What the user's saved settings say about sending their text anywhere else.
+fn privacy_of(settings: Option<&Path>) -> Privacy {
+    let path = match settings {
+        Some(p) => p.to_path_buf(),
+        None => crate::settings_file::state_file().unwrap_or_default(),
+    };
+    let Ok(bytes) = std::fs::read(&path) else {
+        return Privacy::default();
+    };
+    let lines: Vec<String> = String::from_utf8_lossy(&bytes)
+        .lines()
+        .filter(|l| l.starts_with("ai_"))
+        .map(str::to_string)
+        .collect();
+    AiConfig::from_lines(&lines).privacy
+}
+
+/// The server: what it may read, whether it may write, and what it may send.
+pub struct Server {
+    roots: Vec<PathBuf>,
+    allow_write: bool,
+    privacy: Privacy,
+}
+
+impl Default for Server {
+    fn default() -> Server {
+        Server::new(Vec::new(), None, false)
+    }
+}
+
+impl Server {
+    /// A server that reads under `roots` (the working directory when given nothing), writes
+    /// nothing unless `allow_write`, and sends no more than the settings' share allows.
+    pub fn new(roots: Vec<PathBuf>, settings: Option<&Path>, allow_write: bool) -> Server {
+        Server {
+            roots: roots_or_cwd(roots),
+            allow_write,
+            privacy: privacy_of(settings),
+        }
+    }
+
+    /// One line of the protocol in, the answer to it as a value — or nothing, for a message that
+    /// asked for none. `serve` writes what comes back as one line; a value cannot hold a newline
+    /// once it is serialized, which is what the framing needs.
+    pub fn message(&mut self, line: &str) -> Option<Value> {
+        let req: Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(_) => return Some(error(Value::Null, PARSE_ERROR, "Parse error", None)),
+        };
+        if !req.is_object() {
+            return Some(error(
+                Value::Null,
+                INVALID_PARAMS,
+                "A message is an object",
+                None,
+            ));
+        }
+        let id = req.get("id").cloned().filter(|i| !i.is_null());
+        let Some(method) = req.get("method").and_then(Value::as_str) else {
+            return id.map(|i| error(i, INVALID_REQUEST, "A message must name a method", None));
+        };
+        let notify = id.is_none();
+        let meta = req.get("params").and_then(|p| p.get("_meta"));
+        let said = meta.and_then(|m| m.get(K_VERSION)).and_then(Value::as_str);
+        // The era comes from how the client opens: metadata on the message means this revision,
+        // and so does `server/discover`, which only exists here. Anything else is the older era.
+        let era = if meta.is_some() || method == "server/discover" {
+            Era::Modern
+        } else {
+            Era::Legacy
+        };
+        if era == Era::Modern {
+            let bad = match (said, meta.and_then(|m| m.get(K_CAPS))) {
+                (None, _) => Some((
+                    INVALID_PARAMS,
+                    "a request must carry io.modelcontextprotocol/protocolVersion in its _meta",
+                    None,
+                )),
+                (Some(_), None) => Some((
+                    INVALID_PARAMS,
+                    "a request must carry io.modelcontextprotocol/clientCapabilities in its _meta",
+                    None,
+                )),
+                (Some(v), Some(_)) if !supported().contains(&v) => Some((
+                    UNSUPPORTED_VERSION,
+                    "Unsupported protocol version",
+                    Some(json!({ "supported": supported(), "requested": v })),
+                )),
+                (Some(_), Some(_)) => None,
+            };
+            if let Some((code, msg, data)) = bad {
+                return if notify {
+                    None
+                } else {
+                    Some(error(id.unwrap_or(Value::Null), code, msg, data))
+                };
+            }
+        }
+        if notify {
+            return None;
+        }
+        let params = req.get("params");
+        let id = id.unwrap_or(Value::Null);
+        let r = match method {
+            "server/discover" => Ok(discover()),
+            "initialize" if era == Era::Legacy => Ok(initialize(params)),
+            "ping" => Ok(Map::new()),
+            "tools/list" => Ok(tools_result()),
+            "tools/call" => Ok(self.call(params)),
+            _ if method.starts_with("notifications/") => return None,
+            _ => Err((METHOD_NOT_FOUND, format!("unknown method {method}"), None)),
+        };
+        match r {
+            Ok(m) => Some(reply(id, era, m)),
+            Err((code, msg, data)) => Some(error(id, code, &msg, data)),
+        }
+    }
+
+    /// Reads every line until the client closes its side, which is how a stdio server is shut
+    /// down, and answers each one that asked to be answered.
+    pub fn serve(
+        &mut self,
+        inp: &mut dyn BufRead,
+        out: &mut dyn Write,
+        err: &mut dyn Write,
+    ) -> i32 {
+        let n = tools().len();
+        let rs: Vec<String> = self.roots.iter().map(|r| r.display().to_string()).collect();
+        let _ = writeln!(
+            err,
+            "bigtext mcp: {n} tools, reading {rs:?}, writing {}",
+            if self.allow_write {
+                "new files only"
+            } else {
+                "nothing"
+            }
+        );
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match inp.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            let Some(answer) = self.message(line.trim()) else {
+                continue;
+            };
+            if writeln!(out, "{answer}").is_err() || out.flush().is_err() {
+                break;
+            }
+        }
+        0
+    }
+
+    /// What the caller asked for, as a result the protocol reads: the text to show the model,
+    /// whether to read it as a failure, and the machine-readable shape beside it.
+    fn call(&mut self, given: Option<&Value>) -> Map<String, Value> {
+        let Some(p) = given.and_then(Value::as_object) else {
+            return refused("tools/call needs its name in params".into());
+        };
+        let Some(name) = p.get("name").and_then(Value::as_str) else {
+            return refused("tools/call needs a tool name".into());
+        };
+        let Some(tool) = name.strip_prefix("bigtext_") else {
+            return refused(format!(
+                "no tool {name} here; they are named bigtext_COMMAND, and bigtext_help \
+                 reads up any command"
+            ));
+        };
+        let args = match p.get("arguments") {
+            None | Some(Value::Null) => Map::new(),
+            Some(Value::Object(m)) => m.clone(),
+            Some(_) => return refused("arguments must be an object".into()),
+        };
+        if tool == "help" {
+            return match args.get("command").and_then(Value::as_str) {
+                Some(c) if !headless::commands().contains(&c) => refused(format!(
+                    "no command {c}; bigtext_help with no argument lists them"
+                )),
+                Some(c) => match args.keys().find(|k| k.as_str() != "command") {
+                    Some(k) => refused(format!("unknown parameter {k}; help takes command")),
+                    None => completed(
+                        headless::command_help(c).unwrap_or_default(),
+                        json!({ "command": c }),
+                    ),
+                },
+                None => completed(index(), json!({ "commands": headless::commands() })),
+            };
+        }
+        if !headless::commands().contains(&tool) {
+            return refused(format!(
+                "no command {tool}; bigtext_help with no argument lists them"
+            ));
+        }
+        if let Some(why) = hidden(tool) {
+            return refused(format!("bigtext {tool} is not offered here: {why}"));
+        }
+        let ps = params(tool);
+        let argv = match self.argv(tool, &ps, &args) {
+            Ok(a) => a,
+            Err(e) => return refused(e),
+        };
+        let (mut o, mut e) = (Vec::new(), Vec::new());
+        let code = headless::run(&argv, &mut o, &mut e);
+        let text = String::from_utf8_lossy(&o).into_owned();
+        let tail = String::from_utf8_lossy(&e).into_owned();
+        let mut red = Redact::new(&self.privacy);
+        let said = red.text(&text);
+        let erred = red.text(&tail);
+        let (mut body, cut) = fit(&said, self.privacy.limit);
+        if cut {
+            body.push_str(&format!(
+                "\n… {} of {} bytes not shown; the run was asked too broadly, or the server was \
+                 started with a smaller --limit",
+                said.len() - body.len(),
+                said.len()
+            ));
+        }
+        if red.hidden > 0 {
+            body.push_str(&format!(
+                "\n… {} places where the user's privacy settings hid a secret",
+                red.hidden
+            ));
+        }
+        if code == 1 {
+            body.push_str(
+                "\n(exit 1: nothing matched, or the files disagree — a result, not a failure)",
+            );
+        }
+        if !erred.trim().is_empty() {
+            let (t, _) = fit(erred.trim(), ERR_TAIL);
+            body.push_str(&format!("\nstderr: {t}"));
+        }
+        if body.trim().is_empty() {
+            body = match code {
+                0 => "(the command printed nothing)".to_string(),
+                _ => "(the command printed nothing on stdout)".to_string(),
+            };
+        }
+        let mut done = completed(
+            body,
+            json!({
+                "command": tool,
+                "argv": argv,
+                "exit": code,
+                "bytes": text.len(),
+                "truncated": cut,
+                "hidden": red.hidden,
+            }),
+        );
+        done.insert("isError".into(), json!(code >= 2));
+        done
+    }
+
+    /// The command line a call means, with every path it names put where the roots are.
+    fn argv(
+        &self,
+        tool: &str,
+        ps: &[Param],
+        args: &Map<String, Value>,
+    ) -> Result<Vec<String>, String> {
+        let mut keys: Vec<&str> = ps.iter().map(|p| p.key.as_str()).collect();
+        keys.push("args");
+        if let Some(k) = args.keys().find(|k| !keys.contains(&k.as_str())) {
+            let mut want: Vec<&str> = ps.iter().map(|p| p.key.as_str()).collect();
+            want.sort_unstable();
+            return Err(format!(
+                "{tool} has no parameter {k}; it has {} and args",
+                if want.is_empty() {
+                    "none".to_string()
+                } else {
+                    want.join(", ")
+                }
+            ));
+        }
+        let mut switches: Vec<String> = vec![tool.to_string()];
+        let mut pos: Vec<String> = Vec::new();
+        for p in ps.iter().filter(|p| !p.switch.is_empty()) {
+            let Some(v) = args.get(&p.key) else { continue };
+            match (v, &p.value) {
+                (Value::Bool(b), None) => {
+                    if *b {
+                        switches.push(p.switch.clone());
+                    }
+                }
+                (Value::String(s), Some(_)) => {
+                    switches.push(p.switch.clone());
+                    switches.push(self.claim(p, s)?);
+                }
+                (Value::Array(xs), Some(_)) if p.many => {
+                    switches.push(p.switch.clone());
+                    for x in xs.iter().filter_map(Value::as_str) {
+                        switches.push(self.claim(p, x)?);
+                    }
+                }
+                (Value::Number(_), _) => {
+                    return Err(format!(
+                        "{} is given as a number; give the text the command reads ({})",
+                        p.key, p.doc
+                    ))
+                }
+                _ => return Err(format!("{} should be {}", p.key, p.doc)),
+            }
+        }
+        let mut gap = None;
+        for p in ps.iter().filter(|p| p.switch.is_empty()) {
+            match args.get(&p.key) {
+                None => gap = gap.or(Some(p.key.clone())),
+                Some(v) => {
+                    if let Some(missing) = &gap {
+                        return Err(format!(
+                            "{} was given but {} before it was not, and the command reads them in \
+                             the order of its synopsis",
+                            p.key, missing
+                        ));
+                    }
+                    match (v, p.many) {
+                        (Value::String(s), _) => pos.push(self.claim(p, s)?),
+                        (Value::Array(xs), true) => {
+                            for x in xs.iter().filter_map(Value::as_str) {
+                                pos.push(self.claim(p, x)?);
+                            }
+                            if let Some(x) = xs.iter().find(|x| !x.is_string()) {
+                                return Err(format!("{} should be a list of text, not {x}", p.key));
+                            }
+                        }
+                        _ => return Err(format!("{} should be {}", p.key, p.doc)),
+                    }
+                }
+            }
+        }
+        let mut argv = switches;
+        if let Some(Value::Array(xs)) = args.get("args") {
+            for x in xs {
+                let Some(s) = x.as_str() else {
+                    return Err("args is a list of text, one argument each".to_string());
+                };
+                argv.push(s.to_string());
+            }
+        } else if let Some(x) = args.get("args") {
+            return Err(format!("args should be a list of text, not {x}"));
+        }
+        self.check(&mut argv)?;
+        if !pos.is_empty() && !argv.iter().any(|a| a == "--") {
+            argv.push("--".to_string());
+            argv.extend(pos);
+        } else {
+            argv.extend(pos);
+        }
+        Ok(argv)
+    }
+
+    /// A parameter that names a file, put under a root — or refused for reaching past one.
+    fn claim(&self, p: &Param, raw: &str) -> Result<String, String> {
+        if !p.path {
+            if raw.starts_with('-') {
+                return Err(format!(
+                    "{} starts with a dash, which the command would read as a switch; put it in \
+                     args after --",
+                    p.key
+                ));
+            }
+            return Ok(raw.to_string());
+        }
+        Ok(self.inside(raw)?.display().to_string())
+    }
+
+    /// Where `raw` stands, if one of the roots covers it. Relative to the first root, since that is
+    /// what the caller meant by starting a server with it.
+    fn inside(&self, raw: &str) -> Result<PathBuf, String> {
+        if raw.is_empty() {
+            return Err("an empty path".to_string());
+        }
+        let p = Path::new(raw);
+        let joined = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            self.roots
+                .first()
+                .map(|r| r.join(p))
+                .unwrap_or_else(|| p.to_path_buf())
+        };
+        let here = clean(&joined);
+        let under = |q: &Path| self.roots.iter().any(|r| q.starts_with(r));
+        if !under(&here) {
+            return Err(format!(
+                "{raw} is outside the folders this server reads ({}), so it was not run",
+                self.names()
+            ));
+        }
+        // A link inside a root can point out of it, and reading what it points at is the mistake
+        // worth stopping; a path that is not there yet has nothing to resolve.
+        if let Ok(real) = std::fs::canonicalize(&here) {
+            let linked = !self
+                .roots
+                .iter()
+                .filter_map(|r| std::fs::canonicalize(r).ok())
+                .any(|r| real.starts_with(r));
+            if linked {
+                return Err(format!("{raw} leads out of {}", self.names()));
+            }
+        }
+        Ok(here)
+    }
+
+    /// The switches and output paths a call is not allowed to have used, checked over the whole
+    /// command line, however it was assembled.
+    fn check(&self, argv: &mut [String]) -> Result<(), String> {
+        let mut i = 1;
+        while i < argv.len() {
+            let t = argv[i].clone();
+            if t == "--" {
+                break;
+            }
+            if NEVER.contains(&t.as_str()) {
+                return Err(format!(
+                    "{t} changes a file where it stands, which this server never does"
+                ));
+            }
+            if WRITE.contains(&t.as_str()) {
+                if !self.allow_write {
+                    return Err(format!(
+                        "{t} would write a file. The answer the command prints is the same text; \
+                         start the server with --allow-write if the caller is to have files"
+                    ));
+                }
+                let Some(v) = argv.get(i + 1).cloned() else {
+                    return Err(format!("{t} needs a path"));
+                };
+                let here = self.inside(&v)?;
+                if here.exists() {
+                    return Err(format!(
+                        "{v} is already there, and this server does not overwrite"
+                    ));
+                }
+                argv[i + 1] = here.display().to_string();
+            }
+            i += 1;
+        }
+        Ok(())
+    }
+
+    fn names(&self) -> String {
+        let rs: Vec<String> = self.roots.iter().map(|r| r.display().to_string()).collect();
+        rs.join(", ")
+    }
+}
+
+/// The result of a call that did not run: said plainly, marked as an error to read.
+fn refused(why: String) -> Map<String, Value> {
+    let mut m = result_base(why);
+    m.insert("isError".into(), json!(true));
+    m
+}
+
+/// What a command answered, with the same thing in a shape a program can read.
+fn completed(text: String, extra: Value) -> Map<String, Value> {
+    let mut m = result_base(text);
+    m.insert("structuredContent".into(), extra);
+    m
+}
+
+/// The one line a tool result is built on: the text, not yet said to be good or bad.
+fn result_base(text: String) -> Map<String, Value> {
+    let mut m = Map::new();
+    m.insert("content".into(), json!([{ "type": "text", "text": text }]));
+    m.insert("isError".into(), json!(false));
+    m
+}
+
+/// The first `max` bytes of `s`, cut at a character boundary, and whether anything was left out.
+fn fit(s: &str, max: usize) -> (String, bool) {
+    if s.len() <= max {
+        return (s.to_string(), false);
+    }
+    let mut n = max;
+    while n > 0 && !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    (s[..n].to_string(), true)
+}
+
+/// Every command, one to a line, with the ones not offered marked as such.
+fn index() -> String {
+    let mut s = String::new();
+    for c in headless::commands() {
+        let line = format!("  {c} {}", synopsis(c));
+        match hidden(c) {
+            Some(why) => s.push_str(&format!("{line}\n        not offered here: {why}\n")),
+            None => s.push_str(&format!("{line}\n")),
+        }
+    }
+    s
+}
+
+fn discover() -> Map<String, Value> {
+    map(vec![
+        ("supportedVersions", json!(supported())),
+        ("capabilities", json!({ "tools": {} })),
+        ("instructions", json!(instructions())),
+    ])
+}
+
+/// The handshake answer an era-2025 client expects: its version back if this speaks it, the newest
+/// one it can use if not, and `serverInfo` where that era keeps it.
+fn initialize(params: Option<&Value>) -> Map<String, Value> {
+    let want = params
+        .and_then(|p| p.get("protocolVersion"))
+        .and_then(Value::as_str);
+    let chosen = match want {
+        Some(v) if LEGACY.contains(&v) => v,
+        _ => LEGACY[0],
+    };
+    map(vec![
+        ("protocolVersion", json!(chosen)),
+        ("capabilities", json!({ "tools": {} })),
+        ("serverInfo", server_info()),
+        ("instructions", json!(instructions())),
+    ])
+}
+
+fn tools_result() -> Map<String, Value> {
+    map(vec![("tools", json!(tools()))])
+}
+
+/// `mcp [OPTIONS]`: the server itself, which is only ever run by the program that launched it.
+pub fn command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    let mut settings: Option<PathBuf> = None;
+    let mut limit: Option<usize> = None;
+    let mut no_redact = false;
+    let mut allow_write = false;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-h" | "--help" => {
+                let _ = write!(out, "{}", headless::command_help("mcp").unwrap_or_default());
+                return 0;
+            }
+            "--root" => match it.next() {
+                Some(d) => roots.push(PathBuf::from(d)),
+                None => return need(err, "--root"),
+            },
+            "--settings" => match it.next() {
+                Some(f) => settings = Some(PathBuf::from(f)),
+                None => return need(err, "--settings"),
+            },
+            "--limit" => match it.next().and_then(|v| headless::parse_size(v)) {
+                Some(n) => limit = Some(n as usize),
+                None => return need(err, "--limit"),
+            },
+            "--no-redact" => no_redact = true,
+            "--allow-write" => allow_write = true,
+            other => {
+                let _ = writeln!(err, "bigtext mcp: unknown option {other}");
+                return 2;
+            }
+        }
+    }
+    let mut s = Server::new(roots, settings.as_deref(), allow_write);
+    if no_redact {
+        s.privacy.redact = false;
+    }
+    if let Some(n) = limit {
+        s.privacy.limit = n;
+    }
+    let stdin = std::io::stdin();
+    let mut lock = stdin.lock();
+    s.serve(&mut lock, out, err)
+}
+
+/// An option that was named with nothing after it, which cannot be served.
+fn need(err: &mut dyn Write, what: &str) -> i32 {
+    let _ = writeln!(err, "bigtext mcp: {what} needs a value");
+    2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A modern request, with the metadata every one of them has to carry.
+    fn req(id: Value, method: &str, params: Value) -> Value {
+        let mut p = params.as_object().cloned().unwrap_or_default();
+        p.insert("_meta".into(), json!({ K_VERSION: MODERN, K_CAPS: {} }));
+        json!({"jsonrpc": "2.0", "id": id, "method": method, "params": p})
+    }
+
+    fn ask(s: &mut Server, msg: &Value) -> Value {
+        s.message(&msg.to_string()).expect("an answer")
+    }
+
+    fn file(dir: &tempfile::TempDir, name: &str, text: &str) -> String {
+        let p = dir.path().join(name);
+        std::fs::write(&p, text).unwrap();
+        p.display().to_string()
+    }
+
+    fn results(s: &mut Server, msg: &Value) -> Value {
+        let r = ask(s, msg);
+        r.get("result").cloned().unwrap_or(r)
+    }
+
+    #[test]
+    fn discover_names_the_versions_and_the_tools() {
+        let mut s = Server::default();
+        let r = results(&mut s, &req(json!(1), "server/discover", json!({})));
+        assert_eq!(r["resultType"], "complete");
+        assert_eq!(r["supportedVersions"][0], json!(MODERN));
+        assert!(r["capabilities"]["tools"].is_object());
+        assert_eq!(r["_meta"][K_SERVER_INFO]["name"], "bigtext");
+        assert!(r["instructions"].as_str().unwrap().contains("bigtext_help"));
+    }
+
+    #[test]
+    fn a_request_that_does_not_say_what_it_speaks_is_refused() {
+        let mut s = Server::default();
+        let no_version =
+            json!({"jsonrpc":"2.0","id":7,"method":"tools/list","params":{"_meta":{K_CAPS:{}}}});
+        let e = ask(&mut s, &no_version);
+        assert_eq!(e["error"]["code"], INVALID_PARAMS);
+        let no_caps = json!({
+            "jsonrpc": "2.0", "id": 8, "method": "tools/list",
+            "params": { "_meta": { K_VERSION: MODERN } }
+        });
+        assert_eq!(ask(&mut s, &no_caps)["error"]["code"], INVALID_PARAMS);
+        // Not a legacy request, either: it names a version this server does not speak.
+        let mut old = req(json!(9), "tools/list", json!({}));
+        old.as_object_mut().unwrap()["params"]["_meta"][K_VERSION] = json!("1900-01-01");
+        let e = ask(&mut s, &old);
+        assert_eq!(e["error"]["code"], UNSUPPORTED_VERSION);
+        assert_eq!(e["error"]["data"]["requested"], "1900-01-01");
+        assert!(e["error"]["data"]["supported"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(MODERN)));
+    }
+
+    #[test]
+    fn a_line_that_is_not_json_is_said_so_with_no_id_to_answer() {
+        let mut s = Server::default();
+        let e = s.message("{oops").unwrap();
+        assert_eq!(e["error"]["code"], PARSE_ERROR);
+        assert!(e.get("id").unwrap().is_null());
+        // A message with no method is not a request, and one with no id wants no answer.
+        assert_eq!(
+            s.message(r#"{"jsonrpc":"2.0","id":3}"#).unwrap()["error"]["code"],
+            INVALID_REQUEST
+        );
+        assert!(s
+            .message(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+            .is_none());
+        assert!(s
+            .message(
+                r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"1"}}"#
+            )
+            .is_none());
+    }
+
+    #[test]
+    fn an_unknown_method_is_named_back_and_a_notification_is_not_answered() {
+        let mut s = Server::default();
+        assert_eq!(
+            ask(&mut s, &req(json!(2), "no/such", json!({})))["error"]["code"],
+            METHOD_NOT_FOUND
+        );
+        let quiet = json!({
+            "jsonrpc": "2.0", "method": "progress/notify",
+            "params": { "_meta": { K_VERSION: MODERN, K_CAPS: {} } }
+        });
+        assert!(s.message(&quiet.to_string()).is_none());
+    }
+
+    #[test]
+    fn the_era_comes_from_how_the_client_opens() {
+        let mut s = Server::default();
+        // The handshake era: initialize, then the work, with no resultType in any answer.
+        let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-06-18","capabilities":{},
+            "clientInfo":{"name":"Old","version":"1"}}});
+        let r = results(&mut s, &init);
+        assert_eq!(r["protocolVersion"], "2025-06-18");
+        assert_eq!(r["serverInfo"]["name"], "bigtext");
+        assert!(r.get("resultType").is_none());
+        let list = json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}});
+        let r = results(&mut s, &list);
+        assert!(r.get("resultType").is_none());
+        assert!(r["tools"].as_array().unwrap().len() > 40);
+        // A version it does not know is answered with one it does, which is that era's way.
+        let odd = json!({"jsonrpc":"2.0","id":3,"method":"initialize","params":{
+            "protocolVersion":"2001-01-01","capabilities":{},"clientInfo":{"name":"X"}}});
+        assert_eq!(results(&mut s, &odd)["protocolVersion"], LEGACY[0]);
+    }
+
+    #[test]
+    fn every_tool_is_named_and_typed_the_way_the_protocol_allows() {
+        let ts = tools();
+        assert_eq!(ts.len(), headless::commands().len() - HIDDEN.len() + 1);
+        for t in &ts {
+            let name = t["name"].as_str().unwrap();
+            assert!(!name.is_empty() && name.len() <= 128, "{name}");
+            assert!(
+                name.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c)),
+                "{name}"
+            );
+            assert!(!t["description"].as_str().unwrap().is_empty());
+            let schema = &t["inputSchema"];
+            assert!(schema.is_object() && schema["type"] == "object", "{name}");
+            let props = schema["properties"].as_object().unwrap();
+            assert!(
+                props.contains_key("args") || name == "bigtext_help",
+                "{name}"
+            );
+            for (k, v) in props {
+                assert!(!k.is_empty(), "{name}");
+                let ty = v["type"].as_str().unwrap_or("");
+                assert_ne!(ty, "number", "{name}.{k}");
+                if let Some(items) = v.get("items") {
+                    assert_ne!(items["type"], json!("number"), "{name}.{k}");
+                }
+                if v.get("enum").is_some() {
+                    assert_eq!(ty, "string", "{name}.{k}");
+                }
+            }
+        }
+        for (c, _) in HIDDEN {
+            assert!(
+                ts.iter().all(|t| t["name"] != format!("bigtext_{c}")),
+                "{c}"
+            );
+        }
+    }
+
+    /// The parameters come from the help, so they have to be in it, and every command has to have
+    /// some — which is what would notice the help changing shape under this module.
+    #[test]
+    fn the_parameters_are_the_ones_the_synopsis_lists() {
+        for cmd in headless::commands() {
+            let syn = synopsis(cmd);
+            if hidden(cmd).is_none() {
+                assert!(!syn.is_empty(), "{cmd} has no synopsis");
+                let ps = params(cmd);
+                assert!(!ps.is_empty(), "{cmd} derives no parameters from {syn}");
+                for p in &ps {
+                    if !p.switch.is_empty() {
+                        assert!(syn.contains(&p.switch), "{cmd}: {} not in {syn}", p.switch);
+                    }
+                }
+                // A switch never stands for a file, and no two parameters share a name.
+                let mut keys: Vec<&str> = ps.iter().map(|p| p.key.as_str()).collect();
+                let n = keys.len();
+                keys.sort_unstable();
+                keys.dedup();
+                assert_eq!(keys.len(), n, "{cmd}: parameters share a name");
+            }
+            // The commands that change files say so in the help this module shows a caller.
+            if matches!(*cmd, "replace" | "rename" | "repair" | "ledger" | "case") {
+                assert!(
+                    instructions().contains(cmd),
+                    "{cmd} is not named in instructions"
+                );
+            }
+        }
+        assert_eq!(synopsis("head"), synopsis("tail"));
+        assert!(params("filter").iter().any(|p| p.key == "pattern"));
+        assert!(params("stats").iter().any(|p| p.key == "file" && p.many));
+        assert!(params("split").iter().any(|p| p.key == "out_dir" && p.path));
+        assert!(params("csv").iter().any(|p| p.key == "op"));
+        assert!(
+            !params("filter").iter().any(|p| p.key == "context"),
+            "CONTEXT is a group, not a value"
+        );
+    }
+
+    #[test]
+    fn a_call_runs_the_command_and_returns_what_it_printed() {
+        let d = tempfile::tempdir().unwrap();
+        let _a = file(&d, "a.txt", "alpha\nbeta error here\ngamma\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        let call = req(
+            json!("c1"),
+            "tools/call",
+            json!({"name": "bigtext_filter", "arguments": {"pattern": "error", "file": "a.txt"}}),
+        );
+        let r = results(&mut s, &call);
+        assert_eq!(r["isError"], false);
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("beta error"), "{text}");
+        // The path was taken from the root, which is what keeps a relative name honest.
+        assert_eq!(r["structuredContent"]["exit"], 0);
+        assert_eq!(
+            *r["structuredContent"]["argv"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap(),
+            d.path().join("a.txt").display().to_string()
+        );
+        // A count of nothing is exit 1, which is an answer rather than a failure.
+        let none = req(
+            json!("c2"),
+            "tools/call",
+            json!({"name": "bigtext_count", "arguments": {"pattern": "zzz", "file": "a.txt"}}),
+        );
+        let r = results(&mut s, &none);
+        assert_eq!(r["isError"], false);
+        assert!(r["content"][0]["text"].as_str().unwrap().contains("exit 1"));
+    }
+
+    #[test]
+    fn a_relative_root_still_covers_the_folder_it_points_at() {
+        // Cleaned on its own, "." is nothing at all, and then no path lies inside it: the server
+        // refused to read a file in the very folder it was started in.
+        let mut s = Server::new(vec![PathBuf::from(".")], None, false);
+        assert!(s.roots[0].is_absolute(), "{:?}", s.roots);
+        let here = std::env::current_dir().unwrap();
+        let name = ["Cargo.toml", "USAGE.md", "README.md"]
+            .iter()
+            .find(|f| here.join(f).exists())
+            .copied()
+            .unwrap_or("Cargo.toml");
+        let call = req(
+            json!("dot"),
+            "tools/call",
+            json!({ "name": "bigtext_stats", "arguments": { "file": name } }),
+        );
+        let r = results(&mut s, &call);
+        assert_eq!(r["isError"], false, "{}", r["content"][0]["text"]);
+    }
+
+    #[test]
+    fn a_command_that_fails_is_said_as_an_error_with_the_reason() {
+        let mut s = Server::default();
+        let call = req(
+            json!(1),
+            "tools/call",
+            json!({"name": "bigtext_stats", "arguments": {"file": "/nowhere/at/all/xyzzy.log"}}),
+        );
+        let r = results(&mut s, &call);
+        assert_eq!(r["isError"], true);
+        assert!(r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("outside the folders"));
+    }
+
+    #[test]
+    fn nothing_is_written_and_nothing_outside_is_read() {
+        let d = tempfile::tempdir().unwrap();
+        let _a = file(&d, "a.txt", "one\ntwo\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        // -o, however harmless the path, is writing.
+        let out = req(
+            json!(1),
+            "tools/call",
+            json!({"name": "bigtext_filter", "arguments": {
+                "pattern": "one", "file": "a.txt", "o": "found.txt"}}),
+        );
+        let r = results(&mut s, &out);
+        assert_eq!(r["isError"], true);
+        assert!(r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("--allow-write"));
+        assert!(!d.path().join("found.txt").exists());
+        // So is one spelled in args, and so is a switch that changes a file in place.
+        let via = req(
+            json!(2),
+            "tools/call",
+            json!({
+                "name": "bigtext_stats",
+                "arguments": { "file": "a.txt", "args": ["-o", "s.txt"] }
+            }),
+        );
+        assert_eq!(results(&mut s, &via)["isError"], true);
+        let inplace = req(
+            json!(3),
+            "tools/call",
+            json!({"name": "bigtext_stats", "arguments": {"file": "a.txt", "args": ["--force"]}}),
+        );
+        assert_eq!(results(&mut s, &inplace)["isError"], true);
+        // A file two levels up is not this server's to read, and neither is a link out of it.
+        let up = req(
+            json!(4),
+            "tools/call",
+            json!({"name": "bigtext_stats", "arguments": {"file": "../../etc/passwd"}}),
+        );
+        assert_eq!(results(&mut s, &up)["isError"], true);
+        let outside = tempfile::tempdir().unwrap();
+        let elsewhere = file(&outside, "b.txt", "x\n");
+        let mut s2 = Server::new(vec![d.path().to_path_buf()], None, false);
+        let r = s2
+            .message(
+                &req(
+                    json!(5),
+                    "tools/call",
+                    json!({"name": "bigtext_stats", "arguments": {"file": elsewhere}}),
+                )
+                .to_string(),
+            )
+            .unwrap()["result"]
+            .clone();
+        assert_eq!(r["isError"], true);
+        let link = d.path().join("link.txt");
+        #[cfg(unix)]
+        if std::os::unix::fs::symlink(&elsewhere, &link).is_ok() {
+            let r = s2
+                .message(
+                    &req(
+                        json!(6),
+                        "tools/call",
+                        json!({"name": "bigtext_stats", "arguments": {"file": "link.txt"}}),
+                    )
+                    .to_string(),
+                )
+                .unwrap();
+            assert_eq!(r["result"]["isError"], true, "{:?}", r["result"]);
+        }
+    }
+
+    #[test]
+    fn a_write_that_is_allowed_is_still_new_and_still_here() {
+        let d = tempfile::tempdir().unwrap();
+        let _a = file(&d, "a.txt", "one\ntwo\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, true);
+        let call = req(
+            json!(1),
+            "tools/call",
+            json!({"name": "bigtext_filter", "arguments": {
+                "pattern": "one", "file": "a.txt", "o": "found.txt"}}),
+        );
+        let r = results(&mut s, &call);
+        assert_eq!(r["isError"], false, "{}", r["content"][0]["text"]);
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("found.txt")).unwrap(),
+            "one\n"
+        );
+        // The file that is now there is not this server's to overwrite.
+        let again = req(
+            json!(2),
+            "tools/call",
+            json!({"name": "bigtext_filter", "arguments": {
+                "pattern": "two", "file": "a.txt", "o": "found.txt"}}),
+        );
+        let r = results(&mut s, &again);
+        assert_eq!(r["isError"], true);
+        assert!(r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("does not overwrite"));
+    }
+
+    #[test]
+    fn what_comes_back_is_capped_and_said_to_be_capped() {
+        let d = tempfile::tempdir().unwrap();
+        let many: String = (0..4000)
+            .map(|i| format!("line {i} of the file\n"))
+            .collect();
+        let _a = file(&d, "big.txt", &many);
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        s.privacy.limit = 1024;
+        let call = req(
+            json!(1),
+            "tools/call",
+            json!({"name": "bigtext_head", "arguments": {"file": "big.txt", "n": "4000"}}),
+        );
+        let r = results(&mut s, &call);
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("bytes not shown"),
+            "{} bytes back",
+            text.len()
+        );
+        assert!(text.len() < 2048);
+        assert_eq!(r["structuredContent"]["truncated"], true);
+    }
+
+    #[test]
+    fn the_privacy_settings_decide_what_the_caller_gets_to_see() {
+        let d = tempfile::tempdir().unwrap();
+        let _a = file(
+            &d,
+            "s.txt",
+            "token=supersecretvalue1234567890ab\nplain line\n",
+        );
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        s.privacy.redact = true;
+        let call = req(
+            json!(1),
+            "tools/call",
+            json!({"name": "bigtext_filter", "arguments": {"pattern": "token", "file": "s.txt"}}),
+        );
+        let r = results(&mut s, &call);
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(!text.contains("supersecretvalue"), "{text}");
+        assert!(r["structuredContent"]["hidden"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn a_unknown_parameter_is_refused_rather_than_ignored() {
+        let d = tempfile::tempdir().unwrap();
+        let _a = file(&d, "a.txt", "one\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        let call = req(
+            json!(1),
+            "tools/call",
+            json!({"name": "bigtext_stats", "arguments": {"file": "a.txt", "ignorecase": true}}),
+        );
+        let r = results(&mut s, &call);
+        assert_eq!(r["isError"], true);
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("no parameter ignorecase"), "{text}");
+        assert!(text.contains("fields"));
+        // A withheld command is refused by name, with the reason.
+        let gone = req(
+            json!(2),
+            "tools/call",
+            json!({"name": "bigtext_replace", "arguments": {}}),
+        );
+        assert!(results(&mut s, &gone)["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("rewrites the file"));
+    }
+
+    #[test]
+    fn help_reads_the_commands_the_way_the_terminal_does() {
+        let mut s = Server::default();
+        let all = results(
+            &mut s,
+            &req(
+                json!(1),
+                "tools/call",
+                json!({"name": "bigtext_help", "arguments": {}}),
+            ),
+        );
+        let text = all["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("  filter "), "{text}");
+        assert!(text.contains("not offered here"), "{text}");
+        let one = results(
+            &mut s,
+            &req(
+                json!(2),
+                "tools/call",
+                json!({"name": "bigtext_help", "arguments": {"command": "gaps"}}),
+            ),
+        );
+        assert!(one["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("  gaps FILE"));
+        let nope = results(
+            &mut s,
+            &req(
+                json!(3),
+                "tools/call",
+                json!({"name": "bigtext_help", "arguments": {"command": "nope"}}),
+            ),
+        );
+        assert_eq!(nope["isError"], true);
+    }
+
+    #[test]
+    fn a_frame_is_one_line_and_the_whole_exchange_survives_a_pipe() {
+        let d = tempfile::tempdir().unwrap();
+        let _a = file(&d, "a.txt", "hello\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        let msgs = vec![
+            req(json!(1), "server/discover", json!({})),
+            req(json!(2), "tools/list", json!({})),
+            req(
+                json!(3),
+                "tools/call",
+                json!({
+                    "name": "bigtext_grep",
+                    "arguments": { "pattern": "hello", "files": ["a.txt"] }
+                }),
+            ),
+            json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/cancelled",
+                "params": { "requestId": "3", "reason": "too late" }
+            }),
+        ];
+        let mut input = String::new();
+        for m in &msgs {
+            input.push_str(&m.to_string());
+            input.push('\n');
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = s.serve(&mut input.as_bytes(), &mut out, &mut err);
+        assert_eq!(code, 0);
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines.len(),
+            3,
+            "one answer per request, none for the notification"
+        );
+        for l in &lines {
+            let v: Value = serde_json::from_str(l).unwrap();
+            assert!(v.get("id").is_some(), "{l}");
+        }
+        let grep = lines[2];
+        assert!(grep.contains("hello"), "{grep}");
+        assert!(String::from_utf8(err).unwrap().contains("tools,"));
+    }
+
+    #[test]
+    fn parameters_are_named_from_the_switch_so_a_known_command_line_translates_itself() {
+        let ps = params("diff-dir");
+        let by = ps.iter().find(|p| p.key == "by").unwrap();
+        assert_eq!(by.switch, "--by");
+        assert_eq!(
+            by.value.as_ref().unwrap()["enum"],
+            json!(["content", "size"]),
+            "{:?}",
+            by.value
+        );
+        assert!(ps.iter().any(|p| p.key == "a" && p.path && p.fixed));
+        assert!(ps.iter().any(|p| p.key == "names" && !p.path));
+        let slice = params("slice");
+        assert!(slice
+            .iter()
+            .any(|p| p.key == "lines" && p.doc.contains("A-B")));
+        assert!(slice.iter().any(|p| p.key == "to" && !p.fixed));
+        // Shapes the derivation got wrong once, and would again if the walk were naive: an option
+        // value list must not swallow the next option, and a column list is not a path.
+        let split = params("split");
+        assert!(split
+            .iter()
+            .any(|p| p.key == "size" && p.switch == "--size"));
+        assert!(split
+            .iter()
+            .any(|p| p.key == "lines" && p.switch == "--lines"));
+        assert!(
+            !split
+                .iter()
+                .any(|p| p.key.chars().all(|c| c.is_ascii_digit())),
+            "a size is not a parameter"
+        );
+        assert!(params("merge").iter().any(|p| p.key == "file" && p.many));
+        assert!(params("join").iter().any(|p| p.key == "left_on"));
+        assert!(params("transform")
+            .iter()
+            .any(|p| p.key == "file" && p.fixed));
+        assert!(params("jsonl").iter().all(|p| p.key != "fields" || !p.path));
+        assert!(params("parquet")
+            .iter()
+            .all(|p| p.key != "columns" || !p.path));
+        // The word naming the command is not one of its parameters.
+        assert!(params("filter").iter().all(|p| p.key != "op"));
+    }
+}

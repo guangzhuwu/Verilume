@@ -174,6 +174,25 @@ or `ANTHROPIC_WORKSPACE_ID` for an Anthropic organization key not scoped to a wo
 BigText's steps, which run on your computer, and gets only the file's profile and the steps'
 short results. It prints each step on stderr and the answer on stdout, never changes the file,
 and `--plan` prints the first step planned without running it.
+`mcp` serves the commands above to another program as an [MCP](https://modelcontextprotocol.io)
+server over the process's own standard input and output — one JSON-RPC message per line, the answer
+on the line back, revision `2026-07-28`, with the older `initialize` handshake understood — so an
+agent can ask what is in a file of any size without the file ever leaving the machine. Nothing
+listens on a port: the program that launches the server is the one that trusts it (`claude mcp add`,
+`codex`, `cursor` and the rest all take one), and the server stops when that program closes the
+pipe. Each command that only reads is one tool (`bigtext_stats`, `bigtext_filter`, `bigtext_csv`, …)
+whose parameters are that command's own switches and paths, read out of the help, so a command added
+to BigText is callable here without a second list to update; `bigtext_help` prints the index or
+one command's whole entry. What a tool returns is what the command printed, with the secrets in it
+hidden as **AI → AI settings** say and at most `--limit` bytes of it (16K by default). The commands
+that would change a file (`replace`, `rename`, `repair`, `ledger`, `case`, `split`, `sqldump`) and
+`ask`, which would spend the provider's credits, are not offered, and naming one says why; `-o` and
+its like write nothing unless `--allow-write` was given, and then only to a name that is not there
+yet. `--root DIR` says what the caller may read (repeatable; else the working directory), and a
+path reaching outside every root — or a link that leads out of one — is refused rather than run.
+`--settings FILE` takes the privacy of another settings file, and `--no-redact` passes the text
+through as it is. The server reads until its input closes and keeps its own lines on stderr, which
+is what leaves the protocol's channel clean.
 `filter` and `count` take more patterns: `-e PAT` (each must match, or one of them with `--any`)
 and `--not PAT`. `filter` and `levels` take `-A N` / `-B N` / `-C N` (lines after / before / around each match),
 `--entries` (whole log entries) and `-n` (line numbers, `12:` a match and `13-` context), with
