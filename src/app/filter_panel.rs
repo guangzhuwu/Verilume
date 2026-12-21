@@ -107,6 +107,8 @@ pub struct FilterResults {
     /// Set for a field query over JSON Lines (the search bar's {} switch).
     pub json: Option<Arc<FieldQuery>>,
     pub version: u64,
+    /// This scan's own number, which outlives its address: see [`super::next_scan`].
+    pub scan: u64,
     pub data: Arc<Mutex<FilterData>>,
     pub cancel: CancelToken,
     pub progress: Progress,
@@ -494,6 +496,7 @@ impl BigTextApp {
             terms: terms.clone(),
             json: json.clone(),
             version: d.version,
+            scan: super::next_scan(),
             data: data.clone(),
             cancel: cancel.clone(),
             progress: progress.clone(),

@@ -7,6 +7,48 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **The bar reads the log's time too: a seam of silence, the band of a storm** (Search → Find
+  time gaps…): the pass that lists where a log stopped writing now keeps their opposite as well,
+  because a file where nothing happened for four minutes and a file where eleven things happened
+  in two hundred milliseconds are the same kind of news, and both of them were invisible until
+  someone opened a panel and read a list. A **burst** is ten or more lines that wear a
+  timestamp, all of them within a second of the run's first: a stack trace under an event lies
+  inside the storm's stretch of the file without being one of its events, a time that leaves the
+  window or jumps back ends the run, since the thing that restarted is not the storm that was,
+  and a hundred thousand bursts is the ceiling, named as such when a log runs out of it. Neither
+  kind of time mark gets a lane of the scrollbar's own, because neither one is a place: the
+  silence is a cold thread a pixel across the row its line stalled on, and a storm is a
+  translucent band two pixels tall over every row its events cover, with the counted kinds — the
+  matches, the kept lines — painted on top of them rather than beside. A hover says what that
+  row measured, which is why the span of a silence reads `3 m 05.120 s` instead of the signed
+  **Δ** the status bar uses, and a press near one of them goes to the line the scan found — the
+  first line after the silence, the first event of the storm — but only after every point mark
+  sharing that row has been asked, since a seam between two lines is not what a person means
+  when they aim at the bar. The marks are the document's own, so the list can be closed and they
+  stay; a second scan at a wider threshold takes back the seams it no longer finds while the
+  storm keeps its band. Proving that last rule found a real defect: the bar decided which scan
+  it was booking from the *address* of the results bundle, and the gaps panel frees the old
+  bundle before it allocates the next, so the allocator handed the new scan the same address and
+  the bar went on painting a dead scan's silence. Each scan now carries its own number and the
+  bar keys on that; the search and filter bundles were safe only because they happen to keep the
+  old one alive a moment longer, and they read the same way now. The two names are in all 9
+  languages. Three library tests hold the burst itself — a storm against a calm stream, where a
+  run ends, and the trace line that is covered but not counted — four more hold the bar's side
+  (the seam's row, every row a band covers, the counts being the bar's own business, and a match
+  keeping a press from a seam), one holds the span's reading, and a self-test step of five marks
+  holds the live panel: the seam and band appearing, the band having no hole in it, where two
+  presses land, a bookmark winning its own row back from a seam, both kinds surviving the list's
+  closing, and a rescan at an hour taking the seam away. Listing a run shorter than ten lines
+  turns the storm red; so does keeping a storm open across a clock that jumped back; painting
+  only the band's first row, counting one line wherever it fell, and letting a band row answer
+  no press each turn the band red; never booking the seam, forgetting how long the silence ran,
+  and letting a seam write the row's own byte turn the seam red, the last of them because the
+  seam would then steal the presses the match owns; swapping the order a press asks its marks
+  turns the precedence test red; printing a span as a difference turns its test red; and the two
+  rounds that leave the scan's identity out of the bar's key — the number, and the address that
+  stood for it before — both leave a seam standing on the bar after the scan that made it was
+  gone. The library counts 853 passed with 7 ignored, the binary 239, and the interface
+  self-test 431 passed, none failed, 45 skipped.
 - **Eight registers, so one field travels between files** (Edit → Registers…, Ctrl+Alt+V): the ring
   of copies remembers the last thirty texts and drops the oldest as the thirty-first arrives, which
   is the wrong shape for the work this product is for — carrying a header, an id, one column of a

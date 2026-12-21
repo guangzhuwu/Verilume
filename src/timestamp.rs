@@ -509,6 +509,12 @@ pub fn epoch_text(text: &str) -> Option<String> {
 /// "4 d 02 h 03 m".
 pub fn format_delta(ms: i64) -> String {
     let sign = if ms < 0 { "−" } else { "+" };
+    format!("{sign}{}", format_span(ms))
+}
+
+/// The same reading without the sign, for a stretch of time rather than the change from one
+/// timestamp to the next: how long a log stayed quiet, or how long a burst of events took.
+pub fn format_span(ms: i64) -> String {
     let a = ms.unsigned_abs();
     let (d, h, m, s, f) = (
         a / 86_400_000,
@@ -518,15 +524,15 @@ pub fn format_delta(ms: i64) -> String {
         a % 1000,
     );
     if a < 1000 {
-        format!("{sign}{a} ms")
+        format!("{a} ms")
     } else if a < 60_000 {
-        format!("{sign}{s}.{f:03} s")
+        format!("{s}.{f:03} s")
     } else if a < 3_600_000 {
-        format!("{sign}{m} m {s:02}.{f:03} s")
+        format!("{m} m {s:02}.{f:03} s")
     } else if d == 0 {
-        format!("{sign}{h} h {m:02} m {s:02} s")
+        format!("{h} h {m:02} m {s:02} s")
     } else {
-        format!("{sign}{d} d {h:02} h {m:02} m")
+        format!("{d} d {h:02} h {m:02} m")
     }
 }
 
@@ -1135,6 +1141,11 @@ mod tests {
         assert_eq!(format_delta(-12_345), "−12.345 s");
         assert_eq!(format_delta(185_120), "+3 m 05.120 s");
         assert_eq!(format_delta(7_385_000), "+2 h 03 m 05 s");
+        // The same readings with no sign, which is what a stretch of quiet or of storming is.
+        assert_eq!(format_span(850), "850 ms");
+        assert_eq!(format_span(-12_345), "12.345 s");
+        assert_eq!(format_span(3_600_000), "1 h 00 m 00 s");
+        assert_eq!(format_span(90_061_000), "1 d 01 h 01 m");
     }
 
     fn log_buf(lines: usize) -> (tempfile::NamedTempFile, TextBuf, Vec<u64>) {

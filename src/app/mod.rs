@@ -119,7 +119,7 @@ pub mod window_place;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -524,6 +524,16 @@ impl FrameStats {
     pub fn max(&self) -> f32 {
         self.times.iter().copied().fold(0.0, f32::max)
     }
+}
+
+/// Numbers the result bundles a document holds, one per scan ever started. The scrollbar keeps the
+/// marks of the scan it was given, so it has to notice the moment a bundle is replaced — and a
+/// replacement is invisible by address: the bundle whose job has finished is dropped, its memory
+/// goes back to the allocator, and the next `Arc` is often handed that same one. A number that only
+/// ever counts up is what tells two scans of the same file apart.
+pub fn next_scan() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 pub struct BigTextApp {

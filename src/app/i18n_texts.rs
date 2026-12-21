@@ -931,6 +931,9 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["line {n}", "строка {n}", "{n}-satr"],
     ["(clock went back)", "(часы пошли назад)", "(soat orqaga ketgan)"],
     ["Time since the previous line with a timestamp", "Время от предыдущей строки с отметкой времени", "Vaqt belgisi bor oldingi satrdan beri o'tgan vaqt"],
+    // The scrollbar's two kinds of time mark.
+    ["Quiet", "Тишина", "Tinchlik"],
+    ["Burst", "Всплеск", "Portash"],
     // Narrowing a filter.
     ["Narrow the filter by the search text", "Сузить фильтр по тексту поиска", "Filtrni qidiruv matni bilan toraytirish"],
     ["Back to this filter alone", "Вернуться к одному этому фильтру", "Faqat shu filtrga qaytish"],

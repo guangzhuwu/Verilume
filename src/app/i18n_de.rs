@@ -750,6 +750,9 @@ pub static DE: &[(&str, &str)] = &[
     ("line {n}", "Zeile {n}"),
     ("(clock went back)", "(Uhr ging zurück)"),
     ("Time since the previous line with a timestamp", "Zeit seit der vorherigen Zeile mit Zeitstempel"),
+    // Die beiden Zeitmarken der Scrollleiste.
+    ("Quiet", "Ruhe"),
+    ("Burst", "Ausbruch"),
     ("Narrow the filter by the search text", "Filter durch den Suchtext eingrenzen"),
     ("Back to this filter alone", "Zurück zu nur diesem Filter"),
     ("Remove this condition", "Diese Bedingung entfernen"),

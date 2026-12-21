@@ -180,6 +180,26 @@ const CSV: &str =
 const LEVELS_LOG: &str = "2024-05-01 10:00:00 INFO start\n2024-05-01 10:00:01 DEBUG cfg loaded\n2024-05-01 10:00:02 WARN slow disk\n2024-05-01 10:00:03 ERROR db timeout\n2024-05-01 10:00:04 INFO no error here\n2024-05-01 10:00:05 [error] nginx style\n";
 const REQUESTS_LOG: &str = "2024-05-01 10:00:00 INFO request_id=r-1 GET /a\n2024-05-01 10:00:01 INFO request_id=r-2 GET /b\n2024-05-01 10:00:02 INFO request_id=r-1 done\n2024-05-01 10:00:03 ERROR request_id=r-2 failed\njava.lang.IllegalStateException: boom\n\tat x.Y.z(Y.java:1)\n2024-05-01 10:00:05 INFO request_id=r-2 done\n";
 const BRACKETS_JSON: &str = "{\"a\": [1, \"]\", {\"b\": 2}]}\n";
+/// Half a file of silence, then a storm of twelve events twenty milliseconds apart. The seam and
+/// the band the scrollbar's two kinds of time mark stand for sit a quarter of a file apart, so each
+/// owns rows of its own whatever the window's height.
+const STORM_LOG: &str = concat!(
+    "2024-05-01 10:00:00.000 boot\n",
+    "2024-05-01 10:30:00.000 the queue finally drained\n",
+    "2024-05-01 10:30:05.000 the worker woke up\n",
+    "2024-05-01 10:30:07.000 first event\n",
+    "2024-05-01 10:30:07.020 event 1\n",
+    "2024-05-01 10:30:07.040 event 2\n",
+    "2024-05-01 10:30:07.060 event 3\n",
+    "2024-05-01 10:30:07.080 event 4\n",
+    "2024-05-01 10:30:07.100 event 5\n",
+    "2024-05-01 10:30:07.120 event 6\n",
+    "2024-05-01 10:30:07.140 event 7\n",
+    "2024-05-01 10:30:07.160 event 8\n",
+    "2024-05-01 10:30:07.180 event 9\n",
+    "2024-05-01 10:30:07.200 event 10\n",
+    "2024-05-01 10:30:07.220 event 11\n",
+);
 const CATALOG_XML: &str = "<?xml version=\"1.0\"?>\n<catalog>\n  <item id=\"1\"><price>10</price></item>\n  <item id=\"2\"><price>12</price></item>\n</catalog>\n";
 const OUTLINE_JSON: &str =
     "{\"name\": \"demo\", \"items\": [{\"id\": 10}, {\"id\": 11}, {\"id\": 12}]}\n";
@@ -639,6 +659,7 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
         "first 10:00\nsecond 10:00 10:05\nthird\n",
     )?;
     std::fs::write(dir.join("time.log"), "2024-05-01 10:00:00 start\n2024-05-01 10:00:05 a\n    trace\n2024-05-01 10:01:00 b\n2024-05-01 11:00:00 end\n")?;
+    std::fs::write(dir.join("storm.log"), STORM_LOG)?;
     std::fs::write(dir.join("levels.log"), LEVELS_LOG)?;
     std::fs::write(dir.join("requests.log"), REQUESTS_LOG)?;
     for n in 1..=3 {
@@ -8645,6 +8666,119 @@ impl SelfTest {
                         &bytes[..bytes.len().min(6)],
                         &t[..t.len().min(30)]
                     ),
+                )
+            }),
+        );
+        s(
+            "scrollbar time marks: a seam of silence, the band of a storm, and where a press lands",
+            Box::new(|app, c| {
+                use crate::view::text_view::{MARK_BURST, MARK_QUIET};
+                // The step opens its own file so that it can run alone under the step filter.
+                if c.first() {
+                    app.open_path(c.file("storm.log"));
+                    return Step::Wait;
+                }
+                if c.mark == 0 {
+                    if !wait_ready(app) {
+                        return Step::Wait;
+                    }
+                    app.gaps.min_secs = 30.0;
+                    app.open_gaps();
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let found = |app: &mut BigTextApp| {
+                    let g = doc(app).gaps.as_ref()?.data.lock().unwrap();
+                    Some((
+                        g.done,
+                        g.gaps.gaps.first().copied(),
+                        g.gaps.bursts.first().copied(),
+                    ))
+                };
+                let drawn = |app: &mut BigTextApp| {
+                    let m = &doc(app).view.scroll_marks;
+                    (m.kinds(), m.rows_with(MARK_QUIET), m.rows_with(MARK_BURST))
+                };
+                if c.mark < 3 {
+                    let Some((done, gap, burst)) = found(app) else {
+                        return Step::Fail("no gaps".into());
+                    };
+                    if !done {
+                        return Step::Wait;
+                    }
+                    let (Some(gap), Some(burst)) = (gap, burst) else {
+                        return Step::Fail(format!("scan found {gap:?} {burst:?}"));
+                    };
+                    let (kinds, seam, band) = drawn(app);
+                    if kinds & MARK_QUIET == 0 || kinds & MARK_BURST == 0 {
+                        return if c.waited() > Duration::from_secs(3) {
+                            Step::Fail(format!("marks {kinds:#b}"))
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    if c.mark == 1 {
+                        // The silence is one seam; the storm is a band of rows with no hole in it,
+                        // since a run of lines is a stretch of the file rather than a place in it.
+                        let holed = band.windows(2).filter(|w| w[1] != w[0] + 1).count();
+                        if seam.len() != 1 || band.len() < 2 || holed != 0 {
+                            return Step::Fail(format!("seam {seam:?}, band {band:?} {holed}"));
+                        }
+                        let at_seam = doc(app).view.scroll_marks.snap(seam[0]).map(|x| x.1);
+                        let mid = band[band.len() / 2];
+                        let at_band = doc(app).view.scroll_marks.snap(mid).map(|x| x.1);
+                        if at_seam != Some(gap.after) || at_band != Some(burst.start) {
+                            return Step::Fail(format!(
+                                "press seam {at_seam:?} want {}, band {at_band:?} want {}",
+                                gap.after, burst.start
+                            ));
+                        }
+                        // A bookmark on the seam's own row is a place, so it answers the press.
+                        c.mark = 2;
+                        doc(app).bookmarks = vec![gap.before];
+                        return Step::Wait;
+                    }
+                    let at_seam = seam
+                        .first()
+                        .and_then(|&r| doc(app).view.scroll_marks.snap(r))
+                        .map(|x| x.1);
+                    if at_seam != Some(gap.before) {
+                        return Step::Fail(format!(
+                            "a bookmark lost its own row to the seam: {at_seam:?}, want {}",
+                            gap.before
+                        ));
+                    }
+                    // The lane is the document's own rather than the panel's, so closing the list
+                    // of gaps has to leave both kinds of time mark on the bar.
+                    c.mark = 3;
+                    doc(app).bookmarks.clear();
+                    app.gaps.open = false;
+                    return Step::Wait;
+                }
+                let Some((done, gap, _)) = found(app) else {
+                    return Step::Fail("no gaps".into());
+                };
+                if !done {
+                    return Step::Wait;
+                }
+                let (kinds, seam, band) = drawn(app);
+                if c.mark == 3 {
+                    if kinds & MARK_QUIET == 0 || kinds & MARK_BURST == 0 {
+                        return Step::Fail(format!("marks with the panel closed: {kinds:#b}"));
+                    }
+                    // A second scan whose threshold finds no silence at all has to take the seam
+                    // back while the storm's band keeps its rows: the bar answers the scan it was
+                    // given, not the one before it. The list stays shut and nothing else about the
+                    // document moves, so the scan is the only thing the bar can be told by.
+                    c.mark = 4;
+                    app.gaps.min_secs = 3600.0;
+                    app.start_gaps();
+                    return Step::Wait;
+                }
+                app.gaps.min_secs = 30.0;
+                check(
+                    gap.is_none() && seam.is_empty() && kinds & MARK_QUIET == 0 && band.len() > 1,
+                    format!("rescan at an hour: gap {gap:?}, seam {seam:?}, marks {kinds:#b}"),
                 )
             }),
         );

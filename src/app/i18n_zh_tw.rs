@@ -747,6 +747,9 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("line {n}", "第 {n} 行"),
     ("(clock went back)", "（時鐘倒退）"),
     ("Time since the previous line with a timestamp", "距上一個帶有時間戳記的行的時間"),
+    // 捲軸上的兩類時間標記。
+    ("Quiet", "靜默"),
+    ("Burst", "突發"),
     ("Narrow the filter by the search text", "依搜尋文字縮小篩選範圍"),
     ("Back to this filter alone", "僅保留此篩選"),
     ("Remove this condition", "移除此條件"),

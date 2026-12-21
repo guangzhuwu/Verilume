@@ -28,6 +28,8 @@ pub struct GapsData {
 pub struct GapsResults {
     pub min_ms: i64,
     pub version: u64,
+    /// This scan's own number, which outlives its address: see [`super::next_scan`].
+    pub scan: u64,
     pub data: Arc<Mutex<GapsData>>,
     pub cancel: CancelToken,
     pub progress: Progress,
@@ -93,6 +95,7 @@ impl BigTextApp {
         d.gaps = Some(GapsResults {
             min_ms,
             version: d.version,
+            scan: super::next_scan(),
             data: data.clone(),
             cancel: cancel.clone(),
             progress: progress.clone(),

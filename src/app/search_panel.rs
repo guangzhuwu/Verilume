@@ -38,6 +38,8 @@ pub struct ResultsData {
 pub struct SearchResults {
     pub query: Query,
     pub version: u64,
+    /// This scan's own number, which outlives its address: see [`super::next_scan`].
+    pub scan: u64,
     pub range: Range<u64>,
     pub data: Arc<Mutex<ResultsData>>,
     pub cancel: CancelToken,
@@ -197,6 +199,7 @@ impl BigTextApp {
         let results = SearchResults {
             query: self.search.query.clone(),
             version: d.version,
+            scan: super::next_scan(),
             range: range.clone(),
             data: data.clone(),
             cancel: cancel.clone(),

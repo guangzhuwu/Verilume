@@ -750,6 +750,9 @@ pub static TR: &[(&str, &str)] = &[
     ("line {n}", "satır {n}"),
     ("(clock went back)", "(saat geri gitti)"),
     ("Time since the previous line with a timestamp", "Zaman damgalı önceki satırdan bu yana geçen süre"),
+    // Kaydırma çubuğunun iki zaman işareti.
+    ("Quiet", "Sessizlik"),
+    ("Burst", "Patlama"),
     ("Narrow the filter by the search text", "Filtreyi arama metniyle daralt"),
     ("Back to this filter alone", "Yalnızca bu filtreye dön"),
     ("Remove this condition", "Bu koşulu kaldır"),

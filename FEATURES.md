@@ -119,6 +119,15 @@ keyboard shortcuts.
   a pointer that comes to rest there says what the row holds: how many of each kind fell on it and
   the line the first of them sits on. A press on the thumb still just drags the thumb, however many
   marks are under it.
+  Once the file's times have been read — Search → Find time gaps… does it, and nothing else has to
+  stay open — the two kinds of *time* join the same bar, because "nothing happened here for four
+  minutes" is as much news as a match: the silence is a cold seam across the pixel its line stalled
+  on, and a storm, which is ten timestamped lines within a second of one another, is a translucent
+  band over every pixel its events cover. Neither takes a press away from a mark of the other kinds
+  on the same row, since a seam between two lines is not what a person means when they aim at the
+  bar: a press over a stalled stretch that also holds a match goes to the match. The read-out of a
+  hover says what the row measured — how long the silence ran, how many events the storm counted —
+  and the marks are the file's own, so they stay on the bar after the list is closed.
 - **Logs in step**: **Search → Go to this time in all tabs** (Ctrl+Alt+T) moves every other open
   log to the caret line's time (marked ◆; UTC offsets are converted when both logs give them), and
   **View → Window → Link scrolling with ▸** shows two logs side by side, the second following the first
@@ -711,7 +720,11 @@ keyboard shortcuts.
   `--urls`, `--minutes`, `--slow` for one report as CSV).
 - **Time gaps** (Search → Find time gaps…): every place where the next timestamp is at least N
   seconds later — or earlier, when the clock went back — largest first; click one to go there.
-  The status bar shows **Δ** since the previous timestamped line for the caret's line.
+  The status bar shows **Δ** since the previous timestamped line for the caret's line. The same pass
+  keeps their opposite, the **bursts**: runs of ten or more timestamped lines within a second of one
+  another, which is one storm of events rather than a hundred rows to read. Both kinds are drawn on
+  the scrollbar, as the **Scrollbar marks** entry describes. A line with no timestamp of its own,
+  like a stack trace, falls inside the burst above it without being counted as one of its events.
 - **Find in files** (Search, Ctrl+Alt+F): the pattern in every `*.log` (or any pattern) file of a
   folder and its sub-folders, listed as `file:line`; click to open the file there. **Except** keeps
   names out of the walk in the same spelling — `node_modules; *.min.js` — and a folder named there is

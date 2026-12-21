@@ -1902,7 +1902,7 @@ pub(crate) fn vertical_scrollbar(
         }
     } else if let Some(p) = r.hover_pos() {
         // A mark of the bar is the only thing on it a person can aim at, and its color says which
-        // of the four kinds it is and nothing else. So a pointer come to rest near one is told what
+        // of the six kinds it is and nothing else. So a pointer come to rest near one is told what
         // that row holds, which is what the marks are for. Pressing is another question, and the
         // thumb answers it by holding its place rather than going to the mark under it.
         if let Some(text) = read_out(doc, bar, p.y) {
@@ -1928,8 +1928,9 @@ fn hit_frac(m: &ScrollMarks, bar: Rect, at: f32, start: u64, len: u64) -> Option
 }
 
 /// What the bar has to say for the pixel `at` is on: each kind of mark in the row nearest it, with
-/// how many fell there, and the line the first of them sits on. `None` for a stretch of track the
-/// document has marked nothing in, which leaves a hovering pointer to say nothing.
+/// how many fell there (or, for the two kinds of time mark, what the stretch was), and the line the
+/// first of them sits on. `None` for a stretch of track the document has marked nothing in, which
+/// leaves a hovering pointer to say nothing.
 fn read_out(doc: &Document, bar: Rect, at: f32) -> Option<String> {
     use crate::app::i18n::tr;
     let m = &doc.view.scroll_marks;
@@ -1941,7 +1942,7 @@ fn read_out(doc: &Document, bar: Rect, at: f32) -> Option<String> {
         (MARK_BOOKMARK, &m.book, "{n} bookmarks"),
         (MARK_DIFF, &m.chan, "{n} changes"),
     ];
-    let what = lanes
+    let mut parts = lanes
         .iter()
         .filter(|(bit, ..)| bits & *bit != 0)
         .map(|&(_, lane, key)| {
@@ -1950,8 +1951,27 @@ fn read_out(doc: &Document, bar: Rect, at: f32) -> Option<String> {
                 &crate::app::filter_panel::fmt_count(lane[row] as u64),
             )
         })
-        .collect::<Vec<_>>()
-        .join(" · ");
+        .collect::<Vec<_>>();
+    // A seam and a storm are read for what they were rather than for how many fell on the row: one
+    // stretch of silence is the news, and the length of it is what the bar was worth hovering for.
+    if bits & MARK_QUIET != 0 {
+        parts.push(format!(
+            "{} {}",
+            tr("Quiet"),
+            bigtext::timestamp::format_span(m.quiet[row])
+        ));
+    }
+    if bits & MARK_BURST != 0 {
+        parts.push(format!(
+            "{} {}",
+            tr("Burst"),
+            tr("{n} lines").replace(
+                "{n}",
+                &crate::app::filter_panel::fmt_count(m.busy[row] as u64)
+            )
+        ));
+    }
+    let what = parts.join(" · ");
     let (line, exact) = doc.buf.line_of(off);
     Some(format!(
         "{what} · {}Ln {}",
@@ -1990,11 +2010,15 @@ fn bubble(ui: &Ui, id: egui::Id, bar: Rect, text: &str, y: f32) {
 /// incrementally; everything is rebuilt when the document, its length or the bar height changes.
 /// The two lanes of counts beside the bits are what a search that hits a million times looks like:
 /// a row that holds a thousand matches and a row that holds one are not the same news.
+/// The two kinds of time mark are not counted either: a row says how long the log kept quiet there
+/// and how thick the storm over it was, which is what a person hovering the bar came to read.
 #[derive(Default)]
 pub struct ScrollMarks {
-    key: (u64, u64, u32, usize, usize),
+    key: (u64, u64, u32, u64, u64, u64),
     results_done: usize,
     filter_done: usize,
+    quiet_done: usize,
+    busy_done: usize,
     other: (usize, usize),
     rows: Vec<u8>,
     /// The matches of Find All on each row, held to what the bar can tell apart.
@@ -2005,15 +2029,26 @@ pub struct ScrollMarks {
     book: Vec<u16>,
     /// The changes on each row, likewise.
     chan: Vec<u16>,
+    /// How long the longest silence a row stands over, in milliseconds.
+    quiet: Vec<i64>,
+    /// How many events the fullest storm a row stands under counted.
+    busy: Vec<u32>,
     /// The first mark of each row, which is where a press near that row lands, or `u64::MAX` for a
     /// row the bar says nothing about.
     first: Vec<u64>,
+    /// The same for the two kinds of time mark, held apart so that a seam between two lines never
+    /// takes a press away from a match or a bookmark that shares the row with it.
+    time_first: Vec<u64>,
 }
 
 pub const MARK_FOUND: u8 = 1;
 pub const MARK_FILTER: u8 = 2;
 pub const MARK_BOOKMARK: u8 = 4;
 pub const MARK_DIFF: u8 = 8;
+/// A stretch of the file where the log's time moved on and its lines did not.
+pub const MARK_QUIET: u8 = 16;
+/// A stretch of the file where the log's lines came faster than a person can read them.
+pub const MARK_BURST: u8 = 32;
 
 /// How far from a press, in pixels of the bar, a mark still counts as the thing being aimed at: a
 /// row of the bar is a stretch of the file no one can aim at from the outside, so a press within a
@@ -2039,19 +2074,35 @@ impl ScrollMarks {
         }
     }
 
+    /// The rows of the bar that hold a kind of mark. Whatever asks where a mark went wants this:
+    /// the paint itself works a row at a time, so no one else has to know the bar's geometry.
+    pub fn rows_with(&self, mark: u8) -> Vec<usize> {
+        (0..self.rows.len())
+            .filter(|&y| self.rows[y] & mark != 0)
+            .collect()
+    }
+
     /// The mark a press on pixel row `row` should land on: the nearest row within `MARK_NEAR` that
     /// holds anything, and the first byte marked there. `None` when the rows about the press hold
-    /// nothing, which leaves the press to the track's own answer.
+    /// nothing, which leaves the press to the track's own answer. A row's own time mark is asked
+    /// last of all, because a seam between two lines is not what a person means when they aim at
+    /// the bar: a press over a stretch where the log stalled and a match was found answers the
+    /// match.
     pub fn snap(&self, row: usize) -> Option<(usize, u64)> {
         let last = self.first.len().checked_sub(1)?;
         let lo = row.saturating_sub(MARK_NEAR);
         let hi = (row + MARK_NEAR).min(last);
         // Nearest first, and of two rows the same distance, the earlier: a press between a bookmark
         // and the match after it reads as the file above it, which is where the eye already is.
-        let best = (lo..=hi)
-            .filter(|&i| self.first[i] != u64::MAX)
-            .min_by_key(|&i| (i.abs_diff(row), i))?;
-        Some((best, self.first[best]))
+        let near = |v: &[u64]| {
+            (lo..=hi)
+                .filter(|&i| v[i] != u64::MAX)
+                .min_by_key(|&i| (i.abs_diff(row), i))
+        };
+        if let Some(i) = near(&self.first) {
+            return Some((i, self.first[i]));
+        }
+        near(&self.time_first).map(|i| (i, self.time_first[i]))
     }
 }
 
@@ -2069,6 +2120,29 @@ fn put(rows: &mut [u8], lane: &mut [u16], first: &mut [u64], at: usize, off: u64
     rows[at] |= bit;
     lane[at] = lane[at].saturating_add(1);
     first[at] = first[at].min(off);
+}
+
+/// Books the two kinds of time mark against the rows of the bar they stand over: a seam where the
+/// log kept quiet, and the stretch its events came too thick to read. Only what the scan found
+/// since the last frame is booked, which is what lets a bar of a thousand rows hold a hundred
+/// thousand gaps.
+fn book_time(m: &mut ScrollMarks, g: &bigtext::gaps::Gaps, len: u64, h: u32) {
+    for x in &g.gaps[m.quiet_done.min(g.gaps.len())..] {
+        let at = bin(x.before, len, h);
+        m.rows[at] |= MARK_QUIET;
+        m.quiet[at] = m.quiet[at].max(x.ms().abs());
+        m.time_first[at] = m.time_first[at].min(x.after);
+    }
+    m.quiet_done = g.gaps.len();
+    for b in &g.bursts[m.busy_done.min(g.bursts.len())..] {
+        let (lo, hi) = (bin(b.start, len, h), bin(b.end.max(b.start), len, h));
+        for at in lo..=hi {
+            m.rows[at] |= MARK_BURST;
+            m.busy[at] = m.busy[at].max(b.lines);
+            m.time_first[at] = m.time_first[at].min(b.start);
+        }
+    }
+    m.busy_done = g.bursts.len();
 }
 
 /// How bright a row of a lane is painted for how much it holds, against the fullest row of the
@@ -2092,15 +2166,20 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
     if len == 0 {
         return;
     }
-    let ptr = |o: Option<usize>| o.unwrap_or(0);
+    let scan = |o: Option<u64>| o.unwrap_or(0);
     let results = doc.results.as_ref().filter(|r| r.version == doc.version);
     let filter = doc.filter.as_ref().filter(|r| r.version == doc.version);
+    let times = doc.gaps.as_ref().filter(|g| g.version == doc.version);
+    // The number each scan was given rather than the address its bundle lives at: a finished
+    // bundle is freed, and the next one is often handed that same memory, which would leave the
+    // bar holding the list of the scan it no longer has.
     let key = (
         doc.version,
         len,
         h,
-        ptr(results.map(|r| std::sync::Arc::as_ptr(&r.data) as usize)),
-        ptr(filter.map(|r| std::sync::Arc::as_ptr(&r.data) as usize)),
+        scan(results.map(|r| r.scan)),
+        scan(filter.map(|r| r.scan)),
+        scan(times.map(|g| g.scan)),
     );
     let mut m = std::mem::take(&mut doc.view.scroll_marks);
     let other = (doc.bookmarks.len(), doc.diff_marks.len());
@@ -2112,7 +2191,10 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
             kept: vec![0; h as usize],
             book: vec![0; h as usize],
             chan: vec![0; h as usize],
+            quiet: vec![0; h as usize],
+            busy: vec![0; h as usize],
             first: vec![u64::MAX; h as usize],
+            time_first: vec![u64::MAX; h as usize],
             ..Default::default()
         };
         m.other = other;
@@ -2143,6 +2225,10 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
             }
         }
         m.filter_done = g.lines.len();
+    }
+    if let Some(r) = times {
+        let g = r.data.lock().unwrap();
+        book_time(&mut m, &g.gaps, len, h);
     }
     // Lanes from the left: diff, filter, search, bookmarks across the whole width.
     let lane = (bar.width() - 4.0) / 3.0;
@@ -2189,11 +2275,54 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
     ];
     let fullest = |v: &[u16]| v.iter().copied().max().unwrap_or(0);
     let (full_found, full_filter) = (fullest(&m.found), fullest(&m.kept));
+    // The two kinds of time mark are painted across the whole width instead of in a lane of their
+    // own, because neither is a place: a storm is a stretch of the file, and a seam of silence
+    // belongs between two lines. Silence is a cold thread a pixel tall; a storm is a warm wash the
+    // marks of the counted kinds still stand out of, since the events are what the search was for.
+    let quiet_c = role(
+        if dark {
+            Color32::from_rgb(150, 155, 195)
+        } else {
+            Color32::from_rgb(85, 90, 150)
+        },
+        Tone::Warn,
+        dark,
+    );
+    let burst_c = role(
+        if dark {
+            Color32::from_rgb(90, 200, 150)
+        } else {
+            Color32::from_rgb(20, 140, 90)
+        },
+        Tone::Ok,
+        dark,
+    )
+    .gamma_multiply(0.55);
     for (y, &bits) in m.rows.iter().enumerate() {
         if bits == 0 {
             continue;
         }
         let top = bar.top() + y as f32;
+        if bits & MARK_BURST != 0 {
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(bar.left() + 1.0, top),
+                    pos2(bar.right() - 1.0, top + 2.0),
+                ),
+                0.0,
+                burst_c,
+            );
+        }
+        if bits & MARK_QUIET != 0 {
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(bar.left() + 1.0, top),
+                    pos2(bar.right() - 1.0, top + 1.0),
+                ),
+                0.0,
+                quiet_c,
+            );
+        }
         for &(bit, i, c) in &colors {
             if bits & bit != 0 {
                 let x = bar.left() + 2.0 + i * lane;
@@ -3497,8 +3626,9 @@ fn ensure_caret_visible(
 #[cfg(test)]
 mod tests {
     use super::{
-        bin, density, edge_cells, hit_frac, pos2, put, shows_viewport, thumb_geometry, within,
-        Color32, Document, Rect, ScrollMarks, MARK_BOOKMARK, MARK_FOUND,
+        bin, book_time, density, edge_cells, hit_frac, pos2, put, shows_viewport, thumb_geometry,
+        within, Color32, Document, Rect, ScrollMarks, MARK_BOOKMARK, MARK_BURST, MARK_FOUND,
+        MARK_QUIET,
     };
 
     #[test]
@@ -3566,21 +3696,147 @@ mod tests {
         assert!((density(u16::MAX, u16::MAX) - 1.0).abs() < 1e-6);
     }
 
-    /// A bar `h` pixels tall holding marks at the given (row, byte) places and nothing else.
-    fn marks(h: usize, where_: &[(usize, u64)]) -> ScrollMarks {
-        let mut m = ScrollMarks {
+    /// A bar `h` pixels tall with nothing on it, which is what the first frame of a document holds.
+    fn bar(h: usize) -> ScrollMarks {
+        ScrollMarks {
             rows: vec![0; h],
             found: vec![0; h],
             kept: vec![0; h],
             book: vec![0; h],
             chan: vec![0; h],
+            quiet: vec![0; h],
+            busy: vec![0; h],
             first: vec![u64::MAX; h],
+            time_first: vec![u64::MAX; h],
             ..Default::default()
-        };
+        }
+    }
+
+    /// A bar `h` pixels tall holding marks at the given (row, byte) places and nothing else.
+    fn marks(h: usize, where_: &[(usize, u64)]) -> ScrollMarks {
+        let mut m = bar(h);
         for &(at, off) in where_ {
             put(&mut m.rows, &mut m.found, &mut m.first, at, off, MARK_FOUND);
         }
         m
+    }
+
+    /// A gap between the two given bytes, `ms` long.
+    fn gap(before: u64, after: u64, ms: i64) -> bigtext::gaps::Gap {
+        bigtext::gaps::Gap {
+            before,
+            after,
+            from: 0,
+            to: ms,
+        }
+    }
+
+    /// A seam of silence marks the row its line falls on, says how long the silence was, and hands
+    /// a press the line the log came back with — without claiming a row a mark of another kind
+    /// holds.
+    #[test]
+    fn a_seam_of_silence_marks_the_row_it_stalls_on() {
+        let mut m = bar(20);
+        let g = bigtext::gaps::Gaps {
+            gaps: vec![gap(100, 130, 55_000)],
+            ..Default::default()
+        };
+        book_time(&mut m, &g, 1000, 20);
+        assert_eq!(m.rows[2], MARK_QUIET, "byte 100 of a 20-row bar");
+        assert_eq!(m.quiet[2], 55_000);
+        assert_eq!(m.time_first[2], 130, "the press goes where the log resumed");
+        assert_eq!(
+            m.first[2],
+            u64::MAX,
+            "a seam leaves the row's own byte to the marks that place one"
+        );
+        // A clock that went back is as much of a stall as one that stood still.
+        let mut q = bar(20);
+        let back = bigtext::gaps::Gaps {
+            gaps: vec![gap(100, 130, -60_000)],
+            ..Default::default()
+        };
+        book_time(&mut q, &back, 1000, 20);
+        assert_eq!(q.quiet[2], 60_000);
+        // And the same scan booked twice says nothing new, which is what lets it ride each frame.
+        book_time(&mut q, &back, 1000, 20);
+        assert_eq!(q.quiet.iter().filter(|&&x| x != 0).count(), 1);
+        assert_eq!(q.rows.iter().filter(|&&r| r != 0).count(), 1);
+    }
+
+    /// A storm is a stretch of the file, so the bar marks every row the stretch stands over.
+    #[test]
+    fn a_storm_marks_every_row_its_lines_cover() {
+        let mut m = bar(20);
+        let g = bigtext::gaps::Gaps {
+            bursts: vec![bigtext::gaps::Burst {
+                start: 100,
+                end: 300,
+                ms: 300,
+                lines: 12,
+            }],
+            ..Default::default()
+        };
+        book_time(&mut m, &g, 1000, 20);
+        let rows: Vec<usize> = (0..20).filter(|&y| m.rows[y] & MARK_BURST != 0).collect();
+        assert_eq!(rows, vec![2, 3, 4, 5, 6]);
+        assert!(m.busy[2..=6].iter().all(|&x| x == 12));
+        assert!(m.time_first[2..=6].iter().all(|&x| x == 100));
+        assert_eq!(m.first[2], u64::MAX);
+    }
+
+    /// The point of binning by the bar's own height is that a taller bar tells the story in more
+    /// rows, and a shorter one loses nothing: the same storm, the same file, two windows.
+    #[test]
+    fn the_rows_a_storm_covers_are_the_bars_own_business() {
+        let g = bigtext::gaps::Gaps {
+            bursts: vec![bigtext::gaps::Burst {
+                start: 100,
+                end: 300,
+                ms: 300,
+                lines: 12,
+            }],
+            ..Default::default()
+        };
+        let covered = |h: usize| {
+            let mut m = bar(h);
+            book_time(&mut m, &g, 1000, h as u32);
+            m.rows.iter().filter(|&&r| r & MARK_BURST != 0).count()
+        };
+        assert_eq!(covered(20), 5);
+        assert_eq!(covered(200), 41);
+        // A bar of one pixel still says the storm was there.
+        assert_eq!(covered(1), 1);
+    }
+
+    /// Where a row holds both kinds, the press goes to the mark that places a line; where it holds
+    /// only a seam, the press goes to the seam rather than to the track's own arithmetic.
+    #[test]
+    fn a_match_keeps_a_press_from_a_seam_sharing_its_row() {
+        let mut m = marks(20, &[(3, 400)]);
+        let g = bigtext::gaps::Gaps {
+            gaps: vec![gap(150, 160, 70_000), gap(850, 880, 41_000)],
+            ..Default::default()
+        };
+        book_time(&mut m, &g, 1000, 20);
+        assert_eq!(m.rows[3], MARK_FOUND | MARK_QUIET);
+        assert_eq!(m.snap(3), Some((3, 400)), "the match is what was aimed at");
+        assert_eq!(
+            m.snap(4),
+            Some((3, 400)),
+            "and a row near it is nearer still"
+        );
+        assert_eq!(
+            m.snap(17),
+            Some((17, 880)),
+            "a lone seam answers for itself"
+        );
+        assert_eq!(m.snap(15), Some((17, 880)), "two rows off, still the seam");
+        assert_eq!(
+            m.snap(10),
+            None,
+            "past MARK_NEAR of both, the press is the track's own business again"
+        );
     }
 
     #[test]

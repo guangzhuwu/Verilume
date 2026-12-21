@@ -750,6 +750,9 @@ pub static PT: &[(&str, &str)] = &[
     ("line {n}", "linha {n}"),
     ("(clock went back)", "(o relógio voltou)"),
     ("Time since the previous line with a timestamp", "Tempo desde a linha anterior com carimbo de data/hora"),
+    // As duas marcas de tempo da barra de rolagem.
+    ("Quiet", "Silêncio"),
+    ("Burst", "Rajada"),
     ("Narrow the filter by the search text", "Restringir o filtro pelo texto da pesquisa"),
     ("Back to this filter alone", "Voltar só a este filtro"),
     ("Remove this condition", "Remover esta condição"),
