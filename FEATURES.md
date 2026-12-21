@@ -593,13 +593,19 @@ keyboard shortcuts.
   order that makes each name free before it is claimed, so a batch that renames a folder and a file
   inside it arrives with both names, and a tab open on one of them comes back at the place the file
   now has. A name the system refuses stops the run, which then says how many were written; the preview
-  itself writes nothing. A tick beside a row takes that one file out of the run by hand, which is how
-  three wrong names among two thousand are answered without losing the batch: the tick is held by the
-  name the file has, so it stands where it was put across every rule tried and across the run that
-  renamed the folder it sits in, and the count under the buttons keeps the omissions a hand chose apart
-  from the names the folder refused. **File → File in the system → Undo the last rename** walks the batch back: the names a run
-  wrote are kept, each with the name the file stood under before, so the undo reaches a folder renamed a
-  minute ago and a window closed since. Its moves go in the reverse order, so a file inside a folder the
+  itself writes nothing. The folders are walked on a worker, so a rule typed over twenty thousand
+  names keeps showing the list the rule before made for the moment that walk takes — some 40 ms of a
+  worker's time, while the frames of the typing pay only for the names the window shows. A row too
+  wide for the window is cut and said whole where the pointer rests on it, so a name is never hidden
+  by the cut. The window says it is reading the list, and Apply waits it out rather than writing a
+  batch nobody has seen. A tick beside a row takes that one file out of the run by hand, which
+  is how three wrong names among two thousand are answered without losing the batch: the tick is
+  held by the name the file has, so it stands where it was put across every rule tried and across
+  the run that renamed the folder it sits in, and the count under the buttons keeps the omissions a
+  hand chose apart from the names the folder refused. **File → File in the system → Undo the last
+  rename** walks the batch back: the names a run wrote are kept, each with the name the file stood
+  under before, so the undo reaches a folder renamed a minute ago and a window closed since. Its
+  moves go in the reverse order, so a file inside a folder the
   batch renamed comes out of it before the folder does, and the tabs and the folder view are carried the
   way the run carried them. The batch comes back whole or not at all: a name that moved on its own
   meanwhile, or one something else has claimed, stops the undo with the file named and nothing written,

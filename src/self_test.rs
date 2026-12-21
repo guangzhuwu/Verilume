@@ -1234,6 +1234,14 @@ fn rename_batch(app: &mut BigTextApp, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the rename window's rows answer the rule its boxes hold. The folders are walked on a
+/// worker now, so a step that reads the list waits for the answer rather than asserting on the rows
+/// the rule before made: a lagging list has the length of the new rule and the names of the one it
+/// was typed over.
+fn ren_ready(app: &BigTextApp) -> bool {
+    !app.ren.stale()
+}
+
 /// Where the file a step opened stands, once it is ready: the tab a run had to carry along.
 fn rename_tab(app: &mut BigTextApp, name: &Path) -> bool {
     app.active_doc()
@@ -10675,7 +10683,7 @@ r-2
                         }
                         Err(e) => Step::Fail(e),
                     },
-                    1 if app.ren.plan.rows.len() == 5 => {
+                    1 if ren_ready(app) && app.ren.plan.rows.len() == 5 => {
                         let got: Vec<&str> =
                             app.ren.plan.rows.iter().map(|r| r.to.as_str()).collect();
                         let want = [
@@ -10744,17 +10752,16 @@ r-2
                         app.ren.spec.suffix = "-w".into();
                         app.open_folder(root.clone());
                         app.open_rename_all((0..NAMES).map(|i| root.join(name(i))).collect());
-                        // Counted from the frame the plan is read on, so the fixture above is
-                        // not charged to it. What the worst of those frames was is reported at
-                        // the next mark rather than bounded there: at two thousand names both
-                        // the folder read once and a look per name fit a frame, so a bound
-                        // would not bite. The cost of the asking itself is bounded in the
-                        // rename bench, which is run to be measured.
+                        // Counted from the frame the plan is asked on, so the fixture above is
+                        // not charged to it. What the worst of those frames was is reported here
+                        // and bounded at twenty thousand names in the step after this one: the
+                        // walk of the folder is a worker's, so a frame only pays for the answer it
+                        // takes in. The cost of the asking itself is measured in the rename bench.
                         c.worst_app_ms = 0.0;
                         c.mark = 1;
                         Step::Wait
                     }
-                    1 if app.ren.plan.rows.len() == NAMES => {
+                    1 if ren_ready(app) && app.ren.plan.rows.len() == NAMES => {
                         let plan_ms = std::mem::take(&mut c.worst_app_ms);
                         // What the frame that answers Apply pays for the batch. The
                         // harness takes the step's own time out of a frame, so the call
@@ -10810,6 +10817,87 @@ r-2
             }),
         );
         s(
+            "rename files: retyping a rule over twenty thousand names costs no frame the walk",
+            Box::new(|app, c| {
+                const NAMES: usize = 20_000;
+                let root = c.file("typed");
+                let name = |i: usize| format!("shot-{i:05}.jpg");
+                let late = c.waited() > Duration::from_secs(60);
+                let wipe = |app: &mut BigTextApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    app.ren = crate::app::rename_all::RenameUi::default();
+                };
+                match c.mark {
+                    0 => {
+                        let made = (|| -> std::io::Result<()> {
+                            let _ = std::fs::remove_dir_all(&root);
+                            std::fs::create_dir_all(&root)?;
+                            for i in 0..NAMES {
+                                std::fs::write(root.join(name(i)), b"x")?;
+                            }
+                            Ok(())
+                        })();
+                        if let Err(e) = made {
+                            return Step::Fail(format!("fixture: {e}"));
+                        }
+                        app.ren = crate::app::rename_all::RenameUi::default();
+                        app.ren.spec.suffix = "-a".into();
+                        app.open_rename_all((0..NAMES).map(|i| root.join(name(i))).collect());
+                        c.worst_app_ms = 0.0;
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    // The first walk is in. Type over the rule and refuse the batch it leaves
+                    // behind: the rows answer the rule before, and Apply is the answer to the
+                    // preview rather than to the boxes, so nothing reaches the folder until the
+                    // walk for this rule is back.
+                    1 if ren_ready(app) && app.ren.plan.rows.len() == NAMES => {
+                        app.ren.spec.suffix = "-b".into();
+                        app.apply_rename_all();
+                        let held = app.ren.busy.is_none()
+                            && app.ren.last.is_empty()
+                            && root.join(name(0)).is_file()
+                            && !root.join("shot-00000-b.jpg").exists();
+                        if !held {
+                            wipe(app);
+                            return Step::Fail(
+                                "a rule retyped over a lagging list was written to the folder"
+                                    .into(),
+                            );
+                        }
+                        c.worst_app_ms = 0.0;
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 if ren_ready(app)
+                        && app
+                            .ren
+                            .plan
+                            .rows
+                            .first()
+                            .is_some_and(|r| r.to.ends_with("-b.jpg")) =>
+                    {
+                        let ms = std::mem::take(&mut c.worst_app_ms);
+                        let budget = FRAME_BUDGET_MS;
+                        c.log.push(format!(
+                            "about step rename typing: {NAMES} names, one retyped rule cost at \
+                             worst {ms:.1} ms against the {budget:.0} ms budget"
+                        ));
+                        wipe(app);
+                        check(
+                            ms <= FRAME_BUDGET_MS,
+                            format!("a retyped rule cost a frame {ms:.1} ms"),
+                        )
+                    }
+                    _ if late => {
+                        wipe(app);
+                        Step::Fail(format!("step {} rows {}", c.mark, app.ren.plan.rows.len()))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "rename files: the run writes the folder, carries the file inside a renamed folder with it and brings the tab back",
             Box::new(|app, c| {
                 let root = c.file("many");
@@ -10823,7 +10911,7 @@ r-2
                         }
                         Err(e) => Step::Fail(e),
                     },
-                    1 if app.ren.plan.rows.len() == 5 => {
+                    1 if ren_ready(app) && app.ren.plan.rows.len() == 5 => {
                         app.apply_rename_all();
                         c.mark = 2;
                         Step::Wait
@@ -10888,7 +10976,7 @@ r-2
                         }
                         Err(e) => Step::Fail(e),
                     },
-                    1 if app.ren.plan.rows.len() == 5 => {
+                    1 if ren_ready(app) && app.ren.plan.rows.len() == 5 => {
                         // Two files stand out of the run: one by its own name, one from inside the
                         // folder the run renames, which is the case a tick kept by its old place in
                         // the folder would get wrong.
@@ -10985,7 +11073,7 @@ r-2
                         }
                         Err(e) => Step::Fail(e),
                     },
-                    1 if app.ren.plan.rows.len() == 5 => {
+                    1 if ren_ready(app) && app.ren.plan.rows.len() == 5 => {
                         app.apply_rename_all();
                         c.mark = 2;
                         Step::Wait
@@ -11050,7 +11138,7 @@ r-2
                         c.mark = 4;
                         Step::Wait
                     }
-                    4 if app.ren.plan.rows.len() == 5
+                    4 if ren_ready(app) && app.ren.plan.rows.len() == 5
                         && app.ren.plan.rows[0].from == root.join("photo 1.jpg") =>
                     {
                         // The list speaks of the names the folder holds now, which after the undo are
@@ -11165,7 +11253,7 @@ r-2
                         Step::Wait
                     }
                     // Two names ask for one place: only one of them may be written.
-                    1 if app.ren.plan.rows.len() == 2 => {
+                    1 if ren_ready(app) && app.ren.plan.rows.len() == 2 => {
                         let at = app.ren.todo();
                         let why = app.ren.plan.rows[1].why.clone();
                         if at != [0] || why != Some(Why::Clashes) {
@@ -11178,7 +11266,7 @@ r-2
                         Step::Wait
                     }
                     // The name is in the folder already and nothing in the batch gives it up.
-                    2 if app.ren.plan.rows[0].why.is_some() => {
+                    2 if ren_ready(app) && app.ren.plan.rows[0].why.is_some() => {
                         let why = app.ren.plan.rows[0].why.clone();
                         let at = app.ren.todo();
                         if why != Some(Why::Exists) || !at.is_empty() {
@@ -11189,7 +11277,7 @@ r-2
                         Step::Wait
                     }
                     // A rule can write a place rather than a name, which is not a name at all.
-                    3 if app.ren.plan.rows[0].why.is_some() => {
+                    3 if ren_ready(app) && app.ren.plan.rows[0].why.is_some() => {
                         let why = app.ren.plan.rows[0].why.clone();
                         let at = app.ren.todo();
                         if why != Some(Why::Illegal) || !at.is_empty() {
@@ -11202,7 +11290,7 @@ r-2
                         Step::Wait
                     }
                     // A pattern that cannot be read is said on every row rather than half applied.
-                    4 if app.ren.plan.rows.iter().all(|r| r.why.is_some()) => {
+                    4 if ren_ready(app) && app.ren.plan.rows.iter().all(|r| r.why.is_some()) => {
                         let why = app.ren.plan.rows[0].why.clone();
                         let at = app.ren.todo();
                         if !matches!(why, Some(Why::Pattern(_))) || !at.is_empty() {
@@ -11212,7 +11300,7 @@ r-2
                         c.mark = 5;
                         Step::Wait
                     }
-                    5 if app.ren.plan.rows.len() == 2 => {
+                    5 if ren_ready(app) && app.ren.plan.rows.len() == 2 => {
                         app.apply_rename_all();
                         c.mark = 6;
                         Step::Wait
@@ -16732,12 +16820,11 @@ r-2
                             app.run_cmd.command = "sort".into();
                             app.run_cmd.input = RunInput::Selection;
                             app.run_cmd.output = RunOutput::Replace;
-                            // Counted from the frame the command is asked for, so the worker's own
-                            // reading and sorting is not charged to the answer.
+                            // The version, the tab and the byte count are what the answer is judged
+                            // against; the frame is timed at the mark below, where the answer is.
                             before = doc(app).version;
                             id0 = doc(app).id;
                             whole = doc(app).buf.len();
-                            c.worst_app_ms = 0.0;
                             c.mark = 1;
                             app.start_command();
                             Step::Wait
@@ -16775,6 +16862,11 @@ r-2
                                 app.docs.len()
                             ));
                             c.mark = 2;
+                            // The claim is about the frame the answer lands in, and that frame is
+                            // charged when it ends, so the count starts here and not at the ask:
+                            // the seconds a command spends sorting draw frames of their own, and a
+                            // box busy elsewhere would read as a frame that was slow to build.
+                            c.worst_app_ms = 0.0;
                             Step::Wait
                         }
                         2 => {
@@ -16783,11 +16875,13 @@ r-2
                             // command was given is its largest, which the file as written is not,
                             // and only the whole of it if the bytes outside the block were kept.
                             let end = String::from_utf8_lossy(&landed).into_owned();
-                            c.log.push(format!("about step command output: {ms:.1} ms"));
+                            c.log.push(format!(
+                                "about step command output: the frame it landed in cost {ms:.1} ms"
+                            ));
                             leave(app, back, input, output, id0);
                             c.mark = 0;
                             let said =
-                                format!("{end:?}, {total} of {whole}, worst frame {ms:.1} ms");
+                                format!("{end:?}, {total} of {whole}, landing frame {ms:.1} ms");
                             check(
                                 end == "k9999\n" && total == whole && ms <= FRAME_BUDGET_MS,
                                 format!("block ended {said}"),

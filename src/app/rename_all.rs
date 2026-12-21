@@ -7,17 +7,21 @@
 //! a row stands out of the run — and then applies the rows that can stand in the order that makes the
 //! names free. A tick beside a name takes that one file out of the run by hand, which is how a batch of
 //! two thousand is corrected without throwing the batch away. Nothing is asked per file: the preview is
-//! the question, and Apply is the answer.
+//! the question, and Apply is the answer. The folders are walked on a worker, so the list can lag
+//! the rule by that walk; while it does, the window says so and Apply stays shut, because a lagging
+//! list is the answer to a rule nobody holds any more.
 //! `bigtext-cli rename` is the same rule and the same plan with no window and no Apply button, for the
 //! batch a script names rather than a person selects.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, Sender};
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, TextEdit};
 
 use bigtext::file::display_path;
+use bigtext::jobs::{self, Waker};
 use bigtext::rename::{self, Case, Count, Row, Spec, Why};
 
 use super::file_ops::name_of;
@@ -30,7 +34,6 @@ const SHOWN: usize = 400;
 
 /// What the window holds: the rule as it is typed, the names it is read against, and the plan of the
 /// two together.
-#[derive(Default)]
 pub struct RenameUi {
     pub open: bool,
     /// The rule. The counter is left out of it and held in the boxes below, because a field holding
@@ -40,11 +43,14 @@ pub struct RenameUi {
     pub start: String,
     pub step: String,
     pub width: String,
-    /// The names chosen when the window was opened: a plan is only ever about these.
-    pub files: Vec<PathBuf>,
-    /// The answer to the rule as it stands: what each name would be called, and the sequence a run
-    /// takes them in. One asking makes both halves, so they are kept as one value — an order read
-    /// apart from the rows it was settled with says nothing about which list it came from.
+    /// The names chosen when the window was opened: a plan is only ever about these, and these are
+    /// the folders a worker walks. Shared rather than copied because asking for a walk hands the
+    /// batch to the worker, and twenty thousand names are not something to clone on a frame.
+    pub files: std::sync::Arc<[PathBuf]>,
+    /// The answer to the rule as it stood when the folders were walked: what each name would be
+    /// called, and the sequence a run takes them in. One asking makes both halves, so they are kept
+    /// as one value — an order read apart from the rows it settled says nothing about which list it
+    /// came from. `seen` says whether the answer is the rule as it stands now.
     pub plan: rename::Plan,
     /// The files left out of the run by hand, kept by the name they have rather than by the place in
     /// the list, because the list is read again whenever the rule is edited and a row would move under
@@ -58,12 +64,49 @@ pub struct RenameUi {
     pub last: Vec<(PathBuf, PathBuf)>,
     /// The rule the rows were made from, which is all that says whether the list has gone stale.
     pub(crate) seen: Option<Spec>,
+    /// The list of names the rows were made from, by number rather than by copy: a folder read for
+    /// one batch of names answers nothing once the window is pointed at another, however well its
+    /// rule matches. Raised every time the names under the window change.
+    batch: u64,
+    /// The reading a worker is doing right now, by batch and rule. Held so that a rule typed a
+    /// keystroke at a time over twenty thousand names asks the folder once, not once per key.
+    asking: Option<(u64, Spec)>,
+    /// The end a worker answers on, and the end the window reads the answer from. Rows and their
+    /// order come back as one value, so a frame can never pair a list with the sequence of another.
+    tx: Sender<Planned>,
+    rx: Receiver<Planned>,
     /// The task a batch of names is on, with its id: a run of twenty thousand renames belongs on a
     /// worker, and while it is there the window neither replans against the folder — the names are
     /// on their way — nor lets a second batch start on top of it.
     pub(crate) busy: Option<u64>,
     pub(crate) task: Option<u64>,
     focus: bool,
+}
+
+impl Default for RenameUi {
+    fn default() -> Self {
+        let (tx, rx) = channel();
+        RenameUi {
+            open: false,
+            spec: Spec::default(),
+            numbering: false,
+            start: String::new(),
+            step: String::new(),
+            width: String::new(),
+            files: std::sync::Arc::from(Vec::new()),
+            plan: rename::Plan::default(),
+            skip: HashSet::new(),
+            last: Vec::new(),
+            seen: None,
+            batch: 0,
+            asking: None,
+            tx,
+            rx,
+            busy: None,
+            task: None,
+            focus: false,
+        }
+    }
 }
 
 impl RenameUi {
@@ -76,6 +119,61 @@ impl RenameUi {
             width: self.width.trim().parse().unwrap_or(0),
         });
         s
+    }
+
+    /// Whether the rows on the screen answer the rule as its boxes stand: false while a worker is
+    /// out walking the folders, which is when they are the answer to the rule before it. Nothing to
+    /// read is nothing to wait for, so an empty batch of names is answered by the list it shows.
+    pub(crate) fn stale(&self) -> bool {
+        !self.files.is_empty() && self.seen.as_ref() != Some(&self.rule())
+    }
+
+    /// The answers a worker has left since the frame before. One about another batch of names is
+    /// dropped; one about a rule the person has typed over leaves the rows alone, because those are
+    /// what they are reading while the folders are walked again. Either way the asking is over, so
+    /// the newest rule is what gets asked next.
+    fn answers(&mut self) {
+        let rule = self.rule();
+        while let Ok((batch, spec, plan)) = self.rx.try_recv() {
+            if batch != self.batch {
+                continue;
+            }
+            self.asking = None;
+            if spec == rule {
+                self.plan = plan;
+                self.seen = Some(spec);
+            }
+        }
+    }
+
+    /// Keeps the list answering the rule in the boxes: the answers that landed are taken, and if
+    /// none of them was for the rule as it stands, one reading of the folders goes out on a worker.
+    /// At most one is in flight, and the list a person sees is allowed to lag by the walk of the
+    /// folder — some fifty ms over twenty thousand names — because no frame of typing is made to
+    /// pay it. The batch itself travels to the worker as the same list, for twenty thousand names
+    /// cloned is a frame of its own. Apply stays shut over a lagging list, so a lag is something
+    /// read, not something run.
+    pub(crate) fn refresh(&mut self, waker: &Waker) {
+        self.answers();
+        if self.stale() && self.asking.is_none() {
+            let (batch, spec, files) = (self.batch, self.rule(), self.files.clone());
+            self.asking = Some((batch, spec.clone()));
+            let (tx, waker) = (self.tx.clone(), waker.clone());
+            jobs::spawn("rename-preview", move || {
+                let plan = rename::settled_on_disk(&spec, &files);
+                let _ = tx.send((batch, spec, plan));
+                waker();
+            });
+        }
+    }
+
+    /// Says that the rows came from names the window no longer holds, so the folders are walked
+    /// again. An answer about the old names is dropped by the batch it carries, not drawn over the
+    /// new ones.
+    pub(crate) fn list_changed(&mut self) {
+        self.seen = None;
+        self.batch += 1;
+        self.asking = None;
     }
 
     /// Whether this file was ticked out of the run.
@@ -111,6 +209,11 @@ impl RenameUi {
 /// moves were carried out. A run and an undo of it are both a list of these.
 type Moves = Vec<(PathBuf, PathBuf)>;
 
+/// What the reading of a batch hands back to the window: the plan, with the batch of names and the
+/// rule it was read from, so that an answer about names or a rule the person has moved on from is
+/// recognisable as one instead of being drawn as the list.
+type Planned = (u64, Spec, rename::Plan);
+
 /// What a batch of names on a worker hands back: the names the folder took, the name it
 /// refused, the tabs the run closed, and what the window remembered of the batch before it wrote.
 pub(crate) struct Renaming {
@@ -137,13 +240,13 @@ impl BigTextApp {
                 Some(tr("Choose the files to rename in the folder list, then ask again.").into());
             return;
         }
-        self.ren.files = files;
+        self.ren.files = std::sync::Arc::from(files);
         self.ren.open = true;
         self.ren.focus = true;
         // A new batch is a new question; the ticks of the last one are about other files.
         self.ren.skip.clear();
         // The list speaks of the names it was made from, and these are new ones.
-        self.ren.seen = None;
+        self.ren.list_changed();
     }
 
     pub(super) fn rename_all_window(&mut self, ctx: &egui::Context) {
@@ -253,8 +356,12 @@ impl BigTextApp {
                 // during the run is left alone: the batch was already read off the rows.
                 let busy = self.ren.busy.is_some();
                 let at = self.ren.todo();
+                // The rows are a worker's answer, so they lag the rule by the walk of the folder.
+                // Apply answers the preview, not the boxes, so it waits with the rows rather than
+                // writing a batch whose names have been typed over.
+                let stale = self.ren.stale();
                 ui.horizontal(|ui| {
-                    let can = !busy && !at.is_empty();
+                    let can = !busy && !stale && !at.is_empty();
                     if ui
                         .add_enabled(can, egui::Button::new(tr("Apply")))
                         .on_hover_text(tr(
@@ -264,20 +371,45 @@ impl BigTextApp {
                     {
                         apply = true;
                     }
-                    ui.strong(self.rename_said(&self.ren.plan.rows, &at));
+                    if stale {
+                        ui.spinner();
+                        ui.label(tr("Reading the list…"));
+                    }
+                    let said = self.rename_said(&self.ren.plan.rows, &at);
+                    if stale {
+                        ui.weak(said);
+                    } else {
+                        ui.strong(said);
+                    }
                 });
                 ui.separator();
+                self.rename_tips(ui, &at, stale);
+                // One line per name in a `show_rows` list: twenty thousand names used to draw four
+                // hundred of them every frame, which is a frame the folder does not owe.
+                let row_h = ui.ctx().fonts_mut(|f| f.row_height(&font)) + 6.0;
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let moved =
-                            self.rename_list(ui, &self.ren.plan.rows, &font, base.as_deref(), &at);
+                    .show_rows(ui, row_h, self.ren.plan.rows.len().min(SHOWN), |ui, range| {
+                        let moved = self.rename_rows(
+                            ui,
+                            &self.ren.plan.rows,
+                            range,
+                            &font,
+                            base.as_deref(),
+                        );
                         for (from, in_run) in moved {
                             if !busy {
                                 self.ren.leave_out(&from, !in_run);
                             }
                         }
                     });
+                let more = self.ren.plan.rows.len().saturating_sub(SHOWN);
+                if more > 0 {
+                    ui.weak(trf(
+                        "{n} more names are not listed here, but the run takes them all the same.",
+                        &[("n", &more.to_string())],
+                    ));
+                }
             });
         if apply {
             self.apply_rename_all();
@@ -287,25 +419,22 @@ impl BigTextApp {
         }
     }
 
-    /// The plan for the rule as it now stands, rebuilt only when the rule or the names moved
-    /// under it. The folders of the batch are read once each to say what they hold, which is
-    /// why a row can be refused for a name the batch does not move away — and why a rule typed
-    /// over twenty thousand names asks for a quarter less than a look at each of them did. The
-    /// sequence the rows go in comes from the same asking and is kept with them, because the
-    /// window reads it on every frame it draws the list. The plan is kept rather than returned:
-    /// a list of two thousand names is not something to copy on every frame the window is drawn.
+    /// Keeps the plan on the screen answering the rule in the boxes, on a worker rather than on the
+    /// frame. The folders of the batch are read once each to say what they hold, which is why a row
+    /// can be refused for a name the batch does not move away — and why a rule typed over twenty
+    /// thousand names asks for a quarter less than a look at each of them did. That asking is now
+    /// some fifty ms of a worker's time and none of a frame's: the rows lag the rule by the walk,
+    /// the window says so, and Apply waits with it. The plan is kept rather than returned, for a
+    /// list of two thousand names is not something to copy on every frame the window is drawn.
     fn rename_refresh(&mut self) {
         // A batch on a worker is a folder whose names are on their way: asking it what it holds
-        // would draw a plan out of half the names arriving. The answer clears `seen`, so the list
-        // is read again from the folder as it stands once the run is done.
+        // would draw a plan out of half the names arriving. `list_changed` answers the run by
+        // making the list read again from the folder as it stands once the worker is done.
         if self.ren.busy.is_some() {
             return;
         }
-        let rule = self.ren.rule();
-        if self.ren.seen.as_ref() != Some(&rule) {
-            self.ren.plan = rename::settled_on_disk(&rule, &self.ren.files);
-            self.ren.seen = Some(rule);
-        }
+        let waker = self.waker.clone();
+        self.ren.refresh(&waker);
     }
 
     /// What the run would do, in one line: how many names change and how many cannot, how many a hand
@@ -370,58 +499,64 @@ impl BigTextApp {
         said
     }
 
-    /// The names, old and new on one line, with the reason a row stands out of the run and the tick
-    /// that takes a file out of it by hand. Returns the rows whose tick moved together with what the
-    /// tick now says, which the window answers once the list is drawn: the rows are read while the list
-    /// stands, and the ticks belong to the app.
-    ///
-    /// `at` is the run the window was asked for, read once for the frame: ordering the whole batch
-    /// is the work behind it, and a batch of twenty thousand names is not something to order twice
-    /// to draw one frame.
-    fn rename_list(
-        &self,
-        ui: &mut egui::Ui,
-        rows: &[Row],
-        font: &FontId,
-        base: Option<&Path>,
-        at: &[usize],
-    ) -> Vec<(PathBuf, bool)> {
-        let mut moved = Vec::new();
-        if rows.is_empty() {
-            ui.weak(tr(
-                "No name to work on: choose the files in the folder list first.",
-            ));
-            return moved;
+    /// What stands over the list: the read the list is waiting for, the run it has nothing for, and
+    /// the way one file is left out of it by hand. Said above the list rather than at the top of it
+    /// because the list itself is drawn a screenful at a time.
+    fn rename_tips(&self, ui: &mut egui::Ui, at: &[usize], stale: bool) {
+        if self.ren.plan.rows.is_empty() {
+            // The first answer about a batch of names is what fills the list, so an empty one while
+            // the worker is still walking the folders is the read, not a folder with nothing in it.
+            if stale {
+                ui.spinner();
+                ui.label(tr("Reading the list…"));
+            } else {
+                ui.weak(tr(
+                    "No name to work on: choose the files in the folder list first.",
+                ));
+            }
+            return;
         }
-        if at.is_empty() {
+        if at.is_empty() && !stale {
             ui.weak(tr("Nothing to apply."));
         }
         ui.weak(tr("Take the tick off a name to leave that file as it is."));
-        for r in rows.iter().take(SHOWN) {
-            // The tick answers whether the file is in the run. The row under it keeps the name the
-            // rule would have given it even while it is ticked out, so a file can be put back in from
-            // what the list already shows rather than from memory.
-            let mut in_run = !self.ren.left_out(&r.from);
-            if ui
-                .checkbox(&mut in_run, "")
-                .on_hover_text(tr("Rename this file with the rest of them."))
-                .changed()
-            {
-                moved.push((r.from.clone(), in_run));
-            }
-            ui.add(egui::Label::new(row_job(
-                r,
-                font,
-                ui.visuals(),
-                base,
-                !in_run,
-            )));
-        }
-        if rows.len() > SHOWN {
-            ui.weak(trf(
-                "{n} more names are not listed here, but the run takes them all the same.",
-                &[("n", &(rows.len() - SHOWN).to_string())],
-            ));
+    }
+
+    /// The names in view, one to a line: the tick that takes a file out of the run, the name it
+    /// holds, the name the rule would give it, and the reason a row stands out. A row too wide for
+    /// the window is cut and said whole in its tip, for a wrapped line has no height the scroll bar
+    /// can count on.
+    ///
+    /// Returns the rows whose tick moved and what the tick now says, which the window answers once
+    /// the list is drawn: the rows are read while the list stands, and the ticks belong to the app.
+    fn rename_rows(
+        &self,
+        ui: &mut egui::Ui,
+        rows: &[Row],
+        range: std::ops::Range<usize>,
+        font: &FontId,
+        base: Option<&Path>,
+    ) -> Vec<(PathBuf, bool)> {
+        let mut moved = Vec::new();
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for i in range {
+            let r = &rows[i];
+            // The row keeps the name the rule would give it even while its file is ticked out, so a
+            // file can be put back into the run from what the list shows rather than from memory.
+            let out = self.ren.left_out(&r.from);
+            let said = row_said(r);
+            ui.horizontal(|ui| {
+                let mut in_run = !out;
+                if ui
+                    .checkbox(&mut in_run, "")
+                    .on_hover_text(tr("Rename this file with the rest of them."))
+                    .changed()
+                {
+                    moved.push((r.from.clone(), in_run));
+                }
+                let job = row_job(r, font, ui.visuals(), base, !in_run);
+                ui.add(egui::Label::new(job).truncate()).on_hover_text(said);
+            });
         }
         moved
     }
@@ -430,7 +565,10 @@ impl BigTextApp {
     /// system refuses stops the run where it stands: what is done stays done, what is not
     /// keeps its name, and every tab comes back where its file actually is.
     pub(crate) fn apply_rename_all(&mut self) {
-        if self.ren.busy.is_some() {
+        // A batch is the preview, and a preview the worker has not answered yet is the one from the
+        // rule before, which is not a batch to write. The button says so; this is the same gate, so
+        // that no other way of asking runs a list nobody looked at.
+        if self.ren.busy.is_some() || self.ren.stale() {
             return;
         }
         let at = self.ren.todo();
@@ -620,7 +758,7 @@ impl BigTextApp {
         let applied = rename::Carried::new(applied);
         self.ren.files = self.ren.files.iter().map(|p| applied.follow(p)).collect();
         self.ren.skip = self.ren.skip.iter().map(|p| applied.follow(p)).collect();
-        self.ren.seen = None;
+        self.ren.list_changed();
     }
 }
 
@@ -682,6 +820,19 @@ fn why_text(w: &Why) -> String {
     }
 }
 
+/// The whole of a row in plain words, for the tip of a line the window is too narrow to show. The
+/// list cuts a row at its width, so this is the only place a long name says both of its names.
+fn row_said(r: &Row) -> String {
+    let mut said = display_path(&r.from);
+    said.push_str("  →  ");
+    said.push_str(&r.to);
+    if let Some(w) = &r.why {
+        said.push_str("  ");
+        said.push_str(&why_text(w));
+    }
+    said
+}
+
 /// One row: the name it has, the name it would take, and the reason it may not. A row that changes
 /// nothing is weak, because a list of two thousand names is read for the ones that move. A row taken
 /// out of the run by hand is weak too, so the names that stand come first.
@@ -738,6 +889,8 @@ fn row_job(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn row(from: &str, to: &str) -> Row {
@@ -748,11 +901,12 @@ mod tests {
         }
     }
 
-    /// The list a rebuilt rule leaves behind: the rows with the order that goes with them, which is
-    /// the pair `rename_refresh` writes and never one of the two on its own.
+    /// The list a rebuilt rule leaves behind: the rows with the order that goes with them, stamped
+    /// with the rule they were read from, which is the whole of what a frame then has to answer.
     fn replan(ui: &mut RenameUi, rows: Vec<Row>) {
         let at = rename::order(&rows);
         ui.plan = rename::Plan { rows, at };
+        ui.seen = Some(ui.rule());
     }
 
     fn plan() -> RenameUi {
@@ -795,5 +949,106 @@ mod tests {
         // run, and the tick that still stands on it costs the batch nothing.
         replan(&mut ui, vec![row("c.txt", "c.txt"), row("a.txt", "w.txt")]);
         assert_eq!(ui.todo(), vec![1]);
+    }
+
+    /// The reading of a folder is a worker's job: the frame that notices the rule moved asks once,
+    /// holds the list it has until the answer comes, and keeps at most one walk in flight so that a
+    /// rule typed a keystroke at a time over twenty thousand names costs the folder one walk.
+    #[test]
+    fn a_list_is_read_on_a_worker_and_lands_as_an_answer() {
+        let dir = temp_dir("worker");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("fixture folder");
+        let names = ["one.txt", "two.txt"];
+        for n in names {
+            std::fs::write(dir.join(n), b"x").expect("fixture file");
+        }
+        let files: std::sync::Arc<[PathBuf]> = names.iter().map(|n| dir.join(n)).collect();
+        let mut ui = RenameUi {
+            files,
+            ..Default::default()
+        };
+        ui.spec.suffix = "-x".into();
+        let waker = jobs::noop_waker();
+        ui.refresh(&waker);
+        assert!(ui.stale(), "the frame that asks has no rows of its own");
+        let asked = ui.asking.clone();
+        assert!(asked.is_some(), "the walk is on a worker, not on the frame");
+        for _ in 0..400 {
+            if ui.stale() {
+                ui.refresh(&waker);
+                if ui.stale() {
+                    assert_eq!(ui.asking, asked, "a walk on its way is not asked for twice");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            } else {
+                break;
+            }
+        }
+        assert!(!ui.stale(), "the worker never answered");
+        let got: Vec<String> = ui.plan.rows.iter().map(|r| r.to.clone()).collect();
+        assert_eq!(got, ["one-x.txt", "two-x.txt"]);
+        assert_eq!(
+            ui.todo(),
+            vec![0, 1],
+            "the order arrives with the rows it was settled with"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An answer to the rule a person has typed over is not drawn — the rows on the screen are the
+    /// ones being read — but the walk it came from is over, so the newest rule is asked next.
+    #[test]
+    fn an_answer_to_an_older_rule_leaves_the_list_alone() {
+        let mut ui = RenameUi {
+            files: std::sync::Arc::from(vec![PathBuf::from("nowhere").join("a.txt")]),
+            ..Default::default()
+        };
+        // A plan the window holds from a rule before, with the order that was settled with it.
+        replan(&mut ui, vec![row("a.txt", "a-x.txt")]);
+        let shown = ui.plan.rows.first().map(|r| r.to.clone());
+        ui.spec.suffix = "-old".into();
+        let old = ui.rule();
+        ui.spec.suffix = String::new();
+        let now = ui.rule();
+        assert_ne!(old, now, "the rule was typed over while the walk was on");
+        ui.asking = Some((ui.batch, old.clone()));
+        let rows = vec![row("a.txt", "a-old.txt")];
+        let at = rename::order(&rows);
+        ui.tx
+            .send((ui.batch, old, rename::Plan { rows, at }))
+            .unwrap();
+        ui.answers();
+        let still = ui.plan.rows.first().map(|r| r.to.clone());
+        assert_eq!(still, shown, "the list of a rule nobody holds is not drawn");
+        assert!(ui.asking.is_none(), "and the walk it came from has ended");
+    }
+
+    /// New names under the window are a new question, and the batch number is what makes an answer
+    /// the old question's worker is still bringing back recognisable as one.
+    #[test]
+    fn a_new_batch_of_names_outdates_the_answer_on_its_way() {
+        let mut ui = plan();
+        ui.files = std::sync::Arc::from(vec![PathBuf::from("nowhere").join("a.txt")]);
+        let (before, tx) = (ui.batch, ui.tx.clone());
+        assert!(!ui.stale(), "the rows answer the rule as it stands");
+        ui.list_changed();
+        assert!(
+            ui.stale(),
+            "and the list is stale until the new names are walked"
+        );
+        assert!(ui.batch > before, "each batch of names is numbered apart");
+        tx.send((before, ui.rule(), rename::Plan::default()))
+            .unwrap();
+        ui.answers();
+        assert!(
+            ui.stale(),
+            "so an answer to the batch before is dropped, not drawn"
+        );
+    }
+
+    /// A folder of the fixture's own, out of the way of any real file.
+    fn temp_dir(what: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("bigtext-rename-{what}-{}", std::process::id()))
     }
 }

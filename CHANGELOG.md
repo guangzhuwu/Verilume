@@ -1078,6 +1078,43 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A rule typed over a big batch walked the folders on the frame that took the letter**: the
+  preview is what a batch of names is answered by, so *Rename files…* rebuilt it whenever a letter
+  moved, and a rebuilding walks the folders the names sit in to say which places are taken — 38 to
+  41 ms of it over 20,000 names across four runs of the bench, against the 16 ms a frame is given.
+  The walk is a worker's now. The frame that notices the rule moved asks for it and keeps showing
+  the rows it has; one walk is in flight at a time, so twenty letters typed in a row cost the folder
+  one walk rather than twenty. The answer carries the batch of names and the rule it was read from,
+  so an answer about names the window no longer holds, or a rule nobody is typing now, is dropped
+  instead of drawn. Apply answers the preview and not the boxes, so a lagging list closes it — from
+  the button and from anywhere else — while the window says what it waits for with the reading line
+  it already had, the count under the buttons written weak until the walk is back. The names
+  themselves are drawn a screenful at a time, one line per name, so the frames of the typing pay
+  for the rows the window shows rather than for four hundred it does not; a row too wide for the
+  window is cut, and the cut row says both of its names where the pointer rests, which is the only
+  place a long name is told whole. The batch travels to the worker as the list the window was
+  opened with rather than a copy of it. A new self-test step bounds the claim at the size that
+  makes it bite: over 20,000 names the frames between a retyped rule and the answer that lands cost
+  3.4 to 4.7 ms across five unseen runs of the suite. Put the walk back on the frame and the same
+  step reads 59.9 to 77.4 ms and fails; build all four hundred names every frame instead of the ones
+  in view and it costs 6.4 to 7.5 ms, which the budget still holds; hand the batch over as a copy
+  and it moves by less than the run-to-run spread, so that last part keeps the asking cheap as names
+  grow rather than being what a step turns on. The 2,000-name step's worst planning frame, which
+  used to hold a walk of the folder, reads 1.1 to 2.1 ms now against the 6.4 to 11.6 ms the entry
+  below measured, and the frame that asked for the walk pays 2.3 to 3.4 ms. Seven rename steps guard
+  the thirteen marks where they read the list against the rule in their boxes, since a lagging list
+  carries the length of the new rule and the names of the old one, and three window tests cover the
+  asking that holds one walk, the answer that is not drawn, and the number that tells a stale answer
+  from a fresh one. One step of the suite was corrected before any of this could be claimed: *run
+  command: a 60 MiB output lands without a frame of file reading* counted every frame a sort of
+  several seconds draws, so it read red at 17.0 and 35.0 ms on runs whose innocent frames were slow
+  with it. It counts the frame the answer lands in now, which is the frame the step is about: 6.6 to
+  14.3 ms across the five unseen runs above, 6.9 and 7.4 ms run on its own, and with the file read
+  put back on the frame it reaches 35.8 ms and fails again. 425 steps of the suite ran green unseen,
+  twice in a row, with 840 lib and 214 bin tests, rustfmt and clippy over all targets without a
+  word, the release build, and the bench through its guards. What a frame still pays for a batch of
+  that size is the summary above the list and the run list beside it, each a pass over every name,
+  and the rows moving into place when an answer lands.
 - **The rename preview read the same order again on every frame**: settling a plan walks the rows to
   say who claims what, and in walking them it finds the sequence a run has to take them in — the
   answer that lets `a.txt` move to `b.txt` while `b.txt` is on its way to `c.txt`. That sequence was
