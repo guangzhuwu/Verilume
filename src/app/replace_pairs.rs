@@ -16,7 +16,7 @@ use super::document::Document;
 use super::i18n::{tr, trf};
 use super::BigTextApp;
 
-/// What the window holds: the list as typed, the three flags it is read under, and the answers it
+/// What the window holds: the list as typed, the four flags it is read under, and the answers it
 /// gave, which stay between the times the window is opened, because such a list is worked on.
 #[derive(Default)]
 pub struct PairsUi {
@@ -29,6 +29,9 @@ pub struct PairsUi {
     pub whole: bool,
     /// Whether the finding side of a line cares about case.
     pub case: bool,
+    /// Whether each line writes itself in the case its match had, which is how one line of a list
+    /// mends a name the text spells `THE`, `The` and `the` in the same sweep.
+    pub keep: bool,
     /// The tab the answers below belong to.
     pub(crate) doc: u64,
     /// Why the list answers nothing, in the words of the reader that refused it.
@@ -87,7 +90,9 @@ impl BigTextApp {
         let pairs = replace::pair_list(&ui.list)?;
         let q = pairs_query(&pairs, ui.regex, ui.whole, ui.case)?;
         let m = Arc::new(Matcher::new(&q, d.buf.codec)?);
-        let tpl = Template::pairs(&pairs, ui.regex, ui.whole)?.bind(&m)?;
+        let tpl = Template::pairs(&pairs, ui.regex, ui.whole)?
+            .keeping_case(ui.keep)
+            .bind(&m)?;
         Ok((m, tpl))
     }
 
@@ -268,6 +273,10 @@ impl BigTextApp {
                     ui.checkbox(&mut win.regex, tr("The finding is a pattern"));
                     ui.checkbox(&mut win.whole, tr("Whole word"));
                     ui.checkbox(&mut win.case, tr("Case sensitive"));
+                });
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut win.keep, tr("Keep the case of each match"))
+                        .on_hover_text(tr("Each line takes the case of the match it answered."));
                 });
                 ui.horizontal(|ui| match &win.error {
                     Some(e) => {

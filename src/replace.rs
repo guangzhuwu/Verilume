@@ -1,7 +1,8 @@
-//! Replacement: templates (`$1`, `${name}`, `\n`, `\t`, and `\u`, `\l`, `\U`, `\L`, `\E` for case),
-//! small batches as piece-table edits and the streaming replace-all that writes a new file with
-//! bounded memory.
+//! Replacement: templates (`$1`, `${name}`, `\n`, `\t`, and `\u`, `\l`, `\U`, `\L`, `\E` for case,
+//! or the case of the matched text kept), small batches as piece-table edits and the streaming
+//! replace-all that writes a new file with bounded memory.
 
+use std::borrow::Cow;
 use std::io::{self, Write};
 use std::ops::Range;
 
@@ -15,15 +16,105 @@ use regex_automata::Input;
 /// Replacement text with escape sequences resolved.
 #[derive(Clone, Debug)]
 pub struct Template {
+    /// The replacement as it was typed, which [`Template::keeping_case`] reads again. A bound list
+    /// has none of its own: its lines were scanned when the list was read.
+    raw: String,
+    /// A reference or a case marker means what Perl makes it mean: the search was a pattern.
+    regex: bool,
     text: String,
     /// `$` references are interpolated (regex mode only).
     interpolate: bool,
-    /// The replacement in pieces, which it is only when case markers were typed into it.
+    /// The replacement is written in the case shape of each match, where it typed no marker.
+    preserve: bool,
+    /// The replacement in pieces, which it is only when case markers were typed into it or a case
+    /// was asked of it: either way the walk has to see the characters one at a time.
     pieces: Option<Vec<Piece>>,
     /// A bulk replace: the pieces each line of the list writes, with the group that says the line
     /// brought the match. The last of them is keyed on the whole match, so a match no line of the
     /// list answers is written back as the document has it.
     lines: Vec<(usize, Vec<Piece>)>,
+}
+
+/// The case shape a match shows, which a replacement asked to keep the case of its match follows.
+/// The shape is read over the match rather than letter by letter against the replacement, because
+/// that is what makes a name or an acronym come back shaped as the text it stood in: `THE` asks the
+/// writing up, `The` asks its first letter up, `the` leaves it down. A match whose letters do not
+/// fall into one of those — `macOS`, `iPhone` — has no shape to keep, and so does one with no
+/// letters at all, which is why a prefix or an empty match is written exactly as it was typed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Shape {
+    /// Nothing to keep.
+    #[default]
+    None,
+    Upper,
+    Lower,
+    /// The first character up, every character after it down.
+    Title,
+}
+
+impl Shape {
+    /// The text as this shape asks for it. A shape of `None` lends the text back as it stands,
+    /// which is what lets every caller hand the shape over without asking whether there was one.
+    fn apply(self, text: &str) -> Cow<'_, str> {
+        if self == Shape::None {
+            return Cow::Borrowed(text);
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut began = false;
+        for c in text.chars() {
+            Self::push(&mut out, self, &mut began, c);
+        }
+        Cow::Owned(out)
+    }
+
+    /// Writes one character of a shaped replacement. A title shape asks its first character up and
+    /// every character after it down, whether or not that first character has a case of its own, so
+    /// a writing that begins with a digit or a quote comes out as the match it answers began: up at
+    /// the front and down behind it.
+    fn push(out: &mut String, shape: Shape, began: &mut bool, c: char) {
+        match shape {
+            Shape::None => out.push(c),
+            Shape::Upper => out.extend(c.to_uppercase()),
+            Shape::Lower => out.extend(c.to_lowercase()),
+            Shape::Title => {
+                if *began {
+                    out.extend(c.to_lowercase());
+                } else {
+                    *began = true;
+                    out.extend(c.to_uppercase());
+                }
+            }
+        }
+    }
+}
+
+/// The shape of the letters in a match, read until a letter disagrees with every
+/// shape left standing.
+fn shape_of(text: &str) -> Shape {
+    let (mut all_up, mut all_low, mut titled) = (true, true, true);
+    let mut cased = 0usize;
+    for c in text.chars() {
+        let (up, low) = (c.is_uppercase(), c.is_lowercase());
+        if up == low {
+            continue;
+        }
+        cased += 1;
+        all_up &= up;
+        all_low &= low;
+        titled &= if cased == 1 { up } else { low };
+        if !all_up && !all_low && !titled {
+            return Shape::None;
+        }
+    }
+    if cased == 0 {
+        Shape::None
+    } else if all_up {
+        Shape::Upper
+    } else if all_low {
+        Shape::Lower
+    } else {
+        Shape::Title
+    }
 }
 
 /// The case a replacement marker asks of the characters that follow it.
@@ -59,6 +150,10 @@ enum Piece {
 struct Drift {
     one: Case,
     rest: Case,
+    /// The shape of the match, for the characters no marker spoke of.
+    shape: Shape,
+    /// Whether a title shape has written the character it raises.
+    began: bool,
 }
 
 impl Drift {
@@ -69,17 +164,30 @@ impl Drift {
             self.one = Case::Same;
         }
         match case {
-            Case::Same => out.push(c),
+            // A marker speaks of the character and the shape only speaks of the match, so where the
+            // replacement was typed with a demand on it, that demand is what it holds to.
+            Case::Same => Shape::push(out, self.shape, &mut self.began, c),
             Case::Upper => out.extend(c.to_uppercase()),
             Case::Lower => out.extend(c.to_lowercase()),
         }
+        // A title shape is owed one character up, and a character a marker wrote has been written:
+        // the marker takes that character, it does not move the shape's demand behind it.
+        self.began |= case != Case::Same;
     }
 }
 
-/// The replacement the pieces give, with `group` saying what a reference stands for.
-fn render(pieces: &[Piece], mut group: impl FnMut(Option<usize>, &str, &str) -> String) -> String {
+/// The replacement the pieces give, in the shape `shape` asks of the characters it leaves free,
+/// with `group` saying what a reference stands for.
+fn render(
+    pieces: &[Piece],
+    shape: Shape,
+    mut group: impl FnMut(Option<usize>, &str, &str) -> String,
+) -> String {
     let mut out = String::new();
-    let mut drift = Drift::default();
+    let mut drift = Drift {
+        shape,
+        ..Default::default()
+    };
     for p in pieces {
         match p {
             Piece::Text(s) => s.chars().for_each(|c| drift.push(&mut out, c)),
@@ -210,7 +318,35 @@ fn scan(raw: &str, markers: bool) -> (Vec<Piece>, bool) {
 /// The text a set of pieces stands for where no group answers a reference: the replacement with its
 /// escapes resolved and its markers gone, which is what is written when the search gave no groups.
 fn as_text(pieces: &[Piece]) -> String {
-    render(pieces, |_, _, raw| raw.to_string())
+    render(pieces, Shape::None, |_, _, raw| raw.to_string())
+}
+
+/// The replacement as it was written, in the shape `shape` asks of the characters it left free.
+///
+/// The pieces are walked where there are any, because the text they render already holds what the
+/// markers did: laying a shape over that would take a `\l` back and put a `\u` on the letter behind
+/// it. Where there are none the text is the whole of the replacement, and the shape has all of it.
+fn shaped_text(tpl: &Template, shape: Shape) -> Cow<'_, str> {
+    match &tpl.pieces {
+        Some(p) => Cow::Owned(render(p, shape, |_, _, raw| raw.to_string())),
+        None => shape.apply(&tpl.text),
+    }
+}
+
+/// The case shape of the bytes a match spans in `buf`. UTF-8 is read where it lies, since a
+/// replacement asked to keep a case is already on the walk that reads the match, and anything else
+/// is decoded, which is what an odd byte costs rather than what an odd byte is worth.
+fn shape_at(buf: &TextBuf, codec: Codec, s: u64, e: u64) -> Shape {
+    let Some(bytes) = buf.read(s..e) else {
+        return Shape::None;
+    };
+    if codec.enc == crate::encoding::Encoding::Utf8 {
+        return match std::str::from_utf8(&bytes) {
+            Ok(text) => shape_of(text),
+            Err(_) => shape_of(&String::from_utf8_lossy(&bytes)),
+        };
+    }
+    shape_of(&codec.decode_lossy(&bytes))
 }
 
 /// Ends the run of text collected so far.
@@ -250,8 +386,11 @@ impl Template {
     /// line's plain-text mode, where `C:\new` is a path, not a line break).
     pub fn verbatim(replacement: &str) -> Template {
         Template {
+            raw: replacement.to_string(),
+            regex: false,
             text: replacement.to_string(),
             interpolate: false,
+            preserve: false,
             pieces: None,
             lines: Vec::new(),
         }
@@ -262,8 +401,11 @@ impl Template {
         if !marked {
             let text = unescape(replacement);
             return Template {
+                raw: replacement.to_string(),
+                regex: regex_mode,
                 interpolate: regex_mode && text.contains('$'),
                 text,
+                preserve: false,
                 pieces: None,
                 lines: Vec::new(),
             };
@@ -272,11 +414,41 @@ impl Template {
         // for every match, case markers and all.
         let depends = pieces.iter().any(|x| matches!(x, Piece::Group { .. }));
         Template {
+            raw: replacement.to_string(),
+            regex: regex_mode,
             text: as_text(&pieces),
             interpolate: regex_mode && depends,
+            preserve: false,
             pieces: Some(pieces),
             lines: Vec::new(),
         }
+    }
+
+    /// Asks the replacement to be written in the case shape of each match it lands on: what a
+    /// case-insensitive sweep of a name or an acronym needs so that `THE`, `The` and `the` do not
+    /// all come out alike. Taken `on` from the option a dialog holds, so that no caller
+    /// has to branch.
+    ///
+    /// Only a replacement that reads a group has pieces to walk, and it already has them; the rest
+    /// is shaped where its text is written. A template with no markers at all held nothing that
+    /// depended on the match, so it was encoded once and never walked — asking for a case is what
+    /// ends that.
+    pub fn keeping_case(self, on: bool) -> Template {
+        let mut tpl = self;
+        if !on || tpl.preserve {
+            return tpl;
+        }
+        tpl.preserve = true;
+        if tpl.interpolate && tpl.pieces.is_none() {
+            let (mut pieces, _) = scan(&tpl.raw, tpl.regex);
+            if pieces.is_empty() {
+                // An empty replacement still has a piece to say so, which is what keeps the walk
+                // from reading it as a template with nothing to expand.
+                pieces.push(Piece::Text(String::new()));
+            }
+            tpl.pieces = Some(pieces);
+        }
+        tpl
     }
 
     /// The pattern of a bulk replace, with the lines of the list waiting to be bound to it. Each
@@ -322,6 +494,7 @@ impl Template {
             pattern: alts.join("|"),
             lines: named,
             regex,
+            preserve: false,
         })
     }
 
@@ -364,6 +537,7 @@ pub struct Pending {
     pattern: String,
     lines: Vec<(String, Vec<Piece>)>,
     regex: bool,
+    preserve: bool,
 }
 
 impl Pending {
@@ -371,6 +545,14 @@ impl Pending {
     /// is asked of the engine as a regex with the word bounds already in it.
     pub fn pattern(&self) -> &str {
         &self.pattern
+    }
+
+    /// Asks every line of the list to be written in the case shape of the match it answered, as
+    /// [`Template::keeping_case`] does of a single replacement. The lines were scanned when the
+    /// list was read, so this only carries the ask to [`Pending::bind`].
+    pub fn keeping_case(mut self, on: bool) -> Pending {
+        self.preserve = self.preserve || on;
+        self
     }
 
     /// The list as a template, its references moved out of each line's own numbering and into the
@@ -405,8 +587,11 @@ impl Pending {
             }],
         ));
         Ok(Template {
+            raw: String::new(),
+            regex: self.regex,
             text: String::new(),
             interpolate: true,
+            preserve: self.preserve,
             pieces: None,
             lines: bound,
         })
@@ -486,9 +671,9 @@ pub fn pair_list(text: &str) -> Result<Vec<Pair>, String> {
     Ok(out)
 }
 
-/// Expands a [`Template`] for many matches of one search: a replacement without `$`
-/// references is encoded once, and capture buffers are reused, so Replace All does no
-/// per-match encoding or allocation beyond the output itself.
+/// Expands a [`Template`] for many matches of one search: a replacement that no match can change
+/// is encoded once, and capture buffers are reused, so Replace All does no per-match encoding or
+/// allocation beyond the output itself.
 pub struct Expander<'a> {
     tpl: &'a Template,
     m: &'a Matcher,
@@ -502,7 +687,9 @@ pub struct Expander<'a> {
 impl<'a> Expander<'a> {
     pub fn new(tpl: &'a Template, m: &'a Matcher) -> Expander<'a> {
         let codec = m.codec();
-        let fixed = (!tpl.interpolate).then(|| codec.encode(&tpl.text));
+        // A replacement no match can change is encoded once. Keeping the case of the match is a way
+        // of changing with every one of them, so such a template is always walked.
+        let fixed = (!tpl.interpolate && !tpl.preserve).then(|| codec.encode(&tpl.text));
         let caps = if tpl.interpolate {
             m.regex().map(|r| r.create_captures())
         } else {
@@ -530,6 +717,11 @@ impl<'a> Expander<'a> {
             return;
         }
         let codec = self.m.codec();
+        let shape = if self.tpl.preserve {
+            shape_at(buf, codec, s, e)
+        } else {
+            Shape::None
+        };
         let found = match self.caps.as_mut() {
             Some(caps) => search::captures_into(buf, self.m, s, e, caps, &mut self.hay).is_some(),
             None => false,
@@ -543,17 +735,20 @@ impl<'a> Expander<'a> {
                     return;
                 }
             }
-            out.extend_from_slice(&codec.encode(&self.tpl.text));
+            // The replacement as written, in the shape of the match where one was asked for, which
+            // is the whole of it where there is nothing to read out of the match.
+            let want = shaped_text(self.tpl, shape);
+            out.extend_from_slice(&codec.encode(&want));
             return;
         }
         let caps = self.caps.as_ref().expect("captures");
         if self.tpl.pieces.is_some() || !self.tpl.lines.is_empty() {
-            // The case markers around a reference, and the line of a list a match came from, both
-            // say what a group's text is written as, which is why this walk is here rather than the
-            // library's own interpolation.
+            // The case markers around a reference, the case shape of the match, and the line of a
+            // list a match came from, all say what a group's text is written as, which is why this
+            // walk is here rather than the library's own interpolation.
             let hay = &self.hay;
             let pieces = self.tpl.body(caps);
-            let text = render(pieces, |i, n, _| group_text(caps, hay, i, n));
+            let text = render(pieces, shape, |i, n, _| group_text(caps, hay, i, n));
             out.extend_from_slice(&codec.encode(&text));
             return;
         }
@@ -650,9 +845,10 @@ pub fn preview(
 /// `hay` is in the encoding `m` searches, which for a value already decoded is UTF-8.
 pub fn replace_bytes(m: &Matcher, tpl: &Template, hay: &[u8]) -> (Vec<u8>, u64) {
     debug_assert_eq!(m.codec(), Codec::utf8(), "a cell is searched as text");
-    let plain = m.codec().encode(&tpl.text);
     // As in [`Expander`]: a replacement no match can change is encoded once, and one capture
-    // buffer serves all of them.
+    // buffer serves all of them. A replacement asked to keep the case of the match changes with
+    // every one of them, so the encoded text is only good where no case was asked for.
+    let fixed = (!tpl.preserve).then(|| m.codec().encode(&tpl.text));
     let mut caps = tpl
         .interpolate
         .then(|| m.regex().map(|r| r.create_captures()))
@@ -671,8 +867,16 @@ pub fn replace_bytes(m: &Matcher, tpl: &Template, hay: &[u8]) -> (Vec<u8>, u64) 
         &mut |s, e| {
             let (s, e) = (s as usize, e as usize);
             out.extend_from_slice(&hay[pos..s]);
-            if !expand_groups(m, tpl, hay, s, e, &mut caps, &mut out) {
-                out.extend_from_slice(&plain);
+            let shape = if tpl.preserve {
+                shape_of(&String::from_utf8_lossy(&hay[s..e]))
+            } else {
+                Shape::None
+            };
+            if !expand_groups(m, tpl, hay, s..e, shape, &mut caps, &mut out) {
+                match &fixed {
+                    Some(b) => out.extend_from_slice(b),
+                    None => out.extend_from_slice(shaped_text(tpl, shape).as_bytes()),
+                }
             }
             pos = e;
             count += 1;
@@ -683,18 +887,19 @@ pub fn replace_bytes(m: &Matcher, tpl: &Template, hay: &[u8]) -> (Vec<u8>, u64) 
     (out, count)
 }
 
-/// Appends the group expansion of the match `s..e` of `hay` to `out` and says that it did, or says
+/// Appends the group expansion of the match `at` in `hay` to `out` and says that it did, or says
 /// that it did not, leaving the caller to write the replacement as written. Nothing to expand when
 /// the template references no group, or when the pattern is not a regex to take groups from.
 fn expand_groups(
     m: &Matcher,
     tpl: &Template,
     hay: &[u8],
-    s: usize,
-    e: usize,
+    at: Range<usize>,
+    shape: Shape,
     caps: &mut Option<Captures>,
     out: &mut Vec<u8>,
 ) -> bool {
+    let (s, e) = (at.start, at.end);
     let Some((caps, re)) = caps.as_mut().zip(m.regex()) else {
         return false;
     };
@@ -718,7 +923,9 @@ fn expand_groups(
     let pieces = tpl.body(caps);
     if !pieces.is_empty() {
         let caps = &*caps;
-        out.extend_from_slice(render(pieces, |i, n, _| group_text(caps, hay, i, n)).as_bytes());
+        out.extend_from_slice(
+            render(pieces, shape, |i, n, _| group_text(caps, hay, i, n)).as_bytes(),
+        );
         return true;
     }
     caps.interpolate_bytes_into(hay, tpl.text.as_bytes(), out);
@@ -1510,5 +1717,287 @@ mod tests {
         };
         assert_eq!(up(false), b"fox owl\n".as_slice());
         assert_eq!(up(true), b"CAT Dog\n".as_slice());
+    }
+
+    /// A search that does not care about case, which is when a replacement can be asked for one
+    /// writing and get three shapes back.
+    fn ci(pattern: &str, regex: bool) -> Query {
+        Query {
+            pattern: pattern.into(),
+            regex,
+            case_sensitive: false,
+            ..Default::default()
+        }
+    }
+
+    /// A slice replaced with each match's own case kept, which is what the option asks
+    /// the engine for.
+    fn keeping(data: &str, q: &Query, rep: &str) -> (String, u64) {
+        let m = Matcher::new(q, Codec::utf8()).unwrap();
+        let tpl = Template::new(rep, q.regex).keeping_case(true);
+        let (out, n) = replace_bytes(&m, &tpl, data.as_bytes());
+        (String::from_utf8(out).unwrap(), n)
+    }
+
+    /// Three spellings of one word, each answered in its own shape, and a writing of no single
+    /// shape, which has nothing to keep and so takes the replacement as it was typed.
+    #[test]
+    fn a_replacement_can_keep_the_case_of_the_match() {
+        let cat = ci("cat", false);
+        assert_eq!(
+            keeping("THE cat sat", &cat, "dog"),
+            ("THE dog sat".into(), 1)
+        );
+        assert_eq!(
+            keeping("THE CAT SAT", &cat, "dog"),
+            ("THE DOG SAT".into(), 1)
+        );
+        assert_eq!(
+            keeping("The Cat Sat", &cat, "dog"),
+            ("The Dog Sat".into(), 1)
+        );
+        assert_eq!(
+            keeping("the cAt sat", &cat, "dog"),
+            ("the dog sat".into(), 1)
+        );
+        // Several matches of one walk each keep their own shape, which is the whole point of the
+        // option: a name swept through a file is written as the file wrote it each time.
+        assert_eq!(
+            keeping("Cat, cat and CAT", &cat, "dog"),
+            ("Dog, dog and DOG".into(), 3)
+        );
+        // A title shape asks its first character up and every character after it down, so a
+        // replacement that begins elsewhere than a letter is shaped as the match it answers was.
+        assert_eq!(keeping("Cat", &cat, "1st dog"), ("1st dog".into(), 1));
+        assert_eq!(keeping("CAT", &cat, "1st dog"), ("1ST DOG".into(), 1));
+        // Case is a thing letters have, which is why a match of none leaves the writing alone, and
+        // why a letterless replacement has nothing to shape.
+        assert_eq!(keeping("CAT", &cat, "12"), ("12".into(), 1));
+        assert_eq!(keeping("cat", &cat, ""), ("".into(), 1));
+    }
+
+    /// The shape is read over the letters the text actually has, and a writing is shaped by the
+    /// alphabet's own rule, which is what lets `ß` come back as `SS` where the match
+    /// was written up.
+    #[test]
+    fn a_kept_case_follows_the_alphabet_of_the_text() {
+        let umlaut = ci("über", false);
+        assert_eq!(keeping("ÜBER", &umlaut, "unter"), ("UNTER".into(), 1));
+        assert_eq!(keeping("Über", &umlaut, "unter"), ("Unter".into(), 1));
+        assert_eq!(keeping("über", &umlaut, "Unter"), ("unter".into(), 1));
+        assert_eq!(keeping("ÜBER", &umlaut, "straße"), ("STRASSE".into(), 1));
+        // A match whose own letters do not fall into one shape has nothing to keep, and the ß in
+        // the middle of `STRAßE` is exactly that: a letter with no case of the run it stands in.
+        assert_eq!(
+            keeping("STRAßE", &ci("straße", false), "heiss"),
+            ("heiss".into(), 1)
+        );
+    }
+
+    /// A marker and the option both say what case to write, and they are not asked at the same
+    /// level: a marker speaks of a character the replacement typed, and the shape only of the
+    /// characters nothing was said about, which is what lets one replacement carry both. A
+    /// plain-text search reads no markers, so this asked of one that does.
+    #[test]
+    fn a_case_marker_outranks_a_kept_case() {
+        let cat = ci("cat", true);
+        assert_eq!(keeping("CAT", &cat, r"\ldog"), ("dOG".into(), 1));
+        assert_eq!(keeping("cat", &cat, r"\Udog"), ("DOG".into(), 1));
+        assert_eq!(keeping("CAT", &cat, r"\Ldo\Eg"), ("doG".into(), 1));
+        assert_eq!(keeping("Cat", &cat, r"\udog"), ("Dog".into(), 1));
+        // The shape stops where the marker's say stops, and does not resume past the whole match,
+        // so a writing that was typed to be read as it stands is left to be read that way.
+        assert_eq!(keeping("CAT", &cat, r"\Ldog\E"), ("dog".into(), 1));
+    }
+
+    /// A reference brings text out of the match, and the shape that came from that same match says
+    /// how it is written along with the rest, which is the part a library's own interpolation
+    /// cannot do and the reason this walk exists.
+    #[test]
+    fn a_reference_of_a_kept_case_wears_the_shape_too() {
+        let one = ci("(the) cat", true);
+        assert_eq!(
+            keeping("THE CAT SAT", &one, "$1 dog"),
+            ("THE DOG SAT".into(), 1)
+        );
+        assert_eq!(
+            keeping("The cat sat", &one, "$1 dog"),
+            ("The dog sat".into(), 1)
+        );
+        // A marker still rules where it spoke, so a name taken up can sit beside a word left down.
+        assert_eq!(
+            keeping("THE cat", &one, r"\U$1\E dog"),
+            ("THE dog".into(), 1)
+        );
+        // `$0` of a shaped writing is the match, which is what the shape was read from.
+        assert_eq!(
+            keeping("Cat", &ci("cat", true), "$0 dog"),
+            ("Cat dog".into(), 1)
+        );
+    }
+
+    /// A replacement that references nothing the match can answer is written as it was typed, in
+    /// the shape of the match. A match of no text at all, which is what the start of a line is, has
+    /// no shape to give it, so a prefix put in front of every line stands exactly
+    /// as it was written.
+    #[test]
+    fn an_empty_match_has_no_case_to_pass_on() {
+        let edge = ci("^", true);
+        assert_eq!(keeping("cat\nDog", &edge, "x "), ("x cat\nx Dog".into(), 2));
+        assert_eq!(
+            keeping("cat\nDog", &edge, r"\Ux y"),
+            ("X Ycat\nX YDog".into(), 2)
+        );
+        // A match of letters carries its shape over the rest of the writing, digits and marks
+        // included, since it was the letters that decided the shape in the first place.
+        assert_eq!(
+            keeping("THE42!", &ci("[a-z0-9]{5}", true), "dog"),
+            ("DOG!".into(), 1)
+        );
+        // A match of no letters at all has nothing to keep, which is why a run over digits alone
+        // writes the replacement as it was typed.
+        assert_eq!(
+            keeping("cat 42", &ci("42", false), "dogs"),
+            ("cat dogs".into(), 1)
+        );
+    }
+
+    /// The two paths a Replace All can take — the stream that writes the file and the batch of
+    /// edits a small run makes — both read the case through the document, so a kept case reaches
+    /// the file the same way in both, whatever the encoding the file is in.
+    #[test]
+    fn a_kept_case_reaches_the_document() {
+        let doc = |data: &[u8], codec: Codec, pattern: &str, rep: &str| -> String {
+            let (_f, t) = buf_in(data, codec);
+            let q = ci(pattern, false);
+            let m = Matcher::new(&q, t.codec).unwrap();
+            let tpl = Template::new(rep, false).keeping_case(true);
+            let mut out = Vec::new();
+            replace_all_to(
+                &t,
+                &m,
+                &tpl,
+                0..t.len(),
+                &mut out,
+                &CancelToken::new(),
+                None,
+            )
+            .unwrap()
+            .unwrap();
+            if let Collected::Edits(edits) = collect(
+                &t,
+                &m,
+                &tpl,
+                0..t.len(),
+                1_000_000,
+                &CancelToken::new(),
+                None,
+            ) {
+                let mut t2 = t.clone();
+                let batch = t2.build_batch(&edits);
+                t2.apply_batch(batch);
+                assert_eq!(t2.read(0..t2.len()).unwrap().as_ref(), out.as_slice());
+            } else {
+                panic!("a small run is expected to answer with its edits");
+            }
+            codec.decode_lossy(&out)
+        };
+        assert_eq!(
+            doc(b"THE cat\nThe cat\nthe cat\n", Codec::utf8(), "cat", "dog"),
+            "THE dog\nThe dog\nthe dog\n"
+        );
+        // The shape came from the match, not from the pattern, so a word the file spells three ways
+        // is mended by one run of one replacement.
+        assert_eq!(
+            doc(b"THE END\nThe End\n", Codec::utf8(), "end", "finish"),
+            "THE FINISH\nThe Finish\n"
+        );
+        let u16 = Codec::new(
+            crate::encoding::Encoding::Utf16Le,
+            crate::encoding::NlByte::Lf,
+            2,
+        );
+        let le: Vec<u8> = "THE cat\n"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        assert_eq!(doc(&le, u16, "cat", "dog"), "THE dog\n");
+    }
+
+    /// A list of pairs keeps the shape of each line's own match, which is what a bulk mend of a
+    /// name needs when the text has it in more than one case, and the writing of a pair stays
+    /// otherwise as the list typed it.
+    #[test]
+    fn a_pair_list_keeps_the_case_of_each_line() {
+        let lines = vec![
+            Pair {
+                find: "cat".into(),
+                with: "fox".into(),
+            },
+            Pair {
+                find: "dog".into(),
+                with: "owl".into(),
+            },
+        ];
+        let pending = Template::pairs(&lines, false, false)
+            .unwrap()
+            .keeping_case(true);
+        let pat = pending.pattern().to_string();
+        let q = ci(&pat, true);
+        let m = Matcher::new(&q, Codec::utf8()).unwrap();
+        let tpl = pending.bind(&m).unwrap();
+        let (out, n) = replace_bytes(&m, &tpl, b"The CAT and a dog".as_slice());
+        assert_eq!(
+            (String::from_utf8(out).unwrap(), n),
+            ("The FOX and a owl".into(), 2)
+        );
+        // The shape follows each match of the walk rather than the list as a whole, so one line of
+        // it mends a name the file spells three ways.
+        let (out, n) = replace_bytes(&m, &tpl, b"The CAT and a DOG".as_slice());
+        assert_eq!(
+            (String::from_utf8(out).unwrap(), n),
+            ("The FOX and a OWL".into(), 2)
+        );
+        // Bound to a search that does care about case, the list finds what it was typed to find and
+        // nothing else, which is where the shape came from in the first place.
+        let (same, n) = replace_bytes(
+            &Matcher::new(&pat_case(&pat), Codec::utf8()).unwrap(),
+            &tpl,
+            b"The CAT and a DOG".as_slice(),
+        );
+        assert_eq!(
+            (String::from_utf8(same).unwrap(), n),
+            ("The CAT and a DOG".into(), 0)
+        );
+    }
+
+    /// The case-sensitive query of a pattern, for the one place a list is asked of a search that
+    /// does care, beside the same list bound to one that does not.
+    fn pat_case(pattern: &str) -> Query {
+        Query {
+            pattern: pattern.into(),
+            regex: true,
+            case_sensitive: true,
+            ..Default::default()
+        }
+    }
+
+    /// The plain-text mode the command line uses when no `-E` was given: the replacement is the
+    /// text it was typed as, escapes and references included, and only its case comes
+    /// from the match.
+    #[test]
+    fn a_verbatim_replacement_can_keep_a_case() {
+        let m = Matcher::new(&ci("cat", false), Codec::utf8()).unwrap();
+        let tpl = Template::verbatim(r"C:\new $1").keeping_case(true);
+        let (out, n) = replace_bytes(&m, &tpl, b"THE CAT sat".as_slice());
+        assert_eq!(
+            (String::from_utf8(out).unwrap(), n),
+            (r"THE C:\NEW $1 sat".into(), 1)
+        );
+        // A template that was never asked keeps every one of its bytes as it stands, which is what
+        // lets the dialogs hand the flag over without branching.
+        let plain = Template::verbatim(r"C:\new $1");
+        let (out, _) = replace_bytes(&m, &plain.keeping_case(false), b"THE CAT sat".as_slice());
+        assert_eq!(String::from_utf8(out).unwrap(), r"THE C:\new $1 sat");
     }
 }

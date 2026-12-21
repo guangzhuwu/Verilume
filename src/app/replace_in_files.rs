@@ -420,15 +420,24 @@ impl BigTextApp {
                         });
                         ui.end_row();
                         ui.label(tr("Replace with"));
-                        ui.add(
-                            TextEdit::singleline(&mut self.search.replace_with)
-                                .desired_width(360.0)
-                                .hint_text(tr("replacement text, $1 for a group"))
-                                .font(egui::TextStyle::Monospace),
-                        )
-                        .on_hover_text(tr(
-                            "\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.",
-                        ));
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                TextEdit::singleline(&mut self.search.replace_with)
+                                    .desired_width(360.0)
+                                    .hint_text(tr("replacement text, $1 for a group"))
+                                    .font(egui::TextStyle::Monospace),
+                            )
+                            .on_hover_text(tr(
+                                "\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.",
+                            ));
+                            // The same ask as the search bar's, on the same field, so a sweep taken
+                            // from here shapes its writing by each file's own spelling.
+                            ui.toggle_value(
+                                &mut self.search.keep_case,
+                                RichText::new(tr("Keep case")),
+                            )
+                            .on_hover_text(tr("The replacement takes the case of its match."));
+                        });
                         ui.end_row();
                         ui.label(tr("Folder"));
                         ui.horizontal(|ui| {

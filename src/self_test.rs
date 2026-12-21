@@ -3950,6 +3950,142 @@ impl SelfTest {
             }),
         );
         s(
+            "replace all with the case of each match kept",
+            Box::new(|app, c| {
+                // One replacement, three spellings of the word it answers, and the row's option
+                // deciding whether the writing follows each of them. The bar and the tab are handed
+                // back on every way out, as the step beside this one does.
+                let name = "keep-case.txt";
+                let fixture = "THE cat\nThe cat\nthe cat\n";
+                let bar = (
+                    app.search.query.clone(),
+                    app.search.replace_with.clone(),
+                    app.search.in_selection,
+                    app.search.keep_case,
+                );
+                let leave = |app: &mut BigTextApp| {
+                    let open = (0..app.docs.len()).find(|i| {
+                        app.docs[*i].path.as_deref().and_then(|p| p.file_name())
+                            == Some(std::ffi::OsStr::new(name))
+                    });
+                    if let Some(i) = open {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                    app.search.query = bar.0.clone();
+                    app.search.replace_with = bar.1.clone();
+                    app.search.in_selection = bar.2;
+                    app.search.keep_case = bar.3;
+                };
+                if c.first() {
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let late = c.waited() > Duration::from_secs(15);
+                if !wait_ready(app) {
+                    return if late {
+                        leave(app);
+                        Step::Fail("the file of the kept case never came ready".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let settled = doc(app).save_job.is_none();
+                app.search.in_selection = false;
+                app.search.query = bigtext::search::Query {
+                    pattern: "the".into(),
+                    case_sensitive: false,
+                    ..Default::default()
+                };
+                app.search.replace_with = "their".into();
+                if c.mark == 1 {
+                    app.search.keep_case = true;
+                    app.replace_all();
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if !settled {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the sweep of the kept case never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let t = whole(app);
+                    if t != "THEIR cat\nTheir cat\ntheir cat\n" {
+                        leave(app);
+                        return Step::Fail(format!("kept case {t:?}"));
+                    }
+                    app.search.keep_case = false;
+                    c.key(Key::Z, CTRL);
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 3 {
+                    if !settled {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the undo of the kept case never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let back = whole(app);
+                    if back != fixture {
+                        leave(app);
+                        return Step::Fail(format!("undo of a kept case {back:?}"));
+                    }
+                    // The same ask with the option off, which is what makes the reading above the
+                    // option's doing rather than the search's or the replacement's.
+                    app.replace_all();
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    if !settled {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the sweep without the kept case never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let flat = whole(app);
+                    c.key(Key::Z, CTRL);
+                    c.mark = 5;
+                    c.mark_now();
+                    return if flat == "their cat\ntheir cat\ntheir cat\n" {
+                        Step::Wait
+                    } else {
+                        leave(app);
+                        Step::Fail(format!("plain case {flat:?}"))
+                    };
+                }
+                if c.mark == 5 {
+                    if !settled {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the undo of the plain case never answered".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let back = whole(app);
+                    leave(app);
+                    return check(back == fixture, format!("undo of the plain case {back:?}"));
+                }
+                leave(app);
+                Step::Fail(format!("mark {}", c.mark))
+            }),
+        );
+        s(
             "Edit → Text: sort the selected lines, then undo",
             Box::new(|app, c| {
                 if c.first() {

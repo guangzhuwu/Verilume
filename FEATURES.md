@@ -147,6 +147,13 @@ keyboard shortcuts.
   The same markers work in Replace in files, Replace in this column and `bigtext-cli replace -E`.
   Only a regex search reads them: asked of a plain-text search they are the text that was typed,
   so a replacement of `C:\Users` writes the folder rather than the case of what follows it.
+  **Keep case** beside the replacement box asks instead that each writing wear the case of the
+  text it answered, so a sweep that ignores case over `THE`, `The` and `the` gives `THEIR`, `Their`
+  and `their` rather than three of one shape. The shape is read from the match — every letter up,
+  every letter down, or the first up and the rest down — and a match with no letters, or whose
+  letters do not agree, is written as the replacement was typed. A case marker outranks the shape
+  for the characters it spoke of, so both can be asked of one replacement. The same option sits in
+  Replace in files and the pair list window, and is `bigtext-cli replace -k`.
   Up to 50,000 matches are applied as one undoable piece-table edit; beyond that the result is
   streamed to a temp file and swapped in atomically (optional `.bak`), with bounded memory and
   progress/cancel. Preview of the first 200 replacements.

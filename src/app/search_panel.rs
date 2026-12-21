@@ -60,6 +60,9 @@ pub struct SearchUi {
     pub replace_open: bool,
     pub query: Query,
     pub replace_with: String,
+    /// Replace: write each replacement in the case the match it answers had, so a text swept
+    /// without regard to case does not come out of it all in one shape.
+    pub keep_case: bool,
     pub in_selection: bool,
     pub focus_find: bool,
     pub status: String,
@@ -631,6 +634,11 @@ impl BigTextApp {
                 let r = r.on_hover_text(tr(
                     "\\u and \\l write the next character in the other case, \\U and \\L every character up to \\E.",
                 ));
+                // Two ways of saying what case the writing should be in, and the order of the two
+                // is the engine's: a marker the replacement typed keeps its say on the character it
+                // spoke of, which the hint under the field and FEATURES.md both tell.
+                ui.toggle_value(&mut self.search.keep_case, RichText::new(tr("Keep case")))
+                    .on_hover_text(tr("The replacement takes the case of its match."));
                 if escaped(ui, &r) {
                     do_close = true;
                 }

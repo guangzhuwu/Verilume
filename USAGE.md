@@ -47,14 +47,17 @@ bigtext-cli split (--size 100MB | --lines N) FILE [--out-dir DIR] [--csv] [--rep
                                                                 parts; a CSV between records
 bigtext-cli grep [-i] [-w] [-E] PATTERN FILES... | -r DIR      find in files (file:line:text)
 bigtext-cli head [-n N] FILE / tail [-n N] FILE                the first / last N lines
-bigtext-cli replace [-E] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--in-place [--bak] [--force]]
+bigtext-cli replace [-E] [-k] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--in-place [--bak] [--force]]
                                                                 Replace All, streamed; -r does every file
-                                                                of a folder, one atomic swap each
-bigtext-cli replace --pairs LIST FILE | --pairs LIST -r DIR --in-place [--bak] [--force]
+                                                                of a folder, one atomic swap each; -k
+                                                                writes the replacement in the case the
+                                                                match it answers stood in
+bigtext-cli replace [-k] --pairs LIST FILE | --pairs LIST -r DIR --in-place [--bak] [--force]
                                                                 each line of LIST is a pair to swap:
                                                                 FIND<TAB>WITH or FIND=>WITH. All the
                                                                 pairs are found in one pass over the
-                                                                file, the list read top down.
+                                                                file, the list read top down; -k shapes
+                                                                each line by the case its match stood in
 bigtext-cli rename [FILES...] | -r DIR [--names '*.jpg;*.png'] [--except 'vendor; *.bak'] [--take-out X --put-in Y] [-E] [--prefix P] [--suffix S] [--case lower|upper|title] [--number 1[,STEP[,WIDTH]]] [--whole] [--csv] | --apply
                                                                 the side bar's Rename files… as a batch: the plan answers, --apply writes
 bigtext-cli dupes DIR [--min 4KB] [--hidden] [--names '*.jpg;*.png'] [--top N] [--csv] [-o OUT]

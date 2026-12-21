@@ -196,16 +196,20 @@ COMMAND --help (or -h) prints only that command's part of this help;
         1-based numbers; --delimiter , ; | or tab. A column with more distinct
         values than the count holds is said on stderr, since its rows per value
         are then a part of the file.
-  replace [-i] [-w] [-E] PATTERN REPLACEMENT FILE [-o OUT | --in-place [--bak] [--force]]
-  replace [-i] [-w] [-E] PATTERN REPLACEMENT -r DIR --in-place
+  replace [-i] [-w] [-E] [-k] PATTERN REPLACEMENT FILE [-o OUT | --in-place [--bak] [--force]]
+  replace [-i] [-w] [-E] [-k] PATTERN REPLACEMENT -r DIR --in-place
           [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--bak] [--force]
-  replace [-i] [-w] [-E] --pairs LIST FILE [-o OUT | --in-place [--bak] [--force]]
-  replace [-i] [-w] [-E] --pairs LIST -r DIR --in-place
+  replace [-i] [-w] [-E] [-k] --pairs LIST FILE [-o OUT | --in-place [--bak] [--force]]
+  replace [-i] [-w] [-E] [-k] --pairs LIST -r DIR --in-place
         Every match replaced by REPLACEMENT as written (with -E: $1, ${name},
         \\n and \\t in it), streamed, keeping the encoding and line breaks;
-        --in-place swaps the file atomically (--bak keeps the old one) and
-        refuses a file another program changed while it ran or one marked
-        read-only (--force anyway). -r DIR does the same in every file of a
+        -k (or --keep-case) writes it in the case the match it answers stood
+        in, so one run of -i turns THE, The and the into THEIR, Their and
+        their, while a \\u, \\l, \\U or \\L the replacement typed keeps its say
+        on the character it speaks of; --in-place swaps the file atomically
+        (--bak keeps the old one) and refuses a file another program changed
+        while it ran or one marked read-only (--force anyway). -r DIR does the
+        same in every file of a
         folder whose name fits --names and no --except rule holds back, one swap
         per file and nothing written of a file it refuses, which it names and
         passes over; a file another program wrote while the run worked is left as
@@ -216,7 +220,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Every line is searched in the same pass and the earlier line of the list answers where two
         reach the same place, so a file is written once rather than once per pair. With -E a finding
         is a pattern whose own groups the writing names with $1; a plain line writes what it was
-        typed as. --pairs beside PATTERN or REPLACEMENT is refused, and a list with no pair in it is
+        typed as. -k shapes every line's writing by the case its own match stood in, which is how a
+        list mends a name the file spells three ways. --pairs beside PATTERN or REPLACEMENT is
+        refused, and a list with no pair in it is
         a mistake rather than a run that changes nothing.
         Exit code 1 when nothing matched.
   rename [FILES...] [-r DIR] [--names '*.jpg;*.png'] [--except 'vendor; *.bak']
@@ -2729,11 +2735,15 @@ fn search_and_template(
 ) -> Res<(Query, crate::replace::Template)> {
     let Some(f) = list else {
         let q = query(a, pattern);
+        // A plain-text run writes the replacement as it was typed, so the only thing it can take
+        // from the match is the case the match stood in, which is what --keep-case asks for.
+        let keep = a.flag(&["-k", "--keep-case"]);
         let tpl = if q.regex {
             crate::replace::Template::new(replacement, true)
         } else {
             crate::replace::Template::verbatim(replacement)
-        };
+        }
+        .keeping_case(keep);
         return Ok((q, tpl));
     };
     let here = Path::new(f);
@@ -2747,7 +2757,8 @@ fn search_and_template(
         a.flag(&["-E", "--regex"]),
         a.flag(&["-w", "--word"]),
     )
-    .map_err(Fail)?;
+    .map_err(Fail)?
+    .keeping_case(a.flag(&["-k", "--keep-case"]));
     let q = Query {
         pattern: pending.pattern().to_string(),
         regex: true,
@@ -2770,6 +2781,8 @@ fn cmd_replace(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
             "--word",
             "-E",
             "--regex",
+            "-k",
+            "--keep-case",
             "--in-place",
             "--bak",
             "--force",
@@ -9927,6 +9940,49 @@ mod tests {
             std::fs::read_to_string(&log).unwrap(),
             "凯洛: 3\n",
             "a list of another encoding still names the text of this one"
+        );
+    }
+
+    #[test]
+    fn a_kept_case_writes_each_replacement_in_the_case_of_its_match() {
+        let d = tempfile::tempdir().unwrap();
+        let log = file(&d, "t.log", b"THE cat\nThe cat\nthe cat\n");
+        // A case-blind sweep without the option gathers every match into the shape it was typed in.
+        assert_eq!(
+            run_args(&["replace", "-i", "the", "their", &log]).1,
+            "their cat\ntheir cat\ntheir cat\n"
+        );
+        // With it, each writing wears the case of the text it answered.
+        assert_eq!(
+            run_args(&["replace", "-i", "-k", "the", "their", &log]).1,
+            "THEIR cat\nTheir cat\ntheir cat\n"
+        );
+        // The option decides the writing alone: the sweep it sits on is the sweep without it, so a
+        // run that does not ignore case still finds only the one line it always found.
+        assert_eq!(
+            run_args(&["replace", "-k", "the", "their", &log]).1,
+            "THE cat\nThe cat\ntheir cat\n"
+        );
+        // The short form is the long form, and it reaches the file rather than only the report.
+        let (code, out, err) =
+            run_args(&["replace", "-i", "-k", "the", "their", &log, "--in-place"]);
+        assert_eq!((code, out, err), (0, "3 replaced\n".into(), String::new()));
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "THEIR cat\nTheir cat\ntheir cat\n"
+        );
+        // Where the replacement typed a case marker of its own, that marker keeps its say.
+        let cat = file(&d, "cat.log", b"CAT\ncat\nCat\n");
+        assert_eq!(
+            run_args(&["replace", "-i", "-E", "-k", "cat", r"\ldog", &cat]).1,
+            "dOG\ndog\ndog\n"
+        );
+        // The pair list is asked the same way as a single search is.
+        let list = file(&d, "p.txt", b"the\ttheir\n");
+        let three = file(&d, "three.log", b"THE cat\nThe cat\nthe cat\n");
+        assert_eq!(
+            run_args(&["replace", "-i", "-k", "--pairs", &list, &three]).1,
+            "THEIR cat\nTheir cat\ntheir cat\n"
         );
     }
 

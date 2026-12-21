@@ -48,6 +48,9 @@ pub struct PreviewJob {
     version: u64,
     query: bigtext::search::Query,
     with: String,
+    /// Whether the row asked for the case of each match to be kept, which is part of the answer the
+    /// preview shows, so a preview taken without it is stale once the box is ticked.
+    keep: bool,
     cancel: CancelToken,
 }
 
@@ -747,6 +750,10 @@ impl BigTextApp {
     // ------------------------------------------------------------------------------------------
     // Replace.
 
+    /// What a replace over this tab needs, or nothing when the tab cannot take it: the matcher and
+    /// the template as the search row currently reads, the range the block option set, and the
+    /// tab's own number. Every replace starts here, so an option that row has one place to reach
+    /// the engine from.
     fn replace_setup(&mut self) -> Option<(u64, Arc<Matcher>, Template, std::ops::Range<u64>)> {
         let d = self.docs.get_mut(self.active)?;
         if !d.is_ready() {
@@ -763,7 +770,8 @@ impl BigTextApp {
                 return None;
             }
         };
-        let tpl = Template::new(&self.search.replace_with, self.search.query.regex);
+        let tpl = Template::new(&self.search.replace_with, self.search.query.regex)
+            .keeping_case(self.search.keep_case);
         let range = match d.scope_for(self.search.in_selection) {
             Some(w) => w,
             None => 0..d.buf.len(),
@@ -903,10 +911,15 @@ impl BigTextApp {
             ..Default::default()
         });
         self.search.status = tr("Replacing on every tab…").into();
-        let (with, regex) = (self.search.replace_with.clone(), self.search.query.regex);
+        let (with, regex, keep) = (
+            self.search.replace_with.clone(),
+            self.search.query.regex,
+            self.search.keep_case,
+        );
         for (i, id, m) in jobs {
             let len = self.docs[i].buf.len();
-            self.replace_run(id, m, Template::new(&with, regex), 0..len);
+            let tpl = Template::new(&with, regex).keeping_case(keep);
+            self.replace_run(id, m, tpl, 0..len);
         }
     }
 
@@ -1066,6 +1079,7 @@ impl BigTextApp {
             version,
             query: self.search.query.clone(),
             with: self.search.replace_with.clone(),
+            keep: self.search.keep_case,
             cancel: cancel.clone(),
         });
         let tx = self.tx.clone();
@@ -1097,7 +1111,7 @@ impl BigTextApp {
     }
 
     /// Stops the preview running when it is no longer wanted: its document was closed or
-    /// changed, or the search or the replacement was edited (every frame).
+    /// changed, or the search or the replacement or the case option was edited (every frame).
     pub(super) fn preview_tick(&mut self) {
         let Some(j) = &self.preview_job else {
             return;
@@ -1107,7 +1121,8 @@ impl BigTextApp {
             .iter()
             .any(|d| d.id == j.doc && d.version == j.version)
             && j.query == self.search.query
-            && j.with == self.search.replace_with;
+            && j.with == self.search.replace_with
+            && j.keep == self.search.keep_case;
         if !wanted {
             self.cancel_preview();
         }

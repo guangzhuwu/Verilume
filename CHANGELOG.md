@@ -7,6 +7,21 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Replace keeps the case of the text it found** (the **Keep case** row beside the replacement box,
+  the same ask in Replace in files and the pair list window, and `bigtext-cli replace -k`): a
+  replacement can wear the case of the match it answers instead of the case it was typed in, which
+  is what a sweep that ignores case over `THE`, `The` and `the` needs to end with three shapes
+  rather than one. The shape is read off the match — every letter up, every letter down, or the
+  first up and the rest after it down — and a match with no letters in it, or with letters that do
+  not agree, leaves the replacement as written, so a run over a column of ids is the run it always
+  was. The case markers keep their say over the characters they spoke of and the shape only takes
+  the characters nobody spoke of, which is what lets `\ldog` write `dOG` over `CAT` and `dog` over
+  `Cat`. Both write paths read the case out of the document rather than the match alone, so a run
+  small enough to stay an undoable edit and a run streamed past the limit to disk give the same
+  file, in UTF-16 and GBK included. The 4 new texts are in all 9 languages; 8 engine tests, a
+  command line test and a self-test step cover the three shapes, the alphabet's own rule, the
+  markers, the pair list, both write paths, and the option's absence.
+
 - **Replace with a list of pairs** (Search → Replace with a list of pairs…): the list
   `bigtext-cli replace --pairs` takes, typed into a window instead of into a file — a pair a line,
   what to find and what to write apart by a tab (which is how two columns come out of a
