@@ -1015,7 +1015,13 @@ impl BigTextApp {
             self.error = Some(trf("More than {n} matches. Save the document to a file first; large replacements are streamed to disk.", &[("n", &limit.to_string())]));
             return;
         }
-        self.pending_replace = Some((doc, matcher, template, range));
+        self.pending_replace = Some(super::PendingReplace {
+            doc,
+            version,
+            matcher,
+            template,
+            range,
+        });
         self.confirm = Some(Confirm {
             title: tr("Replace All on disk").into(),
             message: format!(
@@ -1032,18 +1038,28 @@ impl BigTextApp {
     }
 
     pub(crate) fn replace_on_disk(&mut self, doc: u64, backup: bool) {
-        let Some((id, matcher, template, range)) = self.pending_replace.take() else {
+        let Some(super::PendingReplace {
+            doc: id,
+            version,
+            matcher,
+            template,
+            range,
+        }) = self.pending_replace.take()
+        else {
             return;
         };
         if id != doc {
             return;
         }
-        let Some(path) = self
-            .docs
-            .iter()
-            .find(|d| d.id == doc)
-            .and_then(|d| d.path.clone())
-        else {
+        let Some(d) = self.docs.iter().find(|d| d.id == doc) else {
+            return;
+        };
+        // The range is offsets into the text as it was when the question was asked.
+        if d.version != version {
+            self.search.status = tr("Document changed during replace; nothing replaced").into();
+            return;
+        }
+        let Some(path) = d.path.clone() else {
             return;
         };
         self.start_write(
@@ -1432,5 +1448,44 @@ mod tests {
         // None of them shows up.
         settle_previews(&mut app);
         assert!(app.preview.is_none());
+    }
+
+    /// Replace All on disk is asked about, then the document is edited (the find window is a
+    /// window of its own, which the question does not cover): yes writes nothing, as the range
+    /// points into the text as it was.
+    #[test]
+    fn replace_on_disk_writes_nothing_after_an_edit_under_its_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "one two one\n").unwrap();
+        let ask = |edit: bool| {
+            let mut app = preview_app("uno");
+            let d = &mut app.docs[app.active];
+            d.path = Some(path.clone());
+            // The file on disk is the one the text points into, so the write answers the
+            // question this test is not about (a stale file asks before it writes anything).
+            let src = Source::open(&path, file::OpenMode::Auto).unwrap();
+            d.opened = FileStamp::of(&src);
+            let version = d.version;
+            let limit = app.settings.undo_threshold;
+            let (id, m, tpl, range) = app.replace_setup().unwrap();
+            app.on_replace_too_many(id, version, m, tpl, range, limit);
+            assert!(app.test_has_confirm());
+            if edit {
+                let d = &mut app.docs[app.active];
+                d.edit(0..3, b"three", EditKind::Other);
+            }
+            app.replace_on_disk(id, false);
+            app
+        };
+        // Without the edit the write starts.
+        let app = ask(false);
+        assert!(app.docs[app.active].save_job.is_some());
+        let app = ask(true);
+        assert!(app.docs[app.active].save_job.is_none());
+        assert_eq!(
+            app.search.status,
+            tr("Document changed during replace; nothing replaced")
+        );
     }
 }

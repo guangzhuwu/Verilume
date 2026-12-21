@@ -403,6 +403,11 @@ fn main() -> eframe::Result {
                     veil_windows();
                 }
             }
+            // The self-test, the tour, the demo and the benchmark drive and capture the main
+            // window only, so the find window is drawn inside it there.
+            if !persist {
+                cc.egui_ctx.set_embed_viewports(true);
+            }
             if persist {
                 if let Some(lock) = instance::lock_path() {
                     app.start_instance_server(lock);

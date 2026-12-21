@@ -212,6 +212,7 @@ pub enum Cmd {
     ColumnRuler,
     ReadingOrder,
     Toolbar,
+    FindBar,
     CsvBar,
     Cut,
     Copy,
@@ -311,7 +312,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 185] = [
+    pub const ALL: [Cmd; 186] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -462,6 +463,7 @@ impl Cmd {
         Cmd::ColumnRuler,
         Cmd::ReadingOrder,
         Cmd::Toolbar,
+        Cmd::FindBar,
         Cmd::CsvBar,
         Cmd::Cut,
         Cmd::Copy,
@@ -704,6 +706,7 @@ impl Cmd {
             Cmd::ColumnRuler => "Column ruler",
             Cmd::ReadingOrder => "Right-to-left text in reading order",
             Cmd::Toolbar => "Toolbar",
+            Cmd::FindBar => "Compact find bar",
             Cmd::CsvBar => "CSV toolbar",
             Cmd::Cut => "Cut",
             Cmd::Copy => "Copy",
@@ -1556,6 +1559,12 @@ impl BigTextApp {
                 self.settings.toolbar = !self.settings.toolbar;
                 self.persist_state();
             }
+            Cmd::FindBar => {
+                self.settings.find_bar = !self.settings.find_bar;
+                // The field of the new layout takes the focus, if the search is open.
+                self.search.focus_find = self.search.open;
+                self.persist_state();
+            }
             Cmd::CsvBar => {
                 self.settings.csv_bar = !self.settings.csv_bar;
                 self.persist_state();
@@ -1649,6 +1658,7 @@ impl BigTextApp {
             Cmd::ColumnRuler => self.settings.column_ruler,
             Cmd::ReadingOrder => self.settings.bidi,
             Cmd::Toolbar => self.settings.toolbar,
+            Cmd::FindBar => self.settings.find_bar,
             Cmd::CsvBar => self.settings.csv_bar,
             Cmd::Scale(s) => self.settings.scale == s,
             Cmd::PerfOverlay => self.settings.show_perf,
@@ -1746,6 +1756,7 @@ impl BigTextApp {
                 | Cmd::ColumnRuler
                 | Cmd::ReadingOrder
                 | Cmd::Toolbar
+                | Cmd::FindBar
                 | Cmd::CsvBar
                 | Cmd::JsonCrumb
                 | Cmd::Sidebar
@@ -2302,7 +2313,13 @@ impl BigTextApp {
                     run = run.or(self.item(ui, Cmd::Alerts));
                 });
                 group(&groups, ui, "Toolbars", |ui| {
-                    for c in [Cmd::Toolbar, Cmd::CsvBar, Cmd::LevelBar, Cmd::JsonCrumb] {
+                    for c in [
+                        Cmd::Toolbar,
+                        Cmd::FindBar,
+                        Cmd::CsvBar,
+                        Cmd::LevelBar,
+                        Cmd::JsonCrumb,
+                    ] {
                         run = run.or(self.item(ui, c));
                     }
                 });

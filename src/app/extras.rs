@@ -125,6 +125,8 @@ pub struct Persisted {
     pub bidi: Option<bool>,
     /// View → Toolbar.
     pub toolbar: Option<bool>,
+    /// View → Compact find bar.
+    pub find_bar: Option<bool>,
     /// View → CSV toolbar.
     pub csv_bar: Option<bool>,
     /// The CSV toolbar's Custom delimiter (`Some(None)`: not chosen).
@@ -569,6 +571,7 @@ pub(super) fn parse(text: &str) -> Persisted {
             "column_ruler" => p.column_ruler = Some(v == "1"),
             "bidi" => p.bidi = Some(v == "1"),
             "toolbar" => p.toolbar = Some(v == "1"),
+            "find_bar" => p.find_bar = Some(v == "1"),
             "csv_bar" => p.csv_bar = Some(v == "1"),
             // One ASCII character; empty: none chosen.
             "custom_delim" => {
@@ -686,6 +689,9 @@ pub(super) fn serialize(p: &Persisted) -> String {
     }
     if let Some(c) = p.toolbar {
         s.push_str(&format!("toolbar={}\n", b(c)));
+    }
+    if let Some(c) = p.find_bar {
+        s.push_str(&format!("find_bar={}\n", b(c)));
     }
     if let Some(c) = p.csv_bar {
         s.push_str(&format!("csv_bar={}\n", b(c)));
@@ -1404,6 +1410,7 @@ impl BigTextApp {
             column_ruler: Some(self.settings.column_ruler),
             bidi: Some(self.settings.bidi),
             toolbar: Some(self.settings.toolbar),
+            find_bar: Some(self.settings.find_bar),
             csv_bar: Some(self.settings.csv_bar),
             custom_delim: Some(self.settings.custom_delim),
             json_crumb: Some(self.settings.json_crumb),
@@ -2700,6 +2707,7 @@ mod tests {
             column_ruler: Some(true),
             bidi: Some(false),
             toolbar: Some(true),
+            find_bar: Some(true),
             csv_bar: Some(true),
             custom_delim: Some(Some(b'~')),
             json_crumb: Some(false),
@@ -2907,6 +2915,7 @@ mod tests {
         assert_eq!(parse(&serialize(&p)).regs, p.regs);
         assert_eq!(parse(&serialize(&p)).level_bar, Some(false));
         assert_eq!(parse(&serialize(&p)).bidi, Some(false));
+        assert_eq!(parse(&serialize(&p)).find_bar, Some(true));
         assert_eq!(parse(&serialize(&p)).lang.as_deref(), Some("uz"));
         let q = parse(&serialize(&p));
         assert_eq!(
