@@ -904,6 +904,18 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("One document", "單一文件"),
     ("byte {n}", "第 {n} 位元組"),
     ("Structure (JSON / XML)", "結構（JSON / XML）"),
+    ("Markdown preview", "Markdown 預覽"),
+    ("Markdown preview beside the text", "文字旁顯示 Markdown 預覽"),
+    ("Nothing to render in this file.", "此檔案中沒有可轉譯的內容。"),
+    (
+        "Showing the document as it was before the last change.",
+        "顯示的文件是最後一次修改前的狀態。"
+    ),
+    ("{p}% of the file read, {n} blocks so far", "已讀取檔案的 {p}%，目前 {n} 個區塊"),
+    (
+        "Only the first {n} blocks are tracked; the rest of the file is shown as text.",
+        "只追蹤前 {n} 個區塊；檔案其餘部分以文字顯示。"
+    ),
     ("XML structure", "XML 結構"),
     ("Reading the JSON fields", "正在讀取 JSON 欄位"),
     ("JSON fields", "JSON 欄位"),

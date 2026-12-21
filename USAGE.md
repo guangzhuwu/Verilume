@@ -555,6 +555,8 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Ctrl+Shift+L | Log fields of the caret's line |
 | Ctrl+] | Go to the matching bracket or tag |
 | Ctrl+Shift+J | JSON structure |
+| Ctrl+Alt+P | Markdown preview (View → Markdown preview) |
+| Ctrl+Alt+M | Markdown preview beside the text (View → Markdown preview beside the text) |
 | Ctrl+Shift+C | Copy file:line |
 | Ctrl+Shift+P | Command palette |
 | Ctrl+K | Ask BigText: the AI assistant (set up in AI → AI settings…) |

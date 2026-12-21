@@ -500,6 +500,24 @@ keyboard shortcuts.
   follows it (up and down keep the column through shorter rows); with Ctrl the arrows scroll
   without moving it. Find next, Go to line and Find All results bring the cell with the caret
   into view, sideways too.
+- **Markdown preview**: a `.md`, `.markdown`, `.mdown`, `.mdwn` or `.mkd` file (and any file shown as
+  Markdown) turns into the document its markup describes — **View → Markdown preview** (`Ctrl+Alt+P`)
+  for the pane alone, **View → Markdown preview beside the text** (`Ctrl+Alt+M`) for the source and its
+  rendering side by side at one place in the file. Headings are set larger and bolder by their level,
+  `**strong**` and `*emphasis*` are painted as they mean, `` `code` `` and fenced blocks take the
+  monospaced face on their own background, `[label](url)` shows its label in the link colour, lists
+  hang a real bullet or keep their own number, `- [x]` becomes a checked box, quotations are dimmed
+  behind a rule, `---` is drawn as one, and a table's columns fit its words with its header underlined.
+  What a block is made of is hung in its indent instead of standing in its words, so a click on a word
+  puts the caret at the byte that word was written at, and the pane's own scroll bar lands on a block
+  rather than in the middle of a sentence. Inside a fence the markup is the text: a `#` there stays a
+  `#`. An image has no picture to show in a pane of text, so it is left out, and HTML is shown as it
+  was written. The blocks are read on a background thread and stream in, so a file of any size is open
+  and readable before its last line was counted, and only the two hundred lines the page holds are laid
+  out a frame — a rendering of a huge file costs the same frame as one of a small one, and the pane
+  says what part of the file it has read while it is still reading. A file being edited has its blocks
+  counted again about half a second after the typing stops, and turning the view off and back on
+  re-reads nothing.
 - **Delete CSV columns**: click column headers to select them (Ctrl+click adds, Shift+click
   selects a range), then **Delete columns** (or the Delete key) removes them and their values
   from every row, after a confirmation that names them. Files up to 64 MB change as one undoable

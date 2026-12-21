@@ -907,6 +907,21 @@ pub static PT: &[(&str, &str)] = &[
     ("One document", "Um documento"),
     ("byte {n}", "byte {n}"),
     ("Structure (JSON / XML)", "Estrutura (JSON / XML)"),
+    ("Markdown preview", "Pré-visualização de Markdown"),
+    ("Markdown preview beside the text", "Pré-visualização de Markdown ao lado do texto"),
+    ("Nothing to render in this file.", "Não há nada para mostrar neste arquivo."),
+    (
+        "Showing the document as it was before the last change.",
+        "O documento é mostrado como estava antes da última alteração."
+    ),
+    (
+        "{p}% of the file read, {n} blocks so far",
+        "{p}% do arquivo lido, {n} blocos até agora"
+    ),
+    (
+        "Only the first {n} blocks are tracked; the rest of the file is shown as text.",
+        "Apenas os primeiros {n} blocos são acompanhados; o restante do arquivo é mostrado como texto."
+    ),
     ("XML structure", "Estrutura XML"),
     ("Reading the JSON fields", "Lendo os campos JSON"),
     ("JSON fields", "Campos JSON"),

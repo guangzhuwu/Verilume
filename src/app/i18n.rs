@@ -287,6 +287,7 @@ mod tests {
         "app" / "update.rs",
         "view" / "block.rs",
         "view" / "hex_view.rs",
+        "view" / "md_view.rs",
         "view" / "table_view.rs",
         "view" / "text_view.rs",
     ];

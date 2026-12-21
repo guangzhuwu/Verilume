@@ -68,6 +68,7 @@ pub mod marks;
 pub mod match_bracket;
 pub mod match_count;
 pub mod match_values;
+pub mod md_panel;
 pub mod merge_logs;
 pub mod multi_cursor;
 pub mod native_dialog;
@@ -133,7 +134,7 @@ use bigtext::replace::Template;
 use bigtext::search::Matcher;
 use bigtext::text::Batch;
 
-use crate::view::{hex_view, table_view, text_view};
+use crate::view::{hex_view, md_view, table_view, text_view};
 use document::{Banner, DocState, Document, Restore};
 
 /// What the command line asks for.
@@ -617,6 +618,8 @@ pub struct BigTextApp {
     pub ids: follow_id::IdUi,
     pub fields: fields_panel::FieldsUi,
     pub gaps: gaps_panel::GapsUi,
+    /// View → Markdown preview: the wait a changed document pays before its rendering is read again.
+    pub md: md_panel::MdUi,
     pub range: time_range::TimeRangeUi,
     pub patterns: patterns_window::PatternsUi,
     /// AI → Ask BigText.
@@ -1216,6 +1219,7 @@ impl BigTextApp {
             ids: follow_id::IdUi::default(),
             fields: fields_panel::FieldsUi::default(),
             gaps: gaps_panel::GapsUi::default(),
+            md: md_panel::MdUi::default(),
             range: time_range::TimeRangeUi::default(),
             patterns: patterns_window::PatternsUi::default(),
             ai: ai_panel::AiUi::default(),
@@ -3365,6 +3369,8 @@ impl eframe::App for BigTextApp {
         self.update_tick();
         self.welcome_tick();
         self.theme_tick(&ctx);
+        // A document being edited has its Markdown rendering read again once the typing stops.
+        self.md_live(&ctx);
         let modal_open = self.run_cmd.open
             || self.goto.is_some()
             || self.clips.open.is_some()
@@ -3715,6 +3721,56 @@ impl eframe::App for BigTextApp {
                         actions: &mut table_actions,
                     };
                     table_view::show(ui, d, &mut env);
+                } else if d.md_mode != md_panel::MdMode::Off && d.is_ready() {
+                    // The document a Markdown file describes. Asked for split, its own text stands
+                    // beside it, both of them at one place in the file: the source pane is drawn first
+                    // and writes the offset, and the rendering paints the blocks from there.
+                    let size = *font_size;
+                    if d.md_mode == md_panel::MdMode::Rendered {
+                        md_view::show(ui, d, false, size);
+                    } else {
+                        let full = ui.available_rect_before_wrap();
+                        let mid = full.center().x.round();
+                        let left = egui::Rect::from_min_max(
+                            full.min,
+                            egui::pos2(mid - 2.0, full.bottom()),
+                        );
+                        let right =
+                            egui::Rect::from_min_max(egui::pos2(mid + 2.0, full.top()), full.max);
+                        ui.painter().vline(
+                            mid,
+                            full.y_range(),
+                            ui.visuals().widgets.noninteractive.bg_stroke,
+                        );
+                        let lang = if syntax {
+                            d.effective_lang()
+                        } else {
+                            crate::view::highlight::Lang::Plain
+                        };
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
+                            let mut env = text_view::ViewEnv {
+                                font_size,
+                                highlight: &hl,
+                                actions: &mut actions,
+                                focus: !modal_open,
+                                keys: true,
+                                menu: !modal_open,
+                                lang,
+                                pane: 0,
+                                show_ws,
+                                ansi,
+                                show_gutter,
+                                column_ruler,
+                                wrap_column,
+                                ruler,
+                                diff: None,
+                            };
+                            text_view::show(ui, d, &mut env);
+                        });
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
+                            md_view::show(ui, d, true, size);
+                        });
+                    }
                 } else {
                     let lang = if syntax {
                         d.effective_lang()
@@ -3958,6 +4014,7 @@ impl eframe::App for BigTextApp {
                 || d.filter.as_ref().is_some_and(|r| r.is_running())
                 || d.timeline.as_ref().is_some_and(|t| t.is_running())
                 || d.gaps.as_ref().is_some_and(|g| g.is_running())
+                || d.md.as_ref().is_some_and(|m| m.is_running())
                 || d.patterns.as_ref().is_some_and(|p| p.is_running())
                 || d.log_report.as_ref().is_some_and(|r| r.is_running())
                 || d.sql_dump.as_ref().is_some_and(|r| r.is_running())

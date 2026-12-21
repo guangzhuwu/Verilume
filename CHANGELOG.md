@@ -7,6 +7,23 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **A Markdown file reads as the document it describes** (View → Markdown preview, Ctrl+Alt+P, and
+  **View → Markdown preview beside the text**, Ctrl+Alt+M): the `#` and the `*` were always shown as
+  they were written, which is what an editor is for and not what a reader wants. The blocks are found
+  on a worker thread rather than in the frame, because a pane that paints a document has to know where
+  its blocks begin before it paints any of them, and a file of any size should be open before its last
+  line was looked at; the read streams, so the headings near the top are on screen while the tail is
+  still being counted, and a file that outgrows a million blocks says so instead of pretending to be
+  finished. The rendering hangs on the same byte the text view is scrolled to, which is the whole
+  reason a split pair cannot drift apart: the source is drawn first, and the document beside it starts
+  where that one did. A block's own characters are taken out of its words and hung in its indent — a
+  heading without its hashes, a bullet painted as a bullet, a task's box as ☐ or ☑, an ordered item
+  keeping the number that tells a reader which one they are on — so a click on a word means the byte
+  that word starts at, and the fence that keeps its `#` is the one place those characters stay,
+  because inside a fence they are the text. Two hundred lines are painted a frame whatever the file,
+  a table's columns are measured on the words rather than glyph by glyph, and turning the view off and
+  on again re-reads nothing, while an edit has its blocks counted again about half a second after the
+  typing stops, so a keystroke in the middle of a word costs no pass over the file.
 - **The bar reads the log's time too: a seam of silence, the band of a storm** (Search → Find
   time gaps…): the pass that lists where a log stopped writing now keeps their opposite as well,
   because a file where nothing happened for four minutes and a file where eleven things happened

@@ -907,6 +907,21 @@ pub static TR: &[(&str, &str)] = &[
     ("One document", "Tek belge"),
     ("byte {n}", "bayt {n}"),
     ("Structure (JSON / XML)", "Yapı (JSON / XML)"),
+    ("Markdown preview", "Markdown önizleme"),
+    ("Markdown preview beside the text", "Metnin yanında Markdown önizleme"),
+    ("Nothing to render in this file.", "Bu dosyada oluşturulacak bir şey yok."),
+    (
+        "Showing the document as it was before the last change.",
+        "Belge, son değişiklikten önceki hâliyle gösteriliyor."
+    ),
+    (
+        "{p}% of the file read, {n} blocks so far",
+        "Dosyanın {p}%'i okundu, şimdilik {n} blok"
+    ),
+    (
+        "Only the first {n} blocks are tracked; the rest of the file is shown as text.",
+        "Yalnızca ilk {n} blok izleniyor; dosyanın geri kalanı metin olarak gösteriliyor."
+    ),
     ("XML structure", "XML yapısı"),
     ("Reading the JSON fields", "JSON alanları okunuyor"),
     ("JSON fields", "JSON alanları"),

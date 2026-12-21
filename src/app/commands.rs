@@ -173,6 +173,8 @@ pub enum Cmd {
     HexView,
     TableView,
     JsonStructure,
+    MarkdownPreview,
+    MarkdownSplit,
     LogFields,
     JsonFields,
     CheckRows,
@@ -309,7 +311,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 183] = [
+    pub const ALL: [Cmd; 185] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -439,6 +441,8 @@ impl Cmd {
         Cmd::HexView,
         Cmd::TableView,
         Cmd::JsonStructure,
+        Cmd::MarkdownPreview,
+        Cmd::MarkdownSplit,
         Cmd::LogFields,
         Cmd::JsonFields,
         Cmd::CheckRows,
@@ -678,6 +682,8 @@ impl Cmd {
             Cmd::HexView => "Hex view",
             Cmd::TableView => "Table view (CSV / TSV)",
             Cmd::JsonStructure => "Structure (JSON / XML)",
+            Cmd::MarkdownPreview => "Markdown preview",
+            Cmd::MarkdownSplit => "Markdown preview beside the text",
             Cmd::LogFields => "Log fields",
             Cmd::JsonFields => "JSON fields…",
             Cmd::CheckRows => "Check table rows…",
@@ -989,6 +995,8 @@ impl Cmd {
             Cmd::WordWrap => key(Modifiers::ALT, Key::Z),
             Cmd::TableView => key(CTRL, Key::T),
             Cmd::JsonStructure => key(CTRL_SHIFT, Key::J),
+            Cmd::MarkdownPreview => key(CTRL_ALT, Key::P),
+            Cmd::MarkdownSplit => key(CTRL_ALT, Key::M),
             Cmd::LogFields => key(CTRL_SHIFT, Key::L),
             Cmd::SplitView => key(CTRL, Key::Backslash),
             Cmd::ZoomIn => key(CTRL, Key::Equals),
@@ -1459,6 +1467,8 @@ impl BigTextApp {
                 self.persist_state();
             }
             Cmd::JsonStructure => self.toggle_json_panel(),
+            Cmd::MarkdownPreview => self.toggle_md(false),
+            Cmd::MarkdownSplit => self.toggle_md(true),
             Cmd::LogFields => self.fields.open = !self.fields.open,
             Cmd::JsonFields => self.start_json_fields(),
             Cmd::CheckRows => self.check_rows(),
@@ -1608,6 +1618,10 @@ impl BigTextApp {
             Cmd::HexView => d.is_some_and(|d| d.hex),
             Cmd::TableView => d.is_some_and(|d| d.table),
             Cmd::JsonStructure => self.json_open,
+            Cmd::MarkdownPreview => {
+                d.is_some_and(|d| d.md_mode == super::md_panel::MdMode::Rendered)
+            }
+            Cmd::MarkdownSplit => d.is_some_and(|d| d.md_mode == super::md_panel::MdMode::Split),
             Cmd::LogFields => self.fields.open,
             Cmd::Follow => d.is_some_and(|d| d.follow),
             Cmd::SplitView => d.is_some_and(|d| d.split.is_some()),
@@ -1713,6 +1727,8 @@ impl BigTextApp {
                 | Cmd::HexView
                 | Cmd::TableView
                 | Cmd::JsonStructure
+                | Cmd::MarkdownPreview
+                | Cmd::MarkdownSplit
                 | Cmd::LogFields
                 | Cmd::Follow
                 | Cmd::SplitView
@@ -1784,6 +1800,13 @@ impl BigTextApp {
             }
             Cmd::Unfold | Cmd::UnfoldAll => d.is_some_and(|d| !d.view.folds.is_empty()),
             Cmd::CheckRows => d.is_some_and(|d| d.table),
+            // The preview is for a file written in Markdown. Once it is on the row stays live whatever
+            // the file turned out to be: a view the person cannot leave is a trap.
+            Cmd::MarkdownPreview | Cmd::MarkdownSplit => d.is_some_and(|d| {
+                d.is_ready()
+                    && (super::md_panel::is_markdown(d)
+                        || d.md_mode != super::md_panel::MdMode::Off)
+            }),
             Cmd::NavForward => !self.nav.forward.is_empty(),
             Cmd::Redo => d.is_some_and(|d| !d.redo.is_empty()),
             Cmd::ClearBookmarks
@@ -2250,6 +2273,8 @@ impl BigTextApp {
                         Cmd::TableView,
                         Cmd::CheckRows,
                         Cmd::JsonStructure,
+                        Cmd::MarkdownPreview,
+                        Cmd::MarkdownSplit,
                         Cmd::JsonFields,
                         Cmd::LogFields,
                         Cmd::JsonlTable,

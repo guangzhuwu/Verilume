@@ -1127,6 +1127,33 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["byte {n}", "байт {n}", "{n}-bayt"],
     // XML structure.
     ["Structure (JSON / XML)", "Структура (JSON / XML)", "Tuzilma (JSON / XML)"],
+    // Markdown rendering.
+    ["Markdown preview", "Просмотр Markdown", "Markdown ko'rinishi"],
+    [
+        "Markdown preview beside the text",
+        "Просмотр Markdown рядом с текстом",
+        "Matn yonida Markdown ko'rinishi",
+    ],
+    [
+        "Nothing to render in this file.",
+        "В этом файле нечего отображать.",
+        "Bu faylda ko'rsatadigan hech narsa yo'q.",
+    ],
+    [
+        "Showing the document as it was before the last change.",
+        "Документ показан таким, каким он был до последнего изменения.",
+        "Hujjat oxirgi o'zgarishdan oldingi holatida ko'rsatilmoqda.",
+    ],
+    [
+        "{p}% of the file read, {n} blocks so far",
+        "Прочитано {p}% файла, пока {n} блоков",
+        "Faylning {p}% o'qildi, hozircha {n} blok",
+    ],
+    [
+        "Only the first {n} blocks are tracked; the rest of the file is shown as text.",
+        "Отслеживаются только первые {n} блоков; остальная часть файла показывается как текст.",
+        "Faqat birinchi {n} blok kuzatiladi; faylning qolgan qismi matn sifatida ko'rsatiladi.",
+    ],
     ["XML structure", "Структура XML", "XML tuzilmasi"],
     // JSON fields.
     ["Reading the JSON fields", "Чтение полей JSON", "JSON maydonlari o'qilmoqda"],

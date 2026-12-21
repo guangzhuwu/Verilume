@@ -1,0 +1,707 @@
+//! Markdown read as blocks instead of as lines: where a heading starts, how far a fence runs, which
+//! lines are one list item and which are one row of a table. The pass keeps byte ranges rather than
+//! text, because the file may be ten gigabytes and the reader paints only the blocks in view — the
+//! words inside a block are gathered when it is drawn, which is what lets a file that size open as
+//! quickly as an empty one.
+
+use std::borrow::Cow;
+use std::io;
+
+use crate::encoding::Codec;
+use crate::jobs::{CancelToken, Progress, Throttle};
+use crate::lines::LineReader;
+use crate::text::TextBuf;
+
+/// Most blocks tracked in one file. Past this the pass stops where it had got to, which the reader
+/// says out loud rather than drawing a pane that lies about the end of the file.
+pub const BLOCKS_MAX: usize = 1_000_000;
+
+/// What a block is, kept to what the reader needs in order to choose a style. The title of a heading,
+/// the number of an item and the language of a fence all stay in the file, where a block that is on
+/// screen can be read again for the cost of one line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A heading, at its level: one `#` is 1 and six of them are 6.
+    Heading(u8),
+    /// A list item: how far it is indented, and whether it was written with a number.
+    Item(u8, bool),
+    /// The row a table's line of dashes stands under, which is the row the table is read by.
+    Head,
+    /// A row of a table, other than its header.
+    Row,
+    /// Running text, which may be several lines of it.
+    Para,
+    /// A line written after `>`, which keeps its `>` for the reader to take off.
+    Quote,
+    /// The lines between a pair of fences, the fences themselves left out.
+    Code,
+    /// A line of nothing but `---`, `***` or `___`.
+    Rule,
+}
+
+/// One block: the bytes it covers and what it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seam {
+    /// Start of the block's first line, and the end of its last one, its newline excluded.
+    pub start: u64,
+    pub end: u64,
+    pub kind: Kind,
+}
+
+impl Seam {
+    /// The block's own text, cut out of the file it came from.
+    pub fn text<'a>(&self, file: &'a str) -> &'a str {
+        file.get(self.start as usize..self.end as usize)
+            .unwrap_or("")
+    }
+}
+
+/// The blocks of a file, in the order they were read, none of them overlapping another.
+#[derive(Clone, Debug, Default)]
+pub struct Blocks {
+    pub seams: Vec<Seam>,
+    /// Whether the file held more blocks than [`BLOCKS_MAX`].
+    pub capped: bool,
+}
+
+impl Blocks {
+    /// The block a byte offset falls in, or the one that follows it: a scroll position always has
+    /// something to answer with, even in the blank run between two blocks, which is what lets the
+    /// rendered pane follow the source pane line for line.
+    pub fn at(&self, off: u64) -> Option<usize> {
+        let i = self.seams.partition_point(|s| s.start <= off);
+        if i > 0 && self.seams[i - 1].end >= off {
+            Some(i - 1)
+        } else {
+            (i < self.seams.len()).then_some(i)
+        }
+    }
+}
+
+/// The pass caught up to one line at a time, which is the same work whether the caller holds a
+/// release note in a string or a file of a hundred gigabytes read a line at a time.
+#[derive(Clone, Debug, Default)]
+pub struct Stitch {
+    out: Blocks,
+    /// The end of the line read before this one, which is where a fence whose closer just arrived
+    /// stops: its closing marks are the frame rather than the picture.
+    prev: u64,
+    /// Where the content of a fence runs from, until the line that shuts it arrives. `u64::MAX` marks
+    /// the opening line itself, whose content starts at the line after it.
+    fence: Option<u64>,
+    /// The block the last line belonged to, when another line of it would be the same block: text
+    /// that wraps is one paragraph rather than two.
+    open: Option<Seam>,
+}
+
+impl Stitch {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reads one line. `start` is where it begins in the file, `text` its head short enough to
+    /// classify and without its newline, and `content` how many bytes of the file that text is.
+    pub fn line_at(&mut self, start: u64, text: &str, content: u64) {
+        let end = start + content;
+        if self.fence == Some(u64::MAX) {
+            self.fence = Some(start);
+        }
+        // Inside a fence nothing is markup until the line that shuts it arrives.
+        if let Some(from) = self.fence.filter(|f| *f != u64::MAX) {
+            if text.trim_start().starts_with("```") {
+                self.fence = None;
+                if self.prev > from {
+                    self.push(Seam {
+                        start: from,
+                        end: self.prev,
+                        kind: Kind::Code,
+                    });
+                }
+            }
+            self.prev = end;
+            return;
+        }
+        let t = text.trim();
+        if t.is_empty() {
+            self.close();
+        } else if t.starts_with("```") {
+            self.close();
+            self.fence = Some(u64::MAX);
+        } else if let Some((level, _)) = heading(t) {
+            self.close();
+            self.seam(start, end, Kind::Heading(level));
+        } else if matches!(t, "---" | "***" | "___") {
+            self.close();
+            self.seam(start, end, Kind::Rule);
+        } else if t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ") {
+            self.continue_or(start, end, Kind::Item(indent(text), false));
+        } else if t.split_once(". ").is_some_and(|(n, _)| {
+            (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())
+        }) {
+            self.continue_or(start, end, Kind::Item(indent(text), true));
+        } else if t.starts_with('|') {
+            self.close();
+            if is_separator(t) {
+                // The dashes tell the row before them that it is the head of the table.
+                if let Some(s) = self.out.seams.last_mut().filter(|s| s.kind == Kind::Row) {
+                    s.kind = Kind::Head;
+                }
+            } else {
+                self.seam(start, end, Kind::Row);
+            }
+        } else if t.starts_with('>') {
+            self.continue_or(start, end, Kind::Quote);
+        } else if let Some(kind) = self.carried(text) {
+            // Indented text under a list item is the item's own continuation rather than a paragraph.
+            self.continue_or(start, end, kind);
+        } else {
+            self.continue_or(start, end, Kind::Para);
+        }
+        self.prev = end;
+    }
+
+    /// Ends the pass, which shuts a fence the file never did.
+    pub fn finish(mut self) -> Blocks {
+        self.close();
+        if let Some(from) = self.fence.take().filter(|f| *f != u64::MAX) {
+            if self.prev > from {
+                self.push(Seam {
+                    start: from,
+                    end: self.prev,
+                    kind: Kind::Code,
+                });
+            }
+        }
+        self.out
+    }
+
+    fn close(&mut self) {
+        if let Some(s) = self.open.take() {
+            self.push(s);
+        }
+    }
+
+    /// A line of the kind the block before it is still of joins that block; anything else opens one.
+    fn continue_or(&mut self, start: u64, end: u64, kind: Kind) {
+        match self.open.take() {
+            Some(mut s) if s.kind == kind => {
+                s.end = end;
+                self.open = Some(s);
+            }
+            Some(s) => {
+                self.push(s);
+                self.open = Some(Seam { start, end, kind });
+            }
+            None => self.open = Some(Seam { start, end, kind }),
+        }
+    }
+
+    /// The block this line belongs to rather than starting, which is only a list item that carries on.
+    fn carried(&self, text: &str) -> Option<Kind> {
+        self.open
+            .filter(|s| matches!(s.kind, Kind::Item(..)) && indent(text) > 0)
+            .map(|s| s.kind)
+    }
+
+    fn seam(&mut self, start: u64, end: u64, kind: Kind) {
+        self.push(Seam { start, end, kind });
+    }
+
+    fn push(&mut self, s: Seam) {
+        if self.out.seams.len() < BLOCKS_MAX {
+            self.out.seams.push(s);
+        } else {
+            self.out.capped = true;
+        }
+    }
+}
+
+/// How far a line is indented, counted the way list nesting has always been counted here: two columns
+/// of the file are one level of the list.
+fn indent(line: &str) -> u8 {
+    ((line.len() - line.trim_start().len()) / 2).min(u8::MAX as usize) as u8
+}
+
+/// The level and title of a heading line, its hashes already counted.
+pub fn heading(line: &str) -> Option<(u8, &str)> {
+    let level = line.bytes().take_while(|&b| b == b'#').count();
+    let title = line.get(level..)?.strip_prefix(' ')?;
+    (1..=6)
+        .contains(&level)
+        .then(|| (level as u8, title.trim().trim_end_matches('#').trim()))
+}
+
+/// A table's line of dashes: cells of `-`, `:` and spaces, which is what tells a header row from the
+/// first row of a table that was written without one.
+fn is_separator(t: &str) -> bool {
+    let cells: Vec<&str> = t.trim_matches('|').split('|').map(str::trim).collect();
+    cells
+        .iter()
+        .all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
+}
+
+/// The blocks of a whole string, for the callers that already hold their text.
+pub fn parse(md: &str) -> Blocks {
+    let mut st = Stitch::new();
+    let mut off = 0u64;
+    for line in md.split_inclusive('\n') {
+        let text = line.strip_suffix('\n').unwrap_or(line);
+        let text = text.strip_suffix('\r').unwrap_or(text);
+        st.line_at(off, text, text.len() as u64);
+        off += line.len() as u64;
+    }
+    st.finish()
+}
+
+/// Finds the blocks of a file in one pass, `partial` getting what was found so far now and then.
+/// Returns `None` when cancelled. Only the head of each line is decoded, since nothing that decides
+/// a block lives past its first few characters, which is what keeps a file of any size scanning at
+/// the speed of the reads.
+pub fn scan(
+    buf: &TextBuf,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+    mut partial: impl FnMut(&Blocks),
+) -> io::Result<Option<Blocks>> {
+    if let Some(p) = progress {
+        p.set_total(buf.len());
+    }
+    let codec = buf.codec;
+    let mut st = Stitch::new();
+    let mut lines = LineReader::new(buf);
+    let mut throttle = Throttle::new(std::time::Duration::from_millis(250));
+    let mut n = 0u32;
+    while let Some((off, line)) = lines.next()? {
+        // The reader hands back a line without its newline, so its text is exactly the bytes it
+        // reports and the block ranges the pass gives out stay the file's own.
+        {
+            let head = head(codec, line);
+            st.line_at(off, &head, line.len() as u64);
+        }
+        n += 1;
+        if n.is_multiple_of(4096) {
+            if cancel.is_cancelled() {
+                return Ok(None);
+            }
+            if let Some(p) = progress {
+                p.set_done(lines.taken());
+            }
+            if throttle.ready() {
+                partial(&st.out);
+            }
+        }
+    }
+    let out = st.finish();
+    partial(&out);
+    Ok(Some(out))
+}
+
+/// The head of a line, decoded: enough of it to tell one kind of block from another. A whole file is
+/// never held in memory here, so a line longer than this is read as far as markup can matter.
+fn head(codec: Codec, line: &[u8]) -> Cow<'_, str> {
+    let n = line.len().min(240);
+    if codec.unit() == 1 {
+        String::from_utf8_lossy(&line[..n])
+    } else {
+        let n = n - n % codec.unit();
+        Cow::Owned(codec.decode_lossy(&line[..n]))
+    }
+}
+
+/// A run of text between markup: the words of a block, one style across all of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Span {
+    Text(String),
+    Strong(String),
+    /// Words set in italics, with `*one star*` or `_one underscore_`.
+    Em(String),
+    Code(String),
+    /// Label and URL.
+    Link(String, String),
+}
+
+impl Span {
+    /// The words a span shows, whatever else it is styled as.
+    pub fn text(&self) -> &str {
+        match self {
+            Span::Text(s) | Span::Strong(s) | Span::Em(s) | Span::Code(s) | Span::Link(s, _) => s,
+        }
+    }
+}
+
+/// A line of text into its spans, which is what the reader paints with: `**bold**`, `*italic*`,
+/// `` `code` ``, `[label](url)`, `<url>`, bare URLs, and `\*` for a file's own punctuation.
+pub fn inline(s: &str) -> Vec<Span> {
+    let mut out = Vec::new();
+    let mut text = String::new();
+    let mut strong = false;
+    let mut em = false;
+    let flush = |text: &mut String, out: &mut Vec<Span>, strong: bool, em: bool| {
+        if text.is_empty() {
+            return;
+        }
+        let t = std::mem::take(text);
+        out.push(if strong {
+            Span::Strong(t)
+        } else if em {
+            Span::Em(t)
+        } else {
+            Span::Text(t)
+        });
+    };
+    let mut i = 0;
+    while i < s.len() {
+        let rest = &s[i..];
+        let before = s.get(..i).and_then(|b| b.chars().next_back());
+        if let Some(c) = rest
+            .strip_prefix('\\')
+            .and_then(|r| r.chars().next())
+            .filter(char::is_ascii_punctuation)
+        {
+            text.push(c);
+            i += 2;
+        } else if rest.starts_with("**") {
+            flush(&mut text, &mut out, strong, em);
+            strong = !strong;
+            i += 2;
+        } else if let Some(end) = rest.strip_prefix('`').and_then(|r| r.find('`')) {
+            flush(&mut text, &mut out, strong, em);
+            out.push(Span::Code(rest[1..1 + end].to_string()));
+            i += end + 2;
+        } else if let Some((_, _, len)) = rest.strip_prefix('!').and_then(link_at) {
+            // An image has no picture to show in a text view, so its words stand for it elsewhere.
+            i += 1 + len;
+        } else if let Some((label, url, len)) = link_at(rest) {
+            flush(&mut text, &mut out, strong, em);
+            out.push(Span::Link(
+                label.replace("**", "").replace('`', ""),
+                url.to_string(),
+            ));
+            i += len;
+        } else if let Some(end) = rest
+            .strip_prefix('<')
+            .filter(|r| r.starts_with("https://") || r.starts_with("http://"))
+            .and_then(|r| r.find('>'))
+        {
+            flush(&mut text, &mut out, strong, em);
+            let url = &rest[1..1 + end];
+            out.push(Span::Link(url.to_string(), url.to_string()));
+            i += end + 2;
+        } else if rest.starts_with("https://") || rest.starts_with("http://") {
+            let end = rest
+                .find(|c: char| c.is_whitespace() || matches!(c, ')' | '>' | '<'))
+                .unwrap_or(rest.len());
+            let url = rest[..end].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+            flush(&mut text, &mut out, strong, em);
+            out.push(Span::Link(url.to_string(), url.to_string()));
+            i += url.len();
+        } else if emphasis(rest, before, !em) {
+            flush(&mut text, &mut out, strong, em);
+            em = !em;
+            i += 1;
+        } else {
+            let c = rest.chars().next().unwrap_or(' ');
+            text.push(c);
+            i += c.len_utf8();
+        }
+    }
+    flush(&mut text, &mut out, strong, em);
+    out
+}
+
+/// Whether the run starts on a marker that opens or shuts italics. An underscore in the middle of a
+/// word is the word's own, which is why `snake_case` survives untouched; a star is keener, since
+/// nothing but markup writes one inside a word. An opening marker has to hold on to the word it
+/// starts and an unpaired marker is left as text, so a line about `2 * 3 * 4` keeps its arithmetic.
+fn emphasis(rest: &str, before: Option<char>, opening: bool) -> bool {
+    let m = match rest.as_bytes().first() {
+        Some(b'*') => '*',
+        Some(b'_') => '_',
+        _ => return false,
+    };
+    let after = &rest[1..];
+    if opening {
+        (m == '*' || !before.is_some_and(|c| c.is_alphanumeric()))
+            && !after.starts_with(m)
+            && !after.starts_with(' ')
+            && after.contains(m)
+    } else {
+        let next = after.chars().next();
+        before.is_some_and(|c| !c.is_whitespace() && c != m)
+            && (m == '*' || !next.is_some_and(|c| c.is_alphanumeric()))
+    }
+}
+
+/// A `[label](url)` link at the start of `s`: its label, URL and length.
+fn link_at(s: &str) -> Option<(&str, &str, usize)> {
+    let close = s.strip_prefix('[')?.find(']')? + 1;
+    let url_len = s[close..].strip_prefix("](")?.find(')')?;
+    let url = s[close + 2..close + 2 + url_len]
+        .split_whitespace()
+        .next()?;
+    Some((&s[1..close], url, close + 2 + url_len + 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encoding::{Encoding, NlByte};
+    use crate::file::{OpenMode, Source};
+    use crate::index;
+    use std::io::Write;
+    use std::sync::Arc;
+
+    /// The name a block's kind is called by in an assertion, so a test can say what it found without
+    /// spelling the shape of the enum each time.
+    fn name(k: Kind) -> &'static str {
+        match k {
+            Kind::Heading(_) => "heading",
+            Kind::Item(..) => "item",
+            Kind::Head => "head",
+            Kind::Row => "row",
+            Kind::Para => "para",
+            Kind::Quote => "quote",
+            Kind::Code => "code",
+            Kind::Rule => "rule",
+        }
+    }
+
+    /// The blocks of a string, each one its kind and the text it covers, which is the pair every
+    /// later assertion reads: a block that knows its bytes and what it is.
+    fn kinds(md: &str) -> Vec<(&'static str, String)> {
+        parse(md)
+            .seams
+            .iter()
+            .map(|s| (name(s.kind), s.text(md).to_string()))
+            .collect()
+    }
+
+    /// The same pair read out of a file's bytes, which is the only way to compare what the file path
+    /// found with what the string path found when the file is not one byte a character.
+    fn shape(b: &Blocks, data: &[u8], codec: Codec) -> Vec<(&'static str, String)> {
+        b.seams
+            .iter()
+            .map(|s| {
+                (
+                    name(s.kind),
+                    codec.decode_lossy(&data[s.start as usize..s.end as usize]),
+                )
+            })
+            .collect()
+    }
+
+    fn scan_of(data: &[u8], codec: Codec) -> Blocks {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(data).unwrap();
+        f.flush().unwrap();
+        let src = Arc::new(Source::open(f.path(), OpenMode::Auto).unwrap());
+        let idx = index::build_blocking(&src, codec);
+        let mut t = TextBuf::new(src, idx, codec);
+        t.blocking = true;
+        scan(&t, &CancelToken::new(), None, |_| {})
+            .unwrap()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_heading_is_its_level_and_a_hash_inside_a_fence_is_only_a_line() {
+        assert_eq!(heading("## Setup").map(|(l, _)| l), Some(2));
+        assert_eq!(heading("####### seven"), None);
+        assert_eq!(heading("no hashes"), None);
+        let md = "# Title\n\n```\n# not a heading\n```\n\n## Second\n";
+        assert_eq!(
+            kinds(md),
+            [
+                ("heading", "# Title".to_string()),
+                ("code", "# not a heading".to_string()),
+                ("heading", "## Second".to_string()),
+            ]
+        );
+    }
+
+    /// Text that wraps is one block, and the blank line is the only thing that ends it: the reader
+    /// gives a paragraph one block of its own, so splitting a wrapped one would paint two.
+    #[test]
+    fn running_lines_are_one_block_until_a_blank_line_ends_them() {
+        let md = "one line\nits next line\n\nsecond para\n";
+        assert_eq!(
+            kinds(md),
+            [
+                ("para", "one line\nits next line".to_string()),
+                ("para", "second para".to_string()),
+            ]
+        );
+    }
+
+    /// Indent is the list's depth, a number is kept for the reader to print, and a wrapped line
+    /// belongs to its item rather than becoming a paragraph of its own.
+    #[test]
+    fn a_list_item_knows_its_depth_and_whether_it_was_numbered() {
+        let md = "- top\n  - nested\n    wrapped under nested\n1. first\n";
+        let b = parse(md);
+        let got: Vec<(u8, bool)> = b
+            .seams
+            .iter()
+            .map(|s| match s.kind {
+                Kind::Item(d, n) => (d, n),
+                _ => (9, false),
+            })
+            .collect();
+        assert_eq!(got, [(0, false), (1, false), (0, true)], "three items");
+        assert_eq!(b.seams[1].text(md), "  - nested\n    wrapped under nested");
+    }
+
+    /// The line of dashes is not a row of the table; it is what tells the row above it that it is the
+    /// header, which is the only reason a reader can set it in bold later.
+    #[test]
+    fn a_table_row_of_dashes_marks_the_row_above_it_the_header() {
+        let md = "| a | b |\n| --- | --- |\n| 1 | 2 |\n";
+        assert_eq!(
+            kinds(md),
+            [
+                ("head", "| a | b |".to_string()),
+                ("row", "| 1 | 2 |".to_string()),
+            ]
+        );
+        // Without the dashes every line is a row and none of them claims to be a header.
+        let md = "| a | b |\n| 1 | 2 |\n";
+        assert_eq!(
+            kinds(md).iter().map(|x| x.0).collect::<Vec<_>>(),
+            ["row", "row"]
+        );
+    }
+
+    /// A fence's block is its content: the reader paints the lines between the marks in a font of
+    /// their own, and the marks are the frame rather than the picture.
+    #[test]
+    fn a_fence_holds_its_lines_and_an_unclosed_one_holds_the_rest() {
+        let md = "```rust\nfn a() {}\nfn b() {}\n```\nafter\n";
+        assert_eq!(
+            kinds(md),
+            [
+                ("code", "fn a() {}\nfn b() {}".to_string()),
+                ("para", "after".to_string()),
+            ]
+        );
+        let md = "before\n```\nnever shut\n";
+        assert_eq!(
+            kinds(md).last().cloned().unwrap(),
+            ("code", "never shut".to_string())
+        );
+    }
+
+    #[test]
+    fn a_rule_and_a_quote_are_blocks_of_their_own() {
+        let md = "> spoken\n\n---\n\nplain\n";
+        assert_eq!(
+            kinds(md),
+            [
+                ("quote", "> spoken".to_string()),
+                ("rule", "---".to_string()),
+                ("para", "plain".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn inline_marks_the_words_a_reader_sets_apart() {
+        assert_eq!(
+            inline("see **bold** and *italic* and `x` now"),
+            [
+                Span::Text("see ".into()),
+                Span::Strong("bold".into()),
+                Span::Text(" and ".into()),
+                Span::Em("italic".into()),
+                Span::Text(" and ".into()),
+                Span::Code("x".into()),
+                Span::Text(" now".into()),
+            ]
+        );
+        assert_eq!(
+            inline("<https://a.example> and https://b.example/x, done"),
+            [
+                Span::Link("https://a.example".into(), "https://a.example".into()),
+                Span::Text(" and ".into()),
+                Span::Link("https://b.example/x".into(), "https://b.example/x".into()),
+                Span::Text(", done".into()),
+            ]
+        );
+        // An escape is the file's own character, an image leaves its words behind, a name spelled
+        // with underscores stays a name, and arithmetic that pairs stars is left alone.
+        assert_eq!(inline(r"\*literal\*"), [Span::Text("*literal*".into())]);
+        assert_eq!(inline("![alt](/x.png)tail"), [Span::Text("tail".into())]);
+        assert_eq!(
+            inline("parse_notes(x) and _set_ up"),
+            [
+                Span::Text("parse_notes(x) and ".into()),
+                Span::Em("set".into()),
+                Span::Text(" up".into()),
+            ]
+        );
+        assert_eq!(inline("2 * 3 * 4"), [Span::Text("2 * 3 * 4".into())]);
+        assert_eq!(
+            inline("snake_case_name"),
+            [Span::Text("snake_case_name".into())]
+        );
+        assert_eq!(
+            inline("*one* and *two*"),
+            [
+                Span::Em("one".into()),
+                Span::Text(" and ".into()),
+                Span::Em("two".into()),
+            ]
+        );
+    }
+
+    /// The ranges are the file's bytes, so a block is read back out of the file instead of the pass
+    /// keeping a copy of anything, and no two of them overlap.
+    #[test]
+    fn the_ranges_read_back_the_text_they_came_from() {
+        let md = "# T\n\ntext\n- one\n\n```\ncode\n```\n";
+        let b = parse(md);
+        let joined: String = b
+            .seams
+            .iter()
+            .map(|s| format!("[{}]", s.text(md)))
+            .collect();
+        assert_eq!(joined, "[# T][text][- one][code]");
+        for w in b.seams.windows(2) {
+            assert!(w[0].end <= w[1].start, "two blocks cover the same bytes");
+        }
+    }
+
+    /// The file path is the same pass as the string path: the blocks it hands out are the file's own
+    /// bytes, and a file written two bytes a character finds the same blocks in the same order, which
+    /// is what lets the reader cut a block out of the file instead of out of a copy of it.
+    #[test]
+    fn a_file_scans_to_the_same_blocks_as_the_same_text_in_a_string() {
+        let md = "# T\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n- x\n  wrapped\n\n```\nc\n```\n";
+        let want = shape(&parse(md), md.as_bytes(), Codec::utf8());
+        let got = shape(
+            &scan_of(md.as_bytes(), Codec::utf8()),
+            md.as_bytes(),
+            Codec::utf8(),
+        );
+        assert_eq!(got, want);
+        let mut wide = Vec::new();
+        for u in md.encode_utf16() {
+            wide.extend(u.to_le_bytes());
+        }
+        let codec = Codec::new(Encoding::Utf16Le, NlByte::Lf, 0);
+        let got = shape(&scan_of(&wide, codec), &wide, codec);
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn the_index_answers_where_a_pane_starts_and_where_a_line_lands() {
+        let md = "para one\n\n# Head\n\nlast\n";
+        let b = parse(md);
+        assert_eq!(b.at(0), Some(0));
+        // The blank run between blocks answers the block after it, so a scroll position always has
+        // something to show.
+        assert_eq!(b.at(9), Some(1));
+        assert_eq!(b.at(b.seams[2].start), Some(2));
+        assert_eq!(b.at(10_000), None);
+        assert_eq!(parse("").seams.len(), 0);
+    }
+}

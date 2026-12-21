@@ -1,0 +1,944 @@
+//! The rendered view of a Markdown file: the document its text describes rather than the lines that
+//! write it. Only the lines on screen are read and set, which is what lets a file of any size paint in
+//! the time a short one does. The pane keeps its place by byte offset like every other view of a
+//! document, so in the split view the source and the rendering answer to one position in the file:
+//! scrolling either leaves the other looking at the same part of it.
+
+use egui::{
+    epaint, pos2, text, Align2, Color32, CursorIcon, EventFilter, FontFamily, FontId, Rect,
+    Response, Sense, Stroke, Ui,
+};
+
+use bigtext::filter::line_start_at;
+use bigtext::lines::LineReader;
+use bigtext::markdown::{self, Blocks, Kind, Span};
+use bigtext::text::TextBuf;
+
+use crate::app::document::Document;
+use crate::app::i18n::{tr, trf};
+
+/// Space between the pane's edge and its text, and the strip its scroll bar keeps.
+const PAD: f32 = 18.0;
+const BAR: f32 = 13.0;
+/// Most lines one frame reads and sets. A pane holds fewer than this, so the cap only bites a document
+/// whose every line is a block of its own, which is what keeps a frame's work bounded.
+const LINES_MAX: usize = 200;
+/// Most characters of a cell whose width a table's columns are measured on.
+const MEASURE_MAX: usize = 120;
+/// How far apart the two strokes of an emboldened line stand, in points. The text fonts a document is
+/// set in have no bold of their own to ask for, so a heavier line is had by laying its words twice.
+const BOLD_SHIFT: f32 = 0.35;
+
+/// The pane's colours, from the theme it is drawn in. A rendering adds one colour of its own to the
+/// text it comes from: links, since nothing in the file's own text says where one stands.
+struct Look {
+    bg: Color32,
+    fg: Color32,
+    /// List markers, quotations and the pane's own notes, which are said quietly.
+    dim: Color32,
+    /// Rules, table lines and a quotation's bar.
+    rule: Color32,
+    /// Behind the lines of a fence.
+    code_bg: Color32,
+    link: Color32,
+}
+
+impl Look {
+    fn new(v: &egui::Visuals) -> Look {
+        let (fg, bg) = (v.text_color(), v.panel_fill);
+        Look {
+            bg,
+            fg,
+            dim: mix(fg, bg, if v.dark_mode { 0.35 } else { 0.45 }),
+            rule: mix(fg, bg, 0.55),
+            code_bg: v.code_bg_color,
+            link: v.hyperlink_color,
+        }
+    }
+}
+
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let ch = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(ch(a.r(), b.r()), ch(a.g(), b.g()), ch(a.b(), b.b()))
+}
+
+/// One line of the file as the pane sees it, with the block it belongs to.
+struct Line {
+    /// Where it begins in the file, which is what a click answers with and what the source pane calls
+    /// the same place.
+    start: u64,
+    /// Its bytes, the line break left off.
+    len: u64,
+    text: String,
+    kind: Kind,
+    /// The line a block began on: only there do its space above and its marker or hashes belong.
+    head: bool,
+}
+
+/// A line's words as they stand on the page: its markup taken off, with what was taken and what hangs
+/// beside the words instead of standing among them.
+struct Shown<'a> {
+    /// Bytes of the file that come before `body`, which a click has to add back.
+    skip: u64,
+    body: &'a str,
+    /// A bullet, an item's number or a task's box.
+    mark: Option<String>,
+}
+
+impl Line {
+    fn shown(&self) -> Shown<'_> {
+        if !self.head {
+            // A block's second line keeps what it wrote: a `#` there is a character, not a heading.
+            return Shown {
+                skip: 0,
+                body: &self.text,
+                mark: None,
+            };
+        }
+        let t = self.text.trim_start();
+        let at = |body: &str| (body.as_ptr() as usize - self.text.as_ptr() as usize) as u64;
+        match self.kind {
+            Kind::Heading(_) => match markdown::heading(t) {
+                Some((_, title)) => Shown {
+                    skip: at(title),
+                    body: title,
+                    mark: None,
+                },
+                None => Shown {
+                    skip: at(t),
+                    body: t,
+                    mark: None,
+                },
+            },
+            Kind::Quote => match t.strip_prefix('>') {
+                Some(rest) => {
+                    let body = rest.trim_start();
+                    Shown {
+                        skip: at(body),
+                        body,
+                        mark: None,
+                    }
+                }
+                None => Shown {
+                    skip: at(t),
+                    body: t,
+                    mark: None,
+                },
+            },
+            Kind::Item(_, numbered) => {
+                let (marker, rest) = split_marker(t);
+                // A task's box hangs in the indent like the bullet it stands in place of, and its words
+                // follow the box rather than starting under it.
+                let (mark, body) = match task_box(rest) {
+                    Some(b) => {
+                        let after = &rest[rest.find(']').unwrap_or(0) + 1..];
+                        (b.to_string(), after.trim_start())
+                    }
+                    None if numbered => (marker.to_string(), rest.trim_start()),
+                    None => ('\u{2022}'.to_string(), rest.trim_start()),
+                };
+                Shown {
+                    skip: at(body),
+                    body,
+                    mark: Some(mark),
+                }
+            }
+            _ => Shown {
+                skip: 0,
+                body: &self.text,
+                mark: None,
+            },
+        }
+    }
+}
+
+/// A list item's marker and what follows it. An ordered item keeps its own number, which is how a reader
+/// knows which item they are on; a bullet is painted as one rather than as the character wrote it.
+fn split_marker(t: &str) -> (&str, &str) {
+    if let Some(n) = t.find(['.', ')']) {
+        if (1..=3).contains(&n) && t[..n].bytes().all(|b| b.is_ascii_digit()) {
+            return (&t[..n], &t[n + 1..]);
+        }
+    }
+    ("", t.get(1..).unwrap_or(t))
+}
+
+/// The box a task item is written with, the one thing in a Markdown line that reads better as a glyph
+/// than as its own two characters.
+fn task_box(rest: &str) -> Option<char> {
+    let inner = rest.trim_start().strip_prefix('[')?;
+    let (mark, _) = inner.split_once(']')?;
+    match mark.trim() {
+        "" => Some('\u{2610}'),
+        "x" | "X" => Some('\u{2611}'),
+        _ => None,
+    }
+}
+
+/// How a line of a block is set.
+struct Face {
+    font: FontId,
+    color: Color32,
+    /// Space above a block's first line, so two paragraphs stand further apart than two lines of one.
+    gap: f32,
+    indent: f32,
+    bold: bool,
+    italic: bool,
+    bg: Option<Color32>,
+}
+
+/// A run of text on the page and the byte its first character stands at, so that pointing at a word
+/// means the same as pointing at it in the source.
+struct Hit {
+    rect: Rect,
+    galley: std::sync::Arc<epaint::Galley>,
+    base: u64,
+}
+
+/// Where the pane's notice about itself goes: a file with nothing to render says so in the middle of it,
+/// and one that is only part rendered says so in its corner, where it does not stand over the document.
+enum At {
+    Middle,
+    Corner,
+}
+
+/// The rendered pane. `split` says the source stands beside it, in which case the pane follows that
+/// one's place in the file and takes no wheel, key or pointer of its own.
+pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
+    let look = Look::new(ui.visuals());
+    let full = ui.available_rect_before_wrap();
+    ui.set_clip_rect(full);
+    ui.painter().rect_filled(full, 0.0, look.bg);
+    let area = Rect::from_min_max(full.min, pos2(full.right() - BAR, full.bottom()));
+    doc.view.md_rect = Some(area);
+    if !doc.is_ready() {
+        return;
+    }
+    let id = ui.id().with(("mdview", doc.id));
+    let resp = ui.interact(full, id, Sense::click_and_drag());
+    if !split {
+        ui.memory_mut(|mem| {
+            mem.set_focus_lock_filter(
+                id,
+                EventFilter {
+                    tab: true,
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    escape: false,
+                },
+            )
+        });
+        if resp.clicked() || resp.drag_started() {
+            resp.request_focus();
+        }
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::Text);
+        }
+    }
+
+    // A jump made outside the pane — Go to line, a find, a bookmark — is answered here, because the
+    // text view that usually follows the caret is not drawn while a rendering is.
+    let follow = !split && std::mem::take(&mut doc.view.scroll_to_caret);
+
+    let (blocks, loading, error, frac) = match &doc.md {
+        Some(r) => {
+            let m = r.data.lock().unwrap();
+            (
+                m.blocks.clone(),
+                !m.done,
+                m.error.clone(),
+                r.progress.fraction(),
+            )
+        }
+        None => (Default::default(), false, None, 0.0),
+    };
+    // The document has words the blocks were not read for, which is true between a keystroke and the
+    // pass that follows it. The rendering keeps showing the document as it was and says so.
+    let stale = doc.md.as_ref().is_some_and(|r| r.version != doc.version);
+
+    let zoom = ui.ctx().zoom_factor();
+    let prop = FontId::proportional(font_size / zoom);
+    let mono = FontId::monospace(font_size / zoom);
+    let row_h = ui.ctx().fonts_mut(|f| f.row_height(&prop)).max(1.0);
+    // A table's columns are measured in the file's own words, of which a square-script letter takes the
+    // width of two Latin ones.
+    let cell_w = ui.ctx().fonts_mut(|f| f.glyph_width(&prop, 'm')).max(1.0);
+
+    let mut lines = gather(&doc.buf, &blocks, doc.view.top);
+    if follow && !lines.is_empty() {
+        let caret = doc.view.caret;
+        let shown_to = lines.last().map_or(0, |l| l.start + l.len);
+        if !(doc.view.top..shown_to).contains(&caret) {
+            if let Some(at) = line_start_at(&doc.buf, caret) {
+                doc.view.top = at;
+                lines = gather(&doc.buf, &blocks, at);
+            }
+        }
+    }
+    if lines.is_empty() {
+        doc.view.md_painted.clear();
+        note(
+            ui,
+            area,
+            &look,
+            &prop,
+            &blocks,
+            loading,
+            &error,
+            frac,
+            stale,
+            At::Middle,
+        );
+        return;
+    }
+
+    let mut y = area.top() + PAD * 0.4;
+    let mut hits: Vec<Hit> = Vec::new();
+    let mut painted: Vec<(String, &'static str)> = Vec::new();
+    for line in &lines {
+        let f = face(line, &prop, &mono, row_h, &look);
+        if line.head {
+            y += f.gap;
+        }
+        if y > area.bottom() {
+            break;
+        }
+        let x = (area.left() + PAD + f.indent).min(area.right() - 24.0);
+        let right = (area.right() - PAD).max(x + 24.0);
+        let h = match line.kind {
+            Kind::Rule => {
+                ui.painter()
+                    .hline(x..=right, y + row_h * 0.4, Stroke::new(1.0, look.rule));
+                row_h
+            }
+            Kind::Head | Kind::Row => paint_cells(ui, line, &f, x, y, right, cell_w, &look),
+            _ => paint_words(ui, line, &f, x, y, right, &look, &mut hits),
+        };
+        if matches!(line.kind, Kind::Quote) {
+            ui.painter().vline(
+                area.left() + PAD * 0.5,
+                y..=y + h,
+                Stroke::new(2.0, look.rule),
+            );
+        }
+        if painted.len() < 32 && line.head {
+            let body = line.shown().body.trim().to_string();
+            painted.push((body, kind_name(line.kind)));
+        }
+        y += h + 1.0;
+    }
+    doc.view.md_painted = painted;
+
+    if !split {
+        bar(ui, doc, &resp, area, &blocks, &lines, &look);
+        scroll(ui, &resp, doc, row_h);
+        press(doc, &resp, &hits);
+    }
+    if loading || error.is_some() || stale || blocks.capped {
+        note(
+            ui,
+            area,
+            &look,
+            &prop,
+            &blocks,
+            loading,
+            &error,
+            frac,
+            stale,
+            At::Corner,
+        );
+    }
+}
+
+/// The lines from `top` on, each with the block it belongs to, which is where its style comes from.
+/// Blank lines are left out: the space between two blocks belongs to the blocks, not to an empty line.
+fn gather(buf: &TextBuf, blocks: &Blocks, top: u64) -> Vec<Line> {
+    let mut out = Vec::new();
+    let codec = buf.codec;
+    let mut lines = LineReader::at(buf, top);
+    // An index into the blocks rather than a copy of them: a file can hold a million, and a pane reads
+    // the handful it is drawing.
+    let mut bi = blocks.at(top).unwrap_or(0);
+    while let Ok(Some((off, raw))) = lines.next() {
+        while bi + 1 < blocks.seams.len() && blocks.seams[bi].end < off {
+            bi += 1;
+        }
+        let seam = blocks.seams.get(bi).copied();
+        let kind = seam.map_or(Kind::Para, |s| s.kind);
+        let text = codec.decode_lossy(raw);
+        if text.trim().is_empty() && !matches!(kind, Kind::Code) {
+            continue;
+        }
+        out.push(Line {
+            start: off,
+            len: raw.len() as u64,
+            head: seam.is_some_and(|s| s.start == off),
+            kind,
+            text,
+        });
+        if out.len() >= LINES_MAX {
+            break;
+        }
+    }
+    out
+}
+
+/// How a line is set, from the block it is part of.
+fn face(line: &Line, prop: &FontId, mono: &FontId, row_h: f32, look: &Look) -> Face {
+    let base = prop.size;
+    let mut f = Face {
+        font: prop.clone(),
+        color: look.fg,
+        gap: row_h * 0.3,
+        indent: 0.0,
+        bold: false,
+        italic: false,
+        bg: None,
+    };
+    match line.kind {
+        Kind::Heading(level) => {
+            let n = usize::from(level.clamp(1, 6)) - 1;
+            // Six sizes carry a heading's level, the largest holding least of the screen.
+            f.font = FontId::proportional(base * [1.7, 1.45, 1.28, 1.15, 1.06, 1.0][n]);
+            f.gap = row_h * [1.6, 1.3, 1.1, 0.9, 0.8, 0.7][n];
+            f.bold = true;
+        }
+        Kind::Item(depth, _) => {
+            // The marker hangs in the indent, so the words of items at one depth start in one column.
+            f.indent = base * (0.9 + 0.9 * f32::from(depth.min(8)));
+            f.gap = 0.0;
+        }
+        Kind::Head => {
+            f.bold = true;
+            f.gap = row_h * 0.4;
+        }
+        Kind::Row => f.gap = 0.0,
+        Kind::Quote => {
+            f.indent = base * 0.9;
+            f.color = look.dim;
+            f.italic = true;
+            f.gap = 0.0;
+        }
+        Kind::Code => {
+            f.font = mono.clone();
+            f.bg = Some(look.code_bg);
+            f.indent = 6.0;
+            f.gap = 0.0;
+        }
+        Kind::Rule => f.gap = row_h * 0.5,
+        Kind::Para => {}
+    }
+    f
+}
+
+/// A line of running text, a heading, a quotation, a list item or a fence.
+#[allow(clippy::too_many_arguments)]
+fn paint_words(
+    ui: &mut Ui,
+    line: &Line,
+    f: &Face,
+    x: f32,
+    y: f32,
+    right: f32,
+    look: &Look,
+    hits: &mut Vec<Hit>,
+) -> f32 {
+    let shown = line.shown();
+    if shown.body.is_empty() {
+        return f.font.size * 0.6;
+    }
+    let mut job = text::LayoutJob {
+        wrap: text::TextWrapping::wrap_at_width((right - x).max(24.0)),
+        ..Default::default()
+    };
+    // A fence's lines and a block's continuations are the file's own characters; only the line that
+    // begins a block of words is read for the markup in it.
+    if matches!(line.kind, Kind::Code) || !line.head {
+        job.append(shown.body, 0.0, fmt(f.font.clone(), f.color));
+    } else {
+        for span in markdown::inline(shown.body) {
+            let link = matches!(span, Span::Link(_, _));
+            let font = if matches!(span, Span::Code(_)) {
+                FontId {
+                    size: f.font.size,
+                    family: FontFamily::Monospace,
+                }
+            } else {
+                f.font.clone()
+            };
+            job.append(
+                span.text(),
+                0.0,
+                text::TextFormat {
+                    font_id: font,
+                    color: if link { look.link } else { f.color },
+                    italics: f.italic || matches!(span, Span::Em(_)),
+                    underline: if link {
+                        Stroke::new(0.6, look.link)
+                    } else {
+                        Stroke::NONE
+                    },
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+    let h = galley.size().y;
+    if let Some(bg) = f.bg {
+        ui.painter().rect_filled(
+            Rect::from_min_max(pos2(x - 6.0, y - 2.0), pos2(right, y + h + 2.0)),
+            3.0,
+            bg,
+        );
+    }
+    if let Some(mark) = shown.mark {
+        ui.painter().text(
+            pos2(x - 0.35 * f.font.size, y),
+            Align2::RIGHT_TOP,
+            mark,
+            f.font.clone(),
+            look.dim,
+        );
+    }
+    if f.bold {
+        ui.painter()
+            .galley(pos2(x + BOLD_SHIFT, y), galley.clone(), look.fg);
+    }
+    let painted = galley.clone();
+    ui.painter().galley(pos2(x, y), galley, look.fg);
+    hits.push(Hit {
+        rect: Rect::from_min_max(pos2(x - 8.0, y), pos2(right, y + h)),
+        galley: painted,
+        base: line.start + shown.skip,
+    });
+    h
+}
+
+/// A table row: its cells at the widths the table's words are measured on, which is what makes a row
+/// read as part of a table rather than as a line with bars in it.
+#[allow(clippy::too_many_arguments)]
+fn paint_cells(
+    ui: &mut Ui,
+    line: &Line,
+    f: &Face,
+    x: f32,
+    y: f32,
+    right: f32,
+    cell_w: f32,
+    look: &Look,
+) -> f32 {
+    let shown = line.shown();
+    let row = cells(shown.body);
+    let widths: Vec<f32> = row
+        .iter()
+        .map(|c| weight(&display(c)) * cell_w + PAD)
+        .collect();
+    let mut at = x;
+    let mut h = ui.ctx().fonts_mut(|fonts| fonts.row_height(&f.font));
+    for (i, cell) in row.iter().enumerate() {
+        let to = (at + widths[i].clamp(40.0, 360.0)).min(right);
+        if at >= right {
+            break;
+        }
+        let mut job = text::LayoutJob {
+            wrap: text::TextWrapping::wrap_at_width((to - at).max(24.0)),
+            ..Default::default()
+        };
+        for span in markdown::inline(cell) {
+            job.append(
+                span.text(),
+                0.0,
+                text::TextFormat {
+                    font_id: f.font.clone(),
+                    color: f.color,
+                    italics: f.italic,
+                    ..Default::default()
+                },
+            );
+        }
+        let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+        h = h.max(galley.size().y);
+        ui.painter().galley(pos2(at, y), galley, look.fg);
+        if i + 1 < row.len() {
+            ui.painter().vline(
+                to + PAD * 0.3,
+                y..=y + h,
+                Stroke::new(1.0, if f.bold { look.rule } else { look.bg }),
+            );
+        }
+        at = to + PAD * 0.6;
+    }
+    // The line under a table's head is what says where its columns' names stop being its rows.
+    if matches!(line.kind, Kind::Head) {
+        ui.painter()
+            .hline(x..=at.max(x), y + h + 2.0, Stroke::new(1.0, look.rule));
+    }
+    h
+}
+
+/// A row's cells, its outer bars and their padding left off.
+fn cells(line: &str) -> Vec<&str> {
+    let t = line.trim();
+    let inner = t.strip_prefix('|').unwrap_or(t);
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    inner.split('|').map(str::trim).collect()
+}
+
+/// A cell's words without the markup that styles them, which is what its column is measured on.
+fn display(cell: &str) -> String {
+    let mut out = String::with_capacity(cell.len());
+    for span in markdown::inline(cell) {
+        out.push_str(span.text());
+    }
+    out
+}
+
+/// How many widths a cell's words take, a letter of a square script counting as two: measuring every
+/// glyph of every visible row would spend a frame on a table whose columns never change.
+fn weight(cell: &str) -> f32 {
+    cell.chars()
+        .take(MEASURE_MAX)
+        .map(|c| if is_fullwidth(c) { 2.0 } else { 1.0 })
+        .sum()
+}
+
+/// The pane's own scroll bar. Its thumb stands where the pane's text stands in the file and is as tall
+/// as the part of the file the pane holds, and a press lands on a block rather than in the middle one.
+fn bar(
+    ui: &mut Ui,
+    doc: &mut Document,
+    resp: &Response,
+    area: Rect,
+    blocks: &Blocks,
+    lines: &[Line],
+    look: &Look,
+) {
+    let track = Rect::from_min_max(
+        pos2(area.right() + 2.0, area.top() + 4.0),
+        pos2(area.right() + BAR - 1.0, area.bottom() - 4.0),
+    );
+    let len = doc.buf.len().max(1) as f32;
+    let top = doc.view.top.min(doc.buf.len());
+    let bottom = lines
+        .last()
+        .map_or(top + 1, |l| (l.start + l.len).max(top + 1));
+    let span = track.height().max(1.0);
+    let h = (span * (bottom - top) as f32 / len).clamp(span.min(28.0), span);
+    let y0 = track.top() + (span - h) * (top as f32 / len);
+    ui.painter()
+        .rect_filled(track, 2.0, mix(look.bg, look.fg, 0.05));
+    let thumb = Rect::from_min_max(pos2(track.left(), y0), pos2(track.right(), y0 + h));
+    let over = ui.rect_contains_pointer(track);
+    ui.painter().rect_filled(
+        thumb,
+        2.0,
+        mix(look.bg, look.fg, if over { 0.45 } else { 0.3 }),
+    );
+    let r = ui.interact(
+        track,
+        ui.id().with(("mdbar", doc.id)),
+        Sense::click_and_drag(),
+    );
+    if r.dragged() || r.clicked() {
+        let at = r.hover_pos().unwrap_or(track.center()).y;
+        let frac = ((at - track.top()) / span).clamp(0.0, 1.0);
+        let off = (frac * len) as u64;
+        doc.view.top = blocks
+            .at(off)
+            .and_then(|i| blocks.seams.get(i))
+            .map_or(off, |s| s.start);
+        resp.request_focus();
+    }
+}
+
+/// Wheel and keys move the pane by the file's own lines — the unit both panes of a split document share,
+/// which is what keeps a source and its rendering at one place in the file.
+fn scroll(ui: &mut Ui, resp: &Response, doc: &mut Document, row_h: f32) {
+    if !resp.has_focus() && !resp.hovered() {
+        return;
+    }
+    let delta = ui.input(|i| i.smooth_scroll_delta().y);
+    if delta != 0.0 {
+        let rows = -delta / row_h + doc.view.wheel_rem;
+        let n = rows.trunc() as i64;
+        doc.view.wheel_rem = rows - n as f32;
+        if n != 0 {
+            doc.view.top = step(&doc.buf, doc.view.top, n);
+        }
+    }
+    let page = (resp.rect.height() / row_h).floor().max(4.0) as i64;
+    let (arrows, pages, home, end) = ui.input(|i| {
+        use egui::Key::{
+            ArrowDown as Down, ArrowUp as Up, End as EndKey, Home as HomeKey, PageDown as Next,
+            PageUp as Prev,
+        };
+        (
+            i.key_pressed(Down) as i64 - i.key_pressed(Up) as i64,
+            i.key_pressed(Next) as i64 - i.key_pressed(Prev) as i64,
+            i.key_pressed(HomeKey),
+            i.key_pressed(EndKey),
+        )
+    });
+    if arrows != 0 {
+        doc.view.top = step(&doc.buf, doc.view.top, arrows);
+    }
+    if pages != 0 {
+        doc.view.top = step(&doc.buf, doc.view.top, pages * page);
+    }
+    if home {
+        doc.view.top = 0;
+    }
+    if end {
+        doc.view.top = step(&doc.buf, doc.buf.len(), -page);
+    }
+}
+
+/// The start of the line `n` lines from the one at `off`. Going back reads a chunk at a time, so a jump
+/// up a huge file costs a read rather than a pass over it.
+fn step(buf: &TextBuf, off: u64, n: i64) -> u64 {
+    if n >= 0 {
+        let mut at = off;
+        let mut lines = LineReader::at(buf, off);
+        for _ in 0..=n {
+            match lines.next() {
+                Ok(Some((o, _))) => at = o,
+                _ => break,
+            }
+        }
+        at
+    } else {
+        let mut at = off;
+        for _ in 0..(-n) {
+            let next = line_start_at(buf, at).unwrap_or(0);
+            if next == at {
+                break;
+            }
+            at = next;
+        }
+        at
+    }
+}
+
+/// A click puts the caret on the word it landed on, which is the byte the source pane would have put it
+/// at in the same place on screen.
+fn press(doc: &mut Document, resp: &Response, hits: &[Hit]) {
+    if !resp.clicked() {
+        return;
+    }
+    let Some(pos) = resp.hover_pos() else { return };
+    let Some(hit) = hits.iter().find(|h| h.rect.contains(pos)) else {
+        return;
+    };
+    // The galley holds the line's words without its markup, so the character nearest the pointer is
+    // counted back to a byte of it, then by what was taken off the line's front to a byte of the file.
+    let chars = hit.galley.cursor_from_pos(pos - hit.rect.min).index.0;
+    let bytes = hit
+        .galley
+        .text()
+        .chars()
+        .take(chars)
+        .map(char::len_utf8)
+        .sum::<usize>();
+    doc.set_caret(hit.base + bytes as u64, false);
+}
+
+/// What the pane says about itself when it has nothing to show, or has less than the whole file: that it
+/// is still reading and how far the reading got, that the document has moved on since it was read, that
+/// the file holds more blocks than are tracked, or that the reading stopped with an error.
+#[allow(clippy::too_many_arguments)]
+fn note(
+    ui: &mut Ui,
+    area: Rect,
+    look: &Look,
+    prop: &FontId,
+    blocks: &Blocks,
+    loading: bool,
+    error: &Option<String>,
+    frac: f32,
+    stale: bool,
+    at: At,
+) {
+    let middle = matches!(at, At::Middle);
+    let (what, color) = match error {
+        Some(e) => (e.clone(), Color32::RED),
+        None if loading => (
+            trf(
+                "{p}% of the file read, {n} blocks so far",
+                &[
+                    ("p", &format!("{:.0}", frac * 100.0)),
+                    ("n", &blocks.seams.len().to_string()),
+                ],
+            ),
+            look.dim,
+        ),
+        None if middle => (tr("Nothing to render in this file.").to_string(), look.dim),
+        None if blocks.capped => (
+            trf(
+                "Only the first {n} blocks are tracked; the rest of the file is shown as text.",
+                &[("n", &markdown::BLOCKS_MAX.to_string())],
+            ),
+            look.dim,
+        ),
+        None if stale => (
+            tr("Showing the document as it was before the last change.").to_string(),
+            look.dim,
+        ),
+        None => return,
+    };
+    let (pos, align) = if middle {
+        (pos2(area.left() + PAD, area.top() + PAD), Align2::LEFT_TOP)
+    } else {
+        (
+            pos2(area.right() - PAD, area.bottom() - 6.0),
+            Align2::RIGHT_BOTTOM,
+        )
+    };
+    let font = if middle {
+        prop.clone()
+    } else {
+        FontId::proportional(prop.size * 0.85)
+    };
+    ui.painter().text(pos, align, what, font, color);
+}
+
+fn fmt(font_id: FontId, color: Color32) -> text::TextFormat {
+    text::TextFormat {
+        font_id,
+        color,
+        ..Default::default()
+    }
+}
+
+/// What a block was read as, which is the record a frame leaves behind for the tests to read: a file that
+/// comes out as `heading` and `code` was rendered as a document rather than painted as lines.
+fn kind_name(k: Kind) -> &'static str {
+    match k {
+        Kind::Heading(_) => "heading",
+        Kind::Item(..) => "item",
+        Kind::Head => "head",
+        Kind::Row => "row",
+        Kind::Para => "para",
+        Kind::Quote => "quote",
+        Kind::Code => "code",
+        Kind::Rule => "rule",
+    }
+}
+
+/// A letter of a script whose glyphs are as wide as they are tall, which is what a table's columns have
+/// to allow for so that a row of them lines up with a row of Latin ones.
+fn is_fullwidth(c: char) -> bool {
+    let u = c as u32;
+    (0x1100..=0x115F).contains(&u)
+        || (0x2E80..=0xA4CF).contains(&u)
+        || (0xAC00..=0xD7A3).contains(&u)
+        || (0xF900..=0xFAFF).contains(&u)
+        || (0xFE30..=0xFE6F).contains(&u)
+        || (0xFF00..=0xFF60).contains(&u)
+        || (0xFFE0..=0xFFE6).contains(&u)
+        || (0x1F300..=0x1F64F).contains(&u)
+        || (0x20000..=0x3FFFD).contains(&u)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(start: u64, text: &str, kind: Kind, head: bool) -> Line {
+        Line {
+            start,
+            len: text.len() as u64,
+            text: text.to_string(),
+            kind,
+            head,
+        }
+    }
+
+    #[test]
+    fn a_headings_words_are_the_ones_after_its_hashes() {
+        let h = line(0, "## Title here", Kind::Heading(2), true);
+        let s = h.shown();
+        assert_eq!(s.body, "Title here");
+        // A click on the title's first word means the byte that word is written at, hashes counted.
+        assert_eq!(h.start + s.skip, 3);
+        assert_eq!(s.mark, None);
+        // Only the line a block began on loses its markup; the next line keeps what it wrote.
+        let mid = line(14, "  ## not a heading", Kind::Heading(2), false);
+        assert_eq!(mid.shown().body, "  ## not a heading");
+        assert_eq!(mid.shown().skip, 0);
+    }
+
+    #[test]
+    fn a_list_item_keeps_its_number_and_hangs_its_bullet_beside_the_words() {
+        let one = line(0, "- one", Kind::Item(0, false), true);
+        assert_eq!(one.shown().body, "one");
+        assert_eq!(one.shown().mark.as_deref(), Some("\u{2022}"));
+        assert_eq!(one.start + one.shown().skip, 2);
+
+        let ten = line(0, "10. ten", Kind::Item(0, true), true);
+        assert_eq!(ten.shown().body, "ten");
+        assert_eq!(ten.shown().mark.as_deref(), Some("10"));
+        assert_eq!(ten.start + ten.shown().skip, 4);
+
+        let deep = line(0, "  - two", Kind::Item(1, false), true);
+        assert_eq!(deep.shown().body, "two");
+
+        let task = line(0, "- [x] done", Kind::Item(0, false), true);
+        assert_eq!(task.shown().body, "done");
+        assert_eq!(task.shown().mark.as_deref(), Some("\u{2611}"));
+        // The box is not part of the words: a click on them means the byte they stand at.
+        assert_eq!(task.start + task.shown().skip, 6);
+
+        let todo = line(0, "1) open", Kind::Item(0, true), true);
+        assert_eq!(todo.shown().body, "open");
+        assert_eq!(todo.shown().mark.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn a_quotations_mark_comes_off_and_a_fences_line_stays_as_written() {
+        let q = line(0, ">  said", Kind::Quote, true);
+        assert_eq!(q.shown().body, "said");
+        assert_eq!(q.start + q.shown().skip, 3);
+
+        let c = line(0, "    let x = 1;", Kind::Code, false);
+        assert_eq!(c.shown().body, "    let x = 1;");
+        assert_eq!(c.shown().skip, 0);
+
+        // A line of a paragraph in the middle of the block is the file's own, leading spaces and all.
+        let p = line(0, "  still the same paragraph", Kind::Para, false);
+        assert_eq!(p.shown().body, "  still the same paragraph");
+    }
+
+    #[test]
+    fn a_table_row_is_its_cells_without_their_bars() {
+        assert_eq!(cells("| a | b |"), vec!["a", "b"]);
+        assert_eq!(cells("|  spaced  | x |"), vec!["spaced", "x"]);
+        // Most tables are typed without the outer bars and still have the same cells.
+        assert_eq!(cells("a | b"), vec!["a", "b"]);
+        assert_eq!(cells(""), vec![""]);
+    }
+
+    #[test]
+    fn a_tables_columns_are_measured_on_its_words_not_its_markup() {
+        assert_eq!(display("**bold**"), "bold");
+        assert_eq!(display("`x`"), "x");
+        assert_eq!(display("[label](https://x.example)"), "label");
+        assert_eq!(weight(&display("**bold**")), 4.0);
+        // A square script's letters hold the width of two Latin ones, so a row of either lines up.
+        assert_eq!(weight("日本語"), 6.0);
+        assert_eq!(weight("ab"), 2.0);
+        assert!(weight(&"x".repeat(MEASURE_MAX + 400)) <= MEASURE_MAX as f32);
+    }
+
+    #[test]
+    fn a_block_kind_is_named_for_the_record_a_frame_leaves_behind() {
+        assert_eq!(kind_name(Kind::Heading(2)), "heading");
+        assert_eq!(kind_name(Kind::Item(0, true)), "item");
+        assert_eq!(kind_name(Kind::Head), "head");
+        assert_eq!(kind_name(Kind::Row), "row");
+        assert_eq!(kind_name(Kind::Quote), "quote");
+        assert_eq!(kind_name(Kind::Code), "code");
+        assert_eq!(kind_name(Kind::Rule), "rule");
+        assert_eq!(kind_name(Kind::Para), "para");
+    }
+}

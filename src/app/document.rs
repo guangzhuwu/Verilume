@@ -115,6 +115,11 @@ pub struct ViewState {
     pub text_rect: Option<egui::Rect>,
     /// Geometry of the last painted vertical scroll bar, whose marks are hit too (self-test).
     pub bar_rect: Option<egui::Rect>,
+    /// Geometry of the Markdown rendering's text area, whose lines are hit too (tests read it).
+    pub md_rect: Option<egui::Rect>,
+    /// What the Markdown rendering painted last frame: the first words of the blocks it set, with what
+    /// each was read as (tests read it).
+    pub md_painted: Vec<(String, &'static str)>,
     /// What the scroll bar said about the pointer last frame, or `None` when it said nothing.
     pub bar_tip: Option<String>,
     pub cell: egui::Vec2,
@@ -186,6 +191,8 @@ impl Default for ViewState {
             width_cache_version: 0,
             text_rect: None,
             bar_rect: None,
+            md_rect: None,
+            md_painted: Vec::new(),
             bar_tip: None,
             cell: egui::Vec2::ZERO,
             scroll_marks: Default::default(),
@@ -334,6 +341,11 @@ pub struct Document {
     pub json_diff: Option<super::json_diff_panel::JsonDiffResults>,
     /// Outline for View → JSON structure.
     pub json: Option<super::json_panel::JsonTree>,
+    /// The blocks of the document, read for View → Markdown preview (see [`super::md_panel`]).
+    pub md: Option<super::md_panel::MdResults>,
+    /// How a Markdown file is shown: as its text, as the document it describes, or both beside each
+    /// other at one place in the file.
+    pub md_mode: super::md_panel::MdMode,
     /// Pinned tabs stay first and are not closed by "Close other tabs".
     pub pinned: bool,
     /// A session's filter, run once the document has opened.
@@ -571,6 +583,8 @@ impl Document {
             json_check: None,
             json_diff: None,
             json: None,
+            md: None,
+            md_mode: super::md_panel::MdMode::default(),
             pinned: false,
             pending_filter: None,
             table,
@@ -729,6 +743,9 @@ impl Document {
         }
         if let Some(g) = &self.gaps {
             g.cancel.cancel();
+        }
+        if let Some(m) = &self.md {
+            m.cancel.cancel();
         }
         if let Some(p) = &self.patterns {
             p.cancel.cancel();

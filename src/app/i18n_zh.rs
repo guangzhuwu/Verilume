@@ -904,6 +904,18 @@ pub static ZH: &[(&str, &str)] = &[
     ("One document", "单个文档"),
     ("byte {n}", "第 {n} 字节"),
     ("Structure (JSON / XML)", "结构（JSON / XML）"),
+    ("Markdown preview", "Markdown 预览"),
+    ("Markdown preview beside the text", "文本旁显示 Markdown 预览"),
+    ("Nothing to render in this file.", "此文件中没有可渲染的内容。"),
+    (
+        "Showing the document as it was before the last change.",
+        "显示的文档是最后一次修改之前的状态。"
+    ),
+    ("{p}% of the file read, {n} blocks so far", "已读取文件的 {p}%，目前 {n} 个块"),
+    (
+        "Only the first {n} blocks are tracked; the rest of the file is shown as text.",
+        "只跟踪前 {n} 个块；文件的其余部分按文本显示。"
+    ),
     ("XML structure", "XML 结构"),
     ("Reading the JSON fields", "正在读取 JSON 字段"),
     ("JSON fields", "JSON 字段"),

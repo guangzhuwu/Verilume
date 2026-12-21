@@ -212,6 +212,35 @@ const PAGE_PHP: &str = "<!doctype html>\n<title>Demo</title>\n<?php\n$body = <<<
 const TOOL_PY: &str = "#!/usr/bin/env python3\ndef main():\n    \"\"\"Print a greeting.\n\n    def inside_the_docstring(): ...\n    \"\"\"\n    print('hi')\n";
 const MAIN_KT: &str = "fun main() {\n    val sql = \"\"\"\n        SELECT * FROM t // not a comment\n    \"\"\"\n    println(sql)\n}\n";
 const NOTES_MD: &str = "# Notes\n\n```python\n# a comment, not a heading\nx = 1\n```\n\n## After\n";
+/// A document with one of everything the reader renders, including the markup it must not show and the
+/// `#` inside a fence that it must.
+const MD_DOC: &str = concat!(
+    "# Preview\n",
+    "\n",
+    "Some **bold** and *italic* and `code` plus a [link](https://example.com).\n",
+    "\n",
+    "## Tasks\n",
+    "\n",
+    "- [x] shipped\n",
+    "\n",
+    "- [ ] open\n",
+    "\n",
+    "1. first\n",
+    "\n",
+    "> quoted **words**\n",
+    "\n",
+    "```hat\n",
+    "# not a heading\n",
+    "- not a bullet\n",
+    "```\n",
+    "\n",
+    "| Name | Count |\n",
+    "| ---- | ----: |\n",
+    "| 文件 | 12 |\n",
+    "| beta | 3 |\n",
+    "\n",
+    "---\n",
+);
 const DEPLOY_SH: &str ="#!/bin/bash\nset -e\ncat > /etc/app.conf <<'EOF'\nport=8080 # not a comment here\nEOF\necho \"deployed\"\n";
 const SETTINGS_PY: &str = "\"\"\"Settings, read once from the environment.\"\"\"\nimport os\nfrom dataclasses import dataclass\n\nROOT = os.path.dirname(__file__)\n\n\ndef _bool(name: str, default: bool = False) -> bool:\n    v = os.getenv(name)\n    if v is None:\n        return default\n    return v.strip().lower() in (\"1\", \"true\", \"yes\")\n\n\n@dataclass(frozen=True)\nclass Settings:\n    # Network\n    host: str\n    port: int\n\n    @classmethod\n    def load(cls) -> \"Settings\":\n        port = os.getenv(\"PORT\", \"8080\")\n        if not port.isdigit():\n            raise SystemExit(\"PORT must be a number\")\n        return cls(host=os.getenv(\"HOST\", \"127.0.0.1\"), port=int(port))\n";
 const CSV_WITHOUT_NAME_CITY: &str = "id;age\r\n1;30\r\n2;41\r\n3;25\r\n";
@@ -605,6 +634,55 @@ fn wait_ready(app: &mut BigTextApp) -> bool {
         && d.buf.index.is_done()
 }
 
+/// Whether the Markdown reader has had its say about the document on screen, which a step about the
+/// rendered pane waits for before it looks at what the pane painted.
+fn md_ready(app: &mut BigTextApp) -> bool {
+    let Some(m) = doc(app).md.as_ref() else {
+        return false;
+    };
+    let held = m.data.lock().unwrap();
+    held.done && held.error.is_none()
+}
+
+/// What the rendered pane left behind for a frame to answer with: the words of each block it drew, with
+/// the kind of block they came from. A step asks for the read to be done *and* for this to be filled,
+/// because the pane paints its words a frame after the blocks reach it, and a step that looked at the
+/// reading alone would answer for a pane that had not drawn yet.
+fn md_words(app: &mut BigTextApp) -> Vec<(String, &'static str)> {
+    doc(app).view.md_painted.clone()
+}
+
+/// Whether the pane's place in the file is the start of a block, which is what a press on its own scroll
+/// bar is meant to leave it at rather than in the middle of a sentence.
+fn md_anchored(app: &mut BigTextApp) -> bool {
+    let d = doc(app);
+    let top = d.view.top;
+    let Some(m) = d.md.as_ref() else {
+        return false;
+    };
+    let held = m.data.lock().unwrap();
+    held.blocks
+        .at(top)
+        .is_some_and(|i| held.blocks.seams[i].start == top)
+}
+
+/// The byte a section's heading starts at in the generated Markdown file.
+fn md_section(n: usize) -> u64 {
+    md_blocks().find(&format!("## Section {n}")).unwrap_or(0) as u64
+}
+
+/// Puts the Markdown rendering away in every tab and stops the reader it left running. A step about the
+/// rendered pane that ends early must not leave a pane behind that takes the keys the steps after it mean
+/// for the text, nor a worker thread repainting for a document nobody is looking at.
+fn leave_md(app: &mut BigTextApp) {
+    for d in &mut app.docs {
+        d.md_mode = crate::app::md_panel::MdMode::Off;
+        if let Some(m) = d.md.take() {
+            m.cancel.cancel();
+        }
+    }
+}
+
 /// The macOS desktop as an unseen tool run leaves it: every window AppKit knows for the process, and
 /// the ones a user could still see or click through. Other platforms have no desktop that a
 /// `--self-test` disturbs, so the step says so instead of passing for nothing.
@@ -837,6 +915,8 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
     std::fs::write(dir.join("deploy.sh"), DEPLOY_SH)?;
     std::fs::write(dir.join("Main.kt"), MAIN_KT)?;
     std::fs::write(dir.join("notes.md"), NOTES_MD)?;
+    std::fs::write(dir.join("render.md"), MD_DOC)?;
+    std::fs::write(dir.join("big.md"), md_blocks())?;
     std::fs::write(dir.join("settings.py"), SETTINGS_PY)?;
     std::fs::write(dir.join("pairs.py"), "def f():\n")?;
     std::fs::write(dir.join("many.py"), many_defs())?;
@@ -1012,6 +1092,34 @@ fn wordy(first: char) -> String {
 fn many_defs() -> String {
     (0..6_000)
         .map(|i| format!("def f{i}():\n    pass\n"))
+        .collect()
+}
+
+/// A Markdown file of 20,000 lines: headings, paragraphs with spans, lists, quotations, fenced code
+/// and tables in turn, which is what the reader has to keep painting at a frame's cost while its blocks
+/// are still being read.
+fn md_blocks() -> String {
+    (0..2_000)
+        .map(|i| {
+            format!(
+                "## Section {i}\n\
+                 Some **bold** and *italic* and `code` plus a [link](https://example.com/{i}).\n\
+                 \n\
+                 - item {i}\n\
+                 - [x] done {i}\n\
+                 \n\
+                 > quoted words for row {i}\n\
+                 \n\
+                 ```rust\n\
+                 let x = {i}; // a # that is not a heading\n\
+                 ```\n\
+                 \n\
+                 | Name | Count |\n\
+                 | ---- | ----: |\n\
+                 | row {i} | {i} |\n\
+                 \n"
+            )
+        })
         .collect()
 }
 
@@ -5412,6 +5520,328 @@ impl SelfTest {
                     ),
                     format!("{got:?}"),
                 )
+            }),
+        );
+        s(
+            "Markdown preview: the pane paints the document the markup describes, not the markup",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.first() {
+                    app.open_path(c.file("render.md"));
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        app.run(&ctx, Cmd::MarkdownPreview);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 if md_ready(app) && !md_words(app).is_empty() => {
+                        let got = md_words(app);
+                        let has = |word: &str, kind: &str| {
+                            got.iter().any(|(w, k)| w == word && *k == kind)
+                        };
+                        // What stands for a block hangs in its indent instead of standing in its words.
+                        // Inside a fence the same characters are words, so they stay as they were written.
+                        let bare = |mark: char| {
+                            got.iter()
+                                .all(|(w, k)| *k == "code" || !w.starts_with(mark))
+                        };
+                        let d = doc(app);
+                        let ok = d.md_mode == MdMode::Rendered
+                            && d.view.md_rect.is_some()
+                            && has("Preview", "heading")
+                            && has("Tasks", "heading")
+                            && has("shipped", "item")
+                            && has("open", "item")
+                            && has("first", "item")
+                            && has("quoted **words**", "quote")
+                            && has("# not a heading", "code")
+                            && got.iter().any(|(_, k)| *k == "head")
+                            && got.iter().any(|(_, k)| *k == "rule")
+                            && !got.iter().any(|(w, _)| w.contains("[x]"))
+                            && bare('#')
+                            && bare('>');
+                        check(ok, format!("{got:?}"))
+                    }
+                    _ if c.waited() > Duration::from_secs(12) => {
+                        let mode = doc(app).md_mode;
+                        let got = md_words(app);
+                        leave_md(app);
+                        Step::Fail(format!("mode {mode:?} words {got:?}"))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
+            "screenshot: markdown preview",
+            shot_step("selftest-markdown.png"),
+        );
+        s(
+            "Markdown preview: its scroll bar lands on a block, and a page of a 20,000 line file costs a frame",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let Some(ctx) = app.test_ctx() else { return Step::Fail("no context".into()) };
+                match c.mark {
+                    0 => {
+                        if c.first() {
+                            app.open_path(c.file("big.md"));
+                        }
+                        if !wait_ready(app) {
+                            return Step::Wait;
+                        }
+                        app.run(&ctx, Cmd::MarkdownPreview);
+                        c.worst_app_ms = 0.0;
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 if md_ready(app) && doc(app).view.md_rect.is_some() => {
+                        let ms = std::mem::take(&mut c.worst_app_ms);
+                        c.log.push(format!(
+                            "about step markdown read: a 20,000 line file read into blocks cost at \
+                             worst {ms:.1} ms against the {FRAME_BUDGET_MS:.0} ms budget"
+                        ));
+                        if ms > FRAME_BUDGET_MS {
+                            leave_md(app);
+                            return Step::Fail(format!("its blocks cost a frame {ms:.1} ms"));
+                        }
+                        let area = doc(app).view.md_rect;
+                        let Some(area) = area else {
+                            leave_md(app);
+                            return Step::Fail("the pane never said where it drew".into());
+                        };
+                        c.click(
+                            egui::pos2(area.right() + 8.0, area.bottom() - 20.0),
+                            NONE,
+                        );
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if c.waited() < Duration::from_millis(400) {
+                            return Step::Wait;
+                        }
+                        let top = doc(app).view.top;
+                        if top == 0 || !md_anchored(app) {
+                            leave_md(app);
+                            return Step::Fail(format!("a press on the bar left the pane at {top}"));
+                        }
+                        for _ in 0..3 {
+                            c.key(Key::PageDown, NONE);
+                        }
+                        c.worst_app_ms = 0.0;
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 if doc(app).view.top > 0 && !md_words(app).is_empty() => {
+                        let ms = std::mem::take(&mut c.worst_app_ms);
+                        let (top, words) = (doc(app).view.top, md_words(app));
+                        c.log.push(format!(
+                            "about step markdown page: three pages of it cost at worst {ms:.1} ms \
+                             against the {FRAME_BUDGET_MS:.0} ms budget"
+                        ));
+                        let ok = ms <= FRAME_BUDGET_MS;
+                        leave_md(app);
+                        check(ok, format!("top {top} painted {} {ms:.1} ms", words.len()))
+                    }
+                    _ if c.waited() > Duration::from_secs(12) => {
+                        let step = c.mark;
+                        let (top, painted) = (doc(app).view.top, md_words(app).len());
+                        leave_md(app);
+                        Step::Fail(format!("step {step} top {top} painted {painted}"))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
+            "Markdown split: a caret in the source moves its rendering to the same part of the file",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let Some(ctx) = app.test_ctx() else { return Step::Fail("no context".into()) };
+                match c.mark {
+                    0 => {
+                        if c.first() {
+                            app.open_path(c.file("big.md"));
+                        }
+                        if !wait_ready(app) {
+                            return Step::Wait;
+                        }
+                        app.run(&ctx, Cmd::MarkdownSplit);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 if md_ready(app) && !md_words(app).is_empty() => {
+                        let d = doc(app);
+                        if d.md_mode != MdMode::Split {
+                            let mode = d.md_mode;
+                            leave_md(app);
+                            return Step::Fail(format!("mode {mode:?}"));
+                        }
+                        let at = md_section(900);
+                        d.set_caret(at, false);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let d = doc(app);
+                        let (top, caret) = (d.view.top, d.view.caret);
+                        let shown = d.view.md_painted.clone();
+                        let near = shown.iter().any(|(w, _)| w.contains("Section 900"));
+                        if top <= caret && near {
+                            leave_md(app);
+                            return Step::Next;
+                        }
+                        if c.waited() > Duration::from_secs(10) {
+                            leave_md(app);
+                            return Step::Fail(format!("top {top} caret {caret} shown {shown:?}"));
+                        }
+                        Step::Wait
+                    }
+                    _ if c.waited() > Duration::from_secs(12) => {
+                        let mode = doc(app).md_mode;
+                        let (ready, painted) = (md_ready(app), md_words(app).len());
+                        let step = c.mark;
+                        leave_md(app);
+                        Step::Fail(format!("step {step} mode {mode:?} ready {ready} painted {painted}"))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
+            "Markdown preview: turning the view off and on again keeps the blocks that were read",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.first() {
+                    app.open_path(c.file("render.md"));
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        // The file may come to this step already rendered by the one before it, so the
+                        // row is run only when the preview is not what the pane shows.
+                        if doc(app).md_mode != MdMode::Rendered {
+                            app.run(&ctx, Cmd::MarkdownPreview);
+                        }
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 if md_ready(app) => {
+                        let reads = app.md.reads;
+                        c.mark_size = egui::vec2(reads as f32, 0.0);
+                        app.run(&ctx, Cmd::MarkdownPreview);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if doc(app).md_mode != MdMode::Off {
+                            if c.waited() > Duration::from_secs(5) {
+                                leave_md(app);
+                                return Step::Fail("the preview never turned off".into());
+                            }
+                            return Step::Wait;
+                        }
+                        app.run(&ctx, Cmd::MarkdownPreview);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let again = app.md.reads as f64 - c.mark_size.x as f64;
+                        let d = doc(app);
+                        let mode = d.md_mode;
+                        let painted = !d.view.md_painted.is_empty();
+                        // The pane gives its words a frame after the blocks come back to it, so what is
+                        // waited for here is the painting; the reads it waits out cannot add a pass.
+                        if mode != MdMode::Rendered || !painted {
+                            if c.waited() > Duration::from_secs(8) {
+                                leave_md(app);
+                                return Step::Fail(format!("mode {mode:?} painted {painted}"));
+                            }
+                            return Step::Wait;
+                        }
+                        leave_md(app);
+                        check(again == 0.0, format!("reads again {again:.0}"))
+                    }
+                    _ if c.waited() > Duration::from_secs(12) => {
+                        let (step, reads) = (c.mark, app.md.reads);
+                        leave_md(app);
+                        Step::Fail(format!("step {step} reads {reads}"))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
+            "Markdown preview: an edit in the source is read into the rendering once the typing stops",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let Some(ctx) = app.test_ctx() else { return Step::Fail("no context".into()) };
+                if c.first() {
+                    app.open_path(c.file("render.md"));
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        app.run(&ctx, Cmd::MarkdownSplit);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 if md_ready(app) => {
+                        let reads = app.md.reads;
+                        c.mark_size = egui::vec2(reads as f32, 0.0);
+                        let at = MD_DOC.find("shipped").unwrap_or(0) + 7;
+                        doc(app).set_caret(at as u64, false);
+                        c.typed("!");
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let shown = md_words(app);
+                        let again = app.md.reads as f64 - c.mark_size.x as f64;
+                        if shown.iter().any(|(w, _)| w == "shipped!") && again == 1.0 {
+                            c.key(Key::Z, CTRL);
+                            c.mark = 3;
+                            return Step::Wait;
+                        }
+                        if c.waited() > Duration::from_secs(12) {
+                            leave_md(app);
+                            return Step::Fail(format!("again {again:.0} shown {shown:?}"));
+                        }
+                        Step::Wait
+                    }
+                    3 => {
+                        let given_back = text(app) == MD_DOC;
+                        if !given_back && c.waited() <= Duration::from_secs(8) {
+                            return Step::Wait;
+                        }
+                        leave_md(app);
+                        check(
+                            given_back,
+                            "undoing the keystroke did not give the file back",
+                        )
+                    }
+                    _ => Step::Wait,
+                }
             }),
         );
         s("code look: taller rows and indent guides; whitespace marks stay off in code while text shows them", Box::new(|app, c| {
