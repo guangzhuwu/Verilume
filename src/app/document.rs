@@ -113,6 +113,10 @@ pub struct ViewState {
     pub width_cache_version: u64,
     /// Geometry of the last painted text area (hit testing in the self-test).
     pub text_rect: Option<egui::Rect>,
+    /// Geometry of the last painted vertical scroll bar, whose marks are hit too (self-test).
+    pub bar_rect: Option<egui::Rect>,
+    /// What the scroll bar said about the pointer last frame, or `None` when it said nothing.
+    pub bar_tip: Option<String>,
     pub cell: egui::Vec2,
     pub scroll_marks: crate::view::text_view::ScrollMarks,
     /// Highlighting state at the start of rows seen so far.
@@ -181,6 +185,8 @@ impl Default for ViewState {
             width_cache: std::collections::HashMap::new(),
             width_cache_version: 0,
             text_rect: None,
+            bar_rect: None,
+            bar_tip: None,
             cell: egui::Vec2::ZERO,
             scroll_marks: Default::default(),
             hl: Default::default(),
@@ -411,6 +417,9 @@ pub struct PaneView {
     pub rows_on_screen: usize,
     pub text_cols: usize,
     pub text_rect: Option<egui::Rect>,
+    /// The pane's own scroll bar, so that painting it leaves the primary view's place kept.
+    pub bar_rect: Option<egui::Rect>,
+    pub bar_tip: Option<String>,
 }
 
 impl PaneView {
@@ -422,6 +431,8 @@ impl PaneView {
         std::mem::swap(&mut self.rows_on_screen, &mut v.rows_on_screen);
         std::mem::swap(&mut self.text_cols, &mut v.text_cols);
         std::mem::swap(&mut self.text_rect, &mut v.text_rect);
+        std::mem::swap(&mut self.bar_rect, &mut v.bar_rect);
+        std::mem::swap(&mut self.bar_tip, &mut v.bar_tip);
     }
 }
 

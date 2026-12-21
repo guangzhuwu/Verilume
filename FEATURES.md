@@ -115,6 +115,10 @@ keyboard shortcuts.
   drawn back as an outline over them, so the part of the file you are looking at stays visible in a
   bar whose every pixel the search has lit; a file that fits the window has no span of its own to
   show and gets no line.
+  A press within 6 pixels of a mark goes to that mark rather than to the pixels it was made on, and
+  a pointer that comes to rest there says what the row holds: how many of each kind fell on it and
+  the line the first of them sits on. A press on the thumb still just drags the thumb, however many
+  marks are under it.
 - **Logs in step**: **Search → Go to this time in all tabs** (Ctrl+Alt+T) moves every other open
   log to the caret line's time (marked ◆; UTC offsets are converted when both logs give them), and
   **View → Window → Link scrolling with ▸** shows two logs side by side, the second following the first

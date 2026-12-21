@@ -1950,7 +1950,8 @@ fn horizontal_scrollbar(
     painter.rect_filled(thumb, 4.0, color);
     let frac = (st.scroll_x / max_scroll).clamp(0.0, 1.0) as f64;
     let at = r.interact_pointer_pos().map(|p| p.x);
-    let to = super::scrollbar::thumb_drag(ui, &r, at, (bar.left(), track_w), (x, thumb_w), frac);
+    let to =
+        super::scrollbar::thumb_drag(ui, &r, at, (bar.left(), track_w), (x, thumb_w), frac, None);
     if let Some(f) = to {
         st.scroll_x = f as f32 * max_scroll;
     }

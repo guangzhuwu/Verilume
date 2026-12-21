@@ -1849,6 +1849,7 @@ pub static DE: &[(&str, &str)] = &[
     ("{in} tokens in, {out} out", "{in} Tokens rein, {out} raus"),
     ("{n} bars", "{n} Balken"),
     ("{n} bookmarks", "{n} Lesezeichen"),
+    ("{n} changes", "{n} Änderungen"),
     ("{n} lines in the range", "{n} Zeilen im Bereich"),
     ("{n} lines to change", "{n} Zeilen zu ändern"),
     ("{n} lines to delete", "{n} Zeilen zu löschen"),

@@ -2118,6 +2118,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["{in} tokens in, {out} out", "{in} токенов на входе, {out} на выходе", "{in} token kirdi, {out} chiqdi"],
     ["{n} bars", "столбцов: {n}", "{n} ta ustun"],
     ["{n} bookmarks", "закладок: {n}", "{n} ta xatcho'p"],
+    ["{n} changes", "изменений: {n}", "{n} ta o'zgarish"],
     ["{n} lines in the range", "строк в диапазоне: {n}", "oraliqda {n} satr"],
     ["{n} lines to change", "строк к изменению: {n}", "o'zgaradigan satrlar: {n}"],
     ["{n} lines to delete", "строк к удалению: {n}", "o'chiriladigan satrlar: {n}"],

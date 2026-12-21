@@ -1844,6 +1844,7 @@ pub(crate) fn vertical_scrollbar(
         pos2(bar.right() - 2.0, thumb_y + thumb_h),
     );
     let r = ui.interact(bar, id.with("vbar"), Sense::click_and_drag());
+    doc.view.bar_rect = Some(bar);
     ui.ctx().accesskit_node_builder(r.id, |b| {
         use egui::accesskit;
         b.set_role(accesskit::Role::ScrollBar);
@@ -1869,6 +1870,7 @@ pub(crate) fn vertical_scrollbar(
         painter.rect_stroke(thumb, 4.0, edge, egui::StrokeKind::Inside);
     }
     let pointer = r.interact_pointer_pos();
+    let hit = pointer.and_then(|p| hit_frac(&doc.view.scroll_marks, bar, p.y, start, len));
     let to = super::scrollbar::thumb_drag(
         ui,
         &r,
@@ -1876,6 +1878,7 @@ pub(crate) fn vertical_scrollbar(
         (bar.top(), track_h),
         (thumb_y, thumb_h),
         frac,
+        hit,
     );
     if let Some(f) = to {
         let target = start + (f * len as f64) as u64;
@@ -1883,6 +1886,7 @@ pub(crate) fn vertical_scrollbar(
             doc.view.top = row.start.max(start);
         }
     }
+    doc.view.bar_tip = None;
     if r.dragged() || r.is_pointer_button_down_on() {
         if let Some(p) = pointer {
             // Where the drag is: "~Ln 45,357,933 · 48 %" next to the pointer.
@@ -1893,23 +1897,92 @@ pub(crate) fn vertical_scrollbar(
                 crate::app::filter_panel::fmt_count(line + 1),
                 doc.view.top.saturating_sub(start) as f64 * 100.0 / len as f64
             );
-            let tip = ui.ctx().layer_painter(egui::LayerId::new(
-                egui::Order::Tooltip,
-                id.with("vbar-tip"),
-            ));
-            let galley = tip.layout_no_wrap(text, egui::FontId::proportional(13.0), v.text_color());
-            let at = pos2(
-                bar.left() - 12.0 - galley.size().x,
-                p.y - galley.size().y / 2.0,
-            );
-            tip.rect_filled(
-                Rect::from_min_size(at, galley.size()).expand(4.0),
-                4.0,
-                v.window_fill(),
-            );
-            tip.galley(at, galley, v.text_color());
+            doc.view.bar_tip = Some(text.clone());
+            bubble(ui, id.with("vbar-tip"), bar, &text, p.y);
+        }
+    } else if let Some(p) = r.hover_pos() {
+        // A mark of the bar is the only thing on it a person can aim at, and its color says which
+        // of the four kinds it is and nothing else. So a pointer come to rest near one is told what
+        // that row holds, which is what the marks are for. Pressing is another question, and the
+        // thumb answers it by holding its place rather than going to the mark under it.
+        if let Some(text) = read_out(doc, bar, p.y) {
+            doc.view.bar_tip = Some(text.clone());
+            bubble(ui, id.with("vbar-tip"), bar, &text, p.y);
         }
     }
+}
+
+/// The row of the bar the pointer `at` is on: a row of marks is painted one pixel tall from the
+/// track's own top, and the rows past its ends belong to whichever row holds them.
+fn bar_row(rows: usize, top: f32, at: f32) -> usize {
+    ((at - top).max(0.0) as usize).min(rows.saturating_sub(1))
+}
+
+/// Where a press on the bar at `at` goes when the bar holds a mark near it: the first byte marked
+/// in the nearest marked row, as a fraction of the file the track stands for, which is the place
+/// the thumb's top is asked for. `None` says no row near the pointer holds anything, which leaves
+/// the press to the track's own business.
+fn hit_frac(m: &ScrollMarks, bar: Rect, at: f32, start: u64, len: u64) -> Option<f64> {
+    let (_, off) = m.snap(bar_row(m.rows.len(), bar.top(), at))?;
+    Some(((off.saturating_sub(start)) as f64 / len.max(1) as f64).clamp(0.0, 1.0))
+}
+
+/// What the bar has to say for the pixel `at` is on: each kind of mark in the row nearest it, with
+/// how many fell there, and the line the first of them sits on. `None` for a stretch of track the
+/// document has marked nothing in, which leaves a hovering pointer to say nothing.
+fn read_out(doc: &Document, bar: Rect, at: f32) -> Option<String> {
+    use crate::app::i18n::tr;
+    let m = &doc.view.scroll_marks;
+    let (row, off) = m.snap(bar_row(m.rows.len(), bar.top(), at))?;
+    let bits = m.rows[row];
+    let lanes = [
+        (MARK_FOUND, &m.found, "{n} matches"),
+        (MARK_FILTER, &m.kept, "{n} lines"),
+        (MARK_BOOKMARK, &m.book, "{n} bookmarks"),
+        (MARK_DIFF, &m.chan, "{n} changes"),
+    ];
+    let what = lanes
+        .iter()
+        .filter(|(bit, ..)| bits & *bit != 0)
+        .map(|&(_, lane, key)| {
+            tr(key).replace(
+                "{n}",
+                &crate::app::filter_panel::fmt_count(lane[row] as u64),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let (line, exact) = doc.buf.line_of(off);
+    Some(format!(
+        "{what} · {}Ln {}",
+        if exact { "" } else { "~" },
+        crate::app::filter_panel::fmt_count(line + 1)
+    ))
+}
+
+/// The label beside the bar that says what the pointer is on: `text` in a box left of the track and
+/// centred on `y`, worn on the Tooltip layer so that it clears the thumb and the marks painted over
+/// it, which a bar-local painter would bury.
+fn bubble(ui: &Ui, id: egui::Id, bar: Rect, text: &str, y: f32) {
+    let v = ui.visuals();
+    let tip = ui
+        .ctx()
+        .layer_painter(egui::LayerId::new(egui::Order::Tooltip, id));
+    let galley = tip.layout_no_wrap(
+        text.to_string(),
+        egui::FontId::proportional(13.0),
+        v.text_color(),
+    );
+    let at = pos2(
+        bar.left() - 12.0 - galley.size().x,
+        y - galley.size().y / 2.0,
+    );
+    tip.rect_filled(
+        Rect::from_min_size(at, galley.size()).expand(4.0),
+        4.0,
+        v.window_fill(),
+    );
+    tip.galley(at, galley, v.text_color());
 }
 
 /// Where things are in the document, one bit per kind for each pixel row of the scrollbar.
@@ -1928,6 +2001,13 @@ pub struct ScrollMarks {
     found: Vec<u16>,
     /// The kept lines of a filter on each row, likewise.
     kept: Vec<u16>,
+    /// The bookmarks on each row, counted for the read-out of a hover rather than for the paint.
+    book: Vec<u16>,
+    /// The changes on each row, likewise.
+    chan: Vec<u16>,
+    /// The first mark of each row, which is where a press near that row lands, or `u64::MAX` for a
+    /// row the bar says nothing about.
+    first: Vec<u64>,
 }
 
 pub const MARK_FOUND: u8 = 1;
@@ -1935,22 +2015,60 @@ pub const MARK_FILTER: u8 = 2;
 pub const MARK_BOOKMARK: u8 = 4;
 pub const MARK_DIFF: u8 = 8;
 
+/// How far from a press, in pixels of the bar, a mark still counts as the thing being aimed at: a
+/// row of the bar is a stretch of the file no one can aim at from the outside, so a press within a
+/// few rows of a mark was meant for it. Past this, the press is the track's own business.
+const MARK_NEAR: usize = 6;
+
 impl ScrollMarks {
     /// The kinds of marks currently on the bar (bitwise or of `MARK_*`).
     pub fn kinds(&self) -> u8 {
         self.rows.iter().fold(0, |a, &b| a | b)
     }
 
-    /// How many times a lane's mark fell on each row of the bar, which is what its colors are
-    /// scaled by. Only the two lanes that count anything have a histogram: the diff and bookmark
-    /// lanes mark places, so their lane reads empty.
+    /// How many times a lane's mark fell on each row of the bar. Only the two counted lanes are
+    /// painted by their weight: the bookmark and change lanes mark places, so their counts are for
+    /// the read-out of a hover, which says what is there rather than how crowded it is.
     pub fn lane(&self, mark: u8) -> &[u16] {
         match mark {
             MARK_FOUND => &self.found,
             MARK_FILTER => &self.kept,
+            MARK_BOOKMARK => &self.book,
+            MARK_DIFF => &self.chan,
             _ => &[],
         }
     }
+
+    /// The mark a press on pixel row `row` should land on: the nearest row within `MARK_NEAR` that
+    /// holds anything, and the first byte marked there. `None` when the rows about the press hold
+    /// nothing, which leaves the press to the track's own answer.
+    pub fn snap(&self, row: usize) -> Option<(usize, u64)> {
+        let last = self.first.len().checked_sub(1)?;
+        let lo = row.saturating_sub(MARK_NEAR);
+        let hi = (row + MARK_NEAR).min(last);
+        // Nearest first, and of two rows the same distance, the earlier: a press between a bookmark
+        // and the match after it reads as the file above it, which is where the eye already is.
+        let best = (lo..=hi)
+            .filter(|&i| self.first[i] != u64::MAX)
+            .min_by_key(|&i| (i.abs_diff(row), i))?;
+        Some((best, self.first[best]))
+    }
+}
+
+/// The row of a bar of `h` pixels that the byte `off` of a file `len` long falls on, which is the
+/// one place the bar's own geometry is turned into a row and back.
+fn bin(off: u64, len: u64, h: u32) -> usize {
+    ((off as f64 / len.max(1) as f64) * h as f64)
+        .min(h as f64 - 1.0)
+        .max(0.0) as usize
+}
+
+/// Books one mark of `bit` against row `at` of the bar: the row knows what kinds it holds and how
+/// many of this one, and keeps the earliest byte marked on it as the place a press there goes to.
+fn put(rows: &mut [u8], lane: &mut [u16], first: &mut [u64], at: usize, off: u64, bit: u8) {
+    rows[at] |= bit;
+    lane[at] = lane[at].saturating_add(1);
+    first[at] = first[at].min(off);
 }
 
 /// How bright a row of a lane is painted for how much it holds, against the fullest row of the
@@ -1992,24 +2110,26 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
             rows: vec![0; h as usize],
             found: vec![0; h as usize],
             kept: vec![0; h as usize],
+            book: vec![0; h as usize],
+            chan: vec![0; h as usize],
+            first: vec![u64::MAX; h as usize],
             ..Default::default()
         };
         m.other = other;
-        let row = |off: u64| ((off as f64 / len as f64) * h as f64).min(h as f64 - 1.0) as usize;
         for &b in &doc.bookmarks {
-            m.rows[row(b)] |= MARK_BOOKMARK;
+            let at = bin(b, len, h);
+            put(&mut m.rows, &mut m.book, &mut m.first, at, b, MARK_BOOKMARK);
         }
         for &d in &doc.diff_marks {
-            m.rows[row(d)] |= MARK_DIFF;
+            let at = bin(d, len, h);
+            put(&mut m.rows, &mut m.chan, &mut m.first, at, d, MARK_DIFF);
         }
     }
-    let row = |off: u64| ((off as f64 / len as f64) * h as f64).min(h as f64 - 1.0) as usize;
     if let Some(r) = results {
         let g = r.data.lock().unwrap();
         for &(s, _) in &g.matches[m.results_done.min(g.matches.len())..] {
-            let at = row(s);
-            m.rows[at] |= MARK_FOUND;
-            m.found[at] = m.found[at].saturating_add(1);
+            let at = bin(s, len, h);
+            put(&mut m.rows, &mut m.found, &mut m.first, at, s, MARK_FOUND);
         }
         m.results_done = g.matches.len();
     }
@@ -2018,9 +2138,8 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
         let from = m.filter_done.min(g.lines.len());
         for (i, &s) in g.lines[from..].iter().enumerate() {
             if !g.is_context(from + i) {
-                let at = row(s);
-                m.rows[at] |= MARK_FILTER;
-                m.kept[at] = m.kept[at].saturating_add(1);
+                let at = bin(s, len, h);
+                put(&mut m.rows, &mut m.kept, &mut m.first, at, s, MARK_FILTER);
             }
         }
         m.filter_done = g.lines.len();
@@ -2157,7 +2276,8 @@ fn horizontal_scrollbar(
     painter.rect_filled(thumb, 4.0, color);
     let frac = (doc.view.scroll_x / max_scroll).clamp(0.0, 1.0) as f64;
     let at = r.interact_pointer_pos().map(|p| p.x);
-    let to = super::scrollbar::thumb_drag(ui, &r, at, (bar.left(), track_w), (x, thumb_w), frac);
+    let to =
+        super::scrollbar::thumb_drag(ui, &r, at, (bar.left(), track_w), (x, thumb_w), frac, None);
     if let Some(f) = to {
         doc.view.scroll_x = f as f32 * max_scroll;
     }
@@ -3377,7 +3497,8 @@ fn ensure_caret_visible(
 #[cfg(test)]
 mod tests {
     use super::{
-        density, edge_cells, pos2, shows_viewport, thumb_geometry, within, Color32, Document, Rect,
+        bin, density, edge_cells, hit_frac, pos2, put, shows_viewport, thumb_geometry, within,
+        Color32, Document, Rect, ScrollMarks, MARK_BOOKMARK, MARK_FOUND,
     };
 
     #[test]
@@ -3443,6 +3564,96 @@ mod tests {
         assert_eq!(density(2, 2), 1.0);
         // A row whose count the bar cannot hold any more of is still the fullest row there is.
         assert!((density(u16::MAX, u16::MAX) - 1.0).abs() < 1e-6);
+    }
+
+    /// A bar `h` pixels tall holding marks at the given (row, byte) places and nothing else.
+    fn marks(h: usize, where_: &[(usize, u64)]) -> ScrollMarks {
+        let mut m = ScrollMarks {
+            rows: vec![0; h],
+            found: vec![0; h],
+            kept: vec![0; h],
+            book: vec![0; h],
+            chan: vec![0; h],
+            first: vec![u64::MAX; h],
+            ..Default::default()
+        };
+        for &(at, off) in where_ {
+            put(&mut m.rows, &mut m.found, &mut m.first, at, off, MARK_FOUND);
+        }
+        m
+    }
+
+    #[test]
+    fn every_byte_of_the_file_lands_on_a_row_the_bar_has() {
+        // The ends of the file, where a rounding goes off the edge, and nothing between them left
+        // above the last row or below the first.
+        assert_eq!(bin(0, 1000, 20), 0);
+        assert_eq!(bin(999, 1000, 20), 19);
+        assert_eq!(bin(1000, 1000, 20), 19);
+        // Rows go up with the file, and a bar of one pixel still answers for the whole of it.
+        assert!(bin(100, 1000, 20) < bin(900, 1000, 20));
+        assert_eq!(bin(700, 1000, 1), 0);
+        // A file of nothing at all has one row too, which is where its marks would be.
+        assert_eq!(bin(0, 0, 20), 0);
+    }
+
+    #[test]
+    fn a_press_on_the_bar_lands_on_the_mark_nearest_it() {
+        // Two rows of a twenty-row bar say anything: one at the third, one at the tenth.
+        let m = marks(20, &[(3, 400), (10, 900)]);
+        assert_eq!(m.snap(3), Some((3, 400)));
+        // Short of both, and past the end of the bar, there is nothing to aim at but the nearer.
+        assert_eq!(m.snap(0), Some((3, 400)));
+        // The row between them belongs to whichever it is closer to, and six rows off still counts.
+        assert_eq!(m.snap(6), Some((3, 400)));
+        assert_eq!(m.snap(7), Some((10, 900)));
+        assert_eq!(m.snap(16), Some((10, 900)));
+        // Past six rows away, the press is the track's own business, as it was before the bar knew
+        // anything: a mark at either end of a million-line file is not what a middle press meant.
+        assert_eq!(m.snap(17), None);
+        // A press between two marks as far apart as the window is wide takes the earlier, which is
+        // the part of the file the eye has already been through.
+        assert_eq!(marks(20, &[(3, 400), (9, 900)]).snap(6), Some((3, 400)));
+        // A bar with nothing on it answers nothing, and an empty one does not even have a row.
+        assert_eq!(marks(20, &[]).snap(9), None);
+        assert_eq!(marks(0, &[]).snap(9), None);
+    }
+
+    #[test]
+    fn a_crowded_row_lands_on_the_earliest_mark_it_holds() {
+        let mut m = marks(20, &[(3, 900)]);
+        // Find All streams: a match before the one already painted arrives after it did.
+        put(&mut m.rows, &mut m.found, &mut m.first, 3, 400, MARK_FOUND);
+        assert_eq!(m.snap(3), Some((3, 400)));
+        assert_eq!(m.lane(MARK_FOUND)[3], 2);
+        // The row knows both kinds and counts them apart, which is what a hover reads out.
+        put(
+            &mut m.rows,
+            &mut m.book,
+            &mut m.first,
+            3,
+            700,
+            MARK_BOOKMARK,
+        );
+        assert_eq!(m.lane(MARK_BOOKMARK)[3], 1);
+        assert_eq!(m.lane(MARK_FOUND)[3], 2);
+        assert_eq!(m.snap(3), Some((3, 400)));
+    }
+
+    #[test]
+    fn a_press_takes_the_marks_row_from_the_bars_own_pixels() {
+        // A bar from 20 to 120, so each of its hundred rows is one pixel of it.
+        let bar = Rect::from_min_max(pos2(10.0, 20.0), pos2(24.0, 120.0));
+        let m = marks(100, &[(50, 5_000)]);
+        // Halfway down a ten kilobyte file is half of the way along it, which is what the press is
+        // asked for: the mark's own place, not the pixels the mark was painted a row above.
+        assert_eq!(hit_frac(&m, bar, 70.0, 0, 10_000), Some(0.5));
+        // Above the bar's top and below its bottom, the nearest row is still the only one there.
+        assert_eq!(hit_frac(&m, bar, 4.0, 0, 10_000), None);
+        assert_eq!(hit_frac(&m, bar, 500.0, 0, 10_000), None);
+        // The bar can stand for the part of a file the view is let to reach; a mark before that
+        // part sends the press to its start rather than below it.
+        assert_eq!(hit_frac(&m, bar, 70.0, 8_000, 2_000), Some(0.0));
     }
 
     /// The bar is where a search's marks are painted, and they go over the thumb, so the line

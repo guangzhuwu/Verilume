@@ -15,12 +15,14 @@ struct Grab {
 
 /// Where the thumb of the scroll bar `r` goes this frame, as a fraction of the way it can travel
 /// (0 at the start, 1 at the end), or `None` to leave the view where it is. `at` is the pointer
-/// along the track, `track` and `thumb` are (start, length) along it, and `frac` is where the
-/// thumb is now.
+/// along the track, `track` and `thumb` are (start, length) along it, `frac` is where the thumb is
+/// now, and `hit` is where a mark of the bar near the press stands, as a fraction too.
 ///
 /// A press on the thumb holds it where it was grabbed: a click changes nothing, and a drag moves
 /// it as far as the pointer moved (counted from where it was, so a huge file does not lose rows
-/// to rounding). A press on the track elsewhere puts the thumb's middle there.
+/// to rounding). A press on the track elsewhere puts the thumb's middle there — except where it
+/// was near a mark of the bar's own, which is what `hit` carries, because a mark is the only
+/// thing out there a person can be aiming at.
 pub(crate) fn thumb_drag(
     ui: &Ui,
     r: &Response,
@@ -28,6 +30,7 @@ pub(crate) fn thumb_drag(
     track: (f32, f32),
     thumb: (f32, f32),
     frac: f64,
+    hit: Option<f64>,
 ) -> Option<f64> {
     let id = r.id.with("thumb grab");
     let at = at.filter(|_| r.dragged() || r.is_pointer_button_down_on());
@@ -41,7 +44,7 @@ pub(crate) fn thumb_drag(
     } else {
         ui.data(|d| d.get_temp::<Grab>(id))
     };
-    let (grab, to) = step(prev, at, track, thumb, frac);
+    let (grab, to) = step(prev, at, track, thumb, frac, hit);
     ui.data_mut(|d| d.insert_temp(id, grab));
     to
 }
@@ -52,6 +55,7 @@ fn step(
     track: (f32, f32),
     thumb: (f32, f32),
     frac: f64,
+    hit: Option<f64>,
 ) -> (Grab, Option<f64>) {
     let room = (track.1 - thumb.1).max(1.0);
     match prev {
@@ -64,7 +68,10 @@ fn step(
             None,
         ),
         None => {
-            let f = ((at - track.0 - thumb.1 / 2.0) / room).clamp(0.0, 1.0) as f64;
+            // A mark near the press is the better answer than the pixels under it: between two
+            // marks, a bar of a million lines is all filler, and no one aims at filler.
+            let f = hit
+                .unwrap_or_else(|| ((at - track.0 - thumb.1 / 2.0) / room).clamp(0.0, 1.0) as f64);
             let grab = Grab {
                 from: at,
                 frac: f,
@@ -91,35 +98,63 @@ mod tests {
     #[test]
     fn a_click_on_the_thumb_leaves_the_view_where_it_is() {
         // Near the thumb's end, far from its middle: before, the view jumped by 40 pixels' worth.
-        let (g, to) = step(None, 290.0, TRACK, THUMB, 0.5);
+        let (g, to) = step(None, 290.0, TRACK, THUMB, 0.5, None);
         assert_eq!(to, None);
-        let (g, to) = step(Some(g), 290.0, TRACK, THUMB, 0.5);
+        let (g, to) = step(Some(g), 290.0, TRACK, THUMB, 0.5, None);
         assert_eq!(to, None);
         assert!(!g.moved);
     }
 
     #[test]
     fn a_drag_moves_the_thumb_as_far_as_the_pointer() {
-        let (g, _) = step(None, 290.0, TRACK, THUMB, 0.5);
-        let (g, to) = step(Some(g), 330.0, TRACK, THUMB, 0.5);
+        let (g, _) = step(None, 290.0, TRACK, THUMB, 0.5, None);
+        let (g, to) = step(Some(g), 330.0, TRACK, THUMB, 0.5, None);
         assert!(to.is_some_and(|f| (f - 0.6).abs() < 1e-6), "{to:?}");
         // Back where it was grabbed: back where the thumb was.
-        let (g, to) = step(Some(g), 290.0, TRACK, THUMB, 0.6);
+        let (g, to) = step(Some(g), 290.0, TRACK, THUMB, 0.6, None);
         assert_eq!(to, Some(0.5));
         // Not past either end.
-        let (g, to) = step(Some(g), 1000.0, TRACK, THUMB, 0.5);
+        let (g, to) = step(Some(g), 1000.0, TRACK, THUMB, 0.5, None);
         assert_eq!(to, Some(1.0));
-        let (_, to) = step(Some(g), -1000.0, TRACK, THUMB, 1.0);
+        let (_, to) = step(Some(g), -1000.0, TRACK, THUMB, 1.0, None);
         assert_eq!(to, Some(0.0));
     }
 
     #[test]
     fn a_press_on_the_track_puts_the_thumb_middle_there() {
-        let (g, to) = step(None, 450.0, TRACK, THUMB, 0.5);
+        let (g, to) = step(None, 450.0, TRACK, THUMB, 0.5, None);
         assert_eq!(to, Some(1.0));
-        let (_, to) = step(Some(g), 450.0, TRACK, THUMB, 1.0);
+        let (_, to) = step(Some(g), 450.0, TRACK, THUMB, 1.0, None);
         assert_eq!(to, None);
-        let (_, to) = step(None, 150.0, TRACK, THUMB, 0.5);
+        let (_, to) = step(None, 150.0, TRACK, THUMB, 0.5, None);
+        assert_eq!(to, Some(0.25));
+    }
+
+    #[test]
+    fn a_press_near_a_mark_of_the_bar_lands_on_the_mark() {
+        // The bar says a mark is at 0.2 of the way and near this press, whose own pixels would
+        // have put the thumb middle at 0.7 — most of the file away from the thing being aimed at.
+        let (g, to) = step(None, 330.0, TRACK, THUMB, 0.5, Some(0.2));
+        assert_eq!(to, Some(0.2));
+        // Where the thumb was grabbed, not where the mark is, is what the drag counts from.
+        let (_, to) = step(Some(g), 350.0, TRACK, THUMB, 0.2, Some(0.9));
+        assert!(to.is_some_and(|f| (f - 0.25).abs() < 1e-6), "{to:?}");
+    }
+
+    #[test]
+    fn a_press_on_the_thumb_ignores_the_mark_it_hides() {
+        // 250 is inside the thumb and would be the mark's own place: grabbing the thumb moves the
+        // view nowhere, however many marks are under it.
+        let (g, to) = step(None, 250.0, TRACK, THUMB, 0.5, Some(0.9));
+        assert_eq!(to, None);
+        assert_eq!(g.frac, 0.5);
+    }
+
+    #[test]
+    fn a_press_with_nothing_near_it_lands_where_it_was_pressed() {
+        // The bar can answer nothing for this press, so the track keeps its old meaning: the thumb
+        // middle comes to 150, which is a quarter of the way.
+        let (_, to) = step(None, 150.0, TRACK, THUMB, 0.5, None);
         assert_eq!(to, Some(0.25));
     }
 }

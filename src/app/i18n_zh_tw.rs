@@ -1846,6 +1846,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("{in} tokens in, {out} out", "輸入 {in} 個 token，輸出 {out} 個"),
     ("{n} bars", "{n} 個長條"),
     ("{n} bookmarks", "{n} 個書籤"),
+    ("{n} changes", "{n} 處更改"),
     ("{n} lines in the range", "範圍內有 {n} 行"),
     ("{n} lines to change", "{n} 行將被修改"),
     ("{n} lines to delete", "{n} 行將被刪除"),

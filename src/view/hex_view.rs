@@ -618,7 +618,8 @@ pub fn show(
         },
     );
     let at = r.interact_pointer_pos().map(|p| p.y);
-    let to = super::scrollbar::thumb_drag(ui, &r, at, (bar.top(), track), (ty, thumb_h), frac);
+    let to =
+        super::scrollbar::thumb_drag(ui, &r, at, (bar.top(), track), (ty, thumb_h), frac, None);
     if let Some(f) = to {
         doc.view.hex_top = (f * total_rows.saturating_sub(1) as f64) as u64;
     }

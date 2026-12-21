@@ -3826,6 +3826,163 @@ impl SelfTest {
             }),
         );
         s(
+            "scrollbar: a press near a mark lands on that mark",
+            Box::new(|app, c| {
+                let name = "hit-snap.txt";
+                // A hundred twenty thousand lines of filler, the one line carrying the term, and
+                // eighty thousand more after it. A row of the bar is a stretch of this file some
+                // thousand lines wide, so the bytes under a press in the middle of a row are
+                // nobody's mark: the bar knows where the matches are, and now the press gets one.
+                let (first, last) = (120_000usize, 80_000usize);
+                let (start, hit) = ((first * 17) as u64, (first * 17 + 11) as u64);
+                let bar = (
+                    app.search.query.clone(),
+                    app.search.invert,
+                    app.search.show_filter,
+                    app.search.fields,
+                );
+                let leave = |app: &mut BigTextApp| {
+                    let open = (0..app.docs.len()).find(|i| {
+                        app.docs[*i].path.as_deref().and_then(|p| p.file_name())
+                            == Some(std::ffi::OsStr::new(name))
+                    });
+                    if let Some(i) = open {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                    app.search.query = bar.0.clone();
+                    app.search.invert = bar.1;
+                    app.search.show_filter = bar.2;
+                    app.search.fields = bar.3;
+                };
+                if c.first() {
+                    let mut fixture = String::new();
+                    for _ in 0..first {
+                        fixture.push_str("0123456789abcdef\n");
+                    }
+                    fixture.push_str("0123456789 needle in the middle of the line\n");
+                    for _ in 0..last {
+                        fixture.push_str("0123456789abcdef\n");
+                    }
+                    std::fs::write(c.file(name), fixture).ok();
+                    app.open_path(c.file(name));
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                // Given up on before the harness calls a waiting step timed out, so that the giving
+                // up is this step's own and its file is closed by then.
+                let late = c.waited() > Duration::from_secs(12);
+                if !wait_ready(app) {
+                    return if late {
+                        leave(app);
+                        Step::Fail(format!("mark {}: the file never came ready", c.mark))
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let searched = doc(app)
+                    .results
+                    .as_ref()
+                    .is_some_and(|r| r.data.lock().unwrap().done);
+                if c.mark == 1 {
+                    app.search.query = bigtext::search::Query {
+                        pattern: "needle".into(),
+                        ..Default::default()
+                    };
+                    app.find_all();
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    if !searched {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the press search never finished".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    // A frame more, so the bar has taken the whole list of matches into its rows.
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                let Some(track) = doc(app).view.bar_rect.filter(|r| r.height() > 120.0) else {
+                    return if late {
+                        leave(app);
+                        Step::Fail(format!("mark {}: the bar was never painted", c.mark))
+                    } else {
+                        Step::Wait
+                    };
+                };
+                let at = |f: f32| {
+                    Pos2::new(
+                        track.left() + track.width() / 2.0,
+                        track.top() + f * track.height(),
+                    )
+                };
+                // The pixel the mark of the search is painted on, and one with nothing on it.
+                let on = at((hit as f64 / doc(app).buf.len().max(1) as f64) as f32);
+                if c.mark == 3 {
+                    doc(app).view.top = 0;
+                    c.click(on, NONE);
+                    c.mark = 4;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 4 {
+                    let top = doc(app).view.top;
+                    if top != start {
+                        leave(app);
+                        return check(
+                            false,
+                            format!("a press on the mark went to byte {top}, not {start}"),
+                        );
+                    }
+                    // Thirty per cent of the way down is a hundred rows from the mark's row, which
+                    // is no mark to answer to: the track keeps its own old answer there.
+                    doc(app).view.top = 0;
+                    c.click(at(0.30), NONE);
+                    c.mark = 5;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 5 {
+                    let (top, said) = (doc(app).view.top, doc(app).view.bar_tip.clone());
+                    if top == 0 || top >= start {
+                        leave(app);
+                        return check(false, format!("a press off the marks went to {top}"));
+                    }
+                    if said.is_some() {
+                        leave(app);
+                        return check(false, format!("a row with no mark read out {said:?}"));
+                    }
+                    // The pointer come to rest on a mark, without pressing: the bar is asked what
+                    // it holds, and the answer carries the line the mark sits on.
+                    c.event(Event::PointerMoved(on), NONE);
+                    c.mark = 6;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                let said = doc(app).view.bar_tip.clone();
+                // Which kind of mark it is comes before the line, and "Ln" is the line's own token
+                // in every language: a read-out that lost what a row is a mark of has an empty
+                // head, while the line number alone would still look like an answer.
+                let names_a_kind = said.as_deref().is_some_and(|s| {
+                    let head = s.split('·').next().unwrap_or_default();
+                    !head.trim().is_empty()
+                        && !head.contains("Ln")
+                        && head.chars().any(|c| c.is_ascii_digit())
+                });
+                leave(app);
+                check(
+                    names_a_kind && said.as_deref().is_some_and(|s| s.contains("120,001")),
+                    format!("the mark of the search read out {said:?}"),
+                )
+            }),
+        );
+        s(
             "replace all with the case markers of a replacement",
             Box::new(|app, c| {
                 // The sweep is built from what the find bar holds, so this is where the markers are

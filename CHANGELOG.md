@@ -7,6 +7,21 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **The scroll bar answers a press aimed at one of its marks**: the rows a Find All, a filter, a
+  bookmark or a compared difference paints on the bar of a text file are the only things on it worth
+  aiming at, and until now a press went to the pixels under the pointer wherever those were. Within
+  6 pixels of a mark the press goes to the mark, because between two of them a bar over a million
+  lines is all filler; a mark the thumb hides does not pull a press out of the thumb, and a press
+  beyond the window keeps the track's old answer of bringing the thumb's middle to the pointer. A
+  drag still moves as far as the pointer moved, counted from where the thumb was taken, so a snap
+  cannot eat a row of a huge file. A pointer come to rest near a mark is told what the row holds —
+  how many of each of the four kinds fell there and the line the first of them sits on — in a bubble
+  left of the track, which is where the drag's own `Ln` label is worn, so the bar says one thing at
+  a time. The hex and table bars, which hold no marks of their own, are unchanged. The new text is
+  in all 9 languages; 7 unit tests and a self-test step cover the window and its tie, the mark under
+  the thumb, the row that counts the four kinds apart, the bar's own pixels, and a press that lands
+  on a needle 120,001 lines into a file.
+
 - **Replace keeps the case of the text it found** (the **Keep case** row beside the replacement box,
   the same ask in Replace in files and the pair list window, and `bigtext-cli replace -k`): a
   replacement can wear the case of the match it answers instead of the case it was typed in, which

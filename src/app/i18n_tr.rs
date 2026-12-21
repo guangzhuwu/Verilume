@@ -1849,6 +1849,7 @@ pub static TR: &[(&str, &str)] = &[
     ("{in} tokens in, {out} out", "{in} token girdi, {out} çıktı"),
     ("{n} bars", "{n} çubuk"),
     ("{n} bookmarks", "{n} yer imi"),
+    ("{n} changes", "{n} değişiklik"),
     ("{n} lines in the range", "aralıkta {n} satır"),
     ("{n} lines to change", "değişecek {n} satır"),
     ("{n} lines to delete", "silinecek {n} satır"),
