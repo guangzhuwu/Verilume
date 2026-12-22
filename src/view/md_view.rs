@@ -277,6 +277,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
     }
     if lines.is_empty() {
         doc.view.md_painted.clear();
+        doc.view.md_links.clear();
         note(
             ui,
             area,
@@ -294,6 +295,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
 
     let mut y = area.top() + PAD * 0.4;
     let mut hits: Vec<Hit> = Vec::new();
+    let mut links: Vec<(Rect, String)> = Vec::new();
     let mut painted: Vec<(String, &'static str)> = Vec::new();
     for line in &lines {
         let f = face(line, &prop, &mono, row_h, &look);
@@ -311,8 +313,10 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
                     .hline(x..=right, y + row_h * 0.4, Stroke::new(1.0, look.rule));
                 row_h
             }
-            Kind::Head | Kind::Row => paint_cells(ui, line, &f, x, y, right, cell_w, &look),
-            _ => paint_words(ui, line, &f, x, y, right, &look, &mut hits),
+            Kind::Head | Kind::Row => {
+                paint_cells(ui, line, &f, x, y, right, cell_w, &look, &mut links)
+            }
+            _ => paint_words(ui, line, &f, x, y, right, &look, &mut hits, &mut links),
         };
         if matches!(line.kind, Kind::Quote) {
             ui.painter().vline(
@@ -328,11 +332,30 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
         y += h + 1.0;
     }
     doc.view.md_painted = painted;
+    doc.view.md_links = links;
 
     if !split {
         bar(ui, doc, &resp, area, &blocks, &lines, &look);
         scroll(ui, &resp, doc, row_h);
-        press(doc, &resp, &hits);
+        // Cloned: the frame acts on the answer, and `press` needs the document it came from.
+        let hit = resp
+            .hover_pos()
+            .and_then(|p| link_at(&doc.view.md_links, p).cloned());
+        match hit {
+            Some((rect, url)) => {
+                // The hand says the words lead somewhere and the notice says where, which is what a
+                // person reads before a file of theirs sends them off to another program.
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                let id = ui.id().with(("mdlink", url.as_str()));
+                ui.interact(rect, id, Sense::hover())
+                    .on_hover_text(url.as_str());
+                if resp.clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                }
+            }
+            // Anything else it stands on is the document's own words, where a click puts the caret.
+            None => press(doc, &resp, &hits),
+        }
     }
     if loading || error.is_some() || stale || blocks.capped {
         note(
@@ -431,6 +454,93 @@ fn face(line: &Line, prop: &FontId, mono: &FontId, row_h: f32, look: &Look) -> F
     f
 }
 
+/// The words of a line appended to the job it is set in, with their markup read off. A link's
+/// characters are noted by where they stand in the job, and that is what its place on the screen
+/// is found from once the words are laid out.
+fn append_spans(
+    job: &mut text::LayoutJob,
+    body: &str,
+    f: &Face,
+    look: &Look,
+    mono: bool,
+    runs: &mut Vec<(usize, usize, String)>,
+) {
+    let mut n = 0usize;
+    for span in markdown::inline(body) {
+        let words = span.text();
+        let link = matches!(span, Span::Link(_, _));
+        if let Span::Link(_, url) = &span {
+            runs.push((n, n + words.chars().count(), url.clone()));
+        }
+        n += words.chars().count();
+        let font_id = if mono && matches!(span, Span::Code(_)) {
+            FontId {
+                size: f.font.size,
+                family: FontFamily::Monospace,
+            }
+        } else {
+            f.font.clone()
+        };
+        job.append(
+            words,
+            0.0,
+            text::TextFormat {
+                font_id,
+                color: if link { look.link } else { f.color },
+                italics: f.italic || matches!(span, Span::Em(_)),
+                underline: if link {
+                    Stroke::new(0.6, look.link)
+                } else {
+                    Stroke::NONE
+                },
+                ..Default::default()
+            },
+        );
+    }
+}
+
+/// Where the characters `from..to` of a laid-out line stand, in the coordinates it was painted
+/// at: one rectangle per line it broke over, so a link that wraps can be clicked on either, and
+/// the blank end of a line stays what it is — the paragraph below it.
+fn span_rects(galley: &epaint::Galley, at: egui::Pos2, from: usize, to: usize) -> Vec<Rect> {
+    let mut out = Vec::new();
+    let mut before = 0usize;
+    for row in &galley.rows {
+        let end = before + row.glyphs.len();
+        if !row.glyphs.is_empty() && from < end && to > before {
+            let r = row.rect().translate(at.to_vec2());
+            let a = r.min.x + row.glyphs[from.max(before) - before].pos.x;
+            // The run's last character ends where the next one starts, or where the line does.
+            let b = row
+                .glyphs
+                .get(to.min(end) - before)
+                .map_or(r.max.x, |g| r.min.x + g.pos.x);
+            out.push(Rect::from_min_max(
+                pos2(a, r.min.y),
+                pos2(b.max(a + 1.0), r.max.y),
+            ));
+        }
+        before = end;
+    }
+    out
+}
+
+/// The link a pointer stands on, and which part. Only an address the system can show as a page
+/// answers: a rendered file is words a person wrote, not a program that may start one, so
+/// `javascript:` and the rest are painted as a link and left as ordinary words to a click,
+/// which puts the caret where the pointer is.
+pub(crate) fn link_at(links: &[(Rect, String)], pos: egui::Pos2) -> Option<&(Rect, String)> {
+    links
+        .iter()
+        .find(|(rect, url)| rect.contains(pos) && openable(url))
+}
+
+/// Whether clicking an address may hand it to another program.
+fn openable(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")
+}
+
 /// A line of running text, a heading, a quotation, a list item or a fence.
 #[allow(clippy::too_many_arguments)]
 fn paint_words(
@@ -442,6 +552,7 @@ fn paint_words(
     right: f32,
     look: &Look,
     hits: &mut Vec<Hit>,
+    links: &mut Vec<(Rect, String)>,
 ) -> f32 {
     let shown = line.shown();
     if shown.body.is_empty() {
@@ -453,38 +564,19 @@ fn paint_words(
     };
     // A fence's lines and a block's continuations are the file's own characters; only the line that
     // begins a block of words is read for the markup in it.
+    let mut runs: Vec<(usize, usize, String)> = Vec::new();
     if matches!(line.kind, Kind::Code) || !line.head {
         job.append(shown.body, 0.0, fmt(f.font.clone(), f.color));
     } else {
-        for span in markdown::inline(shown.body) {
-            let link = matches!(span, Span::Link(_, _));
-            let font = if matches!(span, Span::Code(_)) {
-                FontId {
-                    size: f.font.size,
-                    family: FontFamily::Monospace,
-                }
-            } else {
-                f.font.clone()
-            };
-            job.append(
-                span.text(),
-                0.0,
-                text::TextFormat {
-                    font_id: font,
-                    color: if link { look.link } else { f.color },
-                    italics: f.italic || matches!(span, Span::Em(_)),
-                    underline: if link {
-                        Stroke::new(0.6, look.link)
-                    } else {
-                        Stroke::NONE
-                    },
-                    ..Default::default()
-                },
-            );
-        }
+        append_spans(&mut job, shown.body, f, look, true, &mut runs);
     }
     let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
     let h = galley.size().y;
+    for (from, to, url) in &runs {
+        for rect in span_rects(&galley, pos2(x, y), *from, *to) {
+            links.push((rect, url.clone()));
+        }
+    }
     if let Some(bg) = f.bg {
         ui.painter().rect_filled(
             Rect::from_min_max(pos2(x - 6.0, y - 2.0), pos2(right, y + h + 2.0)),
@@ -527,6 +619,7 @@ fn paint_cells(
     right: f32,
     cell_w: f32,
     look: &Look,
+    links: &mut Vec<(Rect, String)>,
 ) -> f32 {
     let shown = line.shown();
     let row = cells(shown.body);
@@ -545,19 +638,14 @@ fn paint_cells(
             wrap: text::TextWrapping::wrap_at_width((to - at).max(24.0)),
             ..Default::default()
         };
-        for span in markdown::inline(cell) {
-            job.append(
-                span.text(),
-                0.0,
-                text::TextFormat {
-                    font_id: f.font.clone(),
-                    color: f.color,
-                    italics: f.italic,
-                    ..Default::default()
-                },
-            );
-        }
+        let mut runs: Vec<(usize, usize, String)> = Vec::new();
+        append_spans(&mut job, cell, f, look, false, &mut runs);
         let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+        for (from, to, url) in &runs {
+            for rect in span_rects(&galley, pos2(at, y), *from, *to) {
+                links.push((rect, url.clone()));
+            }
+        }
         h = h.max(galley.size().y);
         ui.painter().galley(pos2(at, y), galley, look.fg);
         if i + 1 < row.len() {
@@ -940,5 +1028,112 @@ mod tests {
         assert_eq!(kind_name(Kind::Code), "code");
         assert_eq!(kind_name(Kind::Rule), "rule");
         assert_eq!(kind_name(Kind::Para), "para");
+    }
+
+    /// A line set as the pane sets it, answered with the places its links were put. Kept out of the
+    /// pane because the answer comes from a laid-out galley, which a frame has and a test of one
+    /// piece of arithmetic does not need.
+    fn set(body: &str, width: f32) -> Vec<(Rect, String)> {
+        let ctx = egui::Context::default();
+        // The fonts a line is measured with exist only after a frame has been run, so an empty one
+        // is run first. It hands over the atlas of the fonts it made; nothing here draws it, so
+        // its deltas are put away on purpose, as egui asks before one is dropped.
+        let mut frame = ctx.run_ui(egui::RawInput::default(), |_| {});
+        frame.textures_delta.clear();
+        let look = Look::new(&egui::Visuals::dark());
+        let f = Face {
+            font: FontId::proportional(14.0),
+            color: look.fg,
+            gap: 0.0,
+            indent: 0.0,
+            bold: false,
+            italic: false,
+            bg: None,
+        };
+        let mut job = text::LayoutJob {
+            wrap: text::TextWrapping::wrap_at_width(width),
+            ..Default::default()
+        };
+        let mut runs = Vec::new();
+        append_spans(&mut job, body, &f, &look, true, &mut runs);
+        let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
+        let mut out = Vec::new();
+        for (from, to, url) in &runs {
+            for rect in span_rects(&galley, pos2(10.0, 20.0), *from, *to) {
+                out.push((rect, url.clone()));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_links_rectangle_covers_its_words_and_nothing_beside_them() {
+        let links = set(
+            "Read the [manual](https://bigtext.example/doc) first.",
+            400.0,
+        );
+        assert_eq!(links.len(), 1, "{links:?}");
+        let (rect, url) = &links[0];
+        assert_eq!(url, "https://bigtext.example/doc");
+        assert!(rect.width() > 10.0 && rect.height() > 5.0, "{rect:?}");
+        // The words before it are not part of it, nor is the pane's own margin.
+        assert!(rect.min.x > 10.0, "{rect:?}");
+        assert_eq!(
+            link_at(links.as_slice(), rect.center()).map(|(_, u)| u.as_str()),
+            Some("https://bigtext.example/doc")
+        );
+        assert!(link_at(&links, pos2(rect.min.x - 2.0, rect.center().y)).is_none());
+        assert!(link_at(&links, pos2(rect.center().x, rect.min.y - 2.0)).is_none());
+    }
+
+    #[test]
+    fn only_an_address_the_system_can_show_as_a_document_answers_a_click() {
+        // A rendered file is words somebody wrote, not a program, so an address that would run
+        // one is painted as a link and left to the caret when it is clicked.
+        for bad in [
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "file:///etc/passwd",
+            "#section-two",
+            "../elsewhere/doc.html",
+            "",
+        ] {
+            assert!(!openable(bad), "{bad} would reach the system");
+        }
+        for good in [
+            "http://x.example",
+            "https://x.example",
+            "mailto:me@x.example",
+            "HTTPS://X.EXAMPLE/A",
+        ] {
+            assert!(openable(good), "{good} is a document the system shows");
+        }
+        // The same refusal holds for the words as they were actually set, not only as a string.
+        let links = set("A [trap](javascript:alert(1)) inside the words.", 400.0);
+        assert_eq!(links.len(), 1, "{links:?}");
+        assert!(link_at(&links, links[0].0.center()).is_none());
+    }
+
+    #[test]
+    fn a_link_broken_over_two_lines_is_clickable_on_both_and_not_in_the_blank_end() {
+        let links = set(
+            "lead in [a long label that will not fit a narrow pane](https://x.example/a) tail",
+            120.0,
+        );
+        assert!(links.len() > 1, "its words never wrapped: {links:?}");
+        for (rect, url) in &links {
+            assert_eq!(url, "https://x.example/a");
+            assert_eq!(
+                link_at(&links, rect.center()).map(|(_, u)| u.as_str()),
+                Some("https://x.example/a"),
+                "{rect:?} is not clickable where it was set"
+            );
+        }
+        // The empty end of a line belongs to the line, not to the link that stopped there.
+        let first = links[0].0;
+        assert!(
+            link_at(&links, pos2(first.max.x + 40.0, first.center().y)).is_none(),
+            "{links:?}"
+        );
     }
 }

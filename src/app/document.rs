@@ -120,6 +120,9 @@ pub struct ViewState {
     /// What the Markdown rendering painted last frame: the first words of the blocks it set, with what
     /// each was read as (tests read it).
     pub md_painted: Vec<(String, &'static str)>,
+    /// Every link the rendering set last frame, with where clicking it goes. One entry per line its
+    /// words wrap over, so a label over two lines can be hit on either one (tests read it).
+    pub md_links: Vec<(egui::Rect, String)>,
     /// What the scroll bar said about the pointer last frame, or `None` when it said nothing.
     pub bar_tip: Option<String>,
     pub cell: egui::Vec2,
@@ -193,6 +196,7 @@ impl Default for ViewState {
             bar_rect: None,
             md_rect: None,
             md_painted: Vec::new(),
+            md_links: Vec::new(),
             bar_tip: None,
             cell: egui::Vec2::ZERO,
             scroll_marks: Default::default(),

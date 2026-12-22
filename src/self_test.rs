@@ -5796,6 +5796,185 @@ impl SelfTest {
             }),
         );
         s(
+            "Markdown preview: an address it paints stands where its words were set",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                use crate::view::md_view::link_at;
+                let want = "https://example.com";
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.first() {
+                    app.open_path(c.file("render.md"));
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        // The file may reach this step already rendered, so the row runs only
+                        // when the pane is not showing the document.
+                        if doc(app).md_mode != MdMode::Rendered {
+                            app.run(&ctx, Cmd::MarkdownPreview);
+                        }
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 if md_ready(app) && !doc(app).view.md_links.is_empty() => {
+                        let (area, links) =
+                            match (doc(app).view.md_rect, doc(app).view.md_links.clone()) {
+                                (Some(a), l) => (a, l),
+                                (None, _) => {
+                                    leave_md(app);
+                                    return Step::Fail("the pane left no place".into());
+                                }
+                            };
+                        // A part outside the pane is a place no pointer can reach, which is
+                        // what a line's offset without the pane's own is made of.
+                        let out = links
+                            .iter()
+                            .filter(|(r, _)| !area.contains_rect(*r))
+                            .count();
+                        if out != 0 {
+                            leave_md(app);
+                            return Step::Fail(format!(
+                                "{out} of {} outside {area:?}",
+                                links.len()
+                            ));
+                        }
+                        let Some(at) = links.iter().position(|(_, u)| u == want) else {
+                            let got: Vec<&str> = links.iter().map(|(_, u)| u.as_str()).collect();
+                            leave_md(app);
+                            return Step::Fail(format!("{want} is not among {got:?}"));
+                        };
+                        let rect = links[at].0;
+                        // The sentence's mark stands just after the address. A click on it is
+                        // a click on the file, which placed the caret before links answered.
+                        let spot = egui::pos2(rect.max.x + 6.0, rect.center().y);
+                        if link_at(&links, spot).is_some() {
+                            leave_md(app);
+                            return Step::Fail(format!("{spot:?} is still an address"));
+                        }
+                        c.mark_pos = Some(spot);
+                        c.click(spot, NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let Some(spot) = c.mark_pos else {
+                            leave_md(app);
+                            return Step::Fail("no click was made".into());
+                        };
+                        let (at, painted) = (doc(app).view.caret, doc(app).view.md_painted.len());
+                        // The paragraph's bytes are where a press on its words leaves the
+                        // caret. A click the address swallowed leaves it at the file's start.
+                        let lo = MD_DOC.find("Some ").unwrap_or(0) as u64;
+                        let hi = MD_DOC.find(").\n").unwrap_or(0) as u64 + 2;
+                        if (lo..=hi).contains(&at) {
+                            leave_md(app);
+                            return Step::Next;
+                        }
+                        leave_md(app);
+                        Step::Fail(format!(
+                            "caret {at} not in {lo}..={hi} clicked from {spot:?} {painted}"
+                        ))
+                    }
+                    _ if c.waited() > Duration::from_secs(12) => {
+                        let (mode, ready, links) = (
+                            doc(app).md_mode,
+                            md_ready(app),
+                            doc(app).view.md_links.len(),
+                        );
+                        leave_md(app);
+                        Step::Fail(format!(
+                            "step {} mode {mode:?} ready {ready} links {links}",
+                            c.mark
+                        ))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
+            "Markdown preview: a click on an address reaches the system",
+            Box::new(|app, c| {
+                if std::env::var_os("BIGTEXT_SELFTEST_OPENURL").is_none() {
+                    return Step::Skip("BIGTEXT_SELFTEST_OPENURL is not set".into());
+                }
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let want = "https://example.com";
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.first() {
+                    app.open_path(c.file("render.md"));
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if doc(app).md_mode != MdMode::Rendered {
+                            app.run(&ctx, Cmd::MarkdownPreview);
+                        }
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let (links, before) =
+                            (doc(app).view.md_links.clone(), doc(app).view.caret as f32);
+                        let Some(at) = links.iter().position(|(_, u)| u == want) else {
+                            return if md_ready(app) && c.waited() > Duration::from_secs(10) {
+                                leave_md(app);
+                                Step::Fail("the pane set no address to click".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        // An unchanged caret is the answer: the words did not take the press,
+                        // the address did, and the browser showing it is what a person looks for.
+                        c.mark_pos = Some(links[at].0.center());
+                        c.mark_size = egui::vec2(before, 0.0);
+                        Step::Wait
+                    }
+                    2 => {
+                        let Some(spot) = c.mark_pos else {
+                            leave_md(app);
+                            return Step::Fail("no address was found".into());
+                        };
+                        c.click(spot, NONE);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let (at, before) = (doc(app).view.caret, c.mark_size.x as u64);
+                        let mode = doc(app).md_mode;
+                        if mode != MdMode::Rendered {
+                            leave_md(app);
+                            return Step::Fail(format!("the pane left the rendering: {mode:?}"));
+                        }
+                        if at == before {
+                            leave_md(app);
+                            return Step::Next;
+                        }
+                        leave_md(app);
+                        Step::Fail(format!(
+                            "caret {before} went to {at}, so the words took the press"
+                        ))
+                    }
+                    _ if c.waited() > Duration::from_secs(12) => {
+                        leave_md(app);
+                        Step::Fail(format!("step {}", c.mark))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "Markdown preview: an edit in the source is read into the rendering once the typing stops",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

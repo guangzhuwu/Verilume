@@ -629,6 +629,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Ctrl+Alt+F2 | Add the line (or the selected lines) to the investigation case |
 | Ctrl+\\ | Split view |
 | Double / triple click | Select word / line |
+| Click an address (Markdown preview) | Opens http, https or mailto; other schemes place the caret |
 | Alt+drag, Shift+Alt+arrows | Column (block) selection |
 | Right click | Menu for the text, a line number, a table cell or a row number |
 | Right click (side bar) | Menu of the file or folder: New file / New folder, Cut, Copy, Duplicate, Paste, Rename, Move to the Recycle Bin |

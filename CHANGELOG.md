@@ -7,6 +7,15 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **A link in the Markdown preview leads somewhere you can go**: its label takes the hand cursor and
+  its address shows while the pointer stands on it, and a plain click hands an `http`, `https` or
+  `mailto` address to the system, which is what shows a web page and what writes a mail. An address
+  whose scheme would run something, or read a file the person did not mean to open — `javascript:`,
+  `data:`, `file:`, a `#heading` of its own page — is painted as a link all the same and answers a
+  click the way the words around it do,
+  because a rendered file is words somebody wrote rather than a program. A label that wraps is
+  clickable on every line it broke over, the blank end of a line still belongs to the paragraph, and
+  a link inside a table's cell is a link too instead of markup shown as words.
 - **A file of any size prints as the pages it would occupy on paper** (`bigtext-cli print FILE`,
   `bigtext --print`): a sheet named by `--paper A4|A3|A5|LETTER|LEGAL|TABLOID`, turned by
   `--landscape`, measured with `--margins MM` and `--font-size PT` — or with `--cols N` and
