@@ -275,7 +275,7 @@ impl BigTextApp {
             .as_deref()
             .map(file_name)
             .unwrap_or_else(|| "database".into());
-        let info = s.info.map(|i| i.text(&name));
+        let info = s.info.as_ref().map(|i| i.text(&name));
         let objects = s.objects.clone();
         egui::Window::new(tr("SQLite database"))
             .open(&mut open)

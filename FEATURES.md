@@ -911,7 +911,7 @@ keyboard shortcuts.
   default; a build without it says so when such a file opens.
 - **A SQLite database read as it is stored** (`bigtext-cli sqlite FILE [info | tables | rows
   TABLE]`): the file's own bytes, with no SQL run and no SQLite library linked in. `info` says the
-  page size, the reserved space, the encoding, how many pages the file has and what its schema
+  page size, the reserved space, the encoding, how many pages the database has and what its schema
   holds; `tables` writes every table, index, view and trigger as CSV with its root page, its own
   columns and its CREATE statement; `rows TABLE` writes that table's rows as CSV with a header,
   NULL empty, or as JSON Lines with `--format jsonl`, `--limit N` stopping at N rows. Column names
@@ -926,14 +926,21 @@ keyboard shortcuts.
   header naming a page size it does not have, a b-tree returning to a page it already read — is
   refused with what was found rather than looping or reading past the end of a map. A WITHOUT ROWID
   table, an index and a view have no rows to browse, which is said as the reason and not as a
-  failure; a `-wal` file beside the database is named by `info` and not read, because its rows are
-  not in this file. Exit code 1 when a table has no rows.
+  failure. A `-wal` file beside the database is read along with it, because a database that is open
+  somewhere else lags behind its own log: the rows, and often the whole schema, are in the log
+  alone, so a reader of the file sees an empty database. Only the frames a transaction finished are
+  used, since a frame names the size of the database it leaves and the ones that name no size belong
+  to a transaction that never ended, and the walk stops at a frame whose salts name an earlier round
+  of the log rather than this one; `info` says how many frames rewrote how many pages and how many
+  were left out. A log that is not one, or one written for pages of another size, is named with that
+  reason and the file is read alone. Exit code 1 when a table has no rows.
 - **The same database in a window** (File → SQLite database…, on a tab whose file is one): what its
   header says, then every table, index, view and trigger with the columns its CREATE TABLE declares
-  and the page its b-tree starts at. A click shows an object's statement; right-click a table for
-  its first 100 rows in a grid, for all of its rows as a table of its own, or to save them as CSV or
-  JSON Lines. A WITHOUT ROWID table, an index and a view stay in the list with the reason they have
-  no rows, their row actions greyed rather than hidden, and the file is only ever read.
+  and the page its b-tree starts at, a log beside the file counted into both. A click shows an
+  object's statement; right-click a table for its first 100 rows in a grid, for all of its rows as a
+  table of its own, or to save them as CSV or JSON Lines. A WITHOUT ROWID table, an index and a view
+  stay in the list with the reason they have no rows, their row actions greyed rather than hidden,
+  and nothing is written to the file or to its log.
 - **Convert**: a JSON array to JSON Lines and back, and logfmt (`key=value`) logs to a table
   (File → Convert data → Open log as table, `bigtext-cli convert`).
 - **Check JSON** (Search): strict checking of a JSON document or of JSON Lines line by line, with

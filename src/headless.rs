@@ -415,8 +415,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         with a header, NULL empty, or with --format jsonl as JSON Lines, NULL
         --limit N only the first N. Overflow pages are followed, so a value
         longer than a page comes back whole. A WITHOUT ROWID table, an index and
-        a view have no rows to read, and a -wal file beside it is named but not
-        read: its rows are not in this file. Exit code 1 when a table has none.
+        a view have no rows to read. A -wal file beside it is read as part of
+        the database, since rows a session committed may still be in the log
+        and not yet in the file; frames of a transaction that never finished
+        are left out, and info says how many of them there were. Exit code 1
+        when a table has none.
   values FIELD FILE [-o OUT]
         The values of a JSON Lines or logfmt (key=value) field with how many
         lines have each and their first and last time, as CSV, most frequent
@@ -8898,6 +8901,10 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
 mod tests {
     use super::*;
 
+    /// A database whose schema and committed rows are in the log beside it and not yet in the file.
+    const WAL: &[u8] = include_bytes!("../tests/sqlite/wal.sqlite");
+    const WAL_LOG: &[u8] = include_bytes!("../tests/sqlite/wal.sqlite-wal");
+
     fn run_args(args: &[&str]) -> (i32, String, String) {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -16583,18 +16590,35 @@ mod tests {
                 .starts_with("city,qty,price,note,tag\n撒"),
             "{o}"
         );
-        // The text encoding of the file is followed, and a -wal beside it is named, not read.
+        // The text encoding of the file is followed, and a log that is not one is named with the
+        // reason it was left alone rather than taken for an empty database.
         let u = d.path().join("utf16.sqlite");
         std::fs::write(&u, include_bytes!("../tests/sqlite/utf16.sqlite")).unwrap();
         let u = u.to_string_lossy().into_owned();
         let out = run_args(&["sqlite", &u, "rows", "greet"]).1;
         assert_eq!(out, "who,n\nNaomie,3\nBonjour à tous,4\n你好，世界,5\n");
         std::fs::write(d.path().join("utf16.sqlite-wal"), [7u8; 64]).unwrap();
+        let info = run_args(&["sqlite", &u, "info"]).1;
         assert!(
-            run_args(&["sqlite", &u, "info"])
-                .1
-                .contains("-wal file beside it"),
-            "a write-ahead log is not mentioned"
+            info.contains("-wal file beside it was not read") && info.contains("magic"),
+            "a log that is not one is not named: {info}"
+        );
+
+        // And a log that is one holds the rows the file has not, and the schema too, which the
+        // file's own page 1 never learned.
+        let w = d.path().join("wal.sqlite");
+        std::fs::write(&w, WAL).unwrap();
+        std::fs::write(w.with_extension("sqlite-wal"), WAL_LOG).unwrap();
+        let w = w.to_string_lossy().into_owned();
+        assert_eq!(
+            run_args(&["sqlite", &w, "rows", "readings"]).1,
+            "station,deg,taken\nbishkek,25,2026-06-01\ntallas,28,2026-06-01\n\
+             naryn,18.25,2026-06-01\n",
+        );
+        let info = run_args(&["sqlite", &w, "info"]).1;
+        assert!(
+            info.contains("-wal file beside it was read"),
+            "a write-ahead log is not read: {info}"
         );
     }
 

@@ -1271,30 +1271,36 @@ All notable changes to BigText. Each release on
   rows TABLE]`): the file's own bytes walked through its b-tree, no SQL run and no library linked.
   The reason is the file a person is handed rather than the file they made: a database from a
   phone, a browser profile, an app's cache, a copy of a production file, none of which arrives with
-  a client, and several of which arrive beside a `-wal` whose rows belong to a transaction nobody
-  committed yet. `info` answers what the header says — page size, reserved space, encoding, pages,
-  and each object of the schema with its root page — and names a write-ahead log instead of reading
-  one. `tables` writes the schema as CSV, one line per table, index, view and trigger, with the
-  columns of a table and the statement that made it. `rows TABLE` writes a table's rows as CSV, or
-  as JSON Lines with `--format jsonl`: the names from the CREATE TABLE, so a table widened by
-  `ALTER TABLE ... ADD COLUMN` reads with its later columns named; a record shorter than the table
+  a client, and most of which arrive beside a `-wal` that holds the pages the file has not been
+  given back yet. `info` answers what the header says — page size, reserved space, encoding, pages,
+  and each object of the schema with its root page — and reads the log beside it as part of the
+  database, since one still open somewhere else keeps its newest page 1, and so often its whole
+  schema, in the log; only the frames of transactions that finished are taken, and the rest are
+  counted and named rather than shown as rows. `tables` writes the schema as CSV, one line per
+  table, index, view and trigger, with the columns of a table and the statement that made it.
+  `rows TABLE` writes a table's rows as CSV, or as JSON Lines with `--format jsonl`: the names from
+  the CREATE TABLE, so a table widened by `ALTER TABLE ... ADD COLUMN` reads with its later columns
+  named; a record shorter than the table
   takes its column defaults; NULL is empty in CSV and `null` in JSON; a blob is hex, having no text
   to show. Overflow pages are followed, so a value longer than a page comes back whole, and an
   interior page is walked in key order, so rows arrive as rows rather than as the order their pages
   were written. The shapes that have no rows to browse — a WITHOUT ROWID table and an index, which
   key their rows in an index b-tree, and a view and a trigger, which store nothing — are refused
   with the reason, and a file that lies about itself is refused the same way rather than followed
-  past a map or into a cycle. Exit code 1 when a table holds no rows.
+  past a map or into a cycle — while a page 1 that was never written past its magic and its page
+  size, which is exactly what a log leaves behind it, is read out of the log rather than refused.
+  Exit code 1 when a table holds no rows.
 - **The database window reads the file a tab stands on** (File → SQLite database…): the same walk
   `bigtext-cli sqlite` does, in the interface. A database opened as text is a tab whose bytes are a
   file format, so the window says what the header says — pages, reserved space, encoding,
-  auto-vacuum, a `-wal` beside it — and lists each table, index, view and trigger with the columns
-  its CREATE TABLE declares and where its b-tree starts. Clicking one shows its statement;
+  auto-vacuum, and a `-wal` read beside it — and lists each table, index, view and trigger with the
+  columns its CREATE TABLE declares and where its b-tree starts. Clicking one shows its statement;
   right-clicking a table shows its first 100 rows in a grid, opens all of its rows as a table of
   their own, or saves them as CSV or JSON Lines. The shapes that store no rows to browse keep their
   place in the list and their reason, with the row actions greyed rather than hidden, because a
-  schema is read whole or not at all. The file is mapped read-only and nothing writes to it; the
-  rows go to a temporary CSV that opens as a read-only table, as a SQL dump's rows do.
+  schema is read whole or not at all. The file and its log are mapped read-only and nothing is
+  written to either; the rows go to a temporary CSV that opens as a read-only table, as a SQL dump's
+  rows do.
 ### Changed
 
 - **Find and Replace is a window** (#39), laid out like EmEditor's: the Find and Replace with

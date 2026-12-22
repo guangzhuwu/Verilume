@@ -336,6 +336,9 @@ const EVENTS_ARROW: &[u8] = include_bytes!("../tests/columnar/events.arrow");
 const SALES_SQLITE: &[u8] = include_bytes!("../tests/sqlite/sales.sqlite");
 const VACUUM_SQLITE: &[u8] = include_bytes!("../tests/sqlite/vacuum.sqlite");
 const UTF16_SQLITE: &[u8] = include_bytes!("../tests/sqlite/utf16.sqlite");
+/// A database whose own file is behind the log beside it, which holds its schema and its rows.
+const WAL_SQLITE: &[u8] = include_bytes!("../tests/sqlite/wal.sqlite");
+const WAL_SQLITE_WAL: &[u8] = include_bytes!("../tests/sqlite/wal.sqlite-wal");
 
 /// The tab titled `title`, once it has opened (or failed to).
 #[cfg(feature = "parquet")]
@@ -14421,6 +14424,8 @@ r-2
                         ("sales.sqlite", SALES_SQLITE),
                         ("vacuum.sqlite", VACUUM_SQLITE),
                         ("utf16.sqlite", UTF16_SQLITE),
+                        ("wal.sqlite", WAL_SQLITE),
+                        ("wal.sqlite-wal", WAL_SQLITE_WAL),
                     ] {
                         if let Err(e) = std::fs::write(c.file(n), b) {
                             return Step::Fail(format!("{n}: {e}"));
@@ -14527,6 +14532,25 @@ r-2
                         bad.push(format!("UTF-16 text read as {got:?}"));
                     }
                 }
+                // A database copied while it is open elsewhere is behind the log beside it, which
+                // holds its schema and its rows — and one frame of that log is a transaction that
+                // never ended, whose row the file does not have and the reader must not show.
+                if let Some(d) = open("wal.sqlite", &mut bad) {
+                    let i = d.info();
+                    if !matches!(i.wal, bigtext::sqlite::WalState::Read { .. }) {
+                        bad.push(format!("its log was not read: {:?}", i.wal));
+                    }
+                    let mut got: Vec<String> = Vec::new();
+                    if let Some(t) = d.find("readings").ok().flatten() {
+                        let _ = d.rows(t.root, None, &cancel, None, |r| {
+                            got.push(r.values[0].text());
+                            true
+                        });
+                    }
+                    if got != ["bishkek", "tallas", "naryn"] {
+                        bad.push(format!("the log's rows read as {got:?}"));
+                    }
+                }
                 check(bad.is_empty(), bad.join("; "))
             }),
         );
@@ -14560,7 +14584,11 @@ r-2
                     return Step::Wait;
                 }
                 let s = &app.sqlite;
-                let head = s.info.map(|i| i.text("browse.sqlite")).unwrap_or_default();
+                let head = s
+                    .info
+                    .as_ref()
+                    .map(|i| i.text("browse.sqlite"))
+                    .unwrap_or_default();
                 let notes: Vec<String> = s
                     .objects
                     .iter()

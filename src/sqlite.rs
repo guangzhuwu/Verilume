@@ -93,7 +93,7 @@ pub struct Row {
 }
 
 /// What the file says about itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Info {
     pub page_size: u32,
     pub reserved: u8,
@@ -107,8 +107,8 @@ pub struct Info {
     pub free_pages: u32,
     /// Whether the file holds ptrmap pages, which no b-tree pointer points at.
     pub ptrmap: bool,
-    /// Whether a `-wal` file beside it holds commits that this one does not.
-    pub wal: bool,
+    /// What the `-wal` file beside it turns out to be, which is the rows this one does not have.
+    pub wal: WalState,
 }
 
 impl Info {
@@ -148,8 +148,29 @@ impl Info {
                 self.claimed
             );
         }
-        if self.wal {
-            let _ = writeln!(s, "a -wal file beside it holds rows this one does not");
+        match &self.wal {
+            WalState::Absent => {}
+            WalState::Refused(why) => {
+                let _ = writeln!(s, "a -wal file beside it was not read: {why}");
+            }
+            WalState::Read {
+                frames,
+                pages,
+                held,
+                left,
+            } => {
+                let _ = writeln!(
+                    s,
+                    "a -wal file beside it was read: {frames} frame(s) rewrote {pages} page(s), \
+                     {held} page(s) in all"
+                );
+                if *left > 0 {
+                    let _ = writeln!(
+                        s,
+                        "{left} frame(s) of it belong to no transaction that finished"
+                    );
+                }
+            }
         }
         s
     }
@@ -205,6 +226,8 @@ pub struct Db {
     pages: u64,
     encoding: u8,
     info: Info,
+    /// The log beside the file, when reading it changed which pages the database has.
+    wal: Option<Wal>,
 }
 
 impl std::fmt::Debug for Db {
@@ -289,6 +312,253 @@ pub fn wal_path(path: &Path) -> PathBuf {
     PathBuf::from(p)
 }
 
+/// The bytes a write-ahead log opens with, and the bytes that open each of its frames.
+const WAL_HEADER: usize = 32;
+const WAL_FRAME: usize = 24;
+/// A log's magic, whose last bit says whether its checksums read their words little- or
+/// big-endian. The pair a frame stores is big-endian either way.
+const WAL_LE: u32 = 0x377f_0682;
+const WAL_BE: u32 = 0x377f_0683;
+/// The one log format there is.
+const WAL_VERSION: u32 = 3_007_000;
+
+/// What a log beside the database says the file is — which the file alone cannot say, because a
+/// checkpoint moves the log's pages into it and then writes the log again from the front, so
+/// between two checkpoints the newest rows live in the log and not in the file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WalState {
+    /// No log, or a log with no frames in it: the file is the whole database.
+    Absent,
+    /// A log that is not one. Its own header is what says so, so nothing in it can be told from
+    /// the bytes of an older log or of another database, and the file is read on its own — which is
+    /// what SQLite does with it too, starting the log over rather than trusting it.
+    Refused(String),
+    /// A log that was read. `frames` of its frames belong to a transaction that finished and
+    /// rewrote `pages` pages the file has older copies of; `held` is how many pages the database
+    /// has once the last of them commits, which is what a page number is checked against after
+    /// that. `left` counts the frames the log holds that no commit covers: the tail of a
+    /// transaction whose writer never finished, and anything past a frame that did not verify.
+    Read {
+        frames: usize,
+        pages: usize,
+        held: u64,
+        left: usize,
+    },
+}
+
+/// The pages a log rewrote, as offsets into its own bytes.
+///
+/// Only frames that a commit covers are in here: a frame of an unfinished transaction is a page the
+/// database never agreed to have. Of the frames that do, the last of a page wins, which is what a
+/// log appending one frame per write means. The bytes are mapped and not copied, the way the
+/// database file's are, because a log is a file and a copy of it is a second one on the heap.
+struct Wal {
+    map: Arc<Mmap>,
+    page: usize,
+    /// Where the content of the last committed frame for each page starts.
+    at: std::collections::HashMap<u32, usize>,
+    /// Frames a commit covers, frames that no commit reached, and the pages after the last commit.
+    frames: usize,
+    left: usize,
+    held: u64,
+}
+
+/// One word of a log, read the way its magic says words are read.
+fn wal_word(b: &[u8], le: bool) -> u32 {
+    let w = [b[0], b[1], b[2], b[3]];
+    if le {
+        u32::from_le_bytes(w)
+    } else {
+        u32::from_be_bytes(w)
+    }
+}
+
+/// SQLite's own running checksum over a whole number of word pairs: each sum takes a word of the
+/// bytes and the other's value, so a reader that has verified frames up to here can continue from
+/// the pair it ended with rather than read them again.
+fn cksum(le: bool, bytes: &[u8], mut s0: u32, mut s1: u32) -> (u32, u32) {
+    let mut at = 0;
+    while at + 8 <= bytes.len() {
+        let a = wal_word(&bytes[at..], le);
+        let c = wal_word(&bytes[at + 4..], le);
+        s0 = s0.wrapping_add(a).wrapping_add(s1);
+        s1 = s1.wrapping_add(c).wrapping_add(s0);
+        at += 8;
+    }
+    (s0, s1)
+}
+
+impl Wal {
+    /// The committed frames of `path`, which has to be a log written for pages of `page` bytes.
+    ///
+    /// The walk is SQLite's recovery: a frame belongs to this log if its salts are the header's and
+    /// its checksum is the one that follows the frame before it, and the log ends at the first
+    /// frame that is neither. That is not a corruption to report — a log is written forward and
+    /// reused from the front after a checkpoint, so what does not verify is either an older
+    /// incarnation of it or a frame half written by a process that stopped.
+    fn read(path: &Path, page: usize) -> io::Result<Wal> {
+        let file = std::fs::File::open(path)?;
+        if file.metadata()?.len() <= WAL_HEADER as u64 {
+            return Err(bad("it holds no frames"));
+        }
+        // SAFETY: the log is mapped read only and never written by us. If another program changes
+        // it under us the worst that follows is a frame that reads wrong, and a frame is checked
+        // against its own checksum before any page of it is used.
+        let map = unsafe { Mmap::map(&file) }?;
+        let map = Arc::new(map);
+        let b: &[u8] = &map;
+        let magic = be4(b, 0);
+        let le = match magic {
+            WAL_LE => true,
+            WAL_BE => false,
+            _ => {
+                return Err(bad(format!(
+                    "it does not begin with a write-ahead log's magic (found {:08x})",
+                    magic
+                )));
+            }
+        };
+        if be4(b, 4) != WAL_VERSION {
+            return Err(bad(format!(
+                "a log format of {} is not the {WAL_VERSION} that is written",
+                be4(b, 4)
+            )));
+        }
+        let size = be4(b, 8) as usize;
+        if size != page {
+            return Err(bad(format!(
+                "it was written for pages of {size} bytes, not the database's {page}"
+            )));
+        }
+        let (mut s0, mut s1) = cksum(le, &b[..24], 0, 0);
+        if (s0, s1) != (be4(b, 24), be4(b, 28)) {
+            return Err(bad("the checksum of its header is not what its bytes give"));
+        }
+        let step = WAL_FRAME + page;
+        let salt = &b[16..24];
+        let mut at = WAL_HEADER;
+        let mut pages = std::collections::HashMap::new();
+        // The frames since the last commit, which become pages only if a commit follows them.
+        let mut run: Vec<(u32, usize)> = Vec::new();
+        let mut walked = 0usize;
+        let mut held = 0u64;
+        while at + step <= b.len() {
+            let head = &b[at..at + WAL_FRAME];
+            let content = at + WAL_FRAME;
+            let (a, c) = cksum(le, &head[..8], s0, s1);
+            let (a, c) = cksum(le, &b[content..content + page], a, c);
+            if &head[8..16] != salt || (a, c) != (be4(head, 16), be4(head, 20)) {
+                break;
+            }
+            (s0, s1) = (a, c);
+            let no = be4(head, 0);
+            // A commit frame names the pages the database has once it lands, and a frame that names
+            // none is a write that no transaction finished. No database reaches 2^31 pages, so a
+            // count with the top bit set is not one this reader can use, and the rest of the field
+            // is the count.
+            let size = be4(head, 4) & 0x7fff_ffff;
+            if no == 0 {
+                break;
+            }
+            run.push((no, content));
+            walked += 1;
+            at += step;
+            if size != 0 {
+                held = u64::from(size);
+                pages.extend(run.drain(..));
+            }
+        }
+        // Frames of the file the walk never reached, which is one more than whole frames present
+        // whenever the last frame was only partly written.
+        let present = b.len().saturating_sub(WAL_HEADER).div_ceil(step);
+        Ok(Wal {
+            map,
+            page,
+            at: pages,
+            frames: walked - run.len(),
+            left: present - (walked - run.len()),
+            held,
+        })
+    }
+
+    fn state(&self) -> WalState {
+        WalState::Read {
+            frames: self.frames,
+            pages: self.at.len(),
+            held: self.held,
+            left: self.left,
+        }
+    }
+
+    /// The newest committed copy of page `no`, if the log has one.
+    fn page(&self, no: u32) -> Option<&[u8]> {
+        let at = *self.at.get(&no)?;
+        self.map.get(at..at + self.page)
+    }
+}
+
+/// What a database header says, which page 1 of the file carries and a log can carry a newer copy
+/// of. Every field here is one a record is decoded with, so which copy is the database's own is not
+/// a detail: text encoding and reserved space between them decide what the bytes of a row mean.
+struct Header {
+    page: usize,
+    reserved: u8,
+    encoding: u8,
+    format: u32,
+    free_pages: u32,
+    ptrmap: bool,
+    /// The size the header names, when the counter beside it matches the version written for it.
+    /// Without that match the count is one an older, smaller file left behind.
+    claimed: Option<u32>,
+}
+
+fn header(b: &[u8]) -> io::Result<Header> {
+    if b.len() < DB_HEADER {
+        return Err(bad("the file is too short to hold a database header"));
+    }
+    if &b[..16] != MAGIC {
+        return Err(bad("the file does not start with the SQLite magic string"));
+    }
+    let raw = be2(b, PAGE_SIZE);
+    // A page size of 1 is how 65536 is written, since 65536 does not fit in two bytes.
+    let page = if raw == 1 { 65536 } else { raw as usize };
+    if !page.is_power_of_two() || !(512..=65536).contains(&page) {
+        return Err(bad(format!(
+            "a page size of {raw} is not one SQLite writes (512 to 65536, a power of 2)"
+        )));
+    }
+    let reserved = b[RESERVED];
+    if reserved > 127 || (page - reserved as usize) < 480 {
+        return Err(bad(format!(
+            "{reserved} reserved bytes leave a page with less than the 480 usable bytes"
+        )));
+    }
+    // Zero for either of these is not a lie but an absence: the schema format "can be zero" for a
+    // database with no schema, and a page 1 that was never written past its magic and page size
+    // names no encoding either. WAL mode reaches that state routinely — the log holds the real page
+    // 1 until the first checkpoint moves it into the file — so the file is opened and the log, if
+    // there is one, is asked. UTF-8 is what a reader takes when nothing says otherwise.
+    let encoding = be4(b, ENCODING);
+    if !(0..=3).contains(&encoding) {
+        return Err(bad(format!(
+            "text encoding {encoding} is none of UTF-8, UTF-16LE or UTF-16BE"
+        )));
+    }
+    let format = be4(b, SCHEMA_FORMAT);
+    if !(0..=4).contains(&format) {
+        return Err(bad(format!("schema format {format} is newer than 4")));
+    }
+    Ok(Header {
+        page,
+        reserved,
+        encoding: encoding as u8,
+        format,
+        free_pages: be4(b, FREELIST + 4),
+        ptrmap: be4(b, LARGEST_ROOT) != 0,
+        claimed: (be4(b, COUNTER) == be4(b, VALID_FOR)).then(|| be4(b, IN_HEADER).max(1)),
+    })
+}
+
 impl Db {
     pub fn open(path: &Path) -> io::Result<Db> {
         let file = std::fs::File::open(path)?;
@@ -304,42 +574,14 @@ impl Db {
         // read is checked before it is used.
         let map = unsafe { Mmap::map(&file) }?;
         let mut db = Db::new(Arc::new(map))?;
-        db.info.wal = std::fs::metadata(wal_path(path)).is_ok_and(|m| m.len() > 32);
+        db.read_wal(&wal_path(path));
         Ok(db)
     }
 
     pub fn new(map: Arc<Mmap>) -> io::Result<Db> {
         let b: &[u8] = &map;
-        if b.len() < DB_HEADER {
-            return Err(bad("the file is too short to hold a database header"));
-        }
-        if &b[..16] != MAGIC {
-            return Err(bad("the file does not start with the SQLite magic string"));
-        }
-        let raw = be2(b, PAGE_SIZE);
-        // A page size of 1 is how 65536 is written, since 65536 does not fit in two bytes.
-        let page = if raw == 1 { 65536 } else { raw as usize };
-        if !page.is_power_of_two() || !(512..=65536).contains(&page) {
-            return Err(bad(format!(
-                "a page size of {raw} is not one SQLite writes (512 to 65536, a power of 2)"
-            )));
-        }
-        let reserved = b[RESERVED];
-        if reserved > 127 || (page - reserved as usize) < 480 {
-            return Err(bad(format!(
-                "{reserved} reserved bytes leave a page with less than the 480 usable bytes"
-            )));
-        }
-        let encoding = be4(b, ENCODING);
-        if !(1..=3).contains(&encoding) {
-            return Err(bad(format!(
-                "text encoding {encoding} is none of UTF-8, UTF-16LE or UTF-16BE"
-            )));
-        }
-        let format = be4(b, SCHEMA_FORMAT);
-        if !(1..=4).contains(&format) {
-            return Err(bad(format!("schema format {format} is newer than 4")));
-        }
+        let h = header(b)?;
+        let page = h.page;
         let lock = if b.len() as u64 > PENDING {
             (PENDING / page as u64) as u32 + 1
         } else {
@@ -350,33 +592,88 @@ impl Db {
         let len = b.len() / page - usize::from(lock != 0);
         Ok(Db {
             page,
-            usable: page - reserved as usize,
+            usable: page - h.reserved as usize,
             lock,
             pages: len as u64,
-            encoding: encoding as u8,
+            encoding: h.encoding,
             info: Info {
                 page_size: page as u32,
-                reserved,
-                encoding: encoding as u8,
+                reserved: h.reserved,
+                encoding: h.encoding,
                 pages: len as u64,
                 // The size in the header is only current when the change counter matches the
                 // number of transactions that the header was written for.
-                claimed: if be4(b, COUNTER) == be4(b, VALID_FOR) {
-                    be4(b, IN_HEADER).max(1) as u64
-                } else {
-                    len as u64
-                },
-                schema_format: format,
-                free_pages: be4(b, FREELIST + 4),
-                ptrmap: be4(b, LARGEST_ROOT) != 0,
-                wal: false,
+                claimed: u64::from(h.claimed.unwrap_or(len as u32)),
+                schema_format: h.format,
+                free_pages: h.free_pages,
+                ptrmap: h.ptrmap,
+                wal: WalState::Absent,
             },
+            wal: None,
             map,
         })
     }
 
+    /// Merge the log beside a database into the pages this reads, and say what the log turned out
+    /// to be.
+    ///
+    /// A database and its log are one state, and a reader that shows the file alone shows rows the
+    /// writer believes it committed, so the log is read before the first page is. A log that is not
+    /// one leaves the file as it stands, which is the whole answer for a database that was
+    /// checkpointed before it was copied.
+    fn read_wal(&mut self, path: &Path) {
+        if !std::fs::metadata(path).is_ok_and(|m| m.len() > WAL_HEADER as u64) {
+            return;
+        }
+        match Wal::read(path, self.page) {
+            Err(e) => self.info.wal = WalState::Refused(e.to_string()),
+            // Frames that no commit covers are not the database, and a log of none has no size to
+            // name, so the file keeps answering for the pages either way.
+            Ok(wal) if wal.held == 0 => self.info.wal = wal.state(),
+            Ok(wal) => match self.merge(&wal) {
+                Ok(state) => {
+                    self.info.wal = state;
+                    self.wal = Some(wal);
+                }
+                Err(why) => self.info.wal = WalState::Refused(why),
+            },
+        }
+    }
+
+    /// Take the log's newest pages for the database's, and the header it carries with them.
+    ///
+    /// A log's page 1 is the header as of the transaction that finished last, and the fields of
+    /// that header are what every record after it is decoded with. Keeping the file's older copy
+    /// while reading the log's rows turns those rows into noise that looks like data, so the merged
+    /// page 1 answers — and a log whose own page 1 is not a header is one this reader does not use.
+    fn merge(&mut self, wal: &Wal) -> Result<WalState, String> {
+        let state = wal.state();
+        self.pages = wal.held;
+        self.info.pages = wal.held;
+        let Some(b) = wal.page(1) else {
+            self.info.claimed = wal.held;
+            return Ok(state);
+        };
+        let h = header(b).map_err(|e| e.to_string())?;
+        if h.page != self.page {
+            return Err(format!(
+                "its page 1 says pages of {}, which its own header denies",
+                h.page
+            ));
+        }
+        self.usable = self.page - h.reserved as usize;
+        self.encoding = h.encoding;
+        self.info.reserved = h.reserved;
+        self.info.encoding = h.encoding;
+        self.info.schema_format = h.format;
+        self.info.free_pages = h.free_pages;
+        self.info.ptrmap = h.ptrmap;
+        self.info.claimed = h.claimed.map(u64::from).unwrap_or(wal.held);
+        Ok(state)
+    }
+
     pub fn info(&self) -> Info {
-        self.info
+        self.info.clone()
     }
 
     /// The pages the file holds, which is what a page number is checked against.
@@ -385,12 +682,20 @@ impl Db {
     }
 
     /// The bytes of a page: every page is whole, and page 1 carries the database header too.
+    ///
+    /// A log's copy comes first, because it is the page the last transaction left: the file holds
+    /// the same page from before the log was written, and showing it would show an older row.
     fn page(&self, no: u32) -> io::Result<&[u8]> {
         if no == 0 || u64::from(no) > self.pages {
             return Err(bad(format!(
                 "page {no} is outside the {} pages of the database",
                 self.pages
             )));
+        }
+        if let Some(wal) = &self.wal {
+            if let Some(b) = wal.page(no) {
+                return Ok(b);
+            }
         }
         let at = (no as usize - 1) * self.page
             + if self.lock != 0 && no >= self.lock {
@@ -962,6 +1267,24 @@ mod tests {
     const VACUUM: &[u8] = include_bytes!("../tests/sqlite/vacuum.sqlite");
     /// `PRAGMA encoding='UTF-16LE'`, which every text value of every record follows.
     const UTF16: &[u8] = include_bytes!("../tests/sqlite/utf16.sqlite");
+    /// A database one page long, written by `sqlite3` 3.54 at 1024-byte pages and copied out of a
+    /// directory while the session that wrote it still held the database, so that everything the
+    /// transactions committed is in the log beside it and nothing is in the file. The log's last
+    /// frame is one that no transaction finished. `tests/sqlite/README.md` keeps the recipe and the
+    /// answers `sqlite3` gives for them, which are the numbers these tests ask for.
+    const WAL: &[u8] = include_bytes!("../tests/sqlite/wal.sqlite");
+    const WAL_LOG: &[u8] = include_bytes!("../tests/sqlite/wal.sqlite-wal");
+
+    /// A database and a log written beside it, opened as one file is opened: by its own name, since
+    /// the name of a log is the name of the database with `-wal` on the end of it.
+    fn wal(bytes: &[u8], log: &[u8]) -> Db {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("t.sqlite");
+        std::fs::write(&path, bytes).unwrap();
+        std::fs::write(wal_path(&path), log).unwrap();
+        std::mem::forget(dir);
+        Db::open(&path).unwrap()
+    }
 
     /// A database of bytes: written out and mapped, as it is in use, because a map is of a file.
     fn db(bytes: &[u8]) -> Db {
@@ -1013,7 +1336,7 @@ mod tests {
         assert_eq!(i.pages, 64);
         assert_eq!(i.schema_format, 4);
         assert!(!i.ptrmap);
-        assert!(!i.wal);
+        assert_eq!(i.wal, WalState::Absent);
         assert_eq!(d.pages(), 64);
         let v = db(VACUUM);
         assert!(
@@ -1532,5 +1855,257 @@ mod tests {
         assert!(s.contains("auto-vacuum off"), "{s}");
         assert!(!s.contains("-wal"), "{s}");
         assert!(db(VACUUM).info().text("v").contains("auto-vacuum on"));
+    }
+
+    /// The rows of the fixture's one table, as the file and the log answer them together. Whole
+    /// floats are here as the integers they are stored as: "If the affinity of a column is REAL and
+    /// that column contains a value that can be converted to an integer without loss of information
+    /// ... then the column may be stored in the record as an integer", and this reader reports the
+    /// record, not what the declared type of the column would make of it.
+    fn readings(db: &Db) -> Vec<String> {
+        let root = db.find("readings").unwrap().expect("no such table").root;
+        take(db, root, |_| true)
+            .iter()
+            .map(|r| {
+                r.values
+                    .iter()
+                    .map(|v| v.text())
+                    .collect::<Vec<_>>()
+                    .join("|")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_wal_shows_rows_the_file_does_not_have() {
+        // The file alone is a database with one page and no table on it: every row the writer
+        // committed is in the log, and a reader that shows the file shows an empty database.
+        let only = db(WAL);
+        assert_eq!(only.info().wal, WalState::Absent);
+        assert_eq!(only.pages(), 1);
+        assert!(only.objects().unwrap().is_empty());
+
+        let d = wal(WAL, WAL_LOG);
+        let i = d.info();
+        assert_eq!(
+            i.wal,
+            WalState::Read {
+                frames: 6,
+                pages: 3,
+                held: 3,
+                left: 1
+            }
+        );
+        // Three pages, which is more than the file holds: the schema, the table and its index.
+        assert_eq!((d.pages(), i.pages, i.claimed), (3, 3, 3));
+        assert_eq!(
+            i.text("wal.sqlite"),
+            "wal.sqlite: SQLite database\n\
+             3 pages of 1024 bytes, 12 reserved, UTF-8\n\
+             schema format 4, 0 free page(s), auto-vacuum off\n\
+             a -wal file beside it was read: 6 frame(s) rewrote 3 page(s), 3 page(s) in all\n\
+             1 frame(s) of it belong to no transaction that finished\n",
+        );
+        let objects = d.objects().unwrap();
+        assert_eq!(
+            objects
+                .iter()
+                .map(|o| format!("{} {} root={}", o.kind, o.name, o.root))
+                .collect::<Vec<_>>()
+                .join(" / "),
+            "table readings root=2 / index ix_deg root=3",
+        );
+        // The UPDATE is in the log too, so the degree that comes back is the one the file has not.
+        assert_eq!(
+            readings(&d),
+            [
+                "bishkek|25|2026-06-01",
+                "tallas|28|2026-06-01",
+                "naryn|18.25|2026-06-01",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_frame_that_never_committed_is_not_the_database() {
+        let d = wal(WAL, WAL_LOG);
+        assert!(
+            !readings(&d).iter().any(|r| r.starts_with('B')),
+            "an unfinished transaction was read: {:?}",
+            readings(&d)
+        );
+
+        // The same log with the one thing a tail frame lacks: the size of the database after the
+        // commit, which is inside the frame's checksum and so has to be written again with it.
+        let step = WAL_FRAME + 1024;
+        let at = WAL_LOG.len() - step;
+        assert_eq!(
+            &WAL_LOG[at..at + 4],
+            &2u32.to_be_bytes(),
+            "the tail is not page 2"
+        );
+        let mut log = WAL_LOG.to_vec();
+        log[at + 4..at + 8].copy_from_slice(&3u32.to_be_bytes());
+        let (s0, s1) = (be4(&log, at - step + 16), be4(&log, at - step + 20));
+        let (a, c) = cksum(true, &log[at..at + 8], s0, s1);
+        let (a, c) = cksum(true, &log[at + WAL_FRAME..at + step], a, c);
+        log[at + 16..at + 20].copy_from_slice(&a.to_be_bytes());
+        log[at + 20..at + 24].copy_from_slice(&c.to_be_bytes());
+
+        // Which is the whole difference, and `sqlite3` answers the same for these bytes.
+        let d = wal(WAL, &log);
+        assert_eq!(
+            d.info().wal,
+            WalState::Read {
+                frames: 7,
+                pages: 3,
+                held: 3,
+                left: 0
+            }
+        );
+        assert_eq!(
+            readings(&d),
+            [
+                "Bishkek|25|2026-06-01",
+                "tallas|28|2026-06-01",
+                "naryn|18.25|2026-06-01",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_log_that_is_not_one_is_named_and_left_alone() {
+        // Bytes that are not a log at all, which is what an editor finds beside a database that was
+        // copied after its log was checkpointed and then written by something else.
+        let d = wal(WAL, &[7u8; 64]);
+        let why = match d.info().wal {
+            WalState::Refused(ref why) => why.clone(),
+            ref other => panic!("a log of junk was not refused: {other:?}"),
+        };
+        assert!(why.contains("magic"), "{why}");
+        assert!(
+            d.info().text("t").contains("was not read: "),
+            "{}",
+            d.info().text("t")
+        );
+        // Refused means the file reads on its own, which is the whole answer for it.
+        assert_eq!(d.pages(), 1);
+        assert!(d.objects().unwrap().is_empty());
+        assert_eq!(readings_len(&d), 0);
+
+        // A header whose own checksum is not what its bytes give is not a header to trust.
+        let mut log = WAL_LOG.to_vec();
+        log[12] ^= 0xff;
+        log[24] ^= 0xff;
+        assert!(matches!(
+            wal(WAL, &log).info().wal,
+            WalState::Refused(ref w) if w.contains("checksum")
+        ));
+
+        // A log written for another database's page size cannot describe this one.
+        let mut log = WAL_LOG.to_vec();
+        log[8..12].copy_from_slice(&4096u32.to_be_bytes());
+        assert!(matches!(
+            wal(WAL, &log).info().wal,
+            WalState::Refused(ref w) if w.contains("4096")
+        ));
+
+        // A format that is not the one there is, and a log with a header and no frames.
+        let mut log = WAL_LOG.to_vec();
+        log[4..8].copy_from_slice(&3_007_001u32.to_be_bytes());
+        assert!(matches!(
+            wal(WAL, &log).info().wal,
+            WalState::Refused(ref w) if w.contains("format")
+        ));
+        assert_eq!(
+            wal(WAL, &WAL_LOG[..WAL_HEADER]).info().wal,
+            WalState::Absent
+        );
+    }
+
+    #[test]
+    fn old_frames_of_a_reset_log_are_not_read() {
+        // A reset log writes new salts into its header, and a frame carries the salts of the log it
+        // was written into, so the pages an earlier round left on disk are not the database again.
+        // The salts sit outside the eight bytes a frame's own checksum covers, which is why this
+        // leaves a log whose header verifies and none of whose frames do.
+        let mut log = WAL_LOG.to_vec();
+        log[16] ^= 0x5a;
+        let (a, c) = cksum(true, &log[..24], 0, 0);
+        log[24..28].copy_from_slice(&a.to_be_bytes());
+        log[28..32].copy_from_slice(&c.to_be_bytes());
+        let d = wal(WAL, &log);
+        assert_eq!(
+            d.info().wal,
+            WalState::Read {
+                frames: 0,
+                pages: 0,
+                held: 0,
+                left: 7
+            }
+        );
+        // Nothing was applied, so the file is what there is: one page, no table, no rows.
+        assert_eq!(d.pages(), 1);
+        assert!(d.objects().unwrap().is_empty());
+        assert_eq!(readings_len(&d), 0);
+
+        // Here one frame's salts name a round that is not this log's, and its checksum still adds
+        // up: the table its predecessor made is there, and the rows written after it are not, which
+        // is what a walk that trusted the frame's checksum alone would show instead.
+        let mut log = WAL_LOG.to_vec();
+        log[WAL_HEADER + 2 * (WAL_FRAME + 1024) + 8] ^= 0x5a;
+        let d = wal(WAL, &log);
+        assert_eq!(
+            d.info().wal,
+            WalState::Read {
+                frames: 2,
+                pages: 2,
+                held: 2,
+                left: 5
+            }
+        );
+        assert_eq!(d.pages(), 2);
+        assert_eq!(d.objects().unwrap().len(), 1);
+        assert!(readings(&d).is_empty(), "a frame of another round was read");
+    }
+
+    #[test]
+    fn a_frame_cut_short_stops_where_the_log_ends() {
+        // A writer that stopped mid-frame leaves the page it was writing nowhere, and the frames
+        // before it stand: the last commit the log finished is still the database.
+        let step = WAL_FRAME + 1024;
+        let cut = WAL_HEADER + 5 * step + 10;
+        let d = wal(WAL, &WAL_LOG[..cut]);
+        assert_eq!(
+            d.info().wal,
+            WalState::Read {
+                frames: 4,
+                pages: 2,
+                held: 2,
+                left: 2
+            }
+        );
+        // Two pages now, so the index the schema names is past the end of the database and says so.
+        assert_eq!(d.pages(), 2);
+        let err = d
+            .rows(3, None, &CancelToken::new(), None, |_| true)
+            .unwrap_err();
+        assert!(err.to_string().contains("outside the 2 pages"), "{err}");
+        assert_eq!(
+            readings(&d),
+            [
+                "bishkek|25|2026-06-01",
+                "tallas|28|2026-06-01",
+                "naryn|18.25|2026-06-01",
+            ]
+        );
+    }
+
+    /// How many rows the fixture's table has, for a test that expects it not to be there.
+    fn readings_len(db: &Db) -> usize {
+        match db.find("readings") {
+            Ok(Some(o)) => take(db, o.root, |_| true).len(),
+            _ => 0,
+        }
     }
 }

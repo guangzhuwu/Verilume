@@ -85,7 +85,7 @@ bigtext-cli query FILE -q '.status >= 500 and .method = POST'   lines that meet 
 bigtext-cli report FILE [--urls | --minutes | --slow] [--top N]  web log: top URLs, 5xx per minute, slowest
 bigtext-cli redact FILE [-o OUT] [--ips] [--pattern RE]...    secrets and e-mails hidden, to share it
 bigtext-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] [-o OUT] [--out-dir DIR] [--format csv|jsonl]  SQL dump tables, a table's rows as CSV / JSON Lines
-bigtext-cli sqlite FILE [info | tables | rows TABLE] [-o OUT] [--format csv|jsonl] [--limit N]  a SQLite database's schema and rows, read without SQLite
+bigtext-cli sqlite FILE [info | tables | rows TABLE] [-o OUT] [--format csv|jsonl] [--limit N]  a SQLite database and the -wal beside it, read without SQLite
 bigtext-cli parquet FILE [--json]                              a Parquet / Arrow file's columns, statistics, row groups
 bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
 bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
