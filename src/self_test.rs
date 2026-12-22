@@ -6260,6 +6260,261 @@ impl SelfTest {
             }),
         );
         s(
+            "Markdown preview: a press on the pane's bar answers its mark",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let name = "big.md";
+                // The link of one section out of two thousand, which is a single hit in a file of
+                // half a megabyte: a row of the strip is several hundred bytes wide, so the mark
+                // owns its row and the rows about it are the track's own business.
+                let term = "example.com/1234";
+                let bar = (
+                    app.search.query.clone(),
+                    app.search.invert,
+                    app.search.show_filter,
+                    app.search.fields,
+                );
+                let leave = |app: &mut BigTextApp| {
+                    let open = (0..app.docs.len()).find(|i| {
+                        app.docs[*i].path.as_deref().and_then(|p| p.file_name())
+                            == Some(std::ffi::OsStr::new(name))
+                    });
+                    if let Some(i) = open {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                    app.search.query = bar.0.clone();
+                    app.search.invert = bar.1;
+                    app.search.show_filter = bar.2;
+                    app.search.fields = bar.3;
+                };
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.first() {
+                    app.open_path(c.file(name));
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if doc(app).md_mode != MdMode::Rendered {
+                            app.run(&ctx, Cmd::MarkdownPreview);
+                        }
+                        if doc(app).view.md_bar.is_none() {
+                            return if c.waited() > Duration::from_secs(10) {
+                                leave(app);
+                                Step::Fail("the rendering's bar painted no track".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        doc(app).view.md_bar_press = None;
+                        doc(app).set_caret(0, false);
+                        app.search.query.pattern = term.into();
+                        app.run(&ctx, Cmd::FindAll);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let done = doc(app)
+                            .results
+                            .as_ref()
+                            .is_some_and(|r| r.data.lock().unwrap().done);
+                        if !done {
+                            return if c.waited() > Duration::from_secs(20) {
+                                leave(app);
+                                Step::Fail("find all left no search to read".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // A frame more, so the strip has taken the hit into a row of its own.
+                        c.mark = 2;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    2 => {
+                        let (track, rows, len) = {
+                            let d = doc(app);
+                            (d.view.md_bar, d.view.md_bar_rows.clone(), d.buf.len())
+                        };
+                        let hits = doc(app).results.as_ref().map(|r| {
+                            let g = r.data.lock().unwrap();
+                            g.matches.iter().map(|&(s, _)| s).collect::<Vec<u64>>()
+                        });
+                        let (Some(track), Some(hits)) = (track, hits) else {
+                            return if c.waited() > Duration::from_secs(20) {
+                                leave(app);
+                                Step::Fail("no bar and no hits to press on".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        let Some(&hit) = hits.first() else {
+                            leave(app);
+                            return Step::Fail(format!("the find of {term} counted no hit at all"));
+                        };
+                        let h = track.height().max(1.0) as u32;
+                        let row = crate::view::text_view::bin(hit, len, h);
+                        // The lit rows are the search's and nothing else, so a press under the
+                        // below the hit's row be answered by that hit alone.
+                        if rows != [row] {
+                            leave(app);
+                            return Step::Fail(format!(
+                                "the one hit at row {row} lit {rows:?} of {h} rows"
+                            ));
+                        }
+                        if row + 9 >= h as usize {
+                            leave(app);
+                            return Step::Fail(format!(
+                                "the hit's row {row} has no room to aim at"
+                            ));
+                        }
+                        // Three pixels below the row the hit lights, which is what a press means
+                        // for that hit and which the bytes alone would answer several bytes later.
+                        let y = track.top() + row as f32 + 3.0;
+                        doc(app).view.top = 0;
+                        c.click(Pos2::new(track.left() + track.width() / 2.0, y), NONE);
+                        c.mark = 3;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    3 => {
+                        let (rec, top, len, bar) = {
+                            let d = doc(app);
+                            (d.view.md_bar_press, d.view.top, d.buf.len(), d.view.md_bar)
+                        };
+                        let hit = doc(app)
+                            .results
+                            .as_ref()
+                            .and_then(|r| r.data.lock().unwrap().matches.first().map(|&(s, _)| s));
+                        let (Some((pixel, mark, seam)), Some(hit), Some(track)) = (rec, hit, bar)
+                        else {
+                            leave(app);
+                            return Step::Fail("the bar or its hit went between the frames".into());
+                        };
+                        let Some(mark) = mark else {
+                            leave(app);
+                            return Step::Fail(format!(
+                                "a press near a lit row answered no mark: {pixel} {seam}"
+                            ));
+                        };
+                        // The press took the hit its row stands for over the byte the pixels named,
+                        // and the block it moved to is the one the mark opens, not the pixels' own.
+                        let h = track.height().max(1.0) as u32;
+                        let bin = |b: u64| crate::view::text_view::bin(b, len, h);
+                        let said = format!("pixels {pixel}, mark {mark}, block {seam}, top {top}");
+                        if mark != hit
+                            || pixel <= mark
+                            || bin(mark) == bin(pixel)
+                            || seam > hit
+                            || top != seam
+                            || top == 0
+                            || !md_anchored(app)
+                        {
+                            leave(app);
+                            return Step::Fail(format!("a press near the hit answered {said}"));
+                        }
+                        // A press out where the file marked nothing is the track's own business.
+                        let far = track.top() + track.height() * 0.9;
+                        doc(app).view.top = 0;
+                        c.click(Pos2::new(track.left() + track.width() / 2.0, far), NONE);
+                        c.mark = 4;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    4 => {
+                        let Some((pixel, mark, seam)) = doc(app).view.md_bar_press else {
+                            leave(app);
+                            return Step::Fail("a press on the track left no record".into());
+                        };
+                        let (tip, top, len) = (
+                            doc(app).view.bar_tip.clone(),
+                            doc(app).view.top,
+                            doc(app).buf.len(),
+                        );
+                        if mark.is_some() {
+                            leave(app);
+                            return check(
+                                false,
+                                format!("a row the file marked nothing answered {mark:?}"),
+                            );
+                        }
+                        // Away from the marks the strip keeps the meaning it always had: the pane
+                        // goes to the block the pixels name, a few per cent of the file from them.
+                        if top != seam || top == 0 || top.abs_diff(pixel) * 100 > len * 3 {
+                            leave(app);
+                            return check(
+                                false,
+                                format!("a press off the marks went to {top}, not near {pixel}"),
+                            );
+                        }
+                        if tip.is_some() {
+                            leave(app);
+                            return check(false, format!("a dark row read out {tip:?}"));
+                        }
+                        // The pointer come to rest on the lit row, with nothing pressed.
+                        let (track, row) =
+                            match (doc(app).view.md_bar, doc(app).view.md_bar_rows.first()) {
+                                (Some(t), Some(r)) => (t, *r),
+                                _ => {
+                                    leave(app);
+                                    return Step::Fail("the lit row went before the hover".into());
+                                }
+                            };
+                        c.event(
+                            Event::PointerMoved(Pos2::new(
+                                track.left() + track.width() / 2.0,
+                                track.top() + row as f32 + 0.5,
+                            )),
+                            NONE,
+                        );
+                        c.mark = 5;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    5 => {
+                        let said = doc(app).view.bar_tip.clone();
+                        let Some(text) = said else {
+                            return if c.waited() > Duration::from_secs(6) {
+                                leave(app);
+                                Step::Fail("a pointer on the lit row was told nothing".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        // Which kind of mark comes before the line, and "Ln" is the line's own
+                        // token in every language, which is what the source pane's bar says too.
+                        let head = text.split('·').next().unwrap_or_default();
+                        if head.trim().is_empty()
+                            || head.contains("Ln")
+                            || !head.chars().any(|ch| ch.is_ascii_digit())
+                            || !text.contains("Ln")
+                        {
+                            leave(app);
+                            return Step::Fail(format!("the rendering's bar read out {text:?}"));
+                        }
+                        // The read-out is what this step asks of the strip. The find's own field is
+                        // the search's business, which the source pane's step of the bar covers.
+                        let rows = doc(app).view.md_bar_rows.clone();
+                        leave(app);
+                        check(
+                            rows.len() == 1,
+                            format!("the hover left the one hit lit on {rows:?}"),
+                        )
+                    }
+                    _ => {
+                        leave(app);
+                        Step::Fail(format!("step {} of the bar's press", c.mark))
+                    }
+                }
+            }),
+        );
+        s(
             "Markdown preview: a click on an address reaches the system",
             Box::new(|app, c| {
                 if std::env::var_os("BIGTEXT_SELFTEST_OPENURL").is_none() {

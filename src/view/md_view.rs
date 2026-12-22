@@ -383,6 +383,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
         doc.view.md_marks.clear();
         doc.view.md_bar = None;
         doc.view.md_bar_rows.clear();
+        doc.view.md_bar_press = None;
         note(
             ui,
             area,
@@ -891,7 +892,8 @@ fn weight(cell: &str) -> f32 {
 /// The pane's own scroll bar. Its thumb stands where the pane's text stands in the file and is as tall
 /// as the part of the file the pane holds, and a press lands on a block rather than in the middle one.
 /// The marks the file carries are painted on it too, so a search lights a rendering as it does
-/// the lines it was read from.
+/// the lines it was read from, and a press out on the track answers to the mark nearest it rather
+/// than to the bytes between two marks, which is how the source pane's bar has always answered.
 fn bar(
     ui: &mut Ui,
     doc: &mut Document,
@@ -937,16 +939,35 @@ fn bar(
         ui.id().with(("mdbar", doc.id)),
         Sense::click_and_drag(),
     );
-    if r.dragged() || r.clicked() {
-        let at = r.hover_pos().unwrap_or(track.center()).y;
-        let frac = ((at - track.top()) / span).clamp(0.0, 1.0);
-        let off = (frac * len) as u64;
-        doc.view.top = blocks
-            .at(off)
+    let id = r.id;
+    let pointer = r.interact_pointer_pos().map(|p| p.y);
+    let mark = pointer.and_then(|y| doc.view.scroll_marks.mark_at(track, y));
+    let bytes = doc.buf.len().max(1) as f64;
+    let to = super::scrollbar::thumb_drag(
+        ui,
+        &r,
+        pointer,
+        (track.top(), span),
+        (y0, h),
+        top as f64 / bytes,
+        mark.map(|off| off as f64 / bytes),
+    );
+    if let Some(f) = to {
+        let at = (f * bytes) as u64;
+        let seam = blocks
+            .at(at)
             .and_then(|i| blocks.seams.get(i))
-            .map_or(off, |s| s.start);
+            .map_or(at, |s| s.start);
+        // The press's own three answers, kept for the step that judges them: where the pixels alone
+        // pointed, what the row near them was marked with, and where the pane therefore went.
+        let pixel = pointer.map_or(top, |y| {
+            (((y - track.top()) / span).clamp(0.0, 1.0) as f64 * bytes) as u64
+        });
+        doc.view.md_bar_press = Some((pixel, mark, seam));
+        doc.view.top = seam;
         resp.request_focus();
     }
+    crate::view::text_view::bar_speech(ui, doc, &r, id, track, 0, bytes as u64);
 }
 
 /// Wheel and keys move the pane by the file's own lines — the unit both panes of a split document share,

@@ -136,6 +136,10 @@ pub struct ViewState {
     /// The pixel rows of that strip the marks filled last frame, so that a search lights a
     /// rendering the way it lights a file read as lines (tests read it).
     pub md_bar_rows: Vec<usize>,
+    /// What the last press on that strip was asked to do: the byte the pixels named on their own,
+    /// the mark the press answered to when a row near them held one, and the block the pane moved
+    /// to (tests read it).
+    pub md_bar_press: Option<(u64, Option<u64>, u64)>,
     /// What the scroll bar said about the pointer last frame, or `None` when it said nothing.
     pub bar_tip: Option<String>,
     pub cell: egui::Vec2,
@@ -214,6 +218,7 @@ impl Default for ViewState {
             md_marks: Vec::new(),
             md_bar: None,
             md_bar_rows: Vec::new(),
+            md_bar_press: None,
             bar_tip: None,
             cell: egui::Vec2::ZERO,
             scroll_marks: Default::default(),

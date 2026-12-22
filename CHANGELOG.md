@@ -7,6 +7,13 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **The Markdown preview's bar answers a press the way the source's bar does**: a press on the
+  strip beside a rendering moved the page to whatever byte its pixels named, which between two
+  marks is the middle of nothing a person was aiming at, and a pointer resting there was told
+  nothing about the row under it. A press coming down near a lit row now takes the block that
+  row's mark opens, and a pointer come to rest on a row reads out what it holds and which line
+  the mark sits on, in the same words the source pane has always used, because both bars lay the
+  file's bytes along their length in one step.
 - **A search lights its hits on the Markdown preview's own scroll bar**: the strip beside a
   rendering had said only where the page stood in the file, so a Find All of a hundred matches
   left a preview as dark as a file nobody had searched. The source pane's bar already places the

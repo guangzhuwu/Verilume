@@ -10,7 +10,7 @@ use std::ops::Range;
 use egui::text::{CCursor, LayoutJob, TextFormat};
 use egui::{
     pos2, Align2, Color32, CursorIcon, Event, EventFilter, FontId, Key, Modifiers, PointerButton,
-    Pos2, Rect, Sense, Ui,
+    Pos2, Rect, Response, Sense, Ui,
 };
 
 use bigtext::text::rows::{self, CellKind, Pending, Row};
@@ -1886,9 +1886,25 @@ pub(crate) fn vertical_scrollbar(
             doc.view.top = row.start.max(start);
         }
     }
+    bar_speech(ui, doc, &r, id, bar, start, len);
+}
+
+/// What a bar laid out on the file's own bytes has to say about where the pointer stands: the line
+/// and the part of the file a press is holding, and for a pointer come to rest, the marks of the
+/// row nearest it. A rendering's strip and a source's answer alike, which is what lets either be
+/// read off the other.
+pub(crate) fn bar_speech(
+    ui: &Ui,
+    doc: &mut Document,
+    r: &Response,
+    id: egui::Id,
+    bar: Rect,
+    start: u64,
+    len: u64,
+) {
     doc.view.bar_tip = None;
     if r.dragged() || r.is_pointer_button_down_on() {
-        if let Some(p) = pointer {
+        if let Some(p) = r.interact_pointer_pos() {
             // Where the drag is: "~Ln 45,357,933 · 48 %" next to the pointer.
             let (line, exact) = doc.buf.line_of(doc.view.top);
             let text = format!(
@@ -1914,7 +1930,7 @@ pub(crate) fn vertical_scrollbar(
 
 /// The row of the bar the pointer `at` is on: a row of marks is painted one pixel tall from the
 /// track's own top, and the rows past its ends belong to whichever row holds them.
-fn bar_row(rows: usize, top: f32, at: f32) -> usize {
+pub(crate) fn bar_row(rows: usize, top: f32, at: f32) -> usize {
     ((at - top).max(0.0) as usize).min(rows.saturating_sub(1))
 }
 
@@ -1923,7 +1939,7 @@ fn bar_row(rows: usize, top: f32, at: f32) -> usize {
 /// the thumb's top is asked for. `None` says no row near the pointer holds anything, which leaves
 /// the press to the track's own business.
 fn hit_frac(m: &ScrollMarks, bar: Rect, at: f32, start: u64, len: u64) -> Option<f64> {
-    let (_, off) = m.snap(bar_row(m.rows.len(), bar.top(), at))?;
+    let off = m.mark_at(bar, at)?;
     Some(((off.saturating_sub(start)) as f64 / len.max(1) as f64).clamp(0.0, 1.0))
 }
 
@@ -2103,6 +2119,13 @@ impl ScrollMarks {
             return Some((i, self.first[i]));
         }
         near(&self.time_first).map(|i| (i, self.time_first[i]))
+    }
+
+    /// The byte a press on the bar at the pixel `at` was aimed at, which is what a view moved by a
+    /// press on a marked row goes to rather than to whatever the pixels between two rows hold.
+    pub(crate) fn mark_at(&self, bar: Rect, at: f32) -> Option<u64> {
+        let (_, off) = self.snap(bar_row(self.rows.len(), bar.top(), at))?;
+        Some(off)
     }
 }
 
