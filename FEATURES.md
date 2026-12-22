@@ -533,7 +533,9 @@ keyboard shortcuts.
   mark takes the block that mark opens rather than the bytes lying between two marks. A
   pointer come to rest on a row is told what the row holds and which line the mark sits on. Escape
   in a rendering closes the find's field as it does in the source, and the page keeps the keyboard
-  after a press out on the strip, so its keys go on answering it.
+  after a press out on the strip, so its keys go on answering it. And neither a page, a bar press
+  nor `End` leaves the rendering blank: come to rest past the last line it has words on and it
+  stands back at its last block, which is the deepest place it has anything to draw.
 - **Delete CSV columns**: click column headers to select them (Ctrl+click adds, Shift+click
   selects a range), then **Delete columns** (or the Delete key) removes them and their values
   from every row, after a confirmation that names them. Files up to 64 MB change as one undoable

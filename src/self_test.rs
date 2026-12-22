@@ -5746,6 +5746,90 @@ impl SelfTest {
             }),
         );
         s(
+            "Markdown preview: its keys page it but never past its last line",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                match c.mark {
+                    0 => {
+                        if c.first() {
+                            app.open_path(c.file("big.md"));
+                        }
+                        if !wait_ready(app) {
+                            return Step::Wait;
+                        }
+                        app.run(&ctx, Cmd::MarkdownPreview);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 if md_ready(app) && !md_words(app).is_empty() => {
+                        let Some(area) = doc(app).view.md_rect else {
+                            leave_md(app);
+                            return Step::Fail("the pane never said where it drew".into());
+                        };
+                        // The pointer resting on the pane is enough to have it answer its keys,
+                        // which is how a reader at the end of a file pages without clicking it.
+                        c.event(
+                            Event::PointerMoved(Pos2::new(area.center().x, area.center().y)),
+                            NONE,
+                        );
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if c.waited() < Duration::from_millis(400) {
+                            return Step::Wait;
+                        }
+                        c.key(Key::End, NONE);
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        if c.waited() < Duration::from_millis(400) {
+                            return Step::Wait;
+                        }
+                        let (top, len) = (doc(app).view.top, doc(app).buf.len());
+                        if top + 1 >= len || md_words(app).is_empty() {
+                            let painted = md_words(app).len();
+                            leave_md(app);
+                            return Step::Fail(format!(
+                                "End left the pane at {top} of {len} painting {painted}"
+                            ));
+                        }
+                        for _ in 0..3 {
+                            c.key(Key::PageDown, NONE);
+                        }
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        if c.waited() < Duration::from_millis(600) {
+                            return Step::Wait;
+                        }
+                        let (top, len) = (doc(app).view.top, doc(app).buf.len());
+                        let painted = md_words(app).len();
+                        leave_md(app);
+                        check(
+                            painted > 0,
+                            format!("three pages down left it at {top} of {len} with {painted}"),
+                        )
+                    }
+                    _ if c.waited() > Duration::from_secs(12) => {
+                        let step = c.mark;
+                        let (top, len) = (doc(app).view.top, doc(app).buf.len());
+                        let painted = md_words(app).len();
+                        leave_md(app);
+                        Step::Fail(format!(
+                            "step {step} at top {top} of {len} painted {painted}"
+                        ))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "Markdown split: a caret in the source moves its rendering to the same part of the file",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

@@ -1367,6 +1367,12 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A Markdown rendering blanked when it was moved past its last line**: the pane skips the lines
+  that hold no words, so a move that left it at the byte the file ended on had nothing to draw,
+  and the rendering stood as empty as a file with no document in it. `End` at the bottom of a
+  long file did it, three pages down from a press on its bar did it, and a file shortened on
+  disk did it to a page already open. The pane now stands back at the last block it was told of,
+  which is the deepest place it has words to draw, so it always shows a page.
 - **A click in a Markdown table's cell landed on nothing**: the rendered pane registers the
   words it lays out, so a pointer on them means the byte they were written at. A table's rows
   were set into columns without registering any: a click in a cell, or on its header, left the

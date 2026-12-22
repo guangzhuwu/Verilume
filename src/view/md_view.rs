@@ -400,6 +400,19 @@ pub fn show(
             }
         }
     }
+    if lines.is_empty() && doc.view.top > 0 {
+        // A page or a bar press can leave the pane past the last line it has words on, where it
+        // draws nothing and reads as an empty document. It stands back at its last known block.
+        if let Some(at) = blocks
+            .seams
+            .last()
+            .map(|s| s.start)
+            .filter(|at| *at < doc.view.top)
+        {
+            doc.view.top = at;
+            lines = gather(&doc.buf, &blocks, at);
+        }
+    }
     if lines.is_empty() {
         doc.view.md_painted.clear();
         doc.view.md_links.clear();
