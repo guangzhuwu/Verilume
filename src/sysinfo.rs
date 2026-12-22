@@ -1,5 +1,5 @@
-//! Process memory statistics (for the status/debug overlay and benchmarks), free disk space and
-//! the system's locale.
+//! Process memory statistics (for the status/debug overlay and benchmarks), free disk space, the
+//! system's locale and the core time this thread has run.
 
 use std::path::Path;
 
@@ -170,6 +170,52 @@ mod imp {
     }
 }
 
+/// Milliseconds of core time this thread has spent running, if the system keeps a count of it.
+/// A wall clock charges a frame for whatever else the machine was doing; this one charges it only
+/// for what the thread held a core for, which is the cost a frame budget is meant to catch.
+#[cfg(target_os = "macos")]
+pub fn thread_cpu_ms() -> Option<f64> {
+    let mut info: libc::thread_basic_info = unsafe { std::mem::zeroed() };
+    let mut count = libc::THREAD_BASIC_INFO_COUNT;
+    // SAFETY: `info` is a `thread_basic_info` and `count` its size in the units the flavor asks
+    // for; the port names this thread, which `pthread_mach_thread_np` borrows rather than owns.
+    let ok = unsafe {
+        libc::thread_info(
+            libc::pthread_mach_thread_np(libc::pthread_self()),
+            libc::THREAD_BASIC_INFO as libc::thread_flavor_t,
+            &mut info as *mut libc::thread_basic_info as libc::thread_info_t,
+            &mut count,
+        )
+    };
+    (ok == libc::KERN_SUCCESS).then(|| {
+        (info.user_time.seconds as f64 * 1e6
+            + info.user_time.microseconds as f64
+            + info.system_time.seconds as f64 * 1e6
+            + info.system_time.microseconds as f64)
+            / 1e3
+    })
+}
+
+/// As [`thread_cpu_ms`], from the thread's own line in `/proc`, where the kernel accounts it.
+#[cfg(target_os = "linux")]
+pub fn thread_cpu_ms() -> Option<f64> {
+    let s = std::fs::read_to_string("/proc/thread-self/stat").ok()?;
+    // Field 2 is the command name, which may hold spaces and parentheses: the fields after it
+    // start where the last one of those ends. `utime` is field 14 of the line and `stime` 15,
+    // which leaves 11 and 12 of what remains, both in clock ticks.
+    let mut f = s.rsplit(") ").next()?.split_whitespace();
+    let user: f64 = f.nth(11)?.parse().ok()?;
+    let sys: f64 = f.next()?.parse().ok()?;
+    // SAFETY: sysconf reads a name this constant is, and answers -1 where there is none.
+    let hz = std::cmp::max(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }, 1) as f64;
+    Some((user + sys) * 1000.0 / hz)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn thread_cpu_ms() -> Option<f64> {
+    None
+}
+
 /// Seconds east of UTC where this machine is at the instant `unix_secs` — its zone, and whether
 /// daylight saving is on there, as the system has them rather than as a table in this program
 /// claims. `None` where the system cannot say, which leaves the caller with UTC.
@@ -281,5 +327,33 @@ mod tests {
         if let Some(off) = super::local_offset(now) {
             assert!(off.abs() <= 14 * 3600 && off % 60 == 0, "{off}");
         }
+    }
+
+    /// The core clock of a busy thread: it moves when the thread runs and it never claims more than
+    /// the wall it was given. How far it moves is the box's business, so the test asks for that
+    /// much only, which is the whole reason a frame budget can be judged on it.
+    #[test]
+    fn thread_cpu_time_follows_the_work_it_was_given() {
+        let Some(a) = super::thread_cpu_ms() else {
+            return;
+        };
+        let t0 = std::time::Instant::now();
+        let mut turns = 0u64;
+        while t0.elapsed() < std::time::Duration::from_millis(150) {
+            turns = turns.wrapping_add(1);
+        }
+        let b = super::thread_cpu_ms().unwrap();
+        let wall = t0.elapsed().as_secs_f64() * 1e3;
+        assert!(
+            b - a > 0.0,
+            "{turns} turns and the core clock said {:.1}",
+            b - a
+        );
+        assert!(
+            b - a <= wall + 5.0,
+            "{:.1} ms of core out of {:.1} ms of wall",
+            b - a,
+            wall
+        );
     }
 }

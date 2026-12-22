@@ -84,11 +84,41 @@ const TRACES_JSONL: &str = concat!(
 /// that will not come, whatever else the box is doing.
 const STEP_SECS: u64 = 20;
 /// The UI-thread budget of the design: one frame of work at 60 fps. A frame past it is the app
-/// building a screen slower than the display asks for, which is what the report sorts steps by.
+/// building a screen slower than the display asks for, which is what the report sorts steps by. The
+/// claim is about the work the app does, so it is measured on the core clock — see [`FrameCost`].
 const FRAME_BUDGET_MS: f32 = 16.0;
 /// Below this, a step's worst frame is the cost of painting whatever text is on screen and says
 /// nothing about it, so the report leaves it out rather than filling ten lines with noise.
 const FRAME_REPORT_FLOOR_MS: f32 = 8.0;
+
+/// One step's worst frame, in both clocks the harness can read.
+///
+/// The wall figure is what the user waited, and it charges the app for whatever the machine was
+/// doing while the thread stood without a core: a loaded box once reported a frame of 23581 ms
+/// whose drawing cost 282 ms. The design puts [`FRAME_BUDGET_MS`] on the work the app does, so the
+/// judgement runs on the core figure, which counts only the time the thread held a core. A machine
+/// that cannot say leaves `core` false and the wall figure stands, which is the stricter answer
+/// rather than the free one.
+#[derive(Clone, Copy, Default)]
+struct FrameCost {
+    wall_ms: f32,
+    core_ms: f32,
+    /// Whether the system reported any core time at all, which is what makes `core_ms` a figure and
+    /// not the zero a default holds.
+    core: bool,
+}
+
+impl FrameCost {
+    /// The number a frame budget is compared with.
+    fn ms(&self) -> f32 {
+        if self.core {
+            self.core_ms
+        } else {
+            self.wall_ms
+        }
+    }
+}
+
 /// The wall a step may stand at even while the app has work running: long enough for a machine
 /// shared with a build to finish sorting the biggest test file, short enough that a step waiting on
 /// something that never comes still fails on its own rather than at the end of the run.
@@ -108,7 +138,7 @@ pub struct Ctx {
     idle0: u64,
     /// The worst frame the app drew for itself since this step began, which a step that owes its
     /// user an answer within a frame compares against [`FRAME_BUDGET_MS`].
-    worst_app_ms: f32,
+    worst: FrameCost,
     /// Whether the step already spent the second attempt a [`Step::Retry`] asks for, which is what
     /// turns the next asking into the finding it carries.
     retried: bool,
@@ -163,9 +193,16 @@ pub struct SelfTest {
     /// and pushing events rather than the app building a screen. The idle time of a step is the
     /// frame without it.
     harness_ms: f32,
+    /// Core milliseconds at the moment the harness of the frame being finished began, or `None`
+    /// where the machine does not count them. The frame's drawing cost is what the thread ran
+    /// between this and [`Self::after_frame`], less [`Self::harness_core_ms`] — the deduction
+    /// `harness_ms` makes of the wall, made on the clock the budget is about.
+    cpu0: Option<f64>,
+    /// What `before_frame_inner` held a core for, so the harness leaves the frame on both clocks.
+    harness_core_ms: f64,
     /// Every finished step with its worst frame, so a report names where the UI thread was slow
     /// instead of only saying that it was.
-    slow: Vec<(&'static str, f32)>,
+    slow: Vec<(&'static str, FrameCost)>,
     /// Steps that needed more than a free machine's budget, so a report says whether the run was
     /// patient because the app was working or because the box was busy with something else.
     patient: usize,
@@ -494,7 +531,7 @@ impl Ctx {
             t0: Instant::now(),
             idle: 0,
             idle0: 0,
-            worst_app_ms: 0.0,
+            worst: FrameCost::default(),
             retried: false,
             mark: 0,
             mark_pos: None,
@@ -5633,19 +5670,20 @@ impl SelfTest {
                             return Step::Wait;
                         }
                         app.run(&ctx, Cmd::MarkdownPreview);
-                        c.worst_app_ms = 0.0;
+                        c.worst = FrameCost::default();
                         c.mark = 1;
                         Step::Wait
                     }
                     1 if md_ready(app) && doc(app).view.md_rect.is_some() => {
-                        let ms = std::mem::take(&mut c.worst_app_ms);
+                        let (ms, wall) = (c.worst.ms(), c.worst.wall_ms);
                         c.log.push(format!(
                             "about step markdown read: a 20,000 line file read into blocks cost at \
-                             worst {ms:.1} ms against the {FRAME_BUDGET_MS:.0} ms budget"
+                             worst {ms:.1} ms of core on {wall:.1} ms of wall against the \
+                             {FRAME_BUDGET_MS:.0} ms budget"
                         ));
                         if ms > FRAME_BUDGET_MS {
                             leave_md(app);
-                            return Step::Retry(format!("its blocks cost a frame {ms:.1} ms"));
+                            return Step::Retry(format!("its blocks cost {ms:.1} ms of a frame"));
                         }
                         let area = doc(app).view.md_rect;
                         let Some(area) = area else {
@@ -5671,22 +5709,23 @@ impl SelfTest {
                         for _ in 0..3 {
                             c.key(Key::PageDown, NONE);
                         }
-                        c.worst_app_ms = 0.0;
+                        c.worst = FrameCost::default();
                         c.mark = 3;
                         Step::Wait
                     }
                     3 if doc(app).view.top > 0 && !md_words(app).is_empty() => {
-                        let ms = std::mem::take(&mut c.worst_app_ms);
+                        let ms = c.worst.ms();
                         let (top, words) = (doc(app).view.top, md_words(app));
                         c.log.push(format!(
                             "about step markdown page: three pages of it cost at worst {ms:.1} ms \
-                             against the {FRAME_BUDGET_MS:.0} ms budget"
+                             of core against the {FRAME_BUDGET_MS:.0} ms budget"
                         ));
                         let ok = ms <= FRAME_BUDGET_MS;
                         leave_md(app);
                         if !ok {
                             let n = words.len();
-                            let took = format!("{n} words at top {top} cost {ms:.1} ms");
+                            let took =
+                                format!("{n} words at top {top} cost {ms:.1} ms of the core");
                             return Step::Retry(took);
                         }
                         Step::Next
@@ -6483,19 +6522,19 @@ impl SelfTest {
                     {
                         // Counted from the frame that first has a listing to draw, so opening the
                         // file is not charged to the panel.
-                        c.worst_app_ms = 0.0;
+                        c.worst = FrameCost::default();
                         c.mark = 2;
                         Step::Wait
                     }
                     2 if c.frames >= 4 => {
                         let (ms, rows) = (
-                            std::mem::take(&mut c.worst_app_ms),
+                            c.worst.ms(),
                             app.symbols.as_ref().map_or(0, |s| s.found.len()),
                         );
                         // The frame figure is not gated, so it goes in the report's notes to be
                         // read there rather than only when something fails.
                         c.log.push(format!(
-                            "about step symbol window: {rows} rows, worst {ms:.1} ms"
+                            "about step symbol window: {rows} rows, worst {ms:.1} ms of core"
                         ));
                         if rows != 300 {
                             leave_symbols(app);
@@ -12027,12 +12066,12 @@ r-2
                         // and bounded at twenty thousand names in the step after this one: the
                         // walk of the folder is a worker's, so a frame only pays for the answer it
                         // takes in. The cost of the asking itself is measured in the rename bench.
-                        c.worst_app_ms = 0.0;
+                        c.worst = FrameCost::default();
                         c.mark = 1;
                         Step::Wait
                     }
                     1 if ren_ready(app) && app.ren.plan.rows.len() == NAMES => {
-                        let plan_ms = std::mem::take(&mut c.worst_app_ms);
+                        let plan_ms = c.worst.ms();
                         // What the frame that answers Apply pays for the batch. The
                         // harness takes the step's own time out of a frame, so the call
                         // is timed here: a run written where it was asked for costs the
@@ -12113,7 +12152,7 @@ r-2
                         app.ren = crate::app::rename_all::RenameUi::default();
                         app.ren.spec.suffix = "-a".into();
                         app.open_rename_all((0..NAMES).map(|i| root.join(name(i))).collect());
-                        c.worst_app_ms = 0.0;
+                        c.worst = FrameCost::default();
                         c.mark = 1;
                         Step::Wait
                     }
@@ -12135,7 +12174,7 @@ r-2
                                     .into(),
                             );
                         }
-                        c.worst_app_ms = 0.0;
+                        c.worst = FrameCost::default();
                         c.mark = 2;
                         Step::Wait
                     }
@@ -12147,15 +12186,17 @@ r-2
                             .first()
                             .is_some_and(|r| r.to.ends_with("-b.jpg")) =>
                     {
-                        let ms = std::mem::take(&mut c.worst_app_ms);
+                        let ms = c.worst.ms();
                         let budget = FRAME_BUDGET_MS;
                         c.log.push(format!(
                             "about step rename typing: {NAMES} names, one retyped rule cost at \
-                             worst {ms:.1} ms against the {budget:.0} ms budget"
+                             worst {ms:.1} ms of core against the {budget:.0} ms budget"
                         ));
                         wipe(app);
                         if ms > FRAME_BUDGET_MS {
-                            return Step::Retry(format!("a retyped rule cost a frame {ms:.1} ms"));
+                            return Step::Retry(format!(
+                                "a retyped rule cost {ms:.1} ms of a frame"
+                            ));
                         }
                         Step::Next
                     }
@@ -15620,19 +15661,19 @@ r-2
                         // Counted from the frame the window first opens on, so bookmarking the file
                         // is not charged to the list.
                         app.run(&ctx, crate::app::commands::Cmd::Bookmarks);
-                        c.worst_app_ms = 0.0;
+                        c.worst = FrameCost::default();
                         c.mark = 2;
                         Step::Wait
                     }
                     2 if c.frames >= 6 => {
-                        let ms = std::mem::take(&mut c.worst_app_ms);
+                        let ms = c.worst.ms();
                         let marks = app
                             .docs
                             .iter()
                             .find(|d| d.title == "many.txt")
                             .map_or(0, |d| d.bookmarks.len());
                         c.log.push(format!(
-                            "about step bookmark rows: {marks} marks, worst {ms:.1} ms"
+                            "about step bookmark rows: {marks} marks, worst {ms:.1} ms of core"
                         ));
                         if marks < 40_000 {
                             leave_marks(app);
@@ -15640,7 +15681,7 @@ r-2
                         }
                         if ms > FRAME_BUDGET_MS {
                             leave_marks(app);
-                            return Step::Retry(format!("{marks} marks, worst frame {ms:.1} ms"));
+                            return Step::Retry(format!("{marks} marks, worst {ms:.1} ms of core"));
                         }
                         // Edit → Note on this line, asked for at the end of the file: the row it
                         // opens is past the ones the list had drawn, so only a list that reveals
@@ -18433,17 +18474,18 @@ r-2
                             // charged when it ends, so the count starts here and not at the ask:
                             // the seconds a command spends sorting draw frames of their own, and a
                             // box busy elsewhere would read as a frame that was slow to build.
-                            c.worst_app_ms = 0.0;
+                            c.worst = FrameCost::default();
                             Step::Wait
                         }
                         2 => {
-                            let ms = std::mem::take(&mut c.worst_app_ms);
+                            let ms = c.worst.ms();
                             // The sorted text is only there if the last line of the block the
                             // command was given is its largest, which the file as written is not,
                             // and only the whole of it if the bytes outside the block were kept.
                             let end = String::from_utf8_lossy(&landed).into_owned();
                             c.log.push(format!(
-                                "about step command output: the frame it landed in cost {ms:.1} ms"
+                                "about step command output: the frame it landed in cost \
+                                 {ms:.1} ms of core"
                             ));
                             leave(app, back, input, output, id0);
                             c.mark = 0;
@@ -25669,6 +25711,8 @@ r-2
             last_frame: None,
             max_frame_ms: 0.0,
             harness_ms: 0.0,
+            cpu0: None,
+            harness_core_ms: 0.0,
             slow: Vec::new(),
             patient: 0,
             retries: 0,
@@ -25717,8 +25761,13 @@ r-2
     /// that drove it.
     pub fn before_frame(&mut self, app: &mut BigTextApp, ctx: &egui::Context) {
         let t0 = Instant::now();
+        self.cpu0 = bigtext::sysinfo::thread_cpu_ms();
         self.before_frame_inner(app, ctx);
         self.harness_ms = t0.elapsed().as_secs_f32() * 1000.0;
+        self.harness_core_ms = self
+            .cpu0
+            .and_then(|a| bigtext::sysinfo::thread_cpu_ms().map(|b| b - a))
+            .unwrap_or(0.0);
     }
 
     fn before_frame_inner(&mut self, app: &mut BigTextApp, ctx: &egui::Context) {
@@ -25805,7 +25854,7 @@ r-2
                 self.ctx.retried = true;
                 self.retries += 1;
                 self.ctx.log.push(format!("about step retry: {name} — {m}"));
-                self.ctx.worst_app_ms = 0.0;
+                self.ctx.worst = FrameCost::default();
                 self.ctx.frames = 0;
                 self.ctx.mark = 0;
                 self.ctx.t0 = Instant::now();
@@ -25839,8 +25888,7 @@ r-2
                 self.max_frame_ms = 0.0;
                 self.skip_frame = true;
             }
-            self.slow
-                .push((name, std::mem::take(&mut self.ctx.worst_app_ms)));
+            self.slow.push((name, std::mem::take(&mut self.ctx.worst)));
             self.results.push((name, status, msg));
             self.idx += 1;
             self.ctx.frames = 0;
@@ -25862,9 +25910,21 @@ r-2
         // What the harness spent inside the frame is not a frame the app was slow to draw; taken
         // whether the frame counts or not, so a skipped one cannot hide the next one's cost.
         let app_ms = (frame_ms - std::mem::take(&mut self.harness_ms)).max(0.0);
+        let core_ms = std::mem::take(&mut self.cpu0).map(|a| {
+            let spent = bigtext::sysinfo::thread_cpu_ms().unwrap_or(a);
+            let harness = std::mem::take(&mut self.harness_core_ms);
+            ((spent - a - harness) as f32).max(0.0)
+        });
         if !std::mem::take(&mut self.skip_frame) {
             self.max_frame_ms = self.max_frame_ms.max(frame_ms);
-            self.ctx.worst_app_ms = self.ctx.worst_app_ms.max(app_ms);
+            let worst = &mut self.ctx.worst;
+            worst.wall_ms = worst.wall_ms.max(app_ms);
+            if let Some(core) = core_ms {
+                worst.core_ms = worst.core_ms.max(core);
+                worst.core = true;
+            }
+        } else {
+            std::mem::take(&mut self.harness_core_ms);
         }
         let copied: Vec<String> = ctx.output(|o| {
             o.commands
@@ -25968,14 +26028,21 @@ r-2
             .as_deref()
             .map(|o| format!(" (filtered to {o})"))
             .unwrap_or_default();
-        // The raw maximum carries the harness's own work, which is the bulk of it; the figure
-        // beside it is the frame the app took for itself, which is what the design budgets.
-        let app_max = self.slow.iter().map(|(_, ms)| *ms).fold(0.0f32, f32::max);
+        // The raw maximum carries the harness's own work, which is the bulk of it; the figures
+        // after it are the worst frame the app drew for itself, on the core clock the design
+        // budgets and on the wall the user waited, which a loaded box can pull far apart.
+        let app_max = self.slow.iter().map(|(_, c)| c.ms()).fold(0.0f32, f32::max);
+        let wall_max = self
+            .slow
+            .iter()
+            .map(|(_, c)| c.wall_ms)
+            .fold(0.0f32, f32::max);
         let mut out = format!(
             concat!(
                 "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped{filtered} ",
                 "in {secs:.1}s ({patient} steps over {budget} s of wall)\n",
-                "frames: max {max:.2} ms, of which the app drew at most {app_max:.1} ms\n\n"
+                "frames: max {max:.2} ms of wall; the app drew at most {app_max:.1} ms of core on ",
+                "{wall_max:.1} ms of wall\n\n"
             ),
             pass = pass,
             fail = fail,
@@ -25986,6 +26053,7 @@ r-2
             budget = STEP_SECS,
             max = self.max_frame_ms,
             app_max = app_max,
+            wall_max = wall_max,
         );
         for (name, status, msg) in &self.results {
             out.push_str(&format!(
@@ -25997,22 +26065,23 @@ r-2
                 }
             ));
         }
-        // The frames the app took for itself, by the step that was running. The design puts a
-        // budget on exactly this number, so a run says which step went over it, not only that some
-        // frame somewhere did.
-        let mut slow: Vec<(&'static str, f32)> = self.slow.clone();
-        slow.sort_by(|a, b| b.1.total_cmp(&a.1));
-        slow.retain(|(_, ms)| *ms >= FRAME_REPORT_FLOOR_MS);
+        // The frames the app drew for itself, by the step that was running. The design budgets
+        // exactly this number, so a run says which step went over it, not only that some frame
+        // somewhere did. The wall figure rides along because a step over budget on the core is the
+        // app's own fault and a step over it on the wall alone is the box's.
+        let mut slow: Vec<(&'static str, FrameCost)> = self.slow.clone();
+        slow.sort_by(|a, b| b.1.ms().total_cmp(&a.1.ms()));
+        slow.retain(|(_, cost)| cost.ms() >= FRAME_REPORT_FLOOR_MS);
         let over = self
             .slow
             .iter()
-            .filter(|(_, ms)| *ms > FRAME_BUDGET_MS)
+            .filter(|(_, cost)| cost.ms() > FRAME_BUDGET_MS)
             .count();
         out.push_str(&format!(
             concat!(
-                "\nWorst frame per step, minus what the harness spent in it: {over} of {total} ",
-                "steps over the {budget} ms budget of the design, {retry} of them measured twice ",
-                "after one reading went over.\n"
+                "\nWorst frame per step, minus what the harness spent in it, judged on the core: ",
+                "{over} of {total} steps over the {budget} ms budget of the design, {retry} of ",
+                "them measured twice after one reading went over.\n"
             ),
             over = over,
             total = self.slow.len(),
@@ -26024,13 +26093,20 @@ r-2
                 "  no step drew a frame of {FRAME_REPORT_FLOOR_MS} ms or more on its own.\n"
             ));
         }
-        for (name, ms) in slow.iter().take(10) {
-            let word = if *ms > FRAME_BUDGET_MS {
+        for (name, cost) in slow.iter().take(10) {
+            let ms = cost.ms();
+            let word = if ms > FRAME_BUDGET_MS {
                 "over budget"
             } else {
                 "within budget"
             };
-            out.push_str(&format!("  {ms:8.1} ms  {word}: {name}\n"));
+            // Naming the wall only where it differs says which of the two the box was guilty of.
+            let wall = if cost.core && (cost.wall_ms - ms).abs() > 0.05 {
+                format!(" on {:8.1} ms of wall", cost.wall_ms)
+            } else {
+                String::new()
+            };
+            out.push_str(&format!("  {ms:8.1} ms of core{wall}  {word}: {name}\n"));
         }
         out.push('\n');
         for l in self.ctx.log.iter().chain(&self.shot_log) {
@@ -26137,5 +26213,37 @@ mod tests {
         assert!(!c.over(Duration::from_secs(3)));
         c.charge(Duration::from_secs(3), false);
         assert!(c.over(Duration::from_secs(3)));
+    }
+
+    /// Which clock a frame is judged on. The core figure speaks about the app's work; a machine
+    /// that cannot count it is judged on the wall, which is the stricter answer rather than a free
+    /// pass, since an over-budget frame there is still the finding it was.
+    #[test]
+    fn the_frame_budget_follows_the_clock_the_machine_offers() {
+        let cost = FrameCost {
+            wall_ms: 500.0,
+            core_ms: 12.0,
+            core: true,
+        };
+        assert_eq!(
+            cost.ms(),
+            12.0,
+            "a frame the box stole is not the design's finding"
+        );
+        let blind = FrameCost {
+            core: false,
+            ..cost
+        };
+        assert_eq!(
+            blind.ms(),
+            500.0,
+            "where no core clock is kept, the wall stands"
+        );
+        let idle = FrameCost::default();
+        assert_eq!(
+            (idle.ms(), idle.wall_ms, idle.core_ms),
+            (0.0, 0.0, 0.0),
+            "a step that measured nothing reports no cost"
+        );
     }
 }
