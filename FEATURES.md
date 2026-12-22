@@ -511,12 +511,13 @@ keyboard shortcuts.
   monospaced face on their own background, `[label](url)` shows its label in the link colour, lists
   hang a real bullet or keep their own number, `- [x]` becomes a checked box, quotations are dimmed
   behind a rule, `---` is drawn as one, and a table's columns fit its words with its header underlined.
-  What a block is made of is hung in its indent instead of standing in its words, so a click on a word
-  puts the caret at the byte that word was written at, and the pane's own scroll bar lands on a block
-  rather than in the middle of a sentence. An address is the exception a person expects: its label
-  takes the hand cursor, its address shows while the pointer stands on it, and a click hands `http`,
-  `https` and `mailto` to the system, while a scheme that would run something or read a file rather
-  than show a page keeps the caret. Inside a fence the markup is the text: a `#` there stays a `#`.
+  What a block is made of is hung in its indent instead of standing in its words, so a click on a
+  word puts the caret at the byte that word was written at, in a column as in prose. The pane's own
+  scroll bar lands on a block rather than in the middle of a sentence. An address is the exception a
+  person expects: its label takes the hand cursor, its address shows while the pointer stands on it,
+  and a click hands `http`, `https` and `mailto` to the system, while a scheme that would run
+  something or read a file rather than show a page keeps the caret. Inside a fence the markup is the
+  text: a `#` there stays a `#`.
   An image has no picture to show in a pane of text, so it is left out, and HTML is shown as it
   was written. The blocks are read on a background thread and stream in, so a file of any size is open
   and readable before its last line was counted, and only the two hundred lines the page holds are laid

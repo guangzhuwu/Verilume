@@ -5971,6 +5971,79 @@ impl SelfTest {
             }),
         );
         s(
+            "Markdown preview: a click in a table's column lands on the words it shows",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.first() {
+                    app.open_path(c.file("render.md"));
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if doc(app).md_mode != MdMode::Rendered {
+                            app.run(&ctx, Cmd::MarkdownPreview);
+                        }
+                        // The file's front is nowhere near the table, so a click no column answered
+                        // leaves the caret at 0, the state this step then requires to move.
+                        doc(app).set_caret(0, false);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 if md_ready(app) && !doc(app).view.md_hits.is_empty() => {
+                        let hits = doc(app).view.md_hits.clone();
+                        // Two of the table's cells, in the file's own bytes. The row's bars and the
+                        // spaces about them stand outside both, so neither number is a round guess.
+                        let (cell, rest) = (
+                            MD_DOC.find("文件").unwrap_or(0) as u64,
+                            MD_DOC.find("beta").unwrap_or(0) as u64,
+                        );
+                        let at = |want: u64| hits.iter().position(|(_, s)| *s == want);
+                        let (Some(i), Some(_)) = (at(cell), at(rest)) else {
+                            return if c.waited() > Duration::from_secs(8) {
+                                leave_md(app);
+                                let got: Vec<u64> = hits.iter().map(|(_, s)| *s).collect();
+                                Step::Fail(format!("{cell} and {rest} are not among {got:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        // The column's first letter, not its middle: the width a row is set at
+                        // belongs to the window, and only its left edge is the words' own.
+                        c.mark_pos = Some(egui::pos2(hits[i].0.min.x + 1.0, hits[i].0.center().y));
+                        c.mark_size = egui::vec2(cell as f32, 0.0);
+                        c.click(c.mark_pos.expect("the column's place"), NONE);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let (at, want) = (doc(app).view.caret, c.mark_size.x as u64);
+                        if at == want {
+                            leave_md(app);
+                            return Step::Next;
+                        }
+                        if c.waited() > Duration::from_secs(12) {
+                            leave_md(app);
+                            return Step::Fail(format!("caret {at}, not the cell's {want}"));
+                        }
+                        Step::Wait
+                    }
+                    _ if c.waited() > Duration::from_secs(14) => {
+                        let (mode, hits) = (doc(app).md_mode, doc(app).view.md_hits.len());
+                        leave_md(app);
+                        Step::Fail(format!("step {} mode {mode:?} hits {hits}", c.mark))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "Markdown preview: a click on an address reaches the system",
             Box::new(|app, c| {
                 if std::env::var_os("BIGTEXT_SELFTEST_OPENURL").is_none() {

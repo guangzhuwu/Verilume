@@ -322,6 +322,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
     if lines.is_empty() {
         doc.view.md_painted.clear();
         doc.view.md_links.clear();
+        doc.view.md_hits.clear();
         note(
             ui,
             area,
@@ -357,9 +358,9 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
                     .hline(x..=right, y + row_h * 0.4, Stroke::new(1.0, look.rule));
                 row_h
             }
-            Kind::Head | Kind::Row => {
-                paint_cells(ui, line, &f, x, y, right, cell_w, &look, &mut links)
-            }
+            Kind::Head | Kind::Row => paint_cells(
+                ui, line, &f, x, y, right, cell_w, &look, &mut hits, &mut links,
+            ),
             _ => paint_words(ui, line, &f, x, y, right, &look, &mut hits, &mut links),
         };
         if matches!(line.kind, Kind::Quote) {
@@ -377,6 +378,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
     }
     doc.view.md_painted = painted;
     doc.view.md_links = links;
+    doc.view.md_hits = hits.iter().map(|h| (h.rect, h.start)).collect();
 
     if !split {
         bar(ui, doc, &resp, area, &blocks, &lines, &look);
@@ -668,28 +670,30 @@ fn paint_words<'a>(
 }
 
 /// A table row: its cells at the widths the table's words are measured on, which is what makes a row
-/// read as part of a table rather than as a line with bars in it.
+/// read as part of a table rather than as a line with bars in it. Each cell is registered where it
+/// stands, so a click in a column puts the caret on the words in it as it does in a paragraph.
 #[allow(clippy::too_many_arguments)]
-fn paint_cells(
+fn paint_cells<'a>(
     ui: &mut Ui,
-    line: &Line,
+    line: &'a Line,
     f: &Face,
     x: f32,
     y: f32,
     right: f32,
     cell_w: f32,
     look: &Look,
+    hits: &mut Vec<Hit<'a>>,
     links: &mut Vec<(Rect, String)>,
 ) -> f32 {
     let shown = line.shown();
     let row = cells(shown.body);
     let widths: Vec<f32> = row
         .iter()
-        .map(|c| weight(&display(c)) * cell_w + PAD)
+        .map(|(_, c)| weight(&display(c)) * cell_w + PAD)
         .collect();
     let mut at = x;
     let mut h = ui.ctx().fonts_mut(|fonts| fonts.row_height(&f.font));
-    for (i, cell) in row.iter().enumerate() {
+    for (i, (off, cell)) in row.iter().enumerate() {
         let to = (at + widths[i].clamp(40.0, 360.0)).min(right);
         if at >= right {
             break;
@@ -699,15 +703,27 @@ fn paint_cells(
             ..Default::default()
         };
         let mut runs: Vec<(usize, usize, String)> = Vec::new();
-        append_spans(&mut job, cell, f, look, false, &mut runs);
+        let placed = append_spans(&mut job, cell, f, look, false, &mut runs);
         let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
         for (from, to, url) in &runs {
             for rect in span_rects(&galley, pos2(at, y), *from, *to) {
                 links.push((rect, url.clone()));
             }
         }
-        h = h.max(galley.size().y);
+        let ch = galley.size().y;
+        h = h.max(ch);
+        let painted = galley.clone();
         ui.painter().galley(pos2(at, y), galley, look.fg);
+        // The column's own words take the pointer, answering with the byte of the row they were
+        // written at. Its rect stops at the text's height, so a row of one line claims no more.
+        hits.push(Hit {
+            rect: Rect::from_min_max(pos2(at, y), pos2(to, y + ch)),
+            galley: painted,
+            origin: pos2(at, y),
+            src: cell,
+            start: line.start + shown.skip + *off as u64,
+            placed,
+        });
         if i + 1 < row.len() {
             ui.painter().vline(
                 to + PAD * 0.3,
@@ -725,12 +741,27 @@ fn paint_cells(
     h
 }
 
-/// A row's cells, its outer bars and their padding left off.
-fn cells(line: &str) -> Vec<&str> {
+/// A row's cells with the byte each of them starts at in the row: its outer bars and their padding
+/// left off. The byte is what a click answers with, so pointing at a cell means the words written
+/// there rather than the bars and spaces around them.
+fn cells(line: &str) -> Vec<(usize, &str)> {
     let t = line.trim();
-    let inner = t.strip_prefix('|').unwrap_or(t);
+    // `t` stands this far into the row, and an outer bar stands at its front.
+    let lead = line.len() - line.trim_start().len();
+    let (bars, inner) = match t.strip_prefix('|') {
+        Some(rest) => (1, rest),
+        None => (0, t),
+    };
     let inner = inner.strip_suffix('|').unwrap_or(inner);
-    inner.split('|').map(str::trim).collect()
+    let mut out = Vec::new();
+    let mut at = 0;
+    for part in inner.split('|') {
+        let cell = part.trim();
+        let pad = part.len() - part.trim_start().len();
+        out.push((lead + bars + at + pad, cell));
+        at += part.len() + 1;
+    }
+    out
 }
 
 /// A cell's words without the markup that styles them, which is what its column is measured on.
@@ -868,21 +899,28 @@ fn step(buf: &TextBuf, off: u64, n: i64) -> u64 {
     }
 }
 
+/// Where a pointer on the page stands in the file: the byte of the words it covers, which is the
+/// place the source pane would have put the caret at in the same spot on screen. Nothing answers
+/// where the pointer fell between the lines the pane laid out.
+fn caret_at(hits: &[Hit], pos: egui::Pos2) -> Option<u64> {
+    let hit = hits.iter().find(|h| h.rect.contains(pos))?;
+    // The galley holds the line's words without its markup, so the character nearest the pointer is
+    // walked back through the run it belongs to, and the run's bytes are what the file holds.
+    let chars = hit.galley.cursor_from_pos(pos - hit.origin).index.0;
+    let byte = caret_byte(hit.src, &hit.placed, chars).unwrap_or(0);
+    Some(hit.start + byte as u64)
+}
+
 /// A click puts the caret on the word it landed on, which is the byte the source pane would have put it
 /// at in the same place on screen.
 fn press(doc: &mut Document, resp: &Response, hits: &[Hit]) {
     if !resp.clicked() {
         return;
     }
-    let Some(pos) = resp.hover_pos() else { return };
-    let Some(hit) = hits.iter().find(|h| h.rect.contains(pos)) else {
+    let Some(at) = resp.hover_pos().and_then(|p| caret_at(hits, p)) else {
         return;
     };
-    // The galley holds the line's words without its markup, so the character nearest the pointer is
-    // walked back through the run it belongs to, and the run's bytes are what the file holds.
-    let chars = hit.galley.cursor_from_pos(pos - hit.origin).index.0;
-    let byte = caret_byte(hit.src, &hit.placed, chars).unwrap_or(0);
-    doc.set_caret(hit.start + byte as u64, false);
+    doc.set_caret(at, false);
 }
 
 /// What the pane says about itself when it has nothing to show, or has less than the whole file: that it
@@ -1116,12 +1154,64 @@ mod tests {
     }
 
     #[test]
-    fn a_table_row_is_its_cells_without_their_bars() {
-        assert_eq!(cells("| a | b |"), vec!["a", "b"]);
-        assert_eq!(cells("|  spaced  | x |"), vec!["spaced", "x"]);
+    fn a_table_row_is_its_cells_at_the_bytes_they_stood_at() {
+        // Each cell comes with the byte of the row it was written at, which is what a click in a
+        // column answers with: the bars and the padding around the words are not part of them.
+        assert_eq!(cells("| a | b |"), vec![(2, "a"), (6, "b")]);
+        assert_eq!(cells("|  spaced  | x |"), vec![(3, "spaced"), (13, "x")]);
         // Most tables are typed without the outer bars and still have the same cells.
-        assert_eq!(cells("a | b"), vec!["a", "b"]);
-        assert_eq!(cells(""), vec![""]);
+        assert_eq!(cells("a | b"), vec![(0, "a"), (4, "b")]);
+        assert_eq!(cells(""), vec![(0, "")]);
+        // Indentation and markup move the words about the row without taking them off their bytes.
+        assert_eq!(cells("  | a |"), vec![(4, "a")]);
+        assert_eq!(cells("| **bold** | x |"), vec![(2, "**bold**"), (13, "x")]);
+    }
+
+    /// A click in a table's column is answered by the words it covers, as a paragraph's is. The
+    /// row is set at a real width, because the answer comes from the laid-out galley.
+    #[test]
+    fn a_click_in_a_tables_column_lands_on_the_words_it_covers() {
+        let ctx = egui::Context::default();
+        let mut frame = ctx.run_ui(egui::RawInput::default(), |_| {});
+        frame.textures_delta.clear();
+        let look = Look::new(&egui::Visuals::dark());
+        let f = Face {
+            font: FontId::proportional(14.0),
+            color: look.fg,
+            gap: 0.0,
+            indent: 0.0,
+            bold: false,
+            italic: false,
+            bg: None,
+        };
+        // "| Name | 12 |": one row whose two columns' words stand at its bytes 2 and 9.
+        let row = line(0, "| Name | 12 |", Kind::Row, true);
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut hits = Vec::new();
+            let mut links = Vec::new();
+            paint_cells(
+                ui, &row, &f, 10.0, 20.0, 400.0, 60.0, &look, &mut hits, &mut links,
+            );
+            assert_eq!(
+                hits.len(),
+                2,
+                "the row set no cells a pointer could land on"
+            );
+            for (i, want) in [2u64, 9].into_iter().enumerate() {
+                let o = hits[i].origin;
+                let on = pos2(o.x + 1.0, o.y + 1.0);
+                assert_eq!(caret_at(&hits, on), Some(want), "column {i}");
+            }
+            // A row of one line claims no more than the line it set: below it there is nothing.
+            let under = pos2(hits[0].rect.center().x, hits[0].rect.max.y + 6.0);
+            assert_eq!(
+                caret_at(&hits, under),
+                None,
+                "the row reached past its words"
+            );
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]

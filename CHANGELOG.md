@@ -1332,6 +1332,13 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A click in a Markdown table's cell landed on nothing**: the rendered pane registers the
+  words it lays out, so a pointer on them means the byte they were written at. A table's rows
+  were set into columns without registering any: a click in a cell, or on its header, left the
+  caret where it stood. Each cell is registered now at the byte its own words begin on, with
+  the bars and the padding around them left out, so a column takes the pointer as its prose
+  does. A cell reaches no further down than the line it set, so a row never claims the one
+  beneath it.
 - **A click in the Markdown preview landed on a different word than the one it was made on**: the
   rendering keeps a line's words without the markup around them, and the click was counted back to
   the file by the words alone — so a paragraph with any `*emphasis*`, `` `code` `` or `[label](url)`
