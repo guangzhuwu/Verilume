@@ -526,7 +526,9 @@ keyboard shortcuts.
   counted again about half a second after the typing stops, and turning the view off and back on
   re-reads nothing. A find lights its match on the rendering as it does on the source: the chosen
   words are tinted behind, and the markup they were written across takes no mark, because nothing of
-  it stands on the page.
+  it stands on the page. A search that counted its hits lights them on the rendering's scroll bar
+  as it lights the source's, since both put the file's bytes along their length in one step;
+  the hits outlive the find's field, because they belong to the search rather than to the box.
 - **Delete CSV columns**: click column headers to select them (Ctrl+click adds, Shift+click
   selects a range), then **Delete columns** (or the Delete key) removes them and their values
   from every row, after a confirmation that names them. Files up to 64 MB change as one undoable

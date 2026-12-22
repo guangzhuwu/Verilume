@@ -7,6 +7,13 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **A search lights its hits on the Markdown preview's own scroll bar**: the strip beside a
+  rendering had said only where the page stood in the file, so a Find All of a hundred matches
+  left a preview as dark as a file nobody had searched. The source pane's bar already places the
+  file's bytes along its length in one step, and the rendering's strip places the same bytes the
+  same way, so it carries the same marks now: every hit of a search, the lines a filter kept, the
+  lines a change touched, and a bookmark. Closing the find's field keeps them, since the marks
+  belong to the search rather than to the box it was typed in.
 - **A find lights its match inside the Markdown preview**: the rendering followed the caret to the
   line a search answered on and left the page with nothing to see, because only the source pane
   tinted what the document had chosen. The words a match covers are now set in the same colour the

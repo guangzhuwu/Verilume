@@ -130,6 +130,12 @@ pub struct ViewState {
     /// hides: the document's chosen words as they stand on the page, and where a find's match was
     /// set, which is what a search leaves lit (tests read it).
     pub md_marks: Vec<(egui::Rect, u64, u64)>,
+    /// The strip the Markdown rendering scrolled by last frame, which is where its own marks are
+    /// painted (tests read it).
+    pub md_bar: Option<egui::Rect>,
+    /// The pixel rows of that strip the marks filled last frame, so that a search lights a
+    /// rendering the way it lights a file read as lines (tests read it).
+    pub md_bar_rows: Vec<usize>,
     /// What the scroll bar said about the pointer last frame, or `None` when it said nothing.
     pub bar_tip: Option<String>,
     pub cell: egui::Vec2,
@@ -206,6 +212,8 @@ impl Default for ViewState {
             md_links: Vec::new(),
             md_hits: Vec::new(),
             md_marks: Vec::new(),
+            md_bar: None,
+            md_bar_rows: Vec::new(),
             bar_tip: None,
             cell: egui::Vec2::ZERO,
             scroll_marks: Default::default(),

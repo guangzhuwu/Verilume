@@ -381,6 +381,8 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
         doc.view.md_links.clear();
         doc.view.md_hits.clear();
         doc.view.md_marks.clear();
+        doc.view.md_bar = None;
+        doc.view.md_bar_rows.clear();
         note(
             ui,
             area,
@@ -888,6 +890,8 @@ fn weight(cell: &str) -> f32 {
 
 /// The pane's own scroll bar. Its thumb stands where the pane's text stands in the file and is as tall
 /// as the part of the file the pane holds, and a press lands on a block rather than in the middle one.
+/// The marks the file carries are painted on it too, so a search lights a rendering as it does
+/// the lines it was read from.
 fn bar(
     ui: &mut Ui,
     doc: &mut Document,
@@ -918,6 +922,16 @@ fn bar(
         2.0,
         mix(look.bg, look.fg, if over { 0.45 } else { 0.3 }),
     );
+    // The file's own marks on the strip: a search lights a rendering the way it lights the lines it
+    // was read from, because both bars place the file's bytes along their length in one step.
+    let rows = crate::view::text_view::paint_marks(
+        &ui.painter_at(track),
+        doc,
+        track,
+        ui.visuals().dark_mode,
+    );
+    doc.view.md_bar = Some(track);
+    doc.view.md_bar_rows = rows;
     let r = ui.interact(
         track,
         ui.id().with(("mdbar", doc.id)),

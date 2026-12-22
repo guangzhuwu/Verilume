@@ -2108,7 +2108,7 @@ impl ScrollMarks {
 
 /// The row of a bar of `h` pixels that the byte `off` of a file `len` long falls on, which is the
 /// one place the bar's own geometry is turned into a row and back.
-fn bin(off: u64, len: u64, h: u32) -> usize {
+pub(crate) fn bin(off: u64, len: u64, h: u32) -> usize {
     ((off as f64 / len.max(1) as f64) * h as f64)
         .min(h as f64 - 1.0)
         .max(0.0) as usize
@@ -2160,11 +2160,18 @@ fn density(n: u16, fullest: u16) -> f32 {
     (0.34 + 0.66 * f32::ln(n as f32) / f32::ln(fullest as f32)).clamp(0.0, 1.0)
 }
 
-fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: bool) {
+/// The rows a bar of `h` pixels was painted marks on, which is what the rendered pane asks of the
+/// same machinery: a bar that lays the file's bytes along its length has one geometry for both.
+pub(crate) fn paint_marks(
+    painter: &egui::Painter,
+    doc: &mut Document,
+    bar: Rect,
+    dark: bool,
+) -> Vec<usize> {
     let len = doc.buf.len();
     let h = bar.height().max(1.0) as u32;
     if len == 0 {
-        return;
+        return Vec::new();
     }
     let scan = |o: Option<u64>| o.unwrap_or(0);
     let results = doc.results.as_ref().filter(|r| r.version == doc.version);
@@ -2298,10 +2305,12 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
         dark,
     )
     .gamma_multiply(0.55);
+    let mut painted = Vec::new();
     for (y, &bits) in m.rows.iter().enumerate() {
         if bits == 0 {
             continue;
         }
+        painted.push(y);
         let top = bar.top() + y as f32;
         if bits & MARK_BURST != 0 {
             painter.rect_filled(
@@ -2367,6 +2376,7 @@ fn paint_marks(painter: &egui::Painter, doc: &mut Document, bar: Rect, dark: boo
         }
     }
     doc.view.scroll_marks = m;
+    painted
 }
 
 fn horizontal_scrollbar(

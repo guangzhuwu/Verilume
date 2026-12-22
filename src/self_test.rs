@@ -6132,6 +6132,131 @@ impl SelfTest {
             }),
         );
         s(
+            "Markdown preview: a search lights its hits on the pane's own bar",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.first() {
+                    app.open_path(c.file("render.md"));
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if doc(app).md_mode != MdMode::Rendered {
+                            app.run(&ctx, Cmd::MarkdownPreview);
+                        }
+                        let (bar, rows) = {
+                            let d = doc(app);
+                            (d.view.md_bar, d.view.md_bar_rows.len())
+                        };
+                        if bar.is_none() {
+                            return if c.waited() > Duration::from_secs(10) {
+                                leave_md(app);
+                                Step::Fail("the rendering's bar painted no track".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // Nothing of the file is marked before the search is asked: a bar that came
+                        // already lit would answer for whatever the last step left standing.
+                        if rows != 0 {
+                            leave_md(app);
+                            return Step::Fail(format!("an unsearched bar lit {rows} rows"));
+                        }
+                        doc(app).set_caret(0, false);
+                        app.search.query.pattern = "bold".into();
+                        // Find all, which is what counts the hits a bar marks. Find next alone only
+                        // answers the one match the page lights with its selection.
+                        app.run(&ctx, Cmd::FindAll);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let (bar, rows, len, hits) = {
+                            let d = doc(app);
+                            let done = d.results.as_ref().filter(|r| !r.is_running()).map(|r| {
+                                let g = r.data.lock().unwrap();
+                                g.matches.iter().map(|&(s, _)| s).collect::<Vec<u64>>()
+                            });
+                            (d.view.md_bar, d.view.md_bar_rows.clone(), d.buf.len(), done)
+                        };
+                        let (Some(track), Some(hits)) = (bar, hits) else {
+                            return if c.waited() > Duration::from_secs(12) {
+                                leave_md(app);
+                                Step::Fail("find all left no search to read".into())
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        // Every hit of the search, on the row the pane's strip gives the byte it
+                        // stands at: a mark elsewhere is a bar of another pane's geometry, and a
+                        // row the file's bytes do not fill says it came from somewhere else.
+                        let h = track.height().max(1.0) as u32;
+                        let mut want = hits
+                            .iter()
+                            .map(|&s| crate::view::text_view::bin(s, len, h))
+                            .collect::<Vec<usize>>();
+                        want.dedup();
+                        if want.is_empty() || rows != want {
+                            return if c.waited() > Duration::from_secs(12) {
+                                let got = format!("{rows:?}");
+                                leave_md(app);
+                                Step::Fail(format!(
+                                    "the bar of {} hits lit {got}, not {want:?}",
+                                    hits.len()
+                                ))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // The bar's own Escape, which hands the keyboard back to the page. Find
+                        // all, not find next: only a search that counted its hits has any to
+                        // light, as is true of the source pane's bar.
+                        c.key(Key::Escape, NONE);
+                        c.mark = 2;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    2 => {
+                        if !c.queue.is_empty() {
+                            return if c.over(Duration::from_secs(4)) {
+                                leave_md(app);
+                                Step::Fail("the page took the Escape away from the find".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if app.search.open {
+                            return if c.over(Duration::from_secs(4)) {
+                                leave_md(app);
+                                Step::Fail("the find's bar outstayed its own Escape".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let rows = doc(app).view.md_bar_rows.clone();
+                        leave_md(app);
+                        // Closing the field keeps the hits the search counted, as the bar of the
+                        // source does too: the marks belong to the search, not to the box.
+                        check(
+                            !rows.is_empty(),
+                            format!("a closed find went and dark {rows:?}"),
+                        )
+                    }
+                    _ => {
+                        leave_md(app);
+                        Step::Fail(format!("step {} of the bar's marks", c.mark))
+                    }
+                }
+            }),
+        );
+        s(
             "Markdown preview: a click on an address reaches the system",
             Box::new(|app, c| {
                 if std::env::var_os("BIGTEXT_SELFTEST_OPENURL").is_none() {
