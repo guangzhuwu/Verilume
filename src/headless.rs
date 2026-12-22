@@ -48,11 +48,16 @@ COMMAND --help (or -h) prints only that command's part of this help;
         --count, each different one with how often it matched, most first.
   count [-v] [-i] [-w] [-E] PATTERN FILE
         The number of lines with a match.
-  split (--size 100MB | --lines 1000000) FILE [--out-dir DIR]
-          [--gz|--zst|--xz|--bz2]
+  split (--size 100MB | --lines 1000000 | --time 1h) FILE [--out-dir DIR]
+          [--gz|--zst|--xz|--bz2] [--csv] [--repeat-header]
         Parts name.part001.ext, … cut at line breaks (compressed: .ext.gz,
         …); prints their paths. Sizes are binary: 100MB (or 100M, 100MiB) is
-        100 × 1,048,576 bytes; KB, GB and TB likewise.
+        100 × 1,048,576 bytes; KB, GB and TB likewise. --time puts one span of
+        the log's own clock in each part, cut on the whole hours the lines
+        print (30s, 5m, 1h, 2d); a line with no time of its own stays with the
+        line above it. With --csv (automatic for .csv and .tsv) a part ends
+        between records and --lines counts records; --repeat-header writes the
+        header row at the top of every part but the first.
   stats [--fields] FILE...
         Size, lines, encoding, line breaks by kind, the longest line, NUL and
         non-UTF-8 bytes, and the first and last times;
@@ -1467,23 +1472,27 @@ pub fn parse_size(s: &str) -> Option<u64> {
 fn cmd_split(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--gz", "--zst", "--xz", "--bz2"],
-        &["--size", "--lines", "--out-dir"],
+        &["--gz", "--zst", "--xz", "--bz2", "--csv", "--repeat-header"],
+        &["--size", "--lines", "--time", "--out-dir"],
     )?;
     let [file] = &a.rest[..] else {
         return fail("needs FILE");
     };
-    let by = match (a.opt(&["--size"]), a.opt(&["--lines"])) {
-        (Some(s), None) => {
+    let by = match (a.opt(&["--size"]), a.opt(&["--lines"]), a.opt(&["--time"])) {
+        (Some(s), None, None) => {
             SplitBy::Bytes(parse_size(s).ok_or_else(|| Fail(format!("not a size: {s}")))?)
         }
-        (None, Some(n)) => SplitBy::Lines(
+        (None, Some(n), None) => SplitBy::Lines(
             n.parse()
                 .ok()
                 .filter(|&n| n > 0)
                 .ok_or_else(|| Fail(format!("not a line count: {n}")))?,
         ),
-        _ => return fail("give --size or --lines"),
+        (None, None, Some(t)) => SplitBy::Time(
+            crate::gaps::parse_duration(t)
+                .ok_or_else(|| Fail(format!("not a duration: {t} (try 30s, 5m, 1h, 2d)")))?,
+        ),
+        _ => return fail("give exactly one of --size, --lines and --time"),
     };
     let path = Path::new(file);
     let dir = a
@@ -1501,7 +1510,14 @@ fn cmd_split(args: &[String], out: &mut dyn Write) -> Res<i32> {
         .find(|k| a.flag(&[&format!("--{}", k.extension())]));
     // A .csv or .tsv file (or --csv) is cut between records; --lines then counts records.
     let lower = file.to_ascii_lowercase();
-    let csv = if a.flag(&["--csv"]) || lower.ends_with(".csv") || lower.ends_with(".tsv") {
+    let as_csv = a.flag(&["--csv"]) || lower.ends_with(".csv") || lower.ends_with(".tsv");
+    if as_csv && matches!(by, SplitBy::Time(_)) {
+        return fail(
+            "--time cuts lines by their timestamps, and one record may span \
+             several: cut the CSV by --size or --lines",
+        );
+    }
+    let csv = if as_csv {
         Some(split::CsvSplit {
             dialect: table_of(&buf, file, &a)?.dialect,
             repeat_header: a.flag(&["--repeat-header"]),
@@ -16662,6 +16678,49 @@ mod tests {
             run_args(&["gaps", &iso]).1,
             "1-2: +1 m 00.000 s (2024-05-01T10:00:00.120Z -> 2024-05-01T10:01:00.120Z)\n"
         );
+    }
+
+    /// `--time` cuts a log on its own clock, and the CSV flags the documentation promised are read.
+    #[test]
+    fn split_by_time_and_the_csv_flags() {
+        let d = tempfile::tempdir().unwrap();
+        let log = file(
+            &d,
+            "a.log",
+            b"2024-05-01 10:00:00 one\n2024-05-01 10:00:02 two\n2024-05-01 11:00:00 three\n",
+        );
+        let (code, out, err) = run_args(&["split", "--time", "1h", &log]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out.lines().count(), 2, "{out}");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("a.part001.log")).unwrap(),
+            "2024-05-01 10:00:00 one\n2024-05-01 10:00:02 two\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("a.part002.log")).unwrap(),
+            "2024-05-01 11:00:00 three\n"
+        );
+        // A document with no times cannot be cut by one, and it leaves no part behind.
+        let prose = file(&d, "p.txt", b"alpha\nbeta\n");
+        let (code, _, err) = run_args(&["split", "--time", "1h", &prose]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("timestamp"), "{err}");
+        assert!(!d.path().join("p.part001.txt").exists());
+        // `--csv` and `--repeat-header` used to be refused as unknown options: a part ends between
+        // records and opens with the header.
+        let csv = file(&d, "t.csv", b"id,t\n1,a\n2,b\n3,c\n");
+        let (code, out, err) =
+            run_args(&["split", "--lines", "2", "--csv", "--repeat-header", &csv]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out.lines().count(), 2, "{out}");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("t.part002.csv")).unwrap(),
+            "id,t\n3,c\n"
+        );
+        // The time split will not take a CSV: one record may span the lines it would cut on.
+        let (code, _, err) = run_args(&["split", "--time", "1h", &csv]);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("--time cuts lines"), "{err}");
     }
 
     #[test]

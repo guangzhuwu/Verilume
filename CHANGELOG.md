@@ -7,6 +7,18 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **A log splits by the clock it prints** (`bigtext-cli split --time 1h FILE`, and `--time 30s`,
+  `5m`, `2d`): every part holds the lines of one window of the timestamps, and the windows lie on
+  the multiples of the span — an hour each cut on the whole hour, not wherever the part before it
+  happened to end, so the hours a reader wants are the hours the files are. A line with no
+  timestamp of its own stays with the line above it, which is what keeps a stack trace with the
+  exception that threw it, and a log of times without dates rolls over midnight into the next
+  window instead of pretending the day turned back. A document with no timestamps at all answers a
+  refusal rather than one part holding all of it, and a CSV is refused the same way: a record whose
+  field holds a line break has no line to read a time from, so records stay with `--size` and
+  `--lines`. The same run now reads `--csv` and `--repeat-header` too, which the documentation
+  promised while the parser answered them as unknown options: no flag had ever asked for a record
+  split or a repeated header, whatever the file was called.
 - **A link in the Markdown preview leads somewhere you can go**: its label takes the hand cursor and
   its address shows while the pointer stands on it, and a plain click hands an `http`, `https` or
   `mailto` address to the system, which is what shows a web page and what writes a mail. An address

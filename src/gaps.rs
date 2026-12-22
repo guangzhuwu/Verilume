@@ -96,7 +96,9 @@ impl Run {
     }
 }
 
-fn stamp(codec: Codec, line: &[u8]) -> Option<Stamp> {
+/// The timestamp a line opens with, if it has one. Also what the time split of [`crate::split`]
+/// cuts on, so a line lands in the window the panel would have shown it in.
+pub(crate) fn stamp(codec: Codec, line: &[u8]) -> Option<Stamp> {
     if codec.unit() == 1 {
         timestamp::parse_bytes(line)
     } else {

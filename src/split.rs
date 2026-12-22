@@ -1,6 +1,6 @@
 //! Cutting a document into pieces: the byte range of a line range, and splitting the whole
-//! document into part files of a given size or line count, always at line boundaries. Both
-//! stream, so any file size works.
+//! document into part files of a given size, line count or span of its own clock, always at line
+//! boundaries. Both stream, so any file size works.
 
 use crate::decompress::{Kind, Packer};
 use std::fs::{self, File};
@@ -9,7 +9,9 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::jobs::{CancelToken, Progress};
+use crate::lines::LineReader;
 use crate::text::TextBuf;
+use crate::timestamp::Clock;
 
 const STEP: u64 = 16 << 20;
 
@@ -78,6 +80,10 @@ pub enum SplitBy {
     Bytes(u64),
     /// Parts of this many lines.
     Lines(u64),
+    /// Parts of this many milliseconds of the document's own clock: a part ends before the first
+    /// line whose timestamp falls in the next window, so the windows lie on the multiples of
+    /// `step` rather than on where the first part happened to begin.
+    Time(i64),
 }
 
 /// How a CSV is split: between records only, and with its header row at the top of every
@@ -163,8 +169,10 @@ impl Parts<'_> {
 /// Splits the document into part files in `dir` named after `name` (see [`part_path`]),
 /// compressed with `pack` when given. A part never ends inside a line, and with `csv` never
 /// inside a record (a quoted field may hold line breaks; `SplitBy::Lines` then counts
-/// records); documents with a byte order mark get it at the start of every part. Returns the files written, or `None` when
-/// cancelled (the parts are then removed, as they are on an error).
+/// records); documents with a byte order mark get it at the start of every part.
+/// [`SplitBy::Time`] cuts on the timestamps the lines carry instead, which no `csv` has.
+/// Returns the files written, or `None` when cancelled (the parts are then removed, as they are
+/// on an error).
 #[allow(clippy::too_many_arguments)]
 pub fn split_to_files(
     buf: &TextBuf,
@@ -176,6 +184,13 @@ pub fn split_to_files(
     cancel: &CancelToken,
     progress: &Progress,
 ) -> io::Result<Option<Vec<PathBuf>>> {
+    if csv.is_some() && matches!(by, SplitBy::Time(_)) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a CSV record may hold a line break, so a time split has no line \
+             to read its timestamp from: split the records by size or by count",
+        ));
+    }
     let codec = buf.codec;
     let mut csv_state = crate::csv::State::FieldStart;
     let unit = codec.unit() as u64;
@@ -205,6 +220,9 @@ pub fn split_to_files(
         }
     }
     let r = (|| -> io::Result<bool> {
+        if let (None, SplitBy::Time(step)) = (csv, by) {
+            return time_walk(buf, step, bom, &mut parts, cancel, progress);
+        }
         let mut pos = bom;
         while pos < len {
             if cancel.is_cancelled() {
@@ -250,6 +268,8 @@ pub fn split_to_files(
                             .find_nl(&rest[from..], base + from as u64)
                             .map(|k| from + k + unit as usize)
                     }
+                    // Reached by no split: the time cut answers from `time_walk` before this loop.
+                    (None, SplitBy::Time(_)) => None,
                 };
                 match cut {
                     Some(k) => {
@@ -281,6 +301,91 @@ pub fn split_to_files(
     }
 }
 
+/// The parts of a document cut by the clock its own lines carry: every part holds the lines of one
+/// `step`-wide window, the windows lie on the multiples of `step` counted from the midnight those
+/// lines print, and a line with no timestamp of its own stays with the window of the line above it,
+/// which is what keeps a stack trace with the exception that threw it.
+///
+/// The walk that finds the boundaries runs one line ahead of the writing that cuts at them, because
+/// a line is only known to be whole once its break has been read, and the part ends *before* the
+/// line that crossed into the next window rather than after the last one that did not.
+fn time_walk(
+    buf: &TextBuf,
+    step: i64,
+    bom: u64,
+    parts: &mut Parts,
+    cancel: &CancelToken,
+    progress: &Progress,
+) -> io::Result<bool> {
+    let step = step.max(1);
+    let codec = buf.codec;
+    let mut clock = Clock::default();
+    let mut dated = None;
+    let mut window: Option<i64> = None;
+    // The byte the part being written starts at; the next boundary hands it to the following part.
+    let mut done = bom.min(buf.len());
+    let mut chunk: Vec<u8> = Vec::new();
+    let mut lines = LineReader::new(buf);
+    while let Some((off, line)) = lines.next()? {
+        if cancel.is_cancelled() {
+            return Ok(false);
+        }
+        let Some(st) = crate::gaps::stamp(codec, line) else {
+            continue;
+        };
+        let d = *dated.get_or_insert(st.has_date);
+        let win = clock.key(st, d).div_euclid(step);
+        if window.is_none() || window == Some(win) {
+            // The first timestamp the document carries opens the part it is in, so the untimed
+            // lines above it — a banner, a header — belong to no earlier window and ride along.
+            window = Some(win);
+            continue;
+        }
+        if !write_range(buf, done..off, parts, &mut chunk, cancel)? {
+            return Ok(false);
+        }
+        progress.set_done(off);
+        done = off;
+        window = Some(win);
+    }
+    if window.is_none() {
+        return Err(io::Error::other(
+            "no line of the document had a timestamp, so there is no clock to cut it by",
+        ));
+    }
+    if !write_range(buf, done..buf.len(), parts, &mut chunk, cancel)? {
+        return Ok(false);
+    }
+    progress.set_done(buf.len());
+    Ok(true)
+}
+
+/// Writes `range` into the part being made in pieces of at most [`STEP`] bytes and closes it, so a
+/// window of a busy log costs no more memory than a part of any other size. `false` means the job
+/// was cancelled before the whole range was written.
+fn write_range(
+    buf: &TextBuf,
+    range: Range<u64>,
+    parts: &mut Parts,
+    chunk: &mut Vec<u8>,
+    cancel: &CancelToken,
+) -> io::Result<bool> {
+    let mut p = range.start;
+    while p < range.end {
+        if cancel.is_cancelled() {
+            return Ok(false);
+        }
+        let to = (p + STEP).min(range.end);
+        let n = buf
+            .read_to(p..to, chunk)
+            .ok_or_else(|| io::Error::other("Could not read the document"))?;
+        parts.write(&chunk[..n])?;
+        p = to;
+    }
+    parts.close()?;
+    Ok(true)
+}
+
 /// Where in `rest` (at offset `base`) the current part ends for a CSV: just past the line break
 /// of the record that makes it `n` records long, or the first record that ends past `n` bytes.
 /// Counts the records it passes in `parts.lines`, except those ending by `header_end`; `st`
@@ -309,6 +414,9 @@ fn record_cut(
         let done = match by {
             SplitBy::Lines(n) => parts.lines >= n.max(1),
             SplitBy::Bytes(n) => parts.bytes + j as u64 >= n,
+            // Unreachable: a CSV is refused the time split above, where the walk of the records
+            // would have to decide which line of a multi-line record owns its timestamp.
+            SplitBy::Time(_) => false,
         };
         if done {
             return Some(j);
@@ -361,6 +469,147 @@ mod tests {
             .map(|f| String::from_utf8(fs::read(f).unwrap()).unwrap())
             .collect();
         assert_eq!(parts, ["id,note\n1,\"a\nb\"\n2,c\n", "id,note\n3,d\n"]);
+    }
+
+    /// `--time` cuts on the clock the lines print: the hour that opened at `10:00:00` keeps the two
+    /// lines and the continuation under them, and `11:00:00` opens the next part.
+    #[test]
+    fn time_parts_hold_one_window_of_the_logs_clock() {
+        let data = b"2024-05-01 10:00:00 one\n2024-05-01 10:00:02 two\n    ... 3 more\n\
+                    2024-05-01 11:00:00 three\n2024-05-01 11:59:59 four\n";
+        let (_f, t) = buf_with(data, Codec::utf8());
+        let dir = tempfile::tempdir().unwrap();
+        let files = split_to_files(
+            &t,
+            SplitBy::Time(3_600_000),
+            dir.path(),
+            "t.log",
+            None,
+            None,
+            &CancelToken::new(),
+            &Progress::default(),
+        )
+        .unwrap()
+        .unwrap();
+        let parts: Vec<String> = files
+            .iter()
+            .map(|f| String::from_utf8(fs::read(f).unwrap()).unwrap())
+            .collect();
+        assert_eq!(
+            parts,
+            [
+                "2024-05-01 10:00:00 one\n2024-05-01 10:00:02 two\n    ... 3 more\n",
+                "2024-05-01 11:00:00 three\n2024-05-01 11:59:59 four\n"
+            ]
+        );
+    }
+
+    /// Times with no date still make windows: the clock counts the day that rolled over at
+    /// midnight, so a half-hour part ends at the half hour rather than wherever the log began.
+    #[test]
+    fn time_parts_follow_times_without_a_date() {
+        let data = b"23:40:00 a\n23:59:59 b\n00:00:01 c\n00:20:00 d\n";
+        let (_f, t) = buf_with(data, Codec::utf8());
+        let dir = tempfile::tempdir().unwrap();
+        let files = split_to_files(
+            &t,
+            SplitBy::Time(30 * 60_000),
+            dir.path(),
+            "t.log",
+            None,
+            None,
+            &CancelToken::new(),
+            &Progress::default(),
+        )
+        .unwrap()
+        .unwrap();
+        let parts: Vec<String> = files
+            .iter()
+            .map(|f| String::from_utf8(fs::read(f).unwrap()).unwrap())
+            .collect();
+        assert_eq!(
+            parts,
+            ["23:40:00 a\n23:59:59 b\n", "00:00:01 c\n00:20:00 d\n"]
+        );
+    }
+
+    /// A document the clock cannot read is a refusal, not one part holding the whole of it, which
+    /// is what a time split of prose would otherwise quietly write.
+    /// The untimed lines above the first timestamp belong to no earlier window: instead of standing
+    /// alone in a part of their own, they open it with the line that has a time.
+    #[test]
+    fn untimed_lines_ride_with_the_first_window() {
+        let data = b"# started by cron\n2024-05-01 10:00:00 one\n2024-05-01 11:00:00 two\n";
+        let (_f, t) = buf_with(data, Codec::utf8());
+        let dir = tempfile::tempdir().unwrap();
+        let files = split_to_files(
+            &t,
+            SplitBy::Time(3_600_000),
+            dir.path(),
+            "t.log",
+            None,
+            None,
+            &CancelToken::new(),
+            &Progress::default(),
+        )
+        .unwrap()
+        .unwrap();
+        let parts: Vec<String> = files
+            .iter()
+            .map(|f| String::from_utf8(fs::read(f).unwrap()).unwrap())
+            .collect();
+        assert_eq!(
+            parts,
+            [
+                "# started by cron\n2024-05-01 10:00:00 one\n",
+                "2024-05-01 11:00:00 two\n"
+            ]
+        );
+    }
+
+    /// A document the clock cannot read is a refusal, not one part holding the whole of it, which
+    /// is what a time split of prose would otherwise quietly write.
+    #[test]
+    fn time_parts_need_times_in_the_document() {
+        let (_f, t) = buf_with(b"alpha\nbeta\n", Codec::utf8());
+        let dir = tempfile::tempdir().unwrap();
+        let e = split_to_files(
+            &t,
+            SplitBy::Time(3_600_000),
+            dir.path(),
+            "t.log",
+            None,
+            None,
+            &CancelToken::new(),
+            &Progress::default(),
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("timestamp"), "{e}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// A record whose field holds a line break has no line of its own to read a time from, so the
+    /// two are refused together before anything is written.
+    #[test]
+    fn a_csv_is_refused_the_time_split() {
+        let (_f, t) = buf_with(b"id,t\n1,\"a\nb\"\n", Codec::utf8());
+        let dir = tempfile::tempdir().unwrap();
+        let e = split_to_files(
+            &t,
+            SplitBy::Time(3_600_000),
+            dir.path(),
+            "t.csv",
+            None,
+            Some(CsvSplit {
+                dialect: crate::csv::Dialect::new(b','),
+                repeat_header: false,
+            }),
+            &CancelToken::new(),
+            &Progress::default(),
+        )
+        .unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{e}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]
