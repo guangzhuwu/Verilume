@@ -6044,6 +6044,94 @@ impl SelfTest {
             }),
         );
         s(
+            "Markdown preview: a find leaves its match lit on the words it stands for",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                if c.first() {
+                    app.open_path(c.file("render.md"));
+                    return Step::Wait;
+                }
+                if !wait_ready(app) {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if doc(app).md_mode != MdMode::Rendered {
+                            app.run(&ctx, Cmd::MarkdownPreview);
+                        }
+                        // The word stands between a pair of stars, so the page shows it without the
+                        // markup about it. Find next, not find all, which takes the keyboard.
+                        doc(app).set_caret(0, false);
+                        app.search.query.pattern = "bold".into();
+                        app.run(&ctx, Cmd::FindNext);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let (from, to) = doc(app).selection();
+                        let want = MD_DOC.find("bold").unwrap_or(0) as u64;
+                        if from != want || to != want + 4 {
+                            return if c.waited() > Duration::from_secs(10) {
+                                leave_md(app);
+                                let got = format!("{from}..{to}");
+                                Step::Fail(format!("the find chose {got} instead of {want}"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let want = MD_DOC.find("bold").unwrap_or(0) as u64;
+                        let (marks, hits, area) = {
+                            let d = doc(app);
+                            (
+                                d.view.md_marks.clone(),
+                                d.view.md_hits.clone(),
+                                d.view.md_rect,
+                            )
+                        };
+                        let at = marks
+                            .iter()
+                            .position(|(_, f, t)| *f == want && *t == want + 4);
+                        let Some(i) = at else {
+                            return if c.waited() > Duration::from_secs(10) {
+                                leave_md(app);
+                                let got: Vec<(u64, u64)> =
+                                    marks.iter().map(|(_, f, t)| (*f, *t)).collect();
+                                Step::Fail(format!("{want}..{} is not among {got:?}", want + 4))
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        let rect = marks[i].0;
+                        let Some(area) = area else {
+                            leave_md(app);
+                            return Step::Fail("the rendering set no area".into());
+                        };
+                        leave_md(app);
+                        // On the page, and over the words the page set its line with: a mark in the
+                        // margin, or on no line at all, says the mark came from the pane's own
+                        // geometry rather than from the text it laid out.
+                        let on_words = hits.iter().any(|(h, _)| h.intersects(rect));
+                        check(
+                            area.contains(rect.min) && area.contains(rect.max) && on_words,
+                            format!("the mark {rect:?} of {want} stands off its words in {area:?}"),
+                        )
+                    }
+                    _ => {
+                        leave_md(app);
+                        Step::Fail(format!("step {} of the find's mark", c.mark))
+                    }
+                }
+            }),
+        );
+        s(
             "Markdown preview: a click on an address reaches the system",
             Box::new(|app, c| {
                 if std::env::var_os("BIGTEXT_SELFTEST_OPENURL").is_none() {

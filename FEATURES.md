@@ -524,7 +524,9 @@ keyboard shortcuts.
   out a frame — a rendering of a huge file costs the same frame as one of a small one, and the pane
   says what part of the file it has read while it is still reading. A file being edited has its blocks
   counted again about half a second after the typing stops, and turning the view off and back on
-  re-reads nothing.
+  re-reads nothing. A find lights its match on the rendering as it does on the source: the chosen
+  words are tinted behind, and the markup they were written across takes no mark, because nothing of
+  it stands on the page.
 - **Delete CSV columns**: click column headers to select them (Ctrl+click adds, Shift+click
   selects a range), then **Delete columns** (or the Delete key) removes them and their values
   from every row, after a confirmation that names them. Files up to 64 MB change as one undoable

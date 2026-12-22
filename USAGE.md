@@ -634,6 +634,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Double / triple click | Select word / line |
 | Click a word (Markdown preview) | Puts the caret on its byte, in a table's cell as in prose |
 | Click an address (Markdown preview) | Opens http, https or mailto; other schemes place the caret |
+| Find (Markdown preview) | Lights its match on the rendered words; the markup about them stays dark |
 | Alt+drag, Shift+Alt+arrows | Column (block) selection |
 | Right click | Menu for the text, a line number, a table cell or a row number |
 | Right click (side bar) | Menu of the file or folder: New file / New folder, Cut, Copy, Duplicate, Paste, Rename, Move to the Recycle Bin |

@@ -41,6 +41,8 @@ struct Look {
     /// Behind the lines of a fence.
     code_bg: Color32,
     link: Color32,
+    /// Behind the words the document has chosen, which is the same tint the source pane gives them.
+    sel: Color32,
 }
 
 impl Look {
@@ -53,6 +55,7 @@ impl Look {
             rule: mix(fg, bg, 0.55),
             code_bg: v.code_bg_color,
             link: v.hyperlink_color,
+            sel: v.selection.bg_fill,
         }
     }
 }
@@ -239,6 +242,60 @@ fn caret_byte(src: &str, placed: &[Placed], chars: usize) -> Option<usize> {
     Some(p.at + markdown::shown_byte(&src[p.at..p.end], within, p.marks))
 }
 
+/// The document's place: the bytes its chosen words cover, which the rendering tints the way the
+/// source does. A find answers with a selection, which is how a search reaches a file read as text
+/// rather than as the markup that wrote it.
+struct Sel {
+    from: u64,
+    to: u64,
+}
+
+/// The characters of a laid-out group that a selection covers, counted among the words it set
+/// rather than the bytes it was written across. Markup takes no characters: a selection reaching
+/// into the stars of `**bold**` marks only the word between them, and one covering nothing but
+/// stars marks nothing at all.
+fn shown_span(src: &str, p: &Placed, start: u64, sel: &Sel) -> Option<(usize, usize)> {
+    let (a, b) = (start + p.at as u64, start + p.end as u64);
+    let (lo, hi) = (sel.from.max(a), sel.to.min(b));
+    if lo >= hi {
+        return None;
+    }
+    let words = &src[p.at..p.end];
+    let from = markdown::shown_char(words, (lo - a) as usize, p.marks);
+    let to = markdown::shown_char(words, (hi - a) as usize, p.marks);
+    (from < to).then(|| (p.chars + from, p.chars + to))
+}
+
+/// The selection behind the words of a line: a rectangle per line its words broke over, so a mark
+/// follows the text across a wrap and sits under them rather than over the page beside them.
+#[allow(clippy::too_many_arguments)]
+fn paint_sel(
+    ui: &Ui,
+    galley: &epaint::Galley,
+    origin: egui::Pos2,
+    src: &str,
+    placed: &[Placed],
+    start: u64,
+    sel: &Sel,
+    look: &Look,
+    marks: &mut Vec<(Rect, u64, u64)>,
+) {
+    for p in placed {
+        let Some((from, to)) = shown_span(src, p, start, sel) else {
+            continue;
+        };
+        // The bytes a mark hides are the selection's own, which is what a test reads them for.
+        let (a, b) = (
+            sel.from.max(start + p.at as u64),
+            sel.to.min(start + p.end as u64),
+        );
+        for rect in span_rects(galley, origin, from, to) {
+            ui.painter().rect_filled(rect, 0.0, look.sel);
+            marks.push((rect, a, b));
+        }
+    }
+}
+
 /// Where the pane's notice about itself goes: a file with nothing to render says so in the middle of it,
 /// and one that is only part rendered says so in its corner, where it does not stand over the document.
 enum At {
@@ -323,6 +380,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
         doc.view.md_painted.clear();
         doc.view.md_links.clear();
         doc.view.md_hits.clear();
+        doc.view.md_marks.clear();
         note(
             ui,
             area,
@@ -339,8 +397,17 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
     }
 
     let mut y = area.top() + PAD * 0.4;
+    // The document's place, when it has chosen words. Reading it before the frame paints keeps
+    // every mark on the bytes the pane answers a click with. A find leaves its current match
+    // chosen, which is what makes a search show in a file read as text rather than as markup.
+    let place = doc.has_selection().then(|| {
+        let (from, to) = doc.selection();
+        Sel { from, to }
+    });
+    let sel = place.as_ref();
     let mut hits = Vec::new();
     let mut links: Vec<(Rect, String)> = Vec::new();
+    let mut marks: Vec<(Rect, u64, u64)> = Vec::new();
     let mut painted: Vec<(String, &'static str)> = Vec::new();
     for line in &lines {
         let f = face(line, &prop, &mono, row_h, &look);
@@ -359,9 +426,11 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
                 row_h
             }
             Kind::Head | Kind::Row => paint_cells(
-                ui, line, &f, x, y, right, cell_w, &look, &mut hits, &mut links,
+                ui, line, &f, x, y, right, cell_w, &look, sel, &mut hits, &mut links, &mut marks,
             ),
-            _ => paint_words(ui, line, &f, x, y, right, &look, &mut hits, &mut links),
+            _ => paint_words(
+                ui, line, &f, x, y, right, &look, sel, &mut hits, &mut links, &mut marks,
+            ),
         };
         if matches!(line.kind, Kind::Quote) {
             ui.painter().vline(
@@ -379,6 +448,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
     doc.view.md_painted = painted;
     doc.view.md_links = links;
     doc.view.md_hits = hits.iter().map(|h| (h.rect, h.start)).collect();
+    doc.view.md_marks = marks;
 
     if !split {
         bar(ui, doc, &resp, area, &blocks, &lines, &look);
@@ -604,8 +674,10 @@ fn paint_words<'a>(
     y: f32,
     right: f32,
     look: &Look,
+    sel: Option<&Sel>,
     hits: &mut Vec<Hit<'a>>,
     links: &mut Vec<(Rect, String)>,
+    marks: &mut Vec<(Rect, u64, u64)>,
 ) -> f32 {
     let shown = line.shown();
     if shown.body.is_empty() {
@@ -652,6 +724,22 @@ fn paint_words<'a>(
             look.dim,
         );
     }
+    // The document's own choice, set behind its words: what a find leaves lit when the file is read
+    // as text instead of as the markup that wrote it.
+    let start = line.start + shown.skip;
+    if let Some(sel) = sel {
+        paint_sel(
+            ui,
+            &galley,
+            pos2(x, y),
+            shown.body,
+            &placed,
+            start,
+            sel,
+            look,
+            marks,
+        );
+    }
     if f.bold {
         ui.painter()
             .galley(pos2(x + BOLD_SHIFT, y), galley.clone(), look.fg);
@@ -663,7 +751,7 @@ fn paint_words<'a>(
         galley: painted,
         origin: pos2(x, y),
         src: shown.body,
-        start: line.start + shown.skip,
+        start,
         placed,
     });
     h
@@ -682,8 +770,10 @@ fn paint_cells<'a>(
     right: f32,
     cell_w: f32,
     look: &Look,
+    sel: Option<&Sel>,
     hits: &mut Vec<Hit<'a>>,
     links: &mut Vec<(Rect, String)>,
+    marks: &mut Vec<(Rect, u64, u64)>,
 ) -> f32 {
     let shown = line.shown();
     let row = cells(shown.body);
@@ -712,6 +802,20 @@ fn paint_cells<'a>(
         }
         let ch = galley.size().y;
         h = h.max(ch);
+        let start = line.start + shown.skip + *off as u64;
+        if let Some(sel) = sel {
+            paint_sel(
+                ui,
+                &galley,
+                pos2(at, y),
+                cell,
+                &placed,
+                start,
+                sel,
+                look,
+                marks,
+            );
+        }
         let painted = galley.clone();
         ui.painter().galley(pos2(at, y), galley, look.fg);
         // The column's own words take the pointer, answering with the byte of the row they were
@@ -721,7 +825,7 @@ fn paint_cells<'a>(
             galley: painted,
             origin: pos2(at, y),
             src: cell,
-            start: line.start + shown.skip + *off as u64,
+            start,
             placed,
         });
         if i + 1 < row.len() {
@@ -1189,8 +1293,10 @@ mod tests {
         ctx.run_ui(egui::RawInput::default(), |ui| {
             let mut hits = Vec::new();
             let mut links = Vec::new();
+            let mut marks = Vec::new();
             paint_cells(
-                ui, &row, &f, 10.0, 20.0, 400.0, 60.0, &look, &mut hits, &mut links,
+                ui, &row, &f, 10.0, 20.0, 400.0, 60.0, &look, None, &mut hits, &mut links,
+                &mut marks,
             );
             assert_eq!(
                 hits.len(),
@@ -1343,5 +1449,127 @@ mod tests {
             link_at(&links, pos2(first.max.x + 40.0, first.center().y)).is_none(),
             "{links:?}"
         );
+    }
+
+    /// A find leaves its match chosen, and the page tints those bytes among the words they stand
+    /// for. What the markup wrote takes no mark, since none of it stands on the page.
+    #[test]
+    fn a_selection_marks_the_words_it_covers_and_leaves_their_markup_alone() {
+        let line = "Some **bold** word";
+        let placed = placement(&markdown::inline_runs(line));
+        let spans = |from: u64, to: u64| {
+            let sel = Sel { from, to };
+            placed
+                .iter()
+                .filter_map(|p| shown_span(line, p, 0, &sel))
+                .collect::<Vec<_>>()
+        };
+        // The line's every word, character for character, with the stars between them passed over.
+        assert_eq!(spans(0, 18), vec![(0, 5), (5, 9), (9, 14)]);
+        // Stars the reader cannot see are nothing to mark: a find of markup alone lights no word.
+        assert_eq!(spans(5, 7), Vec::<(usize, usize)>::new(), "only the stars");
+        // A match reaching into the markup from a word is answered by the part of each that shows.
+        assert_eq!(
+            spans(4, 8),
+            vec![(4, 5), (5, 6)],
+            "the tail of one, the head of the next"
+        );
+        // Past the line's bytes, and before them, the page has nothing of its own to tint.
+        assert_eq!(spans(20, 30), Vec::<(usize, usize)>::new());
+        assert_eq!(
+            spans(0, 0),
+            Vec::<(usize, usize)>::new(),
+            "a caret is no choice"
+        );
+
+        // An escape shows its mark and hides its backslash, which is a byte a selection may cover
+        // while showing nothing of it on the page.
+        let esc = r"esc \* x";
+        let placed = placement(&markdown::inline_runs(esc));
+        let sel = Sel { from: 4, to: 5 };
+        let only = placed
+            .iter()
+            .filter_map(|p| shown_span(esc, p, 0, &sel))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            only,
+            Vec::<(usize, usize)>::new(),
+            "a find of one backslash"
+        );
+        let sel = Sel { from: 4, to: 6 };
+        let star = placed
+            .iter()
+            .filter_map(|p| shown_span(esc, p, 0, &sel))
+            .collect::<Vec<_>>();
+        assert_eq!(star, vec![(4, 5)], "the star the backslash hid");
+    }
+
+    /// The marks are set behind the words they cover, at the place the line was laid out, so a
+    /// selection a find left lit is on the page rather than somewhere the page does not show.
+    #[test]
+    fn a_selection_is_tinted_behind_the_words_a_line_was_laid_out_at() {
+        let ctx = egui::Context::default();
+        let mut frame = ctx.run_ui(egui::RawInput::default(), |_| {});
+        frame.textures_delta.clear();
+        let look = Look::new(&egui::Visuals::dark());
+        let f = Face {
+            font: FontId::proportional(14.0),
+            color: look.fg,
+            gap: 0.0,
+            indent: 0.0,
+            bold: false,
+            italic: false,
+            bg: None,
+        };
+        let para = line(0, "Some **bold** word", Kind::Para, true);
+        let sel = Sel { from: 7, to: 11 };
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut hits = Vec::new();
+            let mut links = Vec::new();
+            let mut none = Vec::new();
+            paint_words(
+                ui, &para, &f, 10.0, 20.0, 400.0, &look, None, &mut hits, &mut links, &mut none,
+            );
+            assert!(
+                none.is_empty(),
+                "words with nothing chosen came tinted: {none:?}"
+            );
+            let on = hits[0].rect;
+            let mut marks = Vec::new();
+            paint_words(
+                ui,
+                &para,
+                &f,
+                10.0,
+                20.0,
+                400.0,
+                &look,
+                Some(&sel),
+                &mut hits,
+                &mut links,
+                &mut marks,
+            );
+            assert_eq!(marks.len(), 1, "the chosen word set no mark: {marks:?}");
+            let (rect, from, to) = marks[0];
+            assert_eq!(
+                (from, to),
+                (7, 11),
+                "the mark is not on the bytes a find chose"
+            );
+            assert!(
+                on.contains(rect.min) && on.contains(rect.max),
+                "the mark left the line it was set on: {rect:?} in {on:?}"
+            );
+            // The tint stands where the word does: its first character answers with the byte it was
+            // written at, the markup around it having taken no room on the page.
+            let head = pos2(rect.min.x + 1.0, rect.center().y);
+            assert_eq!(
+                caret_at(&hits, head),
+                Some(7),
+                "the tint stands off the word it was meant for"
+            );
+        })
+        .textures_delta
+        .clear();
     }
 }

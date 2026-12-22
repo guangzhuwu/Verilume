@@ -502,6 +502,31 @@ pub fn shown_byte(s: &str, want: usize, marks: Marks) -> usize {
     at
 }
 
+/// The number of characters a run shows before its `want`-th byte, which is the reading of
+/// [`shown_byte`] a mark needs: a search gives the file's bytes, and the words a run laid out are
+/// painted over characters, so a mark means asking where a byte stands among them.
+pub fn shown_char(s: &str, want: usize, marks: Marks) -> usize {
+    let mut at = 0;
+    let mut seen = 0;
+    while at < s.len() {
+        at += match marks {
+            Marks::None => 0,
+            Marks::Escape => escaped(&s[at..]),
+            Marks::Label => escaped(&s[at..]).max(marker(&s[at..])),
+        };
+        if at >= s.len() {
+            break;
+        }
+        if at >= want {
+            return seen;
+        }
+        let c = s[at..].chars().next().unwrap_or(' ');
+        seen += 1;
+        at += c.len_utf8();
+    }
+    seen
+}
+
 /// The bytes a hidden marker stands at the front of `s` with, of the kind that shows its mark and
 /// drops its backslash.
 fn escaped(s: &str) -> usize {
@@ -793,10 +818,17 @@ mod tests {
                     let at = shown_byte(slice, k, r.marks());
                     let got = slice[at..].chars().next();
                     assert_eq!(got, words.chars().nth(k), "{k} of {words:?} in {s:?}");
+                    // The way back is the walk a mark takes: a byte answers with its character.
+                    assert_eq!(shown_char(slice, at, r.marks()), k, "{k} of {words:?}");
                 }
                 assert_eq!(
                     shown_byte(slice, n, r.marks()),
                     slice.len(),
+                    "{words:?} of {s:?}"
+                );
+                assert_eq!(
+                    shown_char(slice, slice.len(), r.marks()),
+                    n,
                     "{words:?} of {s:?}"
                 );
             }
@@ -810,6 +842,22 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(2, 6), (8, 13), (14, 20)]
         );
+    }
+
+    /// The way a mark comes: a byte in the middle of the markup answers with the character that
+    /// markup stands at, and a byte past a run's last word answers with all of its words, which is
+    /// what leaves nothing painted over.
+    #[test]
+    fn a_byte_inside_the_markup_answers_with_the_character_it_hid() {
+        // `\*x\*` shows three characters and hides two bytes of their own.
+        let s = r"\*x\*";
+        assert_eq!(shown_char(s, 0, Marks::Escape), 0);
+        assert_eq!(shown_char(s, 2, Marks::Escape), 1);
+        assert_eq!(shown_char(s, 3, Marks::Escape), 2);
+        assert_eq!(shown_char(s, 5, Marks::Escape), 3);
+        // A plain word counts its characters, and a byte it never held gives them all.
+        assert_eq!(shown_char("bold", 2, Marks::None), 2);
+        assert_eq!(shown_char("bold", 9, Marks::None), 4);
     }
 
     /// The ranges are the file's bytes, so a block is read back out of the file instead of the pass

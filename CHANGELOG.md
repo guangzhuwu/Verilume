@@ -7,6 +7,14 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **A find lights its match inside the Markdown preview**: the rendering followed the caret to the
+  line a search answered on and left the page with nothing to see, because only the source pane
+  tinted what the document had chosen. The words a match covers are now set in the same colour the
+  source gives a selection, behind the text rather than over it, and on every line its words broke
+  over. The markup they were written across takes no mark, because nothing of it stands on the page:
+  a find of `bold` inside `**bold**` lights the word and passes over the stars, and one of a
+  backslash that only hides its mark lights nothing, which is what makes the tint land where a
+  click on the same characters puts the caret.
 - **`bigtext-cli gaps --bursts` lists the storms the same sweep already found**: ten or more
   timestamps within a second of one another is one flood of events rather than a hundred lines, and
   the scan had been painting them on the scroll bar while the command printed only the silences
