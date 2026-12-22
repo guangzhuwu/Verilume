@@ -3772,6 +3772,7 @@ mod tests {
             bursts: vec![bigtext::gaps::Burst {
                 start: 100,
                 end: 300,
+                from: 100,
                 ms: 300,
                 lines: 12,
             }],
@@ -3793,6 +3794,7 @@ mod tests {
             bursts: vec![bigtext::gaps::Burst {
                 start: 100,
                 end: 300,
+                from: 100,
                 ms: 300,
                 lines: 12,
             }],

@@ -49,6 +49,8 @@ pub struct Burst {
     /// Start of the run's first line and end of its last one.
     pub start: u64,
     pub end: u64,
+    /// Time key of the run's first line, which is what the row's own time is read from.
+    pub from: i64,
     /// Time between the first line and the last one, so a spread of nothing is zero.
     pub ms: i64,
     /// Lines with a timestamp in the run.
@@ -151,6 +153,7 @@ pub fn scan(
             out.bursts.push(Burst {
                 start: r.start,
                 end: r.end,
+                from: r.from,
                 ms: r.to - r.from,
                 lines: r.lines,
             });

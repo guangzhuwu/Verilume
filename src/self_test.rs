@@ -9544,6 +9544,63 @@ impl SelfTest {
                 )
             }),
         );
+        s(
+            "gaps panel: the storms and the silences of one scan, and switching between them",
+            Box::new(|app, c| {
+                if c.first() {
+                    app.open_path(c.file("storm.log"));
+                    return Step::Wait;
+                }
+                let listed = |app: &mut BigTextApp| {
+                    let g = doc(app).gaps.as_ref()?.data.lock().unwrap();
+                    Some((g.done, g.gaps.bursts.len(), g.gaps.gaps.len()))
+                };
+                if c.mark == 0 {
+                    if !wait_ready(app) {
+                        return Step::Wait;
+                    }
+                    // One second, so the file's three silences face its one storm: a list of the
+                    // wrong subject is then a different row count, not merely a different label.
+                    app.gaps.min_secs = 1.0;
+                    app.gaps.storms = true;
+                    app.open_gaps();
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let Some((done, bursts, silences)) = listed(app) else {
+                    return Step::Fail("no scan".into());
+                };
+                if !done {
+                    return Step::Wait;
+                }
+                // The panel keeps an order per subject, and the frame says which one it made.
+                let want = c.mark == 1;
+                let order = app.gaps.order.clone();
+                if order.as_ref().map(|o| o.0 .3) != Some(want) {
+                    return if c.waited() > Duration::from_secs(6) {
+                        Step::Fail(format!("the {want} list was never drawn: {order:?}"))
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let rows = order.expect("listed").1.len();
+                if c.mark == 1 {
+                    if bursts == 0 || rows != bursts {
+                        return Step::Fail(format!("listed {rows} of {bursts} storms"));
+                    }
+                    c.mark = 2;
+                    app.gaps.storms = false;
+                    return Step::Wait;
+                }
+                // The step leaves the panel shut, as it found it, so a later one is not painted
+                // over a list it never asked for.
+                app.gaps.open = false;
+                check(
+                    silences > 0 && rows == silences,
+                    format!("{silences} silences, {rows} listed"),
+                )
+            }),
+        );
         s("open levels.log", open_step("levels.log"));
         s(
             "log level bar: ERROR lines in the filter, F8 / Shift+F8",

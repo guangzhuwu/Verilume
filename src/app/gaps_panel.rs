@@ -1,7 +1,8 @@
 //! Time gaps (Search → Find time gaps…): a list under the text of the places where a log's next
 //! timestamp is much later than the one before (or earlier: the clock jumped back), largest
-//! first or in file order; click one to go there. The status bar shows the time since the
-//! previous timestamped line for the caret's line.
+//! first or in file order; click one to go there. The same scan finds their opposite, the storms
+//! of lines coming faster than anyone can read them, and the panel lists those instead on request.
+//! The status bar shows the time since the previous timestamped line for the caret's line.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,6 +17,9 @@ use super::BigTextApp;
 
 /// Bytes looked back for the previous line with a timestamp.
 const BACK: u64 = 64 * 1024;
+
+/// What a cached list was made from: document, rows, largest first, and whether it listed storms.
+type ListKey = (u64, usize, bool, bool);
 
 #[derive(Default)]
 pub struct GapsData {
@@ -46,8 +50,12 @@ pub struct GapsUi {
     /// The smallest gap listed, in seconds.
     pub min_secs: f64,
     pub largest_first: bool,
-    /// List order: (document, gaps, largest first) and the indices.
-    order: Option<((u64, usize, bool), Vec<u32>)>,
+    /// The list's subject: the storms of lines instead of the silences between them. The same scan
+    /// finds both, so switching needs no new pass over the file.
+    pub storms: bool,
+    /// List order: (document, rows, largest first, storms) and the indices. The self-test reads it
+    /// to know what the panel actually listed.
+    pub(crate) order: Option<(ListKey, Vec<u32>)>,
     /// Time since the previous timestamped line, for (document, version, line start).
     delta: Option<((u64, u64, u64), Option<i64>)>,
 }
@@ -58,6 +66,7 @@ impl Default for GapsUi {
             open: false,
             min_secs: 30.0,
             largest_first: true,
+            storms: false,
             order: None,
             delta: None,
         }
@@ -124,6 +133,7 @@ impl BigTextApp {
         let font = egui::FontId::monospace(self.settings.font_size.min(14.0));
         let (mut close, mut rerun, mut jump) = (false, false, None);
         let (mut secs, mut largest) = (self.gaps.min_secs, self.gaps.largest_first);
+        let mut storms = self.gaps.storms;
         {
             let Some(d) = self.docs.get(self.active) else {
                 return;
@@ -131,21 +141,45 @@ impl BigTextApp {
             let Some(r) = &d.gaps else { return };
             let g = r.data.lock().unwrap();
             let stale = r.version != d.version;
-            let n = g.gaps.gaps.len();
+            let n = if storms {
+                g.gaps.bursts.len()
+            } else {
+                g.gaps.gaps.len()
+            };
             ui.horizontal(|ui| {
-                ui.strong(trf("{n} time gaps", &[("n", &fmt_count(n as u64))]));
+                ui.strong(if storms {
+                    trf("{n} bursts", &[("n", &fmt_count(n as u64))])
+                } else {
+                    trf("{n} time gaps", &[("n", &fmt_count(n as u64))])
+                });
+                // The two lists are the two halves of one scan, so this is a window on the work
+                // already done rather than a new question asked of the file.
+                ui.selectable_value(&mut storms, false, tr("Quiet"));
+                ui.selectable_value(&mut storms, true, tr("Burst"));
                 ui.label(tr("of at least"));
-                ui.add(
+                ui.add_enabled(
+                    !storms,
                     egui::DragValue::new(&mut secs)
                         .range(0.001..=86_400.0 * 30.0)
                         .speed(1.0)
                         .suffix(" s"),
                 );
                 ui.checkbox(&mut largest, tr("Largest first"));
-                if g.gaps.capped {
+                if if storms {
+                    g.gaps.burst_capped
+                } else {
+                    g.gaps.capped
+                } {
                     ui.label(trf(
                         "(list capped at {n})",
-                        &[("n", &fmt_count(gaps::GAPS_MAX as u64))],
+                        &[(
+                            "n",
+                            &fmt_count(if storms {
+                                gaps::BURSTS_MAX as u64
+                            } else {
+                                gaps::GAPS_MAX as u64
+                            }),
+                        )],
                     ));
                 }
                 if !g.done {
@@ -179,14 +213,26 @@ impl BigTextApp {
                 if g.done && g.gaps.stamped == 0 {
                     ui.weak(tr("No timestamps found at the start of the file's lines."));
                 } else if g.done {
-                    ui.weak(tr("No gaps that long."));
+                    ui.weak(if storms {
+                        tr("No storms of ten lines in a second.")
+                    } else {
+                        tr("No gaps that long.")
+                    });
                 }
             } else {
-                let key = (d.id, n, largest);
+                let key = (d.id, n, largest, storms);
                 if self.gaps.order.as_ref().map(|o| o.0) != Some(key) {
                     let mut idx: Vec<u32> = (0..n as u32).collect();
                     if largest {
-                        idx.sort_by_key(|&i| std::cmp::Reverse(g.gaps.gaps[i as usize].ms().abs()));
+                        if storms {
+                            idx.sort_by_key(|&i| {
+                                std::cmp::Reverse(g.gaps.bursts[i as usize].lines)
+                            });
+                        } else {
+                            idx.sort_by_key(|&i| {
+                                std::cmp::Reverse(g.gaps.gaps[i as usize].ms().abs())
+                            });
+                        }
                     }
                     self.gaps.order = Some((key, idx));
                 }
@@ -197,37 +243,39 @@ impl BigTextApp {
                     .auto_shrink([false, false])
                     .show_rows(ui, row_h, n, |ui, range| {
                         for &i in &order[range.start.min(n)..range.end.min(n)] {
-                            let gap = g.gaps.gaps[i as usize];
-                            let back = gap.ms() < 0;
-                            let (line, exact) = d.buf.line_of(gap.after);
-                            let text = format!(
-                                "{:>18}   {} → {}   {}{}",
-                                timestamp::format_delta(gap.ms()),
-                                timestamp::format_key(gap.from, dated, true),
-                                timestamp::format_key(gap.to, dated, true),
-                                trf(
-                                    "line {n}",
-                                    &[(
-                                        "n",
-                                        &format!(
-                                            "{}{}",
-                                            if exact { "" } else { "~" },
-                                            fmt_count(line + 1)
-                                        )
-                                    )]
-                                ),
-                                if back {
-                                    format!("  {}", tr("(clock went back)"))
-                                } else {
-                                    String::new()
-                                },
-                            );
+                            let (text, at, back) = if storms {
+                                let b = g.gaps.bursts[i as usize];
+                                let (num, exact) = d.buf.line_of(b.start);
+                                let from = timestamp::stamp_text_at(&d.buf, b.start)
+                                    .unwrap_or_else(|| timestamp::format_key(b.from, dated, true));
+                                (storm_row(b, &from, num, exact), b.start, false)
+                            } else {
+                                let gap = g.gaps.gaps[i as usize];
+                                let (num, exact) = d.buf.line_of(gap.after);
+                                let back = gap.ms() < 0;
+                                (
+                                    format!(
+                                        "{:>18}   {} → {}   {}{}",
+                                        timestamp::format_delta(gap.ms()),
+                                        timestamp::format_key(gap.from, dated, true),
+                                        timestamp::format_key(gap.to, dated, true),
+                                        line_at(num, exact),
+                                        if back {
+                                            format!("  {}", tr("(clock went back)"))
+                                        } else {
+                                            String::new()
+                                        },
+                                    ),
+                                    gap.after,
+                                    back,
+                                )
+                            };
                             let mut rt = egui::RichText::new(text).font(font.clone());
                             if back {
                                 rt = rt.color(super::theme::warn_text(ui));
                             }
                             if ui.selectable_label(false, rt).clicked() && !stale {
-                                jump = Some(gap.after);
+                                jump = Some(at);
                             }
                         }
                     });
@@ -242,6 +290,7 @@ impl BigTextApp {
             self.gaps.open = false;
         }
         self.gaps.largest_first = largest;
+        self.gaps.storms = storms;
         if secs != self.gaps.min_secs {
             self.gaps.min_secs = secs;
             rerun = true;
@@ -272,6 +321,31 @@ impl BigTextApp {
         self.gaps.delta = Some((key, v));
         v
     }
+}
+
+/// Where a row of either list points in the file, with the tilde that says the number was counted
+/// rather than read from an index.
+fn line_at(line: u64, exact: bool) -> String {
+    trf(
+        "line {n}",
+        &[(
+            "n",
+            &format!("{}{}", if exact { "" } else { "~" }, fmt_count(line + 1)),
+        )],
+    )
+}
+
+/// A storm's row: how many lines came at once, the time the storm opened with as the file writes
+/// it, how long it took, and where in the file it stands. A storm is a stretch rather than a seam,
+/// so it is read for its thickness and length, not for a pair of times a second apart.
+fn storm_row(b: gaps::Burst, from: &str, line: u64, exact: bool) -> String {
+    format!(
+        "{:>18}   {}   {:>12}   {}",
+        trf("{n} lines", &[("n", &fmt_count(b.lines as u64))]),
+        from,
+        timestamp::format_span(b.ms),
+        line_at(line, exact),
+    )
 }
 
 /// Milliseconds between the timestamp of the line at `ls` and that of the nearest line above it
@@ -309,5 +383,103 @@ fn prev_delta(buf: &bigtext::text::TextBuf, ls: u64) -> Option<i64> {
             return None;
         }
         end = start - unit as usize;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::document::Document;
+
+    /// A storm's row carries what a stretch says: how thick it was, the time as the file wrote it,
+    /// how long it took, and where it stands. Not a pair of times a second apart, which is what a
+    /// seam between two lines is read for.
+    #[test]
+    fn a_storm_row_reads_as_a_stretch_and_not_a_seam() {
+        let b = gaps::Burst {
+            start: 22,
+            end: 400,
+            from: 3_600_000,
+            ms: 550,
+            lines: 12,
+        };
+        let row = storm_row(b, "2024-05-01 10:00:00.000", 2, true);
+        assert!(row.contains("12"), "{row}");
+        assert!(row.contains("2024-05-01 10:00:00.000"), "{row}");
+        assert!(row.contains("550 ms"), "{row}");
+        assert!(!row.contains('~'), "a counted line number: {row}");
+        assert!(storm_row(b, "10:00:00.000", 2, false).contains('~'));
+    }
+
+    /// Paints the panel once, which is what builds the list a person sees. The texture deltas are
+    /// handed back and dropped, since the test reads no pixels.
+    fn paint(app: &mut BigTextApp) {
+        let ctx = egui::Context::default();
+        ctx.run_ui(Default::default(), |ctx| {
+            egui::Window::new("gaps").show(ctx, |ui| app.gaps_panel(ui));
+        })
+        .textures_delta
+        .clear();
+    }
+
+    /// The panel lists both halves of the one scan it was given. Two storms and two silences of the
+    /// same count, sized so that each largest-first order is the other subject's reversed: only a
+    /// list made for the subject on screen can come out right.
+    #[test]
+    fn the_panel_switches_between_the_two_halves_of_one_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("storm.log");
+        let at = |h: &str, n: u32, each: i64| -> String {
+            (0..n)
+                .map(|i| format!("2024-05-01 {h}:00.{:03} e{i}\n", i as i64 * each))
+                .collect()
+        };
+        std::fs::write(
+            &path,
+            format!(
+                "{}{}2024-05-01 10:05:00.000 last\n",
+                at("10:00", 12, 80),
+                at("10:04", 20, 15)
+            ),
+        )
+        .unwrap();
+        let mut app = crate::app::test_app();
+        let o = crate::app::open_worker(&path, None, bigtext::file::OpenMode::Auto).unwrap();
+        let mut d = Document::loading(7, o.path.clone());
+        d.install(o.source, o.detected, None, app.waker.clone());
+        let g = bigtext::gaps::scan(&d.buf, 30_000, &CancelToken::new(), None, |_| {})
+            .unwrap()
+            .unwrap();
+        assert_eq!((g.bursts.len(), g.gaps.len()), (2, 2), "{g:?}");
+        let g2 = g.clone();
+        d.gaps = Some(GapsResults {
+            min_ms: 30_000,
+            version: d.version,
+            scan: super::super::next_scan(),
+            data: Arc::new(Mutex::new(GapsData {
+                gaps: g,
+                done: true,
+                error: None,
+            })),
+            cancel: CancelToken::new(),
+            progress: Progress::new(d.buf.len()),
+        });
+        app.docs.push(d);
+        // The app opens with a document of its own, so the tab under the panel is the last one.
+        app.active = app.docs.len() - 1;
+        app.gaps.open = true;
+        app.gaps.storms = true;
+        paint(&mut app);
+        let listed = app.gaps.order.clone().expect("no storms were listed");
+        assert!(listed.0 .3, "the subject is part of the cache key");
+        // "Largest first" sizes a storm by the lines that came at once: the twenty-line one leads.
+        assert_eq!(listed.1, vec![1, 0], "{:?}", g2.bursts);
+        // The other subject, the same frame: the cached order of the storms is no order of theirs.
+        app.gaps.storms = false;
+        paint(&mut app);
+        let listed = app.gaps.order.clone().expect("no gaps were listed");
+        assert!(!listed.0 .3, "the subject changed");
+        // And the longest silence is the one before the storm, which leads this list instead.
+        assert_eq!(listed.1, vec![0, 1], "{:?}", g2.gaps);
     }
 }

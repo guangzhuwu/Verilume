@@ -930,10 +930,12 @@ pub static TEXTS: &[[&str; 3]] = &[
     // Time gaps.
     ["Find time gaps…", "Найти паузы во времени…", "Vaqt bo'shliqlarini topish…"],
     ["{n} time gaps", "Пауз во времени: {n}", "{n} ta vaqt bo'shlig'i"],
+    ["{n} bursts", "Всплески: {n}", "{n} ta portash"],
     ["of at least", "не короче", "kamida"],
     ["Largest first", "Сначала самые длинные", "Avval eng kattalari"],
     ["(list capped at {n})", "(список ограничен {n})", "(ro'yxat {n} bilan cheklangan)"],
     ["No gaps that long.", "Таких длинных пауз нет.", "Bunchalik uzun bo'shliq yo'q."],
+    ["No storms of ten lines in a second.", "Всплесков по десять строк в секунду нет.", "Sekundiga o'n qatorlik portashlar yo'q."],
     ["line {n}", "строка {n}", "{n}-satr"],
     ["(clock went back)", "(часы пошли назад)", "(soat orqaga ketgan)"],
     ["Time since the previous line with a timestamp", "Время от предыдущей строки с отметкой времени", "Vaqt belgisi bor oldingi satrdan beri o'tgan vaqt"],

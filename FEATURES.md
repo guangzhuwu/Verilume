@@ -747,8 +747,10 @@ keyboard shortcuts.
   The status bar shows **Δ** since the previous timestamped line for the caret's line. The same pass
   keeps their opposite, the **bursts**: runs of ten or more timestamped lines within a second of one
   another, which is one storm of events rather than a hundred rows to read. Both kinds are drawn on
-  the scrollbar, as the **Scrollbar marks** entry describes. A line with no timestamp of its own,
-  like a stack trace, falls inside the burst above it without being counted as one of its events.
+  the scrollbar, as the **Scrollbar marks** entry describes. The list itself answers to the same
+  scan: **Quiet** keeps it on the silences, **Burst** turns it to the storms, and neither needs a
+  second pass over the file. A line with no timestamp of its own, like a stack trace, falls inside
+  the burst above it without being counted as one of its events.
 - **Find in files** (Search, Ctrl+Alt+F): the pattern in every `*.log` (or any pattern) file of a
   folder and its sub-folders, listed as `file:line`; click to open the file there. **Except** keeps
   names out of the walk in the same spelling — `node_modules; *.min.js` — and a folder named there is

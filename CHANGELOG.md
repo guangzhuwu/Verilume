@@ -7,6 +7,15 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **`bigtext-cli gaps --bursts` lists the storms the same sweep already found**: ten or more
+  timestamps within a second of one another is one flood of events rather than a hundred lines, and
+  the scan had been painting them on the scroll bar while the command printed only the silences
+  between lines. Each row is the lines a storm covers, how many of them wore a timestamp, how long
+  it took, and the time it opened with as the file writes it. `--top` takes the first of them in the
+  file's order; `--min`, which decides only what counts as a gap, has no part in a burst. The panel
+  lists the same two halves now: **Quiet** and **Burst** switch it between the silences and the
+  storms without a second pass over the file, and a storm row is read for how many lines came, the
+  time it opened with, and how long it took.
 - **A log splits by the clock it prints** (`bigtext-cli split --time 1h FILE`, and `--time 30s`,
   `5m`, `2d`): every part holds the lines of one window of the timestamps, and the windows lie on
   the multiples of the span — an hour each cut on the whole hour, not wherever the part before it

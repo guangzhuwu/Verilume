@@ -65,13 +65,18 @@ COMMAND --help (or -h) prints only that command's part of this help;
         items) with their types, counts, nulls, numbers and examples, as CSV.
   merge FILE FILE... [-o OUT]
         Log lines of all files in time order, each labelled with its file.
-  gaps FILE [--min 30s] [--top N]
+  gaps FILE [--min 30s] [--top N] [--bursts]
         Places where the next timestamp is at least that much later (or
         earlier: the clock went back), with line numbers; --min in ms, s, m
         or min, h or d (not M, which could be a month). --top N lists the
         first N and says how many were left out. A file with more gaps than
         the scan lists at all is said on stderr, so the list is never
-        mistaken for a count. Exit code 1 when there are none.
+        mistaken for a count. Exit code 1 when there are none. --bursts
+        instead lists the runs of ten or more timestamps within a second of
+        each other — one storm of events, not a list of them — as the lines
+        it covers, how many stamped lines it holds, and the time between its
+        first and last. --min does not change a burst, and --top takes the
+        first N in the file's order.
   compare-logs A [B] [--a-from T] [--a-to T] [--b-from T] [--b-to T]
           [--top N] [-o OUT]
         Before and after (a deploy): log A against log B, or two time ranges
@@ -8277,7 +8282,7 @@ fn cmd_parquet(args: &[String], out: &mut dyn Write) -> Res<i32> {
 }
 
 fn cmd_gaps(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
-    let a = Args::parse(args, &[], &["--min", "--top"])?;
+    let a = Args::parse(args, &["--bursts"], &["--min", "--top"])?;
     let [file] = &a.rest[..] else {
         return fail("needs FILE");
     };
@@ -8290,6 +8295,7 @@ fn cmd_gaps(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i3
             .map_err(|_| Fail(format!("not a count: {n}")))?,
         None => usize::MAX,
     };
+    let bursts = a.flag(&["--bursts"]);
     let (buf, _) = open(Path::new(file))?;
     let g = crate::gaps::scan(&buf, min_ms, &CancelToken::new(), None, |_| {})?.unwrap_or_default();
     // Line numbers, counted forward from gap to gap.
@@ -8303,13 +8309,45 @@ fn cmd_gaps(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i3
         at = off;
         Ok(line + 1)
     };
+    // The times as the file writes them, as values and log → CSV give them.
+    let time = |at: u64, k: i64| {
+        timestamp::stamp_text_at(&buf, at)
+            .unwrap_or_else(|| timestamp::format_key(k, g.dated, true))
+    };
+    // The other half of the same scan: a burst is a stretch of lines rather than the seam between
+    // two of them, so a row gives where the storm opened and how long it took, and --min, which
+    // only decides what counts as a gap, has no part in it.
+    if bursts {
+        for x in g.bursts.iter().take(top) {
+            let (a1, a2) = (line_of(x.start)?, line_of(x.end)?);
+            writeln!(
+                out,
+                "{a1}-{a2}: {} lines in {} at {}",
+                x.lines,
+                timestamp::format_span(x.ms),
+                time(x.start, x.from)
+            )?;
+        }
+        if let Some(more) = g.bursts.len().checked_sub(top) {
+            if more > 0 {
+                writeln!(
+                    err,
+                    "bigtext gaps: … and {more} more of {} bursts",
+                    g.bursts.len()
+                )?;
+            }
+        }
+        if g.burst_capped {
+            writeln!(
+                err,
+                "bigtext gaps: the scan stops listing at {} bursts, so the file has more than that",
+                crate::gaps::BURSTS_MAX
+            )?;
+        }
+        return Ok(if g.bursts.is_empty() { 1 } else { 0 });
+    }
     for x in g.gaps.iter().take(top) {
         let (a1, a2) = (line_of(x.before)?, line_of(x.after)?);
-        // The times as the file writes them, as values and log → CSV give them.
-        let time = |at, k| {
-            timestamp::stamp_text_at(&buf, at)
-                .unwrap_or_else(|| timestamp::format_key(k, g.dated, true))
-        };
         writeln!(
             out,
             "{a1}-{a2}: {} ({} -> {})",
@@ -16678,6 +16716,48 @@ mod tests {
             run_args(&["gaps", &iso]).1,
             "1-2: +1 m 00.000 s (2024-05-01T10:00:00.120Z -> 2024-05-01T10:01:00.120Z)\n"
         );
+    }
+
+    /// `--bursts` prints the other half of the same scan: the storms of ten stamps in a second,
+    /// which the scan had already found and nothing showed.
+    #[test]
+    fn gaps_bursts_are_the_storms_of_the_same_scan() {
+        let d = tempfile::tempdir().unwrap();
+        let storm: String = (0..10)
+            .map(|i| format!("2024-05-01 10:00:00.{i}00 e{i}\n"))
+            .collect();
+        let log = file(
+            &d,
+            "storm.log",
+            format!("# boot\n{storm}2024-05-01 10:02:00.000 after\n").as_bytes(),
+        );
+        // The silence, and the storm that made it: the same file, two questions.
+        assert_eq!(
+            run_args(&["gaps", &log]).1,
+            "11-12: +1 m 59.100 s (2024-05-01 10:00:00.900 -> 2024-05-01 10:02:00.000)\n"
+        );
+        let (code, out, err) = run_args(&["gaps", "--bursts", &log]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out, "2-11: 10 lines in 900 ms at 2024-05-01 10:00:00.000\n",
+            "{out}"
+        );
+        assert_eq!(err, String::new(), "{err}");
+        // --min decides what counts as a gap and has no part in a burst.
+        assert_eq!(run_args(&["gaps", "--bursts", "--min", "5m", &log]).0, 0);
+        // A storm short of ten lines is a service working, not a burst, so a file without one
+        // exits 1 the way a file without gaps does.
+        let calm = file(
+            &d,
+            "calm.log",
+            b"2024-05-01 10:00:00.000 a\n2024-05-01 10:02:00.000 b\n",
+        );
+        assert_eq!(run_args(&["gaps", "--bursts", &calm]).0, 1);
+        // The list cut short says what it left out, in bursts.
+        let (code, out, err) = run_args(&["gaps", "--bursts", &log, "--top", "0"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, String::new(), "{out}");
+        assert_eq!(err, "bigtext gaps: … and 1 more of 1 bursts\n", "{err}");
     }
 
     /// `--time` cuts a log on its own clock, and the CSV flags the documentation promised are read.
