@@ -1717,6 +1717,17 @@ pub static PT: &[(&str, &str)] = &[
     ("Wrote {n} files ({size}) to {dir}; restore them in the order of their names.", "{n} arquivos ({size}) gravados em {dir}; restaure-os na ordem dos nomes."),
     ("{n} tables ({name})", "{n} tabelas ({name})"),
     ("{n} tables, {s} statements", "{n} tabelas, {s} instruções"),
+    // SQLite database files.
+    ("Click: show its statement; right-click: its rows and more", "Clique: mostrar sua instrução; clique direito: suas linhas e mais"),
+    ("Open a database file…", "Abrir um arquivo de banco de dados…"),
+    ("SQLite database", "Banco de dados SQLite"),
+    ("SQLite database…", "Banco de dados SQLite…"),
+    ("The schema holds no statement for it.", "O esquema não contém nenhuma instrução para ele."),
+    ("The statement that made it", "A instrução que o criou"),
+    ("The table has no rows.", "A tabela não tem linhas."),
+    ("This tab's file is not a SQLite database.", "O arquivo desta aba não é um banco de dados SQLite."),
+    ("{file} is not a SQLite database file.", "{file} não é um arquivo de banco de dados SQLite."),
+    ("{n} objects", "{n} objetos"),
     // CSV split.
     ("Repeat the header row in every part", "Repetir a linha de cabeçalho em cada parte"),
     // Lone CRs on save.

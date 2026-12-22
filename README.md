@@ -67,6 +67,12 @@ OS cache; how they were measured is under [Measured performance](#measured-perfo
   dump with their rows and sizes (a 1 GB dump in about a second), saves one table or several as
   a file that restores on its own, and splits the dump into a file per table. A table's rows
   show in a grid and save as CSV or JSON Lines, without restoring the database.
+- **SQLite databases.** A `.sqlite` file opens with no SQLite linked in: **File → SQLite database…**
+  says its page size, its encoding and what its schema holds, lists every table, index, view and
+  trigger with where its b-tree starts. A table whose rows can be read shows them in a grid, opens
+  them as a table of their own, or saves them as CSV or JSON Lines; a value longer than a page
+  comes back whole from its overflow pages. From a terminal the same reader is
+  `bigtext-cli sqlite FILE info | tables | rows TABLE`.
 - **Compare, hex and archives.** A streaming diff of two huge files or two pasted texts, binary
   files compared byte by byte, a hex view, and `.gz`, `.zst`, `.xz`, `.bz2`, `.zip` and `.tar`
   files opened without unpacking them by hand.

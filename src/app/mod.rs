@@ -102,6 +102,7 @@ pub mod share;
 pub mod shell;
 pub mod sort_column;
 pub mod sql_dump;
+pub mod sqlite_window;
 pub mod status_bar;
 pub mod symbols;
 pub mod table_compare;
@@ -644,6 +645,8 @@ pub struct BigTextApp {
     pub traces: traces::TracesUi,
     pub columnar: columnar_window::ColumnarUi,
     pub sql_dump: sql_dump::DumpUi,
+    /// File → SQLite database…
+    pub sqlite: sqlite_window::SqliteUi,
     pub share: share::ShareUi,
     pub nav: nav::NavHistory,
     pub values: Option<match_values::ValuesDialog>,
@@ -1251,6 +1254,7 @@ impl BigTextApp {
             traces: traces::TracesUi::default(),
             columnar: columnar_window::ColumnarUi::default(),
             sql_dump: sql_dump::DumpUi::default(),
+            sqlite: sqlite_window::SqliteUi::default(),
             share: share::ShareUi::default(),
             nav: nav::NavHistory::default(),
             values: None,
@@ -4020,6 +4024,7 @@ impl eframe::App for BigTextApp {
         self.traces_window(&ctx);
         self.columnar_window(&ctx);
         self.sql_dump_window(&ctx);
+        self.sqlite_window(&ctx);
         self.share_window(&ctx);
         self.symbols_window(&ctx);
         self.complete_window(&ctx);

@@ -13922,6 +13922,167 @@ r-2
             }),
         );
         s(
+            "SQLite browse: the window reads a database file as it is stored",
+            Box::new(|app, c| {
+                let path = c.file("browse.sqlite");
+                if c.first() {
+                    if let Err(e) = std::fs::write(&path, SALES_SQLITE) {
+                        return Step::Fail(e.to_string());
+                    }
+                    app.open_path(path.clone());
+                    return Step::Wait;
+                }
+                let Some(d) = tab_titled(app, "browse.sqlite") else {
+                    return Step::Wait;
+                };
+                if !d.is_ready() {
+                    return if c.waited() > Duration::from_secs(STEP_SECS) {
+                        Step::Fail("the tab never became ready".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                if c.mark == 0 {
+                    let Some(ctx) = app.test_ctx() else {
+                        return Step::Fail("no context".into());
+                    };
+                    app.run(&ctx, crate::app::commands::Cmd::SqliteBrowse);
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                let s = &app.sqlite;
+                let head = s.info.map(|i| i.text("browse.sqlite")).unwrap_or_default();
+                let notes: Vec<String> = s
+                    .objects
+                    .iter()
+                    .map(|o| format!("{} {}", o.name, o.list_note()))
+                    .collect();
+                check(
+                    s.open
+                        && s.file.as_ref() == Some(&path)
+                        && head.contains("64 pages of 512 bytes, 12 reserved, UTF-8")
+                        && notes
+                            == [
+                                "sales 5 columns, root page 2",
+                                "quarterly_regional_sales_summary_backup 10 columns, root page 44",
+                                "sqlite_sequence 2 columns, root page 46",
+                                "sales_city root page 47",
+                                "big_sales stores nothing",
+                                "kv without a rowid, root page 63",
+                                "sales_after_delete stores nothing",
+                            ],
+                    format!("open {} {:?} {:?}", s.open, s.file, notes),
+                )
+            }),
+        );
+        s(
+            "SQLite browse: a table's first rows in a grid, named by its CREATE TABLE",
+            Box::new(|app, c| {
+                if c.first() {
+                    app.preview_sqlite_rows("sales".into());
+                    app.sqlite.chosen = Some("sales".into());
+                    return Step::Wait;
+                }
+                let Some(rv) = app.sqlite.rows.as_ref() else {
+                    return Step::Fail(format!("no rows: {:?}", app.sqlite.error));
+                };
+                let first: Vec<String> = rv.rows[0].iter().map(|v| v.text()).collect();
+                check(
+                    rv.table == "sales"
+                        && rv.columns == ["city", "qty", "price", "note", "tag"]
+                        && rv.rows.len() == 100
+                        && rv.more
+                        && first == ["撒马尔罕", "1", "0.25", "X'000102'", "plain"],
+                    format!("{} rows, {:?} {:?}", rv.rows.len(), rv.columns, first),
+                )
+            }),
+        );
+        s(
+            "screenshot: SQLite database",
+            shot_step("selftest-sqlite.png"),
+        );
+        s(
+            "SQLite browse: a table's rows open as a CSV table of its own",
+            Box::new(|app, c| {
+                if c.first() {
+                    app.sqlite_rows_table("sales".into());
+                    return Step::Wait;
+                }
+                let Some(d) = tab_titled(app, "sales (rows)") else {
+                    return if c.waited() > Duration::from_secs(STEP_SECS) {
+                        Step::Fail(format!("active tab {:?}", doc(app).title))
+                    } else {
+                        Step::Wait
+                    };
+                };
+                if !d.is_ready() {
+                    return if c.waited() > Duration::from_secs(STEP_SECS) {
+                        Step::Fail("the rows never became ready".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                let table = d.table;
+                let t = text(app);
+                let lines = t.lines().count();
+                check(
+                    table
+                        && lines >= 403
+                        && t.starts_with("city,qty,price,note,tag\n撒马尔罕,1,0.25,")
+                        && t.contains("id est laborum.")
+                        && t.contains("\"said \"\"hi\"\"\nagain\""),
+                    format!("table {table}, {lines} lines"),
+                )
+            }),
+        );
+        s(
+            "SQLite browse: its rows saved as JSON Lines, and the window closed",
+            Box::new(|app, c| {
+                let path = c.file("browse-sales.jsonl");
+                if c.first() {
+                    let _ = std::fs::remove_file(&path);
+                    let Some((db, _, o)) = app.sqlite_parts("sales") else {
+                        return Step::Fail("the window holds no table".into());
+                    };
+                    app.write_sqlite_rows(
+                        db,
+                        o.root,
+                        o.columns,
+                        bigtext::sqlite::Format::Jsonl,
+                        path.clone(),
+                    );
+                    return Step::Wait;
+                }
+                let t = std::fs::read_to_string(&path).unwrap_or_default();
+                if t.is_empty() {
+                    return if c.waited() > Duration::from_secs(STEP_SECS) {
+                        Step::Fail("no file was written".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                const WANT: &str = concat!(
+                    r#"{"city":"撒马尔罕","qty":1,"price":0.25,"#,
+                    r#""note":"X'000102'","tag":"plain"}"#
+                );
+                let first = t.lines().next().unwrap_or_default().to_string();
+                let nulls = t.lines().filter(|l| l.contains(r#""qty":null"#)).count();
+                app.sqlite.open = false;
+                app.sqlite.rows = None;
+                app.sqlite.chosen = None;
+                for title in ["sales (rows)", "browse.sqlite"] {
+                    if let Some(d) = tab_titled(app, title) {
+                        let id = d.id;
+                        app.close_tab(id, true);
+                    }
+                }
+                check(
+                    t.lines().count() == 402 && nulls == 58 && first == WANT,
+                    format!("{} lines, {nulls} with a null qty", t.lines().count()),
+                )
+            }),
+        );
+        s(
             "container and service logs: a command's output and errors in one followed tab",
             Box::new(|app, c| {
                 if c.first() {

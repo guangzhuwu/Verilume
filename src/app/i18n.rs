@@ -261,6 +261,7 @@ mod tests {
         "app" / "bin_compare.rs",
         "app" / "share.rs",
         "app" / "sql_dump.rs",
+        "app" / "sqlite_window.rs",
         "app" / "pivot.rs",
         "app" / "portable.rs",
         "app" / "properties.rs",

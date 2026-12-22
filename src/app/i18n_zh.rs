@@ -1711,6 +1711,17 @@ pub static ZH: &[(&str, &str)] = &[
     ("Wrote {n} files ({size}) to {dir}; restore them in the order of their names.", "已将 {n} 个文件（{size}）写入 {dir}；请按名称顺序恢复。"),
     ("{n} tables ({name})", "{n} 个表（{name}）"),
     ("{n} tables, {s} statements", "{n} 个表，{s} 条语句"),
+    // SQLite database files.
+    ("Click: show its statement; right-click: its rows and more", "单击：显示它的语句；右键：它的行与更多"),
+    ("Open a database file…", "打开数据库文件…"),
+    ("SQLite database", "SQLite 数据库"),
+    ("SQLite database…", "SQLite 数据库…"),
+    ("The schema holds no statement for it.", "模式中没有它的语句。"),
+    ("The statement that made it", "创建它的语句"),
+    ("The table has no rows.", "该表没有行。"),
+    ("This tab's file is not a SQLite database.", "此标签页的文件不是 SQLite 数据库。"),
+    ("{file} is not a SQLite database file.", "{file} 不是 SQLite 数据库文件。"),
+    ("{n} objects", "{n} 个对象"),
     // CSV split.
     ("Repeat the header row in every part", "在每个部分中重复标题行"),
     // Lone CRs on save.

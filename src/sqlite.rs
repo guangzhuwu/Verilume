@@ -178,6 +178,20 @@ impl Object {
     pub fn browsable(&self) -> bool {
         self.kind == "table" && self.root != 0 && self.rowid
     }
+
+    /// What a list of the schema says beside an object: where its b-tree starts, or why there is
+    /// nothing to read there.
+    pub fn list_note(&self) -> String {
+        if self.browsable() {
+            format!("{} columns, root page {}", self.columns.len(), self.root)
+        } else if self.root == 0 {
+            "stores nothing".into()
+        } else if self.kind == "table" {
+            format!("without a rowid, root page {}", self.root)
+        } else {
+            format!("root page {}", self.root)
+        }
+    }
 }
 
 /// A database file, mapped whole.

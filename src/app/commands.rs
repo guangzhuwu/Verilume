@@ -74,6 +74,7 @@ pub enum Cmd {
     LogfmtTable,
     LogFormats,
     SqlDump,
+    SqliteBrowse,
     Undo,
     Redo,
     SelectAll,
@@ -321,7 +322,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 187] = [
+    pub const ALL: [Cmd; 188] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -376,6 +377,7 @@ impl Cmd {
         Cmd::LogfmtTable,
         Cmd::LogFormats,
         Cmd::SqlDump,
+        Cmd::SqliteBrowse,
         Cmd::Undo,
         Cmd::Redo,
         Cmd::SelectAll,
@@ -608,6 +610,7 @@ impl Cmd {
             Cmd::LogfmtTable => "Open log as table",
             Cmd::LogFormats => "Log formats…",
             Cmd::SqlDump => "SQL dump tables…",
+            Cmd::SqliteBrowse => "SQLite database…",
             Cmd::Undo => "Undo",
             Cmd::Redo => "Redo",
             Cmd::SelectAll => "Select all",
@@ -802,6 +805,7 @@ impl Cmd {
             | Cmd::LogfmtTable
             | Cmd::LogFormats
             | Cmd::SqlDump
+            | Cmd::SqliteBrowse
             | Cmd::Case => "File",
             Cmd::Undo
             | Cmd::Redo
@@ -1339,6 +1343,7 @@ impl BigTextApp {
             Cmd::LogfmtTable => self.open_log_table(),
             Cmd::LogFormats => self.log_formats.open = true,
             Cmd::SqlDump => self.open_sql_dump(),
+            Cmd::SqliteBrowse => self.open_sqlite_browse(),
             Cmd::Undo => doc(self).into_iter().for_each(|d| d.undo()),
             Cmd::Redo => doc(self).into_iter().for_each(|d| d.redo()),
             // As Ctrl+X / C / V: the view with the focus gets the event in the next frame.
@@ -2198,6 +2203,7 @@ impl BigTextApp {
                         Cmd::LogfmtTable,
                         Cmd::LogFormats,
                         Cmd::SqlDump,
+                        Cmd::SqliteBrowse,
                     ] {
                         run = run.or(self.item(ui, c));
                     }

@@ -1717,6 +1717,17 @@ pub static TR: &[(&str, &str)] = &[
     ("Wrote {n} files ({size}) to {dir}; restore them in the order of their names.", "{dir} klasörüne {n} dosya ({size}) yazıldı; bunları adlarının sırasıyla geri yükleyin."),
     ("{n} tables ({name})", "{n} tablo ({name})"),
     ("{n} tables, {s} statements", "{n} tablo, {s} ifade"),
+    // SQLite database files.
+    ("Click: show its statement; right-click: its rows and more", "Tıkla: ifadesini göster; sağ tık: satırları ve daha fazlası"),
+    ("Open a database file…", "Bir veritabanı dosyası aç…"),
+    ("SQLite database", "SQLite veritabanı"),
+    ("SQLite database…", "SQLite veritabanı…"),
+    ("The schema holds no statement for it.", "Şema onun için bir ifade içermiyor."),
+    ("The statement that made it", "Onu oluşturan ifade"),
+    ("The table has no rows.", "Tabloda satır yok."),
+    ("This tab's file is not a SQLite database.", "Bu sekmenin dosyası SQLite veritabanı değil."),
+    ("{file} is not a SQLite database file.", "{file} bir SQLite veritabanı dosyası değil."),
+    ("{n} objects", "{n} nesne"),
     // CSV split.
     ("Repeat the header row in every part", "Başlık satırını her parçada tekrarla"),
     // Lone CRs on save.

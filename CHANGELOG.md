@@ -1240,6 +1240,16 @@ All notable changes to BigText. Each release on
   key their rows in an index b-tree, and a view and a trigger, which store nothing — are refused
   with the reason, and a file that lies about itself is refused the same way rather than followed
   past a map or into a cycle. Exit code 1 when a table holds no rows.
+- **The database window reads the file a tab stands on** (File → SQLite database…): the same walk
+  `bigtext-cli sqlite` does, in the interface. A database opened as text is a tab whose bytes are a
+  file format, so the window says what the header says — pages, reserved space, encoding,
+  auto-vacuum, a `-wal` beside it — and lists each table, index, view and trigger with the columns
+  its CREATE TABLE declares and where its b-tree starts. Clicking one shows its statement;
+  right-clicking a table shows its first 100 rows in a grid, opens all of its rows as a table of
+  their own, or saves them as CSV or JSON Lines. The shapes that store no rows to browse keep their
+  place in the list and their reason, with the row actions greyed rather than hidden, because a
+  schema is read whole or not at all. The file is mapped read-only and nothing writes to it; the
+  rows go to a temporary CSV that opens as a read-only table, as a SQL dump's rows do.
 ### Changed
 
 - **Find and Replace is a window** (#39), laid out like EmEditor's: the Find and Replace with

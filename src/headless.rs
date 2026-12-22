@@ -2283,16 +2283,7 @@ fn cmd_sqlite(args: &[String], out: &mut dyn Write) -> Res<i32> {
         ("info", None) => {
             write!(out, "{}", db.info().text(&shown))?;
             for o in db.objects()? {
-                let what = if o.browsable() {
-                    format!("{} columns, root page {}", o.columns.len(), o.root)
-                } else if o.root == 0 {
-                    "stores nothing".to_string()
-                } else if o.kind == "table" {
-                    format!("without a rowid, root page {}", o.root)
-                } else {
-                    format!("root page {}", o.root)
-                };
-                writeln!(out, "{:<8} {}  {what}", o.kind, o.name)?;
+                writeln!(out, "{:<8} {}  {}", o.kind, o.name, o.list_note())?;
             }
             Ok(0)
         }

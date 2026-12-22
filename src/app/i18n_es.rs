@@ -1717,6 +1717,17 @@ pub static ES: &[(&str, &str)] = &[
     ("Wrote {n} files ({size}) to {dir}; restore them in the order of their names.", "Se escribieron {n} archivos ({size}) en {dir}; restáurelos en el orden de sus nombres."),
     ("{n} tables ({name})", "{n} tablas ({name})"),
     ("{n} tables, {s} statements", "{n} tablas, {s} sentencias"),
+    // SQLite database files.
+    ("Click: show its statement; right-click: its rows and more", "Clic: mostrar su sentencia; clic derecho: sus filas y más"),
+    ("Open a database file…", "Abrir un archivo de base de datos…"),
+    ("SQLite database", "Base de datos SQLite"),
+    ("SQLite database…", "Base de datos SQLite…"),
+    ("The schema holds no statement for it.", "El esquema no contiene ninguna sentencia para ello."),
+    ("The statement that made it", "La sentencia que lo creó"),
+    ("The table has no rows.", "La tabla no tiene filas."),
+    ("This tab's file is not a SQLite database.", "El archivo de esta pestaña no es una base de datos SQLite."),
+    ("{file} is not a SQLite database file.", "{file} no es un archivo de base de datos SQLite."),
+    ("{n} objects", "{n} objetos"),
     // CSV split.
     ("Repeat the header row in every part", "Repetir la fila de encabezado en cada parte"),
     // Lone CRs on save.

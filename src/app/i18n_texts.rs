@@ -1998,6 +1998,17 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Wrote {n} files ({size}) to {dir}; restore them in the order of their names.", "Записано файлов: {n} ({size}) в {dir}; восстанавливайте их в порядке имён.", "{n} ta fayl ({size}) {dir} ga yozildi; ularni nomlari tartibida tiklang."],
     ["{n} tables ({name})", "таблиц: {n} ({name})", "{n} ta jadval ({name})"],
     ["{n} tables, {s} statements", "таблиц: {n}, операторов: {s}", "{n} ta jadval, {s} ta statement"],
+    // SQLite database files.
+    ["Click: show its statement; right-click: its rows and more", "Щелчок: показать её оператор; правый щелчок: её строки и ещё", "Bosing: uning operatorini ko'rsatish; o'ng tugma: qatorlari va boshqalar"],
+    ["Open a database file…", "Открыть файл базы данных…", "Baza faylini ochish…"],
+    ["SQLite database", "База данных SQLite", "SQLite bazasi"],
+    ["SQLite database…", "База данных SQLite…", "SQLite bazasi…"],
+    ["The schema holds no statement for it.", "В схеме нет оператора для него.", "Sxemada uning operatiri yo'q."],
+    ["The statement that made it", "Оператор, который его создал", "Uni yaratgan operator"],
+    ["The table has no rows.", "В таблице нет строк.", "Jadvalda qator yo'q."],
+    ["This tab's file is not a SQLite database.", "Файл этой вкладки — не база данных SQLite.", "Ushbu varaqning fayli SQLite bazasi emas."],
+    ["{file} is not a SQLite database file.", "{file} — не файл базы данных SQLite.", "{file} SQLite baza fayli emas."],
+    ["{n} objects", "объектов: {n}", "{n} ta obyekt"],
     // CSV split.
     ["Repeat the header row in every part", "Повторять строку заголовка в каждой части", "Sarlavha qatorini har bir qismda takrorlash"],
     // Lone CRs on save.

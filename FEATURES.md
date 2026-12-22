@@ -918,6 +918,12 @@ keyboard shortcuts.
   table, an index and a view have no rows to browse, which is said as the reason and not as a
   failure; a `-wal` file beside the database is named by `info` and not read, because its rows are
   not in this file. Exit code 1 when a table has no rows.
+- **The same database in a window** (File → SQLite database…, on a tab whose file is one): what its
+  header says, then every table, index, view and trigger with the columns its CREATE TABLE declares
+  and the page its b-tree starts at. A click shows an object's statement; right-click a table for
+  its first 100 rows in a grid, for all of its rows as a table of its own, or to save them as CSV or
+  JSON Lines. A WITHOUT ROWID table, an index and a view stay in the list with the reason they have
+  no rows, their row actions greyed rather than hidden, and the file is only ever read.
 - **Convert**: a JSON array to JSON Lines and back, and logfmt (`key=value`) logs to a table
   (File → Convert data → Open log as table, `bigtext-cli convert`).
 - **Check JSON** (Search): strict checking of a JSON document or of JSON Lines line by line, with
