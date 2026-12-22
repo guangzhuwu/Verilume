@@ -203,8 +203,9 @@ whose parameters are that command's own switches and paths, read out of the help
 to BigText is callable here without a second list to update; `bigtext_help` prints the index or
 one command's whole entry. What a tool returns is what the command printed, with the secrets in it
 hidden as **AI → AI settings** say and at most `--limit` bytes of it (16K by default). The commands
-that would change a file (`replace`, `rename`, `repair`, `ledger`, `case`, `split`, `sqldump`) and
-`ask`, which would spend the provider's credits, are not offered, and naming one says why; `-o` and
+that would change a file (`replace`, `print`, `rename`, `repair`, `ledger`, `case`, `split` and
+`sqldump`) are not offered, nor `ask`, which would spend the provider's credits, nor `mcp`, which
+would only start another server; naming one says why. `-o` and
 its like write nothing unless `--allow-write` was given, and then only to a name that is not there
 yet. `--root DIR` says what the caller may read (repeatable; else the working directory), and a
 path reaching outside every root — or a link that leads out of one — is refused rather than run.

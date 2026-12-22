@@ -1355,6 +1355,7 @@ mod tests {
     /// some — which is what would notice the help changing shape under this module.
     #[test]
     fn the_parameters_are_the_ones_the_synopsis_lists() {
+        let ins = instructions();
         for cmd in headless::commands() {
             let syn = synopsis(cmd);
             if hidden(cmd).is_none() {
@@ -1373,12 +1374,10 @@ mod tests {
                 keys.dedup();
                 assert_eq!(keys.len(), n, "{cmd}: parameters share a name");
             }
-            // The commands that change files say so in the help this module shows a caller.
-            if matches!(*cmd, "replace" | "rename" | "repair" | "ledger" | "case") {
-                assert!(
-                    instructions().contains(cmd),
-                    "{cmd} is not named in instructions"
-                );
+            // Every withheld command is named in the instructions, which is what a caller reads
+            // before it asks for one and learns why it is not there.
+            if hidden(cmd).is_some() {
+                assert!(ins.contains(cmd), "{cmd} is not named in instructions");
             }
         }
         assert_eq!(synopsis("head"), synopsis("tail"));
@@ -1390,6 +1389,27 @@ mod tests {
             !params("filter").iter().any(|p| p.key == "context"),
             "CONTEXT is a group, not a value"
         );
+    }
+
+    /// The manual is the one place a person looks for what the server will not do, so the list it
+    /// prints has to be the list the server holds. A command withheld in code and unnamed in prose
+    /// is a manual that describes another program, which is what this notices.
+    #[test]
+    fn the_manual_names_every_command_the_server_withholds() {
+        let doc = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("USAGE.md"),
+        )
+        .expect("the manual is readable from a test");
+        let end = doc
+            .find("naming one says why")
+            .expect("USAGE.md says why a command is withheld");
+        let list = &doc[end.saturating_sub(600)..end];
+        for (cmd, why) in HIDDEN {
+            assert!(
+                list.contains(&format!("`{cmd}`")),
+                "USAGE.md does not name the withheld {cmd}: {why}"
+            );
+        }
     }
 
     #[test]

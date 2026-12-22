@@ -1302,6 +1302,16 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **The manual named eight withheld MCP commands where the server holds ten**: `print` and `mcp` are
+  refused as tools — one writes the sheet it is told to (`--pdf`, `--html`, `-o OUT`), the other
+  would only start another server — and both were missing from the sentence a person reads to learn
+  what the server will not touch. The sentence lists all ten now, and a unit test reads USAGE.md and
+  asks of every entry of `HIDDEN` that the manual names it in backticks beside its reason, so the
+  prose cannot drift from the array again; taking `print` out of the manual turns that test red. The
+  test beside it asked which commands the instructions name for five of them, chosen by hand; it
+  asks it of all ten now, because a withheld command a caller is never told about is the same defect
+  one floor lower. The feature summary named two kinds of refused command where the array holds
+  three kinds; it now names the one that would start another server as well.
 - **The line dialogs previewed fewer lines than their button changed**: *Sort lines by column* and
   *Add prefixes and suffixes* each promise that the table on the screen is the text the write
   leaves behind, and each kept its own copy of what that text is — which bytes the selection

@@ -1516,11 +1516,12 @@ keyboard shortcuts.
   program that launches the server is the one that already trusts it, and the server stops when that
   program closes the pipe. Each command that only reads is one tool, and its parameters are that
   command's own switches and paths read back out of the help, so a command added to BigText is
-  callable there without a second list kept in step; the commands that would change a file, and the
-  one that would spend the provider's credits, are not offered and say why when named. What comes
-  back has the secrets in it hidden as **AI → AI settings** say, at most 16K bytes of it by default,
-  and only from the folders `--root` named: a path reaching outside one, or a link leading out of
-  it, is refused rather than run. Writing needs `--allow-write` and a name that is not there yet.
+  callable there without a second list kept in step; the commands that would change a file, the one
+  that would spend the provider's credits, and the one that would start another server are not
+  offered and say why when named. What comes back has the secrets in it hidden as **AI → AI
+  settings** say, at most 16K bytes of it by default, and only from the folders `--root` named: a
+  path reaching outside one, or a link leading out of it, is refused rather than run. Writing needs
+  `--allow-write` and a name that is not there yet.
 - **AI providers** (**AI → AI settings…**): Anthropic's Messages API (Claude; Claude Opus 5.5 by
   default, with prompt caching and a thinking effort to choose) and the OpenAI-compatible API
   for OpenAI, Google Gemini, Mistral, DeepSeek, xAI, Groq, OpenRouter, Qwen (DashScope), Kimi
