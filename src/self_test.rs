@@ -5883,17 +5883,19 @@ impl SelfTest {
                             return Step::Fail("no click was made".into());
                         };
                         let (at, painted) = (doc(app).view.caret, doc(app).view.md_painted.len());
-                        // The paragraph's bytes are where a press on its words leaves the
-                        // caret. A click the address swallowed leaves it at the file's start.
-                        let lo = MD_DOC.find("Some ").unwrap_or(0) as u64;
-                        let hi = MD_DOC.find(").\n").unwrap_or(0) as u64 + 2;
-                        if (lo..=hi).contains(&at) {
+                        // The pointer stands just right of the address's last letter, where the
+                        // stop the bracket left off is written, so that byte is the answer.
+                        // Counting the words from the line's start instead, which is all the
+                        // rendering holds, leaves the caret inside the markup written before it.
+                        let dot = MD_DOC.find("com).").unwrap_or(0) as u64 + 4;
+                        if at == dot || at == dot + 1 {
                             leave_md(app);
                             return Step::Next;
                         }
                         leave_md(app);
                         Step::Fail(format!(
-                            "caret {at} not in {lo}..={hi} clicked from {spot:?} {painted}"
+                            "caret {at} not {dot} or {} clicked from {spot:?} {painted}",
+                            dot + 1
                         ))
                     }
                     _ if c.waited() > Duration::from_secs(12) => {

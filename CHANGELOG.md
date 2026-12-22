@@ -1311,6 +1311,18 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
+- **A click in the Markdown preview landed on a different word than the one it was made on**: the
+  rendering keeps a line's words without the markup around them, and the click was counted back to
+  the file by the words alone — so a paragraph with any `*emphasis*`, `` `code` `` or `[label](url)`
+  in it gave up a caret so many bytes before the word as there were stars, ticks and brackets
+  written ahead of it — over thirty for the last word of a line that hides one address behind its
+  label — and landed the caret in the middle of an earlier word. A second offset went the other
+  way: the click was measured from the pane's catchment edge, eight pixels left of where the words
+  were laid out, so that pulled the answer a character or two back to the right. A click is now
+  walked back through the run of words it landed on to the bytes that run was written across, so
+  the caret stands on the character under the pointer: an escape's backslash, a link label's own
+  stars and the markup of a picture all stay where they were written instead of shifting the
+  answer.
 - **The manual named eight withheld MCP commands where the server holds ten**: `print` and `mcp` are
   refused as tools — one writes the sheet it is told to (`--pdf`, `--html`, `-o OUT`), the other
   would only start another server — and both were missing from the sentence a person reads to learn

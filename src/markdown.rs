@@ -329,24 +329,75 @@ impl Span {
     }
 }
 
+/// What a run of words left out of the bytes it was written across, which decides how far a
+/// character of the words stands from the same place in the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marks {
+    /// Nothing: the words are the bytes, as in a code span's contents or a fence's line.
+    None,
+    /// An escape's backslash, which holds the mark after it down as punctuation.
+    Escape,
+    /// An escape, and the `**` and backticks a link label's own words are set off with.
+    Label,
+}
+
+/// A span with the bytes of the line its words stand across. The view needs the place as much as
+/// the words: a click arrives as a character of the rendering, and it has to answer with a byte
+/// of the file rather than a character of the words the markup left out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub at: usize,
+    pub end: usize,
+    pub span: Span,
+}
+
+impl Run {
+    /// What this run left out between `at` and `end`.
+    pub fn marks(&self) -> Marks {
+        match &self.span {
+            Span::Code(_) => Marks::None,
+            Span::Link(_, _) => Marks::Label,
+            _ => Marks::Escape,
+        }
+    }
+}
+
 /// A line of text into its spans, which is what the reader paints with: `**bold**`, `*italic*`,
 /// `` `code` ``, `[label](url)`, `<url>`, bare URLs, and `\*` for a file's own punctuation.
 pub fn inline(s: &str) -> Vec<Span> {
+    inline_runs(s).into_iter().map(|r| r.span).collect()
+}
+
+/// A line of text into its runs, each with the bytes of the line its words were written across. A
+/// picture is left out whole, so the words before it are shut into a run there rather than carried
+/// over it, and a run's own bytes hold none of the markup around it.
+pub fn inline_runs(s: &str) -> Vec<Run> {
     let mut out = Vec::new();
     let mut text = String::new();
+    let mut from: Option<usize> = None;
     let mut strong = false;
     let mut em = false;
-    let flush = |text: &mut String, out: &mut Vec<Span>, strong: bool, em: bool| {
+    let flush = |text: &mut String,
+                 out: &mut Vec<Run>,
+                 from: &mut Option<usize>,
+                 end: usize,
+                 strong: bool,
+                 em: bool| {
         if text.is_empty() {
             return;
         }
         let t = std::mem::take(text);
-        out.push(if strong {
-            Span::Strong(t)
-        } else if em {
-            Span::Em(t)
-        } else {
-            Span::Text(t)
+        let at = from.take().unwrap_or(end);
+        out.push(Run {
+            at,
+            end,
+            span: if strong {
+                Span::Strong(t)
+            } else if em {
+                Span::Em(t)
+            } else {
+                Span::Text(t)
+            },
         });
     };
     let mut i = 0;
@@ -359,54 +410,116 @@ pub fn inline(s: &str) -> Vec<Span> {
             .filter(char::is_ascii_punctuation)
         {
             text.push(c);
+            from.get_or_insert(i);
             i += 2;
         } else if rest.starts_with("**") {
-            flush(&mut text, &mut out, strong, em);
+            flush(&mut text, &mut out, &mut from, i, strong, em);
             strong = !strong;
             i += 2;
         } else if let Some(end) = rest.strip_prefix('`').and_then(|r| r.find('`')) {
-            flush(&mut text, &mut out, strong, em);
-            out.push(Span::Code(rest[1..1 + end].to_string()));
+            flush(&mut text, &mut out, &mut from, i, strong, em);
+            out.push(Run {
+                at: i + 1,
+                end: i + 1 + end,
+                span: Span::Code(rest[1..1 + end].to_string()),
+            });
             i += end + 2;
         } else if let Some((_, _, len)) = rest.strip_prefix('!').and_then(link_at) {
             // An image has no picture to show in a text view, so its words stand for it elsewhere.
+            flush(&mut text, &mut out, &mut from, i, strong, em);
             i += 1 + len;
         } else if let Some((label, url, len)) = link_at(rest) {
-            flush(&mut text, &mut out, strong, em);
-            out.push(Span::Link(
-                label.replace("**", "").replace('`', ""),
-                url.to_string(),
-            ));
+            flush(&mut text, &mut out, &mut from, i, strong, em);
+            out.push(Run {
+                at: i + 1,
+                end: i + 1 + label.len(),
+                span: Span::Link(label.replace("**", "").replace('`', ""), url.to_string()),
+            });
             i += len;
         } else if let Some(end) = rest
             .strip_prefix('<')
             .filter(|r| r.starts_with("https://") || r.starts_with("http://"))
             .and_then(|r| r.find('>'))
         {
-            flush(&mut text, &mut out, strong, em);
+            flush(&mut text, &mut out, &mut from, i, strong, em);
             let url = &rest[1..1 + end];
-            out.push(Span::Link(url.to_string(), url.to_string()));
+            out.push(Run {
+                at: i + 1,
+                end: i + 1 + end,
+                span: Span::Link(url.to_string(), url.to_string()),
+            });
             i += end + 2;
         } else if rest.starts_with("https://") || rest.starts_with("http://") {
             let end = rest
                 .find(|c: char| c.is_whitespace() || matches!(c, ')' | '>' | '<'))
                 .unwrap_or(rest.len());
             let url = rest[..end].trim_end_matches(['.', ',', ';', ':', '!', '?']);
-            flush(&mut text, &mut out, strong, em);
-            out.push(Span::Link(url.to_string(), url.to_string()));
+            flush(&mut text, &mut out, &mut from, i, strong, em);
+            out.push(Run {
+                at: i,
+                end: i + url.len(),
+                span: Span::Link(url.to_string(), url.to_string()),
+            });
             i += url.len();
         } else if emphasis(rest, before, !em) {
-            flush(&mut text, &mut out, strong, em);
+            flush(&mut text, &mut out, &mut from, i, strong, em);
             em = !em;
             i += 1;
         } else {
             let c = rest.chars().next().unwrap_or(' ');
             text.push(c);
+            from.get_or_insert(i);
             i += c.len_utf8();
         }
     }
-    flush(&mut text, &mut out, strong, em);
+    flush(&mut text, &mut out, &mut from, s.len(), strong, em);
     out
+}
+
+/// The byte the `want`-th character a run shows stands at, and for a count past its last word the
+/// byte just after it. A run's characters and its bytes part ways at what the parser left out, so a
+/// click on the sixth word of a paragraph is not the sixth byte of the paragraph, and an escape's
+/// first character is not the byte its backslash was written at.
+pub fn shown_byte(s: &str, want: usize, marks: Marks) -> usize {
+    let mut at = 0;
+    let mut seen = 0;
+    while at < s.len() {
+        at += match marks {
+            Marks::None => 0,
+            Marks::Escape => escaped(&s[at..]),
+            Marks::Label => escaped(&s[at..]).max(marker(&s[at..])),
+        };
+        if at >= s.len() {
+            break;
+        }
+        if seen == want {
+            return at;
+        }
+        let c = s[at..].chars().next().unwrap_or(' ');
+        seen += 1;
+        at += c.len_utf8();
+    }
+    at
+}
+
+/// The bytes a hidden marker stands at the front of `s` with, of the kind that shows its mark and
+/// drops its backslash.
+fn escaped(s: &str) -> usize {
+    match s.strip_prefix('\\').and_then(|r| r.chars().next()) {
+        Some(c) if c.is_ascii_punctuation() => 1,
+        _ => 0,
+    }
+}
+
+/// The bytes a link label's markup stands at the front of `s` with, which the label shows none of.
+fn marker(s: &str) -> usize {
+    if s.starts_with("**") {
+        2
+    } else if s.starts_with('`') {
+        1
+    } else {
+        0
+    }
 }
 
 /// Whether the run starts on a marker that opens or shuts italics. An underscore in the middle of a
@@ -650,6 +763,52 @@ mod tests {
                 Span::Text(" and ".into()),
                 Span::Em("two".into()),
             ]
+        );
+    }
+
+    /// The bytes a run was read from hold its words and, between them, only the markup the run
+    /// says it left out, so walking its own characters over them lands each one on the character
+    /// it shows.
+    #[test]
+    fn a_run_stands_at_the_bytes_its_words_were_read_from() {
+        let lines = [
+            "see **bold** and *italic* and `x` now",
+            "<https://a.example> and https://b.example/x, done",
+            r"\*literal\* and a [**label** with `code`](/u) tail",
+            "a ![alt](/x.png) b and c",
+            "2 * 3 * 4 and snake_case_name and _em_",
+            "a lone \\ backslash and `a\\b` stay put",
+        ];
+        for s in lines {
+            let runs = inline_runs(s);
+            assert!(!runs.is_empty(), "{s:?} leaves nothing to stand on");
+            let mut after = 0;
+            for r in &runs {
+                assert!(r.at <= r.end && r.at >= after, "{s:?} overlaps");
+                after = r.end;
+                let slice = &s[r.at..r.end];
+                let words = r.span.text();
+                let n = words.chars().count();
+                for k in 0..n {
+                    let at = shown_byte(slice, k, r.marks());
+                    let got = slice[at..].chars().next();
+                    assert_eq!(got, words.chars().nth(k), "{k} of {words:?} in {s:?}");
+                }
+                assert_eq!(
+                    shown_byte(slice, n, r.marks()),
+                    slice.len(),
+                    "{words:?} of {s:?}"
+                );
+            }
+            assert!(after <= s.len(), "{s:?} reaches past the line");
+        }
+        // Where a run begins and ends is the file's own counting, the markup between left out.
+        assert_eq!(
+            inline_runs("**bold** and [a link](/u)")
+                .iter()
+                .map(|r| (r.at, r.end))
+                .collect::<Vec<_>>(),
+            [(2, 6), (8, 13), (14, 20)]
         );
     }
 

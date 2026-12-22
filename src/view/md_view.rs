@@ -187,12 +187,56 @@ struct Face {
     bg: Option<Color32>,
 }
 
-/// A run of text on the page and the byte its first character stands at, so that pointing at a word
-/// means the same as pointing at it in the source.
-struct Hit {
+/// Where one run of a laid-out line stands: the character it starts on among the words the galley
+/// holds, the bytes of the line its words were written across, and what those left out.
+#[derive(Clone, Copy)]
+struct Placed {
+    chars: usize,
+    at: usize,
+    end: usize,
+    marks: markdown::Marks,
+}
+
+/// A run of text on the page and the place its words were written, so that pointing at a word means
+/// the same as pointing at it in the source. The line's bytes are kept beside it because a click is
+/// answered a character at a time, and the markup between the runs is only in the bytes.
+struct Hit<'a> {
     rect: Rect,
     galley: std::sync::Arc<epaint::Galley>,
-    base: u64,
+    /// Where the words were laid out, which is not the left of `rect`: that reaches into the
+    /// margin to catch a pointer, and a click measured from it lands characters away.
+    origin: egui::Pos2,
+    src: &'a str,
+    start: u64,
+    placed: Vec<Placed>,
+}
+
+/// Where each run of a line's words comes to stand once the markup has been read off them.
+fn placement(runs: &[markdown::Run]) -> Vec<Placed> {
+    let mut chars = 0;
+    runs.iter()
+        .map(|r| {
+            let p = Placed {
+                chars,
+                at: r.at,
+                end: r.end,
+                marks: r.marks(),
+            };
+            chars += r.span.text().chars().count();
+            p
+        })
+        .collect()
+}
+
+/// The byte of `src` a pointer on the `chars`-th character of a line answers with, which is the
+/// character's own run and as many of its words as stand before the pointer.
+fn caret_byte(src: &str, placed: &[Placed], chars: usize) -> Option<usize> {
+    let k = placed
+        .partition_point(|p| p.chars <= chars)
+        .saturating_sub(1);
+    let p = placed.get(k)?;
+    let within = chars - p.chars;
+    Some(p.at + markdown::shown_byte(&src[p.at..p.end], within, p.marks))
 }
 
 /// Where the pane's notice about itself goes: a file with nothing to render says so in the middle of it,
@@ -294,7 +338,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
     }
 
     let mut y = area.top() + PAD * 0.4;
-    let mut hits: Vec<Hit> = Vec::new();
+    let mut hits = Vec::new();
     let mut links: Vec<(Rect, String)> = Vec::new();
     let mut painted: Vec<(String, &'static str)> = Vec::new();
     for line in &lines {
@@ -456,7 +500,8 @@ fn face(line: &Line, prop: &FontId, mono: &FontId, row_h: f32, look: &Look) -> F
 
 /// The words of a line appended to the job it is set in, with their markup read off. A link's
 /// characters are noted by where they stand in the job, and that is what its place on the screen
-/// is found from once the words are laid out.
+/// is found from once the words are laid out. The runs come back with where their words were
+/// written, which is what a click on them is answered with.
 fn append_spans(
     job: &mut text::LayoutJob,
     body: &str,
@@ -464,15 +509,20 @@ fn append_spans(
     look: &Look,
     mono: bool,
     runs: &mut Vec<(usize, usize, String)>,
-) {
-    let mut n = 0usize;
-    for span in markdown::inline(body) {
+) -> Vec<Placed> {
+    let spans = markdown::inline_runs(body);
+    let placed = placement(&spans);
+    for (i, run) in spans.iter().enumerate() {
+        let span = &run.span;
         let words = span.text();
+        let start = placed[i].chars;
+        let end = placed
+            .get(i + 1)
+            .map_or(start + words.chars().count(), |p| p.chars);
         let link = matches!(span, Span::Link(_, _));
-        if let Span::Link(_, url) = &span {
-            runs.push((n, n + words.chars().count(), url.clone()));
+        if let Span::Link(_, url) = span {
+            runs.push((start, end, url.clone()));
         }
-        n += words.chars().count();
         let font_id = if mono && matches!(span, Span::Code(_)) {
             FontId {
                 size: f.font.size,
@@ -497,6 +547,7 @@ fn append_spans(
             },
         );
     }
+    placed
 }
 
 /// Where the characters `from..to` of a laid-out line stand, in the coordinates it was painted
@@ -543,15 +594,15 @@ fn openable(url: &str) -> bool {
 
 /// A line of running text, a heading, a quotation, a list item or a fence.
 #[allow(clippy::too_many_arguments)]
-fn paint_words(
+fn paint_words<'a>(
     ui: &mut Ui,
-    line: &Line,
+    line: &'a Line,
     f: &Face,
     x: f32,
     y: f32,
     right: f32,
     look: &Look,
-    hits: &mut Vec<Hit>,
+    hits: &mut Vec<Hit<'a>>,
     links: &mut Vec<(Rect, String)>,
 ) -> f32 {
     let shown = line.shown();
@@ -565,11 +616,17 @@ fn paint_words(
     // A fence's lines and a block's continuations are the file's own characters; only the line that
     // begins a block of words is read for the markup in it.
     let mut runs: Vec<(usize, usize, String)> = Vec::new();
-    if matches!(line.kind, Kind::Code) || !line.head {
+    let placed = if matches!(line.kind, Kind::Code) || !line.head {
         job.append(shown.body, 0.0, fmt(f.font.clone(), f.color));
+        vec![Placed {
+            chars: 0,
+            at: 0,
+            end: shown.body.len(),
+            marks: markdown::Marks::None,
+        }]
     } else {
-        append_spans(&mut job, shown.body, f, look, true, &mut runs);
-    }
+        append_spans(&mut job, shown.body, f, look, true, &mut runs)
+    };
     let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
     let h = galley.size().y;
     for (from, to, url) in &runs {
@@ -602,7 +659,10 @@ fn paint_words(
     hits.push(Hit {
         rect: Rect::from_min_max(pos2(x - 8.0, y), pos2(right, y + h)),
         galley: painted,
-        base: line.start + shown.skip,
+        origin: pos2(x, y),
+        src: shown.body,
+        start: line.start + shown.skip,
+        placed,
     });
     h
 }
@@ -819,16 +879,10 @@ fn press(doc: &mut Document, resp: &Response, hits: &[Hit]) {
         return;
     };
     // The galley holds the line's words without its markup, so the character nearest the pointer is
-    // counted back to a byte of it, then by what was taken off the line's front to a byte of the file.
-    let chars = hit.galley.cursor_from_pos(pos - hit.rect.min).index.0;
-    let bytes = hit
-        .galley
-        .text()
-        .chars()
-        .take(chars)
-        .map(char::len_utf8)
-        .sum::<usize>();
-    doc.set_caret(hit.base + bytes as u64, false);
+    // walked back through the run it belongs to, and the run's bytes are what the file holds.
+    let chars = hit.galley.cursor_from_pos(pos - hit.origin).index.0;
+    let byte = caret_byte(hit.src, &hit.placed, chars).unwrap_or(0);
+    doc.set_caret(hit.start + byte as u64, false);
 }
 
 /// What the pane says about itself when it has nothing to show, or has less than the whole file: that it
@@ -954,6 +1008,70 @@ mod tests {
         let mid = line(14, "  ## not a heading", Kind::Heading(2), false);
         assert_eq!(mid.shown().body, "  ## not a heading");
         assert_eq!(mid.shown().skip, 0);
+    }
+
+    /// The rendering holds a line's words without its markup, so a character of it is not the same
+    /// place in the file: each word's byte is walked out of the bytes it was written across.
+    #[test]
+    fn a_click_on_a_rendered_word_lands_on_the_byte_that_word_stands_at() {
+        let line = "Some **bold** and *italic* and `code` plus a [link](https://example.com).";
+        let placed = placement(&markdown::inline_runs(line));
+        let at = |chars: usize| caret_byte(line, &placed, chars);
+        assert_eq!(at(0), Some(0), "the line's first character");
+        assert_eq!(at(5), line.find("bold"), "a word between a pair of stars");
+        assert_eq!(at(14), line.find("italic"), "a word inside one star");
+        assert_eq!(at(25), line.find("code"), "a word inside backticks");
+        assert_eq!(at(37), line.find("link]"), "a link's own label");
+        let stop = line.find("com).").unwrap() + 4;
+        assert_eq!(
+            at(41),
+            Some(stop),
+            "the stop the link's bracket left behind"
+        );
+        assert_eq!(at(42), Some(stop + 1), "a click past the last word");
+        assert_eq!(at(99), Some(stop + 1), "and one further past it still");
+    }
+
+    /// What a run left out of its bytes is decided by the run rather than guessed at the words: a
+    /// code span shows the backslash it wrote, an escape shows its mark without the backslash
+    /// before it, a label shows its word without the stars around it, and a picture takes no byte.
+    #[test]
+    fn a_run_leaves_out_only_the_markup_it_was_written_with() {
+        let code = "`a\\b`";
+        let placed = placement(&markdown::inline_runs(code));
+        assert_eq!(
+            caret_byte(code, &placed, 2),
+            code.find('b'),
+            "a code span keeps its own \\"
+        );
+
+        let esc = r"escaped \* star";
+        let placed = placement(&markdown::inline_runs(esc));
+        assert_eq!(
+            caret_byte(esc, &placed, 8),
+            esc.find("\\*").map(|n| n + 1),
+            "the star shows where the backslash does not"
+        );
+
+        let label = "[**go**](/u)";
+        let placed = placement(&markdown::inline_runs(label));
+        assert_eq!(
+            caret_byte(label, &placed, 0),
+            label.find("go"),
+            "a label's stars"
+        );
+
+        let pic = "a ![x.png](/i) b";
+        let placed = placement(&markdown::inline_runs(pic));
+        assert_eq!(
+            caret_byte(pic, &placed, 3),
+            pic.find('b'),
+            "the words a picture sits between"
+        );
+
+        // A line that is nothing but markup leaves the pane no word to answer with.
+        let bare = placement(&markdown::inline_runs("**"));
+        assert_eq!(caret_byte("**", &bare, 0), None);
     }
 
     #[test]
