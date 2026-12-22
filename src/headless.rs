@@ -396,6 +396,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         by its CREATE TABLE) as CSV with a header, NULL empty, or with
         --format jsonl as JSON Lines, NULL null; --limit N only the first N.
         Nothing is executed. Exit code 1 when the table has no rows.
+  sqlite FILE [info | tables | rows TABLE] [-o OUT] [--format csv|jsonl]
+          [--limit N]
+        A SQLite database file, read as SQLite stores it and without running any
+        SQL: info tells its page size, its encoding and what its schema holds;
+        tables lists every table, index, view and trigger as CSV with its own
+        columns and CREATE statement; rows writes the rows of one table as CSV
+        with a header, NULL empty, or with --format jsonl as JSON Lines, NULL
+        --limit N only the first N. Overflow pages are followed, so a value
+        longer than a page comes back whole. A WITHOUT ROWID table, an index and
+        a view have no rows to read, and a -wal file beside it is named but not
+        read: its rows are not in this file. Exit code 1 when a table has none.
   values FIELD FILE [-o OUT]
         The values of a JSON Lines or logfmt (key=value) field with how many
         lines have each and their first and last time, as CSV, most frequent
@@ -695,7 +706,7 @@ Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 53] = [
+const COMMANDS: [&str; 54] = [
     "filter",
     "levels",
     "count",
@@ -706,6 +717,7 @@ const COMMANDS: [&str; 53] = [
     "report",
     "print",
     "sqldump",
+    "sqlite",
     "redact",
     "values",
     "gaps",
@@ -2248,6 +2260,127 @@ fn cmd_sqldump(args: &[String], out: &mut dyn Write) -> Res<i32> {
             Ok(if files.is_empty() { 1 } else { 0 })
         }
         _ => fail("needs tables, extract TABLE[,TABLE...], rows TABLE or split"),
+    }
+}
+
+/// A SQLite database file read as it is stored, which is what [`crate::sqlite`] does.
+fn cmd_sqlite(args: &[String], out: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &[], &["-o", "--output", "--format", "--limit"])?;
+    let (file, action, name) = match &a.rest[..] {
+        [f] => (f, "info", None),
+        [f, act] => (f, act.as_str(), None),
+        [f, act, n] => (f, act.as_str(), Some(n.as_str())),
+        _ => return fail("needs FILE [info | tables | rows TABLE]"),
+    };
+    let path = Path::new(file);
+    let db = crate::sqlite::Db::open(path)?;
+    let cancel = CancelToken::new();
+    let shown = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or(file.clone());
+    match (action, name) {
+        ("info", None) => {
+            write!(out, "{}", db.info().text(&shown))?;
+            for o in db.objects()? {
+                let what = if o.browsable() {
+                    format!("{} columns, root page {}", o.columns.len(), o.root)
+                } else if o.root == 0 {
+                    "stores nothing".to_string()
+                } else if o.kind == "table" {
+                    format!("without a rowid, root page {}", o.root)
+                } else {
+                    format!("root page {}", o.root)
+                };
+                writeln!(out, "{:<8} {}  {what}", o.kind, o.name)?;
+            }
+            Ok(0)
+        }
+        ("tables", None) => {
+            use crate::sqldump::rows::csv_field;
+            let objects = db.objects()?;
+            with_output(a.opt(&["-o", "--output"]), out, |w| {
+                let mut w = std::io::BufWriter::new(&mut *w);
+                let mut row = |f: &[&str]| -> Res<()> {
+                    for (i, s) in f.iter().enumerate() {
+                        if i > 0 {
+                            w.write_all(b",")?;
+                        }
+                        csv_field(&mut w, s)?;
+                    }
+                    w.write_all(b"\n")?;
+                    Ok(())
+                };
+                row(&["type", "name", "parent", "root", "columns", "rowid", "sql"])?;
+                for o in &objects {
+                    row(&[
+                        &o.kind,
+                        &o.name,
+                        &o.parent,
+                        &o.root.to_string(),
+                        &o.columns
+                            .iter()
+                            .map(|c| c.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(";"),
+                        if o.rowid { "yes" } else { "no" },
+                        &o.sql,
+                    ])?;
+                }
+                w.flush()?;
+                Ok(())
+            })?;
+            Ok(if objects.is_empty() { 1 } else { 0 })
+        }
+        ("rows", Some(name)) => {
+            let Some(o) = db.find(name)? else {
+                return fail(format!(
+                    "no table {name} in {file} (bigtext-cli sqlite {file} tables lists them)"
+                ));
+            };
+            if !o.browsable() {
+                return fail(format!(
+                    "{} {name} has no rows to read: {}",
+                    o.kind,
+                    if o.root == 0 {
+                        "it stores nothing"
+                    } else if !o.rowid {
+                        "a WITHOUT ROWID table keys its rows in an index b-tree"
+                    } else {
+                        "an index holds keys, not rows"
+                    }
+                ));
+            }
+            let format = match a.opt(&["--format"]).unwrap_or("csv") {
+                "csv" => crate::sqlite::Format::Csv,
+                "jsonl" | "json" => crate::sqlite::Format::Jsonl,
+                f => return fail(format!("--format {f}: give csv or jsonl")),
+            };
+            let limit = match a.opt(&["--limit"]) {
+                Some(v) => Some(
+                    v.parse::<u64>()
+                        .map_err(|_| Fail(format!("--limit {v}: not a number")))?,
+                ),
+                None => None,
+            };
+            let mut n = 0;
+            with_output(a.opt(&["-o", "--output"]), out, |w| {
+                n = crate::sqlite::write(
+                    &db,
+                    o.root,
+                    &o.columns,
+                    format,
+                    limit,
+                    &mut &mut *w,
+                    &cancel,
+                    None,
+                )?
+                .unwrap_or(0);
+                Ok(())
+            })?;
+            Ok(if n == 0 { 1 } else { 0 })
+        }
+        _ => fail("needs info, tables or rows TABLE"),
     }
 }
 
@@ -8651,6 +8784,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "report" => cmd_report(rest, out),
         "print" => cmd_print(rest, out, err),
         "sqldump" => cmd_sqldump(rest, out),
+        "sqlite" => cmd_sqlite(rest, out),
         "values" => cmd_values(rest, out),
         "gaps" => cmd_gaps(rest, out, err),
         "traces" => cmd_traces(rest, out),
@@ -16283,6 +16417,139 @@ mod tests {
         assert_eq!(
             run_args(&["sqldump", &f, "rows", "orders", "--format", "xml"]).0,
             2
+        );
+    }
+
+    #[test]
+    fn sqlite_browse() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("sales.sqlite");
+        std::fs::write(&f, include_bytes!("../tests/sqlite/sales.sqlite")).unwrap();
+        let f = f.to_string_lossy().into_owned();
+        // The default action is the summary of the file, which a person reads first.
+        let (code, info, err) = run_args(&["sqlite", &f]);
+        assert_eq!((code, err.as_str()), (0, ""), "{err}");
+        assert_eq!(run_args(&["sqlite", &f, "info"]).1, info);
+        assert!(info.contains("sales.sqlite: SQLite database\n"), "{info}");
+        assert!(
+            info.contains("64 pages of 512 bytes, 12 reserved, UTF-8"),
+            "{info}"
+        );
+        assert!(
+            info.contains("table    sales  5 columns, root page 2"),
+            "{info}"
+        );
+        assert!(
+            info.contains("table    kv  without a rowid, root page 63"),
+            "{info}"
+        );
+        assert!(
+            info.contains("view     big_sales  stores nothing"),
+            "{info}"
+        );
+
+        let (code, tables, _) = run_args(&["sqlite", &f, "tables"]);
+        assert_eq!(code, 0);
+        let rows: Vec<&str> = tables.lines().collect();
+        assert_eq!(rows[0], "type,name,parent,root,columns,rowid,sql");
+        assert_eq!(rows.len(), 8, "{rows:?}");
+        assert!(
+            rows[1].starts_with("table,sales,sales,2,city;qty;price;note;tag,yes,\"CREATE TABLE"),
+            "{rows:?}"
+        );
+        assert!(
+            tables.contains("\nindex,sales_city,sales,47,,yes,CREATE INDEX"),
+            "{tables}"
+        );
+        assert!(tables.contains("table,kv,kv,63,k;v,no,"), "{tables}");
+
+        let (code, out, err) = run_args(&["sqlite", &f, "rows", "sales", "--limit", "3"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{err}");
+        assert_eq!(
+            out,
+            "city,qty,price,note,tag\n\
+             撒马尔罕,1,0.25,X'000102',plain\n\
+             \"Bukhara,Five\",2,0.5,X'000102',plain\n\
+             Khiva,3,0.75,X'000102',plain\n"
+        );
+        // Names come from the CREATE TABLE, a NULL is JSON null, and a blob is a hex string.
+        assert_eq!(
+            run_args(&["sqlite", &f, "rows", "SALES", "--format", "jsonl", "--limit", "2"]).1,
+            "{\"city\":\"撒马尔罕\",\"qty\":1,\"price\":0.25,\"note\":\"X'000102'\",\"tag\"\
+             :\"plain\"}\n\
+             {\"city\":\"Bukhara,Five\",\"qty\":2,\"price\":0.5,\"note\":\"X'000102'\",\"tag\"\
+             :\"plain\"}\n"
+        );
+        let out = run_args(&[
+            "sqlite", &f, "rows", "sales", "--format", "jsonl", "--limit", "7",
+        ])
+        .1;
+        assert!(
+            out.lines()
+                .last()
+                .is_some_and(|l| l.contains("\"qty\":null")),
+            "{out}"
+        );
+        // A value longer than a page comes back whole, from its overflow pages.
+        let all = run_args(&["sqlite", &f, "rows", "sales"]).1;
+        // A note value can hold a line break, which CSV quotes, so lines are not rows.
+        let mut quoted = false;
+        let mut lines = 0;
+        for b in all.bytes() {
+            match b {
+                b'"' => quoted = !quoted,
+                b'\n' if !quoted => lines += 1,
+                _ => {}
+            }
+        }
+        assert_eq!(lines, 403, "a header and every row");
+        assert!(
+            all.contains("id est laborum."),
+            "the overflow value is missing"
+        );
+
+        // Nothing to write: the header alone, and exit code 1.
+        assert_eq!(
+            run_args(&["sqlite", &f, "rows", "sales", "--limit", "0"]),
+            (1, "city,qty,price,note,tag\n".to_string(), String::new())
+        );
+        // A table whose rows are keyed in an index b-tree, a view, and a name that is not there.
+        for name in ["kv", "big_sales", "nope"] {
+            let (code, out, err) = run_args(&["sqlite", &f, "rows", name]);
+            assert_eq!((code, out.as_str()), (2, ""), "{name}: {err}");
+        }
+        assert_eq!(
+            run_args(&["sqlite", &f, "rows", "sales", "--format", "xml"]).0,
+            2
+        );
+        assert_eq!(run_args(&["sqlite", &f, "nope"]).0, 2);
+        assert_eq!(
+            run_args(&["sqlite", &f, "rows", "sales", "--limit", "x"]).0,
+            2
+        );
+
+        // To a file, which is what the editor opens afterwards.
+        let o = d.path().join("sales.csv").to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&["sqlite", &f, "rows", "sales", "-o", &o, "--limit", "2"]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(
+            std::fs::read_to_string(&o)
+                .unwrap()
+                .starts_with("city,qty,price,note,tag\n撒"),
+            "{o}"
+        );
+        // The text encoding of the file is followed, and a -wal beside it is named, not read.
+        let u = d.path().join("utf16.sqlite");
+        std::fs::write(&u, include_bytes!("../tests/sqlite/utf16.sqlite")).unwrap();
+        let u = u.to_string_lossy().into_owned();
+        let out = run_args(&["sqlite", &u, "rows", "greet"]).1;
+        assert_eq!(out, "who,n\nNaomie,3\nBonjour à tous,4\n你好，世界,5\n");
+        std::fs::write(d.path().join("utf16.sqlite-wal"), [7u8; 64]).unwrap();
+        assert!(
+            run_args(&["sqlite", &u, "info"])
+                .1
+                .contains("-wal file beside it"),
+            "a write-ahead log is not mentioned"
         );
     }
 

@@ -899,6 +899,25 @@ keyboard shortcuts.
   never a crash (`bigtext-cli parquet FILE [--json]`, `--rows`, `--jsonl`, `--columns A,B`,
   `--head N`, `-o OUT`). Parquet and Arrow support is the `parquet` Cargo feature, on by
   default; a build without it says so when such a file opens.
+- **A SQLite database read as it is stored** (`bigtext-cli sqlite FILE [info | tables | rows
+  TABLE]`): the file's own bytes, with no SQL run and no SQLite library linked in. `info` says the
+  page size, the reserved space, the encoding, how many pages the file has and what its schema
+  holds; `tables` writes every table, index, view and trigger as CSV with its root page, its own
+  columns and its CREATE statement; `rows TABLE` writes that table's rows as CSV with a header,
+  NULL empty, or as JSON Lines with `--format jsonl`, `--limit N` stopping at N rows. Column names
+  come from the CREATE TABLE rather than from a guess, so a table made by one CREATE and widened by
+  `ALTER TABLE ... ADD COLUMN` still reads with its later columns named. A record holding fewer
+  values than the table has columns takes its defaults, and a blob comes back as hex because a blob
+  has no text to show. Overflow pages are followed, so a value longer than a page arrives whole,
+  and an interior page is walked in the file's own key order, so 400 rows come out as 400 rows in
+  order rather than in the order their pages were written. Pointer map pages, which an auto-vacuum
+  database inserts, are counted out of the way, and the lock-byte page past a gigabyte is not a
+  page of data either. A file that lies about itself — a page count running past its bytes, a
+  header naming a page size it does not have, a b-tree returning to a page it already read — is
+  refused with what was found rather than looping or reading past the end of a map. A WITHOUT ROWID
+  table, an index and a view have no rows to browse, which is said as the reason and not as a
+  failure; a `-wal` file beside the database is named by `info` and not read, because its rows are
+  not in this file. Exit code 1 when a table has no rows.
 - **Convert**: a JSON array to JSON Lines and back, and logfmt (`key=value`) logs to a table
   (File → Convert data → Open log as table, `bigtext-cli convert`).
 - **Check JSON** (Search): strict checking of a JSON document or of JSON Lines line by line, with

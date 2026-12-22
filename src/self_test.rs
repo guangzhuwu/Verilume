@@ -282,6 +282,13 @@ const SALES_PARQUET: &[u8] = include_bytes!("../tests/columnar/sales.parquet");
 #[cfg(feature = "parquet")]
 const EVENTS_ARROW: &[u8] = include_bytes!("../tests/columnar/events.arrow");
 
+/// Three SQLite files written by `sqlite3`: 512-byte pages, so a long value spills onto overflow
+/// pages; auto-vacuum on, so pointer map pages sit among the tables; and UTF-16LE, so every text
+/// value of every record comes from another codec. See tests/sqlite/README.md.
+const SALES_SQLITE: &[u8] = include_bytes!("../tests/sqlite/sales.sqlite");
+const VACUUM_SQLITE: &[u8] = include_bytes!("../tests/sqlite/vacuum.sqlite");
+const UTF16_SQLITE: &[u8] = include_bytes!("../tests/sqlite/utf16.sqlite");
+
 /// The tab titled `title`, once it has opened (or failed to).
 #[cfg(feature = "parquet")]
 fn tab_titled<'a>(app: &'a BigTextApp, title: &str) -> Option<&'a Document> {
@@ -13792,6 +13799,126 @@ r-2
                         && t.lines().count() == 4,
                     format!("{t:?}"),
                 )
+            }),
+        );
+        s(
+            "SQLite browse: a database file read as it is stored, past its page limits",
+            Box::new(|app, c| {
+                use bigtext::jobs::CancelToken;
+                use bigtext::sqlite::{Db, Format, Value};
+                let _ = app;
+                if c.first() {
+                    for (n, b) in [
+                        ("sales.sqlite", SALES_SQLITE),
+                        ("vacuum.sqlite", VACUUM_SQLITE),
+                        ("utf16.sqlite", UTF16_SQLITE),
+                    ] {
+                        if let Err(e) = std::fs::write(c.file(n), b) {
+                            return Step::Fail(format!("{n}: {e}"));
+                        }
+                    }
+                    return Step::Wait;
+                }
+                let cancel = CancelToken::new();
+                let mut bad: Vec<String> = Vec::new();
+                let open = |name: &str, bad: &mut Vec<String>| -> Option<Db> {
+                    match Db::open(&c.file(name)) {
+                        Ok(d) => Some(d),
+                        Err(e) => {
+                            bad.push(format!("{name}: {e}"));
+                            None
+                        }
+                    }
+                };
+                if let Some(d) = open("sales.sqlite", &mut bad) {
+                    let (t, v, o) = (
+                        d.find("sales").ok().flatten(),
+                        d.find("kv").ok().flatten(),
+                        d.find("quarterly_regional_sales_summary_backup")
+                            .ok()
+                            .flatten(),
+                    );
+                    let (Some(t), Some(v), Some(o)) = (t, v, o) else {
+                        bad.push("none of its three tables was named".into());
+                        return check(false, bad.join("; "));
+                    };
+                    let mut csv = Vec::new();
+                    match bigtext::sqlite::write(
+                        &d,
+                        t.root,
+                        &t.columns,
+                        Format::Csv,
+                        None,
+                        &mut csv,
+                        &cancel,
+                        None,
+                    ) {
+                        Ok(Some(402)) => {}
+                        Ok(Some(n)) => bad.push(format!("{n} rows of sales")),
+                        Ok(None) => bad.push("the walk of sales stopped early".into()),
+                        Err(e) => bad.push(format!("sales: {e}")),
+                    }
+                    let csv = String::from_utf8_lossy(&csv).into_owned();
+                    // The field is quoted and each quote in it is doubled, so the text in the
+                    // file and the text in the row are not the same bytes.
+                    if !csv.contains("\"said \"\"hi\"\"\nagain\"") {
+                        bad.push("a tag with a newline and quotes is not quoted as CSV".into());
+                    }
+                    if !csv.contains(",X'000102',") {
+                        bad.push("a blob is not written as X'…'".into());
+                    }
+                    // One table's CREATE statement is longer than a page holds inline, so even
+                    // naming the tables means following a chain of overflow pages.
+                    if o.sql.chars().count() != 517 {
+                        bad.push(format!(
+                            "the long schema record came back as {}",
+                            o.sql.len()
+                        ));
+                    }
+                    if d.rows(v.root, None, &cancel, None, |_| true).is_ok() {
+                        bad.push("a WITHOUT ROWID table read as though it had rowids".into());
+                    }
+                    let mut whole = 0;
+                    let chain = d.rows(t.root, None, &cancel, None, |r| {
+                        if r.rowid == 401 && r.values[4].text().chars().count() == 445 {
+                            whole += 1;
+                        }
+                        true
+                    });
+                    if !matches!(chain, Ok(Some(_))) || whole != 1 {
+                        bad.push(format!(
+                            "the value longer than a page: {chain:?}, {whole} whole"
+                        ));
+                    }
+                }
+                if let Some(d) = open("vacuum.sqlite", &mut bad) {
+                    let (mut n, mut sum) = (0u64, 0i64);
+                    if let Some(t) = d.find("book").ok().flatten() {
+                        let _ = d.rows(t.root, None, &cancel, None, |r| {
+                            if let Value::Int(i) = r.values[1] {
+                                sum += i;
+                            }
+                            n += 1;
+                            true
+                        });
+                    }
+                    if n != 285 || sum != 285_285 {
+                        bad.push(format!("book read {n} rows summing {sum}"));
+                    }
+                }
+                if let Some(d) = open("utf16.sqlite", &mut bad) {
+                    let mut got: Vec<String> = Vec::new();
+                    if let Some(t) = d.find("greet").ok().flatten() {
+                        let _ = d.rows(t.root, None, &cancel, None, |r| {
+                            got.push(r.values[0].text());
+                            true
+                        });
+                    }
+                    if got != ["Naomie", "Bonjour à tous", "你好，世界"] {
+                        bad.push(format!("UTF-16 text read as {got:?}"));
+                    }
+                }
+                check(bad.is_empty(), bad.join("; "))
             }),
         );
         s(

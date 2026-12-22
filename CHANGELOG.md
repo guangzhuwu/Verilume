@@ -1222,6 +1222,24 @@ All notable changes to BigText. Each release on
   read-only file and one still loading, each with its own sentence about which of the three is being
   refused.
 
+- **A SQLite database opens to be read without SQLite** (`bigtext-cli sqlite FILE [info | tables |
+  rows TABLE]`): the file's own bytes walked through its b-tree, no SQL run and no library linked.
+  The reason is the file a person is handed rather than the file they made: a database from a
+  phone, a browser profile, an app's cache, a copy of a production file, none of which arrives with
+  a client, and several of which arrive beside a `-wal` whose rows belong to a transaction nobody
+  committed yet. `info` answers what the header says — page size, reserved space, encoding, pages,
+  and each object of the schema with its root page — and names a write-ahead log instead of reading
+  one. `tables` writes the schema as CSV, one line per table, index, view and trigger, with the
+  columns of a table and the statement that made it. `rows TABLE` writes a table's rows as CSV, or
+  as JSON Lines with `--format jsonl`: the names from the CREATE TABLE, so a table widened by
+  `ALTER TABLE ... ADD COLUMN` reads with its later columns named; a record shorter than the table
+  takes its column defaults; NULL is empty in CSV and `null` in JSON; a blob is hex, having no text
+  to show. Overflow pages are followed, so a value longer than a page comes back whole, and an
+  interior page is walked in key order, so rows arrive as rows rather than as the order their pages
+  were written. The shapes that have no rows to browse — a WITHOUT ROWID table and an index, which
+  key their rows in an index b-tree, and a view and a trigger, which store nothing — are refused
+  with the reason, and a file that lies about itself is refused the same way rather than followed
+  past a map or into a cycle. Exit code 1 when a table holds no rows.
 ### Changed
 
 - **Find and Replace is a window** (#39), laid out like EmEditor's: the Find and Replace with

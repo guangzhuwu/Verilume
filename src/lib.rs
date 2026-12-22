@@ -79,6 +79,7 @@ pub mod smart_alerts;
 mod spill;
 pub mod split;
 pub mod sqldump;
+pub mod sqlite;
 pub mod stats;
 pub mod sysinfo;
 pub mod table_export;

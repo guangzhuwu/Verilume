@@ -241,7 +241,7 @@ fn kind_of(t: &str) -> Kind {
 }
 
 /// The columns of a CREATE TABLE statement (kept whole, without MySQL's version comments).
-fn created_columns(stmt: &[u8]) -> Vec<Column> {
+pub(crate) fn created_columns(stmt: &[u8]) -> Vec<Column> {
     // The body: from the first parenthesis outside quotes to the one that closes it.
     let (mut i, mut q, mut start) = (0, None, None);
     let mut depth = 0;
@@ -948,7 +948,7 @@ pub enum RowFormat {
     Jsonl,
 }
 
-fn csv_field<W: Write + ?Sized>(out: &mut W, s: &str) -> io::Result<()> {
+pub(crate) fn csv_field<W: Write + ?Sized>(out: &mut W, s: &str) -> io::Result<()> {
     let b = s.as_bytes();
     let quote = b.iter().any(|&c| matches!(c, b',' | b'"' | b'\n' | b'\r'))
         || b.first().is_some_and(u8::is_ascii_whitespace)
