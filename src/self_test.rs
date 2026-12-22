@@ -690,6 +690,21 @@ fn leave_md(app: &mut BigTextApp) {
     }
 }
 
+/// Wraps a step that borrows the reconcile window, so the window comes back however the step
+/// answered. A step that failed with the panel still open left the steps after it clicking through
+/// it: measured 2026-12-22, one campaign step failing on a cancel that landed too early took a
+/// menu-bar step down with it, and the report blamed two defects for one.
+fn released(step: StepFn) -> StepFn {
+    let mut step = step;
+    Box::new(move |app, c| {
+        let r = step(app, c);
+        if !matches!(r, Step::Wait) {
+            app.recon.open = false;
+        }
+        r
+    })
+}
+
 /// The macOS desktop as an unseen tool run leaves it: every window AppKit knows for the process, and
 /// the ones a user could still see or click through. Other platforms have no desktop that a
 /// `--self-test` disturbs, so the step says so instead of passing for nothing.
@@ -12804,6 +12819,18 @@ r-2
                             // Counted on this run: the answer came with the indexer, not before it.
                             let fresh = after.is_some_and(|t| t > Duration::ZERO);
                             let found = caches(&kept);
+                            // The count reaches the folder a moment after the index says it
+                            // is done, so an empty folder is waited out instead of judged:
+                            // measured 2026-12-22, a loaded machine answered the frame before
+                            // the write had landed.
+                            if found == 0
+                                && fresh
+                                && lines == LINES + 1
+                                && exact
+                                && c.waited() < Duration::from_secs(5)
+                            {
+                                return Step::Wait;
+                            }
                             if !fresh || lines != LINES + 1 || !exact || found != 1 {
                                 let detail = format!("{lines} lines, exact {exact}");
                                 abandon(app, NAME, &mut kept);
@@ -23491,7 +23518,7 @@ r-2
         let mut walk = 0u64;
         s(
             "reconcile a campaign: the four answers, the patch folder and its refusal, the hand-off to repair, the undo reading, and a cancelled walk freeing the window",
-            Box::new(move |app, c| {
+            released(Box::new(move |app, c| {
                 use crate::app::same_path;
                 use std::path::{Path, PathBuf};
 
@@ -23884,7 +23911,7 @@ r-2
                     other => return Step::Fail(format!("ran past its marks to {other}")),
                 }
                 Step::Wait
-            }),
+            })),
         );
         // Both ways a campaign is written from the window. The walk above only reads, and a person who
         // reconciles a campaign means to put it back or to run it forward again, so the report of a write
@@ -23895,7 +23922,7 @@ r-2
         let mut cancel = 0u64;
         s(
             "write a campaign from the window: the whole of it back and forward again, the file that went away, the file nobody can read, the file that took nothing, a tab it moved, and a run a cancel cut short",
-            Box::new(move |app, c| {
+            released(Box::new(move |app, c| {
                 use crate::app::i18n::{set_lang, Lang};
                 use crate::app::reconcile::{written_counts, Did, Direction};
                 use crate::app::same_path;
@@ -24482,6 +24509,23 @@ r-2
                         let Some(task) = app.tasks.iter().find(|t| t.id == id) else {
                             return Step::Fail(format!("run {id} was not in the status bar to cancel"));
                         };
+                        // A cancel that lands before the run reached a single file says
+                        // nothing about the report of a part, so the first settled file is
+                        // waited for. The machine is not always free: measured 2026-12-22 at
+                        // load 14, a run of 300 files had settled none of them in the frame
+                        // the window reported itself busy, and the step read that as the
+                        // engine losing the work.
+                        if task.progress.done() == 0 {
+                            return if c.over(Duration::from_secs(10)) {
+                                Step::Fail(format!("a run of {WIDE} settled none in 10 s"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        c.log.push(format!(
+                            "about step campaign cancel: the run had settled {} of {WIDE}",
+                            task.progress.done()
+                        ));
                         task.cancel.cancel();
                         c.mark_now();
                         c.mark = 12;
@@ -24557,7 +24601,7 @@ r-2
                     other => return Step::Fail(format!("ran past its marks to {other}")),
                 }
                 Step::Wait
-            }),
+            })),
         );
         // The longest menu on the bar now that File and View are sorted into groups: measured at 38
         // rows over 762 px, which no 560 px window has room for. The marks check the place the menu
