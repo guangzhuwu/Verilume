@@ -3782,7 +3782,7 @@ impl eframe::App for BigTextApp {
                     // and writes the offset, and the rendering paints the blocks from there.
                     let size = *font_size;
                     if d.md_mode == md_panel::MdMode::Rendered {
-                        md_view::show(ui, d, false, size);
+                        md_view::show(ui, d, false, size, &mut actions);
                     } else {
                         let full = ui.available_rect_before_wrap();
                         let mid = full.center().x.round();
@@ -3823,7 +3823,7 @@ impl eframe::App for BigTextApp {
                             text_view::show(ui, d, &mut env);
                         });
                         ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
-                            md_view::show(ui, d, true, size);
+                            md_view::show(ui, d, true, size, &mut actions);
                         });
                     }
                 } else {

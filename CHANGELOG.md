@@ -7,6 +7,13 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **Escape closes the find from a Markdown rendering, and the rendering keeps the keyboard after
+  its bar is pressed**: the source pane answers Escape by taking the find's field away, while the
+  rendering asked for nothing, so the key did nothing there at all. A press out on the strip made
+  it worse, because the strip stands over the pane and the press counted as a click elsewhere, so
+  the page was left without the keyboard for its keys too. A rendering now takes the keyboard back
+  on the frame after such a press, and Escape from it closes the find's field and then leaves zen
+  mode, the way the source's does.
 - **The Markdown preview's bar answers a press the way the source's bar does**: a press on the
   strip beside a rendering moved the page to whatever byte its pixels named, which between two
   marks is the middle of nothing a person was aiming at, and a pointer resting there was told

@@ -304,8 +304,15 @@ enum At {
 }
 
 /// The rendered pane. `split` says the source stands beside it, in which case the pane follows that
-/// one's place in the file and takes no wheel, key or pointer of its own.
-pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
+/// one's place in the file and takes no wheel, key or pointer of its own. `actions` collects what
+/// the pane asks the document for, which is the same list the source's keys are answered through.
+pub fn show(
+    ui: &mut Ui,
+    doc: &mut Document,
+    split: bool,
+    font_size: f32,
+    actions: &mut Vec<super::text_view::ViewAction>,
+) {
     let look = Look::new(ui.visuals());
     let full = ui.available_rect_before_wrap();
     ui.set_clip_rect(full);
@@ -329,8 +336,25 @@ pub fn show(ui: &mut Ui, doc: &mut Document, split: bool, font_size: f32) {
                 },
             )
         });
+        // A press out on the strip is answered with the strip over the pane, and egui takes the
+        // pane's keyboard back at the end of that frame, so it is asked for again on the next —
+        // unless something else has since been clicked and holds it.
+        if std::mem::take(&mut doc.view.md_ask_focus)
+            && !ui.memory(|m| m.focused().is_some_and(|f| f != id))
+        {
+            resp.request_focus();
+        }
         if resp.clicked() || resp.drag_started() {
             resp.request_focus();
+            doc.view.md_ask_focus = true;
+        }
+        // Escape reaches the find from here too: egui takes the pane's focus away at the frame's
+        // start, before it is drawn, so a pane that has just lost it is where the key was pressed.
+        if (resp.has_focus() || resp.lost_focus())
+            && !doc.has_selection()
+            && ui.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            actions.push(super::text_view::ViewAction::Escape);
         }
         if resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Text);
@@ -964,6 +988,7 @@ fn bar(
             (((y - track.top()) / span).clamp(0.0, 1.0) as f64 * bytes) as u64
         });
         doc.view.md_bar_press = Some((pixel, mark, seam));
+        doc.view.md_ask_focus = true;
         doc.view.top = seam;
         resp.request_focus();
     }

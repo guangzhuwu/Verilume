@@ -638,6 +638,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Find all (Markdown preview) | Lights every hit on the pane's bar, as the source's bar does |
 | Press the pane's bar (Markdown preview) | A lit row near the press answers it; the block the mark opens comes to the top |
 | Hover the pane's bar (Markdown preview) | Says what the nearest lit row holds and the line it sits on |
+| Escape (Markdown preview) | Closes the find's field, as it does in the source; the page keeps the keyboard after a press on its bar |
 | Alt+drag, Shift+Alt+arrows | Column (block) selection |
 | Right click | Menu for the text, a line number, a table cell or a row number |
 | Right click (side bar) | Menu of the file or folder: New file / New folder, Cut, Copy, Duplicate, Paste, Rename, Move to the Recycle Bin |

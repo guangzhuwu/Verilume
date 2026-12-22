@@ -531,7 +531,9 @@ keyboard shortcuts.
   the hits outlive the find's field, because they belong to the search rather than to the box.
   A press on that strip answers a lit row the way the source's bar answers one: coming down near a
   mark takes the block that mark opens rather than the bytes lying between two marks. A
-  pointer come to rest on a row is told what the row holds and which line the mark sits on.
+  pointer come to rest on a row is told what the row holds and which line the mark sits on. Escape
+  in a rendering closes the find's field as it does in the source, and the page keeps the keyboard
+  after a press out on the strip, so its keys go on answering it.
 - **Delete CSV columns**: click column headers to select them (Ctrl+click adds, Shift+click
   selects a range), then **Delete columns** (or the Delete key) removes them and their values
   from every row, after a confirmation that names them. Files up to 64 MB change as one undoable

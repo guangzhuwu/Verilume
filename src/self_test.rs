@@ -5709,8 +5709,10 @@ impl SelfTest {
                             leave_md(app);
                             return Step::Fail(format!("a press on the bar left the pane at {top}"));
                         }
+                        // The press landed near the end of the file, and the pane answers its keys,
+                        // so the three pages are taken back up the file rather than off its end.
                         for _ in 0..3 {
-                            c.key(Key::PageDown, NONE);
+                            c.key(Key::PageUp, NONE);
                         }
                         c.worst = FrameCost::default();
                         c.mark = 3;
@@ -6260,7 +6262,7 @@ impl SelfTest {
             }),
         );
         s(
-            "Markdown preview: a press on the pane's bar answers its mark",
+            "Markdown preview: its bar answers a press, and Escape closes the find",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
                 use crate::app::md_panel::MdMode;
@@ -6498,13 +6500,43 @@ impl SelfTest {
                             leave(app);
                             return Step::Fail(format!("the rendering's bar read out {text:?}"));
                         }
-                        // The read-out is what this step asks of the strip. The find's own field is
-                        // the search's business, which the source pane's step of the bar covers.
+                        // The read-out is what this step asks of the strip, and the lit row is what
+                        // the hover was told about: one hit, one row, before anything else.
+                        let rows = doc(app).view.md_bar_rows.clone();
+                        if rows.len() != 1 {
+                            leave(app);
+                            return Step::Fail(format!(
+                                "the hover left the one hit lit on {rows:?}"
+                            ));
+                        }
+                        // A press on the bar took the keyboard from the field, and Escape from
+                        // the pane has to reach that field the way it does from the source.
+                        if !app.search.open {
+                            leave(app);
+                            return Step::Fail("the find's field closed before its Escape".into());
+                        }
+                        c.key(Key::Escape, NONE);
+                        c.mark = 6;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    6 => {
+                        if !c.queue.is_empty() || app.search.open {
+                            return if c.over(Duration::from_secs(8)) {
+                                let open = app.search.open;
+                                leave(app);
+                                Step::Fail(format!("the rendering left the find's field {open}"))
+                            } else {
+                                Step::Wait
+                            };
+                        }
                         let rows = doc(app).view.md_bar_rows.clone();
                         leave(app);
+                        // The marks belong to the search, not to the box, so a closed field leaves
+                        // the row lit — which the source pane's bar does too.
                         check(
                             rows.len() == 1,
-                            format!("the hover left the one hit lit on {rows:?}"),
+                            format!("Escape took the hit off the strip: {rows:?}"),
                         )
                     }
                     _ => {

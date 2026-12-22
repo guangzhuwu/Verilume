@@ -140,6 +140,9 @@ pub struct ViewState {
     /// the mark the press answered to when a row near them held one, and the block the pane moved
     /// to (tests read it).
     pub md_bar_press: Option<(u64, Option<u64>, u64)>,
+    /// A press out on the strip is answered with the strip over the pane, and egui takes the
+    /// pane's keyboard back for that frame; this asks for it again on the next one.
+    pub md_ask_focus: bool,
     /// What the scroll bar said about the pointer last frame, or `None` when it said nothing.
     pub bar_tip: Option<String>,
     pub cell: egui::Vec2,
@@ -219,6 +222,7 @@ impl Default for ViewState {
             md_bar: None,
             md_bar_rows: Vec::new(),
             md_bar_press: None,
+            md_ask_focus: false,
             bar_tip: None,
             cell: egui::Vec2::ZERO,
             scroll_marks: Default::default(),
