@@ -547,6 +547,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("{n} matches of “{p}” in {files} files", "在 {files} 个文件中找到“{p}”的 {n} 个匹配"),
     ("searched {done} of {total} files in {dir}", "已在 {dir} 中搜索 {done} / {total} 个文件"),
     ("(stopped at {n})", "（在 {n} 处停止）"),
+    ("(stopped listing at {n} files)", "（文件列表止于 {n} 个）"),
     ("{n} binary files skipped", "已跳过 {n} 个二进制文件"),
     ("Search again", "重新搜索"),
     ("Replace in files…", "在文件中替换…"),
@@ -1453,7 +1454,18 @@ pub static ZH: &[(&str, &str)] = &[
     ("Line is too long to comment with this command", "行太长，无法用此命令注释"),
     ("Complete word", "补全单词"),
     ("Nothing to complete: type the first letters of a word first.", "没有可补全的内容：请先输入一个词的前几个字母。"),
-    ("No word in this file begins with the one at the caret.", "本文件中没有以光标处这个词开头的词。"),
+    (
+        "No word in this file begins with the one at the caret.",
+        "本文件中没有以光标处这个词开头的词。",
+    ),
+    (
+        "Only the first {n} matches are shown, and more words begin with this one.",
+        "只显示前 {n} 个匹配，以此开头的词还有更多。",
+    ),
+    (
+        "Only the {n} most used words of the file are kept, so a rare word is missing.",
+        "文件只保留最常用的 {n} 个词，因此生僻词会缺失。",
+    ),
     ("Tab or Enter takes the row, Esc leaves the word as typed.", "Tab 或 Enter 选中该项，Esc 保留已输入的词。"),
     ("Select less text to comment it out (up to 8 MB).", "请选择较少的文本进行注释（最多 8 MB）。"),
     ("The lines contain bytes that are not valid in this encoding; commenting them would change them.", "这些行包含在此编码中无效的字节；注释它们会改变这些字节。"),

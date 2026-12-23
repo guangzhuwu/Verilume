@@ -124,7 +124,8 @@ it again only after the file changed.",
         kind: Kind::Read,
         description: "Finds every match of a text or regular expression in the open file and \
 lists them in Verilume's Find All results. Returns the number of matches and the first lines with \
-a match, with line numbers. For log levels prefer `levels`; for fields of JSON Lines, logfmt, \
+a match, with line numbers; when fewer lines are listed than there are matches the answer says \
+`sampled`. For log levels prefer `levels`; for fields of JSON Lines, logfmt, \
 web server or syslog logs prefer `field_query`.",
         schema: || object(with(pattern_props(), time_props()), &["pattern"]),
     },
@@ -154,7 +155,7 @@ nothing; use it to answer \"how many\" questions.",
         kind: Kind::Read,
         description: "Shows only the lines with a match (or, with invert, without one) in \
 Verilume's filter view, with optional lines of context around each. Returns the number of lines \
-and the first ones.",
+and the first ones; when fewer lines are listed than there are matches the answer says `sampled`.",
         schema: || {
             object(
                 with(
@@ -178,7 +179,8 @@ and the first ones.",
 and logfmt fields by name (nested as .user.id), web server and syslog logs by their columns \
 (see the profile's log_format). Syntax: `.status >= 500 and .method == \"POST\"`, `.level in \
 (\"error\", \"fatal\")`, `.msg contains \"timeout\"`, `.path ~ \"^/api/\"`, `.user exists`, `not \
-(…)`, `or`. Strings in double quotes; numbers compare as numbers.",
+(…)`, `or`. Strings in double quotes; numbers compare as numbers. Returns the number of lines \
+and the first ones; when fewer lines are listed than there are matches the answer says `sampled`.",
         schema: || {
             object(
                 with(vec![("query", string("The field query."))], time_props()),
@@ -271,7 +273,8 @@ server and syslog columns) with their line counts.",
         name: "read_lines",
         kind: Kind::Read,
         description: "Reads up to 80 lines starting at a line number, to look at a place in the \
-file (each line at most 200 characters).",
+file (each line at most 200 characters). A long stretch of file answers with fewer lines than \
+asked and says so, and the lines after it can be read from the next start line.",
         schema: || {
             object(
                 vec![
@@ -1543,6 +1546,8 @@ struct Sampler {
     lines: Vec<u64>,
     bytes: usize,
     max: usize,
+    /// A line was turned away because the result had reached the length it is allowed.
+    short: bool,
 }
 
 impl Sampler {
@@ -1552,6 +1557,7 @@ impl Sampler {
             lines: Vec::new(),
             bytes: 0,
             max,
+            short: false,
         }
     }
 
@@ -1560,10 +1566,14 @@ impl Sampler {
     }
 
     fn push(&mut self, r: &mut Run, ls: u64, le: u64) {
-        if self.full() || self.lines.last() == Some(&line_no(r.buf, ls)) {
+        let n = line_no(r.buf, ls);
+        if self.lines.last() == Some(&n) {
             return;
         }
-        let n = line_no(r.buf, ls);
+        if self.full() {
+            self.short = true;
+            return;
+        }
         let t = (r.redact)(&line_text(r.buf, ls, le));
         self.bytes += t.len() + 20;
         self.lines.push(n);
@@ -1619,6 +1629,15 @@ fn ended(end: SearchEnd) -> Result<(), String> {
 fn range_json(v: &mut Value, r: &Run, range: Option<(u64, u64)>) {
     if let Some((a, b)) = range {
         v["time_range_lines"] = json!([line_no(r.buf, a), line_no(r.buf, b.max(a + 1) - 1)]);
+    }
+}
+
+/// Says when the listed lines are fewer than the lines a search matched. A model handed 16 of 400
+/// matches with no mark quotes those 16 as the whole answer; told the list is a sample, it goes and
+/// reads more, or answers in counts.
+fn sampled(v: &mut Value, s: &Sampler) {
+    if s.short {
+        v["sampled"] = json!(true);
     }
 }
 
@@ -1791,6 +1810,7 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
                 s.push(r, ls, le);
             }
             let mut v = json!({"matches": count, "first_lines": s.out});
+            sampled(&mut v, &s);
             range_json(&mut v, r, range);
             regex_hint(&mut v, pat, count);
             let mut o = Output::new(v, "{n} matches", Some(count));
@@ -1833,6 +1853,7 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
             };
             let (n, s) = filter_count(r, &m, spec, RESULT_LINES)?;
             let mut v = json!({"lines": n, "first_lines": s.out});
+            sampled(&mut v, &s);
             range_json(&mut v, r, range);
             if !*invert {
                 regex_hint(&mut v, pat, n);
@@ -1888,6 +1909,7 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
                 s.push(r, ls, le);
             }
             let mut v = json!({"lines": n, "first_lines": s.out});
+            sampled(&mut v, &s);
             range_json(&mut v, r, range);
             let mut o = Output::new(v, "{n} lines", Some(n));
             o.lines = s.lines;
@@ -2023,16 +2045,25 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
             let lines = lines_from(buf, off, *count);
             let mut out = Vec::new();
             let mut bytes = 0;
+            let mut cut = false;
             for (i, (_, _, t)) in lines.iter().enumerate() {
                 let t = (r.redact)(t);
                 bytes += t.len();
                 if bytes > RESULT_TEXT_MAX * 3 {
+                    cut = true;
                     break;
                 }
                 out.push(json!({"line": start + i as u64, "text": t}));
             }
             let n = out.len() as u64;
-            let mut o = Output::new(json!({"lines": out}), "{n} lines", Some(n));
+            let mut v = json!({"lines": out});
+            if cut {
+                // The request, not the file, set the length here: 51 lines that read as 51
+                // lines is how an agent comes to believe a stretch is shorter than it is.
+                v["asked"] = json!(count);
+                v["sampled"] = json!(true);
+            }
+            let mut o = Output::new(v, "{n} lines", Some(n));
             o.lines = vec![*start];
             o
         }
@@ -2998,6 +3029,70 @@ mod tests {
             "{}",
             clean.for_model
         );
+    }
+
+    /// Three tools answer with the first lines a search matched, cut by a byte budget as well as a
+    /// line one. A sample that carries no mark reads like the whole answer, and an agent then
+    /// quotes six lines of a five-hundred line incident as if it had read the file.
+    #[test]
+    fn a_sampled_line_list_says_so_to_the_agent() {
+        let many = |n: usize| -> String {
+            (0..n)
+                .map(|i| format!("{i} error timeout reaching db {}\n", "x".repeat(300)))
+                .collect()
+        };
+        let o = go(&many(40), "find_all", json!({"pattern": "error"})).unwrap();
+        assert_eq!(o.for_model["matches"], json!(40));
+        let cut = o.for_model["first_lines"].as_array().unwrap().len();
+        assert!((1..RESULT_LINES).contains(&cut), "{cut} lines listed");
+        assert_eq!(o.for_model["sampled"], json!(true), "{}", o.for_model);
+        let o = go(&many(40), "filter_lines", json!({"pattern": "error"})).unwrap();
+        assert_eq!(o.for_model["lines"], json!(40));
+        assert_eq!(o.for_model["sampled"], json!(true), "{}", o.for_model);
+        let jl: String = (0..40)
+            .map(|i| format!("{{\"n\":{i},\"msg\":\"timeout {}\"}}\n", "y".repeat(300)))
+            .collect();
+        let o = go(&jl, "field_query", json!({"query": ".n >= 0"})).unwrap();
+        assert_eq!(o.for_model["lines"], json!(40));
+        assert_eq!(o.for_model["sampled"], json!(true), "{}", o.for_model);
+        // What the budget left alone says nothing, so a full answer still reads as a full answer.
+        for name in ["find_all", "filter_lines"] {
+            let o = go("1 error timeout\n", name, json!({"pattern": "error"})).unwrap();
+            assert!(
+                o.for_model.get("sampled").is_none(),
+                "{name}: {}",
+                o.for_model
+            );
+        }
+        // Two matches on one line are one line listed, which is not the budget having cut the list.
+        let o = go("err and err\n", "find_all", json!({"pattern": "err"})).unwrap();
+        assert_eq!(o.for_model["matches"], json!(2));
+        assert!(o.for_model.get("sampled").is_none(), "{}", o.for_model);
+    }
+
+    /// `read_lines` asks for up to 80 lines and stops at a byte budget without saying the answer is
+    /// short of the request, so an agent that asked for 60 lines and got 52 cannot tell whether the
+    /// file has 52 of them.
+    #[test]
+    fn a_line_read_cut_by_the_budget_says_so() {
+        let wide = |n: usize| -> String {
+            (0..n)
+                .map(|i| format!("{i} {}\n", "z".repeat(200)))
+                .collect()
+        };
+        let o = go(
+            &wide(60),
+            "read_lines",
+            json!({"start_line": 1, "count": 60}),
+        )
+        .unwrap();
+        let got = o.for_model["lines"].as_array().unwrap().len();
+        assert!((1..60).contains(&got), "{got} lines returned");
+        assert_eq!(o.for_model["asked"], json!(60), "{}", o.for_model);
+        assert_eq!(o.for_model["sampled"], json!(true), "{}", o.for_model);
+        let o = go(&wide(4), "read_lines", json!({"start_line": 1, "count": 4})).unwrap();
+        assert_eq!(o.for_model["lines"].as_array().unwrap().len(), 4);
+        assert!(o.for_model.get("sampled").is_none(), "{}", o.for_model);
     }
 
     #[test]

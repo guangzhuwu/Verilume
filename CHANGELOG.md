@@ -76,6 +76,24 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **A cut list read like the whole list**: four places answered with part of the file and nothing
+  that said so. **Complete word** keeps the 20,000 most used words of the first 16 MB and lists 120
+  rows at a time, and the popup now names which of the two cut it — that a rare word is missing
+  because the file had more words than the list holds, or that more words begin with the letters
+  typed than there are rows. **Find in Files** calls its 100,000 names a stop, "(stopped listing at
+  100,000 files)", and `verilume-cli` writes the same on stderr when a folder or a pattern fills the
+  walk, so a campaign that repairs what a search shows knows whether it saw the corpus or the first
+  hundred thousand names of it. An agent's `find_all`, `filter_lines` and `field_query` results
+  carry `"sampled": true` when the 20 lines or 3,500 bytes they list are fewer than the matches, and
+  `read_lines` adds the line count it was asked for. Each cut is pinned by a test that fills the
+  limit exactly and one that passes it.
+- **`convert --to xlsx` past Excel's limits wrote a quiet partial workbook**: a table with more than
+  1,048,576 rows or 16,384 columns exports the part a spreadsheet can hold, which the app's export
+  has always said; the command line printed nothing, so a script that piped the workbook into the
+  next step could not tell a whole sheet from a cut one. The sentence is on stderr now.
+- **An alert line that was cut looked like a short message**: a notification showed the first 180
+  characters of a line with nothing at the end, so the first frame of a stack trace read as the
+  whole alert. The cut carries `…`, the mark the editor uses wherever a long line is clipped.
 - **A refused pattern left nothing to write instead**: look-around and backreferences are not in
   this engine, and the error said only that, so a `(?<=\$)100` ended the edit. The message now
   names the rewrite — match the wider text, capture the part that matters, and reuse it in the
@@ -147,6 +165,11 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Documentation
 
+- **The ceilings a run stops at are written down with their reach**: Find in Files's two limits, the
+  sample marks on the agent's read tools, and the alert learner's 2,000-byte comparison and 200,000
+  learned patterns each say what they cut, what the answer looks like when one bites, and what to do
+  instead, so a count that came back short is understood without reading the source for the
+  constant.
 - **Two limits say how far they reach**: a regex match that needs text past a 16 MB window to close
   at all — `"[^"]*"` around a 2 MB field — is missed rather than reported short, because a match that
   cannot start leaves the growing window nothing to chase, and a line past 16 MB is read in pieces.

@@ -16,7 +16,8 @@ use std::sync::mpsc;
 use egui::{Key, Modifiers};
 
 use super::document::EditKind;
-use super::i18n::tr;
+use super::filter_panel::fmt_count;
+use super::i18n::{tr, trf};
 use super::{Document, VerilumeApp};
 
 /// How much of a file the word list is built from.
@@ -58,10 +59,13 @@ fn by_name(a: &str, b: &str) -> Ordering {
     x.cmp(y)
 }
 
-/// The distinct words of `text`: the most used first, and words of the same count by name. A word is
-/// a run of the characters the editor counts as one, so `foo.bar` is two words and `snake_case` is
-/// one, and a run longer than [`WORD_LEN`] — a digit string, a hash — is no word at all.
-pub fn words_of(text: &str) -> Vec<Word> {
+/// The distinct words of `text` and whether the list was cut: the most used first, and words of the
+/// same count by name. A word is a run of the characters the editor counts as one, so `foo.bar` is
+/// two words and `snake_case` is one, and a run longer than [`WORD_LEN`] — a digit string, a hash —
+/// is no word at all. The cut is a fact about the file rather than about the word being typed: a
+/// word that stands in the file but was not among the most used `WORD_MAX` of them is missing from
+/// every popup, so the popup says so instead of looking like a file with no such word in it.
+pub fn words_of(text: &str) -> (Vec<Word>, bool) {
     let mut counts: HashMap<String, u32> = HashMap::new();
     let mut run = String::new();
     // Once a run passes the length of a word it is dropped whole, so a long number is not offered as
@@ -97,8 +101,9 @@ pub fn words_of(text: &str) -> Vec<Word> {
             .cmp(&a.count)
             .then_with(|| by_name(&a.name, &b.name))
     });
+    let capped = out.len() > WORD_MAX;
     out.truncate(WORD_MAX);
-    out
+    (out, capped)
 }
 
 /// The word the caret stands at the end of, and where it begins: what has been typed of it. None when
@@ -149,7 +154,11 @@ pub struct Complete {
     /// The rows of the popup: the words that begin with `prefix` and add something to it.
     shown: Vec<(String, u32)>,
     words: Option<Vec<Word>>,
-    rx: Option<mpsc::Receiver<Vec<Word>>>,
+    /// More distinct words stood in the scanned text than the list holds.
+    capped: bool,
+    /// More words begin with what was typed than the popup lists.
+    more: bool,
+    rx: Option<mpsc::Receiver<(Vec<Word>, bool)>>,
 }
 
 impl Complete {
@@ -157,9 +166,16 @@ impl Complete {
     /// does to the popup: a walk of the list and no reading of the file.
     fn refilter(&mut self, prefix: String) {
         let Some(words) = &self.words else { return };
-        self.shown = words
+        // One row more than the popup lists is asked for, because whether more exist is worth
+        // saying and how many more is not worth walking the whole list on every letter typed.
+        let hits: Vec<&Word> = words
             .iter()
             .filter(|w| w.name.len() > prefix.len() && begins(&w.name, &prefix))
+            .take(SHOWN + 1)
+            .collect();
+        self.more = hits.len() > SHOWN;
+        self.shown = hits
+            .into_iter()
             .take(SHOWN)
             .map(|w| (w.name.clone(), w.count))
             .collect();
@@ -189,8 +205,8 @@ impl VerilumeApp {
         let held = self
             .complete
             .as_ref()
-            .filter(|c| c.doc == doc && c.version == version)
-            .and_then(|c| c.words.clone());
+            .filter(|p| p.doc == doc && p.version == version)
+            .map(|p| (p.words.clone(), p.capped));
         let mut c = Complete {
             doc,
             version,
@@ -200,8 +216,9 @@ impl VerilumeApp {
             ..Default::default()
         };
         match held {
-            Some(words) => {
-                c.words = Some(words);
+            Some((words, capped)) => {
+                c.words = words;
+                c.capped = capped;
                 let prefix = c.prefix.clone();
                 c.refilter(prefix);
             }
@@ -211,11 +228,11 @@ impl VerilumeApp {
                 let waker = self.waker.clone();
                 verilume::jobs::spawn("complete", move || {
                     let n = len.min(SCAN_MAX);
-                    let list = snap
+                    let (list, capped) = snap
                         .read(0..n)
                         .map(|b| words_of(&snap.codec.decode_lossy(&b)))
                         .unwrap_or_default();
-                    let _ = tx.send(list);
+                    let _ = tx.send((list, capped));
                     waker();
                 });
                 c.rx = Some(rx);
@@ -302,8 +319,9 @@ impl VerilumeApp {
             // here rather than at the open, which is where nothing was known yet.
             let fresh = match &c.rx {
                 Some(rx) => match rx.try_recv() {
-                    Ok(words) => {
+                    Ok((words, capped)) => {
                         c.words = Some(words);
+                        c.capped = capped;
                         c.rx = None;
                         true
                     }
@@ -358,7 +376,14 @@ impl VerilumeApp {
         if !c.open {
             return;
         }
-        let (doc, prefix, pick, rows) = (c.doc, c.prefix.clone(), c.pick, c.shown.clone());
+        let (doc, prefix, pick, rows, cut, more) = (
+            c.doc,
+            c.prefix.clone(),
+            c.pick,
+            c.shown.clone(),
+            c.capped,
+            c.more,
+        );
         let reading = c.words.is_none() || c.rx.is_some();
         let anchor = self
             .docs
@@ -396,6 +421,22 @@ impl VerilumeApp {
                                     "No word in this file begins with the one at the caret.",
                                 ));
                             }
+                            // Two ways the list is shorter than the file, and the person choosing a
+                            // row cannot tell them apart from the rows themselves.
+                            if more {
+                                ui.weak(trf(
+                                    "Only the first {n} matches are shown, and more words begin \
+                                     with this one.",
+                                    &[("n", &SHOWN.to_string())],
+                                ));
+                            }
+                            if cut {
+                                ui.weak(trf(
+                                    "Only the {n} most used words of the file are kept, so a rare \
+                                     word is missing.",
+                                    &[("n", &fmt_count(WORD_MAX as u64))],
+                                ));
+                            }
                         });
                     ui.separator();
                     ui.weak(tr(
@@ -417,7 +458,7 @@ mod tests {
     use super::*;
 
     fn names(text: &str) -> Vec<String> {
-        words_of(text).into_iter().map(|w| w.name).collect()
+        words_of(text).0.into_iter().map(|w| w.name).collect()
     }
 
     #[test]
@@ -477,5 +518,38 @@ mod tests {
         );
         c.refilter("zz".into());
         assert!(c.shown.is_empty());
+    }
+
+    /// Both lists the popup stands on are cut, and each cut says so. The file's word list keeps
+    /// the `WORD_MAX` most used words and drops the rest; the popup lists the first `SHOWN` of
+    /// the words that begin with what was typed. Rows alone cannot tell the two cases apart — an
+    /// empty tail of the list looks the same as a list that was cut — so the flags are the part
+    /// under test.
+    #[test]
+    fn a_cut_word_list_and_a_cut_row_list_say_so() {
+        let many = |n: usize| -> String { (0..n).map(|i| format!("q{i} ")).collect() };
+        let (list, capped) = words_of(&many(WORD_MAX + 1));
+        assert_eq!(list.len(), WORD_MAX);
+        assert!(capped, "one word more than the list holds was dropped");
+        let (_, at_last) = words_of(&many(WORD_MAX));
+        assert!(!at_last, "a file that fills the list exactly lost nothing");
+        let (_, flat) = words_of("alpha beta alpha\n");
+        assert!(!flat, "a file of few words is not cut");
+
+        let words: Vec<Word> = (0..=SHOWN)
+            .map(|i| Word {
+                name: format!("pref{i}"),
+                count: 1,
+            })
+            .collect();
+        let mut c = Complete {
+            words: Some(words),
+            ..Default::default()
+        };
+        c.refilter("pref".into());
+        assert_eq!(c.shown.len(), SHOWN);
+        assert!(c.more, "another word begins with what was typed");
+        c.refilter("pref12xyz".into());
+        assert!(c.shown.is_empty() && !c.more);
     }
 }

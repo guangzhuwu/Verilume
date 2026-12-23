@@ -1775,7 +1775,7 @@ fn sniff_kind(buf: &TextBuf) -> &'static str {
     }
 }
 
-fn cmd_convert(args: &[String], out: &mut dyn Write) -> Res<i32> {
+fn cmd_convert(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
         &["--no-header", "--header"],
@@ -1871,10 +1871,24 @@ fn cmd_convert(args: &[String], out: &mut dyn Write) -> Res<i32> {
         header: g.header,
         format,
     };
+    let mut cut = false;
     with_output(target, out, |w| {
-        table_export::export(&buf, spec, w, &CancelToken::new(), None)?;
+        let st = table_export::export(&buf, spec, w, &CancelToken::new(), None)?;
+        if let Some(st) = st {
+            cut = st.truncated;
+        }
         Ok(())
     })?;
+    if cut {
+        // The app's export says the same thing; a script that sees only a written file assumes the
+        // whole table went into it.
+        let _ = writeln!(
+            err,
+            "Excel takes at most {} rows and {} columns; the rest was left out",
+            crate::table_export::XLSX_MAX_ROWS,
+            crate::table_export::XLSX_MAX_COLS
+        );
+    }
     Ok(0)
 }
 
@@ -8938,7 +8952,14 @@ fn file_list(
 ) -> Res<Vec<PathBuf>> {
     let mut out = Vec::new();
     let mut held = std::collections::HashSet::new();
-    for one in expand_inputs(positionals, dir, names, except, err)? {
+    for one in expand_inputs(
+        positionals,
+        dir,
+        names,
+        except,
+        crate::find_files::MAX_FILES,
+        err,
+    )? {
         let path = Path::new(&one);
         let same = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         if held.insert(same) {
@@ -8954,7 +8975,7 @@ fn file_list(
 /// of corpora by `data/**/rec.jsonl`, which is more than a shell on Windows promises, and the `*` of a
 /// folder used to be left as a literal name that no file carried. A name with no folder in front of it
 /// reaches the files beside the command and comes back without the `./` the listing had to start from.
-fn expand_pattern(path: &Path, cancel: &CancelToken) -> io::Result<Vec<PathBuf>> {
+fn expand_pattern(path: &Path, cancel: &CancelToken, max: usize) -> io::Result<Vec<PathBuf>> {
     let parts: Vec<String> = path
         .iter()
         .map(|c| c.to_string_lossy().into_owned())
@@ -8978,7 +8999,7 @@ fn expand_pattern(path: &Path, cancel: &CancelToken) -> io::Result<Vec<PathBuf>>
     };
     std::fs::read_dir(here)?;
     let mut out = Vec::new();
-    walk(&mut out, here, rest, cancel);
+    walk(&mut out, here, rest, cancel, max);
     // The listing of the folder a bare pattern stands in has to start somewhere, and that starting
     // point is not part of any name: `L*.jsonl` gives `L1.jsonl`, the way the command was typed, so
     // the same file reached by two spellings is one file rather than two.
@@ -8994,28 +9015,30 @@ fn expand_pattern(path: &Path, cancel: &CancelToken) -> io::Result<Vec<PathBuf>>
 }
 
 /// The files under `dir` the remaining parts of a pattern name, with `**` taken as this folder and
-/// every folder below it that is not hidden.
-fn walk(out: &mut Vec<PathBuf>, dir: &Path, parts: &[String], cancel: &CancelToken) {
-    let max = crate::find_files::MAX_FILES;
+/// every folder below it that is not hidden. `max` is how many names the whole walk may carry,
+/// which is what its caller has to know in order to say when the answer came back short.
+fn walk(out: &mut Vec<PathBuf>, dir: &Path, parts: &[String], cancel: &CancelToken, max: usize) {
     if cancel.is_cancelled() || out.len() >= max {
         return;
     }
     let Some((head, rest)) = parts.split_first() else {
         // Nothing left but what `**` asked for: every file below here, as a folder listing shows them.
-        if let Ok(mut under) = crate::find_files::list_files(dir, &[], &[], true, cancel) {
+        let left = max - out.len();
+        if let Ok(mut under) = crate::find_files::list_files_upto(dir, &[], &[], true, cancel, left)
+        {
             out.append(&mut under.files);
         }
         return;
     };
     if head == "**" {
-        walk(out, dir, rest, cancel);
+        walk(out, dir, rest, cancel, max);
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
         };
         for e in entries.flatten() {
             let Ok(t) = e.file_type() else { continue };
             if t.is_dir() && !e.file_name().to_string_lossy().starts_with('.') {
-                walk(out, &e.path(), parts, cancel);
+                walk(out, &e.path(), parts, cancel, max);
             }
         }
         return;
@@ -9030,7 +9053,7 @@ fn walk(out: &mut Vec<PathBuf>, dir: &Path, parts: &[String], cancel: &CancelTok
                 out.push(next);
             }
         } else {
-            walk(out, &next, rest, cancel);
+            walk(out, &next, rest, cancel, max);
         }
         return;
     }
@@ -9051,7 +9074,7 @@ fn walk(out: &mut Vec<PathBuf>, dir: &Path, parts: &[String], cancel: &CancelTok
         } else if t.is_dir() && (head.starts_with('.') || !name.starts_with('.')) {
             // A folder whose name begins with a dot is not one `*` reaches, which is what a shell and
             // the side bar's listing both do; `.*` or the folder's own name is how a person asks.
-            walk(out, &next, rest, cancel);
+            walk(out, &next, rest, cancel, max);
         }
     }
 }
@@ -9073,6 +9096,7 @@ fn expand_inputs(
     dir: Option<&str>,
     names: Option<&str>,
     except: Option<&str>,
+    max: usize,
     err: &mut dyn Write,
 ) -> Res<Vec<String>> {
     let cancel = CancelToken::new();
@@ -9083,9 +9107,18 @@ fn expand_inputs(
             .iter()
             .any(|c| c.to_string_lossy().chars().any(|ch| ch == '*' || ch == '?'));
         if named && !path.exists() {
-            let mut found = expand_pattern(path, &cancel).map_err(|e| Fail(format!("{p}: {e}")))?;
+            let mut found =
+                expand_pattern(path, &cancel, max).map_err(|e| Fail(format!("{p}: {e}")))?;
             if found.is_empty() {
                 return fail(format!("no files match {p}"));
+            }
+            // The pattern reached as many names as the walk may carry, so the run works on a part
+            // of the folder while looking as though it named the whole of it.
+            if found.len() >= max {
+                let _ = writeln!(
+                    err,
+                    "{p}: only the first {max} file names are taken, more may be left out"
+                );
             }
             found.sort();
             out.extend(found.into_iter().map(|f| f.to_string_lossy().into_owned()));
@@ -9096,12 +9129,19 @@ fn expand_inputs(
     if let Some(d) = dir {
         let pats = names.map(crate::find_files::patterns).unwrap_or_default();
         let skip = except.map(crate::find_files::patterns).unwrap_or_default();
-        let found = crate::find_files::list_files(Path::new(d), &pats, &skip, true, &cancel)
-            .map_err(|e| Fail(format!("{d}: {e}")))?;
+        let found =
+            crate::find_files::list_files_upto(Path::new(d), &pats, &skip, true, &cancel, max)
+                .map_err(|e| Fail(format!("{d}: {e}")))?;
         for (p, taken) in skip.iter().zip(&found.excluded) {
             if *taken == 0 {
                 let _ = writeln!(err, "--except '{p}' took nothing away in {d}");
             }
+        }
+        if found.capped {
+            let _ = writeln!(
+                err,
+                "{d}: only the first {max} file names are taken, more may be left out"
+            );
         }
         let mut found = found.files;
         found.sort();
@@ -9193,6 +9233,7 @@ fn run_batch(cmd: &str, rest: &[String], out: &mut dyn Write, err: &mut dyn Writ
         dir.as_deref(),
         names.as_deref(),
         except.as_deref(),
+        crate::find_files::MAX_FILES,
         err,
     ) {
         Ok(f) => f,
@@ -9368,7 +9409,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "redact" => cmd_redact(rest, out),
         "stats" => cmd_stats(rest, out),
         "merge" => cmd_merge(rest, out),
-        "convert" => cmd_convert(rest, out),
+        "convert" => cmd_convert(rest, out, err),
         "report" => cmd_report(rest, out),
         "print" => cmd_print(rest, out, err),
         "sqldump" => cmd_sqldump(rest, out),
@@ -11524,6 +11565,44 @@ mod tests {
         assert_eq!(
             run_args(&["count", "ERROR", &d.path().join("*.txt").to_string_lossy()]).0,
             2
+        );
+    }
+
+    /// The walk that stops with names still in the folder says so on stderr. Over a tree of a
+    /// hundred thousand files the answer otherwise reads as the whole of the folder, and a
+    /// campaign that repairs what it was shown repairs a part of the data thinking it was all.
+    #[test]
+    fn a_short_file_listing_says_the_walk_stopped() {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(d.path().join(n), "x\n").unwrap();
+        }
+        let dir = d.path().to_string_lossy().into_owned();
+        // `Fail` carries the refusal's words only, so a test that wants them reads them out
+        // with a message instead of unwrapping.
+        let mut err = Vec::new();
+        let got = expand_inputs(&[], Some(&dir), None, None, 2, &mut err)
+            .unwrap_or_else(|Fail(e)| panic!("the walk refused: {e}"));
+        assert_eq!(got.len(), 2);
+        let said = String::from_utf8(err).unwrap();
+        assert!(said.contains("only the first 2"), "no note: {said}");
+        // A walk that carried every name is quiet: the note is for the cut, not for the work.
+        let mut quiet = Vec::new();
+        let all = expand_inputs(&[], Some(&dir), None, None, 3, &mut quiet)
+            .unwrap_or_else(|Fail(e)| panic!("the walk refused: {e}"));
+        assert_eq!(all.len(), 3);
+        assert!(quiet.is_empty(), "a whole walk said something: {quiet:?}");
+        // The same limit on the name-pattern side, which reaches the folder through `**`.
+        let star = d.path().join("**.txt").to_string_lossy().into_owned();
+        let mut perr = Vec::new();
+        let hit = expand_inputs(&[star], None, None, None, 2, &mut perr)
+            .unwrap_or_else(|Fail(e)| panic!("the walk refused: {e}"));
+        assert_eq!(hit.len(), 2);
+        assert!(
+            String::from_utf8(perr)
+                .unwrap()
+                .contains("only the first 2"),
+            "the pattern walk was quiet"
         );
     }
 
@@ -16646,7 +16725,8 @@ mod tests {
         std::fs::write(d.path().join("p2.jsonl"), b"{\"id\":2,\"q\":\"BB\"}\n").unwrap();
         let named = |p: &str| {
             let cancel = CancelToken::new();
-            let found = expand_pattern(Path::new(p), &cancel).unwrap();
+            let found =
+                expand_pattern(Path::new(p), &cancel, crate::find_files::MAX_FILES).unwrap();
             found
                 .into_iter()
                 .map(|f| f.to_string_lossy().into_owned())
@@ -17600,6 +17680,28 @@ mod tests {
         assert_eq!(parse_size("100MB"), Some(100 << 20));
         assert_eq!(parse_size("1.5g"), Some(3 << 29));
         assert_eq!(parse_size("x"), None);
+    }
+
+    /// The app's export says when a workbook lost rows or columns to Excel's own limits. The
+    /// command line wrote the smaller file and printed nothing, so a script that piped
+    /// `convert --to xlsx` into the next step could not tell a whole sheet from a cut one.
+    #[test]
+    fn an_xlsx_export_cut_by_excel_says_so() {
+        let d = tempfile::tempdir().unwrap();
+        let head = (0..=crate::table_export::XLSX_MAX_COLS)
+            .map(|i| format!("c{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let wide = file(&d, "wide.csv", format!("{head}\n1\n").as_bytes());
+        let o = d.path().join("wide.xlsx").to_string_lossy().into_owned();
+        let (code, _, err) = run_args(&["convert", &wide, "--to", "xlsx", "-o", &o]);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.contains("Excel"), "{err}");
+        let ok = file(&d, "t.csv", b"k,v\nx,1\n");
+        let o2 = d.path().join("t.xlsx").to_string_lossy().into_owned();
+        let (code, _, err) = run_args(&["convert", &ok, "--to", "xlsx", "-o", &o2]);
+        assert_eq!(code, 0, "{err}");
+        assert!(!err.contains("Excel"), "{err}");
     }
 
     /// Found by an audit of the command line before 1.0.

@@ -552,6 +552,7 @@ pub static DE: &[(&str, &str)] = &[
     ("{n} matches of “{p}” in {files} files", "{n} Treffer für „{p}“ in {files} Dateien"),
     ("searched {done} of {total} files in {dir}", "{done} von {total} Dateien in {dir} durchsucht"),
     ("(stopped at {n})", "(bei {n} angehalten)"),
+    ("(stopped listing at {n} files)", "(Liste nach {n} Dateien beendet)"),
     ("{n} binary files skipped", "{n} Binärdateien übersprungen"),
     ("Search again", "Erneut suchen"),
     ("Replace in files…", "In Dateien ersetzen…"),
@@ -1463,7 +1464,18 @@ pub static DE: &[(&str, &str)] = &[
     ("Line is too long to comment with this command", "Zeile ist zu lang, um sie mit diesem Befehl auszukommentieren"),
     ("Complete word", "Wort ergänzen"),
     ("Nothing to complete: type the first letters of a word first.", "Nichts zu ergänzen: schreiben Sie zuerst die ersten Buchstaben eines Wortes."),
-    ("No word in this file begins with the one at the caret.", "Kein Wort in dieser Datei beginnt wie das Wort am Cursor."),
+    (
+        "No word in this file begins with the one at the caret.",
+        "Kein Wort in dieser Datei beginnt wie das Wort am Cursor.",
+    ),
+    (
+        "Only the first {n} matches are shown, and more words begin with this one.",
+        "Nur die ersten {n} Treffer werden gezeigt, mehr Wörter beginnen so.",
+    ),
+    (
+        "Only the {n} most used words of the file are kept, so a rare word is missing.",
+        "Es werden nur die {n} häufigsten Wörter behalten, ein seltenes fehlt.",
+    ),
     ("Tab or Enter takes the row, Esc leaves the word as typed.", "Tab oder Enter übernimmt die Zeile, Esc lässt das Wort unverändert."),
     ("Select less text to comment it out (up to 8 MB).", "Wählen Sie weniger Text aus, um ihn auszukommentieren (bis 8 MB)."),
     ("The lines contain bytes that are not valid in this encoding; commenting them would change them.", "Die Zeilen enthalten Bytes, die in dieser Kodierung ungültig sind; Auskommentieren würde sie verändern."),

@@ -547,6 +547,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("{n} matches of “{p}” in {files} files", "在 {files} 個檔案中找到 {n} 個「{p}」的相符項目"),
     ("searched {done} of {total} files in {dir}", "已在 {dir} 中搜尋 {done} / {total} 個檔案"),
     ("(stopped at {n})", "（在 {n} 處停止）"),
+    ("(stopped listing at {n} files)", "（檔案清單止於 {n} 個）"),
     ("{n} binary files skipped", "已略過 {n} 個二進位檔案"),
     ("Search again", "重新搜尋"),
     ("Replace in files…", "在檔案中取代…"),
@@ -1453,7 +1454,18 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Line is too long to comment with this command", "行太長，無法用此命令加上註解"),
     ("Complete word", "補寫單字"),
     ("Nothing to complete: type the first letters of a word first.", "沒有可補寫的內容：請先輸入一個詞的前幾個字母。"),
-    ("No word in this file begins with the one at the caret.", "本檔案中沒有以游標處這個詞開頭的詞。"),
+    (
+        "No word in this file begins with the one at the caret.",
+        "本檔案中沒有以游標處這個詞開頭的詞。",
+    ),
+    (
+        "Only the first {n} matches are shown, and more words begin with this one.",
+        "僅顯示前 {n} 個匹配，以此開頭的詞還有更多。",
+    ),
+    (
+        "Only the {n} most used words of the file are kept, so a rare word is missing.",
+        "檔案只保留最常用的 {n} 個詞，因此罕見詞會缺失。",
+    ),
     ("Tab or Enter takes the row, Esc leaves the word as typed.", "Tab 或 Enter 選取該項，Esc 保留已輸入的詞。"),
     ("Select less text to comment it out (up to 8 MB).", "請選取較少的文字來加上註解（最多 8 MB）。"),
     ("The lines contain bytes that are not valid in this encoding; commenting them would change them.", "這些行包含在此編碼中無效的位元組；加上註解會改變這些位元組。"),

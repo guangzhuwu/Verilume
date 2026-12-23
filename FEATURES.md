@@ -374,8 +374,11 @@ keyboard shortcuts.
   a row, **Tab**, **Enter** or a click takes it, **Esc** leaves the word as you typed it. The words are
   read on a worker off a snapshot of the buffer, so asking for a completion in a 400 MB log costs no
   frame, and the letters you type while the popup stands only narrow the list rather than reading the
-  file again. Only the letters the word is missing are written, as one undo step of its own, so one
-  Ctrl+Z takes the completion back and leaves what you typed standing.
+  file again. Three numbers bound what it can know, and the popup says so when one of them
+  bites: the words are read from the first 16 MB of the file, the list holds the 20,000 most used of
+  them, and 120 rows is as many as it shows at once. Only the letters the word is missing are
+  written, as one
+  undo step of its own, so one Ctrl+Z takes the completion back and leaves what you typed standing.
 - **Insert date/time** (**Ctrl+Shift+M**, or **Edit → Insert date/time…**): the machine's clock written
   into the text in the shape you ask for, which is what the date menu of Notepad++, *Insert Current
   Date/Time* of UltraEdit and the insert-date command of EmEditor are for. The shape is given with the
@@ -1691,6 +1694,13 @@ keyboard shortcuts.
 - On Linux/macOS a file that another program truncates while it is open shows what was read
   before, and reads past its new end fail (the file is offered for reloading): open files
   are read in blocks, not mapped, so this cannot crash Verilume.
+- A save writes a sibling temp file — `.<name>.<pid>-<hex>.verilume.tmp` — and renames it over the
+  target, so an interrupted save leaves the old file or the new one and never half of either. A
+  process killed mid-write leaves that temp file where it stands, and nothing sweeps it: the next
+  save names its own, so a sweep would have to delete a file it cannot tell from one still being
+  written. The bulk replace walk and the workspace index skip the name; Find in Files lists dot
+  files, so a leftover in a folder it walks is a file it opens and searches, and deleting it is
+  a choice you make rather than something the editor does behind you.
 - Syntax highlighting of a file over 64 KB in a language with comments and strings that span
   lines (code, SQL, HTML, …) takes a background pass from the start (200–700 MB a second, about
   40 bytes per 64 KB), so after a jump a row starts in the comment or string it is in. Until
@@ -1713,3 +1723,17 @@ keyboard shortcuts.
   `workspace refresh` updates the manifest only, never the files it names. `workspace diff` compares what
   the manifests record — size and modification time — so a file rewritten with the same length in the same
   nanosecond is the one change it cannot see.
+- **Find in Files** stops at 100,000 hits and stops listing after 100,000 file names, and the
+  results say so: "(stopped at 100,000)" under the hits and "(stopped listing at 100,000 files)"
+  over them, so a folder with more files than that is not mistaken for a folder with three. Narrow
+  the pattern, or search a subfolder. **Go to file** has its own, larger list of 200,000 names and
+  says the same.
+- The agent's read tools answer in samples and mark them: a search lists at most 20 of the lines it
+  matched, or as many as fit 3,500 bytes of their text, and `read_lines` stops when the lines it
+  collected pass 10,500 bytes. Such a result carries `"sampled": true`, and `read_lines`
+  also reports the line count it was asked for, so a model reads six of five hundred lines as a
+  sample and goes back for the rest instead of quoting the six as the incident.
+- **Smart alerts** compare a line's pattern on its first 2,000 bytes and stop learning new patterns
+  after 200,000 distinct ones, so in a file whose vocabulary is wilder than that, an alert about a
+  "new" message can be an old message whose prefix it never kept. The alerts list keeps the last 500
+  matching lines and counts the ones it dropped.

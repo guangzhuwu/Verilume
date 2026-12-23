@@ -552,6 +552,7 @@ pub static ES: &[(&str, &str)] = &[
     ("{n} matches of “{p}” in {files} files", "{n} coincidencias de “{p}” en {files} archivos"),
     ("searched {done} of {total} files in {dir}", "se buscó en {done} de {total} archivos en {dir}"),
     ("(stopped at {n})", "(detenido en {n})"),
+    ("(stopped listing at {n} files)", "(lista detenida en {n} archivos)"),
     ("{n} binary files skipped", "{n} archivos binarios omitidos"),
     ("Search again", "Buscar de nuevo"),
     ("Replace in files…", "Reemplazar en archivos…"),
@@ -1463,7 +1464,18 @@ pub static ES: &[(&str, &str)] = &[
     ("Line is too long to comment with this command", "La línea es demasiado larga para comentarla con este comando"),
     ("Complete word", "Completar palabra"),
     ("Nothing to complete: type the first letters of a word first.", "No hay nada que completar: escriba primero las primeras letras de una palabra."),
-    ("No word in this file begins with the one at the caret.", "Ninguna palabra de este archivo empieza igual que la del cursor."),
+    (
+        "No word in this file begins with the one at the caret.",
+        "Ninguna palabra de este archivo empieza igual que la del cursor.",
+    ),
+    (
+        "Only the first {n} matches are shown, and more words begin with this one.",
+        "Solo se muestran las {n} primeras coincidencias, hay más palabras así.",
+    ),
+    (
+        "Only the {n} most used words of the file are kept, so a rare word is missing.",
+        "Solo se conservan las {n} palabras más usadas, falta alguna poco común.",
+    ),
     ("Tab or Enter takes the row, Esc leaves the word as typed.", "Tab o Enter eligen la fila; Esc deja la palabra tal como está escrita."),
     ("Select less text to comment it out (up to 8 MB).", "Seleccione menos texto para comentarlo (hasta 8 MB)."),
     ("The lines contain bytes that are not valid in this encoding; commenting them would change them.", "Las líneas contienen bytes que no son válidos en esta codificación; comentarlas los cambiaría."),

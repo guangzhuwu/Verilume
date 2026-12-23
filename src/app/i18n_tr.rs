@@ -551,6 +551,7 @@ pub static TR: &[(&str, &str)] = &[
     ("{n} matches of “{p}” in {files} files", "{files} dosyada “{p}” için {n} eşleşme"),
     ("searched {done} of {total} files in {dir}", "{dir} içinde {total} dosyadan {done} tanesi arandı"),
     ("(stopped at {n})", "({n} sınırında durdu)"),
+    ("(stopped listing at {n} files)", "(dizin {n} dosyada durdu)"),
     ("{n} binary files skipped", "{n} ikili dosya atlandı"),
     ("Search again", "Yeniden ara"),
     ("Replace in files…", "Dosyalarda değiştir…"),
@@ -1462,7 +1463,18 @@ pub static TR: &[(&str, &str)] = &[
     ("Line is too long to comment with this command", "Satır bu komutla yoruma dönüştürülemeyecek kadar uzun"),
     ("Complete word", "Sözcüğü tamamla"),
     ("Nothing to complete: type the first letters of a word first.", "Tamamlanacak bir şey yok: önce bir sözcüğün ilk harflerini yazın."),
-    ("No word in this file begins with the one at the caret.", "Bu dosyadaki hiçbir sözcük, imleçteki sözcükle aynı şekilde başlamıyor."),
+    (
+        "No word in this file begins with the one at the caret.",
+        "Bu dosyadaki hiçbir sözcük, imleçteki sözcükle aynı şekilde başlamıyor.",
+    ),
+    (
+        "Only the first {n} matches are shown, and more words begin with this one.",
+        "Yalnızca ilk {n} eşleşme gösteriliyor, böyle başlayan başka sözcükler var.",
+    ),
+    (
+        "Only the {n} most used words of the file are kept, so a rare word is missing.",
+        "Dosyanın yalnızca {n} en çok kullanılan sözcüğü saklanır, seyrek sözcük eksik.",
+    ),
     ("Tab or Enter takes the row, Esc leaves the word as typed.", "Tab veya Enter satırı seçer, Esc sözcüğü yazıldığı gibi bırakır."),
     ("Select less text to comment it out (up to 8 MB).", "Yoruma dönüştürmek için daha az metin seçin (en fazla 8 MB)."),
     ("The lines contain bytes that are not valid in this encoding; commenting them would change them.", "Satırlar bu kodlamada geçerli olmayan baytlar içeriyor; yoruma dönüştürmek onları değiştirirdi."),

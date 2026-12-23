@@ -75,6 +75,10 @@ pub struct Listing {
     /// that two rules both fit is counted for the first of them, and a name the walk was not going to
     /// carry anyway is counted for neither, so these numbers are a saving and not a tally of matches.
     pub excluded: Vec<usize>,
+    /// The walk stopped with names still in front of it because the list was full. Without it a
+    /// folder of a hundred thousand files and a folder of three both answer with a count that
+    /// reads like the whole of the folder.
+    pub capped: bool,
 }
 
 impl Listing {
@@ -93,12 +97,30 @@ pub fn list_files(
     recursive: bool,
     cancel: &CancelToken,
 ) -> io::Result<Listing> {
+    list_files_upto(dir, patterns, except, recursive, cancel, MAX_FILES)
+}
+
+/// The same walk with the number of names it stops at, which is what lets a folder of four
+/// files show a listing that came back full.
+pub fn list_files_upto(
+    dir: &Path,
+    patterns: &[String],
+    except: &[String],
+    recursive: bool,
+    cancel: &CancelToken,
+    max: usize,
+) -> io::Result<Listing> {
     let mut out = Vec::new();
     let mut excluded = vec![0usize; except.len()];
     let mut dirs = vec![dir.to_path_buf()];
     let mut first = true;
+    let mut capped = false;
     while let Some(d) = dirs.pop() {
-        if cancel.is_cancelled() || out.len() >= MAX_FILES {
+        if cancel.is_cancelled() {
+            break;
+        }
+        if out.len() >= max {
+            capped = true;
             break;
         }
         let entries = match std::fs::read_dir(&d) {
@@ -128,10 +150,11 @@ pub fn list_files(
                     dirs.push(e.path());
                 }
             } else if t.is_file() && asked() {
-                out.push(e.path());
-                if out.len() >= MAX_FILES {
+                if out.len() >= max {
+                    capped = true;
                     break;
                 }
+                out.push(e.path());
             }
         }
     }
@@ -139,6 +162,7 @@ pub fn list_files(
     Ok(Listing {
         files: out,
         excluded,
+        capped,
     })
 }
 
@@ -235,6 +259,32 @@ mod tests {
         assert!(!wildcard("a*b*c", "aXXbYY"));
         assert_eq!(patterns(" *.log; *.txt,x  "), vec!["*.log", "*.txt", "x"]);
         assert!(patterns("").is_empty());
+    }
+
+    /// A walk that stops because its list is full says so, and one that ran out of names does not:
+    /// "the folder has three files" and "here are the first three" are different answers, and the
+    /// second is what a hundred-thousand-file folder gives.
+    #[test]
+    fn a_full_listing_says_the_walk_stopped_early() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for n in ["a.log", "b.log", "c.log", "d.log"] {
+            std::fs::write(root.join(n), "x\n").unwrap();
+        }
+        let c = CancelToken::new();
+        let cut = list_files_upto(root, &patterns("*.log"), &[], false, &c, 3).unwrap();
+        assert_eq!(cut.files.len(), 3);
+        assert!(cut.capped, "a name was left in the folder");
+        let whole = list_files_upto(root, &patterns("*.log"), &[], false, &c, 4).unwrap();
+        assert_eq!(whole.files.len(), 4);
+        assert!(!whole.capped, "the walk carried every name it came to");
+        // The same four names with sub-folders left to enter: stopping at three of them gave up the
+        // rest of the walk, which is the case the flat one cannot show.
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub").join("e.log"), "x\n").unwrap();
+        let deep = list_files_upto(root, &patterns("*.log"), &[], true, &c, 3).unwrap();
+        assert_eq!(deep.files.len(), 3);
+        assert!(deep.capped, "a folder was still waiting");
     }
 
     #[test]

@@ -39,6 +39,10 @@ pub struct FilesData {
     pub unused: Vec<String>,
     pub errors: Vec<String>,
     pub capped: bool,
+    /// The folder walk stopped with names still in front of it because the list was full.
+    /// `capped` is about the matches; this is about the files the run was ever shown, which is
+    /// the difference between a folder searched and the first `MAX_FILES` names of one.
+    pub files_capped: bool,
     pub done: bool,
     pub elapsed: Option<Duration>,
 }
@@ -145,11 +149,12 @@ fn search_job(job: Job) {
     let started = Instant::now();
     // The sweep of the open tabs has no folder to walk and no rule to leave things out with: its
     // list of files is exactly the tabs that name one.
-    let (files, left, unused) = if open_only {
+    let (files, left, unused, listed) = if open_only {
         (
             open.iter().map(|(p, _)| p.clone()).collect(),
             0usize,
             Vec::new(),
+            false,
         )
     } else {
         let found = match find_files::list_files(&dir, &names, &except, recursive, &cancel) {
@@ -172,13 +177,14 @@ fn search_job(job: Job) {
             .filter(|(_, taken)| **taken == 0)
             .map(|(p, _)| p.clone())
             .collect();
-        (found.files, left, unused)
+        (found.files, left, unused, found.capped)
     };
     {
         let mut g = data.lock().unwrap();
         g.total = files.len();
         g.excluded = left;
         g.unused = unused;
+        g.files_capped = listed;
     }
     progress.set_total(files.len() as u64);
     let mut throttle = Throttle::new(Duration::from_millis(100));
@@ -537,6 +543,12 @@ impl VerilumeApp {
                     ui.label(trf(
                         "(stopped at {n})",
                         &[("n", &fmt_count(HITS_CAP as u64))],
+                    ));
+                }
+                if g.files_capped {
+                    ui.label(trf(
+                        "(stopped listing at {n} files)",
+                        &[("n", &fmt_count(find_files::MAX_FILES as u64))],
                     ));
                 }
                 if g.binary > 0 {

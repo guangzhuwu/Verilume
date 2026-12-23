@@ -34,6 +34,17 @@ const NOTICE_CHARS: usize = 180;
 /// pattern and the smart alerts' signals.
 type ScanSlot = Arc<Mutex<Option<Option<(Scan, Vec<Signal>)>>>>;
 
+/// A notification's text of a line: at most [`NOTICE_CHARS`] of it, with the mark that says
+/// the rest of the line exists. A cut that is not marked reads as a line that ended exactly
+/// where it was trimmed.
+fn cut_line(text: &str) -> String {
+    let mut out: String = text.chars().take(NOTICE_CHARS).collect();
+    if out.chars().count() < text.chars().count() {
+        out.push('…');
+    }
+    out
+}
+
 /// A signal's line in the list: what it is, then the line.
 pub fn signal_text(s: &Signal) -> String {
     let what = match &s.kind {
@@ -525,7 +536,7 @@ impl VerilumeApp {
             return;
         }
         let p = &pending[0];
-        let mut body: String = p.first.chars().take(NOTICE_CHARS).collect();
+        let mut body = cut_line(&p.first);
         let more = pending.iter().map(|p| p.lines).sum::<u64>() - 1;
         if more > 0 {
             body.push('\n');
@@ -787,6 +798,22 @@ impl VerilumeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A notification is a peek at a line, not the line: an alert whose text ran out at the width
+    /// looked like a message that ended there, which is how a truncated stack reads as a one-line
+    /// error.
+    #[test]
+    fn a_cut_notification_line_says_it_was_cut() {
+        let long = format!("{}{}", "e".repeat(NOTICE_CHARS), "nd");
+        let cut = cut_line(&long);
+        assert_eq!(cut.chars().count(), NOTICE_CHARS + 1);
+        assert!(cut.ends_with('…'), "{cut}");
+        assert!(!cut.contains("nd"), "{cut}");
+        assert_eq!(cut_line("db timeout"), "db timeout");
+        assert_eq!(cut_line(""), "");
+        let exact = "x".repeat(NOTICE_CHARS);
+        assert_eq!(cut_line(&exact), exact, "a line that just fits is not cut");
+    }
 
     #[test]
     fn patterns_and_options_are_kept_as_lines() {

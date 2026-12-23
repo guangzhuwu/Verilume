@@ -616,6 +616,11 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["{n} matches of “{p}” in {files} files", "{n} совпадений «{p}» в {files} файлах", "“{p}” ning {n} ta mosligi {files} ta faylda"],
     ["searched {done} of {total} files in {dir}", "просмотрено {done} из {total} файлов в {dir}", "{dir} dagi {total} ta fayldan {done} tasi ko'rildi"],
     ["(stopped at {n})", "(остановлено на {n})", "({n} da to'xtatildi)"],
+    [
+        "(stopped listing at {n} files)",
+        "(список файлов остановлен на {n})",
+        "(ro'yxat {n} faylda to'xtadi)",
+    ],
     ["{n} binary files skipped", "пропущено двоичных файлов: {n}", "{n} ta ikkilik fayl o'tkazib yuborildi"],
     ["Search again", "Искать снова", "Qayta qidirish"],
     // Replace in files.
@@ -1765,6 +1770,16 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Complete word", "Дополнить слово", "So'zni to'ldirish"],
     ["Nothing to complete: type the first letters of a word first.", "Нечего дополнять: сначала наберите первые буквы слова.", "To'ldiradigan hech narsa yo'q: avval so'zning birinchi harflarini yozing."],
     ["No word in this file begins with the one at the caret.", "Ни одно слово в этом файле не начинается так же, как под курсором.", "Bu fayldagi hech bir so'z kursordagidek boshlanmaydi."],
+    [
+        "Only the first {n} matches are shown, and more words begin with this one.",
+        "Показаны только первые {n} совпадений, а слов с таким началом больше.",
+        "Faqat birinchi {n} ta moslik ko'rsatilgan, yana shunday so'zlar bor.",
+    ],
+    [
+        "Only the {n} most used words of the file are kept, so a rare word is missing.",
+        "Сохранены только {n} самых употребительных слов файла, поэтому редкое слово отсутствует.",
+        "Faylning {n} ta eng ko'p ishlatilgan so'zi saqlanadi, kamdan-kam so'z topilmaydi.",
+    ],
     ["Tab or Enter takes the row, Esc leaves the word as typed.", "Tab или Enter берёт строку, Esc оставляет слово как набрано", "Tab yoki Enter qatorni oladi, Esc so'zni yozilgancha qoldiradi."],
     ["Select less text to comment it out (up to 8 MB).", "Выделите меньше текста (до 8 МБ), чтобы закомментировать его.", "Izohga olish uchun kamroq matn belgilang (8 MB gacha)."],
     ["The lines contain bytes that are not valid in this encoding; commenting them would change them.", "В строках есть байты, недопустимые в этой кодировке; комментирование изменило бы их.", "Satrlarda bu kodlashda yaroqsiz baytlar bor; izohga olish ularni o'zgartirib yuborardi."],
