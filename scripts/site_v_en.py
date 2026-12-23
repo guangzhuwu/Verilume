@@ -1,19 +1,14 @@
 """Verilume homepage texts in English (see build-site.py)."""
 
 T = {
-    "title": "Verilume — local data quality, auditable repair and huge-file workbench",
-    "description": "Verilume is a local-first workbench for checking and repairing huge datasets and logs "
-    "with an audit ledger, a full editor for 1–50 GB files, log forensics and a read-only MCP gateway for "
-    "AI agents. Built on BigText with thanks.",
-    "og_title": "Verilume — auditable repair and large-file workbench",
+    "title": "Verilume — 50 GB file editor with auditable data repair and log investigation",
+    "description": "Verilume is a local-first desktop editor for 1–50 GB text and log files, with auditable record-keyed data repair, an append-only audit ledger, log forensics and a read-only MCP gateway for AI agents. Built on BigText with thanks.",
+    "og_title": "Verilume — huge-file editor with auditable repair and log investigation",
     "skip": "Skip to content",
     "nav": ["Workflows", "Engine", "Get started", "FAQ"],
-    "h1": "Repair big data with proof. Investigate logs without uploading.",
-    "sub": "A local-first data quality and auditable repair workbench for AI-era artifacts — and a full "
-    "editor for files up to 50 GB. Free and open source, for Windows, Linux and macOS.",
-    "lead": "Verilume is built on the BigText large-file foundation and adds record-keyed repair, an "
-    "append-only audit ledger, schema drift checks, log investigation cases and a redacted read-only MCP "
-    "gateway for agents. Your files stay on your machine unless you ask otherwise.",
+    "h1": "Edit files up to 50 GB — and repair big data with proof.",
+    "sub": "A full local-first desktop editor for 1–50 GB text and log files, plus auditable data repair, log forensics and a bounded MCP gateway for AI agents. Free and open source, for Windows, Linux and macOS.",
+    "lead": "Verilume is first a fast, complete editor for files from megabytes to 50 GB, built on BigText's large-file foundation. On top of the editor it adds record-keyed repair, an append-only audit ledger, schema drift checks, log investigation cases and a redacted read-only MCP gateway for agents. Your files stay on your machine unless you ask otherwise.",
     "cta": "Get started",
     "cta2": "Source on GitHub",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Built on BigText with thanks",
@@ -27,54 +22,78 @@ T = {
     ],
     "audience_h2": "Where Verilume fits",
     "audience": [
-        ("AI data and evaluation teams", "Validate and repair JSONL training or evaluation sets, catch "
-         "schema drift, and prove every correction with a replayable ledger."),
-        ("Data services and annotation teams", "Audit deliverables before handoff, keep batch provenance, "
-         "and export reviewable Markdown evidence."),
-        ("SRE, support and incident response", "Investigate multi-GB logs locally, compare time ranges, "
-         "collect case files and share only redacted findings."),
-        ("Data engineers and huge-file editors", "Open, search and edit 10–50 GB files without waiting; "
-         "replace UltraEdit or EmEditor workflows with a free, open-source editor."),
+        [
+            "AI data and evaluation teams",
+            "Validate and repair JSONL training or evaluation sets, catch schema drift, and prove every correction with a replayable ledger."
+        ],
+        [
+            "Data services and annotation teams",
+            "Audit deliverables before handoff, keep batch provenance, and export reviewable Markdown evidence."
+        ],
+        [
+            "SRE, support and incident response",
+            "Investigate multi-GB logs locally, compare time ranges, collect case files and share only redacted findings."
+        ],
+        [
+            "Data engineers and huge-file editors",
+            "Open, search and edit 10–50 GB files without waiting; replace UltraEdit or EmEditor workflows with a free, open-source editor."
+        ],
+        [
+            "Everyday editor users",
+            "Get a fast, capable desktop editor for ordinary text, Markdown, JSON, CSV and code files too: multi-cursor, regex replace, syntax highlighting, Markdown preview, diff, hex view, macros and a workspace — without waiting on heavy tools."
+        ]
     ],
     "features_h2": "What Verilume brings to the workbench",
-    "features_intro": "A local data quality and repair workflow on top of a fast huge-file engine — not "
-    "just a renamed text editor.",
+    "features_intro": "A full desktop editor for 1–50 GB files, with a local data quality and repair workflow built on top — not just a renamed text editor.",
     "features": [
-        ("Auditable repair by record key", "validate, schema, shapediff and keydiff find malformed "
-         "records, field drift and corpus changes. repair patches only the targeted records and leaves "
-         "unrelated bytes, spacing, escapes and key order untouched."),
-        ("Ledger-backed verify, revert and replay", "Every write records previous values in an "
-         "append-only ledger. Verify that fixes landed, revert or replay them, merge campaign rounds and "
-         "detect drift or missing files with ledger --files."),
-        ("AI-era dataset inspection", "Work directly on JSONL, CSV/TSV, Parquet, Arrow, SQLite, SQL "
-         "dumps and logs: validate shape, query fields, pivot, join, filter and inspect metadata without "
-         "uploading files."),
-        ("Log forensics and investigation cases", "Follow growing logs, jump by time, compare two "
-         "ranges, cluster message patterns, parse traces and collect evidence in a .bigtext-case with a "
-         "Markdown incident report."),
-        ("A bounded gateway for AI agents", "verilume-cli mcp serves read-only tools over local stdio "
-         "with root-directory confinement, redaction, result caps and no write tools unless a new file is "
-         "explicitly allowed."),
-        ("A full editor for 50 GB files", "Piece-table editing, 4 GB/s search, regex Replace All, "
-         "multi-cursor, column mode, sorting, syntax highlighting, diff, hex view and macros — a real "
-         "editor, not a read-only viewer."),
-        ("Safe saves and crash recovery", "Saves stream to a temporary file, fsync and atomically "
-         "replace the original. Optional .bak backups and a recovery journal protect unsaved edits after "
-         "a crash or power loss."),
-        ("Structured tables and SQL dumps", "Open CSV/TSV as tables with in-place editing, statistics, "
-         "pivot and join. Extract tables from mysqldump, pg_dump or SQLite dumps without restoring a "
-         "database."),
-        ("Markdown review and reports", "Preview Markdown beside the source, highlight it, and turn "
-         "search results, log comparisons, tables and investigation cases into Markdown for review and "
-         "handoff."),
-        ("Optional AI, off by default", "Ctrl+K turns a request into local Verilume steps. The model "
-         "gets a compact file profile and short step results, never the whole file. Use a cloud API or "
-         "local Ollama, LM Studio or llama.cpp."),
-        ("Redact before you share", "Share safely and verilume-cli redact hide tokens, passwords, "
-         "cookies, API keys and e-mail addresses, with a preview of exactly what leaves the machine."),
-        ("Community and Pro editions", "The Community Edition in this repository is free and MIT "
-         "licensed. Pro is a private Quality & Repair Studio for dashboards, campaign reconciliation, "
-         "CI verification and MCP approvals."),
+        [
+            "Auditable repair by record key",
+            "validate, schema, shapediff and keydiff find malformed records, field drift and corpus changes. repair patches only the targeted records and leaves unrelated bytes, spacing, escapes and key order untouched."
+        ],
+        [
+            "Ledger-backed verify, revert and replay",
+            "Every write records previous values in an append-only ledger. Verify that fixes landed, revert or replay them, merge campaign rounds and detect drift or missing files with ledger --files."
+        ],
+        [
+            "AI-era dataset inspection",
+            "Work directly on JSONL, CSV/TSV, Parquet, Arrow, SQLite, SQL dumps and logs: validate shape, query fields, pivot, join, filter and inspect metadata without uploading files."
+        ],
+        [
+            "Log forensics and investigation cases",
+            "Follow growing logs, jump by time, compare two ranges, cluster message patterns, parse traces and collect evidence in a .bigtext-case with a Markdown incident report."
+        ],
+        [
+            "A bounded gateway for AI agents",
+            "verilume-cli mcp serves read-only tools over local stdio with root-directory confinement, redaction, result caps and no write tools unless a new file is explicitly allowed."
+        ],
+        [
+            "A full editor for 50 GB files and everyday ones",
+            "Small files open instantly, and huge files up to 50 GB stay responsive: piece-table editing, 4 GB/s search, regex Replace All, multi-cursor, column mode, sorting, syntax highlighting, diff, hex view and macros — a real editor, not a read-only viewer."
+        ],
+        [
+            "Safe saves and crash recovery",
+            "Saves stream to a temporary file, fsync and atomically replace the original. Optional .bak backups and a recovery journal protect unsaved edits after a crash or power loss."
+        ],
+        [
+            "Structured tables and SQL dumps",
+            "Open CSV/TSV as tables with in-place editing, statistics, pivot and join. Extract tables from mysqldump, pg_dump or SQLite dumps without restoring a database."
+        ],
+        [
+            "Markdown review and reports",
+            "Preview Markdown beside the source, highlight it, and turn search results, log comparisons, tables and investigation cases into Markdown for review and handoff."
+        ],
+        [
+            "Optional AI, off by default",
+            "Ctrl+K turns a request into local Verilume steps. The model gets a compact file profile and short step results, never the whole file. Use a cloud API or local Ollama, LM Studio or llama.cpp."
+        ],
+        [
+            "Redact before you share",
+            "Share safely and verilume-cli redact hide tokens, passwords, cookies, API keys and e-mail addresses, with a preview of exactly what leaves the machine."
+        ],
+        [
+            "Community and Pro editions",
+            "The Community Edition in this repository is free and MIT licensed. Pro is a private Quality & Repair Studio for dashboards, campaign reconciliation, CI verification and MCP approvals."
+        ]
     ],
     "gallery_h2": "A look at the workbench",
     "gallery": {

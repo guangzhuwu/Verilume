@@ -1,19 +1,14 @@
 """Verilume homepage texts in Uzbek (see build-site.py)."""
 
 T = {
-    "title": "Verilume — mahalliy sifat nazorati, isbotlanadigan tuzatish va ulkan fayllar ish stoli",
-    "description": "Verilume — katta ma'lumotlar va loglarni audit jurnali bilan tekshirish va tuzatish uchun mahalliy "
-    "ish stoli: 1–50 GB fayllar uchun to'liq muharrir, log forensikasi va AI agentlari uchun faqat o'qish rejimidagi "
-    "MCP shlyuzi. BigText asosida minnatdorchilik bilan yaratilgan.",
-    "og_title": "Verilume — isbotlanadigan tuzatish va ulkan fayllar ish stoli",
+    "title": "Verilume — 50 GB fayl muharriri, isbotlanadigan ma'lumot tuzatish va log tekshiruvi",
+    "description": "Verilume — 1–50 GB matn va log fayllar uchun mahalliy ish stoli muharriri: kalit bo'yicha isbotlanadigan tuzatish, faqat qo'shiladigan audit jurnali, log forensikasi va AI agentlari uchun faqat o'qish rejimidagi MCP shlyuzi. BigText asosida minnatdorchilik bilan yaratilgan.",
+    "og_title": "Verilume — ulkan fayllar muharriri, isbotlanadigan tuzatish va log tekshiruvi",
     "skip": "Asosiy mazmunga o'tish",
     "nav": ["Ish jarayonlari", "Dvigatel", "Boshlash", "Savollar"],
-    "h1": "Katta ma'lumotlarni dalillar bilan tuzating. Loglarni yuklamasdan tekshiring.",
-    "sub": "AI davri artefaktlari uchun mahalliy ma'lumot sifati va isbotlanadigan tuzatish ish stoli — hamda "
-    "50 GB gacha fayllar uchun to'liq muharrir. Bepul va ochiq kodli, Windows, Linux va macOS uchun.",
-    "lead": "Verilume BigText'ning ulkan fayllar asosida qurilgan va kalit bo'yicha yozuvlarni tuzatish, faqat "
-    "qo'shiladigan audit jurnali, sxema siljishini tekshirish, log tekshiruv ishlari va agentlar uchun tozalangan "
-    "faqat o'qish MCP shlyuzini qo'shadi. Siz aytmasangiz, fayllar kompyuteringizda qoladi.",
+    "h1": "50 GB gacha fayllarni oching, qidiring va tahrirlang — katta ma'lumotlarni dalillar bilan tuzating.",
+    "sub": "1–50 GB matn va log fayllar uchun to'liq mahalliy ish stoli muharriri, isbotlanadigan ma'lumot tuzatish, log forensikasi va AI agentlari uchun chegaralangan MCP shlyuzi bilan. Bepul va ochiq kodli, Windows, Linux va macOS uchun.",
+    "lead": "Verilume avvalo bir necha MB dan 50 GB gacha fayllarni tez ochish, qidirish va tahrirlash uchun to'liq muharrir bo'lib, BigText'ning ulkan fayllar asosida qurilgan. Muharrir ustiga u kalit bo'yicha tuzatish, faqat qo'shiladigan audit jurnali, sxema siljishini tekshirish, log tekshiruv ishlari va agentlar uchun tozalangan faqat o'qish MCP shlyuzini qo'shadi. Siz aytmasangiz, fayllar kompyuteringizda qoladi.",
     "cta": "Boshlash",
     "cta2": "GitHub'da manba kodi",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · BigText asosida, minnatdorchilik bilan",
@@ -27,54 +22,78 @@ T = {
     ],
     "audience_h2": "Verilume kimlar uchun",
     "audience": [
-        ("AI ma'lumot va baholash jamoalari", "JSONL o'quv va baholash to'plamlarini tekshiring va tuzating, "
-         "sxema siljishini toping, har bir tuzatishni qayta ijro etiladigan jurnal bilan isbotlang."),
-        ("Ma'lumot xizmatlari va belgilash jamoalari", "Topshirishdan oldin natijalarni tekshiring, partiya "
-         "kelib chiqishini saqlang va ko'rib chiqish mumkin bo'lgan Markdown dalillarini eksport qiling."),
-        ("SRE, qo'llab-quvvatlash va hodisa javobi", "Bir necha GB loglarni mahalliy tekshiring, vaqt "
-         "oralig'larini solishtiring, ish fayllarini yig'ing va faqat tozalangan xulosalarni ulashing."),
-        ("Ma'lumot muhandislari va ulkan fayl muharrirlari", "10–50 GB fayllarni kutmasdan oching, qidiring va "
-         "tahrirlang; UltraEdit yoki EmEditor ish jarayonlarini bepul ochiq kodli muharrir bilan almashtiring."),
+        [
+            "AI ma'lumot va baholash jamoalari",
+            "JSONL o'quv va baholash to'plamlarini tekshiring va tuzating, sxema siljishini toping, har bir tuzatishni qayta ijro etiladigan jurnal bilan isbotlang."
+        ],
+        [
+            "Ma'lumot xizmatlari va belgilash jamoalari",
+            "Topshirishdan oldin natijalarni tekshiring, partiya kelib chiqishini saqlang va ko'rib chiqish mumkin bo'lgan Markdown dalillarini eksport qiling."
+        ],
+        [
+            "SRE, qo'llab-quvvatlash va hodisa javobi",
+            "Bir necha GB loglarni mahalliy tekshiring, vaqt oralig'larini solishtiring, ish fayllarini yig'ing va faqat tozalangan xulosalarni ulashing."
+        ],
+        [
+            "Ma'lumot muhandislari va ulkan fayl muharrirlari",
+            "10–50 GB fayllarni kutmasdan oching, qidiring va tahrirlang; UltraEdit yoki EmEditor ish jarayonlarini bepul ochiq kodli muharrir bilan almashtiring."
+        ],
+        [
+            "Kundalik muharrir foydalanuvchilari",
+            "Oddiy matn, Markdown, JSON, CSV va kod fayllari ham qulay: ko'p kursor, regex almashtirish, sintaksis ajratish, Markdown ko'rinishi, diff, hex ko'rinish, makrolar va ish maydoni — og'ir vositalarni kutmasdan."
+        ]
     ],
     "features_h2": "Verilume ish stoliga nima qo'shadi",
-    "features_intro": "Tez ulkan fayl dvigateli ustida mahalliy ma'lumot sifati va tuzatish jarayoni — shunchaki "
-    "nom o'zgartirilgan matn muharriri emas.",
+    "features_intro": "1–50 GB fayllar uchun to'liq ish stoli muharriri, ustiga mahalliy ma'lumot sifati va tuzatish jarayoni qurilgan — shunchaki nomi o'zgartirilgan matn muharriri emas.",
     "features": [
-        ("Kalit bo'yicha isbotlanadigan tuzatish", "validate, schema, shapediff va keydiff xato yozuvlar, maydon "
-         "siljishi va korpus o'zgarishlarini topadi. repair faqat maqsadli yozuvlarni tuzatadi, boshqa baytlar, "
-         "bo'shliqlar, ekranlash va kalit tartibini o'zgartirmaydi."),
-        ("Jurnal bilan tekshirish, qaytarish va qayta ijro", "Har bir yozuv eski qiymatlarni faqat qo'shiladigan "
-         "jurnalga saqlaydi. Tuzatishlar joylashganini tekshiring, qaytaring yoki qayta ijro eting, kampaniya "
-         "bosqichlarini birlashtiring va ledger --files bilan siljish yoki yo'qolgan fayllarni toping."),
-        ("AI davri ma'lumotlarini tekshirish", "JSONL, CSV/TSV, Parquet, Arrow, SQLite, SQL dump va loglar bilan "
-         "bevosita ishlang: tuzilmani tekshirish, maydon bo'yicha so'rov, pivot, join, filtr va metama'lumot — "
-         "fayllarni yuklamasdan."),
-        ("Log forensikasi va tekshiruv ishlari", "O'sayotgan loglarni kuzating, vaqt bo'yicha sakrang, oraliqlarni "
-         "solishtiring, xabar andozalarini guruhlang, izlarni tahlil qiling va dalillarni .bigtext-case fayliga "
-         "yig'ib, Markdown hodisa hisobotini eksport qiling."),
-        ("AI agentlari uchun chegaralangan shlyuz", "verilume-cli mcp mahalliy stdio orqali faqat o'qish "
-         "vositalarini taqdim etadi: ildiz papkasi chegarasi, tozalash, natija limiti va yangi faylga yozishga "
-         "aniq ruxsat berilmaguncha yozish vositalari yo'q."),
-        ("50 GB fayllar uchun to'liq muharrir", "Piece-table tahrirlash, 4 GB/s qidiruv, regex bilan hammasini "
-         "almashtirish, ko'p kursor, ustun rejimi, saralash, sintaksis ajratish, diff, hex ko'rinish va makrolar — "
-         "faqat o'qish emas, haqiqiy muharrir."),
-        ("Xavfsiz saqlash va qulashdan tiklanish", "Saqlash vaqtinchalik faylga oqadi, fsync bajaradi va asl "
-         "faylni atomik almashtiradi. Ixtiyoriy .bak zaxira va tiklash jurnali qulash yoki elektr uzilishidan "
-         "keyin saqlanmagan tahrirlarni himoya qiladi."),
-        ("Strukturaviy jadvallar va SQL dumplari", "CSV/TSV fayllarni jadval sifatida oching: joyida tahrirlash, "
-         "statistika, pivot va join. Ma'lumotlar bazasini tiklamasdan mysqldump, pg_dump yoki SQLite dumpidan "
-         "jadvallarni ajratib oling."),
-        ("Markdown ko'rib chiqish va hisobotlar", "Markdown'ni manba yonida ko'rib chiqing, ajratib ko'rsating, "
-         "qidiruv natijalari, log solishtiruvlari, jadvallar va tekshiruv ishlarini ko'rib chiqish va topshirish "
-         "uchun Markdown'ga aylantiring."),
-        ("Ixtiyoriy AI, standart holatda o'chiq", "Ctrl+K so'rovni mahalliy Verilume qadamlariga aylantiradi. "
-         "Model qisqa fayl profili va qadamlar natijalarini oladi, butun faylni emas. Bulut API yoki mahalliy "
-         "Ollama, LM Studio yoki llama.cpp'dan foydalaning."),
-        ("Ulashishdan oldin tozalash", "Share safely va verilume-cli redact tokenlar, parollar, cookie, API "
-         "kalitlari va elektron pochta manzillarini yashiradi va kompyuterdan chiqadigan aniq narsani ko'rsatadi."),
-        ("Community va Pro nashrlari", "Ushbu repozitoriydagi Community Edition bepul va MIT litsenziyali. Pro — "
-         "boshqaruv panellari, kampaniya solishtiruvi, CI tekshiruvi va MCP tasdig'i uchun xususiy Quality & Repair "
-         "Studio."),
+        [
+            "Kalit bo'yicha isbotlanadigan tuzatish",
+            "validate, schema, shapediff va keydiff xato yozuvlar, maydon siljishi va korpus o'zgarishlarini topadi. repair faqat maqsadli yozuvlarni tuzatadi, boshqa baytlar, bo'shliqlar, ekranlash va kalit tartibini o'zgartirmaydi."
+        ],
+        [
+            "Jurnal bilan tekshirish, qaytarish va qayta ijro",
+            "Har bir yozuv eski qiymatlarni faqat qo'shiladigan jurnalga saqlaydi. Tuzatishlar joylashganini tekshiring, qaytaring yoki qayta ijro eting, kampaniya bosqichlarini birlashtiring va ledger --files bilan siljish yoki yo'qolgan fayllarni toping."
+        ],
+        [
+            "AI davri ma'lumotlarini tekshirish",
+            "JSONL, CSV/TSV, Parquet, Arrow, SQLite, SQL dump va loglar bilan bevosita ishlang: tuzilmani tekshirish, maydon bo'yicha so'rov, pivot, join, filtr va metama'lumot — fayllarni yuklamasdan."
+        ],
+        [
+            "Log forensikasi va tekshiruv ishlari",
+            "O'sayotgan loglarni kuzating, vaqt bo'yicha sakrang, oraliqlarni solishtiring, xabar andozalarini guruhlang, izlarni tahlil qiling va dalillarni .bigtext-case fayliga yig'ib, Markdown hodisa hisobotini eksport qiling."
+        ],
+        [
+            "AI agentlari uchun chegaralangan shlyuz",
+            "verilume-cli mcp mahalliy stdio orqali faqat o'qish vositalarini taqdim etadi: ildiz papkasi chegarasi, tozalash, natija limiti va yangi faylga yozishga aniq ruxsat berilmaguncha yozish vositalari yo'q."
+        ],
+        [
+            "50 GB va kundalik fayllar uchun to'liq muharrir",
+            "Kichik fayllar darhol ochiladi, 10–50 GB fayllar esa silliq qoladi: piece-table tahrirlash, 4 GB/s qidiruv, regex bilan hammasini almashtirish, ko'p kursor, ustun rejimi, saralash, sintaksis ajratish, diff, hex ko'rinish va makrolar — faqat o'qish emas, haqiqiy muharrir."
+        ],
+        [
+            "Xavfsiz saqlash va qulashdan tiklanish",
+            "Saqlash vaqtinchalik faylga oqadi, fsync bajaradi va asl faylni atomik almashtiradi. Ixtiyoriy .bak zaxira va tiklash jurnali qulash yoki elektr uzilishidan keyin saqlanmagan tahrirlarni himoya qiladi."
+        ],
+        [
+            "Strukturaviy jadvallar va SQL dumplari",
+            "CSV/TSV fayllarni jadval sifatida oching: joyida tahrirlash, statistika, pivot va join. Ma'lumotlar bazasini tiklamasdan mysqldump, pg_dump yoki SQLite dumpidan jadvallarni ajratib oling."
+        ],
+        [
+            "Markdown ko'rib chiqish va hisobotlar",
+            "Markdown'ni manba yonida ko'rib chiqing, ajratib ko'rsating, qidiruv natijalari, log solishtiruvlari, jadvallar va tekshiruv ishlarini ko'rib chiqish va topshirish uchun Markdown'ga aylantiring."
+        ],
+        [
+            "Ixtiyoriy AI, standart holatda o'chiq",
+            "Ctrl+K so'rovni mahalliy Verilume qadamlariga aylantiradi. Model qisqa fayl profili va qadamlar natijalarini oladi, butun faylni emas. Bulut API yoki mahalliy Ollama, LM Studio yoki llama.cpp'dan foydalaning."
+        ],
+        [
+            "Ulashishdan oldin tozalash",
+            "Share safely va verilume-cli redact tokenlar, parollar, cookie, API kalitlari va elektron pochta manzillarini yashiradi va kompyuterdan chiqadigan aniq narsani ko'rsatadi."
+        ],
+        [
+            "Community va Pro nashrlari",
+            "Ushbu repozitoriydagi Community Edition bepul va MIT litsenziyali. Pro — boshqaruv panellari, kampaniya solishtiruvi, CI tekshiruvi va MCP tasdig'i uchun xususiy Quality & Repair Studio."
+        ]
     ],
     "gallery_h2": "Ish stoliga bir nazar",
     "gallery": {

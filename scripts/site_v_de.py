@@ -1,20 +1,14 @@
 """Verilume homepage texts in German (see build-site.py)."""
 
 T = {
-    "title": "Verilume — lokale Datenqualität, nachvollziehbare Reparatur und Werkbank für riesige Dateien",
-    "description": "Verilume ist eine lokale Werkbank zum Prüfen und Reparieren großer Datensätze und Logs mit einem "
-    "Audit-Journal, einem vollwertigen Editor für Dateien von 1–50 GB, Log-Forensik und einem schreibgeschützten "
-    "MCP-Gateway für KI-Agenten. Auf BigText aufgebaut, mit Dank.",
-    "og_title": "Verilume — nachvollziehbare Reparatur und Werkbank für riesige Dateien",
+    "title": "Verilume — 50-GB-Dateieditor mit nachvollziehbarer Datenreparatur und Log-Untersuchung",
+    "description": "Verilume ist ein lokaler Desktop-Editor für Text- und Logdateien von 1–50 GB, mit nachvollziehbarer Reparatur nach Datensatzschlüssel, einem nur anhängenden Audit-Journal, Log-Forensik und einem schreibgeschützten MCP-Gateway für KI-Agenten. Auf BigText aufgebaut, mit Dank.",
+    "og_title": "Verilume — Editor für riesige Dateien mit nachvollziehbarer Reparatur und Log-Untersuchung",
     "skip": "Zum Inhalt springen",
     "nav": ["Arbeitsabläufe", "Engine", "Erste Schritte", "Fragen"],
-    "h1": "Große Daten mit Belegen reparieren. Logs untersuchen, ohne sie hochzuladen.",
-    "sub": "Eine lokale Werkbank für Datenqualität und nachvollziehbare Reparatur von Artefakten des KI-Zeitalters — "
-    "und ein vollwertiger Editor für Dateien bis 50 GB. Kostenlos und quelloffen, für Windows, Linux und macOS.",
-    "lead": "Verilume baut auf dem Fundament für riesige Dateien von BigText auf und ergänzt Reparatur nach "
-    "Datensatzschlüssel, ein nur anhängendes Audit-Journal, Prüfungen auf Schema-Drift, Log-Untersuchungsfälle und "
-    "ein redigiertes, schreibgeschütztes MCP-Gateway für Agenten. Ihre Dateien bleiben auf Ihrem Rechner, solange Sie "
-    "nichts anderes veranlassen.",
+    "h1": "Dateien bis 50 GB bearbeiten — und große Daten mit Belegen reparieren.",
+    "sub": "Ein vollwertiger lokaler Desktop-Editor für Text- und Logdateien von 1–50 GB, ergänzt um nachvollziehbare Datenreparatur, Log-Forensik und ein begrenztes MCP-Gateway für KI-Agenten. Kostenlos und quelloffen, für Windows, Linux und macOS.",
+    "lead": "Verilume ist zuerst ein schneller, vollwertiger Editor für Dateien von wenigen Megabyte bis 50 GB, aufgebaut auf BigTexts Fundament für riesige Dateien. Darüber hinaus ergänzt er Reparatur nach Datensatzschlüssel, ein nur anhängendes Audit-Journal, Prüfungen auf Schema-Drift, Log-Untersuchungsfälle und ein redigiertes, schreibgeschütztes MCP-Gateway für Agenten. Ihre Dateien bleiben auf Ihrem Rechner, solange Sie nichts anderes veranlassen.",
     "cta": "Erste Schritte",
     "cta2": "Quellcode auf GitHub",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Auf BigText aufgebaut, mit Dank",
@@ -28,54 +22,78 @@ T = {
     ],
     "audience_h2": "Wofür Verilume gedacht ist",
     "audience": [
-        ("KI-Daten- und Evaluierungsteams", "JSONL-Trainings- oder Evaluierungsdaten prüfen und reparieren, "
-         "Schema-Drift erkennen und jede Korrektur mit einem wiederholbaren Journal belegen."),
-        ("Datendienst- und Annotationsteams", "Ergebnisse vor der Übergabe prüfen, Batch-Herkunft erhalten und "
-         "prüfbare Markdown-Belege exportieren."),
-        ("SRE, Support und Incident Response", "Mehrere GB Logs lokal untersuchen, Zeiträume vergleichen, "
-         "Fall-Dateien sammeln und nur redigierte Ergebnisse teilen."),
-        ("Data Engineers und Nutzer riesiger Dateien", "Dateien von 10–50 GB ohne Warten öffnen, durchsuchen und "
-         "bearbeiten; UltraEdit- oder EmEditor-Abläufe durch einen kostenlosen, quelloffenen Editor ersetzen."),
+        [
+            "KI-Daten- und Evaluierungsteams",
+            "JSONL-Trainings- oder Evaluierungsdaten prüfen und reparieren, Schema-Drift erkennen und jede Korrektur mit einem wiederholbaren Journal belegen."
+        ],
+        [
+            "Datendienst- und Annotationsteams",
+            "Ergebnisse vor der Übergabe prüfen, Batch-Herkunft erhalten und prüfbare Markdown-Belege exportieren."
+        ],
+        [
+            "SRE, Support und Incident Response",
+            "Mehrere GB Logs lokal untersuchen, Zeiträume vergleichen, Fall-Dateien sammeln und nur redigierte Ergebnisse teilen."
+        ],
+        [
+            "Data Engineers und Nutzer riesiger Dateien",
+            "Dateien von 10–50 GB ohne Warten öffnen, durchsuchen und bearbeiten; UltraEdit- oder EmEditor-Abläufe durch einen kostenlosen, quelloffenen Editor ersetzen."
+        ],
+        [
+            "Nutzer alltäglicher Editoren",
+            "Kleine Dateien sind genauso angenehm: Mehrfachcursor, Regex Alles ersetzen, Syntaxhervorhebung, Markdown-Vorschau, Diff, Hex-Ansicht, Makros und Arbeitsbereich — ohne auf schwere Werkzeuge zu warten."
+        ]
     ],
     "features_h2": "Was Verilume in die Werkbank bringt",
-    "features_intro": "Ein lokaler Arbeitsablauf für Datenqualität und Reparatur auf einer schnellen Engine für "
-    "riesige Dateien — kein bloß umbenannter Texteditor.",
+    "features_intro": "Ein vollwertiger Desktop-Editor für Dateien von 1–50 GB, mit einem lokalen Arbeitsablauf für Datenqualität und Reparatur obendrauf — kein bloß umbenannter Texteditor.",
     "features": [
-        ("Nachvollziehbare Reparatur nach Datensatzschlüssel", "validate, schema, shapediff und keydiff finden "
-         "fehlerhafte Datensätze, Feld-Drift und Korpus-Änderungen. repair ändert nur die Ziel-Datensätze und lässt "
-         "unbeteiligte Bytes, Abstände, Escapes und Schlüsselreihenfolge unverändert."),
-        ("Prüfen, Zurücksetzen und Wiederholen mit Journal", "Jeder Schreibvorgang sichert frühere Werte in einem "
-         "nur anhängenden Journal. Prüfen Sie, ob Korrekturen angekommen sind, setzen Sie zurück oder wiederholen "
-         "Sie Änderungen, führen Sie Kampagnenrunden zusammen und erkennen Sie Drift oder fehlende Dateien mit "
-         "ledger --files."),
-        ("Inspektion von Daten des KI-Zeitalters", "Arbeiten Sie direkt mit JSONL, CSV/TSV, Parquet, Arrow, SQLite, "
-         "SQL-Dumps und Logs: Form prüfen, Felder abfragen, pivotieren, verbinden, filtern und Metadaten ansehen, "
-         "ohne Dateien hochzuladen."),
-        ("Log-Forensik und Untersuchungsfälle", "Wachsende Logs verfolgen, nach Zeit springen, zwei Zeiträume "
-         "vergleichen, Nachrichtenmuster gruppieren, Traces analysieren und Belege in einer .bigtext-case mit "
-         "Markdown-Incident-Report sammeln."),
-        ("Ein begrenztes Gateway für KI-Agenten", "verilume-cli mcp bietet schreibgeschützte Werkzeuge über lokales "
-         "stdio mit Wurzelverzeichnis-Beschränkung, Redaktion, Ergebnisgrenzen und ohne Schreibwerkzeuge, sofern eine "
-         "neue Datei nicht ausdrücklich erlaubt ist."),
-        ("Ein vollwertiger Editor für 50-GB-Dateien", "Piece-Table-Bearbeitung, Suche mit 4 GB/s, Regex Alles "
-         "ersetzen, Mehrfachcursor, Spaltenmodus, Sortieren, Syntaxhervorhebung, Diff, Hex-Ansicht und Makros — ein "
-         "echter Editor, kein schreibgeschützter Betrachter."),
-        ("Sicheres Speichern und Absturz-Wiederherstellung", "Speichern streamt in eine temporäre Datei, führt "
-         "fsync aus und ersetzt das Original atomar. Optionale .bak-Sicherungen und ein Wiederherstellungsjournal "
-         "schützen ungespeicherte Änderungen nach Absturz oder Stromausfall."),
-        ("Strukturierte Tabellen und SQL-Dumps", "CSV/TSV als Tabellen öffnen mit Bearbeitung an Ort und Stelle, "
-         "Statistiken, Pivot und Join. Tabellen aus mysqldump-, pg_dump- oder SQLite-Dumps extrahieren, ohne eine "
-         "Datenbank wiederherzustellen."),
-        ("Markdown-Prüfung und Berichte", "Markdown neben der Quelle anzeigen, hervorheben und Suchergebnisse, "
-         "Log-Vergleiche, Tabellen und Untersuchungsfälle in Markdown für Prüfung und Übergabe umwandeln."),
-        ("Optionale KI, standardmäßig aus", "Ctrl+K verwandelt eine Anfrage in lokale Verilume-Schritte. Das Modell "
-         "erhält ein kompaktes Dateiprofil und kurze Schrittergebnisse, niemals die ganze Datei. Nutzen Sie eine "
-         "Cloud-API oder lokales Ollama, LM Studio oder llama.cpp."),
-        ("Vor dem Teilen redigieren", "Share safely und verilume-cli redact verbergen Tokens, Passwörter, Cookies, "
-         "API-Schlüssel und E-Mail-Adressen, mit einer Vorschau dessen, was den Rechner tatsächlich verlässt."),
-        ("Community- und Pro-Editionen", "Die Community Edition in diesem Repository ist kostenlos und MIT-lizenziert. "
-         "Pro ist ein privates Quality & Repair Studio für Dashboards, Kampagnen-Abgleich, CI-Prüfung und "
-         "MCP-Freigaben."),
+        [
+            "Nachvollziehbare Reparatur nach Datensatzschlüssel",
+            "validate, schema, shapediff und keydiff finden fehlerhafte Datensätze, Feld-Drift und Korpus-Änderungen. repair ändert nur die Ziel-Datensätze und lässt unbeteiligte Bytes, Abstände, Escapes und Schlüsselreihenfolge unverändert."
+        ],
+        [
+            "Prüfen, Zurücksetzen und Wiederholen mit Journal",
+            "Jeder Schreibvorgang sichert frühere Werte in einem nur anhängenden Journal. Prüfen Sie, ob Korrekturen angekommen sind, setzen Sie zurück oder wiederholen Sie Änderungen, führen Sie Kampagnenrunden zusammen und erkennen Sie Drift oder fehlende Dateien mit ledger --files."
+        ],
+        [
+            "Inspektion von Daten des KI-Zeitalters",
+            "Arbeiten Sie direkt mit JSONL, CSV/TSV, Parquet, Arrow, SQLite, SQL-Dumps und Logs: Form prüfen, Felder abfragen, pivotieren, verbinden, filtern und Metadaten ansehen, ohne Dateien hochzuladen."
+        ],
+        [
+            "Log-Forensik und Untersuchungsfälle",
+            "Wachsende Logs verfolgen, nach Zeit springen, zwei Zeiträume vergleichen, Nachrichtenmuster gruppieren, Traces analysieren und Belege in einer .bigtext-case mit Markdown-Incident-Report sammeln."
+        ],
+        [
+            "Ein begrenztes Gateway für KI-Agenten",
+            "verilume-cli mcp bietet schreibgeschützte Werkzeuge über lokales stdio mit Wurzelverzeichnis-Beschränkung, Redaktion, Ergebnisgrenzen und ohne Schreibwerkzeuge, sofern eine neue Datei nicht ausdrücklich erlaubt ist."
+        ],
+        [
+            "Ein vollwertiger Editor für 50-GB-Dateien und den Alltag",
+            "Kleine Dateien öffnen sofort, Dateien bis 50 GB bleiben flüssig: Piece-Table-Bearbeitung, Suche mit 4 GB/s, Regex Alles ersetzen, Mehrfachcursor, Spaltenmodus, Sortieren, Syntaxhervorhebung, Diff, Hex-Ansicht und Makros — ein echter Editor, kein schreibgeschützter Betrachter."
+        ],
+        [
+            "Sicheres Speichern und Absturz-Wiederherstellung",
+            "Speichern streamt in eine temporäre Datei, führt fsync aus und ersetzt das Original atomar. Optionale .bak-Sicherungen und ein Wiederherstellungsjournal schützen ungespeicherte Änderungen nach Absturz oder Stromausfall."
+        ],
+        [
+            "Strukturierte Tabellen und SQL-Dumps",
+            "CSV/TSV als Tabellen öffnen mit Bearbeitung an Ort und Stelle, Statistiken, Pivot und Join. Tabellen aus mysqldump-, pg_dump- oder SQLite-Dumps extrahieren, ohne eine Datenbank wiederherzustellen."
+        ],
+        [
+            "Markdown-Prüfung und Berichte",
+            "Markdown neben der Quelle anzeigen, hervorheben und Suchergebnisse, Log-Vergleiche, Tabellen und Untersuchungsfälle in Markdown für Prüfung und Übergabe umwandeln."
+        ],
+        [
+            "Optionale KI, standardmäßig aus",
+            "Ctrl+K verwandelt eine Anfrage in lokale Verilume-Schritte. Das Modell erhält ein kompaktes Dateiprofil und kurze Schrittergebnisse, niemals die ganze Datei. Nutzen Sie eine Cloud-API oder lokales Ollama, LM Studio oder llama.cpp."
+        ],
+        [
+            "Vor dem Teilen redigieren",
+            "Share safely und verilume-cli redact verbergen Tokens, Passwörter, Cookies, API-Schlüssel und E-Mail-Adressen, mit einer Vorschau dessen, was den Rechner tatsächlich verlässt."
+        ],
+        [
+            "Community- und Pro-Editionen",
+            "Die Community Edition in diesem Repository ist kostenlos und MIT-lizenziert. Pro ist ein privates Quality & Repair Studio für Dashboards, Kampagnen-Abgleich, CI-Prüfung und MCP-Freigaben."
+        ]
     ],
     "gallery_h2": "Ein Blick in die Werkbank",
     "gallery": {

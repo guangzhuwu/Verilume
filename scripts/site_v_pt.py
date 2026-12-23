@@ -1,20 +1,14 @@
 """Verilume homepage texts in Portuguese (see build-site.py)."""
 
 T = {
-    "title": "Verilume — qualidade de dados local, reparo auditável e bancada de arquivos gigantes",
-    "description": "O Verilume é uma bancada local para verificar e reparar grandes conjuntos de dados e logs com um "
-    "livro de auditoria, um editor completo para arquivos de 1–50 GB, perícia de logs e um gateway MCP somente leitura "
-    "para agentes de IA. Construído sobre o BigText com agradecimento.",
-    "og_title": "Verilume — reparo auditável e bancada de arquivos gigantes",
+    "title": "Verilume — editor de arquivos de 50 GB com reparo auditável de dados e investigação de logs",
+    "description": "O Verilume é um editor de desktop local para arquivos de texto e logs de 1–50 GB, com reparo auditável por chave de registro, um livro de auditoria somente adição, perícia de logs e um gateway MCP somente leitura para agentes de IA. Construído sobre o BigText com agradecimento.",
+    "og_title": "Verilume — editor de arquivos gigantes com reparo auditável e investigação de logs",
     "skip": "Ir para o conteúdo",
     "nav": ["Fluxos de trabalho", "Motor", "Começar", "Perguntas"],
-    "h1": "Repare grandes dados com provas. Investigue logs sem enviar arquivos.",
-    "sub": "Uma bancada local de qualidade de dados e reparo auditável para artefatos da era da IA — e um editor "
-    "completo para arquivos de até 50 GB. Gratuito e de código aberto, para Windows, Linux e macOS.",
-    "lead": "O Verilume é construído sobre a base de arquivos gigantes do BigText e adiciona reparo por chave de "
-    "registro, um livro de auditoria somente adição, verificações de desvio de esquema, casos de investigação de logs "
-    "e um gateway MCP somente leitura e redigido para agentes. Seus arquivos permanecem na sua máquina, a menos que "
-    "você peça o contrário.",
+    "h1": "Edite arquivos de até 50 GB — e repare grandes dados com provas.",
+    "sub": "Um editor de desktop local completo para arquivos de texto e logs de 1–50 GB, com reparo auditável de dados, perícia de logs e um gateway MCP limitado para agentes de IA. Gratuito e de código aberto, para Windows, Linux e macOS.",
+    "lead": "O Verilume é, antes de tudo, um editor rápido e completo para arquivos de megabytes a 50 GB, construído sobre a base de arquivos gigantes do BigText. Sobre o editor, ele adiciona reparo por chave de registro, um livro de auditoria somente adição, verificações de desvio de esquema, casos de investigação de logs e um gateway MCP somente leitura e redigido para agentes. Seus arquivos permanecem na sua máquina, a menos que você peça o contrário.",
     "cta": "Começar",
     "cta2": "Código-fonte no GitHub",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Construído sobre o BigText com agradecimento",
@@ -28,52 +22,78 @@ T = {
     ],
     "audience_h2": "Para quem é o Verilume",
     "audience": [
-        ("Equipes de dados e avaliação de IA", "Valide e repare conjuntos JSONL de treino ou avaliação, detecte "
-         "desvio de esquema e comprove cada correção com um livro reproduzível."),
-        ("Equipes de serviços de dados e anotação", "Audite entregas antes da entrega, preserve a procedência por "
-         "lote e exporte evidências Markdown revisáveis."),
-        ("SRE, suporte e resposta a incidentes", "Investigue logs de vários GB localmente, compare intervalos de "
-         "tempo, reúna arquivos de caso e compartilhe apenas achados redigidos."),
-        ("Engenheiros de dados e editores de arquivos gigantes", "Abra, pesquise e edite arquivos de 10–50 GB sem "
-         "esperar; substitua fluxos do UltraEdit ou EmEditor por um editor gratuito e de código aberto."),
+        [
+            "Equipes de dados e avaliação de IA",
+            "Valide e repare conjuntos JSONL de treino ou avaliação, detecte desvio de esquema e comprove cada correção com um livro reproduzível."
+        ],
+        [
+            "Equipes de serviços de dados e anotação",
+            "Audite entregas antes da entrega, preserve a procedência por lote e exporte evidências Markdown revisáveis."
+        ],
+        [
+            "SRE, suporte e resposta a incidentes",
+            "Investigue logs de vários GB localmente, compare intervalos de tempo, reúna arquivos de caso e compartilhe apenas achados redigidos."
+        ],
+        [
+            "Engenheiros de dados e editores de arquivos gigantes",
+            "Abra, pesquise e edite arquivos de 10–50 GB sem esperar; substitua fluxos do UltraEdit ou EmEditor por um editor gratuito e de código aberto."
+        ],
+        [
+            "Usuários de editor no dia a dia",
+            "Arquivos pequenos também ficam práticos: multicursor, Substituir tudo com regex, realce de sintaxe, pré-visualização de Markdown, diff, visão hexadecimal, macros e área de trabalho — sem esperar ferramentas pesadas."
+        ]
     ],
     "features_h2": "O que o Verilume traz para a bancada",
-    "features_intro": "Um fluxo local de qualidade de dados e reparo sobre um motor rápido de arquivos gigantes — não "
-    "apenas um editor de texto com outro nome.",
+    "features_intro": "Um editor de desktop completo para arquivos de 1–50 GB, com um fluxo local de qualidade e reparo de dados por cima — não apenas um editor de texto com outro nome.",
     "features": [
-        ("Reparo auditável por chave de registro", "validate, schema, shapediff e keydiff encontram registros "
-         "malformados, desvio de campos e mudanças do corpus. repair altera apenas os registros alvo e deixa "
-         "intactos bytes não relacionados, espaços, escapes e ordem das chaves."),
-        ("Verificar, reverter e reproduzir com livro", "Cada gravação registra valores anteriores em um livro "
-         "somente adição. Verifique se as correções foram aplicadas, reverta ou reproduza, combine rodadas de "
-         "campanha e detecte desvio ou arquivos ausentes com ledger --files."),
-        ("Inspeção de dados da era da IA", "Trabalhe diretamente com JSONL, CSV/TSV, Parquet, Arrow, SQLite, dumps "
-         "SQL e logs: valide a forma, consulte campos, faça pivot, join, filtre e inspecione metadados sem enviar "
-         "arquivos."),
-        ("Perícia de logs e casos de investigação", "Acompanhe logs em crescimento, salte por tempo, compare dois "
-         "intervalos, agrupe padrões de mensagem, analise traces e reúna evidências em um .bigtext-case com relatório "
-         "de incidente em Markdown."),
-        ("Um gateway limitado para agentes de IA", "verilume-cli mcp oferece ferramentas somente leitura via stdio "
-         "local com confinamento ao diretório raiz, redação, limites de resultados e sem ferramentas de escrita, a "
-         "menos que um arquivo novo seja explicitamente permitido."),
-        ("Um editor completo para arquivos de 50 GB", "Edição com piece table, busca a 4 GB/s, Substituir tudo com "
-         "regex, multicursor, modo coluna, ordenação, realce de sintaxe, diff, visão hexadecimal e macros — um editor "
-         "de verdade, não um visualizador somente leitura."),
-        ("Salvamento seguro e recuperação de falhas", "Os salvamentos são gravados em streaming em um arquivo "
-         "temporário, sincronizados com fsync e substituem o original atomicamente. Backups .bak opcionais e um "
-         "diário de recuperação protegem edições não salvas após uma falha ou queda de energia."),
-        ("Tabelas estruturadas e dumps SQL", "Abra CSV/TSV como tabelas com edição no local, estatísticas, pivot e "
-         "join. Extraia tabelas de dumps mysqldump, pg_dump ou SQLite sem restaurar um banco de dados."),
-        ("Revisão de Markdown e relatórios", "Visualize Markdown ao lado da origem, realce-o e transforme resultados "
-         "de busca, comparações de logs, tabelas e casos de investigação em Markdown para revisão e entrega."),
-        ("IA opcional, desligada por padrão", "Ctrl+K transforma um pedido em passos locais do Verilume. O modelo "
-         "recebe um perfil compacto do arquivo e resultados curtos dos passos, nunca o arquivo inteiro. Use uma API "
-         "na nuvem ou Ollama, LM Studio ou llama.cpp locais."),
-        ("Redija antes de compartilhar", "Share safely e verilume-cli redact ocultam tokens, senhas, cookies, chaves "
-         "de API e endereços de e-mail, com uma prévia exata do que sai da máquina."),
-        ("Edições Community e Pro", "A Community Edition deste repositório é gratuita e licenciada em MIT. Pro é um "
-         "Quality & Repair Studio privado para painéis, reconciliação de campanhas, verificação em CI e aprovações "
-         "MCP."),
+        [
+            "Reparo auditável por chave de registro",
+            "validate, schema, shapediff e keydiff encontram registros malformados, desvio de campos e mudanças do corpus. repair altera apenas os registros alvo e deixa intactos bytes não relacionados, espaços, escapes e ordem das chaves."
+        ],
+        [
+            "Verificar, reverter e reproduzir com livro",
+            "Cada gravação registra valores anteriores em um livro somente adição. Verifique se as correções foram aplicadas, reverta ou reproduza, combine rodadas de campanha e detecte desvio ou arquivos ausentes com ledger --files."
+        ],
+        [
+            "Inspeção de dados da era da IA",
+            "Trabalhe diretamente com JSONL, CSV/TSV, Parquet, Arrow, SQLite, dumps SQL e logs: valide a forma, consulte campos, faça pivot, join, filtre e inspecione metadados sem enviar arquivos."
+        ],
+        [
+            "Perícia de logs e casos de investigação",
+            "Acompanhe logs em crescimento, salte por tempo, compare dois intervalos, agrupe padrões de mensagem, analise traces e reúna evidências em um .bigtext-case com relatório de incidente em Markdown."
+        ],
+        [
+            "Um gateway limitado para agentes de IA",
+            "verilume-cli mcp oferece ferramentas somente leitura via stdio local com confinamento ao diretório raiz, redação, limites de resultados e sem ferramentas de escrita, a menos que um arquivo novo seja explicitamente permitido."
+        ],
+        [
+            "Um editor completo para arquivos de 50 GB e do dia a dia",
+            "Arquivos pequenos abrem na hora e os de até 50 GB continuam responsivos: edição com piece table, busca a 4 GB/s, Substituir tudo com regex, multicursor, modo coluna, ordenação, realce de sintaxe, diff, visão hexadecimal e macros — um editor de verdade, não um visualizador somente leitura."
+        ],
+        [
+            "Salvamento seguro e recuperação de falhas",
+            "Os salvamentos são gravados em streaming em um arquivo temporário, sincronizados com fsync e substituem o original atomicamente. Backups .bak opcionais e um diário de recuperação protegem edições não salvas após uma falha ou queda de energia."
+        ],
+        [
+            "Tabelas estruturadas e dumps SQL",
+            "Abra CSV/TSV como tabelas com edição no local, estatísticas, pivot e join. Extraia tabelas de dumps mysqldump, pg_dump ou SQLite sem restaurar um banco de dados."
+        ],
+        [
+            "Revisão de Markdown e relatórios",
+            "Visualize Markdown ao lado da origem, realce-o e transforme resultados de busca, comparações de logs, tabelas e casos de investigação em Markdown para revisão e entrega."
+        ],
+        [
+            "IA opcional, desligada por padrão",
+            "Ctrl+K transforma um pedido em passos locais do Verilume. O modelo recebe um perfil compacto do arquivo e resultados curtos dos passos, nunca o arquivo inteiro. Use uma API na nuvem ou Ollama, LM Studio ou llama.cpp locais."
+        ],
+        [
+            "Redija antes de compartilhar",
+            "Share safely e verilume-cli redact ocultam tokens, senhas, cookies, chaves de API e endereços de e-mail, com uma prévia exata do que sai da máquina."
+        ],
+        [
+            "Edições Community e Pro",
+            "A Community Edition deste repositório é gratuita e licenciada em MIT. Pro é um Quality & Repair Studio privado para painéis, reconciliação de campanhas, verificação em CI e aprovações MCP."
+        ]
     ],
     "gallery_h2": "Um olhar sobre a bancada",
     "gallery": {

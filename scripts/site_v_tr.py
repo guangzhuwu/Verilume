@@ -1,19 +1,14 @@
 """Verilume homepage texts in Turkish (see build-site.py)."""
 
 T = {
-    "title": "Verilume — yerel veri kalitesi, denetlenebilir onarım ve dev dosya tezgâhı",
-    "description": "Verilume; denetim defteriyle büyük veri kümelerini ve günlükleri denetleyip onarmak için yerel bir "
-    "tezgâhtır: 1–50 GB dosyalar için tam bir düzenleyici, günlük adli incelemesi ve yapay zekâ aracıları için salt "
-    "okunur MCP geçidi. BigText üzerine teşekkürle kurulmuştur.",
-    "og_title": "Verilume — denetlenebilir onarım ve dev dosya tezgâhı",
+    "title": "Verilume — 50 GB dosya düzenleyici, denetlenebilir veri onarımı ve günlük incelemesi",
+    "description": "Verilume; 1–50 GB metin ve günlük dosyaları için yerel bir masaüstü düzenleyicisidir: kayıt anahtarıyla denetlenebilir onarım, yalnızca ekleme yapan denetim defteri, günlük adli incelemesi ve yapay zekâ aracıları için salt okunur MCP geçidi. BigText üzerine teşekkürle kurulmuştur.",
+    "og_title": "Verilume — dev dosya düzenleyici, denetlenebilir onarım ve günlük incelemesi",
     "skip": "İçeriğe geç",
     "nav": ["İş akışları", "Motor", "Başlangıç", "Sorular"],
-    "h1": "Büyük veriyi kanıtla onarın. Günlükleri yüklemeden inceleyin.",
-    "sub": "Yapay zekâ çağı eserleri için yerel veri kalitesi ve denetlenebilir onarım tezgâhı — hem de 50 GB'a kadar "
-    "dosyalar için tam bir düzenleyici. Windows, Linux ve macOS için ücretsiz ve açık kaynak.",
-    "lead": "Verilume, BigText'in dev dosya temeli üzerine kurulmuştur ve kayıt anahtarıyla onarım, yalnızca ekleme "
-    "yapan denetim defteri, şema kayması kontrolleri, günlük inceleme vakaları ve aracılar için redakte edilmiş salt "
-    "okunur MCP geçidi ekler. Siz istemedikçe dosyalarınız makinenizde kalır.",
+    "h1": "50 GB'a kadar dosyaları açın, arayın ve düzenleyin — büyük veriyi kanıtla onarın.",
+    "sub": "1–50 GB metin ve günlük dosyaları için eksiksiz, yerel bir masaüstü düzenleyici; denetlenebilir veri onarımı, günlük adli incelemesi ve yapay zekâ aracıları için sınırlı MCP geçidiyle. Windows, Linux ve macOS için ücretsiz ve açık kaynak.",
+    "lead": "Verilume öncelikle birkaç megabayttan 50 GB'a kadar dosyaları hızla açan, arayan ve düzenleyen eksiksiz bir düzenleyicidir; BigText'in dev dosya temeli üzerine kurulmuştur. Düzenleyicinin üzerine kayıt anahtarıyla onarım, yalnızca ekleme yapan denetim defteri, şema kayması kontrolleri, günlük inceleme vakaları ve aracılar için redakte edilmiş salt okunur MCP geçidi ekler. Siz istemedikçe dosyalarınız makinenizde kalır.",
     "cta": "Başlayın",
     "cta2": "GitHub'da kaynak kodu",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · BigText üzerine teşekkürle kuruldu",
@@ -27,51 +22,78 @@ T = {
     ],
     "audience_h2": "Verilume kimler için",
     "audience": [
-        ("YZ veri ve değerlendirme ekipleri", "JSONL eğitim veya değerlendirme kümelerini doğrulayıp onarın, şema "
-         "kaymasını yakalayın ve her düzeltmeyi yeniden oynatılabilir bir defterle kanıtlayın."),
-        ("Veri hizmetleri ve etiketleme ekipleri", "Teslimden önce çıktıları denetleyin, toplu kaynak bilgisini "
-         "koruyun ve incelenebilir Markdown kanıtları dışa aktarın."),
-        ("SRE, destek ve olay müdahalesi", "Birkaç GB'lık günlükleri yerelde inceleyin, zaman aralıklarını "
-         "karşılaştırın, vaka dosyalarını toplayın ve yalnızca redakte edilmiş bulguları paylaşın."),
-        ("Veri mühendisleri ve dev dosya düzenleyicileri", "10–50 GB'lık dosyaları beklemeden açın, arayın ve "
-         "düzenleyin; UltraEdit veya EmEditor iş akışlarını ücretsiz, açık kaynak bir düzenleyiciyle değiştirin."),
+        [
+            "YZ veri ve değerlendirme ekipleri",
+            "JSONL eğitim veya değerlendirme kümelerini doğrulayıp onarın, şema kaymasını yakalayın ve her düzeltmeyi yeniden oynatılabilir bir defterle kanıtlayın."
+        ],
+        [
+            "Veri hizmetleri ve etiketleme ekipleri",
+            "Teslimden önce çıktıları denetleyin, toplu kaynak bilgisini koruyun ve incelenebilir Markdown kanıtları dışa aktarın."
+        ],
+        [
+            "SRE, destek ve olay müdahalesi",
+            "Birkaç GB'lık günlükleri yerelde inceleyin, zaman aralıklarını karşılaştırın, vaka dosyalarını toplayın ve yalnızca redakte edilmiş bulguları paylaşın."
+        ],
+        [
+            "Veri mühendisleri ve dev dosya düzenleyicileri",
+            "10–50 GB'lık dosyaları beklemeden açın, arayın ve düzenleyin; UltraEdit veya EmEditor iş akışlarını ücretsiz, açık kaynak bir düzenleyiciyle değiştirin."
+        ],
+        [
+            "Günlük düzenleyici kullanıcıları",
+            "Küçük dosyalar da rahat: çoklu imleç, düzenli ifadeyle Tümünü Değiştir, sözdizimi renklendirme, Markdown önizlemesi, diff, hex görünümü, makrolar ve çalışma alanı — ağır araçları beklemeden."
+        ]
     ],
     "features_h2": "Verilume tezgâha ne getiriyor",
-    "features_intro": "Hızlı bir dev dosya motoru üzerinde yerel veri kalitesi ve onarım iş akışı — yalnızca adı "
-    "değiştirilmiş bir metin düzenleyici değil.",
+    "features_intro": "1–50 GB dosyalar için eksiksiz bir masaüstü düzenleyici; üzerine yerel veri kalitesi ve onarım iş akışı eklenmiştir — yalnızca adı değiştirilmiş bir metin düzenleyici değil.",
     "features": [
-        ("Kayıt anahtarıyla denetlenebilir onarım", "validate, schema, shapediff ve keydiff hatalı kayıtları, alan "
-         "kaymasını ve derlem değişimlerini bulur. repair yalnızca hedef kayıtları değiştirir; ilgisiz baytları, "
-         "boşlukları, kaçışları ve anahtar sırasını dokunmadan bırakır."),
-        ("Defterle doğrulama, geri alma ve yeniden oynatma", "Her yazma önceki değerleri yalnızca ekleme yapan bir "
-         "deftere kaydeder. Düzeltmelerin indiğini doğrulayın, geri alın veya yeniden oynatın, kampanya turlarını "
-         "birleştirin ve ledger --files ile kayma ya da eksik dosyaları saptayın."),
-        ("YZ çağı veri incelemesi", "JSONL, CSV/TSV, Parquet, Arrow, SQLite, SQL dökümleri ve günlüklerle doğrudan "
-         "çalışın: biçimi doğrulayın, alan sorgulayın, pivot yapın, birleştirin, filtreleyin ve üst verilere bakın — "
-         "dosya yüklemeden."),
-        ("Günlük adli incelemesi ve araştırma vakaları", "Büyüyen günlükleri izleyin, zamana göre atlayın, iki "
-         "aralığı karşılaştırın, ileti kalıplarını gruplayın, izleri çözümleyin ve kanıtları bir .bigtext-case "
-         "içinde toplayıp Markdown olay raporu dışa aktarın."),
-        ("YZ aracıları için sınırlı bir geçit", "verilume-cli mcp yerel stdio üzerinden salt okunur araçlar sunar: "
-         "kök dizin sınırı, redaksiyon, sonuç sınırları ve yeni bir dosyaya açıkça izin verilmedikçe yazma aracı yok."),
-        ("50 GB dosyalar için tam düzenleyici", "Piece-table düzenleme, 4 GB/s arama, düzenli ifadeyle Tümünü "
-         "Değiştir, çoklu imleç, sütun modu, sıralama, sözdizimi renklendirme, diff, hex görünümü ve makrolar — salt "
-         "okunur bir görüntüleyici değil, gerçek bir düzenleyici."),
-        ("Güvenli kayıt ve çökme kurtarma", "Kayıtlar geçici bir dosyaya akıtılır, fsync yapılır ve özgün dosya atomik "
-         "olarak değiştirilir. İsteğe bağlı .bak yedekleri ve kurtarma günlüğü, çökme veya elektrik kesintisinden sonra "
-         "kaydedilmemiş düzenlemeleri korur."),
-        ("Yapılandırılmış tablolar ve SQL dökümleri", "CSV/TSV dosyalarını tablo olarak açın: yerinde düzenleme, "
-         "istatistik, pivot ve birleştirme. Bir veritabanını geri yüklemeden mysqldump, pg_dump veya SQLite "
-         "dökümlerinden tabloları çıkarın."),
-        ("Markdown incelemesi ve raporlar", "Markdown'ı kaynağın yanında önizleyin, vurgulayın; arama sonuçlarını, "
-         "günlük karşılaştırmalarını, tabloları ve inceleme vakalarını inceleme ve devir için Markdown'a dönüştürün."),
-        ("İsteğe bağlı YZ, varsayılan olarak kapalı", "Ctrl+K bir isteği yerel Verilume adımlarına dönüştürür. Model "
-         "kısa bir dosya profili ve kısa adım sonuçları alır, asla tüm dosyayı almaz. Bulut API'si ya da yerel Ollama, "
-         "LM Studio veya llama.cpp kullanın."),
-        ("Paylaşmadan önce redakte edin", "Share safely ve verilume-cli redact belirteçleri, parolaları, çerezleri, "
-         "API anahtarlarını ve e-posta adreslerini gizler; makineden çıkanı tam olarak önizler."),
-        ("Community ve Pro sürümleri", "Bu depodaki Community Edition ücretsizdir ve MIT lisanslıdır. Pro; panolar, "
-         "kampanya mutabakatı, CI doğrulaması ve MCP onayları için özel bir Quality & Repair Studio'dur."),
+        [
+            "Kayıt anahtarıyla denetlenebilir onarım",
+            "validate, schema, shapediff ve keydiff hatalı kayıtları, alan kaymasını ve derlem değişimlerini bulur. repair yalnızca hedef kayıtları değiştirir; ilgisiz baytları, boşlukları, kaçışları ve anahtar sırasını dokunmadan bırakır."
+        ],
+        [
+            "Defterle doğrulama, geri alma ve yeniden oynatma",
+            "Her yazma önceki değerleri yalnızca ekleme yapan bir deftere kaydeder. Düzeltmelerin indiğini doğrulayın, geri alın veya yeniden oynatın, kampanya turlarını birleştirin ve ledger --files ile kayma ya da eksik dosyaları saptayın."
+        ],
+        [
+            "YZ çağı veri incelemesi",
+            "JSONL, CSV/TSV, Parquet, Arrow, SQLite, SQL dökümleri ve günlüklerle doğrudan çalışın: biçimi doğrulayın, alan sorgulayın, pivot yapın, birleştirin, filtreleyin ve üst verilere bakın — dosya yüklemeden."
+        ],
+        [
+            "Günlük adli incelemesi ve araştırma vakaları",
+            "Büyüyen günlükleri izleyin, zamana göre atlayın, iki aralığı karşılaştırın, ileti kalıplarını gruplayın, izleri çözümleyin ve kanıtları bir .bigtext-case içinde toplayıp Markdown olay raporu dışa aktarın."
+        ],
+        [
+            "YZ aracıları için sınırlı bir geçit",
+            "verilume-cli mcp yerel stdio üzerinden salt okunur araçlar sunar: kök dizin sınırı, redaksiyon, sonuç sınırları ve yeni bir dosyaya açıkça izin verilmedikçe yazma aracı yok."
+        ],
+        [
+            "50 GB dosyalar ve günlük dosyalar için tam düzenleyici",
+            "Küçük dosyalar anında açılır, 10–50 GB dosyalar akıcı kalır: piece-table düzenleme, 4 GB/s arama, düzenli ifadeyle Tümünü Değiştir, çoklu imleç, sütun modu, sıralama, sözdizimi renklendirme, diff, hex görünümü ve makrolar — salt okunur bir görüntüleyici değil, gerçek bir düzenleyici."
+        ],
+        [
+            "Güvenli kayıt ve çökme kurtarma",
+            "Kayıtlar geçici bir dosyaya akıtılır, fsync yapılır ve özgün dosya atomik olarak değiştirilir. İsteğe bağlı .bak yedekleri ve kurtarma günlüğü, çökme veya elektrik kesintisinden sonra kaydedilmemiş düzenlemeleri korur."
+        ],
+        [
+            "Yapılandırılmış tablolar ve SQL dökümleri",
+            "CSV/TSV dosyalarını tablo olarak açın: yerinde düzenleme, istatistik, pivot ve birleştirme. Bir veritabanını geri yüklemeden mysqldump, pg_dump veya SQLite dökümlerinden tabloları çıkarın."
+        ],
+        [
+            "Markdown incelemesi ve raporlar",
+            "Markdown'ı kaynağın yanında önizleyin, vurgulayın; arama sonuçlarını, günlük karşılaştırmalarını, tabloları ve inceleme vakalarını inceleme ve devir için Markdown'a dönüştürün."
+        ],
+        [
+            "İsteğe bağlı YZ, varsayılan olarak kapalı",
+            "Ctrl+K bir isteği yerel Verilume adımlarına dönüştürür. Model kısa bir dosya profili ve kısa adım sonuçları alır, asla tüm dosyayı almaz. Bulut API'si ya da yerel Ollama, LM Studio veya llama.cpp kullanın."
+        ],
+        [
+            "Paylaşmadan önce redakte edin",
+            "Share safely ve verilume-cli redact belirteçleri, parolaları, çerezleri, API anahtarlarını ve e-posta adreslerini gizler; makineden çıkanı tam olarak önizler."
+        ],
+        [
+            "Community ve Pro sürümleri",
+            "Bu depodaki Community Edition ücretsizdir ve MIT lisanslıdır. Pro; panolar, kampanya mutabakatı, CI doğrulaması ve MCP onayları için özel bir Quality & Repair Studio'dur."
+        ]
     ],
     "gallery_h2": "Tezgâha bir bakış",
     "gallery": {

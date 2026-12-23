@@ -1,7 +1,7 @@
 {
   "name": "Verilume",
   "short_name": "Verilume",
-  "description": "Verilume is a local-first workbench for checking and repairing huge datasets and logs with an audit ledger, a full editor for 1\u201350 GB files, log forensics and a read-only MCP gateway for AI agents. Built on BigText with thanks.",
+  "description": "Verilume is a local-first desktop editor for 1\u201350 GB text and log files, with auditable record-keyed data repair, an append-only audit ledger, log forensics and a read-only MCP gateway for AI agents. Built on BigText with thanks.",
   "start_url": "/Verilume/",
   "display": "browser",
   "background_color": "#0b0f17",

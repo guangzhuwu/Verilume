@@ -1,6 +1,6 @@
-# Verilume — auditable data repair workbench and huge-file editor
+# Verilume — 50 GB huge-file editor and auditable data workbench
 
-**Local-first data quality, provable repair and large-file work for AI-era artifacts.**
+**A local-first, full desktop editor for files up to 50 GB — with auditable data repair, log forensics and a bounded local MCP gateway.**
 
 [![build](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml/badge.svg)](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/guangzhuwu/Verilume?sort=semver)](https://github.com/guangzhuwu/Verilume/releases/latest)
@@ -9,11 +9,11 @@
 
 **Language:** English · [简体中文](README.zh.md)
 
-Verilume is a local-first desktop and command-line workbench for **checking, repairing and
-proving the state of large datasets, logs and AI-era artifacts**. It combines a serious editor
-for files from megabytes to 50 GB with a record-level repair workflow, an append-only audit
-ledger, log investigation tools and a read-only MCP gateway for AI agents. Everything runs on
-your machine; no upload is required.
+Verilume is a local-first desktop and command-line **huge-file editor** for text and log files
+from megabytes to 50 GB. It combines a serious editor — piece-table editing, 4 GB/s search,
+atomic saves and a full desktop workspace — with a record-level repair workflow, an append-only
+audit ledger, log investigation tools and a read-only MCP gateway for AI agents. Everything runs
+on your machine; no upload is required.
 
 The **Community Edition** in this repository is MIT-licensed open source, built on
 [BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev. For the exact boundary between
@@ -28,20 +28,20 @@ the inherited foundation and Verilume's own direction, see
 
 | | |
 |---|---|
-| **What it is** | A local workbench that inspects, repairs and audits huge structured files, logs and reports — and is also a full editor for giant files |
-| **Core loop** | Check → compare → repair by key → audit in a ledger → verify, revert or replay → share or serve to an agent |
+| **What it is** | A full local-first editor for giant files (1–50 GB) that also inspects, repairs and audits huge structured data, logs and reports |
+| **Core loop** | Open and edit → check → compare → repair by key → audit in a ledger → verify, revert or replay → share or serve to an agent |
 | **Foundation** | [BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev and contributors (MIT) |
 | **Editions** | Community (this repository, MIT), Pro (private `guangzhuwu/verilume-pro`), Team / Enterprise (planned) |
 | **Current state** | 0.26.0 source; no Verilume binary release yet |
 
 ## Four outcomes Verilume is built for
 
-### 1. Clean and repair AI-era datasets with evidence
+### 1. Edit massive files like a desktop editor should
 
-Training sets, evaluation corpora, model transcripts and exports are big, irregular and often
-private. Verilume checks their structure, finds drift, repairs records selectively by key, and
-keeps proof of every change. Untouched bytes stay untouched, and every write can be verified,
-reverted, replayed or compared against later file versions.
+Verilume is a full text editor first, not a read-only viewer. It gives UltraEdit and EmEditor
+users the editing, search, text-processing and code features they expect on small files and on
+files far larger than RAM alike. Safe atomic saves, multi-cursor editing, regex replace,
+bulk text operations, syntax highlighting, diff, hex view, tables and scripts are all built in.
 
 ### 2. Investigate giant logs without shipping them away
 
@@ -51,12 +51,12 @@ distributed traces, and assemble an investigation case with notes and excerpts. 
 SSH, `https://`, `s3://`, compressed archives, containers, Kubernetes and systemd are all local
 workflows — nothing has to leave your machine first.
 
-### 3. Edit massive files like a desktop editor should
+### 3. Clean and repair AI-era datasets with evidence
 
-Verilume is a full text editor, not a read-only viewer. It gives UltraEdit and EmEditor refugees
-the editing, search, text-processing and code features they expect, while staying responsive on
-files far larger than RAM. Safe atomic saves, multi-cursor editing, regex replace, bulk text
-operations, syntax highlighting, diff, hex view, tables and scripts are all built in.
+Training sets, evaluation corpora, model transcripts and exports are big, irregular and often
+private. Verilume checks their structure, finds drift, repairs records selectively by key, and
+keeps proof of every change. Untouched bytes stay untouched, and every write can be verified,
+reverted, replayed or compared against later file versions.
 
 ### 4. Give AI agents a bounded local view
 
@@ -92,9 +92,9 @@ refuses ambiguous or conflicting patches, and is idempotent. `ledger --merge` fo
 rounds; `redact` and **Share safely** hide tokens, passwords, cookies, API keys and e-mail
 addresses before sharing.
 
-## For UltraEdit and EmEditor users
+## For UltraEdit, EmEditor and everyday editor users
 
-Verilume is a capable daily driver for huge-file editing, not just a repair utility.
+Verilume is a capable daily driver for huge files and ordinary ones — not just a repair utility. Small files open instantly with the same full editor, search, Markdown, table, diff, hex and macro toolset; files up to 50 GB stay responsive.
 
 **Editing and safe saves.** Piece-table editing over the memory-mapped file, undo/redo,
 cut/copy/paste, duplicate/move/delete line, auto-indent and zero-copy multi-line selections.

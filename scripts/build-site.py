@@ -93,7 +93,14 @@ for _code, _m in {
     "en": site_v_en, "ru": site_v_ru, "uz": site_v_uz, "zh": site_v_zh,
     "es": site_v_es, "pt": site_v_pt, "de": site_v_de, "tr": site_v_tr,
 }.items():
-    T[_code] = _m.T
+    _copy = dict(_m.T)
+    # Editor first: source translations stay in workflow order; the page surfaces
+    # the full-editor feature first and the huge-file audience first.
+    _f = list(_copy["features"])
+    _copy["features"] = [_f[5]] + _f[:5] + _f[6:]
+    _a = list(_copy["audience"])
+    _copy["audience"] = [_a[3], _a[4]] + _a[:3]
+    T[_code] = _copy
 
 # Every language has every text, with lists as long as the English ones.
 for _l in LANGS:
