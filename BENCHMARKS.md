@@ -229,6 +229,12 @@ Apple M5 with 16 GB of RAM, file in the OS cache, Verilume 0.27.0, 24 December 2
 A machine class with no committed baseline fails the job with the file to commit rather than passing
 quietly: a budget nobody can read is not a budget.
 
+Only `desktop-macos-arm64` has a committed baseline today, and the CI half of the two statements
+above is what `scripts/bench.sh` proves on that machine rather than what a runner has yet proved
+here: no push to `main` has started the `build` workflow on this repository, whose runs so far are
+manual dispatches, so until that changes a regression is stopped by the local script and by the
+weekly and tag runs, not by a pull request.
+
 One failure deserves a re-run instead of a wider budget: a `*_max_ms` on a desktop. Four quiet runs
 of the judged set put `goto_after_max_ms` at 0.287–0.423 ms, and the same set run while a build was
 live reported 2.712 ms — one frame, no other number moved. The budget is 2× the baseline precisely
