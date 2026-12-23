@@ -107,9 +107,9 @@ const WRITE: [&str; 6] = [
 
 /// The placeholders in a synopsis that stand for something on disk, which is what a root is
 /// compared against. Anything else a command asks for is text — a pattern, a column, a time.
-const PATHS: [&str; 17] = [
+const PATHS: [&str; 18] = [
     "FILE", "FILES", "OUT", "DIR", "A", "B", "PATH", "FOLDER", "TARGET", "TARGETS", "LEFT",
-    "RIGHT", "BEFORE", "AFTER", "LEDGER", "PATCH", "CASE",
+    "RIGHT", "BEFORE", "AFTER", "LEDGER", "PATCH", "CASE", "INDEX",
 ];
 
 /// How much of a command's own error text is passed back beside the result.

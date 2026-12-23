@@ -695,6 +695,20 @@ keyboard shortcuts.
   `--put-in`, `--prefix`, `--suffix`, `--case`, `--number START[,STEP[,WIDTH]]`, over the names given or
   every file of `-r DIR` that fits `--names` — and it answers with the plan, reasons and all, until
   `--apply` is what says write; `--csv` gives one row per name as `path,new,why`.
+- **Workspace / Corpus index and parallel search** (CLI): `verilume-cli workspace index DIR --out INDEX`
+  writes a persistent JSON Lines manifest of a folder with many small files — a header record naming the
+  root, then `{path, size, mtime}` records in deterministic order, up to 1,000,000 files by default.
+  Hidden folders are skipped unless `--hidden`; `--names` and `--except` use the same masks as `grep -r`;
+  the manifest is written atomically, skips `.bigtext.tmp` files and never indexes the destination manifest
+  itself. `verilume-cli workspace search INDEX PATTERN [-i] [-w] [-E] [--jobs N] [--limit N]
+  [--max-file SIZE] [--json]` searches the manifest's files with a fixed worker pool (default available
+  CPUs, at most 16), prints results in manifest order as `file:line:text` or `{file, line, offset, text}`
+  records, and reports missing, binary, unreadable, over-limit and changed-since-index files on stderr;
+  exit code 0 means a match, 1 no match, 2 an error. `verilume-cli workspace stats INDEX [--json]`
+  reports file count, bytes and the extension breakdown. The existing `replace -r`, `diff-dir`, `dupes`
+  and `rename -r` tools cover batch operations over the same folders. **Status:** this is the shipped
+  CLI MVP of Workspace / Corpus mode; a unified GUI workspace view and batch audit workflow are roadmap
+  work.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other
@@ -1646,3 +1660,7 @@ keyboard shortcuts.
   difference; astronomically unlikely) and re-synchronises within 4,096 lines / 16 MB. It
   reads the whole document again however small the edit, and a comparison does not follow
   later edits (the panel says when it is outdated).
+- Workspace / Corpus mode is CLI-first: the manifest, parallel search and stats commands are available
+  today, while a unified GUI workspace view and batch audit workflow over the manifest are not yet
+  implemented. `workspace index` caps at 1,000,000 files by default and reports when the cap is reached;
+  `workspace search` is read-only and does not apply replacements.

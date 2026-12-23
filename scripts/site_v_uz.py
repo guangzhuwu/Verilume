@@ -1,14 +1,14 @@
 """Verilume homepage texts in Uzbek (see build-site.py)."""
 
 T = {
-    "title": "Verilume — ulkan va kundalik fayllar uchun yaxshiroq muharrir, isbotlanadigan ma'lumot tuzatish bilan",
-    "description": "Verilume — BigText asosida qurilgan, 1–50 GB fayllar va kundalik matn, Markdown, JSON, CSV va kod fayllari uchun yaxshiroq muharrir; ustiga kalit bo'yicha isbotlanadigan tuzatish, audit jurnali, log forensikasi va AI agentlari uchun faqat o'qish MCP shlyuzi qo'shilgan.",
-    "og_title": "Verilume — ulkan va kundalik fayllar uchun yaxshiroq muharrir va isbotlanadigan tuzatish",
+    "title": "Verilume — ulkan fayllar va ko'p sonli kichik fayllar uchun qulay muharrir, isbotlanadigan ma'lumot tuzatish bilan",
+    "description": "Verilume — BigText asosida qurilgan mahalliy ish stoli muharriri va skript CLI: 1–50 GB fayllar, kundalik matn va ko'p sonli kichik fayllar ish maydonlari uchun qulay muharrir; kalit bo'yicha isbotlanadigan tuzatish, audit jurnali, log forensikasi va AI agentlari uchun faqat o'qish MCP shlyuzi bilan.",
+    "og_title": "Verilume — ulkan fayllar va ko'p sonli kichik fayllar uchun qulay muharrir, isbotlanadigan tuzatish bilan",
     "skip": "Asosiy mazmunga o'tish",
     "nav": ["Ish jarayonlari", "Dvigatel", "Boshlash", "Savollar"],
-    "h1": "Avval ulkan va kundalik fayllar uchun yaxshiroq muharrir — keyin isbotlanadigan ma'lumot tuzatish.",
-    "sub": "Verilume BigText muharrir asosidan boshlanadi va uni 1–50 GB fayllar hamda kundalik matn, Markdown, JSON, CSV va kod fayllari uchun yaxshilaydi. Muharrir ustiga kalit bo'yicha tuzatish, audit jurnali, log forensikasi va AI agentlari uchun chegaralangan MCP shlyuzi qo'shiladi. Bepul va ochiq kodli, Windows, Linux va macOS uchun.",
-    "lead": "Verilume avvalo BigText asosida yaxshilangan ish stoli muharriri: 10–50 GB fayllarda tez, kichik fayllarda darhol ochiladi va ko'p kursor, regex almashtirish, Markdown ko'rinishi, jadvallar, diff, hex ko'rinish va makrolar bilan to'liq. Keyin Verilume'ning o'z ishi keladi — kalit bo'yicha isbotlanadigan tuzatish, faqat qo'shiladigan audit jurnali, sxema siljishini tekshirish, log tekshiruv ishlari va agentlar uchun tozalangan faqat o'qish MCP shlyuzi. Siz aytmasangiz, fayllar kompyuteringizda qoladi.",
+    "h1": "Ulkan fayllar va ko'p sonli kichik fayllar uchun qulay, isbotlanadigan ma'lumot tuzatishli muharrir.",
+    "sub": "Verilume BigText'ning ulkan fayl dvigatelini 1–50 GB fayllar, kundalik matn, Markdown, JSON, CSV va kod uchun rivojlantiradi va ko'p sonli kichik fayllar papkalari uchun Workspace / Corpus rejimini qo'shadi: doimiy manifest, parallel korpus qidiruvi, statistika va ko'p faylli amallar. Kalit bo'yicha tuzatish, audit jurnallari, log forensikasi va AI agentlari uchun chegaralangan MCP shlyuzi o'z ichiga oladi. Bepul va ochiq kodli, Windows, Linux va macOS uchun.",
+    "lead": "Verilume mahalliy fayllar uchun to'liq muharrir va isbotlanadigan ma'lumot tuzatish ish stolidir: 10–50 GB fayllar silliq qoladi, kichik fayllar darhol ochiladi, Workspace / Corpus vositalari esa kichik fayllar solingan katta papkalarni indekslaydi, parallel qidiradi, papkalarni solishtiradi, dublikatlarni topadi va to'plamda nomlaydi. Ichida kalit bo'yicha isbotlanadigan tuzatish, faqat qo'shiladigan audit jurnali, sxema siljishi tekshiruvlari, log tekshiruv ishlari va agentlar uchun tozalangan faqat o'qish MCP shlyuzi bor. Siz aytmasangiz, fayllar kompyuteringizda qoladi.",
     "cta": "Boshlash",
     "cta2": "GitHub'da manba kodi",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · BigText asosida, minnatdorchilik bilan",
@@ -35,16 +35,16 @@ T = {
             "Bir necha GB loglarni mahalliy tekshiring, vaqt oralig'larini solishtiring, ish fayllarini yig'ing va faqat tozalangan xulosalarni ulashing."
         ],
         [
-            "Ma'lumot muhandislari va ulkan fayl muharrirlari",
-            "10–50 GB fayllarni kutmasdan oching, qidiring va tahrirlang; UltraEdit yoki EmEditor ish jarayonlarini bepul ochiq kodli muharrir bilan almashtiring."
+            "Ma'lumot muhandislari, ulkan fayl va korpus foydalanuvchilari",
+            "10–50 GB fayllarni kutmasdan oching, qidiring va tahrirlang yoki ko'p sonli kichik fayllar papkalarini indekslab qidiring; UltraEdit yoki EmEditor ish jarayonlarini bepul ochiq kodli muharrir bilan almashtiring."
         ],
         [
-            "Kundalik muharrir foydalanuvchilari",
-            "Oddiy matn, Markdown, JSON, CSV va kod fayllari ham qulay: ko'p kursor, regex almashtirish, sintaksis ajratish, Markdown ko'rinishi, diff, hex ko'rinish, makrolar va ish maydoni — og'ir vositalarni kutmasdan."
+            "Kundalik muharrir foydalanuvchilari va kichik fayl jamoalari",
+            "Oddiy matn, Markdown, JSON, CSV va kod fayllari ham qulay: ko'p kursor, regex almashtirish, sintaksis ajratish, Markdown ko'rinishi, diff, hex ko'rinish, makrolar va ish maydoni; qo'shimcha ravishda ko'p kichik fayllarda to'plamli solishtirish, dublikat topish, nomlash va almashtirish."
         ]
     ],
     "features_h2": "Verilume ish stoliga nima qo'shadi",
-    "features_intro": "1–50 GB fayllar uchun to'liq ish stoli muharriri, ustiga mahalliy ma'lumot sifati va tuzatish jarayoni qurilgan — shunchaki nomi o'zgartirilgan matn muharriri emas.",
+    "features_intro": "1–50 GB fayllar, ko'p sonli kichik fayllar ish maydonlari va isbotlanadigan ma'lumot tuzatish uchun to'liq ish stoli muharriri va mahalliy ish stoli — shunchaki nomi o'zgartirilgan matn muharriri emas.",
     "features": [
         [
             "Kalit bo'yicha isbotlanadigan tuzatish",
@@ -67,8 +67,8 @@ T = {
             "verilume-cli mcp mahalliy stdio orqali faqat o'qish vositalarini taqdim etadi: ildiz papkasi chegarasi, tozalash, natija limiti va yangi faylga yozishga aniq ruxsat berilmaguncha yozish vositalari yo'q."
         ],
         [
-            "50 GB va kundalik fayllar uchun to'liq muharrir",
-            "Kichik fayllar darhol ochiladi, 10–50 GB fayllar esa silliq qoladi: piece-table tahrirlash, 4 GB/s qidiruv, regex bilan hammasini almashtirish, ko'p kursor, ustun rejimi, saralash, sintaksis ajratish, diff, hex ko'rinish va makrolar — faqat o'qish emas, haqiqiy muharrir."
+            "Ulkan fayllar va ko'p sonli kichik fayllar uchun to'liq muharrir",
+            "Kichik fayllar darhol ochiladi, 10–50 GB fayllar esa silliq qoladi: piece-table tahrirlash, 4 GB/s qidiruv, regex bilan hammasini almashtirish, ko'p kursor, ustun rejimi, saralash, sintaksis ajratish, diff, hex ko'rinish va makrolar. workspace index / search / stats ko'p sonli kichik fayllar papkalariga doimiy manifest, chegaralangan parallel korpus qidiruvi va xulosa statistikasini qo'shadi; yonida to'plamli almashtirish, papka solishtiruvi, dublikat topish va nomlash."
         ],
         [
             "Xavfsiz saqlash va qulashdan tiklanish",
@@ -161,14 +161,15 @@ T = {
          "qobig'i, buyruqlar karkasi va muharrir asosining katta qismini beradi. Verilume o'z mahsulot yo'nalishiga "
          "ega mustaqil fork; BigText github.com/Erkinbek/bigtext da alohida loyiha sifatida qoladi."),
         ("Verilume BigText'dan qanday farq qiladi?",
-         "Verilume ulkan fayl muharriri va log ko'rishni asos sifatida saqlaydi va kalit bo'yicha tuzatish, "
+         "Verilume ulkan fayl muharriri va log ko'rishni asos sifatida saqlaydi va ko'p sonli kichik fayllar uchun "
+         "Workspace / Corpus rejimi (doimiy manifest, parallel qidiruv va statistika), kalit bo'yicha tuzatish, "
          "tekshirish/qaytarish/qayta ijro etish bilan faqat qo'shiladigan jurnal, sxema va shakl tekshiruvlari, "
-         "faqat o'qish MCP shlyuzi, tekshiruv ishlari, Markdown hisobotlari hamda AI davri ma'lumot sifatiга "
+         "faqat o'qish MCP shlyuzi, tekshiruv ishlari, Markdown hisobotlari hamda AI davri ma'lumot sifatiga "
          "qaratilgan roadmap qo'shadi. Bu BigText'ning nomi o'zgartirilgan nusxasi emas."),
         ("Verilume kimlar uchun?",
          "AI ma'lumot va baholash jamoalari, ma'lumot xizmatlari va belgilash jamoalari, SRE va hodisa javobi "
-         "mutaxassislari, ma'lumot muhandislari hamda 10–50 GB fayllar uchun to'liq va tez muharrir kerak bo'lgan "
-         "har bir kishi uchun."),
+         "mutaxassislari, ma'lumot muhandislari, ko'p sonli kichik fayllar jamoalari hamda 10–50 GB fayllar uchun "
+         "to'liq va tez muharrir kerak bo'lgan har bir kishi uchun."),
         ("Isbotlanadigan tuzatish qanday ishlaydi?",
          "validate, schema, shapediff va keydiff muammolarni topadi va patchni yaratadi. repair ularni maqsadli "
          "yozuvlarga qo'llaydi, boshqa baytlarni qayta yozmaydi. Jurnal eski qiymatlarni saqlaydi, shuning uchun "

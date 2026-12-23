@@ -1,14 +1,14 @@
 """Verilume homepage texts in Portuguese (see build-site.py)."""
 
 T = {
-    "title": "Verilume — um editor melhor para arquivos gigantes e do dia a dia, com reparo auditável de dados",
-    "description": "O Verilume é um editor melhor para arquivos de 1–50 GB e arquivos cotidianos de texto, Markdown, JSON, CSV e código, construído sobre o BigText, com reparo auditável por chave de registro, livro de auditoria, perícia de logs e um gateway MCP somente leitura para agentes de IA.",
-    "og_title": "Verilume — um editor melhor para arquivos gigantes e do dia a dia com reparo auditável",
+    "title": "Verilume — um editor fácil de usar para arquivos gigantes e coleções enormes de arquivos pequenos, com reparo auditável de dados",
+    "description": "O Verilume é um editor de desktop local-first e CLI com scripts construído sobre o BigText: um editor fácil de usar para arquivos de 1–50 GB, texto do dia a dia e áreas de trabalho com muitos arquivos pequenos, com reparo auditável por chave de registro, livro de auditoria, perícia de logs e um gateway MCP somente leitura para agentes de IA.",
+    "og_title": "Verilume — um editor fácil de usar para arquivos gigantes e coleções enormes de arquivos pequenos com reparo auditável",
     "skip": "Ir para o conteúdo",
     "nav": ["Fluxos de trabalho", "Motor", "Começar", "Perguntas"],
-    "h1": "Primeiro, um editor melhor para arquivos gigantes e do dia a dia; depois, reparo auditável de dados.",
-    "sub": "O Verilume parte da base do editor BigText e a melhora para arquivos de 1–50 GB e para texto, Markdown, JSON, CSV e código do dia a dia. Sobre esse editor, adiciona reparo por chave de registro, livros de auditoria, perícia de logs e um gateway MCP limitado para agentes de IA. Gratuito e de código aberto, para Windows, Linux e macOS.",
-    "lead": "O Verilume é, antes de tudo, um editor de desktop melhor construído sobre o BigText: rápido em arquivos de 10–50 GB, instantâneo nos pequenos e completo com multicursor, Substituir tudo com regex, pré-visualização de Markdown, tabelas, diff, visão hexadecimal e macros. Depois vem o trabalho próprio do Verilume: reparo auditável por chave de registro, um livro de auditoria somente adição, verificações de desvio de esquema, casos de investigação de logs e um gateway MCP somente leitura e redigido para agentes. Seus arquivos permanecem na sua máquina, a menos que você peça o contrário.",
+    "h1": "Um editor fácil de usar para arquivos gigantes e coleções enormes de arquivos pequenos, com reparo auditável de dados.",
+    "sub": "O Verilume parte do motor de arquivos gigantes do BigText para arquivos de 1–50 GB, texto, Markdown, JSON, CSV e código do dia a dia, e adiciona o modo Workspace / Corpus para pastas com muitos arquivos pequenos: um manifesto persistente, busca paralela no corpus, estatísticas e operações em vários arquivos. Inclui reparo por chave de registro, livros de auditoria, perícia de logs e um gateway MCP limitado para agentes de IA. Gratuito e de código aberto, para Windows, Linux e macOS.",
+    "lead": "O Verilume é um editor completo e uma bancada de reparo auditável para arquivos locais: arquivos de 10–50 GB continuam responsivos, arquivos pequenos abrem na hora e as ferramentas Workspace / Corpus indexam grandes pastas de arquivos pequenos, pesquisam em paralelo, comparam pastas, encontram duplicados e renomeiam em lote. Traz reparo auditável por chave de registro, um livro de auditoria somente adição, verificações de desvio de esquema, casos de investigação de logs e um gateway MCP somente leitura e redigido para agentes. Seus arquivos permanecem na sua máquina, a menos que você peça o contrário.",
     "cta": "Começar",
     "cta2": "Código-fonte no GitHub",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Construído sobre o BigText com agradecimento",
@@ -35,16 +35,16 @@ T = {
             "Investigue logs de vários GB localmente, compare intervalos de tempo, reúna arquivos de caso e compartilhe apenas achados redigidos."
         ],
         [
-            "Engenheiros de dados e editores de arquivos gigantes",
-            "Abra, pesquise e edite arquivos de 10–50 GB sem esperar; substitua fluxos do UltraEdit ou EmEditor por um editor gratuito e de código aberto."
+            "Engenheiros de dados, usuários de arquivos gigantes e corpus",
+            "Abra, pesquise e edite arquivos de 10–50 GB sem esperar, ou indexe e pesquise pastas com muitos arquivos pequenos; substitua fluxos do UltraEdit ou EmEditor por um editor gratuito e de código aberto."
         ],
         [
-            "Usuários de editor no dia a dia",
-            "Arquivos pequenos também ficam práticos: multicursor, Substituir tudo com regex, realce de sintaxe, pré-visualização de Markdown, diff, visão hexadecimal, macros e área de trabalho — sem esperar ferramentas pesadas."
+            "Usuários de editor no dia a dia e equipes de arquivos pequenos",
+            "Arquivos pequenos também ficam práticos: multicursor, Substituir tudo com regex, realce de sintaxe, pré-visualização de Markdown, diff, visão hexadecimal, macros e área de trabalho; além disso, comparação, busca de duplicados, renomeação e substituição em lote em muitos arquivos pequenos."
         ]
     ],
     "features_h2": "O que o Verilume traz para a bancada",
-    "features_intro": "Um editor de desktop completo para arquivos de 1–50 GB, com um fluxo local de qualidade e reparo de dados por cima — não apenas um editor de texto com outro nome.",
+    "features_intro": "Um editor de desktop completo e uma bancada local para arquivos de 1–50 GB, áreas de trabalho com muitos arquivos pequenos e reparo auditável de dados — não apenas um editor de texto com outro nome.",
     "features": [
         [
             "Reparo auditável por chave de registro",
@@ -67,8 +67,8 @@ T = {
             "verilume-cli mcp oferece ferramentas somente leitura via stdio local com confinamento ao diretório raiz, redação, limites de resultados e sem ferramentas de escrita, a menos que um arquivo novo seja explicitamente permitido."
         ],
         [
-            "Um editor completo para arquivos de 50 GB e do dia a dia",
-            "Arquivos pequenos abrem na hora e os de até 50 GB continuam responsivos: edição com piece table, busca a 4 GB/s, Substituir tudo com regex, multicursor, modo coluna, ordenação, realce de sintaxe, diff, visão hexadecimal e macros — um editor de verdade, não um visualizador somente leitura."
+            "Um editor completo para arquivos gigantes e coleções enormes de arquivos pequenos",
+            "Arquivos pequenos abrem na hora e os de 10–50 GB continuam responsivos: edição com piece table, busca a 4 GB/s, Substituir tudo com regex, multicursor, modo coluna, ordenação, realce de sintaxe, diff, visão hexadecimal e macros. workspace index / search / stats adicionam um manifesto persistente, busca paralela limitada no corpus e estatísticas de resumo para pastas com muitos arquivos pequenos, junto com substituição em lote, comparação de pastas, busca de duplicados e renomeação."
         ],
         [
             "Salvamento seguro e recuperação de falhas",
@@ -163,13 +163,15 @@ T = {
          "independente com direção de produto própria; o BigText continua como projeto separado em "
          "github.com/Erkinbek/bigtext."),
         ("Como o Verilume difere do BigText?",
-         "O Verilume mantém o editor de arquivos gigantes e o visualizador de logs como base e adiciona reparo por "
-         "chave de registro, um livro somente adição com verificar/reverter/reproduzir, verificações de esquema e "
-         "forma, um gateway MCP somente leitura, casos de investigação, relatórios Markdown e um roteiro voltado à "
-         "qualidade de dados da era da IA. Não é uma cópia renomeada do BigText."),
+         "O Verilume mantém o editor de arquivos gigantes e o visualizador de logs como base e adiciona o modo "
+         "Workspace / Corpus para muitos arquivos pequenos (manifesto persistente, busca paralela e estatísticas), "
+         "reparo por chave de registro, um livro somente adição com verificar/reverter/reproduzir, verificações de "
+         "esquema e forma, um gateway MCP somente leitura, casos de investigação, relatórios Markdown e um roteiro "
+         "voltado à qualidade de dados da era da IA. Não é uma cópia renomeada do BigText."),
         ("Para quem é o Verilume?",
          "Equipes de dados e avaliação de IA, equipes de serviços de dados e anotação, SRE e resposta a incidentes, "
-         "engenheiros de dados e qualquer pessoa que precise de um editor completo e rápido para arquivos de 10–50 GB."),
+         "engenheiros de dados, equipes que gerenciam grandes coleções de arquivos pequenos e qualquer pessoa que "
+         "precise de um editor completo e rápido para arquivos de 10–50 GB."),
         ("Como funciona o reparo auditável?",
          "validate, schema, shapediff e keydiff encontram problemas e produzem patches. repair os aplica aos "
          "registros alvo sem reescrever bytes não relacionados. O livro registra valores antigos para que você "

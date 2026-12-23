@@ -1,7 +1,7 @@
-# Verilume — 更好用的超大文件与日常文件编辑器，兼具可审计数据修复
+# Verilume — 好用的可审计数据修复的超大文件与海量小文件编辑器
 
-**首先是一套在 BigText 基座上继续改进的超大文件与日常文件编辑器，然后才是本地优先的数据质量、
-可审计修复、日志取证与 MCP 工作台。**
+**在 BigText 基座上打造的好用、快速的海量小文件与超大文件编辑器，兼具可审计数据修复、日志取证与
+面向 AI 代理的有边界 MCP 网关。**
 
 [![build](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml/badge.svg)](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/guangzhuwu/Verilume?sort=semver)](https://github.com/guangzhuwu/Verilume/releases/latest)
@@ -10,13 +10,14 @@
 
 **语言：** [English](README.md) · 简体中文
 
-Verilume 是一款用 Rust 编写的原生桌面应用与可脚本化 CLI，面向从几 KB 到 50 GB 的本地文件。
-它首先是一套更好用的编辑器：小文件即时打开，多 GB 文件无需整体载入内存也能保持响应，编辑、搜索、
-格式处理和代码工作所需工具一应俱全。在编辑器之上，它叠加了面向 AI 时代工作的第二层能力：数据集质量
-检查、按记录键修复、追加式审计台账、结构化数据与日志调查、Markdown 报告，以及面向 AI 代理的有边界
-本地 MCP 网关。一切都在你的机器上运行，无需上传数据。
+Verilume 是一款用 Rust 编写的原生桌面应用与可脚本化 CLI，面向从几 KB 到 50 GB 的本地文件，也面向
+包含数十万个小文件的文件夹。它是一套好用的大文件与海量小文件编辑器：小文件即时打开，多 GB 文件无需
+整体载入内存也能保持响应，编辑、搜索、格式处理和代码工作所需工具一应俱全。在编辑器基座之上，它叠
+加了 Verilume 自己的工作台，面向 AI 时代的数据质量检查、按记录键修复、追加式审计台账、结构化数据与
+日志调查、Markdown 报告，以及面向 AI 代理的有边界本地 MCP 网关。一切都在你的机器上运行，无需上传
+数据。
 
-> **先做好编辑器，再做有证据的数据工作台。**
+> **一套完整的大文件与海量小文件编辑器，加上有证据的数据工作台。**
 
 Verilume 是一个独立分叉，基座来自 Erkin Pardayev 及其贡献者创建的
 [BigText](https://github.com/Erkinbek/bigtext)。本仓库中的**社区版（Community Edition）**采用 MIT
@@ -36,6 +37,7 @@ Verilume 是一个独立分叉，基座来自 Erkin Pardayev 及其贡献者创�
 - [产品模型：两层能力，一个引擎](#产品模型两层能力一个引擎)
 - [适合谁](#适合谁)
 - [编辑器基座](#编辑器基座)
+- [海量小文件（Workspace / Corpus）](#海量小文件workspace--corpus)
 - [Verilume 工作台](#verilume-工作台)
 - [五步完成可审计修复](#五步完成可审计修复)
 - [产品规划、版本划分与发布状态](#产品规划版本划分与发布状态)
@@ -60,20 +62,21 @@ AI 时代催生了一类新的本地工件：数 GB 的日志、训练与评测 
 | 在本地调查日志 | `tail`/`grep` 与终端查看器能力有限；云日志平台昂贵且数据离开本机；备份或归档文件也不方便分析 |
 | 让 AI 代理安全读取本地数据 | 直接交出文件系统或原始文件权限范围过大且风险高；通用 MCP 服务器很少同时具备超大文件分析、根目录限制、脱敏和默认只读 |
 | 日常小文件也要好用 | 一些数据工具不是完整编辑器；一些编辑器对小文件又过于笨重；常用工具分散在多个应用里 |
+| 索引、搜索和修复大量小文件文件夹 | 通用编辑器一次只开一个文件；Shell 循环慢且不一致；脚本需要自己的清单、并行搜索和批量审计工作流 |
 
-Verilume 在一个原生安装包里把这些缝隙连起来。它的底座首先是一套更好用的超大文件与日常文件编辑器；
-在此之上，它构建本地数据工作台，让检查结果可解释、修复可回滚、证据可以安全分享或交给有明确边界的
-代理使用。
+Verilume 在一个原生安装包里把这些缝隙连起来。它的底座是一套好用的大文件与海量小文件编辑器；在此
+之上，它构建本地数据工作台，让检查结果可解释、修复可回滚、证据可以安全分享或交给有明确边界的代理
+使用。
 
 ## 产品模型：两层能力，一个引擎
 
 | 层级 | 产品承诺 | 主要能力 | 使用入口 |
 | --- | --- | --- | --- |
-| **1. 编辑器基座** | 更好用的超大文件与日常文件编辑器 | 1–50 GB 编辑与查看、4 GB/s 搜索、正则与批量编辑、安全原子保存、Markdown 预览、表格、差异比较、十六进制视图、宏、格式与无障碍工作区 | `verilume` GUI、`verilume-cli` |
+| **1. 编辑器基座** | 更好用、更完整的超大文件、日常文件与海量小文件编辑器 | 1–50 GB 编辑与查看、4 GB/s 搜索、正则与批量编辑、安全原子保存、Markdown 预览、表格、差异比较、十六进制视图、宏、格式与无障碍工作区；Workspace / Corpus 清单、并行语料搜索与统计 | `verilume` GUI、`verilume-cli` |
 | **2. Verilume 工作台** | 有证据的本地数据质量、调查与代理接入 | 数据集检查、按记录键修复、追加式审计台账、漂移检测、日志取证与案例、Markdown 报告、脱敏、可选 AI 与有边界的 MCP | `verilume` GUI、`verilume-cli`、`verilume-cli mcp`、可选 AI |
 
-**核心闭环：** 打开与编辑 → 检查 → 对比 → 按键修复 → 写入台账审计 → 校验、回滚或重放 → 分享或安全
-提供给代理。
+**核心闭环：** 打开或建立索引 → 编辑、搜索或查询 → 检查 → 对比 → 按键修复 → 写入台账审计 →
+校验、回滚或重放 → 分享或安全提供给代理。
 
 四条原则塑造产品：
 
@@ -92,6 +95,7 @@ Verilume 在一个原生安装包里把这些缝隙连起来。它的底座首�
 | --- | --- | --- |
 | **日常编辑器用户** | 顺手编辑文本、Markdown、JSON、CSV 和代码文件 | 小文件即时打开，具备多光标、正则替换、语法高亮、Markdown 预览、差异比较、十六进制视图、宏、工作区和九种界面语言 |
 | **UltraEdit、EmEditor 用户** | 每天打开、搜索和编辑远超内存的文件 | 免费 MIT 超大文件编辑器：4 GB/s 搜索、列模式、排序、流式替换、原子保存与崩溃恢复 |
+| **拥有海量小文件集合的团队** | 索引、搜索、比较并批量处理 10 万至 100 万个小文件文件夹 | 持久化 JSON Lines 清单、有界并行搜索、工作区统计、文件夹比较、重复文件检测、批量重命名与替换 |
 | **AI 数据与评测团队** | 校验并修复 JSONL 训练或评测语料 | 结构形状检查、按键差异与补丁、保留无关字节的选择性修复，以及可重复的审计台账 |
 | **数据服务与标注团队** | 交付前审计结果并保留批次来源 | 文件级检查、批次化修复战役、脱敏以及可审阅的 Markdown 证据 |
 | **数据工程师与分析人员** | 不依赖数仓直接查看 CSV、Parquet、Arrow、SQLite 和 SQL 转储 | 本地表格支持编辑、筛选、排序、统计、透视、连接与导出；无需上传或恢复数据库 |
@@ -100,7 +104,7 @@ Verilume 在一个原生安装包里把这些缝隙连起来。它的底座首�
 
 ## 编辑器基座
 
-Verilume 首先是一个完整的文本编辑器，而不是只读查看器，也不是单一的修复工具。小文件即时打开，享有
+Verilume 是一个完整的文本编辑器，而不是只读查看器，也不是单一的修复工具。小文件即时打开，享有
 同样完整的工具集；1–50 GB 文件依然流畅。
 
 ### 规模、编辑与安全保存
@@ -150,6 +154,26 @@ Verilume 首先是一个完整的文本编辑器，而不是只读查看器，�
   ANSI 转义、对选区运行命令或外部工具、打印为 PDF/HTML/文本，以及**安全分享**。
 
 完整快捷键与功能清单见 [FEATURES.md](FEATURES.md) 与 [USAGE.md](USAGE.md)。
+
+## 海量小文件（Workspace / Corpus）
+
+Verilume 把包含 10 万至 100 万个小文件的文件夹当作一等工作区，而不只是一个打开的缓冲区。目前
+Workspace / Corpus 模式以 CLI 为先落地，并延续编辑器的本地、原子和可脚本化原则。
+
+- **持久化清单：** `verilume-cli workspace index DIR --out corpus.workspace.jsonl` 按确定顺序遍历
+  文件夹，记录每个文件的相对路径、大小和修改时间。默认跳过隐藏文件夹（`--hidden` 可包含）；
+  `--names` 与 `--except` 过滤遍历；默认上限 100 万个文件（可用 `--max` 调整）。清单以原子方式
+  写入，且永远不会索引 `.bigtext.tmp` 文件和目标清单自身。
+- **有界并行搜索：** `verilume-cli workspace search corpus.workspace.jsonl PATTERN --jobs 8
+  --limit 1000` 使用固定工作线程池搜索清单中的文件，并按清单顺序输出 `file:line:text` 或 JSON
+  记录。缺失、二进制、不可读、超限和索引后发生变化的文件会在 stderr 报告。退出码：`0` 表示有匹配，
+  `1` 表示无匹配，`2` 表示错误。
+- **语料统计：** `verilume-cli workspace stats corpus.workspace.jsonl` 报告文件数、总字节数和扩展名
+  分布；加 `--json` 便于脚本处理。
+- **跨多文件批量操作：** 现有多个文件工具作用于同一批文件夹：`grep -r`、`replace -r`、`diff-dir`、
+  `dupes`、`rename -r`，以及 MCP 中受根目录限制的文件夹工具。
+- **当前边界：** 清单、并行搜索和统计命令是 Workspace / Corpus 模式已落地的 CLI MVP。统一的 GUI
+  工作区视图以及基于同一清单的批量审计工作流属于路线图；GUI 目前仍按原样编辑单文件与文件夹侧栏。
 
 ## Verilume 工作台
 
@@ -239,13 +263,14 @@ Pro 仓库已用继承的 MIT 基座和针对新增 Pro 代码的独立专有条
 
 | 阶段 | 重点 |
 | --- | --- |
-| **Phase 0 — 验证与打包** | 将 `schema` / `validate` / `shape` / `keydiff` / `repair` / `ledger` / `redact` / MCP 流程打包为「AI Dataset Repair Kit」，发布演示并寻找设计合作伙伴 |
-| **Phase 1 — Pro Workbench MVP** | Quality & Repair Studio 仪表板、异常与漂移列表、补丁预览、应用/撤销/重放、战役对账、报告导出、CI `--verify`、受审计的 MCP 审批 |
+| **Phase 0 — 验证与打包** | 将 `schema` / `validate` / `shape` / `keydiff` / `repair` / `ledger` / `redact` / MCP 流程打包为「AI Dataset Repair Kit」，连同 Workspace / Corpus CLI 一起发布演示并寻找设计合作伙伴 |
+| **Phase 1 — Pro Workbench MVP** | Quality & Repair Studio 仪表板、异常与漂移列表、补丁预览、应用/撤销/重放、战役对账、报告导出、CI `--verify`、受审计的 MCP 审批，以及基于 Workspace / Corpus 清单的统一 GUI 工作区视图与批量审计 |
 | **Phase 2 — 代理层与团队** | 以只读为先的 MCP 网关，支持补丁提案与人工审批、共享规则包、私有/远程网关、SSO 与审计导出 |
 | **Phase 3 — 垂直行业与企业** | 日志/事故取证版本、AI 生成 Markdown 与报告的工件审阅、私有部署与企业治理 |
 
-长期方向是**本地优先、面向 AI 时代产物的数据质量与可审计修复工作台**：编辑器是日常入口，MCP 是代理
-信任层。日志取证是第二垂直方向；Markdown 审阅与报告保留在完整工作流中，而不是作为单独的写作工具赌注。
+长期方向是**本地优先、面向 AI 时代产物的数据质量与可审计修复工作台**：编辑器是日常入口，Workspace /
+Corpus 面向海量小文件集合，MCP 是代理信任层。日志取证是第二垂直方向；Markdown 审阅与报告保留在完整
+工作流中，而不是作为单独的写作工具赌注。
 
 ### 发布状态
 
@@ -291,6 +316,11 @@ verilume-cli mcp --root ./data
 verilume app.log
 verilume-cli gaps app.log --min 30s
 verilume-cli case incident.bigtext-case add app.log:120 --note "timeout began"
+
+# 为小文件语料建立清单、并行搜索并查看统计
+verilume-cli workspace index ./corpus --out corpus.workspace.jsonl
+verilume-cli workspace search corpus.workspace.jsonl "error" -i --jobs 8
+verilume-cli workspace stats corpus.workspace.jsonl --json
 ```
 
 更多命令、快捷键和脚本示例见 [USAGE.md](USAGE.md)；构建说明与架构笔记见
@@ -343,15 +373,20 @@ Notepad++、VS Code 等工具的对比见 [BENCHMARKS.md](BENCHMARKS.md)。
 
 ## 常见问题
 
-**Verilume 只是 BigText 改了个名字吗？** 不是。Verilume 是独立分叉，拥有自己的目标：面向 AI 时代
-产物的可审计数据修复与本地质量工作。它保留 BigText 的超大文件引擎与编辑器基座，并把超大文件与日常
-文件编辑做得更好，同时新增按记录键修复、台账、漂移检查、MCP 网关、日志取证、Markdown 审阅以及独立
-的产品路线图。
+**Verilume 只是 BigText 改了个名字吗？** 不是。Verilume 是独立分叉，拥有自己的目标：一套好用的大文件
+与海量小文件编辑器，加上面向 AI 时代产物的可审计数据修复与本地质量工作。它保留 BigText 的超大文件
+引擎与编辑器基座，改进超大文件与日常文件编辑，新增面向大量小文件文件夹的 Workspace / Corpus 模式、
+按记录键修复、台账、漂移检查、MCP 网关、日志取证、Markdown 审阅以及独立的产品路线图。
 
 **BigText 扮演什么角色，应该感谢谁？** 由 **Erkin Pardayev** 及其贡献者创建的 BigText 是本项目的
 基座：流式引擎、GUI 框架、命令框架以及大量编辑器基础能力来自它。我们真诚感谢他们；BigText 仍是
 [Erkinbek/bigtext](https://github.com/Erkinbek/bigtext) 上的独立项目，Verilume 与其没有隶属或官方
 背书关系。详见[基座、致谢与许可](#基座致谢与许可)。
+
+**Verilume 如何处理包含大量小文件的文件夹？** Workspace / Corpus 模式可用 `workspace index` 建立
+持久化 JSON Lines 清单，用 `workspace search` 并行搜索清单中的文件，用 `workspace stats` 报告文件数、
+字节数和扩展名分布；现有批量工具覆盖文件夹比较、重复文件检测、批量替换和批量重命名。清单、搜索和
+统计命令目前已在 CLI 中可用；统一的 GUI 工作区视图在路线图中。
 
 **哪些免费，哪些属于 Pro？** 本仓库的社区版在 MIT 许可证下免费开源。Pro 是面向工作室流程、团队与
 治理的独立私有产品，不会关闭或移除社区版代码。
@@ -385,7 +420,7 @@ Verilume。BigText 始终是独立项目，欢迎访问、使用并支持
 | | |
 | --- | --- |
 | **继承自 BigText 的基座** | 流式超大文件引擎、内存映射 I/O、高速字面量与正则搜索、GUI 框架、命令框架、基础超大文件编辑器与查看器，以及大部分既有编辑功能 |
-| **Verilume 发展的方向** | 更好用的超大文件与日常文件编辑器、数据质量检查与记录级修复（`validate`、`schema`、`shapediff`、`keydiff`、`repair`、`ledger`）、基于台账的可回滚可验证修改、漂移检测、面向 AI 代理的只读本地 MCP 网关、日志取证与调查案例、Markdown 审阅与报告、可选 AI 助手，以及持续改进的编辑器与日志查看体验 |
+| **Verilume 发展的方向** | 好用的大文件与海量小文件编辑器（Workspace / Corpus 清单、并行搜索与统计）、数据质量检查与记录级修复（`validate`、`schema`、`shapediff`、`keydiff`、`repair`、`ledger`）、基于台账的可回滚可验证修改、漂移检测、面向 AI 代理的只读本地 MCP 网关、日志取证与调查案例、Markdown 审阅与报告、可选 AI 助手，以及持续改进的编辑器与日志查看体验 |
 
 Verilume 社区版由 Verilume contributors 维护：
 

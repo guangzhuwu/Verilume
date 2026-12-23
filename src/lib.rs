@@ -92,4 +92,5 @@ pub mod unified;
 pub mod update;
 pub mod watch;
 pub mod witness;
+pub mod workspace;
 pub mod xml;

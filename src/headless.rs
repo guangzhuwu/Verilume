@@ -269,12 +269,31 @@ COMMAND --help (or -h) prints only that command's part of this help;
         stopped at a limit, found folders deeper than it goes, or could not read
         a name says so on stderr, since what it answered is then a part of the
         folder. Exit code 1 when nothing is a copy of anything.
+  workspace index DIR --out INDEX [--names '*.jsonl;*.md']
+          [--except 'vendor;node_modules'] [--hidden] [--max N]
+        Writes a persistent JSON Lines workspace manifest for DIR: each file's
+        relative path, size and modification time. Hidden folders are left out
+        unless --hidden; --names and --except use the same masks as grep -r.
+        Up to --max files are indexed (1,000,000 by default), and the run says
+        when the cap was reached. The manifest is written atomically and .bigtext.tmp
+        files are never indexed.
+  workspace search INDEX PATTERN [-i] [-w] [-E] [--names LIST]
+          [--except LIST] [--jobs N] [--limit N] [--max-file SIZE] [--json]
+        Searches the files named by a workspace manifest in parallel, with at most
+        --jobs workers (default: available CPUs, at most 16). Results print in
+        manifest order as file:line:text, or with --json as {file, line, offset,
+        text} records. --limit caps matches reported (1000; one file contributes
+        at most that many), and --max-file skips files larger than SIZE. Missing,
+        binary, unreadable and changed-since-index files are counted on stderr.
+        Exit code 0 when something matched, 1 when nothing did, 2 for an error.
+  workspace stats INDEX [--json]
+        Files, bytes and the extension breakdown of a workspace manifest.
   saved [--settings FILE]
         The searches saved in Verilume (the search bar's star menu);
         filter, count and grep --saved NAME run one. Exit code 1 when there
         are none, 2 when FILE is not a Verilume settings file.
   --json on filter, levels, grep, count, stats, replace (with -o or
-    --in-place), repair, ledger, saved, keydiff and csv stats gives one JSON
+    --in-place), repair, ledger, saved, keydiff, csv stats and workspace gives one JSON
     record per line ({file, line, offset, text, context}; replace --in-place
     gives {file, replaced}, and with -r one per file it passed over too);
     errors as {\"error\": …}.
@@ -719,7 +738,7 @@ Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 54] = [
+const COMMANDS: [&str; 55] = [
     "filter",
     "levels",
     "count",
@@ -770,6 +789,7 @@ const COMMANDS: [&str; 54] = [
     "replace",
     "rename",
     "dupes",
+    "workspace",
     "saved",
     "csv",
     "ask",
@@ -3848,6 +3868,256 @@ fn cmd_dupes(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i
         );
     }
     Ok(if r.groups.is_empty() { 1 } else { 0 })
+}
+
+fn cmd_workspace(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let Some((action, rest)) = args.split_first() else {
+        return fail("needs index DIR | search INDEX PATTERN | stats INDEX");
+    };
+    if action == "-h" || action == "--help" {
+        return Err(Fail(HELP.into()));
+    }
+    match action.as_str() {
+        "index" => workspace_index(rest, out, err),
+        "search" => workspace_search(rest, out, err),
+        "stats" => workspace_stats(rest, out),
+        other => fail(format!(
+            "unknown workspace action {other} (index, search, stats)"
+        )),
+    }
+}
+
+fn workspace_index(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &["--hidden"],
+        &["-o", "--out", "--names", "--except", "--max"],
+    )?;
+    let [dir] = &a.rest[..] else {
+        return fail("needs DIR");
+    };
+    let Some(dest) = a.opt(&["-o", "--out"]) else {
+        return fail("needs --out INDEX");
+    };
+    let max = match a.opt(&["--max"]) {
+        Some(t) => match t.parse::<u64>() {
+            Ok(n) if n > 0 => Some(n),
+            _ => return fail(format!("not a count: {t}")),
+        },
+        None => Some(crate::workspace::DEFAULT_MAX_FILES),
+    };
+    let names = crate::find_files::patterns(a.opt(&["--names"]).unwrap_or(""));
+    let except = crate::find_files::patterns(a.opt(&["--except"]).unwrap_or(""));
+    let cancel = CancelToken::new();
+    let opts = crate::workspace::IndexOpts {
+        names: &names,
+        except: &except,
+        hidden: a.flag(&["--hidden"]),
+        max_files: max,
+        cancel: &cancel,
+    };
+    let summary = crate::workspace::write_index(Path::new(dir), Path::new(dest), &opts)
+        .map_err(|e| Fail(format!("{dir}: {e}")))?;
+    for p in summary.unused_except(&except) {
+        let _ = writeln!(
+            err,
+            "verilume workspace: --except '{p}' took nothing away in {dir}"
+        );
+    }
+    if summary.capped {
+        let _ = writeln!(
+            err,
+            "verilume workspace: the index stops at {} files and is partial; raise --max to index more",
+            summary.files
+        );
+    }
+    if json() {
+        writeln!(
+            out,
+            "{}",
+            serde_json::json!({
+                "index": display_path(Path::new(dest)),
+                "root": display_path(&summary.root),
+                "files": summary.files,
+                "bytes": summary.bytes,
+                "excluded": summary.left_out(),
+                "excluded_by_rule": summary.excluded,
+                "unreadable": summary.unreadable,
+                "capped": summary.capped,
+            })
+        )?;
+    } else {
+        writeln!(
+            out,
+            "indexed {} files ({}) under {} -> {}",
+            summary.files,
+            human_bytes(summary.bytes),
+            display_path(&summary.root),
+            display_path(Path::new(dest))
+        )?;
+        if summary.left_out() > 0 {
+            writeln!(out, "left out: {} names by --except", summary.left_out())?;
+        }
+        if summary.unreadable > 0 {
+            writeln!(
+                out,
+                "unreadable: {} names or folders could not be read",
+                summary.unreadable
+            )?;
+        }
+    }
+    Ok(0)
+}
+
+fn workspace_search(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &["-i", "--ignore-case", "-w", "--word", "-E", "--regex"],
+        &["--names", "--except", "--jobs", "--limit", "--max-file"],
+    )?;
+    let [index, pattern] = &a.rest[..] else {
+        return fail("needs INDEX PATTERN");
+    };
+    let jobs = match a.opt(&["--jobs"]) {
+        Some(t) => match t.parse::<usize>() {
+            Ok(n) if (1..=crate::workspace::MAX_JOBS).contains(&n) => n,
+            _ => {
+                return fail(format!(
+                    "not a count of 1 to {}: {t}",
+                    crate::workspace::MAX_JOBS
+                ))
+            }
+        },
+        None => crate::workspace::default_jobs(),
+    };
+    let limit = match a.opt(&["--limit"]) {
+        Some(t) => match t.parse::<usize>() {
+            Ok(n) if n > 0 => n,
+            _ => return fail(format!("not a positive match count: {t}")),
+        },
+        None => crate::workspace::DEFAULT_LIMIT,
+    };
+    let max_file = match a.opt(&["--max-file"]) {
+        Some(t) => Some(parse_size(t).ok_or_else(|| Fail(format!("not a size: {t}")))?),
+        None => None,
+    };
+    let query = Query {
+        pattern: pattern.clone(),
+        regex: a.flag(&["-E", "--regex"]),
+        case_sensitive: !a.flag(&["-i", "--ignore-case"]),
+        whole_word: a.flag(&["-w", "--word"]),
+        dot_all: false,
+    };
+    let opts = crate::workspace::SearchOpts {
+        names: crate::find_files::patterns(a.opt(&["--names"]).unwrap_or("")),
+        except: crate::find_files::patterns(a.opt(&["--except"]).unwrap_or("")),
+        jobs,
+        limit,
+        max_file,
+    };
+    let outcome = crate::workspace::search(Path::new(index), &query, &opts, &CancelToken::new())
+        .map_err(|e| Fail(e.to_string()))?;
+    for hit in &outcome.hits {
+        if json() {
+            writeln!(
+                out,
+                "{}",
+                serde_json::json!({
+                    "file": hit.file,
+                    "line": hit.line,
+                    "offset": hit.offset,
+                    "text": hit.text,
+                })
+            )?;
+        } else {
+            writeln!(out, "{}:{}:{}", hit.file, hit.line, hit.text)?;
+        }
+    }
+    let s = &outcome.summary;
+    let mut notes = Vec::new();
+    if s.stopped_at_limit {
+        notes.push(format!("stopped at --limit {limit}"));
+    }
+    if s.changed > 0 {
+        notes.push(format!("{} changed since the index", s.changed));
+    }
+    if s.skipped_missing > 0 {
+        notes.push(format!("{} missing", s.skipped_missing));
+    }
+    if s.skipped_binary > 0 {
+        notes.push(format!("{} binary", s.skipped_binary));
+    }
+    if s.skipped_large > 0 {
+        notes.push(format!("{} over --max-file", s.skipped_large));
+    }
+    if s.skipped_unreadable > 0 {
+        notes.push(format!("{} unreadable", s.skipped_unreadable));
+    }
+    if let Some(why) = &s.first_error {
+        notes.push(format!("first unreadable: {why}"));
+    }
+    if !notes.is_empty() {
+        let _ = writeln!(err, "verilume workspace: {}", notes.join("; "));
+    }
+    Ok(if outcome.hits.is_empty() { 1 } else { 0 })
+}
+
+fn workspace_stats(args: &[String], out: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &[], &[])?;
+    let [index] = &a.rest[..] else {
+        return fail("needs INDEX");
+    };
+    let st = crate::workspace::stats(Path::new(index), &CancelToken::new())
+        .map_err(|e| Fail(e.to_string()))?;
+    if json() {
+        let extensions: Vec<serde_json::Value> = st
+            .extensions
+            .iter()
+            .map(|e| {
+                serde_json::json!({
+                    "extension": e.extension,
+                    "files": e.files,
+                    "bytes": e.bytes,
+                })
+            })
+            .collect();
+        writeln!(
+            out,
+            "{}",
+            serde_json::json!({
+                "root": display_path(&st.root),
+                "files": st.files,
+                "bytes": st.bytes,
+                "extensions": extensions,
+            })
+        )?;
+    } else {
+        writeln!(
+            out,
+            "{} files, {} under {}",
+            st.files,
+            human_bytes(st.bytes),
+            display_path(&st.root)
+        )?;
+        if !st.extensions.is_empty() {
+            writeln!(out, "extensions:")?;
+            for e in &st.extensions {
+                let label = if e.extension == "(none)" {
+                    "(no extension)".to_string()
+                } else {
+                    format!(".{}", e.extension)
+                };
+                writeln!(
+                    out,
+                    "  {:<14} {:>10} {:>10}",
+                    label,
+                    human_bytes(e.bytes),
+                    e.files
+                )?;
+            }
+        }
+    }
+    Ok(0)
 }
 
 /// The machine's word for a reason a run passed a file over with, for `--json`.
@@ -8803,6 +9073,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             | "ledger"
             | "saved"
             | "csv"
+            | "workspace"
     ) && args.iter().any(|a| a == "--json");
     JSON.with(|j| j.set(json));
     // A refusal of the patch set is told once per run, so the run starts with none told.
@@ -8869,6 +9140,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "transform" => cmd_transform(rest, out),
         "hash" => cmd_hash(rest, out),
         "dupes" => cmd_dupes(rest, out, err),
+        "workspace" => cmd_workspace(rest, out, err),
         "replace" => cmd_replace(rest, out, err),
         "rename" => cmd_rename(rest, out, err),
         "csv" => cmd_csv(rest, out, err),
@@ -17113,6 +17385,95 @@ x,-9
         assert!(run_args(&["count", "--json", "--help"])
             .1
             .starts_with("  count "));
+    }
+
+    #[test]
+    fn workspace_indexes_searches_and_counts_a_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("corpus");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("a.jsonl"), b"{\"msg\":\"needle one\"}\n").unwrap();
+        std::fs::write(root.join("sub/b.md"), b"Needle two\nnothing\n").unwrap();
+        std::fs::write(root.join("sub/c.md"), b"other\n").unwrap();
+        let index = d.path().join("corpus.jsonl");
+        let (root_s, index_s) = (root.to_str().unwrap(), index.to_str().unwrap());
+        let (code, out, err) =
+            run_args(&["workspace", "index", root_s, "--out", index_s, "--json"]);
+        assert_eq!(code, 0, "{err}");
+        let rec: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(rec["files"], 3);
+        assert_eq!(rec["excluded"], 0);
+        assert_eq!(rec["capped"], false);
+        assert!(index.is_file());
+
+        let (code, out, err) = run_args(&["workspace", "search", index_s, "needle", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(err, "");
+        let hits: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["file"], "a.jsonl");
+        assert_eq!(hits[0]["line"], 1);
+        assert_eq!(hits[0]["text"], "{\"msg\":\"needle one\"}");
+
+        let (code, out, err) = run_args(&[
+            "workspace",
+            "search",
+            index_s,
+            "needle",
+            "-i",
+            "--jobs",
+            "2",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out,
+            "a.jsonl:1:{\"msg\":\"needle one\"}\nsub/b.md:1:Needle two\n"
+        );
+
+        let (code, out, err) = run_args(&["workspace", "stats", index_s, "--json"]);
+        assert_eq!(code, 0, "{err}");
+        let st: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(st["files"], 3);
+        assert_eq!(st["bytes"], 46);
+        assert!(st["extensions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["extension"] == "md" && e["files"] == 2));
+
+        // A file removed after the index is reported, and a search with nothing left is exit 1.
+        std::fs::remove_file(root.join("sub/c.md")).unwrap();
+        let (code, out, err) = run_args(&["workspace", "search", index_s, "other"]);
+        assert_eq!(code, 1);
+        assert_eq!(out, "");
+        assert!(err.contains("1 missing"), "{err}");
+
+        // A cap is partial and says so; an unused --except names itself.
+        let (code, _, err) =
+            run_args(&["workspace", "index", root_s, "--out", index_s, "--max", "1"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.contains("partial"), "{err}");
+        let (code, _, err) = run_args(&[
+            "workspace",
+            "index",
+            root_s,
+            "--out",
+            index_s,
+            "--except",
+            "nope*",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.contains("took nothing away"), "{err}");
+        let (code, _, err) =
+            run_args(&["workspace", "index", root_s, "--out", index_s, "--max", "0"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("not a count"), "{err}");
+        let (code, _, err) = run_args(&["workspace", "search", index_s, "x", "--jobs", "999"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("not a count of 1 to"), "{err}");
     }
 
     #[test]
