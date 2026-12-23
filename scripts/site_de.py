@@ -3,21 +3,21 @@
 CODE, NAME, LOCALE = "de", "Deutsch", "de_DE"
 
 T = {
-    "title": "BigText — kostenloser Editor für riesige Text- und Logdateien (1–50+ GB)",
+    "title": "Verilume — kostenloser Editor für riesige Text- und Logdateien (1–50+ GB)",
     "description": "Text- und Logdateien mit 1 GB, 10 GB oder 50 GB öffnen, durchsuchen und bearbeiten, ohne sie in den Speicher zu laden. Eine "
     "kostenlose Open-Source-Alternative zu EmEditor und UltraEdit für Windows, Linux und macOS.",
-    "og_title": "BigText — 50-GB-Textdateien ohne Warten öffnen",
+    "og_title": "Verilume — 50-GB-Textdateien ohne Warten öffnen",
     "skip": "Zum Inhalt springen",
     "nav": ["Funktionen", "Leistung", "Download", "FAQ"],
     "h1": "50-GB-Textdateien ohne Warten öffnen",
     "sub": "Kostenlos und Open Source, für Windows, Linux und macOS. Kein Warten aufs Laden, egal wie groß die Datei ist.",
-    "lead": "BigText ist ein Editor für Logdateien, CSV-Exporte, Datenbank-Dumps und jede andere Datei, die für "
+    "lead": "Verilume ist ein Editor für Logdateien, CSV-Exporte, Datenbank-Dumps und jede andere Datei, die für "
     "gewöhnliche Editoren zu groß ist – und eine kostenlose Alternative zu EmEditor und UltraEdit. Er lädt die Datei "
     "nie vollständig in den Speicher: Ein 10-GB-Log öffnet sich in Millisekunden und braucht etwa 100 MB RAM.",
     "cta": "Kostenlos herunterladen",
     "cta2": "Quellcode auf GitHub",
     "note": "Windows · Linux · macOS · MIT-Lizenz · in Rust geschrieben",
-    "demo_alt": "BigText öffnet eine 50-GB-Logdatei sofort, springt an ihr Ende und in ihre Mitte, durchsucht sie mit "
+    "demo_alt": "Verilume öffnet eine 50-GB-Logdatei sofort, springt an ihr Ende und in ihre Mitte, durchsucht sie mit "
                 "einem regulären Ausdruck, während die Treffer eintreffen, und verfolgt ein wachsendes Log.",
     "stats": [
         ("24 ms", "bis der erste Bildschirm einer 50-GB-Datei gezeichnet ist"),
@@ -60,8 +60,8 @@ T = {
          "Bildlaufleiste sehen, wo sich die Treffer häufen."),
         ("Zu einer Uhrzeit springen", "14:32:05 eingeben und auf der ersten Logzeile mit dieser Zeit landen: Eine "
          "binäre Suche liest wenige hundert Kilobyte eines 50-GB-Logs. Zeilen markieren, um die Zeit zwischen ihnen zu sehen."),
-        ("Komprimierte Logs und Pipes", ".gz- und .zst-Dateien direkt öffnen, einen Befehl in BigText leiten "
-         "(journalctl -f | bigtext -) oder app.log:120 von der Kommandozeile an einer Zeile öffnen."),
+        ("Komprimierte Logs und Pipes", ".gz- und .zst-Dateien direkt öffnen, einen Befehl in Verilume leiten "
+         "(journalctl -f | verilume -) oder app.log:120 von der Kommandozeile an einer Zeile öffnen."),
         ("CSV-Tabellen", "CSV- und TSV-Dateien öffnen sich als Tabelle, die so schnell scrollt wie Text. Nach einer Spalte sortieren, Spaltenstatistiken, nach einer Spalte filtern und Spalten umbenennen, verschieben, exportieren oder löschen. Ein Datensatz mit Zeilenumbrüchen in Anführungszeichen ist eine Zeile. Mit Enter oder einem Doppelklick bearbeiten Sie eine Zelle direkt in der Tabelle, und die Pfeiltasten gehen von Zelle zu Zelle. Eine Leiste über der Tabelle wechselt das Trennzeichen mit einem Klick: Komma, Semikolon, Tabulator, senkrechter Strich oder ein eigenes Zeichen."),
         ("Textwerkzeuge", "Zeilen sortieren, Duplikate entfernen und umkehren, Groß-/Kleinschreibung ändern, Leerraum "
          "entfernen, JSON formatieren oder minimieren und viele Zeilen auf einmal mit einer Spaltenauswahl per Alt+Ziehen "
@@ -73,8 +73,8 @@ T = {
         ("Logs zeitlich nebeneinander", "Mehrere Logs nach Zeitstempel zu einer farbigen Ansicht zusammenführen oder "
          "die offenen Logs ausrichten und gemeinsam nach Zeit scrollen, mit einstellbarer Uhrabweichung. Das Verfolgen "
          "übersteht die Log-Rotation."),
-        ("Ermittlungsfälle", "Datei → Ermittlungsfall… sammelt die Zeilen eines Vorfalls aus mehreren Logs, lokal oder auf Servern, jede mit einer Notiz, in einer .bigtext-case-Datei zum Aufbewahren oder Weitergeben; Strg+Alt+F2 fügt die Zeile mit dem Cursor hinzu. Der Fall speichert, wo jede Zeile steht, ihre Zeit und einen kurzen Auszug, nie die Dateien. Prüfen zeigt, welche Dateien gewachsen sind, sich geändert haben oder ersetzt wurden, Verschobene Zeilen finden findet verschobene Zeilen, und der Fall wird als nach Zeit sortierter Markdown-Bericht gespeichert. bigtext-cli case macht dasselbe in Skripten."),
-        ("Trace-Wasserfall", "Suchen → Trace-Wasserfall… listet die Traces eines OpenTelemetry- (OTLP JSON), Jaeger- oder Zipkin-Exports oder von JSON-Logzeilen mit Trace-IDs und Dauern auf, die langsamsten zuerst, und zeigt einen als Wasserfall: jeder Span unter seinem Eltern-Span, mit einem Balken für seine Laufzeit, Fehler in Rot. Kein Tracing-Server nötig: Ein 400-MB-Export mit einer Million Spans ist in unter einer Sekunde aufgelistet. Ein Klick führt zur Zeile des Spans, und das Log lässt sich auf den Trace filtern. bigtext-cli traces macht dasselbe in Skripten."),
+        ("Ermittlungsfälle", "Datei → Ermittlungsfall… sammelt die Zeilen eines Vorfalls aus mehreren Logs, lokal oder auf Servern, jede mit einer Notiz, in einer .bigtext-case-Datei zum Aufbewahren oder Weitergeben; Strg+Alt+F2 fügt die Zeile mit dem Cursor hinzu. Der Fall speichert, wo jede Zeile steht, ihre Zeit und einen kurzen Auszug, nie die Dateien. Prüfen zeigt, welche Dateien gewachsen sind, sich geändert haben oder ersetzt wurden, Verschobene Zeilen finden findet verschobene Zeilen, und der Fall wird als nach Zeit sortierter Markdown-Bericht gespeichert. verilume-cli case macht dasselbe in Skripten."),
+        ("Trace-Wasserfall", "Suchen → Trace-Wasserfall… listet die Traces eines OpenTelemetry- (OTLP JSON), Jaeger- oder Zipkin-Exports oder von JSON-Logzeilen mit Trace-IDs und Dauern auf, die langsamsten zuerst, und zeigt einen als Wasserfall: jeder Span unter seinem Eltern-Span, mit einem Balken für seine Laufzeit, Fehler in Rot. Kein Tracing-Server nötig: Ein 400-MB-Export mit einer Million Spans ist in unter einer Sekunde aufgelistet. Ein Klick führt zur Zeile des Spans, und das Log lässt sich auf den Trace filtern. verilume-cli traces macht dasselbe in Skripten."),
         ("JSON und XML", "Ein Strukturbereich, der JSON-Pfad der Schreibmarke in der Statusleiste, Falten, JSON Lines "
          "als Tabelle, eine strenge Prüfung, die auf den Fehler zeigt, Umwandlung zwischen JSON, JSON Lines "
          "und logfmt und ein struktureller Vergleich."),
@@ -88,7 +88,7 @@ T = {
          "Entpacken angezeigt werden, direktes Speichern als .gz oder .zst, mehrere Cursor, ein Spalteneditor und "
          "Sortieren, Entdoppeln oder ein beliebiger Befehl für eine Datei jeder Größe."),
         ("In Dateien suchen und Skripte", "Einen ganzen Ordner mit Ergebnissen im Format Datei:Zeile durchsuchen und "
-         "bigtext-cli für count, head, tail, slice, replace, CSV-Werkzeuge und JSON-Ausgabe in Skripten nutzen. "
+         "verilume-cli für count, head, tail, slice, replace, CSV-Werkzeuge und JSON-Ausgabe in Skripten nutzen. "
          "Sitzungen, portabler Modus, und ein zweiter Start öffnet im laufenden Fenster."),
         ("Bequem für alle", "Kontrastreiche und farbenblindsichere Themen, Skalierung der Oberfläche, Unterstützung für "
          "Bildschirmleser, Zen-Modus, ein Spaltenlineal über dem Text, Umbruch an einer Spalte mit Hilfslinie, eine anklickbare Statusleiste, "
@@ -103,10 +103,10 @@ T = {
         ("Container- und Dienst-Logs", "Einen Docker- oder Podman-Container, einen Kubernetes-Pod oder einen systemd-Dienst aus einer Liste wählen, auf diesem Rechner oder auf einem Server über SSH, und sein Log öffnen: die letzten Zeilen oder Minuten, mitverfolgt, während es wächst. Die Neustarts eines Pods werden angezeigt, und auch sein Lauf vor dem letzten Neustart lässt sich öffnen, wo der Fehler eines Absturzes steht."),
         ("Benachrichtigung bei neuen Zeilen", "Einem verfolgten Log einige Muster geben, etwa ERROR oder einen regulären Ausdruck: Jede neue passende Zeile wird am Tab gezählt und mit einer Systembenachrichtigung und einem Ton gemeldet, höchstens einmal alle zehn Sekunden. Unter Windows führt ein Klick auf die Benachrichtigung zur Zeile. Intelligente Benachrichtigungen melden mehr als N Fehler in M Minuten, ein Nachrichtenmuster, das das Log noch nicht hatte, oder eine langsame Anfrage und lassen sich stummschalten."),
         ("Tabellen des SQL-Dumps", "Die Tabellen eines mysqldump-, pg_dump- oder SQLite-Dumps mit ihren Zeilen und Größen: Ein 1-GB-Dump ist in etwa einer Sekunde aufgelistet. Eine Tabelle als Datei speichern, die sich für sich wiederherstellen lässt, oder den Dump in eine Datei je Tabelle aufteilen; in der Reihenfolge ihrer Namen stellen die Dateien die ganze Datenbank wieder her. Die Zeilen einer Tabelle lassen sich ansehen, als Tabelle öffnen oder als CSV oder JSON Lines speichern."),
-        ("Parquet und Arrow", "Eine .parquet-Datei oder eine Arrow-IPC-Datei (Feather v2) öffnet sich ohne Python als schreibgeschützte Tabelle ihrer Zeilen. Datei → Parquet-/Arrow-Dateiinfo… zeigt die Spalten mit Typen, Nullwerten und Min / Max aus dem Footer, die Row Groups und die Metadaten; angehakte Spalten öffnen sich für sich, die ganze Datei als JSON Lines. Gelesen werden nur die gewünschten Spalten, eine Row Group nach der anderen, daher brauchen 10 Millionen Zeilen nur etwa 33 MB Speicher. bigtext-cli parquet macht dasselbe in Skripten."),
-        ("Sicher teilen", "Datei → Sicher teilen… verbirgt Token (Schlüssel von GitHub, AWS, Slack, Stripe und Google auch ohne Namen davor), Passwörter, API-Schlüssel, Cookies, Geheimnisse in URLs und E-Mail-Adressen (auf Wunsch auch IP-Adressen oder eigene Muster) in einer Auswahl oder der ganzen Datei, bevor Sie sie in ein Issue einfügen. Jeder Wert wird zu einer Marke wie <email-3f9a2c>, und eine Vorschau zeigt genau, was geschrieben wird. Die Regeln finden verbreitete Geheimnisse, nicht jedes, also prüfen Sie vor dem Teilen. bigtext-cli redact macht dasselbe in Skripten."),
-        ("Eine Abfrage für jedes Log", "Schalten Sie die Suchleiste auf {}, und die Filteransicht behält nur die Zeilen, die zu einer Abfrage passen, etwa .status >= 500 and .method = POST in einem nginx-Log. Feldabfragen lesen JSON Lines, logfmt und die Spalten von Webserver- und Syslog-Logs, mit or, not, Klammern, in (a, b) und Zeiten wie .time >= 10:00. bigtext-cli query macht dasselbe in Skripten."),
-        ("BigText fragen (optionale KI)", "Drücken Sie Strg+K und fragen Sie in eigenen Worten, etwa „finde alle Fehler“ oder „wann haben die Timeouts angefangen?“. Die KI liest die Datei nie: Sie macht aus der Anfrage BigTexts eigene Schritte (den Level-Filter, „Alle suchen“ mit einem regulären Ausdruck, den sie schreibt, Feldabfragen, das Zeithistogramm, Tabellenbedingungen), die auf Ihrem Rechner laufen, und bekommt nur Zahlen und ein paar Zeilen zurück, sodass eine 50-GB-Datei nicht mehr kostet als eine kleine. Antworten verlinken ihre Zeilen, und eine Änderung an der Datei wartet auf Ihr „Anwenden“. Die AI-Schaltfläche in der Suchleiste schreibt ein Muster aus einer Beschreibung oder aus Beispielzeilen. Aus, bis Sie einen Anbieter wählen: eine Cloud-API (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter und andere) oder ein Modell auf Ihrem eigenen Rechner mit Ollama, LM Studio oder llama.cpp. bigtext-cli ask macht dasselbe in Skripten."),
+        ("Parquet und Arrow", "Eine .parquet-Datei oder eine Arrow-IPC-Datei (Feather v2) öffnet sich ohne Python als schreibgeschützte Tabelle ihrer Zeilen. Datei → Parquet-/Arrow-Dateiinfo… zeigt die Spalten mit Typen, Nullwerten und Min / Max aus dem Footer, die Row Groups und die Metadaten; angehakte Spalten öffnen sich für sich, die ganze Datei als JSON Lines. Gelesen werden nur die gewünschten Spalten, eine Row Group nach der anderen, daher brauchen 10 Millionen Zeilen nur etwa 33 MB Speicher. verilume-cli parquet macht dasselbe in Skripten."),
+        ("Sicher teilen", "Datei → Sicher teilen… verbirgt Token (Schlüssel von GitHub, AWS, Slack, Stripe und Google auch ohne Namen davor), Passwörter, API-Schlüssel, Cookies, Geheimnisse in URLs und E-Mail-Adressen (auf Wunsch auch IP-Adressen oder eigene Muster) in einer Auswahl oder der ganzen Datei, bevor Sie sie in ein Issue einfügen. Jeder Wert wird zu einer Marke wie <email-3f9a2c>, und eine Vorschau zeigt genau, was geschrieben wird. Die Regeln finden verbreitete Geheimnisse, nicht jedes, also prüfen Sie vor dem Teilen. verilume-cli redact macht dasselbe in Skripten."),
+        ("Eine Abfrage für jedes Log", "Schalten Sie die Suchleiste auf {}, und die Filteransicht behält nur die Zeilen, die zu einer Abfrage passen, etwa .status >= 500 and .method = POST in einem nginx-Log. Feldabfragen lesen JSON Lines, logfmt und die Spalten von Webserver- und Syslog-Logs, mit or, not, Klammern, in (a, b) und Zeiten wie .time >= 10:00. verilume-cli query macht dasselbe in Skripten."),
+        ("Verilume fragen (optionale KI)", "Drücken Sie Strg+K und fragen Sie in eigenen Worten, etwa „finde alle Fehler“ oder „wann haben die Timeouts angefangen?“. Die KI liest die Datei nie: Sie macht aus der Anfrage Verilumes eigene Schritte (den Level-Filter, „Alle suchen“ mit einem regulären Ausdruck, den sie schreibt, Feldabfragen, das Zeithistogramm, Tabellenbedingungen), die auf Ihrem Rechner laufen, und bekommt nur Zahlen und ein paar Zeilen zurück, sodass eine 50-GB-Datei nicht mehr kostet als eine kleine. Antworten verlinken ihre Zeilen, und eine Änderung an der Datei wartet auf Ihr „Anwenden“. Die AI-Schaltfläche in der Suchleiste schreibt ein Muster aus einer Beschreibung oder aus Beispielzeilen. Aus, bis Sie einen Anbieter wählen: eine Cloud-API (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter und andere) oder ein Modell auf Ihrem eigenen Rechner mit Ollama, LM Studio oder llama.cpp. verilume-cli ask macht dasselbe in Skripten."),
     ],
     "gallery_h2": "Screenshots",
     "gallery": {
@@ -115,8 +115,8 @@ T = {
         "hex": "Hex-Ansicht mitten in einer 10-GB-Datei, bei Offset 0x140000000.",
         "json": "Helles Thema mit JSON-Hervorhebung, geteilter Ansicht und Lesezeichen.",
     },
-    "how_h2": "Warum BigText schnell bleibt",
-    "how_intro": "Gewöhnliche Editoren lesen die ganze Datei, bevor sie etwas zeigen. BigText liest nur, was auf dem "
+    "how_h2": "Warum Verilume schnell bleibt",
+    "how_intro": "Gewöhnliche Editoren lesen die ganze Datei, bevor sie etwas zeigen. Verilume liest nur, was auf dem "
     "Bildschirm ist, und erledigt alles andere in Hintergrund-Threads, darum antwortet das Fenster in unter 3 ms.",
     "how": [
         ("Speichergemappte Fenster", "Die Datei wird in 256-MB-Fenstern gemappt, und nur die Bytes, die Sie ansehen, werden berührt. Suche, Indizierung und Speichern lesen getrennt als Stream. Unter Linux und macOS liest die Anzeige stattdessen 64-KB-Blöcke, darum kann eine Datei, die gekürzt wird, während sie offen ist, das Programm nicht abstürzen lassen."),
@@ -128,7 +128,7 @@ T = {
          "(ReplaceFileW unter Windows behält Attribute und Berechtigungen)."),
     ],
     "perf_h2": "Gemessene Leistung",
-    "perf_intro": "Ergebnisse der eingebauten Benchmarks von BigText 0.14.0 mit Testdateien von 1 GB, 10 GB und 50 GB "
+    "perf_intro": "Ergebnisse der eingebauten Benchmarks von Verilume 0.14.0 mit Testdateien von 1 GB, 10 GB und 50 GB "
     "unter Windows 11, Dateien im Cache des Betriebssystems. Methode und Rohdaten stehen in BENCHMARKS.md.",
     "perf_cols": ("Aufgabe", "Ergebnis"),
     "perf": [
@@ -141,39 +141,40 @@ T = {
         ("Speicher mit geöffneter 50-GB-Datei", "108 MB"),
         ("Start → erster Frame", "139–157 ms"),
     ],
-    "dl_h2": "BigText herunterladen",
+    "dl_h2": "Verilume herunterladen",
     "dl_intro": "Kostenlos für private und kommerzielle Nutzung. Kein Konto, keine Telemetrie, eine ausführbare Datei.",
+    "dl_pending": "Noch keine veröffentlichte Binärversion. Unten aus dem Quellcode bauen; Installer- und Paketmanager-Links werden nach dem ersten Verilume-Release aktiviert.",
     "dl": [
         ("Windows 10 / 11", "Installer mit „Öffnen mit“ und Kontextmenü im Explorer oder eine portable Version. Die "
          "Programme sind nicht signiert: Wenn SmartScreen fragt, wählen Sie „Weitere Informationen“ → „Trotzdem ausführen“.",
-         [("Installer (.exe)", "bigtext-setup-windows-x64.exe"), ("Portabel (.zip)", "bigtext-windows-x64.zip")]),
+         [("Installer (.exe)", "verilume-setup-windows-x64.exe"), ("Portabel (.zip)", "verilume-windows-x64.zip")]),
         ("Linux x64", "Ein AppImage, das auf den meisten Distributionen läuft, ein .deb-Paket für Debian und Ubuntu, "
          "ein .rpm-Paket für Fedora, RHEL 10 und openSUSE Tumbleweed oder ein portables .tar.gz.",
-         [("AppImage", "bigtext-linux-x64.AppImage"), (".deb", "bigtext-linux-x64.deb"), (".rpm", "bigtext-linux-x64.rpm"), (".tar.gz", "bigtext-linux-x64.tar.gz")]),
-        ("macOS", "BigText.app für Apple Silicon und Intel. Die App ist nicht von Apple notarisiert: beim ersten Start "
-         "Systemeinstellungen → Datenschutz & Sicherheit öffnen und auf „Dennoch öffnen“ klicken (oder xattr -dr com.apple.quarantine /Applications/BigText.app ausführen).",
-         [("Apple Silicon", "bigtext-macos-arm64.app.zip"), ("Intel", "bigtext-macos-x64.app.zip")]),
+         [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb"), (".rpm", "verilume-linux-x64.rpm"), (".tar.gz", "verilume-linux-x64.tar.gz")]),
+        ("macOS", "Verilume.app für Apple Silicon und Intel. Die App ist nicht von Apple notarisiert: beim ersten Start "
+         "Systemeinstellungen → Datenschutz & Sicherheit öffnen und auf „Dennoch öffnen“ klicken (oder xattr -dr com.apple.quarantine /Applications/Verilume.app ausführen).",
+         [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
     ],
     "dl_all": "Alle Releases und Versionshinweise",
     "dl_pm": "Mit einem Paketmanager installieren",
     "dl_pm_scoop": "Windows, mit Scoop:",
     "dl_pm_brew": "macOS und Linux, mit Homebrew: die Kommandozeilen-Version oder die App mit --cask:",
     "dl_pm_aur": "Arch Linux, aus dem AUR mit yay oder einem anderen AUR-Helfer:",
-    "dl_source": "Mit Cargo installieren",
+    "dl_source": "Aus dem Quellcode bauen",
     "dl_source_text": "Rust von rustup.rs installieren, dann ausführen:",
     "dl_source_text2": "Oder aus dem Quellcode bauen:",
     "faq_h2": "Häufige Fragen",
     "faq": [
         ("Wie öffne ich eine 50-GB-Textdatei?",
-         "Installieren Sie BigText und öffnen Sie die Datei mit Datei → Öffnen, per Ziehen auf das Fenster oder per "
-         "Rechtsklick → „Open with BigText“. Der erste Bildschirm ist unabhängig von der Größe nach etwa 25 ms gezeichnet und nach etwa 0,1 s zu sehen (Datei im Cache des Betriebssystems); "
+         "Installieren Sie Verilume und öffnen Sie die Datei mit Datei → Öffnen, per Ziehen auf das Fenster oder per "
+         "Rechtsklick → „Open with Verilume“. Der erste Bildschirm ist unabhängig von der Größe nach etwa 25 ms gezeichnet und nach etwa 0,1 s zu sehen (Datei im Cache des Betriebssystems); "
          "Scrollen und Gehe zu Zeile funktionieren, während der Zeilenindex im Hintergrund entsteht."),
-        ("Ist BigText eine Alternative zu EmEditor oder UltraEdit?",
-         "Für große Dateien ja. Wie diese öffnet BigText Dateien mit mehreren Gigabyte, ohne sie in den Speicher zu "
+        ("Ist Verilume eine Alternative zu EmEditor oder UltraEdit?",
+         "Für große Dateien ja. Wie diese öffnet Verilume Dateien mit mehreren Gigabyte, ohne sie in den Speicher zu "
          "laden, und durchsucht, bearbeitet und speichert sie; anders als diese ist es kostenlos und Open Source. "
          "Makros oder Plug-ins hat es nicht: Seine Stärke sind riesige Dateien, "
          "Logs und Tabellen."),
-        ("Lädt BigText die ganze Datei in den Speicher?",
+        ("Lädt Verilume die ganze Datei in den Speicher?",
          "Nein. Es liest nur den Teil auf dem Bildschirm und streamt alles andere im Hintergrund. Mit einer geöffneten "
          "50-GB-Datei braucht es etwa 108 MB RAM, das meiste davon für die Oberfläche selbst."),
         ("Kann ich sehr große Dateien bearbeiten und speichern?",
@@ -185,15 +186,15 @@ T = {
          "dauert also 2–3 Sekunden. F3 findet den nächsten Treffer sofort, ohne auf eine vollständige Suche zu warten."),
         ("Kann es ein wachsendes Log wie tail -f verfolgen?",
          "Ja. Ansicht → Verfolgen hält die Ansicht am Dateiende und indiziert neue Zeilen, sobald sie ankommen. "
-         "BigText bemerkt auch, wenn sich eine Datei auf der Platte ändert, und bietet an, sie neu zu laden."),
+         "Verilume bemerkt auch, wenn sich eine Datei auf der Platte ändert, und bietet an, sie neu zu laden."),
         ("Kann es eine Datei öffnen, die aus einer einzigen riesigen Zeile besteht, etwa minimiertes JSON?",
          "Ja. Zeilen über 64 KB werden weich umbrochen angezeigt, sodass selbst eine einzige 2-GB-Zeile flüssig scrollt."),
         ("Welche Kodierungen und Zeilenenden werden unterstützt?",
          "UTF-8, UTF-16 LE/BE (mit oder ohne BOM), Windows-1251, Windows-1252 und ISO-8859-1, automatisch erkannt und "
          "über Datei → Mit Kodierung neu öffnen umschaltbar. LF, CRLF, CR und gemischte Zeilenenden werden erkannt und "
          "können beim Speichern umgewandelt werden."),
-        ("Ist BigText kostenlos, und auf welchen Systemen läuft es?",
-         "BigText ist kostenlos und Open Source unter der MIT-Lizenz. Windows 10 und 11 ist die wichtigste, vollständig "
+        ("Ist Verilume kostenlos, und auf welchen Systemen läuft es?",
+         "Verilume ist kostenlos und Open Source unter der MIT-Lizenz. Windows 10 und 11 ist die wichtigste, vollständig "
          "getestete Plattform; Builds für Linux und macOS (Apple Silicon und Intel) werden bei jeder Änderung von der "
          "CI erstellt und getestet."),
     ],
@@ -201,9 +202,9 @@ T = {
     "privacy_items": [
         "Update-Prüfung: nur wenn Sie darum bitten (Hilfe → Nach Updates suchen…) oder einmal täglich, wenn Sie beim "
         "ersten Start automatischen Prüfungen zugestimmt haben. Die Anfrage geht an die GitHub-API und enthält die "
-        "Version von BigText; nichts über Sie oder Ihre Dateien.",
-        "Entfernte Dateien: BigText verbindet sich nur mit dem Server oder der Adresse, die Sie eingeben.",
-        "KI-Assistent: aus, und er sendet nichts, bis Sie einen Anbieter wählen (KI → KI-Einstellungen…). Dann geht eine Anfrage an diesen Anbieter, mit einem kurzen Profil der geöffneten Datei und den kurzen Ergebnissen der Schritte, die BigText auf Ihrem Rechner ausführt, nie mit der ganzen Datei. Zeilen für einen Cloud-Anbieter durchlaufen zuerst die Schwärzung von „Sicher teilen“, eine Frage sendet höchstens 16 KB Dateitext, und vor der ersten Anfrage zeigt BigText, was es senden wird. Mit einem Modell auf Ihrem eigenen Rechner verlässt nichts den Rechner. Schlüssel liegen im Schlüsselbund des Systems, nicht in den Einstellungen.",
+        "Version von Verilume; nichts über Sie oder Ihre Dateien.",
+        "Entfernte Dateien: Verilume verbindet sich nur mit dem Server oder der Adresse, die Sie eingeben.",
+        "KI-Assistent: aus, und er sendet nichts, bis Sie einen Anbieter wählen (KI → KI-Einstellungen…). Dann geht eine Anfrage an diesen Anbieter, mit einem kurzen Profil der geöffneten Datei und den kurzen Ergebnissen der Schritte, die Verilume auf Ihrem Rechner ausführt, nie mit der ganzen Datei. Zeilen für einen Cloud-Anbieter durchlaufen zuerst die Schwärzung von „Sicher teilen“, eine Frage sendet höchstens 16 KB Dateitext, und vor der ersten Anfrage zeigt Verilume, was es senden wird. Mit einem Modell auf Ihrem eigenen Rechner verlässt nichts den Rechner. Schlüssel liegen im Schlüsselbund des Systems, nicht in den Einstellungen.",
         "Keine Telemetrie, keine Nutzungsstatistiken, keine Absturzberichte.",
     ],
     "made_by": "Erstellt von",
@@ -211,7 +212,7 @@ T = {
     "lang_label": "Sprache",
     "nf_title": "Seite nicht gefunden",
     "nf_text": "Diese Seite existiert nicht.",
-    "nf_home": "Zur Startseite von BigText",
+    "nf_home": "Zur Startseite von Verilume",
 }
 
 LABELS = {
@@ -219,17 +220,17 @@ LABELS = {
     "guides_intro": "Schritt für Schritt, für die Dateien, nach denen am häufigsten gefragt wird.",
     "steps": "Schritt für Schritt",
     "tips": "Gut zu wissen",
-    "cta": "BigText kostenlos herunterladen",
+    "cta": "Verilume kostenlos herunterladen",
     "more": "Weitere Anleitungen",
-    "home": "BigText-Startseite",
+    "home": "Verilume-Startseite",
 }
 
 GUIDES = [
     {
         "slug": "open-csv-larger-than-excel",
-        "title": "CSV mit mehr als 1.048.576 Zeilen öffnen (Excel-Grenze) — BigText",
+        "title": "CSV mit mehr als 1.048.576 Zeilen öffnen (Excel-Grenze) — Verilume",
         "description": "Excel hört bei 1.048.576 Zeilen auf. Öffnen Sie die ganze CSV-Datei, egal wie groß, kostenlos "
-                       "als Tabelle in BigText: sortieren, filtern, gruppieren, pivotieren oder in Teile für Excel aufteilen.",
+                       "als Tabelle in Verilume: sortieren, filtern, gruppieren, pivotieren oder in Teile für Excel aufteilen.",
         "h1": "Eine CSV-Datei mit mehr als 1.048.576 Excel-Zeilen öffnen",
         "card": "Excel hört bei 1.048.576 Zeilen auf. Öffnen Sie die ganze Datei als Tabelle, werten Sie sie aus oder "
                 "teilen Sie sie für Excel auf.",
@@ -237,12 +238,12 @@ GUIDES = [
             "Das Raster von Excel endet bei Zeile 1.048.576. Bei einer größeren CSV-Datei warnt Excel, dass die Daten zu "
             "groß sind, und die Zeilen jenseits der Grenze gehen beim Speichern verloren. Exporte von Logs, Bestellungen "
             "oder Datenbanktabellen sind oft größer.",
-            "BigText öffnet eine CSV-Datei jeder Größe sofort als Tabelle und lädt sie nie in den Speicher: Eine Datei mit "
+            "Verilume öffnet eine CSV-Datei jeder Größe sofort als Tabelle und lädt sie nie in den Speicher: Eine Datei mit "
             "50 Millionen Zeilen scrollt so schnell wie eine mit fünfzig. Es ist kostenlos und läuft unter Windows, Linux "
             "und macOS.",
         ],
         "steps": [
-            ("Datei öffnen", "Laden Sie BigText herunter und öffnen Sie die .csv- oder .tsv-Datei mit Datei → Öffnen "
+            ("Datei öffnen", "Laden Sie Verilume herunter und öffnen Sie die .csv- oder .tsv-Datei mit Datei → Öffnen "
              "oder ziehen Sie sie auf das Fenster. Sie öffnet sich als Tabelle: Das Trennzeichen (Komma, Semikolon, "
              "Tabulator oder senkrechter Strich) wird aus den ersten Zeilen erkannt, die erste Zeile wird zur fixierten "
              "Kopfzeile. {{Strg+T}} wechselt zwischen Tabelle und Text."),
@@ -258,12 +259,12 @@ GUIDES = [
         "tips": [
             "Ansicht → Tabellenzeilen prüfen… listet Datensätze mit falscher Feldanzahl, einem verirrten "
             "Anführungszeichen oder Text in einer Zahlenspalte, mit ihren Zeilennummern.",
-            "Dieselben Werkzeuge gibt es für Skripte in {{bigtext-cli}}, zum Beispiel {{bigtext-cli pivot}}.",
+            "Dieselben Werkzeuge gibt es für Skripte in {{verilume-cli}}, zum Beispiel {{verilume-cli pivot}}.",
         ],
     },
     {
         "slug": "open-large-log-file",
-        "title": "Eine 10-GB-Logdatei ohne Einfrieren öffnen — BigText",
+        "title": "Eine 10-GB-Logdatei ohne Einfrieren öffnen — Verilume",
         "description": "Ein Log jeder Größe sofort öffnen, durchsuchen, filtern und verfolgen, ohne dass der Editor "
                        "einfriert: zu einer Uhrzeit springen, nach Level filtern, Filter wie grep, tail -F. Kostenlos, "
                        "für Windows, Linux und macOS.",
@@ -271,12 +272,12 @@ GUIDES = [
         "card": "Sofort öffnen, zu einer Uhrzeit springen, nach Level filtern, das Wichtige behalten und live verfolgen.",
         "intro": [
             "Notepad++ warnt, dass das Öffnen einer Datei über 2 GB Minuten dauern kann, VS Code hält die ganze Datei "
-            "im Speicher, und beide können bei einem großen Log einfrieren. BigText liest nur, was auf dem Bildschirm ist, "
+            "im Speicher, und beide können bei einem großen Log einfrieren. Verilume liest nur, was auf dem Bildschirm ist, "
             "darum öffnet sich ein 10- oder 50-GB-Log sofort und braucht etwa 100 MB Speicher.",
         ],
         "steps": [
-            ("Öffnen", "Mit Datei → Öffnen, per Ziehen auf das Fenster oder mit {{bigtext app.log}} im Terminal "
-             "({{bigtext app.log:120}} öffnet bei Zeile 120). Logs in .gz und .zst öffnen sich direkt."),
+            ("Öffnen", "Mit Datei → Öffnen, per Ziehen auf das Fenster oder mit {{verilume app.log}} im Terminal "
+             "({{verilume app.log:120}} öffnet bei Zeile 120). Logs in .gz und .zst öffnen sich direkt."),
             ("Herumspringen", "{{Strg+Ende}} geht sofort zur letzten Zeile. Gehe zu Zeile ({{Strg+G}}) funktioniert, "
              "bevor der Zeilenindex fertig ist; bis dahin tragen die Zeilennummern ein {{~}}. Gehe zu Zeit "
              "({{Strg+Umschalt+T}}) nimmt {{14:32:05}} und landet auf der ersten Zeile mit dieser Zeit."),
@@ -285,9 +286,9 @@ GUIDES = [
              "Ausdrücken, und „Alle suchen“ listet die Treffer."),
             ("Nur das Wichtige behalten", "Die Filteransicht zeigt nur die passenden Zeilen oder nur die nicht "
              "passenden, wie grep über die ganze Datei, und speichert sie in eine neue Datei."),
-            ("Live verfolgen", "Der Verfolgen-Modus ({{bigtext -f app.log}} oder „Dateiänderungen verfolgen (tail)“ in "
+            ("Live verfolgen", "Der Verfolgen-Modus ({{verilume -f app.log}} oder „Dateiänderungen verfolgen (tail)“ in "
              "der Befehlspalette) fügt neue Zeilen wie {{tail -F}} hinzu und übersteht die Log-Rotation. Ein Log auf "
-             "einem Server öffnet sich über SSH mit Ihren Schlüsseln: {{bigtext -f user@server:/var/log/syslog}}."),
+             "einem Server öffnet sich über SSH mit Ihren Schlüsseln: {{verilume -f user@server:/var/log/syslog}}."),
         ],
         "tips": [
             "Mehrere Logs lassen sich nach Zeit zu einer Ansicht zusammenführen oder zwei Logs gemeinsam nach Zeit scrollen.",
@@ -299,7 +300,7 @@ GUIDES = [
     },
     {
         "slug": "extract-table-from-mysqldump",
-        "title": "Eine Tabelle aus einer mysqldump-Datei herauslösen — BigText",
+        "title": "Eine Tabelle aus einer mysqldump-Datei herauslösen — Verilume",
         "description": "Die Tabellen eines SQL-Dumps mit mehreren Gigabyte auflisten und die gesuchte als Datei "
                        "speichern, die sich für sich wiederherstellen lässt, ohne den Dump in den Speicher zu "
                        "laden. Kostenlos, für Windows, Linux und macOS.",
@@ -309,7 +310,7 @@ GUIDES = [
         "intro": [
             "Ein vollständiger mysqldump einer Datenbank kann Dutzende Gigabyte groß sein, und oft brauchen Sie "
             "nur eine Tabelle daraus: um sie wiederherzustellen, ihre Daten zu prüfen oder sie weiterzugeben. "
-            "BigText öffnet den Dump sofort, ohne ihn in den Speicher zu laden, listet seine Tabellen in einem "
+            "Verilume öffnet den Dump sofort, ohne ihn in den Speicher zu laden, listet seine Tabellen in einem "
             "Durchgang auf und schreibt die gesuchte in eine eigene Datei, mit allem, was sie zur "
             "Wiederherstellung braucht.",
         ],
@@ -335,8 +336,8 @@ GUIDES = [
             "Tabellen steht, und eine für Views, Routinen und Fremdschlüssel danach. In der Reihenfolge ihrer "
             "Namen stellen sie den ganzen Dump wieder her: {{for f in shop.*.sql; do mysql shop < \"$f\"; done}}.",
             "pg_dump-Dateien im Textformat und {{.dump}}-Dateien von SQLite funktionieren genauso. In Skripten: "
-            "{{bigtext-cli sqldump shop.sql extract orders -o orders.sql}}.",
-            "Um die Daten einer Tabelle zu sehen, klicken Sie sie mit der rechten Maustaste an und wählen „Ihre Zeilen zeigen“. „Ihre Zeilen als CSV speichern…“ (oder als JSON Lines…) schreibt nur die Zeilen mit den Spaltennamen, für eine Tabellenkalkulation oder ein Skript: {{bigtext-cli sqldump shop.sql rows orders -o orders.csv}}.",
+            "{{verilume-cli sqldump shop.sql extract orders -o orders.sql}}.",
+            "Um die Daten einer Tabelle zu sehen, klicken Sie sie mit der rechten Maustaste an und wählen „Ihre Zeilen zeigen“. „Ihre Zeilen als CSV speichern…“ (oder als JSON Lines…) schreibt nur die Zeilen mit den Spaltennamen, für eine Tabellenkalkulation oder ein Skript: {{verilume-cli sqldump shop.sql rows orders -o orders.csv}}.",
         ],
     },
 ]

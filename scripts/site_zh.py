@@ -3,20 +3,20 @@
 CODE, NAME, LOCALE = "zh", "简体中文", "zh_CN"
 
 T = {
-    "title": "BigText — 免费的超大文本与日志文件编辑器（1–50+ GB）",
+    "title": "Verilume — 免费的超大文本与日志文件编辑器（1–50+ GB）",
     "description": "无需载入内存即可打开、搜索和编辑 1 GB、10 GB 乃至 50 GB 的文本和日志文件。适用于 Windows、Linux 和 macOS 的"
     "免费开源 EmEditor 与 UltraEdit 替代品。",
-    "og_title": "BigText — 无需等待，打开 50 GB 的文本文件",
+    "og_title": "Verilume — 无需等待，打开 50 GB 的文本文件",
     "skip": "跳到正文",
     "nav": ["功能", "性能", "下载", "常见问题"],
     "h1": "无需等待，打开 50 GB 的文本文件",
     "sub": "免费开源，支持 Windows、Linux 和 macOS。无论文件多大，都不必等它加载完。",
-    "lead": "BigText 是一款为日志文件、CSV 导出、数据库转储以及任何普通编辑器打不开的大文件而生的编辑器，也是 EmEditor "
+    "lead": "Verilume 是一款为日志文件、CSV 导出、数据库转储以及任何普通编辑器打不开的大文件而生的编辑器，也是 EmEditor "
     "和 UltraEdit 的免费替代品。它从不把整个文件载入内存：10 GB 的日志几毫秒即可打开，只占用约 100 MB 内存。",
     "cta": "免费下载",
     "cta2": "GitHub 上的源代码",
     "note": "Windows · Linux · macOS · MIT 许可证 · 用 Rust 编写",
-    "demo_alt": "BigText 即刻打开一个 50 GB 的日志文件，跳到文件末尾和中间，在匹配结果不断出现时用正则表达式搜索，"
+    "demo_alt": "Verilume 即刻打开一个 50 GB 的日志文件，跳到文件末尾和中间，在匹配结果不断出现时用正则表达式搜索，"
                 "并跟踪一个不断增长的日志。",
     "stats": [
         ("24 ms", "打开 50 GB 文件到绘制出第一屏"),
@@ -54,7 +54,7 @@ T = {
          "ERROR 等模式，并在滚动条上看到匹配集中的位置。"),
         ("跳到某个时间", "输入 14:32:05，即可跳到该时间的第一条日志：二分查找只需读取 50 GB 日志中的几百 KB。"
          "选中几行即可查看它们之间的时间间隔。"),
-        ("压缩日志与管道", "直接打开 .gz 和 .zst 文件，把命令输出通过管道交给 BigText（journalctl -f | bigtext -），"
+        ("压缩日志与管道", "直接打开 .gz 和 .zst 文件，把命令输出通过管道交给 Verilume（journalctl -f | verilume -），"
          "或在命令行中用 app.log:120 打开到指定行。"),
         ("CSV 表格", "CSV 和 TSV 文件以表格打开，滚动起来和文本一样快。可按列排序、查看列统计、按列筛选，以及重命名、移动、导出或删除列。引号内含换行的记录显示为一行。按 Enter 或双击可直接在表格中编辑单元格，方向键可在单元格之间移动。表格上方的工具栏一键切换分隔符：逗号、分号、制表符、竖线或自定义字符。"),
         ("文本工具", "排序、去重和反转行，转换大小写，去除空白，格式化或压缩 JSON，并可通过 Alt+拖动进行列选择，"
@@ -64,8 +64,8 @@ T = {
          "高频值、时间空档，以及每个匹配周围或带有相同请求 ID 的行。搜索 → 比较日志（之前 / 之后）… 将两个日志或同一日志的两个时间段并排比较：新出现和消失的消息模式、错误率和请求耗时。"),
         ("按时间并排查看日志", "把多个日志按时间戳合并为一个带颜色的视图，或对齐已打开的日志并按时间同步滚动，"
          "时钟偏差可调。跟踪模式能挺过日志轮转。"),
-        ("调查案例", "文件 → 调查案例… 把一次事故在多个日志（本机或服务器上的）中的相关行连同各自的备注收集到一个 .bigtext-case 文件中，便于保存或交给他人；Ctrl+Alt+F2 加入光标所在的行。案例只记录每行的位置、时间和一小段摘录，从不复制文件本身。“检查”会告诉你哪些文件变大、被修改或被替换，“查找移动的行”能重新找到位置变化的行，案例还可以按时间排序保存为 Markdown 报告。bigtext-cli case 在脚本中做同样的事。"),
-        ("追踪瀑布图", "搜索 → 追踪瀑布图… 列出 OpenTelemetry（OTLP JSON）、Jaeger 或 Zipkin 导出文件中的追踪，或带有追踪 ID 和耗时的 JSON 日志行中的追踪，最慢的排在前面，并把选中的追踪显示为瀑布图：每个 span 位于其父 span 之下，用条形表示运行时间，错误显示为红色。无需追踪服务器：包含一百万个 span 的 400 MB 导出文件不到一秒即可列出。点击即可跳到该 span 所在的行，还可以按该追踪筛选日志。bigtext-cli traces 在脚本中做同样的事。"),
+        ("调查案例", "文件 → 调查案例… 把一次事故在多个日志（本机或服务器上的）中的相关行连同各自的备注收集到一个 .bigtext-case 文件中，便于保存或交给他人；Ctrl+Alt+F2 加入光标所在的行。案例只记录每行的位置、时间和一小段摘录，从不复制文件本身。“检查”会告诉你哪些文件变大、被修改或被替换，“查找移动的行”能重新找到位置变化的行，案例还可以按时间排序保存为 Markdown 报告。verilume-cli case 在脚本中做同样的事。"),
+        ("追踪瀑布图", "搜索 → 追踪瀑布图… 列出 OpenTelemetry（OTLP JSON）、Jaeger 或 Zipkin 导出文件中的追踪，或带有追踪 ID 和耗时的 JSON 日志行中的追踪，最慢的排在前面，并把选中的追踪显示为瀑布图：每个 span 位于其父 span 之下，用条形表示运行时间，错误显示为红色。无需追踪服务器：包含一百万个 span 的 400 MB 导出文件不到一秒即可列出。点击即可跳到该 span 所在的行，还可以按该追踪筛选日志。verilume-cli traces 在脚本中做同样的事。"),
         ("JSON 与 XML", "结构面板、状态栏中显示光标处的 JSON 路径、折叠、以表格查看 JSON Lines、能指出错误位置的"
          "严格校验、JSON、JSON Lines 与 logfmt 之间的转换，以及结构化比较。"),
         ("能计算的表格", "分组求和、数据透视表、按键连接两个文件、计算列、列图表、冻结和隐藏列、行校验，"
@@ -74,7 +74,7 @@ T = {
          "按键比较 CSV，以及应用补丁。文件 → 比较两段文本… 也能比较两段粘贴的文本，无需先存成文件。文件 → 比较二进制文件… 在十六进制视图中并排逐字节比较两个文件，并标出不同的字节。"),
         ("压缩包与大规模编辑", "zip 和 tar 压缩包中的文件、边解压边显示的 .xz 和 .bz2 文件、直接保存为 .gz 或 .zst、"
          "多光标、列编辑器，以及对任意大小的文件排序、去重或运行任意命令。"),
-        ("在文件中查找与脚本", "以“文件:行”格式搜索整个文件夹，并在脚本中用 bigtext-cli 执行 count、head、tail、slice、"
+        ("在文件中查找与脚本", "以“文件:行”格式搜索整个文件夹，并在脚本中用 verilume-cli 执行 count、head、tail、slice、"
          "replace、CSV 工具和 JSON 输出。支持会话、便携模式，再次启动会在已运行的窗口中打开。"),
         ("人人都舒适", "高对比度和色盲友好主题、界面缩放、屏幕阅读器支持、禅模式、文本上方的列标尺、带参考线的按列换行、可点击的状态栏、为每个文件记住的设置，"
          "以及在上次关闭的位置打开的窗口。"),
@@ -86,10 +86,10 @@ T = {
         ("容器和服务日志", "从列表中选择 Docker 或 Podman 容器、Kubernetes Pod 或 systemd 服务，可以在本机，也可以通过 SSH 在服务器上，然后打开它的日志：最后若干行或最近若干分钟，并随增长持续跟踪。Pod 会显示重启次数，还能打开它上次重启前的运行日志，崩溃的错误就在那里。"),
         ("新行提醒", "为正在跟踪的日志设置几个模式，例如 ERROR 或正则表达式：每一条匹配的新行都会在标签页上计数，并以系统通知和提示音告知，最多每十秒一次。在 Windows 上点击通知即可跳到该行。智能提醒会在 M 分钟内错误超过 N 条、出现日志中从未有过的消息模式或请求过慢时提醒，并可静音。"),
         ("SQL 转储中的表", "列出 mysqldump、pg_dump 或 SQLite 转储中的表及其行数和大小：1 GB 的转储约一秒列完。可以把一个表保存为能单独恢复的文件，或把转储按表拆分为多个文件，按文件名顺序执行即可恢复整个数据库。表的行可以预览、作为表格打开，或保存为 CSV 或 JSON Lines。"),
-        ("Parquet 和 Arrow", ".parquet 文件或 Arrow IPC 文件（Feather v2）无需 Python 即可作为只读表格打开，显示其中的行。文件 → Parquet / Arrow 文件信息… 显示各列的类型、空值数以及来自文件尾部统计信息的最小值 / 最大值，还有行组和元数据；勾选的列可以单独打开，也可以把整个文件作为 JSON Lines 打开。只读取所需的列，每次一个行组，因此 1000 万行只占约 33 MB 内存。bigtext-cli parquet 在脚本中做同样的事。"),
-        ("安全分享", "“文件 → 安全分享…”会在你把选中内容或整个文件粘贴到 issue 之前，隐藏其中的令牌（包括前面没有名称的 GitHub、AWS、Slack、Stripe 和 Google 密钥）、密码、API 密钥、Cookie、URL 中的密钥和电子邮件地址（按需也可隐藏 IP 地址或你自己的模式）。每个值都会变成 <email-3f9a2c> 这样的标签，预览会准确显示将要写入的内容。这些规则能找出常见的密钥，但不是全部，所以分享前请先检查。bigtext-cli redact 在脚本中做同样的事。"),
-        ("一个查询，适用于各种日志", "把搜索栏切换到 {} 模式，筛选视图就只保留符合查询的行，例如 nginx 日志中的 .status >= 500 and .method = POST。字段查询可读取 JSON Lines、logfmt 以及 Web 服务器和 syslog 日志的各列，支持 or、not、括号、in (a, b) 以及 .time >= 10:00 这样的时间。bigtext-cli query 在脚本中做同样的事。"),
-        ("询问 BigText（可选的 AI）", "按 Ctrl+K，用自己的话提问，比如“找出所有错误”或“超时是从什么时候开始的？”。AI 从不读取文件：它把请求变成 BigText 自己的步骤（级别筛选、用它写的正则表达式“查找全部”、字段查询、时间直方图、表格条件），这些步骤在你的电脑上运行，模型只拿回计数和几行内容，所以 50 GB 的文件和小文件花费一样少。回答会链接到它提到的行，对文件的修改要等你点“应用”才会执行。搜索栏里的 AI 按钮能根据描述或示例行写出匹配模式。在你选择提供商之前一直关闭：可以是云端 API（Anthropic、OpenAI、Gemini、Mistral、DeepSeek、OpenRouter 等），也可以是通过 Ollama、LM Studio 或 llama.cpp 在你自己电脑上运行的模型。bigtext-cli ask 在脚本中做同样的事。"),
+        ("Parquet 和 Arrow", ".parquet 文件或 Arrow IPC 文件（Feather v2）无需 Python 即可作为只读表格打开，显示其中的行。文件 → Parquet / Arrow 文件信息… 显示各列的类型、空值数以及来自文件尾部统计信息的最小值 / 最大值，还有行组和元数据；勾选的列可以单独打开，也可以把整个文件作为 JSON Lines 打开。只读取所需的列，每次一个行组，因此 1000 万行只占约 33 MB 内存。verilume-cli parquet 在脚本中做同样的事。"),
+        ("安全分享", "“文件 → 安全分享…”会在你把选中内容或整个文件粘贴到 issue 之前，隐藏其中的令牌（包括前面没有名称的 GitHub、AWS、Slack、Stripe 和 Google 密钥）、密码、API 密钥、Cookie、URL 中的密钥和电子邮件地址（按需也可隐藏 IP 地址或你自己的模式）。每个值都会变成 <email-3f9a2c> 这样的标签，预览会准确显示将要写入的内容。这些规则能找出常见的密钥，但不是全部，所以分享前请先检查。verilume-cli redact 在脚本中做同样的事。"),
+        ("一个查询，适用于各种日志", "把搜索栏切换到 {} 模式，筛选视图就只保留符合查询的行，例如 nginx 日志中的 .status >= 500 and .method = POST。字段查询可读取 JSON Lines、logfmt 以及 Web 服务器和 syslog 日志的各列，支持 or、not、括号、in (a, b) 以及 .time >= 10:00 这样的时间。verilume-cli query 在脚本中做同样的事。"),
+        ("询问 Verilume（可选的 AI）", "按 Ctrl+K，用自己的话提问，比如“找出所有错误”或“超时是从什么时候开始的？”。AI 从不读取文件：它把请求变成 Verilume 自己的步骤（级别筛选、用它写的正则表达式“查找全部”、字段查询、时间直方图、表格条件），这些步骤在你的电脑上运行，模型只拿回计数和几行内容，所以 50 GB 的文件和小文件花费一样少。回答会链接到它提到的行，对文件的修改要等你点“应用”才会执行。搜索栏里的 AI 按钮能根据描述或示例行写出匹配模式。在你选择提供商之前一直关闭：可以是云端 API（Anthropic、OpenAI、Gemini、Mistral、DeepSeek、OpenRouter 等），也可以是通过 Ollama、LM Studio 或 llama.cpp 在你自己电脑上运行的模型。verilume-cli ask 在脚本中做同样的事。"),
     ],
     "gallery_h2": "截图",
     "gallery": {
@@ -98,8 +98,8 @@ T = {
         "hex": "10 GB 文件中间偏移 0x140000000 处的十六进制视图。",
         "json": "浅色主题下的 JSON 高亮、拆分视图和书签。",
     },
-    "how_h2": "BigText 如何保持快速",
-    "how_intro": "普通编辑器要先读完整个文件才显示内容。BigText 只读取屏幕上的部分，其余工作都在后台线程完成，"
+    "how_h2": "Verilume 如何保持快速",
+    "how_intro": "普通编辑器要先读完整个文件才显示内容。Verilume 只读取屏幕上的部分，其余工作都在后台线程完成，"
     "因此窗口响应时间不到 3 毫秒。",
     "how": [
         ("内存映射窗口", "文件以 256 MB 的窗口映射，只有你正在看的字节才会被访问。搜索、建索引和保存使用各自独立的流式读取。在 Linux 和 macOS 上，屏幕改为读取 64 KB 的块，因此打开时被截断的文件不会让程序崩溃。"),
@@ -108,7 +108,7 @@ T = {
         ("原子保存", "在原文件旁写入临时文件，执行 fsync，再原子替换（在 Windows 上使用 ReplaceFileW，保留属性和权限）。"),
     ],
     "perf_h2": "实测性能",
-    "perf_intro": "BigText 0.14.0 在 Windows 11 上用 1 GB、10 GB 和 50 GB 测试文件（已在系统缓存中）运行内置基准测试的结果。方法和原始报告见 BENCHMARKS.md。",
+    "perf_intro": "Verilume 0.14.0 在 Windows 11 上用 1 GB、10 GB 和 50 GB 测试文件（已在系统缓存中）运行内置基准测试的结果。方法和原始报告见 BENCHMARKS.md。",
     "perf_cols": ("任务", "结果"),
     "perf": [
         ("打开 → 显示第一屏文本（1–50 GB）", "22–26 ms 绘制完成，约 0.1 秒显示在屏幕上"),
@@ -120,35 +120,36 @@ T = {
         ("打开 50 GB 文件时的内存", "108 MB"),
         ("启动 → 第一帧", "139–157 ms"),
     ],
-    "dl_h2": "下载 BigText",
+    "dl_h2": "下载 Verilume",
     "dl_intro": "个人和商业用途均免费。无需账号，没有遥测，只有一个可执行文件。",
+    "dl_pending": "尚未发布二进制版本。请在下方从源代码构建；安装程序和软件包管理器链接将在 Verilume 首次发布后启用。",
     "dl": [
         ("Windows 10 / 11", "安装版带“打开方式”和资源管理器右键菜单，另有便携版。程序未签名：如果 SmartScreen 弹出提示，"
          "请选择“更多信息”→“仍要运行”。",
-         [("安装程序 (.exe)", "bigtext-setup-windows-x64.exe"), ("便携版 (.zip)", "bigtext-windows-x64.zip")]),
+         [("安装程序 (.exe)", "verilume-setup-windows-x64.exe"), ("便携版 (.zip)", "verilume-windows-x64.zip")]),
         ("Linux x64", "可在大多数发行版上运行的 AppImage、适用于 Debian 和 Ubuntu 的 .deb 包、适用于 Fedora、RHEL 10 和 openSUSE Tumbleweed 的 .rpm 包，或便携的 .tar.gz。",
-         [("AppImage", "bigtext-linux-x64.AppImage"), (".deb", "bigtext-linux-x64.deb"), (".rpm", "bigtext-linux-x64.rpm"), (".tar.gz", "bigtext-linux-x64.tar.gz")]),
-        ("macOS", "适用于 Apple Silicon 和 Intel 的 BigText.app。应用未经 Apple 公证：首次启动时请打开“系统设置 → "
-         "隐私与安全性”，点击“仍要打开”（或运行 xattr -dr com.apple.quarantine /Applications/BigText.app）。",
-         [("Apple Silicon", "bigtext-macos-arm64.app.zip"), ("Intel", "bigtext-macos-x64.app.zip")]),
+         [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb"), (".rpm", "verilume-linux-x64.rpm"), (".tar.gz", "verilume-linux-x64.tar.gz")]),
+        ("macOS", "适用于 Apple Silicon 和 Intel 的 Verilume.app。应用未经 Apple 公证：首次启动时请打开“系统设置 → "
+         "隐私与安全性”，点击“仍要打开”（或运行 xattr -dr com.apple.quarantine /Applications/Verilume.app）。",
+         [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
     ],
     "dl_all": "所有版本及发行说明",
     "dl_pm": "用包管理器安装",
     "dl_pm_scoop": "Windows，使用 Scoop：",
     "dl_pm_brew": "macOS 和 Linux，使用 Homebrew：命令行版本，或用 --cask 安装应用：",
     "dl_pm_aur": "Arch Linux，从 AUR 安装，使用 yay 或其他 AUR 助手：",
-    "dl_source": "用 Cargo 安装",
-    "dl_source_text": "从 rustup.rs 安装 Rust，然后运行：",
-    "dl_source_text2": "或从源代码构建：",
+    "dl_source": "从源代码构建",
+    "dl_source_text": "从 rustup.rs 安装 Rust，然后构建：",
+    "dl_source_text2": "克隆仓库并构建：",
     "faq_h2": "常见问题",
     "faq": [
         ("如何打开一个 50 GB 的文本文件？",
-         "安装 BigText，然后通过“文件 → 打开”、把文件拖到窗口上，或右键 →“Open with BigText”打开。无论文件多大，"
+         "安装 Verilume，然后通过“文件 → 打开”、把文件拖到窗口上，或右键 →“Open with Verilume”打开。无论文件多大，"
          "第一屏都在约 25 毫秒内绘制完成，约 0.1 秒后显示在屏幕上（文件已在系统缓存中时）；行索引在后台构建时，滚动和转到行都可以使用。"),
-        ("BigText 是 EmEditor 或 UltraEdit 的替代品吗？",
-         "就大文件而言，是的。和它们一样，BigText 打开数 GB 的文件时不会载入内存，并能搜索、编辑和保存；与它们不同的是，"
+        ("Verilume 是 EmEditor 或 UltraEdit 的替代品吗？",
+         "就大文件而言，是的。和它们一样，Verilume 打开数 GB 的文件时不会载入内存，并能搜索、编辑和保存；与它们不同的是，"
          "它免费开源。它没有宏和插件：精力全部放在超大文件、日志和表格上。"),
-        ("BigText 会把整个文件载入内存吗？",
+        ("Verilume 会把整个文件载入内存吗？",
          "不会。它只读取屏幕上的部分，其余全部在后台流式处理。打开 50 GB 文件时约占 108 MB 内存，其中大部分用于界面本身。"),
         ("我能编辑并保存非常大的文件吗？",
          "可以。编辑记录在原文件之上的 piece table 中，所以无论文件多大，输入都是即时的。保存时结果先流式写入临时文件，"
@@ -157,23 +158,23 @@ T = {
          "纯文本搜索速度为 4.4–5.0 GB/s，常见正则表达式为 4.0–4.6 GB/s，因此搜索 10 GB 日志约需 2–3 秒。F3 无需等待完整搜索，"
          "立即找到下一处匹配。"),
         ("它能像 tail -f 一样跟踪不断增长的日志吗？",
-         "能。“视图 → 跟踪”让视图停留在文件末尾，并在新行到达时为其建立索引。BigText 还会发现文件在磁盘上被修改，"
+         "能。“视图 → 跟踪”让视图停留在文件末尾，并在新行到达时为其建立索引。Verilume 还会发现文件在磁盘上被修改，"
          "并提示重新加载。"),
         ("它能打开只有一行的超大文件吗，比如压缩过的 JSON？",
          "能。超过 64 KB 的行会软换行显示，即使是一行 2 GB 的内容也能流畅滚动。"),
         ("支持哪些编码和换行符？",
          "UTF-8、UTF-16 LE/BE（带或不带 BOM）、Windows-1251、Windows-1252 和 ISO-8859-1，自动识别，并可通过“文件 → "
          "按编码重新打开”切换。LF、CRLF、CR 及混合换行符都能识别，并可在保存时转换。"),
-        ("BigText 免费吗？支持哪些系统？",
-         "BigText 免费开源，采用 MIT 许可证。Windows 10 和 11 是主要且经过完整测试的平台；Linux 和 macOS（Apple Silicon "
+        ("Verilume 免费吗？支持哪些系统？",
+         "Verilume 免费开源，采用 MIT 许可证。Windows 10 和 11 是主要且经过完整测试的平台；Linux 和 macOS（Apple Silicon "
          "和 Intel）版本在每次改动时由 CI 构建和测试。"),
     ],
     "privacy": "隐私",
     "privacy_items": [
-        "检查更新：只在你要求时（帮助 → 检查更新…），或在 BigText 首次启动时你同意了自动检查的情况下每天一次。请求发往 "
-        "GitHub 的 API，只携带 BigText 的版本号，不包含关于你或你的文件的任何信息。",
-        "远程文件：BigText 只连接你输入的服务器或地址。",
-        "AI 助手：在你选择提供商（AI → AI 设置…）之前处于关闭状态，不发送任何内容。之后，请求会连同打开文件的简短概况和 BigText 在你电脑上执行的步骤的简短结果一起发给该提供商，绝不会发送整个文件。发往云端提供商的行会先经过与“安全分享”相同的脱敏处理，每个问题最多发送 16 KB 的文件文本，并且 BigText 会在第一次请求前显示将要发送的内容。使用你自己电脑上的模型时，任何内容都不会离开你的电脑。密钥保存在系统钥匙串中，而不是设置里。",
+        "检查更新：只在你要求时（帮助 → 检查更新…），或在 Verilume 首次启动时你同意了自动检查的情况下每天一次。请求发往 "
+        "GitHub 的 API，只携带 Verilume 的版本号，不包含关于你或你的文件的任何信息。",
+        "远程文件：Verilume 只连接你输入的服务器或地址。",
+        "AI 助手：在你选择提供商（AI → AI 设置…）之前处于关闭状态，不发送任何内容。之后，请求会连同打开文件的简短概况和 Verilume 在你电脑上执行的步骤的简短结果一起发给该提供商，绝不会发送整个文件。发往云端提供商的行会先经过与“安全分享”相同的脱敏处理，每个问题最多发送 16 KB 的文件文本，并且 Verilume 会在第一次请求前显示将要发送的内容。使用你自己电脑上的模型时，任何内容都不会离开你的电脑。密钥保存在系统钥匙串中，而不是设置里。",
         "没有遥测、使用统计或崩溃报告。",
     ],
     "made_by": "作者",
@@ -181,7 +182,7 @@ T = {
     "lang_label": "语言",
     "nf_title": "页面未找到",
     "nf_text": "此页面不存在。",
-    "nf_home": "前往 BigText 首页",
+    "nf_home": "前往 Verilume 首页",
 }
 
 LABELS = {
@@ -189,27 +190,27 @@ LABELS = {
     "guides_intro": "针对大家最常问的文件，一步一步来。",
     "steps": "操作步骤",
     "tips": "小贴士",
-    "cta": "免费下载 BigText",
+    "cta": "免费下载 Verilume",
     "more": "更多指南",
-    "home": "BigText 首页",
+    "home": "Verilume 首页",
 }
 
 GUIDES = [
     {
         "slug": "open-csv-larger-than-excel",
-        "title": "打开超过 1,048,576 行（Excel 上限）的 CSV — BigText",
-        "description": "Excel 最多只能显示 1,048,576 行。用 BigText 免费把任意大小的 CSV 完整地以表格打开：排序、筛选、"
+        "title": "打开超过 1,048,576 行（Excel 上限）的 CSV — Verilume",
+        "description": "Excel 最多只能显示 1,048,576 行。用 Verilume 免费把任意大小的 CSV 完整地以表格打开：排序、筛选、"
                        "分组、透视，或拆分成 Excel 能载入的几部分。",
         "h1": "打开超过 Excel 1,048,576 行上限的 CSV 文件",
         "card": "Excel 在 1,048,576 行处止步。把整个文件以表格打开、分析，或拆分给 Excel 使用。",
         "intro": [
             "Excel 的表格到第 1,048,576 行就结束了。打开更大的 CSV 时，它会提示数据过大，超出上限的行在保存时会丢失。"
             "日志、订单或数据库表的导出文件往往比这更大。",
-            "BigText 可以即刻把任意大小的 CSV 以表格打开，且从不载入内存：5000 万行的文件和 50 行的文件滚动起来一样快。"
+            "Verilume 可以即刻把任意大小的 CSV 以表格打开，且从不载入内存：5000 万行的文件和 50 行的文件滚动起来一样快。"
             "它免费，可在 Windows、Linux 和 macOS 上运行。",
         ],
         "steps": [
-            ("打开文件", "下载 BigText，通过“文件 → 打开”或把 .csv/.tsv 文件拖到窗口上打开。它会以表格形式打开：分隔符"
+            ("打开文件", "下载 Verilume，通过“文件 → 打开”或把 .csv/.tsv 文件拖到窗口上打开。它会以表格形式打开：分隔符"
              "（逗号、分号、制表符或竖线）从前几行自动识别，第一行成为固定的表头。{{Ctrl+T}} 可在表格和文本之间切换。"),
             ("在文件中浏览", "滚动浏览，按 {{Ctrl+G}} 跳到某一行，或按 {{Ctrl+F}} 搜索整个文件；“查找全部”会列出每处匹配"
              "及其行号。无需等待加载，因为文件根本不会被载入。"),
@@ -219,30 +220,30 @@ GUIDES = [
         ],
         "tips": [
             "“视图 → 检查表格行…”会列出字段数不对、引号多余或数字列中混有文本的记录，并给出行号。",
-            "同样的工具也可以在脚本中通过 {{bigtext-cli}} 使用，例如 {{bigtext-cli pivot}}。",
+            "同样的工具也可以在脚本中通过 {{verilume-cli}} 使用，例如 {{verilume-cli pivot}}。",
         ],
     },
     {
         "slug": "open-large-log-file",
-        "title": "打开 10 GB 的日志文件而不卡顿 — BigText",
+        "title": "打开 10 GB 的日志文件而不卡顿 — Verilume",
         "description": "即刻打开任意大小的日志，并在编辑器不卡顿的情况下搜索、筛选和跟踪：跳到某个时间、按级别筛选、"
                        "类似 grep 的筛选视图、tail -F。免费，支持 Windows、Linux 和 macOS。",
         "h1": "打开 10 GB 的日志文件而不卡顿",
         "card": "即刻打开、跳到某个时间、按级别筛选、只留关键内容，并实时跟踪。",
         "intro": [
             "Notepad++ 会提示超过 2 GB 的文件可能需要几分钟才能打开，VS Code 会把整个文件放进内存，两者在面对大日志时"
-            "都可能卡死。BigText 只读取屏幕上的内容，所以 10 GB 或 50 GB 的日志都能即刻打开，内存只占约 100 MB。",
+            "都可能卡死。Verilume 只读取屏幕上的内容，所以 10 GB 或 50 GB 的日志都能即刻打开，内存只占约 100 MB。",
         ],
         "steps": [
-            ("打开它", "使用“文件 → 打开”，把文件拖到窗口上，或在终端运行 {{bigtext app.log}}（{{bigtext app.log:120}} "
+            ("打开它", "使用“文件 → 打开”，把文件拖到窗口上，或在终端运行 {{verilume app.log}}（{{verilume app.log:120}} "
              "会直接打开到第 120 行）。用 .gz 和 .zst 压缩的日志可以直接打开。"),
             ("快速跳转", "{{Ctrl+End}} 立即跳到最后一行。转到行（{{Ctrl+G}}）在行索引完成之前就能使用；在此之前行号前会带 "
              "{{~}}。转到时间（{{Ctrl+Shift+T}}）接受 {{14:32:05}}，并跳到该时间的第一行。"),
             ("找出错误", "日志上方的级别栏可筛选 ERROR、WARN、INFO 和 DEBUG 行，{{F8}} 跳到下一个错误。{{Ctrl+F}} 搜索整个"
              "文件，也可以使用正则表达式，“查找全部”会列出所有匹配。"),
             ("只留关键内容", "筛选视图只显示匹配的行或只显示不匹配的行，就像对整个文件运行 grep，并可保存到新文件。"),
-            ("实时跟踪", "跟踪模式（{{bigtext -f app.log}}，或命令面板中的“跟踪文件变化（tail）”）会像 {{tail -F}} 一样追加"
-             "新行，并能挺过日志轮转。服务器上的日志可用你的密钥通过 SSH 打开：{{bigtext -f user@server:/var/log/syslog}}。"),
+            ("实时跟踪", "跟踪模式（{{verilume -f app.log}}，或命令面板中的“跟踪文件变化（tail）”）会像 {{tail -F}} 一样追加"
+             "新行，并能挺过日志轮转。服务器上的日志可用你的密钥通过 SSH 打开：{{verilume -f user@server:/var/log/syslog}}。"),
         ],
         "tips": [
             "可以把多个日志按时间合并到一个视图中，或让两个日志按时间同步滚动。",
@@ -253,12 +254,12 @@ GUIDES = [
     },
     {
         "slug": "extract-table-from-mysqldump",
-        "title": "从 mysqldump 文件中提取单个表 — BigText",
+        "title": "从 mysqldump 文件中提取单个表 — Verilume",
         "description": "列出数 GB SQL 转储中的表，并把需要的那个保存为能单独恢复的文件，无需把转储载入内存。免费，支持 Windows、Linux 和 macOS。",
         "h1": "从 mysqldump 文件中提取单个表",
         "card": "列出巨大 SQL 转储中的表，并把需要的那个保存为能单独恢复的文件。",
         "intro": [
-            "一个数据库的完整 mysqldump 可能有几十 GB，而你常常只需要其中一个表：用来恢复、检查数据或发给别人。BigText "
+            "一个数据库的完整 mysqldump 可能有几十 GB，而你常常只需要其中一个表：用来恢复、检查数据或发给别人。Verilume "
             "无需把转储载入内存即可立即打开它，一次遍历列出所有表，并把需要的表连同恢复所需的一切写入单独的文件。",
         ],
         "steps": [
@@ -273,9 +274,9 @@ GUIDES = [
             "多个表：在列表中勾选它们，然后点击“将勾选的表保存为一个文件…”。“在新标签页中打开此表”可以不保存就查看一个表。",
             "“按表拆分为多个文件…”为每个表写一个文件，另有一个文件存放表之前的内容，一个存放之后的视图、例程和外键。按文件名顺序执行即可恢复整个转储：{{for f in shop.*.sql; do mysql "
             "shop < \"$f\"; done}}。",
-            "纯文本格式的 pg_dump 文件和 SQLite 的 {{.dump}} 文件用法相同。在脚本中：{{bigtext-cli sqldump shop.sql extract orders -o "
+            "纯文本格式的 pg_dump 文件和 SQLite 的 {{.dump}} 文件用法相同。在脚本中：{{verilume-cli sqldump shop.sql extract orders -o "
             "orders.sql}}。",
-            "要查看表中的数据，右键单击该表并选择“显示其行”。“将其行另存为 CSV…”（或另存为 JSON Lines…）只写出数据行和列名，便于电子表格或脚本使用：{{bigtext-cli sqldump shop.sql rows orders -o orders.csv}}。",
+            "要查看表中的数据，右键单击该表并选择“显示其行”。“将其行另存为 CSV…”（或另存为 JSON Lines…）只写出数据行和列名，便于电子表格或脚本使用：{{verilume-cli sqldump shop.sql rows orders -o orders.csv}}。",
         ],
     },
 ]

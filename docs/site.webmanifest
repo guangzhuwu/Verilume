@@ -1,8 +1,8 @@
 {
-  "name": "BigText",
-  "short_name": "BigText",
+  "name": "Verilume",
+  "short_name": "Verilume",
   "description": "Open, search and edit 1 GB, 10 GB or 50 GB text and log files without loading them into memory. A free, open-source alternative to EmEditor and UltraEdit for Windows, Linux and macOS.",
-  "start_url": "/bigtext/",
+  "start_url": "/Verilume/",
   "display": "browser",
   "background_color": "#0b0f17",
   "theme_color": "#0b0f17",

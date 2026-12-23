@@ -3,29 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>mysqldump faylidan bitta jadvalni ajratib olish — BigText</title>
+  <title>mysqldump faylidan bitta jadvalni ajratib olish — Verilume</title>
   <meta name="description" content="Bir necha gigabaytli SQL dampdagi jadvallar ro&#x27;yxatini oling va keraklisini o&#x27;zi alohida tiklanadigan faylga saqlang, dampni xotiraga yuklamasdan. Bepul, Windows, Linux va macOS uchun.">
-  <link rel="canonical" href="https://erkinbek.github.io/bigtext/uz/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="en" href="https://erkinbek.github.io/bigtext/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="ru" href="https://erkinbek.github.io/bigtext/ru/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="uz" href="https://erkinbek.github.io/bigtext/uz/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="zh" href="https://erkinbek.github.io/bigtext/zh/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="es" href="https://erkinbek.github.io/bigtext/es/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="pt" href="https://erkinbek.github.io/bigtext/pt/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="de" href="https://erkinbek.github.io/bigtext/de/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="tr" href="https://erkinbek.github.io/bigtext/tr/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="x-default" href="https://erkinbek.github.io/bigtext/guides/extract-table-from-mysqldump/">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/uz/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/extract-table-from-mysqldump/">
   <meta name="theme-color" content="#0b0f17">
   <meta name="color-scheme" content="dark light">
-  <meta name="author" content="Erkin Pardayev">
-  <meta name="google-site-verification" content="QgL5syO4K_1FI8hLvYGe4zgqZoO_Q0rM3lbszdY8FUE">
-  <meta name="google-site-verification" content="u9xSue2rCFNYZuBsctyCtK7TwA5MpZ6w2ruZRhiGHj8">
+  <meta name="author" content="Verilume contributors">
   <meta property="og:type" content="article">
-  <meta property="og:site_name" content="BigText">
+  <meta property="og:site_name" content="Verilume">
   <meta property="og:title" content="mysqldump faylidan bitta jadvalni ajratib olish">
   <meta property="og:description" content="Bir necha gigabaytli SQL dampdagi jadvallar ro&#x27;yxatini oling va keraklisini o&#x27;zi alohida tiklanadigan faylga saqlang, dampni xotiraga yuklamasdan. Bepul, Windows, Linux va macOS uchun.">
-  <meta property="og:url" content="https://erkinbek.github.io/bigtext/uz/guides/extract-table-from-mysqldump/">
-  <meta property="og:image" content="https://erkinbek.github.io/bigtext/img/og-image.png">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/uz/guides/extract-table-from-mysqldump/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="mysqldump faylidan bitta jadvalni ajratib olish">
@@ -40,7 +38,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="mysqldump faylidan bitta jadvalni ajratib olish">
   <meta name="twitter:description" content="Bir necha gigabaytli SQL dampdagi jadvallar ro&#x27;yxatini oling va keraklisini o&#x27;zi alohida tiklanadigan faylga saqlang, dampni xotiraga yuklamasdan. Bepul, Windows, Linux va macOS uchun.">
-  <meta name="twitter:image" content="https://erkinbek.github.io/bigtext/img/og-image.png">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png">
   <link rel="icon" href="../../../favicon.ico" sizes="48x48">
   <link rel="icon" href="../../../img/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png">
@@ -53,17 +51,17 @@
  "headline": "mysqldump faylidan bitta jadvalni ajratib olish",
  "description": "Bir necha gigabaytli SQL dampdagi jadvallar ro'yxatini oling va keraklisini o'zi alohida tiklanadigan faylga saqlang, dampni xotiraga yuklamasdan. Bepul, Windows, Linux va macOS uchun.",
  "inLanguage": "uz",
- "url": "https://erkinbek.github.io/bigtext/uz/guides/extract-table-from-mysqldump/",
+ "url": "https://guangzhuwu.github.io/Verilume/uz/guides/extract-table-from-mysqldump/",
  "dateModified": "2026-12-16",
  "author": {
-  "@type": "Person",
-  "name": "Erkin Pardayev",
-  "url": "https://github.com/Erkinbek"
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
  },
  "about": {
   "@type": "SoftwareApplication",
-  "name": "BigText",
-  "url": "https://erkinbek.github.io/bigtext/uz/",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/uz/",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Windows, Linux, macOS",
   "offers": {
@@ -79,29 +77,30 @@
 <a class="skip" href="#main">Asosiy qismga o&#x27;tish</a>
 <header class="top">
   <div class="wrap bar">
-    <a class="brand" href="../../../uz/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0f172a"/><rect x="96" y="118" width="204" height="44" rx="22" fill="#2dd4bf"/><rect x="96" y="206" width="320" height="44" rx="22" fill="#e2e8f0"/><rect x="96" y="294" width="256" height="44" rx="22" fill="#f59e0b"/><rect x="96" y="382" width="160" height="44" rx="22" fill="#e2e8f0"/></svg><span>BigText</span></a>
-    <nav class="links" aria-label="BigText"><a href="../../../uz/#features">Imkoniyatlar</a><a href="../../../uz/#performance">Tezlik</a><a href="../../../uz/#download">Yuklab olish</a><a href="../../../uz/#faq">Savollar</a><a href="https://github.com/Erkinbek/bigtext">GitHub</a></nav>
+    <a class="brand" href="../../../uz/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0f172a"/><rect x="96" y="118" width="204" height="44" rx="22" fill="#2dd4bf"/><rect x="96" y="206" width="320" height="44" rx="22" fill="#e2e8f0"/><rect x="96" y="294" width="256" height="44" rx="22" fill="#f59e0b"/><rect x="96" y="382" width="160" height="44" rx="22" fill="#e2e8f0"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../uz/#features">Imkoniyatlar</a><a href="../../../uz/#performance">Tezlik</a><a href="../../../uz/#download">Yuklab olish</a><a href="../../../uz/#faq">Savollar</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
     <nav class="langs" aria-label="Til"><a href="../../../guides/extract-table-from-mysqldump/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/extract-table-from-mysqldump/" hreflang="ru" lang="ru">RU</a><a href="../../../uz/guides/extract-table-from-mysqldump/" hreflang="uz" lang="uz" aria-current="true">UZ</a><a href="../../../zh/guides/extract-table-from-mysqldump/" hreflang="zh" lang="zh">ZH</a><a href="../../../es/guides/extract-table-from-mysqldump/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/extract-table-from-mysqldump/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/extract-table-from-mysqldump/" hreflang="de" lang="de">DE</a><a href="../../../tr/guides/extract-table-from-mysqldump/" hreflang="tr" lang="tr">TR</a></nav>
   </div>
 </header>
 <main id="main" class="section guide-page">
   <article class="wrap narrow">
-    <p class="crumb"><a href="../../../uz/">BigText bosh sahifasi</a> › <a href="../../../uz/#guides">Qo&#x27;llanmalar</a></p>
+    <p class="crumb"><a href="../../../uz/">Verilume bosh sahifasi</a> › <a href="../../../uz/#guides">Qo&#x27;llanmalar</a></p>
     <h1>mysqldump faylidan bitta jadvalni ajratib olish</h1>
-    <p>Ma&#x27;lumotlar bazasining to&#x27;liq mysqldump&#x27;i o&#x27;nlab gigabayt bo&#x27;lishi mumkin, undan esa ko&#x27;pincha bitta jadval kerak: tiklash, ma&#x27;lumotini tekshirish yoki hamkasbga yuborish uchun. BigText dampni xotiraga yuklamasdan darhol ochadi, bir o&#x27;tishda jadvallar ro&#x27;yxatini tuzadi va keraklisini tiklash uchun zarur hamma narsasi bilan alohida faylga yozadi.</p>
+    <p>Ma&#x27;lumotlar bazasining to&#x27;liq mysqldump&#x27;i o&#x27;nlab gigabayt bo&#x27;lishi mumkin, undan esa ko&#x27;pincha bitta jadval kerak: tiklash, ma&#x27;lumotini tekshirish yoki hamkasbga yuborish uchun. Verilume dampni xotiraga yuklamasdan darhol ochadi, bir o&#x27;tishda jadvallar ro&#x27;yxatini tuzadi va keraklisini tiklash uchun zarur hamma narsasi bilan alohida faylga yozadi.</p>
     <h2>Qadamma-qadam</h2>
     <ol class="steps"><li><h3>Dampni oching</h3><p>.sql faylni «Fayl → Ochish» orqali yoki oynaga tortib oching. .sql.gz damp ham to&#x27;g&#x27;ridan-to&#x27;g&#x27;ri ochiladi.</p></li><li><h3>Jadvallar ro&#x27;yxatini oling</h3><p>«Fayl → SQL damp jadvallari…» dampni bir marta, soniyasiga taxminan bir gigabayt tezlikda o&#x27;qiydi va jadvallarini qatorlar soni hamda hajmi bilan ko&#x27;rsatadi: damp tartibida yoki avval eng kattalari. Yuzlab jadval orasidan keraklisini topish uchun filtrga nomining bir qismini yozing.</p></li><li><h3>Jadvalni tekshiring</h3><p>Jadvalni bossangiz, uning CREATE TABLE qatoriga o&#x27;tasiz va ustunlarini ko&#x27;rasiz.</p></li><li><h3>Uni faylga saqlang</h3><p>Jadvalni sichqonchaning o&#x27;ng tugmasi bilan bosing va «Bu jadvalni saqlash…» ni tanlang. Faylga jadvalning DROP va CREATE buyruqlari, qatorlari, kalitlari, indekslari va triggerlari hamda dampning boshidagi va oxiridagi sozlamalar yoziladi, shuning uchun u o&#x27;zi alohida tiklanadi: <code>mysql shop &lt; orders.sql</code>.</p></li></ol>
     <h2>Bilib qo&#x27;ying</h2>
-    <ul class="tips"><li>Bir nechta jadval: ularni ro&#x27;yxatda belgilang va «Belgilangan jadvallarni bitta faylga saqlash…» ni bosing. «Bu jadvalni yangi varaqda ochish» jadvalni saqlamasdan ko&#x27;rsatadi.</li><li>«Har jadvalni alohida faylga bo&#x27;lish…» har bir jadval uchun bitta fayl, jadvallardan oldingi qism uchun bitta va ulardan keyingi view, protsedura va tashqi kalitlar uchun bitta fayl yozadi. Nomlari tartibida ular butun dampni tiklaydi: <code>for f in shop.*.sql; do mysql shop &lt; &quot;$f&quot;; done</code>.</li><li>Matn formatidagi pg_dump va SQLite&#x27;ning <code>.dump</code> fayllari ham xuddi shunday ishlaydi. Skriptlarda: <code>bigtext-cli sqldump shop.sql extract orders -o orders.sql</code>.</li><li>Jadval ma&#x27;lumotlarini ko&#x27;rish uchun uni o&#x27;ng tugma bilan bosib, «Qatorlarini ko&#x27;rsatish» ni tanlang. «Qatorlarini CSV sifatida saqlash…» (yoki JSON Lines sifatida…) faqat qatorlarni ustun nomlari bilan yozadi — elektron jadval yoki skript uchun: <code>bigtext-cli sqldump shop.sql rows orders -o orders.csv</code>.</li></ul>
-    <p class="cta"><a class="btn primary" href="../../../uz/#download">BigText&#x27;ni bepul yuklab olish</a></p>
+    <ul class="tips"><li>Bir nechta jadval: ularni ro&#x27;yxatda belgilang va «Belgilangan jadvallarni bitta faylga saqlash…» ni bosing. «Bu jadvalni yangi varaqda ochish» jadvalni saqlamasdan ko&#x27;rsatadi.</li><li>«Har jadvalni alohida faylga bo&#x27;lish…» har bir jadval uchun bitta fayl, jadvallardan oldingi qism uchun bitta va ulardan keyingi view, protsedura va tashqi kalitlar uchun bitta fayl yozadi. Nomlari tartibida ular butun dampni tiklaydi: <code>for f in shop.*.sql; do mysql shop &lt; &quot;$f&quot;; done</code>.</li><li>Matn formatidagi pg_dump va SQLite&#x27;ning <code>.dump</code> fayllari ham xuddi shunday ishlaydi. Skriptlarda: <code>verilume-cli sqldump shop.sql extract orders -o orders.sql</code>.</li><li>Jadval ma&#x27;lumotlarini ko&#x27;rish uchun uni o&#x27;ng tugma bilan bosib, «Qatorlarini ko&#x27;rsatish» ni tanlang. «Qatorlarini CSV sifatida saqlash…» (yoki JSON Lines sifatida…) faqat qatorlarni ustun nomlari bilan yozadi — elektron jadval yoki skript uchun: <code>verilume-cli sqldump shop.sql rows orders -o orders.csv</code>.</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../uz/#download">Verilume&#x27;ni bepul yuklab olish</a></p>
     <h2>Boshqa qo&#x27;llanmalar</h2>
     <ul class="more"><li><a href="../open-csv-larger-than-excel/">Excel&#x27;ning 1 048 576 qatoridan katta CSV faylni ochish</a></li><li><a href="../open-large-log-file/">10 GB log faylni qotmasdan ochish</a></li></ul>
   </article>
 </main>
 <footer class="foot">
   <div class="wrap">
-    <p>Muallif: <strong>Erkin Pardayev</strong> · <a href="https://github.com/Erkinbek">GitHub</a> · <a href="https://t.me/ErkinPardayev">Telegram</a> · <a href="mailto:erkin.pardayev@gmail.com">E-mail</a></p>
-    <p><a href="https://github.com/Erkinbek/bigtext">github.com/Erkinbek/bigtext</a> · <a href="https://github.com/Erkinbek/bigtext/blob/main/LICENSE">MIT litsenziyasi</a> · <a href="../../../uz/#privacy">Maxfiylik</a> · v0.26.0</p>
+    <p>Muallif: <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">MIT litsenziyasi</a> · <a href="../../../uz/#privacy">Maxfiylik</a> · v0.26.0</p>
+    <p>Verilume Community Edition is a fork of <a href="https://github.com/Erkinbek/bigtext">BigText</a> by Erkin Pardayev, used under the MIT License.</p>
     <p class="langs-foot"><a href="../../../guides/extract-table-from-mysqldump/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/extract-table-from-mysqldump/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/extract-table-from-mysqldump/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/extract-table-from-mysqldump/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/extract-table-from-mysqldump/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/extract-table-from-mysqldump/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/extract-table-from-mysqldump/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/extract-table-from-mysqldump/" hreflang="tr" lang="tr">Türkçe</a></p>
   </div>
 </footer>

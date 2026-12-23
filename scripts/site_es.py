@@ -3,21 +3,21 @@
 CODE, NAME, LOCALE = "es", "Español", "es_ES"
 
 T = {
-    "title": "BigText — editor gratuito para archivos de texto y logs enormes (1–50+ GB)",
+    "title": "Verilume — editor gratuito para archivos de texto y logs enormes (1–50+ GB)",
     "description": "Abre, busca y edita archivos de texto y logs de 1 GB, 10 GB o 50 GB sin cargarlos en memoria. Una alternativa "
     "gratuita y de código abierto a EmEditor y UltraEdit para Windows, Linux y macOS.",
-    "og_title": "BigText — abre archivos de texto de 50 GB sin esperar",
+    "og_title": "Verilume — abre archivos de texto de 50 GB sin esperar",
     "skip": "Ir al contenido",
     "nav": ["Funciones", "Rendimiento", "Descarga", "Preguntas"],
     "h1": "Abre archivos de texto de 50 GB sin esperar",
     "sub": "Gratis y de código abierto, para Windows, Linux y macOS. Sin esperar a que el archivo se cargue, sea cual sea su tamaño.",
-    "lead": "BigText es un editor para logs, exportaciones CSV, volcados de bases de datos y cualquier archivo demasiado "
+    "lead": "Verilume es un editor para logs, exportaciones CSV, volcados de bases de datos y cualquier archivo demasiado "
     "grande para los editores corrientes, y una alternativa gratuita a EmEditor y UltraEdit. Nunca carga el archivo "
     "entero en memoria: un log de 10 GB se abre en milisegundos y usa unos 100 MB de RAM.",
     "cta": "Descargar gratis",
     "cta2": "Código en GitHub",
     "note": "Windows · Linux · macOS · licencia MIT · escrito en Rust",
-    "demo_alt": "BigText abre al instante un log de 50 GB, salta a su final y a su mitad, lo busca con una expresión "
+    "demo_alt": "Verilume abre al instante un log de 50 GB, salta a su final y a su mitad, lo busca con una expresión "
                 "regular mientras llegan las coincidencias y sigue un log que crece.",
     "stats": [
         ("24 ms", "hasta dibujar la primera pantalla de un archivo de 50 GB"),
@@ -60,8 +60,8 @@ T = {
          "barra de desplazamiento dónde se agrupan las coincidencias."),
         ("Saltar a una hora", "Escribe 14:32:05 y llega a la primera línea del log con esa hora: una búsqueda binaria "
          "lee unos cientos de kilobytes de un log de 50 GB. Selecciona líneas para ver el tiempo entre ellas."),
-        ("Logs comprimidos y tuberías", "Abre archivos .gz y .zst directamente, envía un comando a BigText por una "
-         "tubería (journalctl -f | bigtext -) o abre app.log:120 en una línea desde la línea de comandos."),
+        ("Logs comprimidos y tuberías", "Abre archivos .gz y .zst directamente, envía un comando a Verilume por una "
+         "tubería (journalctl -f | verilume -) o abre app.log:120 en una línea desde la línea de comandos."),
         ("Tablas CSV", "Los archivos CSV y TSV se abren como una tabla que se desplaza tan rápido como el texto. Ordena por una columna, obtén estadísticas de columna, filtra por una columna y renombra, mueve, exporta o elimina columnas. Un registro con saltos de línea entre comillas es una sola fila. Edita una celda en la propia tabla con Enter o con doble clic y pasa de una celda a otra con las flechas. Una barra sobre la tabla cambia el separador con un clic: coma, punto y coma, tabulador, barra vertical o un carácter propio."),
         ("Herramientas de texto", "Ordena, quita duplicados e invierte líneas, cambia mayúsculas, recorta espacios, "
          "formatea o minimiza JSON y edita muchas líneas a la vez con una selección de columna con Alt+arrastrar."),
@@ -72,8 +72,8 @@ T = {
         ("Logs en paralelo por tiempo", "Combina varios logs por marca de tiempo en una vista coloreada, o alinea los "
          "logs abiertos y desplázalos juntos por tiempo, con un desfase de reloj ajustable. El seguimiento sobrevive a "
          "la rotación de logs."),
-        ("Casos de investigación", "Archivo → Caso de investigación… reúne las líneas de un incidente de varios logs, en este equipo o en servidores, cada una con una nota, en un archivo .bigtext-case para guardar o entregar; Ctrl+Alt+F2 añade la línea del cursor. El caso guarda dónde está cada línea, su hora y un fragmento corto, nunca los archivos. Comprobar dice qué archivos crecieron, cambiaron o fueron reemplazados, Buscar líneas movidas encuentra las líneas que se movieron, y el caso se guarda como un informe Markdown ordenado por hora. bigtext-cli case hace lo mismo en scripts."),
-        ("Cascada de trazas", "Buscar → Cascada de la traza… lista las trazas de una exportación de OpenTelemetry (OTLP JSON), Jaeger o Zipkin, o de líneas de log JSON con id de traza y duraciones, las más lentas primero, y muestra una como cascada: cada span bajo su padre con una barra de cuándo se ejecutó, los errores en rojo. Sin servidor de trazas: una exportación de 400 MB con un millón de spans se lista en menos de un segundo. Un clic lleva a la línea del span, y el log se puede filtrar por la traza. bigtext-cli traces hace lo mismo en scripts."),
+        ("Casos de investigación", "Archivo → Caso de investigación… reúne las líneas de un incidente de varios logs, en este equipo o en servidores, cada una con una nota, en un archivo .bigtext-case para guardar o entregar; Ctrl+Alt+F2 añade la línea del cursor. El caso guarda dónde está cada línea, su hora y un fragmento corto, nunca los archivos. Comprobar dice qué archivos crecieron, cambiaron o fueron reemplazados, Buscar líneas movidas encuentra las líneas que se movieron, y el caso se guarda como un informe Markdown ordenado por hora. verilume-cli case hace lo mismo en scripts."),
+        ("Cascada de trazas", "Buscar → Cascada de la traza… lista las trazas de una exportación de OpenTelemetry (OTLP JSON), Jaeger o Zipkin, o de líneas de log JSON con id de traza y duraciones, las más lentas primero, y muestra una como cascada: cada span bajo su padre con una barra de cuándo se ejecutó, los errores en rojo. Sin servidor de trazas: una exportación de 400 MB con un millón de spans se lista en menos de un segundo. Un clic lleva a la línea del span, y el log se puede filtrar por la traza. verilume-cli traces hace lo mismo en scripts."),
         ("JSON y XML", "Un panel de estructura, la ruta JSON del cursor en la barra de estado, plegado, JSON Lines como "
          "tabla, una comprobación estricta que señala el error, conversión entre JSON, JSON Lines y "
          "logfmt y una comparación estructural."),
@@ -85,7 +85,7 @@ T = {
         ("Archivos comprimidos y grandes ediciones", "Archivos dentro de zip y tar, archivos .xz y .bz2 mostrados "
          "mientras se descomprimen, guardado directo a .gz o .zst, varios cursores, un editor de columnas y ordenar, "
          "quitar duplicados o ejecutar cualquier comando sobre un archivo de cualquier tamaño."),
-        ("Buscar en archivos y scripts", "Busca en una carpeta entera con resultados archivo:línea y usa bigtext-cli "
+        ("Buscar en archivos y scripts", "Busca en una carpeta entera con resultados archivo:línea y usa verilume-cli "
          "para count, head, tail, slice, replace, herramientas CSV y salida JSON en scripts. Sesiones, modo portátil, y "
          "un segundo arranque abre en la ventana que ya está en marcha."),
         ("Cómodo para todos", "Temas de alto contraste y seguros para daltonismo, escalado de la interfaz, compatibilidad "
@@ -101,10 +101,10 @@ T = {
         ("Logs de contenedores y servicios", "Elige de una lista un contenedor de Docker o Podman, un pod de Kubernetes o un servicio de systemd, en este equipo o en un servidor por SSH, y abre su log: las últimas líneas o minutos, siguiéndolo mientras crece. Se ven los reinicios de un pod, y también se abre su ejecución anterior al último reinicio, donde está el error de la caída."),
         ("Alertas de líneas nuevas", "Dale a un log seguido algunos patrones, como ERROR o una expresión regular: cada línea nueva que coincide se cuenta en la pestaña y se anuncia con una notificación del sistema y un sonido, como mucho una cada diez segundos. En Windows, un clic en la notificación lleva a la línea. Las alertas inteligentes avisan de más de N errores en M minutos, de un patrón de mensaje que el log no había tenido o de una solicitud lenta, y se pueden silenciar."),
         ("Tablas del volcado SQL", "Las tablas de un volcado de mysqldump, pg_dump o SQLite con sus filas y tamaños: un volcado de 1 GB se lista en un segundo aproximadamente. Guarda una tabla en un archivo que se restaura por sí solo, o divide el volcado en un archivo por tabla; en el orden de sus nombres, los archivos restauran toda la base de datos. Las filas de una tabla se pueden ver, abrir como tabla o guardar como CSV o JSON Lines."),
-        ("Parquet y Arrow", "Un archivo .parquet o un archivo Arrow IPC (Feather v2) se abre como una tabla de solo lectura con sus filas, sin Python. Archivo → Información del archivo Parquet / Arrow… muestra las columnas con sus tipos, nulos y mín. / máx. del pie del archivo, los grupos de filas y los metadatos; las columnas marcadas se abren por separado, o el archivo entero como JSON Lines. Solo se leen las columnas pedidas, un grupo de filas a la vez, así que 10 millones de filas ocupan unos 33 MB de memoria. bigtext-cli parquet hace lo mismo en scripts."),
-        ("Compartir de forma segura", "Archivo → Compartir de forma segura… oculta tokens (claves de GitHub, AWS, Slack, Stripe y Google aunque no lleven un nombre delante), contraseñas, claves de API, cookies, secretos en URL y direcciones de correo (y, si lo pides, direcciones IP o tus propios patrones) en una selección o en todo el archivo antes de pegarlo en una issue. Cada valor se convierte en una etiqueta como <email-3f9a2c>, y una vista previa muestra exactamente lo que se escribirá. Las reglas encuentran los secretos comunes, no todos, así que revisa antes de compartir. bigtext-cli redact hace lo mismo en scripts."),
-        ("Una consulta para cualquier log", "Cambia la barra de búsqueda a {} y la vista de filtro deja solo las líneas que cumplen una consulta, como .status >= 500 and .method = POST en un log de nginx. Las consultas por campo leen JSON Lines, logfmt y las columnas de los logs de servidores web y syslog, con or, not, paréntesis, in (a, b) y horas como .time >= 10:00. bigtext-cli query hace lo mismo en scripts."),
-        ("Pregunta a BigText (IA opcional)", "Pulsa Ctrl+K y pregunta con tus palabras, como «encuentra todos los errores» o «¿cuándo empezaron los timeouts?». La IA nunca lee el archivo: convierte la petición en pasos propios de BigText (el filtro por niveles, «Buscar todo» con una expresión regular que ella escribe, consultas por campos, el histograma de tiempo, condiciones de tabla), que se ejecutan en tu equipo, y solo recibe recuentos y unas pocas líneas, así que un archivo de 50 GB cuesta tan poco como uno pequeño. Las respuestas enlazan a sus líneas, y un cambio en el archivo espera a que pulses «Aplicar». El botón AI de la barra de búsqueda escribe un patrón a partir de una descripción o de líneas de ejemplo. Desactivado hasta que eliges un proveedor: una API en la nube (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter y otros) o un modelo en tu propio equipo con Ollama, LM Studio o llama.cpp. bigtext-cli ask hace lo mismo en scripts."),
+        ("Parquet y Arrow", "Un archivo .parquet o un archivo Arrow IPC (Feather v2) se abre como una tabla de solo lectura con sus filas, sin Python. Archivo → Información del archivo Parquet / Arrow… muestra las columnas con sus tipos, nulos y mín. / máx. del pie del archivo, los grupos de filas y los metadatos; las columnas marcadas se abren por separado, o el archivo entero como JSON Lines. Solo se leen las columnas pedidas, un grupo de filas a la vez, así que 10 millones de filas ocupan unos 33 MB de memoria. verilume-cli parquet hace lo mismo en scripts."),
+        ("Compartir de forma segura", "Archivo → Compartir de forma segura… oculta tokens (claves de GitHub, AWS, Slack, Stripe y Google aunque no lleven un nombre delante), contraseñas, claves de API, cookies, secretos en URL y direcciones de correo (y, si lo pides, direcciones IP o tus propios patrones) en una selección o en todo el archivo antes de pegarlo en una issue. Cada valor se convierte en una etiqueta como <email-3f9a2c>, y una vista previa muestra exactamente lo que se escribirá. Las reglas encuentran los secretos comunes, no todos, así que revisa antes de compartir. verilume-cli redact hace lo mismo en scripts."),
+        ("Una consulta para cualquier log", "Cambia la barra de búsqueda a {} y la vista de filtro deja solo las líneas que cumplen una consulta, como .status >= 500 and .method = POST en un log de nginx. Las consultas por campo leen JSON Lines, logfmt y las columnas de los logs de servidores web y syslog, con or, not, paréntesis, in (a, b) y horas como .time >= 10:00. verilume-cli query hace lo mismo en scripts."),
+        ("Pregunta a Verilume (IA opcional)", "Pulsa Ctrl+K y pregunta con tus palabras, como «encuentra todos los errores» o «¿cuándo empezaron los timeouts?». La IA nunca lee el archivo: convierte la petición en pasos propios de Verilume (el filtro por niveles, «Buscar todo» con una expresión regular que ella escribe, consultas por campos, el histograma de tiempo, condiciones de tabla), que se ejecutan en tu equipo, y solo recibe recuentos y unas pocas líneas, así que un archivo de 50 GB cuesta tan poco como uno pequeño. Las respuestas enlazan a sus líneas, y un cambio en el archivo espera a que pulses «Aplicar». El botón AI de la barra de búsqueda escribe un patrón a partir de una descripción o de líneas de ejemplo. Desactivado hasta que eliges un proveedor: una API en la nube (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter y otros) o un modelo en tu propio equipo con Ollama, LM Studio o llama.cpp. verilume-cli ask hace lo mismo en scripts."),
     ],
     "gallery_h2": "Capturas",
     "gallery": {
@@ -113,8 +113,8 @@ T = {
         "hex": "Vista hexadecimal en mitad de un archivo de 10 GB, en el desplazamiento 0x140000000.",
         "json": "Tema claro con resaltado de JSON, una vista dividida y marcadores.",
     },
-    "how_h2": "Cómo BigText se mantiene rápido",
-    "how_intro": "Los editores corrientes leen el archivo entero antes de mostrar nada. BigText lee solo lo que hay en "
+    "how_h2": "Cómo Verilume se mantiene rápido",
+    "how_intro": "Los editores corrientes leen el archivo entero antes de mostrar nada. Verilume lee solo lo que hay en "
     "pantalla y hace todo lo demás en hilos en segundo plano, así que la ventana responde en menos de 3 ms.",
     "how": [
         ("Ventanas mapeadas en memoria", "El archivo se mapea en ventanas de 256 MB y solo se tocan los bytes que miras. La búsqueda, la indexación y el guardado usan lecturas en streaming aparte. En Linux y macOS la pantalla lee bloques de 64 KB, así que un archivo recortado mientras está abierto no puede cerrar el programa."),
@@ -126,7 +126,7 @@ T = {
          "en Windows conserva atributos y permisos)."),
     ],
     "perf_h2": "Rendimiento medido",
-    "perf_intro": "Resultados de las pruebas de rendimiento integradas de BigText 0.14.0 con archivos de prueba de 1 GB, "
+    "perf_intro": "Resultados de las pruebas de rendimiento integradas de Verilume 0.14.0 con archivos de prueba de 1 GB, "
     "10 GB y 50 GB en Windows 11, con los archivos en la caché del sistema. El método y los informes completos están en BENCHMARKS.md.",
     "perf_cols": ("Tarea", "Resultado"),
     "perf": [
@@ -139,38 +139,39 @@ T = {
         ("Memoria con un archivo de 50 GB abierto", "108 MB"),
         ("Arranque → primer fotograma", "139–157 ms"),
     ],
-    "dl_h2": "Descargar BigText",
+    "dl_h2": "Descargar Verilume",
     "dl_intro": "Gratis para uso personal y comercial. Sin cuenta, sin telemetría, un solo ejecutable.",
+    "dl_pending": "Aún no hay una versión binaria publicada. Compila desde el código fuente abajo; los enlaces de instaladores y gestores de paquetes se activarán tras el primer lanzamiento de Verilume.",
     "dl": [
         ("Windows 10 / 11", "Instalador con «Abrir con» y menú contextual del Explorador, o una versión portátil. Los "
          "programas no están firmados: si SmartScreen pregunta, elige «Más información» → «Ejecutar de todas formas».",
-         [("Instalador (.exe)", "bigtext-setup-windows-x64.exe"), ("Portátil (.zip)", "bigtext-windows-x64.zip")]),
+         [("Instalador (.exe)", "verilume-setup-windows-x64.exe"), ("Portátil (.zip)", "verilume-windows-x64.zip")]),
         ("Linux x64", "Un AppImage que funciona en la mayoría de distribuciones, un paquete .deb para Debian y Ubuntu, "
          "un paquete .rpm para Fedora, RHEL 10 y openSUSE Tumbleweed o un .tar.gz portátil.",
-         [("AppImage", "bigtext-linux-x64.AppImage"), (".deb", "bigtext-linux-x64.deb"), (".rpm", "bigtext-linux-x64.rpm"), (".tar.gz", "bigtext-linux-x64.tar.gz")]),
-        ("macOS", "BigText.app para Apple Silicon e Intel. La app no está notarizada por Apple: la primera vez, abre "
-         "Ajustes del Sistema → Privacidad y seguridad y pulsa «Abrir igualmente» (o ejecuta xattr -dr com.apple.quarantine /Applications/BigText.app).",
-         [("Apple Silicon", "bigtext-macos-arm64.app.zip"), ("Intel", "bigtext-macos-x64.app.zip")]),
+         [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb"), (".rpm", "verilume-linux-x64.rpm"), (".tar.gz", "verilume-linux-x64.tar.gz")]),
+        ("macOS", "Verilume.app para Apple Silicon e Intel. La app no está notarizada por Apple: la primera vez, abre "
+         "Ajustes del Sistema → Privacidad y seguridad y pulsa «Abrir igualmente» (o ejecuta xattr -dr com.apple.quarantine /Applications/Verilume.app).",
+         [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
     ],
     "dl_all": "Todas las versiones y sus notas",
     "dl_pm": "Instalar con un gestor de paquetes",
     "dl_pm_scoop": "Windows, con Scoop:",
     "dl_pm_brew": "macOS y Linux, con Homebrew: la versión de línea de comandos, o la app con --cask:",
     "dl_pm_aur": "Arch Linux, desde el AUR con yay u otro asistente de AUR:",
-    "dl_source": "Instalar con Cargo",
+    "dl_source": "Compilar desde el código fuente",
     "dl_source_text": "Instala Rust desde rustup.rs y ejecuta:",
     "dl_source_text2": "O compílalo desde el código fuente:",
     "faq_h2": "Preguntas frecuentes",
     "faq": [
         ("¿Cómo abro un archivo de texto de 50 GB?",
-         "Instala BigText y abre el archivo con Archivo → Abrir, arrastrándolo a la ventana o con clic derecho → «Open "
-         "with BigText». La primera pantalla se dibuja en unos 25 ms, sea cual sea el tamaño, y se ve en unos 0,1 s (con el archivo en la caché del sistema); el desplazamiento e ir a la "
+         "Instala Verilume y abre el archivo con Archivo → Abrir, arrastrándolo a la ventana o con clic derecho → «Open "
+         "with Verilume». La primera pantalla se dibuja en unos 25 ms, sea cual sea el tamaño, y se ve en unos 0,1 s (con el archivo en la caché del sistema); el desplazamiento e ir a la "
          "línea funcionan mientras el índice de líneas se construye en segundo plano."),
-        ("¿Es BigText una alternativa a EmEditor o UltraEdit?",
-         "Para archivos grandes, sí. Como ellos, BigText abre archivos de varios gigabytes sin cargarlos en memoria y "
+        ("¿Es Verilume una alternativa a EmEditor o UltraEdit?",
+         "Para archivos grandes, sí. Como ellos, Verilume abre archivos de varios gigabytes sin cargarlos en memoria y "
          "los busca, edita y guarda; a diferencia de ellos, es gratuito y de código abierto. "
          "No tiene macros ni plugins: su esfuerzo va a los archivos enormes, los logs y las tablas."),
-        ("¿BigText carga el archivo entero en memoria?",
+        ("¿Verilume carga el archivo entero en memoria?",
          "No. Lee solo la parte que está en pantalla y procesa todo lo demás en segundo plano. Con un archivo de 50 GB "
          "abierto usa unos 108 MB de RAM, la mayor parte para la propia interfaz."),
         ("¿Puedo editar y guardar archivos muy grandes?",
@@ -182,7 +183,7 @@ T = {
          "de 10 GB tarda 2–3 segundos. F3 encuentra la siguiente coincidencia al instante, sin esperar a una búsqueda "
          "completa."),
         ("¿Puede seguir un log que crece, como tail -f?",
-         "Sí. Ver → Seguir mantiene la vista al final del archivo e indexa las líneas nuevas a medida que llegan. BigText "
+         "Sí. Ver → Seguir mantiene la vista al final del archivo e indexa las líneas nuevas a medida que llegan. Verilume "
          "también nota cuando un archivo cambia en el disco y ofrece recargarlo."),
         ("¿Puede abrir un archivo que es una sola línea enorme, como un JSON minimizado?",
          "Sí. Las líneas de más de 64 KB se muestran partidas en filas, así que incluso una sola línea de 2 GB se "
@@ -191,17 +192,17 @@ T = {
          "UTF-8, UTF-16 LE/BE (con o sin BOM), Windows-1251, Windows-1252 e ISO-8859-1, detectadas automáticamente y "
          "cambiables con Archivo → Reabrir con codificación. Los finales LF, CRLF, CR y mezclados se detectan y pueden "
          "convertirse al guardar."),
-        ("¿BigText es gratis y en qué sistemas funciona?",
-         "BigText es gratuito y de código abierto con licencia MIT. Windows 10 y 11 es la plataforma principal, probada "
+        ("¿Verilume es gratis y en qué sistemas funciona?",
+         "Verilume es gratuito y de código abierto con licencia MIT. Windows 10 y 11 es la plataforma principal, probada "
          "a fondo; las versiones para Linux y macOS (Apple Silicon e Intel) se compilan y prueban en CI con cada cambio."),
     ],
     "privacy": "Privacidad",
     "privacy_items": [
         "Búsqueda de actualizaciones: solo cuando la pides (Ayuda → Buscar actualizaciones…), o una vez al día si "
-        "aceptaste las comprobaciones automáticas la primera vez que se inició BigText. La petición va a la API de "
-        "GitHub y lleva la versión de BigText; nada sobre ti ni tus archivos.",
-        "Archivos remotos: BigText se conecta solo al servidor o la dirección que escribes.",
-        "Asistente de IA: desactivado, y no envía nada, hasta que eliges un proveedor (IA → Ajustes de IA…). Entonces una petición va a ese proveedor con un perfil breve del archivo abierto y los resultados breves de los pasos que BigText ejecuta en tu equipo, nunca el archivo entero. Las líneas para un proveedor en la nube pasan antes por la ocultación de «Compartir de forma segura», una pregunta envía como mucho 16 KB de texto del archivo y BigText muestra lo que va a enviar antes de la primera petición. Con un modelo en tu propio equipo nada sale de él. Las claves se guardan en el llavero del sistema, no en los ajustes.",
+        "aceptaste las comprobaciones automáticas la primera vez que se inició Verilume. La petición va a la API de "
+        "GitHub y lleva la versión de Verilume; nada sobre ti ni tus archivos.",
+        "Archivos remotos: Verilume se conecta solo al servidor o la dirección que escribes.",
+        "Asistente de IA: desactivado, y no envía nada, hasta que eliges un proveedor (IA → Ajustes de IA…). Entonces una petición va a ese proveedor con un perfil breve del archivo abierto y los resultados breves de los pasos que Verilume ejecuta en tu equipo, nunca el archivo entero. Las líneas para un proveedor en la nube pasan antes por la ocultación de «Compartir de forma segura», una pregunta envía como mucho 16 KB de texto del archivo y Verilume muestra lo que va a enviar antes de la primera petición. Con un modelo en tu propio equipo nada sale de él. Las claves se guardan en el llavero del sistema, no en los ajustes.",
         "Sin telemetría, estadísticas de uso ni informes de fallos.",
     ],
     "made_by": "Hecho por",
@@ -209,7 +210,7 @@ T = {
     "lang_label": "Idioma",
     "nf_title": "Página no encontrada",
     "nf_text": "Esta página no existe.",
-    "nf_home": "Ir a la página principal de BigText",
+    "nf_home": "Ir a la página principal de Verilume",
 }
 
 LABELS = {
@@ -217,28 +218,28 @@ LABELS = {
     "guides_intro": "Paso a paso, para los archivos por los que más se pregunta.",
     "steps": "Paso a paso",
     "tips": "Conviene saber",
-    "cta": "Descargar BigText gratis",
+    "cta": "Descargar Verilume gratis",
     "more": "Más guías",
-    "home": "Inicio de BigText",
+    "home": "Inicio de Verilume",
 }
 
 GUIDES = [
     {
         "slug": "open-csv-larger-than-excel",
-        "title": "Abrir un CSV de más de 1.048.576 filas (el límite de Excel) — BigText",
+        "title": "Abrir un CSV de más de 1.048.576 filas (el límite de Excel) — Verilume",
         "description": "Excel se detiene en 1.048.576 filas. Abre el CSV completo, de cualquier tamaño, como tabla en "
-                       "BigText, gratis: ordénalo, fíltralo, agrúpalo o divídelo en partes que Excel pueda cargar.",
+                       "Verilume, gratis: ordénalo, fíltralo, agrúpalo o divídelo en partes que Excel pueda cargar.",
         "h1": "Abrir un archivo CSV con más filas que las 1.048.576 de Excel",
         "card": "Excel se detiene en 1.048.576 filas. Abre el archivo entero como tabla, analízalo o divídelo para Excel.",
         "intro": [
             "La cuadrícula de Excel termina en la fila 1.048.576. Con un CSV mayor avisa de que los datos son demasiado "
             "grandes, y las filas que pasan del límite se pierden si guardas. Las exportaciones de logs, pedidos o "
             "tablas de bases de datos suelen ser mayores.",
-            "BigText abre un CSV de cualquier tamaño como tabla al instante y nunca lo carga en memoria: un archivo de 50 "
+            "Verilume abre un CSV de cualquier tamaño como tabla al instante y nunca lo carga en memoria: un archivo de 50 "
             "millones de filas se desplaza tan rápido como uno de cincuenta. Es gratuito y funciona en Windows, Linux y macOS.",
         ],
         "steps": [
-            ("Abre el archivo", "Descarga BigText y abre el .csv o .tsv con Archivo → Abrir, o arrástralo a la ventana. "
+            ("Abre el archivo", "Descarga Verilume y abre el .csv o .tsv con Archivo → Abrir, o arrástralo a la ventana. "
              "Se abre como tabla: el separador (coma, punto y coma, tabulador o barra vertical) se detecta en las "
              "primeras líneas y la primera fila queda como encabezado fijo. {{Ctrl+T}} cambia entre tabla y texto."),
             ("Muévete por el archivo", "Desplázate, pulsa {{Ctrl+G}} para ir a una fila o {{Ctrl+F}} para buscar en todo "
@@ -253,12 +254,12 @@ GUIDES = [
         "tips": [
             "Ver → Comprobar filas de la tabla… lista los registros con un número de campos incorrecto, una comilla "
             "suelta o texto en una columna numérica, con sus números de línea.",
-            "Las mismas herramientas funcionan en scripts con {{bigtext-cli}}, por ejemplo {{bigtext-cli pivot}}.",
+            "Las mismas herramientas funcionan en scripts con {{verilume-cli}}, por ejemplo {{verilume-cli pivot}}.",
         ],
     },
     {
         "slug": "open-large-log-file",
-        "title": "Abrir un log de 10 GB sin que se congele — BigText",
+        "title": "Abrir un log de 10 GB sin que se congele — Verilume",
         "description": "Abre al instante un log de cualquier tamaño y búscalo, fíltralo y síguelo sin que el editor se "
                        "congele: saltar a una hora, filtrar por nivel, un filtro como grep, tail -F. Gratis, para "
                        "Windows, Linux y macOS.",
@@ -266,12 +267,12 @@ GUIDES = [
         "card": "Ábrelo al instante, salta a una hora, filtra por nivel, quédate con lo importante y síguelo en vivo.",
         "intro": [
             "Notepad++ avisa de que un archivo de más de 2 GB puede tardar minutos en abrirse, VS Code mantiene el "
-            "archivo entero en memoria, y ambos pueden congelarse con un log grande. BigText lee solo lo que hay en "
+            "archivo entero en memoria, y ambos pueden congelarse con un log grande. Verilume lee solo lo que hay en "
             "pantalla, así que un log de 10 o 50 GB se abre al instante y usa unos 100 MB de memoria.",
         ],
         "steps": [
-            ("Ábrelo", "Usa Archivo → Abrir, arrastra el archivo a la ventana o ejecuta {{bigtext app.log}} en una "
-             "terminal ({{bigtext app.log:120}} lo abre en la línea 120). Los logs en .gz y .zst se abren directamente."),
+            ("Ábrelo", "Usa Archivo → Abrir, arrastra el archivo a la ventana o ejecuta {{verilume app.log}} en una "
+             "terminal ({{verilume app.log:120}} lo abre en la línea 120). Los logs en .gz y .zst se abren directamente."),
             ("Muévete por él", "{{Ctrl+Fin}} va a la última línea al instante. Ir a la línea ({{Ctrl+G}}) funciona antes "
              "de que termine el índice de líneas; hasta entonces los números de línea llevan {{~}}. Ir a la hora "
              "({{Ctrl+Mayús+T}}) acepta {{14:32:05}} y te lleva a la primera línea con esa hora."),
@@ -280,9 +281,9 @@ GUIDES = [
              "y «Buscar todo» lista las coincidencias."),
             ("Quédate con lo importante", "La vista de filtro muestra solo las líneas que coinciden, o solo las que no, "
              "como grep sobre todo el archivo, y las guarda en un archivo nuevo."),
-            ("Síguelo en vivo", "El modo seguimiento ({{bigtext -f app.log}}, o «Seguir los cambios del archivo (tail)» en "
+            ("Síguelo en vivo", "El modo seguimiento ({{verilume -f app.log}}, o «Seguir los cambios del archivo (tail)» en "
              "la paleta de comandos) añade las líneas nuevas como {{tail -F}} y sobrevive a la rotación de logs. Un log en "
-             "un servidor se abre por SSH con tus claves: {{bigtext -f user@server:/var/log/syslog}}."),
+             "un servidor se abre por SSH con tus claves: {{verilume -f user@server:/var/log/syslog}}."),
         ],
         "tips": [
             "Se pueden combinar varios logs por tiempo en una sola vista, o desplazar dos logs juntos por tiempo.",
@@ -294,7 +295,7 @@ GUIDES = [
     },
     {
         "slug": "extract-table-from-mysqldump",
-        "title": "Extraer una tabla de un archivo mysqldump — BigText",
+        "title": "Extraer una tabla de un archivo mysqldump — Verilume",
         "description": "Lista las tablas de un volcado SQL de varios gigabytes y guarda la que necesitas en un "
                        "archivo que se restaura por sí solo, sin cargar el volcado en memoria. Gratis, para "
                        "Windows, Linux y macOS.",
@@ -303,7 +304,7 @@ GUIDES = [
                 "por sí solo.",
         "intro": [
             "Un mysqldump completo de una base de datos puede ocupar decenas de gigabytes, y a menudo solo "
-            "necesitas una tabla: para restaurarla, revisar sus datos o enviársela a alguien. BigText abre el "
+            "necesitas una tabla: para restaurarla, revisar sus datos o enviársela a alguien. Verilume abre el "
             "volcado al instante sin cargarlo en memoria, lista sus tablas en una sola pasada y escribe la que "
             "necesitas en su propio archivo, con lo que hace falta para restaurarla.",
         ],
@@ -326,8 +327,8 @@ GUIDES = [
             "tablas y otro para las vistas, rutinas y claves foráneas que van después. En el orden de sus nombres "
             "restauran todo el volcado: {{for f in shop.*.sql; do mysql shop < \"$f\"; done}}.",
             "Los volcados de pg_dump en formato de texto y los archivos {{.dump}} de SQLite funcionan igual. En "
-            "scripts: {{bigtext-cli sqldump shop.sql extract orders -o orders.sql}}.",
-            "Para ver los datos de una tabla, haz clic derecho en ella y elige «Mostrar sus filas». «Guardar sus filas como CSV…» (o como JSON Lines…) escribe solo las filas, con los nombres de las columnas, para una hoja de cálculo o un script: {{bigtext-cli sqldump shop.sql rows orders -o orders.csv}}.",
+            "scripts: {{verilume-cli sqldump shop.sql extract orders -o orders.sql}}.",
+            "Para ver los datos de una tabla, haz clic derecho en ella y elige «Mostrar sus filas». «Guardar sus filas como CSV…» (o como JSON Lines…) escribe solo las filas, con los nombres de las columnas, para una hoja de cálculo o un script: {{verilume-cli sqldump shop.sql rows orders -o orders.csv}}.",
         ],
     },
 ]

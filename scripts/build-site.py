@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the BigText website in docs/ (served by GitHub Pages).
+"""Builds the Verilume website in docs/ (served by GitHub Pages).
 
     python scripts/build-site.py [--shots target/shots] [--no-images]
 
@@ -7,8 +7,8 @@ Writes docs/index.html (English) and docs/<lang>/ for the other seven languages 
 here, zh, es, pt, de and tr in site_<lang>.py), the guides (site_guides.py), sitemap.xml and
 404.html. Unless
 --no-images is given it also converts the app screenshots (made with
-`bigtext --screenshots target/shots testdata/random-lines-10g.txt`) to WebP and draws the
-logo, favicons, the social preview image and the app icons in assets/ (bigtext.ico for the
+`verilume --screenshots target/shots testdata/random-lines-10g.txt`) to WebP and draws the
+logo, favicons, the social preview image and the app icons in assets/ (verilume.ico for the
 exe and installer, icon-256.png for the window). Needs Pillow; fonts from Windows if available.
 """
 
@@ -26,8 +26,9 @@ from site_guides import GUIDES, LABELS as GUIDE_LABELS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
-BASE = "https://erkinbek.github.io/bigtext/"
-REPO = "https://github.com/Erkinbek/bigtext"
+BASE = "https://guangzhuwu.github.io/Verilume/"
+REPO = "https://github.com/guangzhuwu/Verilume"
+UPSTREAM = "https://github.com/Erkinbek/bigtext"
 RELEASES = REPO + "/releases/latest"
 VERSION = "0.26.0"
 # When the demo animation (docs/img/demo.mp4) was last recorded.
@@ -74,21 +75,21 @@ def url(lang):
 
 T = {
     "en": {
-        "title": "BigText — Free Editor for Huge Text and Log Files (1–50+ GB)",
+        "title": "Verilume — Free Editor for Huge Text and Log Files (1–50+ GB)",
         "description": "Open, search and edit 1 GB, 10 GB or 50 GB text and log files without loading them into "
         "memory. A free, open-source alternative to EmEditor and UltraEdit for Windows, Linux and macOS.",
-        "og_title": "BigText — open 50 GB text files without waiting",
+        "og_title": "Verilume — open 50 GB text files without waiting",
         "skip": "Skip to content",
         "nav": ["Features", "Performance", "Download", "FAQ"],
         "h1": "Open 50 GB text files without waiting",
         "sub": "Free and open source, for Windows, Linux and macOS. No waiting for the file to load, whatever its size.",
-        "lead": "BigText is an editor for log files, CSV exports, database dumps and any other file that is "
+        "lead": "Verilume is an editor for log files, CSV exports, database dumps and any other file that is "
         "too big for ordinary editors, and a free alternative to EmEditor and UltraEdit. It never loads the "
         "whole file into memory: a 10 GB log opens in milliseconds and uses about 100 MB of RAM.",
         "cta": "Download free",
         "cta2": "Source on GitHub",
         "note": "Windows · Linux · macOS · MIT license · Written in Rust",
-        "demo_alt": "BigText opens a 50 GB log file at once, jumps to its end and its middle, searches it with a "
+        "demo_alt": "Verilume opens a 50 GB log file at once, jumps to its end and its middle, searches it with a "
                     "regular expression while the matches come in, and follows a growing log.",
         "stats": [
             ("24 ms", "to draw the first screen of a 50 GB file"),
@@ -124,19 +125,19 @@ T = {
              "about 2 MB of memory. Click a difference to jump to it."),
             ("Filter and highlight", "Show only the lines that match, or only those that don't, like grep over the whole file, and save them to a new file. Paint patterns such as ERROR in their own colours and see on the scrollbar where the matches cluster."),
             ("Jump to a time", "Type 14:32:05 and land on the first log line at that time: a binary search reads a few hundred kilobytes of a 50 GB log. Select lines to see the time between them."),
-            ("Compressed logs and pipes", "Open .gz and .zst files directly, pipe a command into BigText (journalctl -f | bigtext -), or open app.log:120 at a line from the command line."),
+            ("Compressed logs and pipes", "Open .gz and .zst files directly, pipe a command into Verilume (journalctl -f | verilume -), or open app.log:120 at a line from the command line."),
             ("CSV tables", "CSV and TSV files open as a table that scrolls as fast as text. Sort by a column, get column statistics, filter by a column, and rename, move, export or delete columns. A record whose quoted fields hold line breaks is one row. Edit a cell in place with Enter or a double click, and move from cell to cell with the arrow keys. A toolbar over the table switches the delimiter with one click: comma, semicolon, tab, pipe or a character of your own."),
             ("Text tools", "Sort, de-duplicate and reverse lines, change case, trim whitespace, pretty-print or minify JSON, and edit many lines at once with an Alt+drag column selection."),
             ("Your way", "A command palette (Ctrl+Shift+P), shortcuts you can change, any monospaced font, and an interface in English, Russian, Uzbek, Simplified or Traditional Chinese, Spanish, Portuguese, German or Turkish. Arabic and Hebrew lines read right to left, with Arabic letters joined."),
             ("Log analysis", "A level bar with ERROR, WARN, INFO and DEBUG filters and F8 to the next error, a time histogram, log fields, message patterns, top values, time gaps, and the lines around each match or with the same request id. Search → Compare logs (before / after)… sets two logs, or two time ranges of one, side by side: new and vanished message patterns, error rates and request times."),
             ("Logs side by side in time", "Merge several logs by timestamp into one coloured view, or line up the open logs and scroll them together by time, with a clock skew you can set. Following survives log rotation."),
-            ("Investigation cases", "File → Investigation case… collects the lines of an incident from several logs, on this computer or on servers, each with a note, in one .bigtext-case file to keep or hand on; Ctrl+Alt+F2 adds the caret's line. The case keeps where each line is, its time and a short excerpt, never the files. Check tells which files grew, changed or were replaced, Find moved lines finds lines that moved, and the case saves as a Markdown report sorted by time. bigtext-cli case does the same in scripts."),
-            ("Trace waterfall", "Search → Trace waterfall… lists the traces of an OpenTelemetry (OTLP JSON), Jaeger or Zipkin export, or of JSON log lines with trace ids and durations, slowest first, and shows one as a waterfall: each span under its parent with a bar for when it ran, errors in red. No tracing server needed: a 400 MB export with a million spans is listed in under a second. A click goes to the span's line, and the log can be filtered to the trace. bigtext-cli traces does the same in scripts."),
+            ("Investigation cases", "File → Investigation case… collects the lines of an incident from several logs, on this computer or on servers, each with a note, in one .bigtext-case file to keep or hand on; Ctrl+Alt+F2 adds the caret's line. The case keeps where each line is, its time and a short excerpt, never the files. Check tells which files grew, changed or were replaced, Find moved lines finds lines that moved, and the case saves as a Markdown report sorted by time. verilume-cli case does the same in scripts."),
+            ("Trace waterfall", "Search → Trace waterfall… lists the traces of an OpenTelemetry (OTLP JSON), Jaeger or Zipkin export, or of JSON log lines with trace ids and durations, slowest first, and shows one as a waterfall: each span under its parent with a bar for when it ran, errors in red. No tracing server needed: a 400 MB export with a million spans is listed in under a second. A click goes to the span's line, and the log can be filtered to the trace. verilume-cli traces does the same in scripts."),
             ("JSON and XML", "A structure panel, the JSON path of the caret in the status bar, folding, JSON Lines as a table, a strict check that points at the error, conversion between JSON, JSON Lines and logfmt, and a structural diff."),
             ("Tables that calculate", "Group by with sums, pivot tables, a join of two files by a key, computed columns, column charts, frozen and hidden columns, row checks, and export to JSON, Markdown or Excel."),
             ("Compare your way", "Side by side or as a unified diff, next and previous difference, ignore white space, case or timestamps, lines found in only one file, CSV compared by key, and patches applied. File → Compare two texts… compares two pasted texts too, with no files saved first. File → Compare binary files… compares two files byte by byte, side by side in the hex view, with the differing bytes marked."),
             ("Archives and big edits", "Files inside zip and tar archives, .xz and .bz2 files shown while they unpack, saving straight to .gz or .zst, multiple cursors, a column editor, and sort, de-duplicate or run any command on a file of any size."),
-            ("Find in files and scripts", "Search a whole folder with file:line results, and use bigtext-cli for count, head, tail, slice, replace, CSV tools and JSON output in scripts. Sessions, portable mode, and a second launch opens in the running window."),
+            ("Find in files and scripts", "Search a whole folder with file:line results, and use verilume-cli for count, head, tail, slice, replace, CSV tools and JSON output in scripts. Sessions, portable mode, and a second launch opens in the running window."),
             ("Comfortable for everyone", "High-contrast and colour-blind-safe themes, interface scaling, screen reader support, zen mode, a column ruler above the text, wrapping at a column with a guide line, a clickable status bar, settings remembered for each file, and a window that opens where you closed it."),
             ("Also a comfortable code editor", "Syntax colours for Python, JavaScript, TypeScript, Java, C#, C/C++, Go, Rust, PHP, shell scripts, YAML and more, in One Dark, Monokai, GitHub or Solarized; a folder side bar as in Sublime Text; Ctrl+P to find a file, Ctrl+R for the functions and classes of a file, Ctrl+/ to comment lines out, and brackets that close themselves. Multiple cursors as in Sublime Text: Ctrl+D, Alt+F3, Ctrl+Alt+↑/↓ and Ctrl+click. Only the rows on screen are coloured, so a huge file stays just as fast."),
             ("Logs on servers", "Open user@server:/var/log/app.log over SSH with your keys, an https:// file, or an s3:// object with your AWS keys (MinIO and other S3-compatible stores too) without downloading it: only what is on screen comes over, and over SSH searches run on the server. Or follow a log's last megabytes like tail -F."),
@@ -144,10 +145,10 @@ T = {
             ("Container and service logs", "Pick a Docker or Podman container, a Kubernetes pod or a systemd service from a list, on this computer or on a server over SSH, and open its log: the last lines or minutes, followed as it grows. A pod's restarts are shown, and its run before the last restart, where a crash's error is, opens too."),
             ("Alerts on new lines", "Give a followed log a few patterns, such as ERROR or a regular expression: each new line that matches is counted on the tab and announced with a system notification and a sound, at most one every ten seconds. On Windows a click on the notification goes to the line. Smart alerts warn of more than N errors in M minutes, a message pattern the log has not had before, or a slow request, and can be muted."),
             ("SQL dump tables", "The tables of a mysqldump, pg_dump or SQLite dump with their rows and sizes: a 1 GB dump is listed in about a second. Save one table as a file that restores on its own, or split the dump into a file per table that restores the whole database in the order of the names. A table's rows can be previewed, opened as a table, or saved as CSV or JSON Lines."),
-            ("Parquet and Arrow", "A .parquet file or an Arrow IPC file (Feather v2) opens as a read-only table of its rows, without Python. File → Parquet / Arrow file info… shows the columns with their types, nulls and min / max from the footer, the row groups and the metadata; the columns you check open on their own, or the whole file as JSON Lines. Only the columns asked for are read, a row group at a time, so 10 million rows take about 33 MB of memory. bigtext-cli parquet does the same in scripts."),
-            ("Share safely", "File → Share safely… hides tokens (GitHub, AWS, Slack, Stripe and Google keys even with no name in front), passwords, API keys, cookies, secrets in URLs and e-mail addresses (and on request IP addresses or your own patterns) in a selection or a whole file before you paste it into an issue. Each value becomes a label such as <email-3f9a2c>, and a preview shows exactly what will be written. The rules find common secrets, not every one, so look before you share. bigtext-cli redact does the same in scripts."),
-            ("One query for every log", "Switch the search bar to {} and the filter view keeps only the lines that match a query, such as .status >= 500 and .method = POST on an nginx log. Field queries read JSON Lines, logfmt and the columns of web server and syslog logs, with or, not, parentheses, in (a, b) and times such as .time >= 10:00. bigtext-cli query does the same in scripts."),
-            ("Ask BigText (optional AI)", "Press Ctrl+K and ask in your own words, such as “find all errors” or “when did the timeouts start?”. The AI never reads the file: it turns the request into BigText's own steps (the level filter, Find All with a regular expression it writes, field queries, the time histogram, table conditions), which run on your computer, and it gets back only counts and a few lines, so a 50 GB file costs as little as a small one. Answers link to their lines, and a change to the file waits for your Apply. The AI button in the find bar writes a pattern from a description or from example lines. Off until you choose a provider: a cloud API (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter and others) or a model on your own computer with Ollama, LM Studio or llama.cpp. bigtext-cli ask does the same in scripts."),
+            ("Parquet and Arrow", "A .parquet file or an Arrow IPC file (Feather v2) opens as a read-only table of its rows, without Python. File → Parquet / Arrow file info… shows the columns with their types, nulls and min / max from the footer, the row groups and the metadata; the columns you check open on their own, or the whole file as JSON Lines. Only the columns asked for are read, a row group at a time, so 10 million rows take about 33 MB of memory. verilume-cli parquet does the same in scripts."),
+            ("Share safely", "File → Share safely… hides tokens (GitHub, AWS, Slack, Stripe and Google keys even with no name in front), passwords, API keys, cookies, secrets in URLs and e-mail addresses (and on request IP addresses or your own patterns) in a selection or a whole file before you paste it into an issue. Each value becomes a label such as <email-3f9a2c>, and a preview shows exactly what will be written. The rules find common secrets, not every one, so look before you share. verilume-cli redact does the same in scripts."),
+            ("One query for every log", "Switch the search bar to {} and the filter view keeps only the lines that match a query, such as .status >= 500 and .method = POST on an nginx log. Field queries read JSON Lines, logfmt and the columns of web server and syslog logs, with or, not, parentheses, in (a, b) and times such as .time >= 10:00. verilume-cli query does the same in scripts."),
+            ("Ask Verilume (optional AI)", "Press Ctrl+K and ask in your own words, such as “find all errors” or “when did the timeouts start?”. The AI never reads the file: it turns the request into Verilume's own steps (the level filter, Find All with a regular expression it writes, field queries, the time histogram, table conditions), which run on your computer, and it gets back only counts and a few lines, so a 50 GB file costs as little as a small one. Answers link to their lines, and a change to the file waits for your Apply. The AI button in the find bar writes a pattern from a description or from example lines. Off until you choose a provider: a cloud API (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter and others) or a model on your own computer with Ollama, LM Studio or llama.cpp. verilume-cli ask does the same in scripts."),
         ],
         "gallery_h2": "Screenshots",
         "gallery": {
@@ -156,8 +157,8 @@ T = {
             "hex": "Hex view in the middle of a 10 GB file, at offset 0x140000000.",
             "json": "Light theme with JSON highlighting, a split view and bookmarks.",
         },
-        "how_h2": "How BigText stays fast",
-        "how_intro": "Ordinary editors read the entire file before they show anything. BigText reads only what is on "
+        "how_h2": "How Verilume stays fast",
+        "how_intro": "Ordinary editors read the entire file before they show anything. Verilume reads only what is on "
         "screen and does everything else on background threads, so the window answers in under 3 ms.",
         "how": [
             ("Memory-mapped windows", "The file is mapped in 256 MB windows and only the bytes you look at are touched. Search, indexing and saving use separate streaming reads. On Linux and macOS the screen reads 64 KB blocks instead, so a file truncated while open cannot crash the program."),
@@ -169,7 +170,7 @@ T = {
              "Windows keeps attributes and permissions)."),
         ],
         "perf_h2": "Measured performance",
-        "perf_intro": "Results of the built-in benchmarks of BigText 0.14.0 on 1 GB, 10 GB and 50 GB test files on "
+        "perf_intro": "Results of the built-in benchmarks of Verilume 0.14.0 on 1 GB, 10 GB and 50 GB test files on "
         "Windows 11, with the files in the OS cache. The method and the raw reports are in BENCHMARKS.md.",
         "perf_cols": ("Task", "Result"),
         "perf": [
@@ -182,37 +183,38 @@ T = {
             ("Memory with a 50 GB file open", "108 MB"),
             ("Start → first frame", "139–157 ms"),
         ],
-        "dl_h2": "Download BigText",
+        "dl_h2": "Download Verilume",
         "dl_intro": "Free for personal and commercial use. No account, no telemetry, one executable.",
+        "dl_pending": "No published binary release yet. Build from source below; installer and package-manager links will be enabled after the first Verilume release.",
         "dl": [
             ("Windows 10 / 11", "Installer with “Open with” and Explorer context-menu integration, or a portable build. "
              "The programs are not signed: if SmartScreen asks, choose More info → Run anyway.",
-             [("Installer (.exe)", "bigtext-setup-windows-x64.exe"), ("Portable (.zip)", "bigtext-windows-x64.zip")]),
+             [("Installer (.exe)", "verilume-setup-windows-x64.exe"), ("Portable (.zip)", "verilume-windows-x64.zip")]),
             ("Linux x64", "An AppImage that runs on most distributions, a .deb package for Debian and Ubuntu, an .rpm for Fedora, RHEL 10 and openSUSE Tumbleweed, or a portable .tar.gz.",
-             [("AppImage", "bigtext-linux-x64.AppImage"), (".deb", "bigtext-linux-x64.deb"), (".rpm", "bigtext-linux-x64.rpm"), (".tar.gz", "bigtext-linux-x64.tar.gz")]),
-            ("macOS", "BigText.app for Apple Silicon and Intel. It is not notarized by Apple: on first launch open System "
-             "Settings → Privacy & Security and click Open Anyway (or run xattr -dr com.apple.quarantine /Applications/BigText.app).",
-             [("Apple Silicon", "bigtext-macos-arm64.app.zip"), ("Intel", "bigtext-macos-x64.app.zip")]),
+             [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb"), (".rpm", "verilume-linux-x64.rpm"), (".tar.gz", "verilume-linux-x64.tar.gz")]),
+            ("macOS", "Verilume.app for Apple Silicon and Intel. It is not notarized by Apple: on first launch open System "
+             "Settings → Privacy & Security and click Open Anyway (or run xattr -dr com.apple.quarantine /Applications/Verilume.app).",
+             [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
         ],
         "dl_all": "All releases and release notes",
         "dl_pm": "Install with a package manager",
         "dl_pm_scoop": "Windows, with Scoop:",
         "dl_pm_brew": "macOS and Linux, with Homebrew: the command-line build, or the app with --cask:",
         "dl_pm_aur": "Arch Linux, from the AUR with yay or another AUR helper:",
-        "dl_source": "Install with Cargo",
+        "dl_source": "Build from source",
         "dl_source_text": "Install Rust from rustup.rs, then run:",
         "dl_source_text2": "Or build it from source:",
         "faq_h2": "Frequently asked questions",
         "faq": [
             ("How do I open a 50 GB text file?",
-             "Install BigText and open the file with File → Open, by dragging it onto the window, or with right-click → "
-             "“Open with BigText”. The first screen is drawn in about 25 ms whatever the size and is on screen within about 0.1 s (file in the OS cache); scrolling and go to line "
+             "Install Verilume and open the file with File → Open, by dragging it onto the window, or with right-click → "
+             "“Open with Verilume”. The first screen is drawn in about 25 ms whatever the size and is on screen within about 0.1 s (file in the OS cache); scrolling and go to line "
              "work while the line index is built in the background."),
-            ("Is BigText an alternative to EmEditor or UltraEdit?",
-             "For large files, yes. Like them, BigText opens multi-gigabyte files without loading them into memory and "
+            ("Is Verilume an alternative to EmEditor or UltraEdit?",
+             "For large files, yes. Like them, Verilume opens multi-gigabyte files without loading them into memory and "
              "searches, edits and saves them; unlike them, it is free and open source. "
              "It has no macros or plug-ins: its effort goes into huge files, logs and tables."),
-            ("Does BigText load the whole file into memory?",
+            ("Does Verilume load the whole file into memory?",
              "No. It reads only the part on screen and streams everything else in the background. With a 50 GB file "
              "open it uses about 108 MB of RAM, most of which is the user interface itself."),
             ("Can I edit and save very large files?",
@@ -223,7 +225,7 @@ T = {
              "Plain text is searched at 4.4–5.0 GB/s and typical regular expressions at 4.0–4.6 GB/s, so a 10 GB log takes "
              "about 2–3 seconds. F3 finds the next match immediately, without waiting for a full search."),
             ("Can it follow a growing log file like tail -f?",
-             "Yes. View → Follow keeps the view at the end of the file and indexes new lines as they arrive. BigText "
+             "Yes. View → Follow keeps the view at the end of the file and indexes new lines as they arrive. Verilume "
              "also notices when a file changes on disk and offers to reload it."),
             ("Can it open a file that is one huge line, like minified JSON?",
              "Yes. Lines longer than 64 KB are shown as soft-broken rows, so even a single 2 GB line scrolls smoothly."),
@@ -231,17 +233,17 @@ T = {
              "UTF-8, UTF-16 LE/BE (with or without BOM), Windows-1251, Windows-1252 and ISO-8859-1, detected "
              "automatically and switchable with File → Reopen with encoding. LF, CRLF, CR and mixed line endings are "
              "detected and can be converted on save."),
-            ("Is BigText free, and which systems does it run on?",
-             "BigText is free and open source under the MIT license. Windows 10 and 11 is the main, fully tested "
+            ("Is Verilume free, and which systems does it run on?",
+             "Verilume is free and open source under the MIT license. Windows 10 and 11 is the main, fully tested "
              "platform; Linux and macOS (Apple Silicon and Intel) builds are made and tested by CI on every change."),
         ],
         "privacy": "Privacy",
         "privacy_items": [
             "Update check: only when you ask for it (Help → Check for updates…), or once a day if you agreed to "
-            "automatic checks when BigText first started. The request goes to GitHub's API and carries BigText's "
+            "automatic checks when Verilume first started. The request goes to GitHub's API and carries Verilume's "
             "version; nothing about you or your files.",
-            "Remote files: BigText connects only to the server or address you type.",
-            "AI assistant: off, and sends nothing, until you choose a provider (AI → AI settings…). Then a request goes to that provider with a short profile of the open file and the short results of the steps BigText runs on your computer, never the whole file. Lines for a cloud provider pass through Share safely's redaction first, one question sends at most 16 KB of file text, and BigText shows what it will send before the first request. With a model on your own computer nothing leaves it. Keys stay in the system keychain, not in the settings.",
+            "Remote files: Verilume connects only to the server or address you type.",
+            "AI assistant: off, and sends nothing, until you choose a provider (AI → AI settings…). Then a request goes to that provider with a short profile of the open file and the short results of the steps Verilume runs on your computer, never the whole file. Lines for a cloud provider pass through Share safely's redaction first, one question sends at most 16 KB of file text, and Verilume shows what it will send before the first request. With a model on your own computer nothing leaves it. Keys stay in the system keychain, not in the settings.",
             "No telemetry, usage statistics or crash reports.",
         ],
         "made_by": "Made by",
@@ -249,24 +251,24 @@ T = {
         "lang_label": "Language",
         "nf_title": "Page not found",
         "nf_text": "This page does not exist.",
-        "nf_home": "Go to the BigText home page",
+        "nf_home": "Go to the Verilume home page",
     },
     "ru": {
-        "title": "BigText — бесплатный редактор огромных текстовых и лог-файлов (1–50+ ГБ)",
+        "title": "Verilume — бесплатный редактор огромных текстовых и лог-файлов (1–50+ ГБ)",
         "description": "Открывайте, ищите и редактируйте текстовые и лог-файлы на 1, 10 и 50 ГБ, не загружая их в память. "
         "Бесплатная альтернатива EmEditor и UltraEdit с открытым кодом для Windows, Linux и macOS.",
-        "og_title": "BigText — открывайте файлы на 50 ГБ без ожидания",
+        "og_title": "Verilume — открывайте файлы на 50 ГБ без ожидания",
         "skip": "Перейти к содержимому",
         "nav": ["Возможности", "Скорость", "Скачать", "Вопросы"],
         "h1": "Открывайте текстовые файлы на 50 ГБ без ожидания",
         "sub": "Бесплатно и с открытым кодом, для Windows, Linux и macOS. Не нужно ждать, пока файл загрузится, какого бы размера он ни был.",
-        "lead": "BigText — редактор для лог-файлов, выгрузок CSV, дампов баз данных и любых файлов, которые "
+        "lead": "Verilume — редактор для лог-файлов, выгрузок CSV, дампов баз данных и любых файлов, которые "
         "слишком велики для обычных редакторов, и бесплатная альтернатива EmEditor и UltraEdit. Он никогда не "
         "загружает файл в память целиком: лог на 10 ГБ открывается за миллисекунды и занимает около 100 МБ ОЗУ.",
         "cta": "Скачать бесплатно",
         "cta2": "Исходный код на GitHub",
         "note": "Windows · Linux · macOS · Лицензия MIT · Написан на Rust",
-        "demo_alt": "BigText сразу открывает лог-файл на 50 ГБ, переходит в его конец и середину, ищет по "
+        "demo_alt": "Verilume сразу открывает лог-файл на 50 ГБ, переходит в его конец и середину, ищет по "
                     "регулярному выражению, пока приходят совпадения, и следит за растущим логом.",
         "stats": [
             ("24 мс", "до отрисовки первого экрана файла на 50 ГБ"),
@@ -303,19 +305,19 @@ T = {
              "за 0,6 с и около 2 МБ памяти. Щелчок по отличию переходит к нему."),
             ("Фильтр и подсветка", "Показывайте только строки с совпадениями или, наоборот, без них, как grep по всему файлу, и сохраняйте их в новый файл. Подсвечивайте шаблоны вроде ERROR своими цветами и смотрите на полосе прокрутки, где скапливаются совпадения."),
             ("Переход ко времени", "Введите 14:32:05 и окажетесь на первой строке лога с этим временем: двоичный поиск читает несколько сотен килобайт из лога на 50 ГБ. Выделите строки, чтобы увидеть время между ними."),
-            ("Сжатые логи и конвейеры", "Открывайте файлы .gz и .zst напрямую, передавайте BigText вывод команды (journalctl -f | bigtext -) или открывайте app.log:120 сразу на нужной строке из командной строки."),
+            ("Сжатые логи и конвейеры", "Открывайте файлы .gz и .zst напрямую, передавайте Verilume вывод команды (journalctl -f | verilume -) или открывайте app.log:120 сразу на нужной строке из командной строки."),
             ("Таблицы CSV", "CSV и TSV открываются таблицей, которая прокручивается так же быстро, как текст. Сортировка по столбцу, статистика столбца, фильтр по столбцу, переименование, перемещение, экспорт и удаление столбцов. Запись, в кавычках которой есть переводы строк, — одна строка таблицы. Ячейку можно править прямо в таблице по Enter или двойному щелчку, а стрелки переходят от ячейки к ячейке. Панель над таблицей переключает разделитель одним щелчком: запятая, точка с запятой, табуляция, вертикальная черта или свой символ."),
             ("Инструменты для текста", "Сортировка, удаление повторов и разворот строк, смена регистра, удаление пробелов, форматирование и сжатие JSON, правка многих строк сразу выделением столбцом (Alt+перетаскивание)."),
             ("Как вам удобно", "Палитра команд (Ctrl+Shift+P), настраиваемые сочетания клавиш, любой моноширинный шрифт и интерфейс на английском, русском, узбекском, упрощённом или традиционном китайском, испанском, португальском, немецком или турецком. Строки на арабском и иврите читаются справа налево, арабские буквы соединены."),
             ("Анализ логов", "Панель уровней с фильтрами ERROR, WARN, INFO и DEBUG и F8 к следующей ошибке, гистограмма по времени, поля логов, шаблоны сообщений, частые значения, разрывы во времени, а также строки вокруг каждого совпадения или с тем же id запроса. Поиск → Сравнить логи (до / после)… ставит рядом два лога или два отрезка времени одного: новые и исчезнувшие шаблоны сообщений, доли ошибок и время запросов."),
             ("Логи бок о бок во времени", "Объединяйте несколько логов по времени в один цветной вид или выравнивайте открытые логи и прокручивайте их вместе по времени с настраиваемым сдвигом часов. Слежение переживает ротацию логов."),
-            ("Дела расследования", "Файл → Дело расследования… собирает строки инцидента из нескольких логов, на этом компьютере или на серверах, с заметкой к каждой, в один файл .bigtext-case, который можно сохранить или передать; Ctrl+Alt+F2 добавляет строку с курсором. Дело хранит, где каждая строка, её время и короткий фрагмент, но не сами файлы. «Проверить» показывает, какие файлы выросли, изменились или были заменены, «Найти сдвинутые строки» находит сдвинувшиеся строки, а дело сохраняется как отчёт Markdown, упорядоченный по времени. bigtext-cli case делает то же в скриптах."),
-            ("Водопад трассировки", "Поиск → Водопад трассировки… перечисляет трассы экспорта OpenTelemetry (OTLP JSON), Jaeger или Zipkin либо строк JSON-лога с id трассы и длительностями, самые медленные первыми, и показывает выбранную как водопад: каждый спан под родительским, с полосой его времени, ошибки красным. Сервер трассировки не нужен: экспорт на 400 МБ с миллионом спанов перечисляется быстрее чем за секунду. Щелчок ведёт к строке спана, а лог можно отфильтровать по трассе. bigtext-cli traces делает то же в скриптах."),
+            ("Дела расследования", "Файл → Дело расследования… собирает строки инцидента из нескольких логов, на этом компьютере или на серверах, с заметкой к каждой, в один файл .bigtext-case, который можно сохранить или передать; Ctrl+Alt+F2 добавляет строку с курсором. Дело хранит, где каждая строка, её время и короткий фрагмент, но не сами файлы. «Проверить» показывает, какие файлы выросли, изменились или были заменены, «Найти сдвинутые строки» находит сдвинувшиеся строки, а дело сохраняется как отчёт Markdown, упорядоченный по времени. verilume-cli case делает то же в скриптах."),
+            ("Водопад трассировки", "Поиск → Водопад трассировки… перечисляет трассы экспорта OpenTelemetry (OTLP JSON), Jaeger или Zipkin либо строк JSON-лога с id трассы и длительностями, самые медленные первыми, и показывает выбранную как водопад: каждый спан под родительским, с полосой его времени, ошибки красным. Сервер трассировки не нужен: экспорт на 400 МБ с миллионом спанов перечисляется быстрее чем за секунду. Щелчок ведёт к строке спана, а лог можно отфильтровать по трассе. verilume-cli traces делает то же в скриптах."),
             ("JSON и XML", "Панель структуры, JSON-путь курсора в строке состояния, сворачивание, JSON Lines в виде таблицы, строгая проверка с указанием места ошибки, преобразование между JSON, JSON Lines и logfmt и структурное сравнение."),
             ("Таблицы с расчётами", "Группировка с суммами, сводные таблицы, объединение двух файлов по ключу, вычисляемые столбцы, диаграммы по столбцам, закреплённые и скрытые столбцы, проверка строк и экспорт в JSON, Markdown или Excel."),
             ("Сравнение как вам нужно", "Бок о бок или в виде unified diff, следующее и предыдущее отличие, без учёта пробелов, регистра или меток времени, строки только из одного файла, сравнение CSV по ключу и применение патчей. Файл → Сравнить два текста… сравнивает и два вставленных текста, без сохранения в файлы. Файл → Сравнить двоичные файлы… сравнивает два файла байт за байтом, бок о бок в шестнадцатеричном виде, с отмеченными различающимися байтами."),
             ("Архивы и большие правки", "Файлы внутри архивов zip и tar, файлы .xz и .bz2, видимые ещё во время распаковки, сохранение сразу в .gz или .zst, несколько курсоров, редактор столбцов, сортировка, удаление повторов и любая команда над файлом любого размера."),
-            ("Поиск в файлах и скрипты", "Поиск по всей папке с результатами file:line и bigtext-cli для count, head, tail, slice, replace, работы с CSV и вывода JSON в скриптах. Сеансы, портативный режим, а повторный запуск открывает файл в уже запущенном окне."),
+            ("Поиск в файлах и скрипты", "Поиск по всей папке с результатами file:line и verilume-cli для count, head, tail, slice, replace, работы с CSV и вывода JSON в скриптах. Сеансы, портативный режим, а повторный запуск открывает файл в уже запущенном окне."),
             ("Удобно каждому", "Высококонтрастные темы и темы для людей с нарушением цветового зрения, масштаб интерфейса, поддержка экранного диктора, режим дзен, линейка столбцов над текстом, перенос по столбцу с направляющей, кликабельная строка состояния, настройки, запоминаемые для каждого файла, и окно, которое открывается там, где его закрыли."),
             ("И удобный редактор кода", "Подсветка Python, JavaScript, TypeScript, Java, C#, C/C++, Go, Rust, PHP, shell-скриптов, YAML и других языков в цветах One Dark, Monokai, GitHub или Solarized; боковая панель папки, как в Sublime Text; Ctrl+P для поиска файла, Ctrl+R для функций и классов файла, Ctrl+/ для комментирования строк и автозакрытие скобок. Несколько курсоров, как в Sublime Text: Ctrl+D, Alt+F3, Ctrl+Alt+↑/↓ и Ctrl+щелчок. Раскрашиваются только строки на экране, поэтому огромный файл остаётся таким же быстрым."),
             ("Логи на серверах", "Открывайте user@server:/var/log/app.log по SSH с вашими ключами, файл по https:// или объект s3:// с вашими ключами AWS (MinIO и другие S3-совместимые хранилища тоже), не скачивая его: передаётся только то, что на экране, а по SSH поиск выполняется на сервере. Или следите за последними мегабайтами лога, как tail -F."),
@@ -323,10 +325,10 @@ T = {
             ("Логи контейнеров и служб", "Выберите из списка контейнер Docker или Podman, под Kubernetes или службу systemd, на этом компьютере или на сервере по SSH, и откройте его лог: последние строки или минуты, с отслеживанием по мере роста. Для пода видны перезапуски, и можно открыть его запуск до последнего перезапуска — там, где ошибка падения."),
             ("Оповещения о новых строках", "Задайте отслеживаемому логу несколько шаблонов, например ERROR или регулярное выражение: каждая новая подходящая строка считается на вкладке и сопровождается системным уведомлением и звуком — не чаще раза в десять секунд. В Windows щелчок по уведомлению переходит к строке. Умные оповещения сообщают, когда ошибок больше N за M минут, когда появляется шаблон сообщения, которого в логе ещё не было, или когда запрос идёт слишком долго; их можно приглушить."),
             ("Таблицы дампа SQL", "Таблицы дампа mysqldump, pg_dump или SQLite с числом строк и размером: дамп в 1 ГБ читается примерно за секунду. Сохраните одну таблицу в файл, который восстанавливается сам по себе, или разбейте дамп на файлы по таблицам, которые в порядке имён восстанавливают всю базу. Строки таблицы можно просмотреть, открыть таблицей или сохранить в CSV или JSON Lines."),
-            ("Parquet и Arrow", "Файл .parquet или файл Arrow IPC (Feather v2) открывается как таблица его строк только для чтения, без Python. Файл → Сведения о файле Parquet / Arrow… показывает столбцы с типами, числом null и min / max из футера, группы строк и метаданные; отмеченные столбцы открываются отдельно, а весь файл — как JSON Lines. Читаются только нужные столбцы, по одной группе строк, поэтому 10 миллионов строк занимают около 33 МБ памяти. bigtext-cli parquet делает то же в скриптах."),
-            ("Поделиться безопасно", "Файл → Поделиться безопасно… скрывает токены (ключи GitHub, AWS, Slack, Stripe и Google — даже без имени перед ними), пароли, API-ключи, cookie, секреты в URL и адреса e-mail (а по желанию IP-адреса и ваши шаблоны) в выделении или во всём файле, прежде чем вы вставите его в issue. Каждое значение заменяется меткой вроде <email-3f9a2c>, а предпросмотр показывает ровно то, что будет записано. Правила находят распространённые секреты, но не все, поэтому проверьте текст перед отправкой. bigtext-cli redact делает то же в скриптах."),
-            ("Один запрос для любого лога", "Переключите строку поиска в режим {}, и режим фильтра оставит только строки, подходящие под запрос, например .status >= 500 and .method = POST в логе nginx. Запросы по полям читают JSON Lines, logfmt и столбцы логов веб-серверов и syslog; есть or, not, скобки, in (a, b) и время вроде .time >= 10:00. bigtext-cli query делает то же в скриптах."),
-            ("Спросите BigText (ИИ по желанию)", "Нажмите Ctrl+K и спросите своими словами, например «найди все ошибки» или «когда начались таймауты?». ИИ никогда не читает файл: он превращает запрос в собственные шаги BigText (фильтр по уровням, «Найти все» с регулярным выражением, которое он пишет, запросы по полям, гистограмму времени, условия для таблицы), они выполняются на вашем компьютере, а модель получает только числа и несколько строк, поэтому файл на 50 ГБ обходится не дороже маленького. Ответы ссылаются на свои строки, а изменение файла ждёт, пока вы нажмёте «Применить». Кнопка AI в строке поиска пишет шаблон по описанию или по строкам-примерам. Выключено, пока вы не выберете провайдера: облачный API (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter и другие) или модель на вашем компьютере через Ollama, LM Studio или llama.cpp. bigtext-cli ask делает то же в скриптах."),
+            ("Parquet и Arrow", "Файл .parquet или файл Arrow IPC (Feather v2) открывается как таблица его строк только для чтения, без Python. Файл → Сведения о файле Parquet / Arrow… показывает столбцы с типами, числом null и min / max из футера, группы строк и метаданные; отмеченные столбцы открываются отдельно, а весь файл — как JSON Lines. Читаются только нужные столбцы, по одной группе строк, поэтому 10 миллионов строк занимают около 33 МБ памяти. verilume-cli parquet делает то же в скриптах."),
+            ("Поделиться безопасно", "Файл → Поделиться безопасно… скрывает токены (ключи GitHub, AWS, Slack, Stripe и Google — даже без имени перед ними), пароли, API-ключи, cookie, секреты в URL и адреса e-mail (а по желанию IP-адреса и ваши шаблоны) в выделении или во всём файле, прежде чем вы вставите его в issue. Каждое значение заменяется меткой вроде <email-3f9a2c>, а предпросмотр показывает ровно то, что будет записано. Правила находят распространённые секреты, но не все, поэтому проверьте текст перед отправкой. verilume-cli redact делает то же в скриптах."),
+            ("Один запрос для любого лога", "Переключите строку поиска в режим {}, и режим фильтра оставит только строки, подходящие под запрос, например .status >= 500 and .method = POST в логе nginx. Запросы по полям читают JSON Lines, logfmt и столбцы логов веб-серверов и syslog; есть or, not, скобки, in (a, b) и время вроде .time >= 10:00. verilume-cli query делает то же в скриптах."),
+            ("Спросите Verilume (ИИ по желанию)", "Нажмите Ctrl+K и спросите своими словами, например «найди все ошибки» или «когда начались таймауты?». ИИ никогда не читает файл: он превращает запрос в собственные шаги Verilume (фильтр по уровням, «Найти все» с регулярным выражением, которое он пишет, запросы по полям, гистограмму времени, условия для таблицы), они выполняются на вашем компьютере, а модель получает только числа и несколько строк, поэтому файл на 50 ГБ обходится не дороже маленького. Ответы ссылаются на свои строки, а изменение файла ждёт, пока вы нажмёте «Применить». Кнопка AI в строке поиска пишет шаблон по описанию или по строкам-примерам. Выключено, пока вы не выберете провайдера: облачный API (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter и другие) или модель на вашем компьютере через Ollama, LM Studio или llama.cpp. verilume-cli ask делает то же в скриптах."),
         ],
         "gallery_h2": "Скриншоты",
         "gallery": {
@@ -335,8 +337,8 @@ T = {
             "hex": "Hex-режим в середине файла на 10 ГБ, смещение 0x140000000.",
             "json": "Светлая тема, подсветка JSON, разделённый вид и закладки.",
         },
-        "how_h2": "Почему BigText такой быстрый",
-        "how_intro": "Обычные редакторы читают весь файл, прежде чем что-то показать. BigText читает только то, что "
+        "how_h2": "Почему Verilume такой быстрый",
+        "how_intro": "Обычные редакторы читают весь файл, прежде чем что-то показать. Verilume читает только то, что "
         "на экране, а всё остальное делает в фоновых потоках, поэтому окно отвечает быстрее чем за 3 мс.",
         "how": [
             ("Окна отображения в память", "Файл отображается окнами по 256 МБ, и читаются только байты, которые вы видите. Поиск, индексация и сохранение используют отдельное потоковое чтение. В Linux и macOS экран читает блоки по 64 КБ, поэтому файл, урезанный во время работы, не может уронить программу."),
@@ -348,7 +350,7 @@ T = {
              "в Windows сохраняет атрибуты и права доступа)."),
         ],
         "perf_h2": "Измеренная производительность",
-        "perf_intro": "Результаты встроенных бенчмарков BigText 0.14.0 на тестовых файлах 1, 10 и 50 ГБ в Windows 11, "
+        "perf_intro": "Результаты встроенных бенчмарков Verilume 0.14.0 на тестовых файлах 1, 10 и 50 ГБ в Windows 11, "
         "файлы в кэше ОС. Методика и исходные отчёты — в BENCHMARKS.md.",
         "perf_cols": ("Задача", "Результат"),
         "perf": [
@@ -361,37 +363,38 @@ T = {
             ("Память с открытым файлом на 50 ГБ", "108 МБ"),
             ("Запуск → первый кадр", "139–157 мс"),
         ],
-        "dl_h2": "Скачать BigText",
+        "dl_h2": "Скачать Verilume",
         "dl_intro": "Бесплатно для личного и коммерческого использования. Без аккаунта, без телеметрии, один исполняемый файл.",
+        "dl_pending": "Опубликованных бинарных релизов пока нет. Соберите из исходников ниже; ссылки на установщики и пакетные менеджеры появятся после первого релиза Verilume.",
         "dl": [
             ("Windows 10 / 11", "Установщик с пунктом «Открыть с помощью» и контекстным меню Проводника или портативная версия. "
              "Программы не подписаны: если SmartScreen спросит, выберите «Подробнее» → «Выполнить в любом случае».",
-             [("Установщик (.exe)", "bigtext-setup-windows-x64.exe"), ("Портативная (.zip)", "bigtext-windows-x64.zip")]),
+             [("Установщик (.exe)", "verilume-setup-windows-x64.exe"), ("Портативная (.zip)", "verilume-windows-x64.zip")]),
             ("Linux x64", "AppImage для большинства дистрибутивов, пакет .deb для Debian и Ubuntu, пакет .rpm для Fedora, RHEL 10 и openSUSE Tumbleweed или портативный архив .tar.gz.",
-             [("AppImage", "bigtext-linux-x64.AppImage"), (".deb", "bigtext-linux-x64.deb"), (".rpm", "bigtext-linux-x64.rpm"), (".tar.gz", "bigtext-linux-x64.tar.gz")]),
-            ("macOS", "BigText.app для Apple Silicon и Intel. Приложение не нотаризовано Apple: при первом запуске откройте "
-             "Системные настройки → Конфиденциальность и безопасность и нажмите «Все равно открыть» (или выполните xattr -dr com.apple.quarantine /Applications/BigText.app).",
-             [("Apple Silicon", "bigtext-macos-arm64.app.zip"), ("Intel", "bigtext-macos-x64.app.zip")]),
+             [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb"), (".rpm", "verilume-linux-x64.rpm"), (".tar.gz", "verilume-linux-x64.tar.gz")]),
+            ("macOS", "Verilume.app для Apple Silicon и Intel. Приложение не нотаризовано Apple: при первом запуске откройте "
+             "Системные настройки → Конфиденциальность и безопасность и нажмите «Все равно открыть» (или выполните xattr -dr com.apple.quarantine /Applications/Verilume.app).",
+             [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
         ],
         "dl_all": "Все релизы и примечания к ним",
         "dl_pm": "Установка через менеджер пакетов",
         "dl_pm_scoop": "Windows, через Scoop:",
         "dl_pm_brew": "macOS и Linux, через Homebrew: сборка для командной строки или приложение с --cask:",
         "dl_pm_aur": "Arch Linux, из AUR через yay или другой AUR-помощник:",
-        "dl_source": "Установка через Cargo",
+        "dl_source": "Сборка из исходников",
         "dl_source_text": "Установите Rust с rustup.rs и выполните:",
         "dl_source_text2": "Или соберите из исходников:",
         "faq_h2": "Частые вопросы",
         "faq": [
             ("Как открыть текстовый файл на 50 ГБ?",
-             "Установите BigText и откройте файл через Файл → Открыть, перетащив его в окно или через правый щелчок → "
-             "«Открыть в BigText». Первый экран отрисовывается примерно за 25 мс при любом размере и появляется на мониторе примерно через 0,1 с (файл в кэше ОС); прокрутка и переход к "
+             "Установите Verilume и откройте файл через Файл → Открыть, перетащив его в окно или через правый щелчок → "
+             "«Открыть в Verilume». Первый экран отрисовывается примерно за 25 мс при любом размере и появляется на мониторе примерно через 0,1 с (файл в кэше ОС); прокрутка и переход к "
              "строке работают, пока индекс строится в фоне."),
-            ("BigText — альтернатива EmEditor или UltraEdit?",
-             "Для больших файлов — да. Как и они, BigText открывает файлы на несколько гигабайт, не загружая их в "
+            ("Verilume — альтернатива EmEditor или UltraEdit?",
+             "Для больших файлов — да. Как и они, Verilume открывает файлы на несколько гигабайт, не загружая их в "
              "память, ищет, редактирует и сохраняет их; в отличие от них, он бесплатный и с открытым кодом. "
              "Макросов и плагинов в нём нет: он сосредоточен на огромных файлах, логах и таблицах."),
-            ("BigText загружает весь файл в память?",
+            ("Verilume загружает весь файл в память?",
              "Нет. Он читает только видимую часть, а остальное читает потоком в фоне. С открытым файлом на "
              "50 ГБ он занимает около 108 МБ ОЗУ, и большая часть этого — сам интерфейс."),
             ("Можно ли редактировать и сохранять очень большие файлы?",
@@ -402,7 +405,7 @@ T = {
              "Обычный текст ищется со скоростью 4,4–5,0 ГБ/с, типичные регулярные выражения — 4,0–4,6 ГБ/с, то есть лог "
              "на 10 ГБ просматривается за 2–3 секунды. F3 находит следующее совпадение сразу, без полного поиска."),
             ("Можно ли следить за растущим логом, как tail -f?",
-             "Да. Вид → Следить держит конец файла на экране и индексирует новые строки по мере появления. BigText "
+             "Да. Вид → Следить держит конец файла на экране и индексирует новые строки по мере появления. Verilume "
              "также замечает изменения файла на диске и предлагает перезагрузить его."),
             ("Откроет ли он файл из одной огромной строки, например минифицированный JSON?",
              "Да. Строки длиннее 64 КБ показываются с мягкими переносами, поэтому даже одна строка на 2 ГБ прокручивается плавно."),
@@ -410,17 +413,17 @@ T = {
              "UTF-8, UTF-16 LE/BE (с BOM и без), Windows-1251, Windows-1252 и ISO-8859-1 определяются автоматически и "
              "переключаются через Файл → Открыть заново в кодировке. Концы строк LF, CRLF, CR и смешанные распознаются "
              "и могут быть преобразованы при сохранении."),
-            ("BigText бесплатный? На каких системах он работает?",
-             "BigText бесплатный, с открытым кодом под лицензией MIT. Основная, полностью протестированная платформа — "
+            ("Verilume бесплатный? На каких системах он работает?",
+             "Verilume бесплатный, с открытым кодом под лицензией MIT. Основная, полностью протестированная платформа — "
              "Windows 10 и 11; сборки для Linux и macOS (Apple Silicon и Intel) собираются и тестируются в CI при каждом изменении."),
         ],
         "privacy": "Конфиденциальность",
         "privacy_items": [
             "Проверка обновлений: только по вашей просьбе (Справка → Проверить обновления…) или раз в день, если вы "
             "согласились на автоматическую проверку при первом запуске. Запрос уходит в API GitHub и содержит только "
-            "версию BigText — ничего о вас и ваших файлах.",
-            "Удалённые файлы: BigText подключается только к серверу или адресу, который вы ввели.",
-            "ИИ-помощник: выключен и ничего не отправляет, пока вы не выберете провайдера (ИИ → Настройки ИИ…). Затем запрос уходит этому провайдеру вместе с кратким описанием открытого файла и короткими результатами шагов, которые BigText выполняет на вашем компьютере, но не сам файл. Строки для облачного провайдера сначала проходят через скрытие секретов, как в «Поделиться безопасно», один вопрос отправляет не больше 16 КБ текста файла, а перед первым запросом BigText показывает, что будет отправлено. С моделью на вашем компьютере ничто его не покидает. Ключи хранятся в системном хранилище ключей, а не в настройках.",
+            "версию Verilume — ничего о вас и ваших файлах.",
+            "Удалённые файлы: Verilume подключается только к серверу или адресу, который вы ввели.",
+            "ИИ-помощник: выключен и ничего не отправляет, пока вы не выберете провайдера (ИИ → Настройки ИИ…). Затем запрос уходит этому провайдеру вместе с кратким описанием открытого файла и короткими результатами шагов, которые Verilume выполняет на вашем компьютере, но не сам файл. Строки для облачного провайдера сначала проходят через скрытие секретов, как в «Поделиться безопасно», один вопрос отправляет не больше 16 КБ текста файла, а перед первым запросом Verilume показывает, что будет отправлено. С моделью на вашем компьютере ничто его не покидает. Ключи хранятся в системном хранилище ключей, а не в настройках.",
             "Никакой телеметрии, статистики использования и отчётов о сбоях.",
         ],
         "made_by": "Автор:",
@@ -428,25 +431,25 @@ T = {
         "lang_label": "Язык",
         "nf_title": "Страница не найдена",
         "nf_text": "Такой страницы нет.",
-        "nf_home": "На главную BigText",
+        "nf_home": "На главную Verilume",
     },
     "uz": {
-        "title": "BigText — ulkan matn va log fayllar uchun bepul muharrir (1–50+ GB)",
+        "title": "Verilume — ulkan matn va log fayllar uchun bepul muharrir (1–50+ GB)",
         "description": "1, 10 va 50 GB hajmdagi matn va log fayllarni xotiraga yuklamasdan oching, qidiring va tahrirlang. "
         "Windows, Linux va macOS uchun EmEditor va UltraEdit'ning bepul, ochiq kodli muqobili.",
-        "og_title": "BigText — 50 GB matn fayllarini kutmasdan oching",
+        "og_title": "Verilume — 50 GB matn fayllarini kutmasdan oching",
         "skip": "Asosiy qismga o'tish",
         "nav": ["Imkoniyatlar", "Tezlik", "Yuklab olish", "Savollar"],
         "h1": "50 GB matn fayllarini kutmasdan oching",
         "sub": "Bepul va ochiq kodli, Windows, Linux va macOS uchun. Fayl qanchalik katta bo'lmasin, uning yuklanishini kutish shart emas.",
-        "lead": "BigText — log fayllar, CSV eksportlar, ma'lumotlar bazasi damplari va oddiy muharrirlar uchun juda "
+        "lead": "Verilume — log fayllar, CSV eksportlar, ma'lumotlar bazasi damplari va oddiy muharrirlar uchun juda "
         "katta bo'lgan har qanday fayl uchun muharrir, EmEditor va UltraEdit'ning bepul muqobili. U faylni hech "
         "qachon xotiraga to'liq yuklamaydi: 10 GB log millisekundlarda ochiladi va taxminan 100 MB operativ xotira "
         "ishlatadi.",
         "cta": "Bepul yuklab olish",
         "cta2": "GitHub'dagi manba kodi",
         "note": "Windows · Linux · macOS · MIT litsenziyasi · Rust tilida yozilgan",
-        "demo_alt": "BigText 50 GB log faylni darhol ochadi, uning oxiri va o'rtasiga o'tadi, mosliklar kelib "
+        "demo_alt": "Verilume 50 GB log faylni darhol ochadi, uning oxiri va o'rtasiga o'tadi, mosliklar kelib "
                     "turganda regex bilan qidiradi va o'sib borayotgan logni kuzatadi.",
         "stats": [
             ("24 ms", "50 GB faylning birinchi ekrani chizilguncha"),
@@ -483,19 +486,19 @@ T = {
              "1 GB — 0,6 soniya va taxminan 2 MB xotira. Farqni bosib, unga o'tasiz."),
             ("Filtr va ajratish", "Faqat mosligi bor satrlarni yoki, aksincha, mosligi yo'qlarini butun fayl bo'ylab grep kabi ko'rsating va yangi faylga saqlang. ERROR kabi shablonlarni o'z rangida ajrating va mosliklar qayerda to'planganini aylantirish chizig'ida ko'ring."),
             ("Vaqtga o'tish", "14:32:05 ni yozing va logdagi shu vaqtli birinchi satrga o'tasiz: ikkilik qidiruv 50 GB logning bir necha yuz kilobaytinigina o'qiydi. Satrlarni belgilab, ular orasidagi vaqtni ko'ring."),
-            ("Siqilgan loglar va konveyer", ".gz va .zst fayllarni to'g'ridan-to'g'ri oching, buyruq chiqishini BigText ga uzating (journalctl -f | bigtext -) yoki buyruq qatoridan app.log:120 ni kerakli satrda oching."),
+            ("Siqilgan loglar va konveyer", ".gz va .zst fayllarni to'g'ridan-to'g'ri oching, buyruq chiqishini Verilume ga uzating (journalctl -f | verilume -) yoki buyruq qatoridan app.log:120 ni kerakli satrda oching."),
             ("CSV jadvallar", "CSV va TSV fayllar matn kabi tez aylanadigan jadval bo'lib ochiladi. Ustun bo'yicha saralash, ustun statistikasi, ustun bo'yicha filtr, ustunlarni qayta nomlash, surish, eksport qilish va o'chirish. Qo'shtirnoq ichida satr oxiri bo'lgan yozuv jadvalda bitta qator bo'ladi. Katakni Enter yoki ikki marta bosish bilan joyida tahrirlash va strelkalar bilan katakdan katakka o'tish mumkin. Jadval ustidagi panel ajratgichni bir bosishda almashtiradi: vergul, nuqtali vergul, tabulyatsiya, vertikal chiziq yoki o'zingiz tanlagan belgi."),
             ("Matn vositalari", "Satrlarni saralash, takrorlarini olib tashlash va teskari tartiblash, harf registrini o'zgartirish, bo'shliqlarni tozalash, JSON ni formatlash va ixchamlash, Alt+sudrash bilan ustunli belgilab ko'p satrni birdaniga tahrirlash."),
             ("O'zingizga qulay", "Buyruqlar palitrasi (Ctrl+Shift+P), o'zgartiriladigan tezkor tugmalar, istalgan bir xil kenglikdagi shrift va ingliz, rus, o'zbek, soddalashtirilgan va an'anaviy xitoy, ispan, portugal, nemis yoki turk tilidagi interfeys. Arab va ivrit tilidagi satrlar o'ngdan chapga o'qiladi, arab harflari ulangan holda."),
             ("Loglarni tahlil qilish", "ERROR, WARN, INFO va DEBUG filtrli darajalar paneli va F8 bilan keyingi xatoga o'tish, vaqt gistogrammasi, log maydonlari, xabar shablonlari, eng ko'p uchraydigan qiymatlar, vaqtdagi uzilishlar, har bir moslik atrofidagi yoki bir xil so'rov id'li satrlar. Qidiruv → Loglarni taqqoslash (oldin / keyin)… ikki logni yoki bitta logning ikki vaqt oralig'ini yonma-yon qo'yadi: yangi va yo'qolgan xabar shablonlari, xatolar ulushi va so'rovlar vaqti."),
             ("Loglar vaqt bo'yicha yonma-yon", "Bir nechta logni vaqt bo'yicha bitta rangli ko'rinishga birlashtiring yoki ochiq loglarni vaqt bo'yicha tekislab, soatlar farqini sozlagan holda birga aylantiring. Kuzatish rejimi log rotatsiyasidan keyin ham davom etadi."),
-            ("Tergov ishlari", "Fayl → Tergov ishi… hodisaning bir nechta logdagi (shu kompyuterdagi yoki serverlardagi) satrlarini har biriga izoh bilan bitta .bigtext-case fayliga yig'adi: uni saqlab qo'yish yoki boshqalarga berish mumkin; Ctrl+Alt+F2 kursor turgan satrni qo'shadi. Ishda har satrning joyi, vaqti va qisqa parchasi saqlanadi, fayllarning o'zi hech qachon. «Tekshirish» qaysi fayllar o'sgani, o'zgargani yoki almashtirilganini aytadi, «Ko'chgan satrlarni topish» joyi o'zgargan satrlarni topadi, ish esa vaqt bo'yicha tartiblangan Markdown hisobot bo'lib saqlanadi. bigtext-cli case skriptlarda xuddi shuni qiladi."),
-            ("Treys sharsharasi", "Qidiruv → Treys sharsharasi… OpenTelemetry (OTLP JSON), Jaeger yoki Zipkin eksportidagi yoki treys id'si va davomiyligi yozilgan JSON log satrlaridagi treyslarni eng sekinidan boshlab ro'yxat qiladi va tanlanganini sharshara qilib ko'rsatadi: har span o'z ota span'i ostida, qachon ishlaganini ko'rsatuvchi chiziq bilan, xatolar qizil rangda. Treys serveri kerak emas: million span'li 400 MB eksport bir soniyaga yetmay ro'yxatlanadi. Bosish span satriga olib boradi, logni shu treys bo'yicha filtrlash mumkin. bigtext-cli traces skriptlarda xuddi shuni qiladi."),
+            ("Tergov ishlari", "Fayl → Tergov ishi… hodisaning bir nechta logdagi (shu kompyuterdagi yoki serverlardagi) satrlarini har biriga izoh bilan bitta .bigtext-case fayliga yig'adi: uni saqlab qo'yish yoki boshqalarga berish mumkin; Ctrl+Alt+F2 kursor turgan satrni qo'shadi. Ishda har satrning joyi, vaqti va qisqa parchasi saqlanadi, fayllarning o'zi hech qachon. «Tekshirish» qaysi fayllar o'sgani, o'zgargani yoki almashtirilganini aytadi, «Ko'chgan satrlarni topish» joyi o'zgargan satrlarni topadi, ish esa vaqt bo'yicha tartiblangan Markdown hisobot bo'lib saqlanadi. verilume-cli case skriptlarda xuddi shuni qiladi."),
+            ("Treys sharsharasi", "Qidiruv → Treys sharsharasi… OpenTelemetry (OTLP JSON), Jaeger yoki Zipkin eksportidagi yoki treys id'si va davomiyligi yozilgan JSON log satrlaridagi treyslarni eng sekinidan boshlab ro'yxat qiladi va tanlanganini sharshara qilib ko'rsatadi: har span o'z ota span'i ostida, qachon ishlaganini ko'rsatuvchi chiziq bilan, xatolar qizil rangda. Treys serveri kerak emas: million span'li 400 MB eksport bir soniyaga yetmay ro'yxatlanadi. Bosish span satriga olib boradi, logni shu treys bo'yicha filtrlash mumkin. verilume-cli traces skriptlarda xuddi shuni qiladi."),
             ("JSON va XML", "Tuzilma paneli, holat qatorida kursordagi JSON yo'li, yig'ish, jadval ko'rinishidagi JSON Lines, xato joyini ko'rsatadigan qat'iy tekshiruv, JSON, JSON Lines va logfmt orasida konvertatsiya hamda tuzilmaviy taqqoslash."),
             ("Hisoblaydigan jadvallar", "Yig'indilar bilan guruhlash, pivot jadvallar, ikki faylni kalit bo'yicha birlashtirish, hisoblanadigan ustunlar, ustun diagrammalari, qotirilgan va yashirin ustunlar, qatorlarni tekshirish hamda JSON, Markdown yoki Excel'ga eksport."),
             ("Qulay taqqoslash", "Yonma-yon yoki unified diff ko'rinishida, keyingi va oldingi farq, bo'shliqlar, harf registri yoki vaqt belgilarini hisobga olmaslik, faqat bitta faylda bor satrlar, CSV'ni kalit bo'yicha taqqoslash va patch qo'llash. Fayl → Ikki matnni taqqoslash… qo'yilgan ikki matnni ham faylga saqlamasdan taqqoslaydi. Fayl → Binar fayllarni taqqoslash… ikki faylni baytma-bayt, hex ko'rinishda yonma-yon taqqoslaydi va farqli baytlarni belgilaydi."),
             ("Arxivlar va katta tahrirlar", "zip va tar arxivlari ichidagi fayllar, ochilayotgan paytdayoq ko'rinadigan .xz va .bz2 fayllar, to'g'ridan-to'g'ri .gz yoki .zst'ga saqlash, bir nechta kursor, ustun muharriri, istalgan hajmdagi faylda saralash, takrorlarni olib tashlash yoki istalgan buyruqni bajarish."),
-            ("Fayllar ichida qidiruv va skriptlar", "Butun papka bo'ylab file:line natijali qidiruv va skriptlar uchun bigtext-cli: count, head, tail, slice, replace, CSV vositalari va JSON chiqishi. Seanslar, portativ rejim, ikkinchi ishga tushirish esa faylni ochiq oynada ochadi."),
+            ("Fayllar ichida qidiruv va skriptlar", "Butun papka bo'ylab file:line natijali qidiruv va skriptlar uchun verilume-cli: count, head, tail, slice, replace, CSV vositalari va JSON chiqishi. Seanslar, portativ rejim, ikkinchi ishga tushirish esa faylni ochiq oynada ochadi."),
             ("Hamma uchun qulay", "Yuqori kontrastli va ranglarni ajratishda qiynaladiganlar uchun mavzular, interfeys masshtabi, ekran o'quvchi qo'llab-quvvatlashi, zen rejimi, matn ustidagi ustunlar chizg'ichi, belgilangan ustunda o'rash va chiziq, bosiladigan holat qatori, har bir fayl uchun eslab qolinadigan sozlamalar va yopilgan joyida ochiladigan oyna."),
             ("Qulay kod muharriri ham", "Python, JavaScript, TypeScript, Java, C#, C/C++, Go, Rust, PHP, shell skriptlar, YAML va boshqa tillar One Dark, Monokai, GitHub yoki Solarized ranglarida; Sublime Text'dagidek papka paneli; faylni topish uchun Ctrl+P, fayldagi funksiya va klasslar uchun Ctrl+R, satrlarni izohga aylantirish uchun Ctrl+/ va o'zi yopiladigan qavslar. Sublime Text'dagidek bir nechta kursor: Ctrl+D, Alt+F3, Ctrl+Alt+↑/↓ va Ctrl+bosish. Faqat ekrandagi satrlar bo'yaladi, shuning uchun ulkan fayl ham xuddi shunday tez qoladi."),
             ("Serverdagi loglar", "user@server:/var/log/app.log faylini kalitlaringiz bilan SSH orqali, https:// faylni yoki AWS kalitlaringiz bilan s3:// obyektni (MinIO va S3 bilan mos boshqa omborlar ham) yuklab olmasdan oching: faqat ekrandagi qism keladi, SSH orqali esa qidiruv serverning o'zida bajariladi. Yoki logning oxirgi megabaytlarini tail -F kabi kuzatib boring."),
@@ -503,10 +506,10 @@ T = {
             ("Konteyner va xizmat loglari", "Docker yoki Podman konteynerini, Kubernetes podini yoki systemd xizmatini ro'yxatdan tanlang — shu kompyuterda yoki SSH orqali serverda — va uning logini oching: oxirgi satrlar yoki daqiqalar, o'sib borgan sari kuzatib boriladi. Podning qayta ishga tushishlari ko'rinadi, oxirgi qayta ishga tushishdan oldingi ishini ham ochish mumkin — qulash xatosi o'sha yerda bo'ladi."),
             ("Yangi satrlar haqida ogohlantirish", "Kuzatilayotgan logga bir nechta naqsh bering, masalan ERROR yoki muntazam ifoda: mos kelgan har bir yangi satr varaqda sanaladi va tizim bildirishnomasi hamda ovoz bilan xabar qilinadi, o'n soniyada ko'pi bilan bir marta. Windows'da bildirishnoma bosilsa, o'sha satrga o'tadi. Aqlli ogohlantirishlar M daqiqada N tadan ko'p xato, logda avval bo'lmagan xabar shabloni yoki sekin so'rov haqida xabar beradi; ularni vaqtincha o'chirib qo'yish mumkin."),
             ("SQL damp jadvallari", "mysqldump, pg_dump yoki SQLite dampidagi jadvallar qatorlar soni va hajmi bilan: 1 GB damp taxminan bir soniyada ro'yxatlanadi. Bitta jadvalni o'zi alohida tiklanadigan faylga saqlang yoki dampni har jadval uchun alohida fayllarga bo'ling: nomlari tartibida ular butun bazani tiklaydi. Jadval qatorlarini ko'rib chiqish, jadval sifatida ochish yoki CSV va JSON Lines qilib saqlash mumkin."),
-            ("Parquet va Arrow", ".parquet fayl yoki Arrow IPC fayli (Feather v2) Python'siz, faqat o'qish uchun qatorlar jadvali bo'lib ochiladi. Fayl → Parquet / Arrow fayli haqida… ustunlarni turi, null'lar soni va fayl oxiridagi statistikadan min / max bilan, qator guruhlarini va metadata'ni ko'rsatadi; belgilangan ustunlar alohida, butun fayl esa JSON Lines bo'lib ochiladi. Faqat so'ralgan ustunlar, har safar bitta qator guruhi o'qiladi, shuning uchun 10 million qator taxminan 33 MB xotira oladi. bigtext-cli parquet skriptlarda xuddi shuni qiladi."),
-            ("Xavfsiz ulashish", "Fayl → Xavfsiz ulashish… belgilangan qismni yoki butun faylni issue'ga qo'yishdan oldin undagi tokenlar (GitHub, AWS, Slack, Stripe va Google kalitlari oldida nomi bo'lmasa ham), parollar, API kalitlari, cookie'lar, URL'lardagi sirlar va e-mail manzillarini (xohlasangiz IP manzillar va o'z shablonlaringizni ham) yashiradi. Har bir qiymat <email-3f9a2c> kabi belgiga aylanadi, oldindan ko'rish esa aynan nima yozilishini ko'rsatadi. Qoidalar keng tarqalgan sirlarni topadi, lekin hammasini emas, shuning uchun ulashishdan oldin tekshiring. bigtext-cli redact skriptlarda xuddi shuni qiladi."),
-            ("Har qanday log uchun bitta so'rov", "Qidiruv panelini {} rejimiga o'tkazing: filtr rejimi faqat so'rovga mos qatorlarni qoldiradi, masalan nginx logida .status >= 500 and .method = POST. Maydon so'rovlari JSON Lines, logfmt hamda veb-server va syslog loglarining ustunlarini o'qiydi; or, not, qavslar, in (a, b) va .time >= 10:00 kabi vaqtlar bor. bigtext-cli query skriptlarda xuddi shuni qiladi."),
-            ("BigText'dan so'rang (ixtiyoriy AI)", "Ctrl+K ni bosing va o'z so'zlaringiz bilan so'rang, masalan, «barcha xatolarni top» yoki «taymautlar qachon boshlangan?». AI faylni hech qachon o'qimaydi: so'rovni BigText'ning o'z qadamlariga aylantiradi (darajalar filtri, o'zi yozgan muntazam ifoda bilan «Hammasini topish», maydon so'rovlari, vaqt gistogrammasi, jadval shartlari), ular kompyuteringizda bajariladi, model esa faqat sonlar va bir nechta satrni oladi, shuning uchun 50 GB fayl kichik fayldan qimmatga tushmaydi. Javoblar o'z satrlariga havola beradi, faylga o'zgartirish esa siz «Qo'llash»ni bosguningizcha kutadi. Qidiruv panelidagi AI tugmasi tavsif yoki namuna satrlardan naqsh yozadi. Provayder tanlamaguningizcha o'chiq: bulutdagi API (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter va boshqalar) yoki Ollama, LM Studio yoxud llama.cpp orqali o'z kompyuteringizdagi model. bigtext-cli ask skriptlarda xuddi shuni qiladi."),
+            ("Parquet va Arrow", ".parquet fayl yoki Arrow IPC fayli (Feather v2) Python'siz, faqat o'qish uchun qatorlar jadvali bo'lib ochiladi. Fayl → Parquet / Arrow fayli haqida… ustunlarni turi, null'lar soni va fayl oxiridagi statistikadan min / max bilan, qator guruhlarini va metadata'ni ko'rsatadi; belgilangan ustunlar alohida, butun fayl esa JSON Lines bo'lib ochiladi. Faqat so'ralgan ustunlar, har safar bitta qator guruhi o'qiladi, shuning uchun 10 million qator taxminan 33 MB xotira oladi. verilume-cli parquet skriptlarda xuddi shuni qiladi."),
+            ("Xavfsiz ulashish", "Fayl → Xavfsiz ulashish… belgilangan qismni yoki butun faylni issue'ga qo'yishdan oldin undagi tokenlar (GitHub, AWS, Slack, Stripe va Google kalitlari oldida nomi bo'lmasa ham), parollar, API kalitlari, cookie'lar, URL'lardagi sirlar va e-mail manzillarini (xohlasangiz IP manzillar va o'z shablonlaringizni ham) yashiradi. Har bir qiymat <email-3f9a2c> kabi belgiga aylanadi, oldindan ko'rish esa aynan nima yozilishini ko'rsatadi. Qoidalar keng tarqalgan sirlarni topadi, lekin hammasini emas, shuning uchun ulashishdan oldin tekshiring. verilume-cli redact skriptlarda xuddi shuni qiladi."),
+            ("Har qanday log uchun bitta so'rov", "Qidiruv panelini {} rejimiga o'tkazing: filtr rejimi faqat so'rovga mos qatorlarni qoldiradi, masalan nginx logida .status >= 500 and .method = POST. Maydon so'rovlari JSON Lines, logfmt hamda veb-server va syslog loglarining ustunlarini o'qiydi; or, not, qavslar, in (a, b) va .time >= 10:00 kabi vaqtlar bor. verilume-cli query skriptlarda xuddi shuni qiladi."),
+            ("Verilume'dan so'rang (ixtiyoriy AI)", "Ctrl+K ni bosing va o'z so'zlaringiz bilan so'rang, masalan, «barcha xatolarni top» yoki «taymautlar qachon boshlangan?». AI faylni hech qachon o'qimaydi: so'rovni Verilume'ning o'z qadamlariga aylantiradi (darajalar filtri, o'zi yozgan muntazam ifoda bilan «Hammasini topish», maydon so'rovlari, vaqt gistogrammasi, jadval shartlari), ular kompyuteringizda bajariladi, model esa faqat sonlar va bir nechta satrni oladi, shuning uchun 50 GB fayl kichik fayldan qimmatga tushmaydi. Javoblar o'z satrlariga havola beradi, faylga o'zgartirish esa siz «Qo'llash»ni bosguningizcha kutadi. Qidiruv panelidagi AI tugmasi tavsif yoki namuna satrlardan naqsh yozadi. Provayder tanlamaguningizcha o'chiq: bulutdagi API (Anthropic, OpenAI, Gemini, Mistral, DeepSeek, OpenRouter va boshqalar) yoki Ollama, LM Studio yoxud llama.cpp orqali o'z kompyuteringizdagi model. verilume-cli ask skriptlarda xuddi shuni qiladi."),
         ],
         "gallery_h2": "Skrinshotlar",
         "gallery": {
@@ -515,8 +518,8 @@ T = {
             "hex": "10 GB faylning o'rtasida hex ko'rinish, 0x140000000 siljish.",
             "json": "Yorug' mavzu, JSON rang berish, ikki panelli ko'rinish va xatcho'plar.",
         },
-        "how_h2": "BigText nega bunchalik tez",
-        "how_intro": "Oddiy muharrirlar biror narsa ko'rsatishdan oldin butun faylni o'qiydi. BigText faqat ekrandagini "
+        "how_h2": "Verilume nega bunchalik tez",
+        "how_intro": "Oddiy muharrirlar biror narsa ko'rsatishdan oldin butun faylni o'qiydi. Verilume faqat ekrandagini "
         "o'qiydi, qolgan hamma ishni fon oqimlarida bajaradi, shuning uchun oyna 3 ms dan tez javob beradi.",
         "how": [
             ("Xotiraga akslantirilgan oynalar", "Fayl 256 MB lik oynalar bilan akslantiriladi va faqat siz ko'rayotgan baytlar o'qiladi. Qidiruv, indekslash va saqlash alohida oqimli o'qishdan foydalanadi. Linux va macOS'da ekran 64 KB lik bloklarni o'qiydi, shuning uchun ochiq turgan fayl qisqartirilsa ham dastur yiqilmaydi."),
@@ -528,7 +531,7 @@ T = {
              "ReplaceFileW atributlar va ruxsatlarni saqlaydi)."),
         ],
         "perf_h2": "O'lchangan unumdorlik",
-        "perf_intro": "BigText 0.14.0 ning Windows 11 da 1, 10 va 50 GB test fayllaridagi ichki benchmark natijalari, "
+        "perf_intro": "Verilume 0.14.0 ning Windows 11 da 1, 10 va 50 GB test fayllaridagi ichki benchmark natijalari, "
         "fayllar OS keshida. Usul va xom hisobotlar BENCHMARKS.md faylida.",
         "perf_cols": ("Vazifa", "Natija"),
         "perf": [
@@ -541,37 +544,38 @@ T = {
             ("50 GB fayl ochiq turganda xotira", "108 MB"),
             ("Ishga tushish → birinchi kadr", "139–157 ms"),
         ],
-        "dl_h2": "BigText'ni yuklab olish",
+        "dl_h2": "Verilume'ni yuklab olish",
         "dl_intro": "Shaxsiy va tijorat maqsadlarida bepul. Akkaunt yo'q, telemetriya yo'q, bitta ishga tushiriladigan fayl.",
+        "dl_pending": "Hozircha chop etilgan binar reliz yo'q. Quyida manba koddan yig'ing; o'rnatuvchi va paket menejeri havolalari birinchi Verilume relizidan keyin yoqiladi.",
         "dl": [
             ("Windows 10 / 11", "«Open with» va Explorer kontekst menyusi bilan o'rnatuvchi yoki portativ versiya. "
              "Dasturlar imzolanmagan: SmartScreen so'rasa, «More info» → «Run anyway» ni tanlang.",
-             [("O'rnatuvchi (.exe)", "bigtext-setup-windows-x64.exe"), ("Portativ (.zip)", "bigtext-windows-x64.zip")]),
+             [("O'rnatuvchi (.exe)", "verilume-setup-windows-x64.exe"), ("Portativ (.zip)", "verilume-windows-x64.zip")]),
             ("Linux x64", "Ko'pchilik distributivlarda ishlaydigan AppImage, Debian va Ubuntu uchun .deb paket, Fedora, RHEL 10 va openSUSE Tumbleweed uchun .rpm paket yoki portativ .tar.gz arxiv.",
-             [("AppImage", "bigtext-linux-x64.AppImage"), (".deb", "bigtext-linux-x64.deb"), (".rpm", "bigtext-linux-x64.rpm"), (".tar.gz", "bigtext-linux-x64.tar.gz")]),
-            ("macOS", "Apple Silicon va Intel uchun BigText.app. Ilova Apple tomonidan notarizatsiya qilinmagan: birinchi "
-             "ishga tushirishda System Settings → Privacy & Security'ni ochib, Open Anyway'ni bosing (yoki xattr -dr com.apple.quarantine /Applications/BigText.app buyrug'ini bajaring).",
-             [("Apple Silicon", "bigtext-macos-arm64.app.zip"), ("Intel", "bigtext-macos-x64.app.zip")]),
+             [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb"), (".rpm", "verilume-linux-x64.rpm"), (".tar.gz", "verilume-linux-x64.tar.gz")]),
+            ("macOS", "Apple Silicon va Intel uchun Verilume.app. Ilova Apple tomonidan notarizatsiya qilinmagan: birinchi "
+             "ishga tushirishda System Settings → Privacy & Security'ni ochib, Open Anyway'ni bosing (yoki xattr -dr com.apple.quarantine /Applications/Verilume.app buyrug'ini bajaring).",
+             [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
         ],
         "dl_all": "Barcha relizlar va ular haqida",
         "dl_pm": "Paket menejeri orqali o'rnatish",
         "dl_pm_scoop": "Windows, Scoop orqali:",
         "dl_pm_brew": "macOS va Linux, Homebrew orqali: buyruq qatori versiyasi yoki --cask bilan ilova:",
         "dl_pm_aur": "Arch Linux, AUR'dan yay yoki boshqa AUR yordamchisi bilan:",
-        "dl_source": "Cargo orqali o'rnatish",
+        "dl_source": "Manba koddan yig'ish",
         "dl_source_text": "rustup.rs dan Rust'ni o'rnating, so'ng bajaring:",
         "dl_source_text2": "Yoki manba koddan yig'ing:",
         "faq_h2": "Ko'p beriladigan savollar",
         "faq": [
             ("50 GB matn faylini qanday ochaman?",
-             "BigText'ni o'rnating va faylni File → Open orqali, oynaga sudrab tashlab yoki o'ng tugma → «Open with "
-             "BigText» bilan oching. Hajmidan qat'i nazar birinchi ekran taxminan 25 ms da chiziladi va taxminan 0,1 soniyada ekranda paydo bo'ladi (fayl OS keshida bo'lsa); indeks fonda "
+             "Verilume'ni o'rnating va faylni File → Open orqali, oynaga sudrab tashlab yoki o'ng tugma → «Open with "
+             "Verilume» bilan oching. Hajmidan qat'i nazar birinchi ekran taxminan 25 ms da chiziladi va taxminan 0,1 soniyada ekranda paydo bo'ladi (fayl OS keshida bo'lsa); indeks fonda "
              "qurilayotganda ham aylantirish va satrga o'tish ishlaydi."),
-            ("BigText EmEditor yoki UltraEdit'ning muqobilimi?",
-             "Katta fayllar uchun — ha. Ular kabi BigText ham bir necha gigabaytli fayllarni xotiraga yuklamasdan ochadi, "
+            ("Verilume EmEditor yoki UltraEdit'ning muqobilimi?",
+             "Katta fayllar uchun — ha. Ular kabi Verilume ham bir necha gigabaytli fayllarni xotiraga yuklamasdan ochadi, "
              "qidiradi, tahrirlaydi va saqlaydi; ulardan farqli o'laroq, u bepul va ochiq kodli. "
              "Makros va plaginlar yo'q: u ulkan fayllar, loglar va jadvallarga e'tibor qaratadi."),
-            ("BigText butun faylni xotiraga yuklaydimi?",
+            ("Verilume butun faylni xotiraga yuklaydimi?",
              "Yo'q. U faqat ekrandagi qismni o'qiydi, qolganini fonda oqim bilan o'qiydi. 50 GB fayl ochiq "
              "turganda taxminan 108 MB operativ xotira ishlatadi, uning katta qismi interfeysning o'zi."),
             ("Juda katta fayllarni tahrirlab saqlash mumkinmi?",
@@ -583,24 +587,24 @@ T = {
              "2–3 soniyada ko'rib chiqiladi. F3 to'liq qidiruvni kutmasdan keyingi moslikni darhol topadi."),
             ("O'sib borayotgan logni tail -f kabi kuzatsa bo'ladimi?",
              "Ha. View → Follow faylning oxirini ekranda ushlab turadi va yangi satrlarni kelishi bilan indekslaydi. "
-             "BigText fayl diskda o'zgarganini ham sezadi va qayta yuklashni taklif qiladi."),
+             "Verilume fayl diskda o'zgarganini ham sezadi va qayta yuklashni taklif qiladi."),
             ("Bitta ulkan satrdan iborat faylni, masalan siqilgan JSON'ni ochadimi?",
              "Ha. 64 KB dan uzun satrlar yumshoq bo'lib ko'rsatiladi, shuning uchun 2 GB lik bitta satr ham silliq aylanadi."),
             ("Qaysi kodirovkalar va satr oxirlari qo'llab-quvvatlanadi?",
              "UTF-8, UTF-16 LE/BE (BOM bilan yoki usiz), Windows-1251, Windows-1252 va ISO-8859-1 avtomatik aniqlanadi "
              "va File → Reopen with encoding orqali almashtiriladi. LF, CRLF, CR va aralash satr oxirlari aniqlanadi "
              "va saqlashda o'zgartirilishi mumkin."),
-            ("BigText bepulmi va qaysi tizimlarda ishlaydi?",
-             "BigText bepul va MIT litsenziyasi ostida ochiq kodli. Asosiy, to'liq sinovdan o'tgan platforma — Windows 10 "
+            ("Verilume bepulmi va qaysi tizimlarda ishlaydi?",
+             "Verilume bepul va MIT litsenziyasi ostida ochiq kodli. Asosiy, to'liq sinovdan o'tgan platforma — Windows 10 "
              "va 11; Linux va macOS (Apple Silicon va Intel) yig'malari har bir o'zgarishda CI tomonidan yig'iladi va sinanadi."),
         ],
         "privacy": "Maxfiylik",
         "privacy_items": [
             "Yangilanishni tekshirish: faqat siz so'raganda (Yordam → Yangilanishlarni tekshirish…) yoki birinchi "
             "ishga tushishda avtomatik tekshiruvga rozi bo'lgan bo'lsangiz, kuniga bir marta. So'rov GitHub API'siga "
-            "boradi va faqat BigText versiyasini o'z ichiga oladi; siz yoki fayllaringiz haqida hech narsa yo'q.",
-            "Masofadagi fayllar: BigText faqat siz yozgan server yoki manzilga ulanadi.",
-            "AI yordamchisi: provayder tanlamaguningizcha (AI → AI sozlamalari…) o'chiq va hech narsa yubormaydi. Shundan keyin so'rov o'sha provayderga ochiq fayl haqidagi qisqa ma'lumot va BigText kompyuteringizda bajargan qadamlarning qisqa natijalari bilan boradi, faylning o'zi emas. Bulut provayderiga ketadigan satrlar avval «Xavfsiz ulashish»dagi kabi maxfiy ma'lumotlardan tozalanadi, bitta savol fayl matnidan ko'pi bilan 16 KB yuboradi, BigText esa birinchi so'rovdan oldin nima yuborilishini ko'rsatadi. O'z kompyuteringizdagi model bilan hech narsa tashqariga chiqmaydi. Kalitlar sozlamalarda emas, tizimning kalitlar omborida saqlanadi.",
+            "boradi va faqat Verilume versiyasini o'z ichiga oladi; siz yoki fayllaringiz haqida hech narsa yo'q.",
+            "Masofadagi fayllar: Verilume faqat siz yozgan server yoki manzilga ulanadi.",
+            "AI yordamchisi: provayder tanlamaguningizcha (AI → AI sozlamalari…) o'chiq va hech narsa yubormaydi. Shundan keyin so'rov o'sha provayderga ochiq fayl haqidagi qisqa ma'lumot va Verilume kompyuteringizda bajargan qadamlarning qisqa natijalari bilan boradi, faylning o'zi emas. Bulut provayderiga ketadigan satrlar avval «Xavfsiz ulashish»dagi kabi maxfiy ma'lumotlardan tozalanadi, bitta savol fayl matnidan ko'pi bilan 16 KB yuboradi, Verilume esa birinchi so'rovdan oldin nima yuborilishini ko'rsatadi. O'z kompyuteringizdagi model bilan hech narsa tashqariga chiqmaydi. Kalitlar sozlamalarda emas, tizimning kalitlar omborida saqlanadi.",
             "Telemetriya, foydalanish statistikasi va xatolik hisobotlari yo'q.",
         ],
         "made_by": "Muallif:",
@@ -608,7 +612,7 @@ T = {
         "lang_label": "Til",
         "nf_title": "Sahifa topilmadi",
         "nf_text": "Bunday sahifa mavjud emas.",
-        "nf_home": "BigText bosh sahifasiga o'tish",
+        "nf_home": "Verilume bosh sahifasiga o'tish",
     },
 }
 
@@ -635,19 +639,12 @@ for _l in LANGS:
     for _g, _ge in zip(GUIDES[_l], GUIDES["en"]):
         assert set(_g) == set(_ge), (_l, _g["slug"])
 
-AUTHOR = "Erkin Pardayev"
-# Google Search Console ownership checks (one tag each, on every page). Google re-checks them,
-# so removing one drops that owner's access. The first is the https://erkinbek.github.io/bigtext/
-# property; the second was given on 2026-11-21 for the property made after the HTML-file check
-# failed (the same token is on the root page, repo Erkinbek/Erkinbek.github.io).
-GOOGLE_SITE_VERIFICATION = (
-    "QgL5syO4K_1FI8hLvYGe4zgqZoO_Q0rM3lbszdY8FUE",
-    "u9xSue2rCFNYZuBsctyCtK7TwA5MpZ6w2ruZRhiGHj8",
-)
+AUTHOR = "Verilume contributors"
+# Add Search Console ownership checks for this site here when it is configured.
+GOOGLE_SITE_VERIFICATION = ()
 AUTHOR_LINKS = [
-    ("GitHub", "https://github.com/Erkinbek"),
-    ("Telegram", "https://t.me/ErkinPardayev"),
-    ("E-mail", "mailto:erkin.pardayev@gmail.com"),
+    ("GitHub", "https://github.com/guangzhuwu"),
+    ("Upstream BigText", UPSTREAM),
 ]
 
 
@@ -680,7 +677,7 @@ def head(lang, t, path_prefix, canonical, noindex=False, alternates=None, og_typ
   <meta name="color-scheme" content="dark light">
   <meta name="author" content="{AUTHOR}">
 {verify}  <meta property="og:type" content="{og_type}">
-  <meta property="og:site_name" content="BigText">
+  <meta property="og:site_name" content="Verilume">
   <meta property="og:title" content="{e(t['og_title'])}">
   <meta property="og:description" content="{e(t['description'])}">
   <meta property="og:url" content="{canonical}">
@@ -707,8 +704,8 @@ def json_ld(lang, t):
         {
             "@type": "SoftwareApplication",
             "@id": BASE + "#app",
-            "name": "BigText",
-            "alternateName": "BigText large file editor",
+            "name": "Verilume",
+            "alternateName": "Verilume large file editor",
             "description": t["description"],
             "url": page,
             "inLanguage": lang,
@@ -729,12 +726,11 @@ def json_ld(lang, t):
             "author": {"@id": BASE + "#author"},
         },
         {
-            "@type": "Person",
+            "@type": "Organization",
             "@id": BASE + "#author",
             "name": AUTHOR,
-            "url": "https://github.com/Erkinbek",
-            "email": "mailto:erkin.pardayev@gmail.com",
-            "sameAs": ["https://github.com/Erkinbek", "https://t.me/ErkinPardayev"],
+            "url": "https://github.com/guangzhuwu",
+            "sameAs": [REPO, UPSTREAM],
         },
         {
             "@type": "WebPage",
@@ -751,7 +747,7 @@ def json_ld(lang, t):
         {
             "@type": "VideoObject",
             "@id": BASE + "#demo",
-            "name": "BigText: a 50 GB log file",
+            "name": "Verilume: a 50 GB log file",
             "description": t["demo_alt"],
             "thumbnailUrl": BASE + "img/demo-poster.webp",
             "contentUrl": BASE + "img/demo.mp4",
@@ -796,8 +792,8 @@ def header(lang, t, p, home="", suffix=""):
     return f"""<a class="skip" href="#main">{e(t['skip'])}</a>
 <header class="top">
   <div class="wrap bar">
-    <a class="brand" href="{p}{'' if lang == 'en' else lang + '/'}">{logo_svg_inline(28)}<span>BigText</span></a>
-    <nav class="links" aria-label="BigText">{links}<a href="{REPO}">GitHub</a></nav>
+    <a class="brand" href="{p}{'' if lang == 'en' else lang + '/'}">{logo_svg_inline(28)}<span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume">{links}<a href="{REPO}">GitHub</a></nav>
     {lang_switch(lang, t, p, suffix)}
   </div>
 </header>
@@ -891,7 +887,7 @@ def page(lang):
 """)
     def buttons(items):
         return "".join(
-            f'<a class="btn{" primary" if i == 0 else ""}" href="{REPO}/releases/latest/download/{f}">{e(label)}</a>'
+            f'<span class="btn{" primary" if i == 0 else ""}">{e(label)}: <code>{e(f)}</code></span>'
             for i, (label, f) in enumerate(items)
         )
 
@@ -903,23 +899,13 @@ def page(lang):
   <div class="wrap">
     <h2>{e(t['dl_h2'])}</h2>
     <p class="intro">{e(t['dl_intro'])}</p>
+    <p class="note">{e(t['dl_pending'])}</p>
     <div class="grid downloads">{dl}</div>
     <p class="all"><a href="{REPO}/releases">{e(t['dl_all'])}</a> · <a href="#privacy">{e(t['privacy'])}</a></p>
-    <h3 class="src">{e(t['dl_pm'])}</h3>
-    <p>{e(t['dl_pm_scoop'])}</p>
-    <pre><code>scoop bucket add bigtext https://github.com/Erkinbek/scoop-bigtext
-scoop install bigtext/bigtext</code></pre>
-    <p>{e(t['dl_pm_brew'])}</p>
-    <pre><code>brew install erkinbek/tap/bigtext
-brew install --cask erkinbek/tap/bigtext-app</code></pre>
-    <p>{e(t['dl_pm_aur'])}</p>
-    <pre><code>yay -S bigtext-bin</code></pre>
     <h3 class="src">{e(t['dl_source'])}</h3>
-    <p>{e(t['dl_source_text'])}</p>
-    <pre><code>cargo install bigtext</code></pre>
     <p>{e(t['dl_source_text2'])}</p>
     <pre><code>git clone {REPO}.git
-cd bigtext
+cd Verilume
 cargo build --release</code></pre>
   </div>
 </section>
@@ -965,7 +951,8 @@ def footer(lang, t, p, home="", suffix=""):
     return f"""<footer class="foot">
   <div class="wrap">
     <p>{e(t['made_by'])} <strong>{AUTHOR}</strong> · {links}</p>
-    <p><a href="{REPO}">github.com/Erkinbek/bigtext</a> · <a href="{REPO}/blob/main/LICENSE">{e(t['license'])}</a> · <a href="{home}#privacy">{e(t['privacy'])}</a> · v{VERSION}</p>
+    <p><a href="{REPO}">github.com/guangzhuwu/Verilume</a> · <a href="{REPO}/blob/main/LICENSE">{e(t['license'])}</a> · <a href="{home}#privacy">{e(t['privacy'])}</a> · v{VERSION}</p>
+    <p>Verilume Community Edition is a fork of <a href="{UPSTREAM}">BigText</a> by Erkin Pardayev, used under the MIT License.</p>
     <p class="langs-foot">{langs}</p>
   </div>
 </footer>
@@ -997,8 +984,8 @@ def guide_page(lang, g):
         "inLanguage": lang,
         "url": alternates[lang],
         "dateModified": UPDATED,
-        "author": {"@type": "Person", "name": AUTHOR, "url": "https://github.com/Erkinbek"},
-        "about": {"@type": "SoftwareApplication", "name": "BigText", "url": url(lang),
+        "author": {"@type": "Organization", "name": AUTHOR, "url": "https://github.com/guangzhuwu"},
+        "about": {"@type": "SoftwareApplication", "name": "Verilume", "url": url(lang),
                   "applicationCategory": "DeveloperApplication", "operatingSystem": "Windows, Linux, macOS",
                   "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}},
     }
@@ -1030,7 +1017,7 @@ def guide_page(lang, g):
 
 def not_found():
     t = T["en"]
-    p = "/bigtext/"
+    p = "/Verilume/"
     others = " · ".join(f'<a href="{p}{l}/" hreflang="{l}" lang="{l}">{e(T[l]["nf_home"])}</a>' for l in LANGS if l != "en")
     body = f"""<main id="main" class="section">
   <div class="wrap narrow">
@@ -1040,7 +1027,7 @@ def not_found():
   </div>
 </main>
 """
-    t404 = dict(t, title=t["nf_title"] + " — BigText")
+    t404 = dict(t, title=t["nf_title"] + " — Verilume")
     return head("en", t404, p, BASE, noindex=True) + "</head>\n<body>\n" + header("en", t, p, home=p) + body + footer("en", t, p, home=p) + "</body>\n</html>\n"
 
 
@@ -1069,10 +1056,10 @@ def sitemap():
 
 def manifest():
     return json.dumps({
-        "name": "BigText",
-        "short_name": "BigText",
+        "name": "Verilume",
+        "short_name": "Verilume",
         "description": T["en"]["description"],
-        "start_url": "/bigtext/",
+        "start_url": "/Verilume/",
         "display": "browser",
         "background_color": "#0b0f17",
         "theme_color": "#0b0f17",
@@ -1123,10 +1110,10 @@ def write_ico(path, sizes):
 
 
 def build_app_icons():
-    """Icon embedded in bigtext.exe (build.rs) and the installer, plus the window icon PNG."""
+    """Icon embedded in verilume.exe (build.rs) and the installer, plus the window icon PNG."""
     assets = ROOT / "assets"
     assets.mkdir(exist_ok=True)
-    write_ico(assets / "bigtext.ico", ICON_SIZES)
+    write_ico(assets / "verilume.ico", ICON_SIZES)
     draw_logo(256).save(assets / "icon-256.png", optimize=True)
 
 
@@ -1137,12 +1124,12 @@ def build_images(shots):
     for name in SHOTS:
         src = shots / f"{name}.png"
         if not src.exists():
-            raise SystemExit(f"missing {src}; run: bigtext --screenshots {shots} testdata/random-lines-10g.txt")
+            raise SystemExit(f"missing {src}; run: verilume --screenshots {shots} testdata/random-lines-10g.txt")
         im = Image.open(src).convert("RGB")
         # Lossless is both smaller and sharper than lossy WebP for flat UI screenshots.
         im.save(img / f"{name}.webp", "WEBP", lossless=True, method=6)
         # Software centres and the AppImage catalog take PNG screenshots (named in
-        # packaging/linux/io.github.erkinbek.bigtext.metainfo.xml).
+        # packaging/linux/io.github.guangzhuwu.verilume.metainfo.xml).
         if name in APPSTREAM_SHOTS:
             (img / "appstream").mkdir(exist_ok=True)
             im.save(img / "appstream" / f"{name}.png", optimize=True)
@@ -1181,7 +1168,7 @@ def build_og_image(shots, out):
     d = ImageDraw.Draw(og)
     d.rounded_rectangle([x0, y0, x0 + 759, y0 + 506], radius=14, outline="#334155", width=2)
     og.paste(draw_logo(96), (64, 72), draw_logo(96))
-    d.text((176, 80), "BigText", font=font(["segoeuib.ttf", "DejaVuSans-Bold.ttf"], 64), fill="#f8fafc")
+    d.text((176, 80), "Verilume", font=font(["segoeuib.ttf", "DejaVuSans-Bold.ttf"], 64), fill="#f8fafc")
     big = font(["segoeuib.ttf", "DejaVuSans-Bold.ttf"], 46)
     for i, line in enumerate(["Open 50 GB text", "files without waiting"]):
         d.text((64, 214 + i * 58), line, font=big, fill="#f8fafc")
@@ -1197,7 +1184,7 @@ def build_og_image(shots, out):
         d.rounded_rectangle([x, 470, x + w, 512], radius=21, fill="#132a2a", outline="#2dd4bf", width=2)
         d.text((x + 16, 476), label, font=chip, fill="#5eead4")
         x += w + 12
-    d.text((64, 560), "erkinbek.github.io/bigtext", font=small, fill="#64748b")
+    d.text((64, 560), "guangzhuwu.github.io/Verilume", font=small, fill="#64748b")
     og.save(out, optimize=True)
 
 

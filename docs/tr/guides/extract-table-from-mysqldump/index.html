@@ -3,29 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>mysqldump dosyasından tek bir tabloyu çıkarma — BigText</title>
+  <title>mysqldump dosyasından tek bir tabloyu çıkarma — Verilume</title>
   <meta name="description" content="Birkaç gigabaytlık bir SQL dökümünün tablolarını listeleyin ve ihtiyacınız olanı, dökümü belleğe yüklemeden, kendi başına geri yüklenen bir dosyaya kaydedin. Ücretsiz, Windows, Linux ve macOS için.">
-  <link rel="canonical" href="https://erkinbek.github.io/bigtext/tr/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="en" href="https://erkinbek.github.io/bigtext/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="ru" href="https://erkinbek.github.io/bigtext/ru/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="uz" href="https://erkinbek.github.io/bigtext/uz/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="zh" href="https://erkinbek.github.io/bigtext/zh/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="es" href="https://erkinbek.github.io/bigtext/es/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="pt" href="https://erkinbek.github.io/bigtext/pt/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="de" href="https://erkinbek.github.io/bigtext/de/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="tr" href="https://erkinbek.github.io/bigtext/tr/guides/extract-table-from-mysqldump/">
-  <link rel="alternate" hreflang="x-default" href="https://erkinbek.github.io/bigtext/guides/extract-table-from-mysqldump/">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/tr/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/extract-table-from-mysqldump/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/extract-table-from-mysqldump/">
   <meta name="theme-color" content="#0b0f17">
   <meta name="color-scheme" content="dark light">
-  <meta name="author" content="Erkin Pardayev">
-  <meta name="google-site-verification" content="QgL5syO4K_1FI8hLvYGe4zgqZoO_Q0rM3lbszdY8FUE">
-  <meta name="google-site-verification" content="u9xSue2rCFNYZuBsctyCtK7TwA5MpZ6w2ruZRhiGHj8">
+  <meta name="author" content="Verilume contributors">
   <meta property="og:type" content="article">
-  <meta property="og:site_name" content="BigText">
+  <meta property="og:site_name" content="Verilume">
   <meta property="og:title" content="mysqldump dosyasından tek bir tabloyu çıkarma">
   <meta property="og:description" content="Birkaç gigabaytlık bir SQL dökümünün tablolarını listeleyin ve ihtiyacınız olanı, dökümü belleğe yüklemeden, kendi başına geri yüklenen bir dosyaya kaydedin. Ücretsiz, Windows, Linux ve macOS için.">
-  <meta property="og:url" content="https://erkinbek.github.io/bigtext/tr/guides/extract-table-from-mysqldump/">
-  <meta property="og:image" content="https://erkinbek.github.io/bigtext/img/og-image.png">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/tr/guides/extract-table-from-mysqldump/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="mysqldump dosyasından tek bir tabloyu çıkarma">
@@ -40,7 +38,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="mysqldump dosyasından tek bir tabloyu çıkarma">
   <meta name="twitter:description" content="Birkaç gigabaytlık bir SQL dökümünün tablolarını listeleyin ve ihtiyacınız olanı, dökümü belleğe yüklemeden, kendi başına geri yüklenen bir dosyaya kaydedin. Ücretsiz, Windows, Linux ve macOS için.">
-  <meta name="twitter:image" content="https://erkinbek.github.io/bigtext/img/og-image.png">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png">
   <link rel="icon" href="../../../favicon.ico" sizes="48x48">
   <link rel="icon" href="../../../img/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png">
@@ -53,17 +51,17 @@
  "headline": "mysqldump dosyasından tek bir tabloyu çıkarma",
  "description": "Birkaç gigabaytlık bir SQL dökümünün tablolarını listeleyin ve ihtiyacınız olanı, dökümü belleğe yüklemeden, kendi başına geri yüklenen bir dosyaya kaydedin. Ücretsiz, Windows, Linux ve macOS için.",
  "inLanguage": "tr",
- "url": "https://erkinbek.github.io/bigtext/tr/guides/extract-table-from-mysqldump/",
+ "url": "https://guangzhuwu.github.io/Verilume/tr/guides/extract-table-from-mysqldump/",
  "dateModified": "2026-12-16",
  "author": {
-  "@type": "Person",
-  "name": "Erkin Pardayev",
-  "url": "https://github.com/Erkinbek"
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
  },
  "about": {
   "@type": "SoftwareApplication",
-  "name": "BigText",
-  "url": "https://erkinbek.github.io/bigtext/tr/",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/tr/",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Windows, Linux, macOS",
   "offers": {
@@ -79,29 +77,30 @@
 <a class="skip" href="#main">İçeriğe geç</a>
 <header class="top">
   <div class="wrap bar">
-    <a class="brand" href="../../../tr/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0f172a"/><rect x="96" y="118" width="204" height="44" rx="22" fill="#2dd4bf"/><rect x="96" y="206" width="320" height="44" rx="22" fill="#e2e8f0"/><rect x="96" y="294" width="256" height="44" rx="22" fill="#f59e0b"/><rect x="96" y="382" width="160" height="44" rx="22" fill="#e2e8f0"/></svg><span>BigText</span></a>
-    <nav class="links" aria-label="BigText"><a href="../../../tr/#features">Özellikler</a><a href="../../../tr/#performance">Performans</a><a href="../../../tr/#download">İndir</a><a href="../../../tr/#faq">SSS</a><a href="https://github.com/Erkinbek/bigtext">GitHub</a></nav>
+    <a class="brand" href="../../../tr/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0f172a"/><rect x="96" y="118" width="204" height="44" rx="22" fill="#2dd4bf"/><rect x="96" y="206" width="320" height="44" rx="22" fill="#e2e8f0"/><rect x="96" y="294" width="256" height="44" rx="22" fill="#f59e0b"/><rect x="96" y="382" width="160" height="44" rx="22" fill="#e2e8f0"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../tr/#features">Özellikler</a><a href="../../../tr/#performance">Performans</a><a href="../../../tr/#download">İndir</a><a href="../../../tr/#faq">SSS</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
     <nav class="langs" aria-label="Dil"><a href="../../../guides/extract-table-from-mysqldump/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/extract-table-from-mysqldump/" hreflang="ru" lang="ru">RU</a><a href="../../../uz/guides/extract-table-from-mysqldump/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/extract-table-from-mysqldump/" hreflang="zh" lang="zh">ZH</a><a href="../../../es/guides/extract-table-from-mysqldump/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/extract-table-from-mysqldump/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/extract-table-from-mysqldump/" hreflang="de" lang="de">DE</a><a href="../../../tr/guides/extract-table-from-mysqldump/" hreflang="tr" lang="tr" aria-current="true">TR</a></nav>
   </div>
 </header>
 <main id="main" class="section guide-page">
   <article class="wrap narrow">
-    <p class="crumb"><a href="../../../tr/">BigText ana sayfası</a> › <a href="../../../tr/#guides">Rehberler</a></p>
+    <p class="crumb"><a href="../../../tr/">Verilume ana sayfası</a> › <a href="../../../tr/#guides">Rehberler</a></p>
     <h1>mysqldump dosyasından tek bir tabloyu çıkarma</h1>
-    <p>Bir veritabanının tam mysqldump&#x27;ı onlarca gigabayt olabilir ve çoğu zaman ondan tek bir tablo gerekir: geri yüklemek, verisine bakmak ya da birine göndermek için. BigText dökümü belleğe yüklemeden anında açar, tablolarını tek geçişte listeler ve ihtiyacınız olanı geri yükleme için gereken her şeyiyle kendi dosyasına yazar.</p>
+    <p>Bir veritabanının tam mysqldump&#x27;ı onlarca gigabayt olabilir ve çoğu zaman ondan tek bir tablo gerekir: geri yüklemek, verisine bakmak ya da birine göndermek için. Verilume dökümü belleğe yüklemeden anında açar, tablolarını tek geçişte listeler ve ihtiyacınız olanı geri yükleme için gereken her şeyiyle kendi dosyasına yazar.</p>
     <h2>Adım adım</h2>
     <ol class="steps"><li><h3>Dökümü açın</h3><p>.sql dosyasını Dosya → Aç ile ya da pencereye sürükleyerek açın. .sql.gz dökümü de doğrudan açılır.</p></li><li><h3>Tabloları listeleyin</h3><p>“Dosya → SQL dökümü tabloları…” dökümü bir kez, saniyede yaklaşık bir gigabayt hızla okur ve tablolarını satır sayıları ve boyutlarıyla listeler: döküm sırasıyla ya da önce en büyükler. Yüzlerce tablo arasında birini bulmak için filtreye adının bir kısmını yazın.</p></li><li><h3>Tabloyu kontrol edin</h3><p>Bir tabloya tıklayınca CREATE TABLE ifadesine gidip sütunlarını görürsünüz.</p></li><li><h3>Bir dosyaya kaydedin</h3><p>Tabloya sağ tıklayıp “Bu tabloyu farklı kaydet…” seçeneğini seçin. Dosyaya tablonun DROP ve CREATE ifadeleri, satırları, anahtarları, dizinleri ve tetikleyicileri ile dökümün başındaki ve sonundaki ayarlar yazılır; bu yüzden kendi başına geri yüklenir: <code>mysql shop &lt; orders.sql</code>.</p></li></ol>
     <h2>Bilmekte fayda var</h2>
-    <ul class="tips"><li>Birkaç tablo: listede işaretleyip “İşaretli tabloları tek dosya olarak kaydet…” düğmesine basın. “Bu tabloyu yeni sekmede aç” bir tabloyu kaydetmeden gösterir.</li><li>“Her tablo için bir dosyaya böl…” her tablo için bir dosya, tablolardan öncekiler için bir dosya ve sonraki görünümler, yordamlar ve yabancı anahtarlar için bir dosya yazar. Adlarının sırasıyla tüm dökümü geri yüklerler: <code>for f in shop.*.sql; do mysql shop &lt; &quot;$f&quot;; done</code>.</li><li>Metin biçimindeki pg_dump dosyaları ve SQLite <code>.dump</code> dosyaları da aynı şekilde çalışır. Betiklerde: <code>bigtext-cli sqldump shop.sql extract orders -o orders.sql</code>.</li><li>Bir tablonun verilerini görmek için ona sağ tıklayıp “Satırlarını göster”i seçin. “Satırlarını CSV olarak kaydet…” (ya da JSON Lines olarak…) yalnızca satırları sütun adlarıyla yazar; bir elektronik tablo ya da betik için: <code>bigtext-cli sqldump shop.sql rows orders -o orders.csv</code>.</li></ul>
-    <p class="cta"><a class="btn primary" href="../../../tr/#download">BigText&#x27;i ücretsiz indirin</a></p>
+    <ul class="tips"><li>Birkaç tablo: listede işaretleyip “İşaretli tabloları tek dosya olarak kaydet…” düğmesine basın. “Bu tabloyu yeni sekmede aç” bir tabloyu kaydetmeden gösterir.</li><li>“Her tablo için bir dosyaya böl…” her tablo için bir dosya, tablolardan öncekiler için bir dosya ve sonraki görünümler, yordamlar ve yabancı anahtarlar için bir dosya yazar. Adlarının sırasıyla tüm dökümü geri yüklerler: <code>for f in shop.*.sql; do mysql shop &lt; &quot;$f&quot;; done</code>.</li><li>Metin biçimindeki pg_dump dosyaları ve SQLite <code>.dump</code> dosyaları da aynı şekilde çalışır. Betiklerde: <code>verilume-cli sqldump shop.sql extract orders -o orders.sql</code>.</li><li>Bir tablonun verilerini görmek için ona sağ tıklayıp “Satırlarını göster”i seçin. “Satırlarını CSV olarak kaydet…” (ya da JSON Lines olarak…) yalnızca satırları sütun adlarıyla yazar; bir elektronik tablo ya da betik için: <code>verilume-cli sqldump shop.sql rows orders -o orders.csv</code>.</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../tr/#download">Verilume&#x27;i ücretsiz indirin</a></p>
     <h2>Diğer rehberler</h2>
     <ul class="more"><li><a href="../open-csv-larger-than-excel/">Excel&#x27;in 1.048.576 satırından büyük bir CSV dosyasını açma</a></li><li><a href="../open-large-log-file/">10 GB&#x27;lık bir log dosyasını donmadan açma</a></li></ul>
   </article>
 </main>
 <footer class="foot">
   <div class="wrap">
-    <p>Geliştiren: <strong>Erkin Pardayev</strong> · <a href="https://github.com/Erkinbek">GitHub</a> · <a href="https://t.me/ErkinPardayev">Telegram</a> · <a href="mailto:erkin.pardayev@gmail.com">E-mail</a></p>
-    <p><a href="https://github.com/Erkinbek/bigtext">github.com/Erkinbek/bigtext</a> · <a href="https://github.com/Erkinbek/bigtext/blob/main/LICENSE">MIT lisansı</a> · <a href="../../../tr/#privacy">Gizlilik</a> · v0.26.0</p>
+    <p>Geliştiren: <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">MIT lisansı</a> · <a href="../../../tr/#privacy">Gizlilik</a> · v0.26.0</p>
+    <p>Verilume Community Edition is a fork of <a href="https://github.com/Erkinbek/bigtext">BigText</a> by Erkin Pardayev, used under the MIT License.</p>
     <p class="langs-foot"><a href="../../../guides/extract-table-from-mysqldump/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/extract-table-from-mysqldump/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/extract-table-from-mysqldump/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/extract-table-from-mysqldump/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/extract-table-from-mysqldump/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/extract-table-from-mysqldump/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/extract-table-from-mysqldump/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/extract-table-from-mysqldump/" hreflang="tr" lang="tr">Türkçe</a></p>
   </div>
 </footer>
