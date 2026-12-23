@@ -1674,4 +1674,32 @@ mod tests {
         assert_eq!(caret.trim(), "^", "{t}");
         assert_eq!(caret.find('^'), lines[pat].find('('), "{t}");
     }
+
+    /// The find bar shows the engine's message in full, so the note that tells the user
+    /// what to write instead has to survive the same path as the caret line.
+    #[test]
+    fn regex_error_keeps_the_note_under_the_caret() {
+        let q = Query {
+            pattern: r"(?<=\$)100".into(),
+            regex: true,
+            ..Default::default()
+        };
+        let e = Matcher::new(&q, Codec::utf8()).err().unwrap();
+        let t = regex_error_text(&e);
+        let lines: Vec<&str> = t.lines().collect();
+        let err = lines
+            .iter()
+            .position(|l| l.starts_with("error: "))
+            .expect(&t);
+        let caret = lines[err - 1];
+        let pat = lines[err - 2];
+        assert_eq!(caret.trim_start(), "^^^^", "{t}");
+        assert_eq!(caret.find('^'), pat.find('('), "{t}");
+        let note = lines
+            .iter()
+            .rposition(|l| l.starts_with("note: "))
+            .expect(&t);
+        assert!(note > err, "{t}");
+        assert!(lines[note].contains("$1"), "{t}");
+    }
 }

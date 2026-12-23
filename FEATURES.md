@@ -1652,6 +1652,12 @@ keyboard shortcuts.
   later start than strict leftmost-first semantics would give, and one that needs text after
   it to match at all (like `"[^"]*"` around a 2 MB value) can be missed where it crosses one of
   the 16 MB windows the file is searched in.
+- The regex engine here has no look-around and no backreferences, so `(?<=\$)100` and `(a)\1`
+  are refused instead of being approximated. The error names the construct and points at the
+  rewrite: match the wider text, capture the part that matters, and reuse it in **Replace**
+  with `$1` or `${name}`. Remote search is a different engine: the pattern is handed to the
+  server's `grep -P` when it has one, so a pattern that works against a remote file can be
+  refused for a local one.
 - **Whole word** with a pattern of plain ASCII letters checks word boundaries by ASCII (it is
   much faster that way): a word that goes on with a non-ASCII letter counts as ending there,
   so a whole-word `caf` also matches the start of `café`.

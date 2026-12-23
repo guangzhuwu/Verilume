@@ -91,6 +91,26 @@ pub fn regex_pattern(q: &Query) -> String {
     }
 }
 
+/// What to do instead of a construct this engine refuses. The engine's own line names
+/// what it rejected and where, which leaves the user with a search they cannot write;
+/// both of these have an answer here, because a captured group can be reused in the
+/// Replace field even though it cannot be reused in the pattern.
+fn unsupported_note(error: &str) -> Option<&'static str> {
+    if error.contains("look-around") {
+        Some(
+            "the engine has no look-ahead or look-behind; match the wider text, capture \
+             the part you want and reuse it in the replacement with $1",
+        )
+    } else if error.contains("backreferences are not supported") {
+        Some(
+            "the engine cannot reuse a capture inside the pattern; write the repeat out \
+             longhand, or group it as (...) and reuse it in the replacement with $1 or ${name}",
+        )
+    } else {
+        None
+    }
+}
+
 pub fn build_regex(q: &Query, codec: &Codec) -> Result<Regex, String> {
     let mut sc = syntax::Config::new()
         .case_insensitive(!q.case_sensitive)
@@ -107,9 +127,14 @@ pub fn build_regex(q: &Query, codec: &Codec) -> Result<Regex, String> {
         .build(&regex_pattern(q))
         // The syntax error carries the pattern with a caret under the problem.
         .map_err(|e| {
-            e.syntax_error()
+            let error = e
+                .syntax_error()
                 .map(|s| s.to_string())
-                .unwrap_or_else(|| e.to_string())
+                .unwrap_or_else(|| e.to_string());
+            match unsupported_note(&error) {
+                Some(note) => format!("{error}\nnote: {note}"),
+                None => error,
+            }
         })
 }
 
@@ -1668,6 +1693,24 @@ mod tests {
         query.whole_word = true;
         let m = Matcher::new(&query, Codec::utf8()).unwrap();
         assert_eq!(all(&t, &m), vec![(0, 3), (17, 20)]);
+    }
+
+    #[test]
+    fn lookaround_error_offers_a_rewrite() {
+        let mut query = q(r"(?<=\$)100");
+        query.regex = true;
+        let err = build_regex(&query, &Codec::utf8()).unwrap_err();
+        assert!(err.contains("look-around"), "{err}");
+        assert!(err.contains("$1"), "{err}");
+    }
+
+    #[test]
+    fn backreference_error_offers_a_rewrite() {
+        let mut query = q(r"(a)\1");
+        query.regex = true;
+        let err = build_regex(&query, &Codec::utf8()).unwrap_err();
+        assert!(err.contains("backreference"), "{err}");
+        assert!(err.contains("$1"), "{err}");
     }
 
     #[test]

@@ -24,7 +24,11 @@ verilume [OPTIONS] [FILE[:LINE] ...]
                    (e.g.  journalctl -f | verilume -)
   -n, --line N     go to line N in the last file
   --find TEXT      search for TEXT (from the start, or from --line)
-  --regex RE       search for a regular expression
+  --regex RE       search for a regular expression; the engine has no
+                   look-around and no backreferences, and the error names the
+                   rewrite (a capture is reused in the replacement with $1),
+                   while a remote search sends the pattern to the server's
+                   grep -P, which accepts both
   -f, --follow     follow the files as they grow and are rotated, like tail -F
   --hex            open the files in the hex view
   --new-window     open a window of its own (files otherwise open in the
