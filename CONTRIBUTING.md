@@ -175,7 +175,7 @@ since a single whole-file read or blocking call undoes the point of the program:
 The targets the code is measured against (first screen under 200 ms, frames under 16 ms while
 background work runs, literal search at 1 GB/s or more, Replace All on 10 GB under 300 MB of
 private memory) and the measured numbers are in
-[README → Measured performance](README.md#measured-performance).
+[README → Performance context](README.md#performance-context).
 
 ## Code style
 

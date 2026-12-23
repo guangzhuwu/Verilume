@@ -1,7 +1,7 @@
 # Benchmarks
 
 How BigText's speed and memory numbers are measured, so that anyone can repeat them and check
-them. The numbers in the README's [Measured performance](README.md#measured-performance) section
+them. The numbers in the README's [Performance context](README.md#performance-context) section
 come from here.
 
 Latest run: **BigText 0.14.0 on Windows 11, 24 November 2026 (evening, PC idle), files in the OS

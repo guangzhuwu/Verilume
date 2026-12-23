@@ -10,7 +10,7 @@ LABELS = {
         "guides_intro": "Step by step, for the files people ask about most.",
         "steps": "Step by step",
         "tips": "Good to know",
-        "cta": "Download Verilume free",
+        "cta": "Get Verilume",
         "more": "More guides",
         "home": "Verilume home",
     },
@@ -19,7 +19,7 @@ LABELS = {
         "guides_intro": "По шагам — для файлов, о которых спрашивают чаще всего.",
         "steps": "По шагам",
         "tips": "Полезно знать",
-        "cta": "Скачать Verilume бесплатно",
+        "cta": "Получить Verilume",
         "more": "Другие руководства",
         "home": "Главная Verilume",
     },
@@ -28,7 +28,7 @@ LABELS = {
         "guides_intro": "Eng ko'p so'raladigan fayllar uchun qadamma-qadam.",
         "steps": "Qadamma-qadam",
         "tips": "Bilib qo'ying",
-        "cta": "Verilume'ni bepul yuklab olish",
+        "cta": "Verilume'ni olish",
         "more": "Boshqa qo'llanmalar",
         "home": "Verilume bosh sahifasi",
     },
@@ -51,7 +51,7 @@ GUIDES = {
                 "50 million rows scrolls as fast as one with fifty. It is free and runs on Windows, Linux and macOS.",
             ],
             "steps": [
-                ("Open the file", "Download Verilume and open the .csv or .tsv with File → Open, or drag it onto the "
+                ("Open the file", "Get Verilume and open the .csv or .tsv with File → Open, or drag it onto the "
                  "window. It opens as a table: the delimiter (comma, semicolon, tab or pipe) is found from the first "
                  "lines and the first row becomes a pinned header. {{Ctrl+T}} switches between the table and the text."),
                 ("Find your way around", "Scroll, press {{Ctrl+G}} to go to a row, or {{Ctrl+F}} to search the whole "
@@ -271,7 +271,7 @@ GUIDES = {
                 "Linux, macOS'da ishlaydi.",
             ],
             "steps": [
-                ("Faylni oching", "Verilume'ni yuklab oling va .csv yoki .tsv faylni «Fayl → Ochish» orqali yoki "
+                ("Faylni oching", "Verilume'ni oling va .csv yoki .tsv faylni «Fayl → Ochish» orqali yoki "
                  "oynaga tortib oching. U jadval bo'lib ochiladi: ajratuvchi (vergul, nuqtali vergul, tab yoki "
                  "vertikal chiziq) birinchi qatorlardan aniqlanadi, birinchi qator esa qotirilgan sarlavha bo'ladi. "
                  "{{Ctrl+T}} jadval va matn o'rtasida almashtiradi."),
