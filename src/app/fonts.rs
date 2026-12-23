@@ -300,8 +300,12 @@ struct Vertical {
     ascent: f32,
     /// The height of a capital's ink.
     cap: f32,
+    /// How far above the baseline a capital's ink is centred.
+    cap_center: f32,
     /// The height of an ideograph's ink; 0.0 when the face has no ideographs.
     square: f32,
+    /// How far above the baseline that ideograph's ink is centred.
+    square_center: f32,
 }
 
 impl Vertical {
@@ -312,26 +316,41 @@ impl Vertical {
         let upem = metrics.units_per_em.max(1) as f32;
         let glyphs = face.glyph_metrics(Size::unscaled(), LocationRef::default());
         let charmap = face.charmap();
-        // What a character really draws, as opposed to what the box claims for it.
+        // What a character really draws, as opposed to what the box claims for it: its ink height
+        // and how high its centre sits above the baseline.
         let ink = |c: char| {
             let id = charmap.map(c)?;
-            glyphs.bounds(id).map(|b| (b.y_max - b.y_min) / upem)
+            glyphs
+                .bounds(id)
+                .map(|b| ((b.y_max - b.y_min) / upem, 0.5 * (b.y_max + b.y_min) / upem))
         };
+        let h_ink = ink('H');
         // Faces without a cap height (Arial Unicode leaves it at zero) are measured by a capital.
         let cap = metrics
             .cap_height
             .filter(|c| *c > 0.0)
             .map(|c| c / upem)
-            .or_else(|| ink('H'))
-            .unwrap_or(0.7);
+            .or_else(|| h_ink.map(|(height, _)| height))
+            .unwrap_or(0.7)
+            .max(0.1);
+        let cap_center = h_ink.map(|(_, center)| center).unwrap_or(cap / 2.0);
+        let (square, square_center) = ['中', '日', '文', '한']
+            .iter()
+            .filter_map(|c| ink(*c))
+            .fold((0.0, 0.0), |best, (height, center)| {
+                if height > best.0 {
+                    (height, center)
+                } else {
+                    best
+                }
+            });
         Some(Self {
             row: (metrics.ascent - metrics.descent + metrics.leading) / upem,
             ascent: metrics.ascent / upem,
-            cap: cap.max(0.1),
-            square: ['中', '日', '文', '한']
-                .iter()
-                .filter_map(|c| ink(*c))
-                .fold(0.0, f32::max),
+            cap,
+            cap_center,
+            square,
+            square_center,
         })
     }
 
@@ -357,8 +376,13 @@ fn mix(face: Vertical, reference: Vertical) -> egui::FontTweak {
     if face.square > 0.0 {
         tweak.scale = (reference.cap * SQUARE_INK_VS_CAP / face.square).clamp(0.6, 1.0);
     }
-    let shift =
+    let mut shift =
         reference.ascent - tweak.scale * (face.ascent - 0.5 * face.row) - 0.5 * reference.row;
+    if face.square > 0.0 {
+        // Lining up the baselines is not enough: faces put their ideographs at different heights
+        // above it, so centre the ink of the square script on the ink of the Latin capitals.
+        shift += face.square_center * tweak.scale - reference.cap_center;
+    }
     tweak.y_offset_factor = shift / tweak.scale;
     tweak
 }
