@@ -258,8 +258,41 @@ pub fn read_only(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.permissions().readonly())
 }
 
-/// Temp file next to `target` (same volume, so the final rename is atomic).
+/// Where a save writes. A path whose last component is a link stands for the file the link leads
+/// to, so the new text, the backup and the permission bits belong to that file and the link keeps
+/// working afterwards; renaming over the link would take away the way the user reaches the file
+/// and leave the file itself with the old text. A link is read the way the system reads one: an
+/// absolute target stands on its own, a relative one is looked for beside the link. A name that is
+/// no link, or one whose link goes nowhere (a new file, a loop), is written as it was named.
+fn written_through(target: &Path) -> PathBuf {
+    let mut path = target.to_path_buf();
+    // Ten hops is far past any real chain, and the count is what stops a loop of links.
+    for _ in 0..10 {
+        match fs::symlink_metadata(&path) {
+            Ok(t) if t.is_symlink() => {}
+            _ => return path,
+        }
+        let Ok(to) = fs::read_link(&path) else {
+            return path;
+        };
+        path = match (to.is_absolute(), path.parent()) {
+            (true, _) => to,
+            (false, Some(dir)) => dir.join(to),
+            (false, None) => to,
+        };
+    }
+    target.to_path_buf()
+}
+
+/// Temp file next to the file `target` names (see [`written_through`]), which is the volume the
+/// final rename needs.
 pub fn temp_path_for(target: &Path) -> PathBuf {
+    /// The longest name one entry of a folder may take (APFS and ext4 count bytes, NTFS counts
+    /// UTF-16 units, so this is never too many). A name already at it has to give up part of
+    /// itself: the temp file adds a dot, the process id and an extension, and a save that cannot
+    /// name its temp file refuses a file it could have written.
+    const NAME_MAX: usize = 255;
+    let target = written_through(target);
     let dir = target
         .parent()
         .map(Path::to_path_buf)
@@ -272,10 +305,18 @@ pub fn temp_path_for(target: &Path) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    dir.join(format!(
-        ".{name}.{}-{nanos:x}.verilume.tmp",
-        std::process::id()
-    ))
+    let tail = format!(".{}-{nanos:x}.verilume.tmp", std::process::id());
+    // Cut by characters, or a Chinese name at the limit would end in half a one. The dot that
+    // hides the temp file counts against the limit too.
+    let room = NAME_MAX.saturating_sub(tail.len() + 1);
+    let mut stem = String::new();
+    for c in name.chars() {
+        if stem.len() + c.len_utf8() > room {
+            break;
+        }
+        stem.push(c);
+    }
+    dir.join(format!(".{stem}{tail}"))
 }
 
 /// Creates `temp` (from [`temp_path_for`]) for writing; it must not exist yet. On Unix, when
@@ -309,8 +350,11 @@ pub fn create_temp(temp: &Path, target: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// The backup a save of `target` leaves behind, which is the backup of the file the save wrote —
+/// see [`written_through`], so that a file reached through a link is found again by the commands
+/// that restore it.
 pub fn backup_path_for(target: &Path) -> PathBuf {
-    let mut s = target.as_os_str().to_os_string();
+    let mut s = written_through(target).into_os_string();
     s.push(".bak");
     PathBuf::from(s)
 }
@@ -328,6 +372,15 @@ pub fn describe(e: &io::Error, path: &Path) -> String {
         _ => match e.kind() {
             io::ErrorKind::PermissionDenied => format!("Access denied writing “{p}”."),
             io::ErrorKind::NotFound => format!("Folder not found for “{p}”."),
+            // The numbers above are the Windows ones; these kinds are how the same three refusals
+            // reach the program on Unix, where the disk-full code differs.
+            io::ErrorKind::StorageFull => format!("Not enough disk space to save “{p}”."),
+            io::ErrorKind::ReadOnlyFilesystem => format!(
+                "“{p}” is on a read-only volume, which takes no writes. Save it to a folder you own."
+            ),
+            io::ErrorKind::IsADirectory => format!(
+                "“{p}” is a folder, not a file. Choose a name inside it, or save elsewhere."
+            ),
             _ => format!("Could not save “{p}”: {e}"),
         },
     }
@@ -681,7 +734,7 @@ impl<W: Write> Sink<'_, W> {
 /// transient sharing violations (virus scanners, indexers). On failure the temp file is removed
 /// and the original is left as it was.
 pub fn finalize(temp: &Path, target: &Path, backup: bool) -> Result<(), String> {
-    let r = finalize_impl(temp, target, backup);
+    let r = finalize_impl(temp, &written_through(target), backup);
     if r.is_err() {
         let _ = fs::remove_file(temp);
     }
@@ -911,6 +964,253 @@ mod tests {
             1,
             "temp file left behind"
         );
+    }
+
+    /// A disk that is full and a volume that takes no writes are the two failures a save cannot be
+    /// argued with, and each has a way out the user can take, so both are named for the file they
+    /// were asked about rather than as an operating system's own words.
+    #[test]
+    fn a_volume_that_refuses_says_what_is_out() {
+        let path = Path::new("/folder/report.csv");
+        // ENOSPC on Unix, ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL on Windows.
+        for code in [28, 39, 112] {
+            let m = describe(&io::Error::from_raw_os_error(code), path);
+            assert!(m.starts_with("Not enough disk space"), "{code}: {m}");
+            assert!(m.contains("report.csv"), "{code}: {m}");
+        }
+        let m = describe(&io::Error::from_raw_os_error(30), path);
+        assert!(
+            m.contains("read-only volume") || m.contains("takes no writes"),
+            "{m}"
+        );
+        assert!(m.contains("report.csv"), "{m}");
+        // Save As onto a folder name is a mistake the user can correct in the dialog.
+        let m = describe(&io::Error::from_raw_os_error(21), path);
+        assert!(m.contains("folder") || m.contains("directory"), "{m}");
+        assert!(m.contains("report.csv"), "{m}");
+    }
+
+    /// The two calls a save makes, in the order the app and the command line make them.
+    fn save_to(t: &TextBuf, path: &Path, backup: bool) -> Result<(), String> {
+        let (temp, _) = write_temp(
+            t,
+            path,
+            Transform::Identity,
+            &CancelToken::new(),
+            &Progress::default(),
+        )
+        .map_err(|e| e.to_string())?;
+        finalize(&temp, path, backup)
+    }
+
+    /// The temp files a save left in a folder, which a dot hides but a listing does not.
+    fn left_behind(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".verilume.tmp"))
+            .collect()
+    }
+
+    // A temp file is named after the file it stands for, with a dot, a process id and an
+    // extension added. A name already at the filesystem's limit has no room for that, and a save
+    // that cannot name its temp file gives up on a file it could have written.
+    #[test]
+    fn a_name_at_the_filesystems_limit_still_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["k".repeat(255), "中".repeat(85)] {
+            let path = dir.path().join(&name);
+            fs::write(&path, b"original\n").expect("a name this long is creatable here");
+            let t = open(&path, Codec::utf8());
+            save_to(&t, &path, false).unwrap_or_else(|e| panic!("{name}: {e}"));
+            drop(t);
+            assert_eq!(fs::read(&path).unwrap(), b"original\n", "{name}");
+            assert!(
+                left_behind(dir.path()).is_empty(),
+                "left: {:?}",
+                left_behind(dir.path())
+            );
+        }
+    }
+
+    /// The last step is the one that can still be refused: a folder cannot be replaced by a file,
+    /// and what was there has to be there afterwards, with no temp file of ours beside it.
+    #[test]
+    fn a_replace_that_cannot_happen_leaves_the_folder_and_no_temp() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("in-the-way");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("inside.txt"), b"keep me\n").unwrap();
+        let temp = temp_path_for(&path);
+        create_temp(&temp, &path).unwrap();
+        let e = finalize(&temp, &path, false).expect_err("a folder is not a file to replace");
+        assert!(e.contains("in-the-way"), "{e}");
+        assert!(
+            !e.contains(".verilume.tmp"),
+            "the user was named a temp file: {e}"
+        );
+        assert!(!temp.exists(), "the temp file survived the failed replace");
+        assert!(
+            left_behind(dir.path()).is_empty(),
+            "left: {:?}",
+            left_behind(dir.path())
+        );
+        assert_eq!(fs::read(path.join("inside.txt")).unwrap(), b"keep me\n");
+    }
+
+    /// A file another program removed while the save was running is written again, and there is
+    /// nothing to keep of it, so a save asked for a backup makes none out of thin air.
+    #[test]
+    fn a_file_removed_between_the_steps_is_written_without_a_stray_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gone.txt");
+        fs::write(&path, b"original\n").unwrap();
+        let t = open(&path, Codec::utf8());
+        fs::remove_file(&path).unwrap();
+        save_to(&t, &path, true).unwrap();
+        drop(t);
+        assert_eq!(fs::read(&path).unwrap(), b"original\n");
+        assert!(
+            !backup_path_for(&path).exists(),
+            "a backup of a file that was not there"
+        );
+        assert!(
+            left_behind(dir.path()).is_empty(),
+            "left: {:?}",
+            left_behind(dir.path())
+        );
+    }
+
+    /// One backup, kept current: the second save takes the file as the first save left it, which
+    /// is the state a user would go back to, and the older `.bak` is gone rather than doubled.
+    #[test]
+    fn a_second_save_moves_the_previous_backup_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("twice.txt");
+        fs::write(&path, b"one\n").unwrap();
+        let mut t = open(&path, Codec::utf8());
+        t.replace(0..3, b"ONE");
+        save_to(&t, &path, true).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"ONE\n");
+        assert_eq!(fs::read(backup_path_for(&path)).unwrap(), b"one\n");
+        t.replace(0..3, b"two");
+        save_to(&t, &path, true).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"two\n");
+        assert_eq!(
+            fs::read(backup_path_for(&path)).unwrap(),
+            b"ONE\n",
+            "the last saved state, not the state before the first save"
+        );
+        assert!(
+            left_behind(dir.path()).is_empty(),
+            "left: {:?}",
+            left_behind(dir.path())
+        );
+    }
+
+    /// A temp file a killed process left behind is a half-written text that belongs to nobody:
+    /// the next save names its own and neither reads nor rewrites that one.
+    #[test]
+    fn a_temp_file_left_by_a_crash_is_not_the_next_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("crash.txt");
+        fs::write(&path, b"original\n").unwrap();
+        let stale = dir.path().join(".crash.txt.999-1a2.verilume.tmp");
+        fs::write(&stale, b"half a file").unwrap();
+        // Every save names its own, which is what makes a leftover nobody's business.
+        let (one, two) = (temp_path_for(&path), temp_path_for(&path));
+        assert_ne!(one, two, "two saves sharing one temp file: {one:?}");
+        let t = open(&path, Codec::utf8());
+        save_to(&t, &path, false).unwrap();
+        drop(t);
+        assert_eq!(fs::read(&path).unwrap(), b"original\n");
+        assert_eq!(fs::read(&stale).unwrap(), b"half a file");
+        assert_eq!(
+            left_behind(dir.path()).len(),
+            1,
+            "{:?}",
+            left_behind(dir.path())
+        );
+    }
+
+    /// A folder that refuses a new file stops a save before any of it is written, which is the
+    /// one case where the message has to name the file rather than the folder.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_refuses_a_file_leaves_it_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("locked.txt");
+        fs::write(&path, b"original\n").unwrap();
+        let t = open(&path, Codec::utf8());
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
+        let r = save_to(&t, &path, false);
+        // Ask whether the bits stopped this user while they are still on: a folder opened again
+        // writes anything, and the test would report a save it never looked at.
+        let probe = dir.path().join("probe");
+        let refused = fs::write(&probe, b"x").is_err();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let _ = fs::remove_file(&probe);
+        if !refused {
+            // A user those bits do not stop (root) has nothing to check here.
+            return;
+        }
+        let e = r.expect_err("a folder nobody may write to has to stop the save");
+        assert!(e.contains("Access denied writing"), "{e}");
+        assert!(
+            !e.contains(".verilume.tmp"),
+            "the user was named a temp file: {e}"
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"original\n");
+        assert!(
+            left_behind(dir.path()).is_empty(),
+            "left: {:?}",
+            left_behind(dir.path())
+        );
+        drop(t);
+    }
+
+    /// A link is a way of reaching a file, not a file of its own. Renaming over the link takes
+    /// away the way and leaves the file behind it with the old text, which a user who opens the
+    /// link again reads as their own work lost, so the save writes where the link leads.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_through_a_link_writes_the_file_it_points_at() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        fs::create_dir(&sub).unwrap();
+        // One link spelled as an absolute path, one as a name in the folder beside it: both stand
+        // for the same file, and a save that read only the name it was given would miss one.
+        for kind in ["abs", "rel"] {
+            let real = sub.join(format!("real-{kind}.txt"));
+            fs::write(&real, b"original\n").unwrap();
+            let link = dir.path().join(format!("link-{kind}.txt"));
+            let to = if kind == "abs" {
+                real.clone()
+            } else {
+                PathBuf::from(format!("sub/real-{kind}.txt"))
+            };
+            std::os::unix::fs::symlink(&to, &link).unwrap();
+            let mut t = open(&link, Codec::utf8());
+            t.replace(0..8, b"UPDATED");
+            save_to(&t, &link, true).unwrap();
+            drop(t);
+            assert!(link.is_symlink(), "{kind}: the save took the link away");
+            assert_eq!(fs::read(&real).unwrap(), b"UPDATED\n", "{kind}");
+            assert_eq!(fs::read(backup_path_for(&real)).unwrap(), b"original\n");
+            // The temp belongs to the real file's folder, which is the volume the rename needs.
+            assert!(
+                left_behind(&sub).is_empty(),
+                "left: {:?}",
+                left_behind(&sub)
+            );
+            assert!(
+                left_behind(dir.path()).is_empty(),
+                "left: {:?}",
+                left_behind(dir.path())
+            );
+        }
     }
 
     #[test]

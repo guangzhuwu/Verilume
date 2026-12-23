@@ -217,7 +217,9 @@ keyboard shortcuts.
   Restore / Save text as… / Discard, once the file on disk is checked to be unchanged
   (File → Save options → Keep a recovery journal of unsaved edits; the journal holds typed text in plain form).
 - **Crash-safe save**: stream to a temp file in the same folder → fsync → atomic replace
-  (`ReplaceFileW` on Windows, keeps attributes/ACLs). Any failure leaves the original intact;
+  (`ReplaceFileW` on Windows, keeps attributes/ACLs). Any failure leaves the original intact,
+  and a file reached through a symbolic link is written where the link leads, so the link stays a
+  link;
   "file in use" / permission errors produce clear messages. Save As, optional `.bak` backup
   (File → Save options → Keep backup), unsaved-changes prompts. Closing the window during a save waits for a
   clean cancel or for the atomic swap to finish.

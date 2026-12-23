@@ -68,6 +68,26 @@ the appearance of the Markdown pane are the ones described under 0.27.0 below.
 
 ### Fixed
 
+- **A save through a symbolic link replaced the link with a copy**: the swap renamed a new file over
+  the link's own name, so the new text sat on a plain file wearing it, the file behind it kept the
+  old lines, and the way the user reaches it was gone. The new file, its `.bak` and the original's
+  permission bits are named where the link leads, and the link stays a link, which is what a
+  `logs/current.log` or a file linked out of a home directory asks of an editor. A sweep
+  (`replace -r DIR --in-place`) passes a link over as before, and the MCP server still refuses a
+  write onto one: that gate holds a name a caller chose inside the roots rather than following it.
+
+- **A file whose name fills the filesystem's limit could not be saved**: the temp file a save writes
+  is named after the file with a dot, the process id and a marker added, so a name already at the
+  limit left no room for the difference and the save refused a file it could have written. The name
+  is cut to fit, at a character boundary, so a Chinese name at the limit does not end in half a
+  character.
+
+- **A full disk answered with the operating system's own words on Unix**: the curated messages for
+  an out-of-space, read-only-volume or folder-in-the-way failure were keyed to the Windows error
+  numbers, so a Mac or Linux user read `No space left on device (os error 28)`. The three refusals
+  now go by what the error means, which is the same on every system, and each names the file the
+  save was asked about.
+
 - **The pattern window kept a promise the switch had broken**: the find bar's **AI** button wrote a
   pattern with whichever provider the last question had used, so a setup switched off still sent
   the description, the selected lines and the file's first eight lines to a cloud model. It reads
