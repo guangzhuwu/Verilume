@@ -371,8 +371,8 @@ impl Run {
 }
 
 /// A line of text into its spans, which is what the reader paints with: `**bold**`, `*italic*`,
-/// `~~struck~~`, `` `code` ``, `[label](url)`, `<url>`, bare URLs and the email addresses written
-/// on their own, and `\*` for a file's own punctuation.
+/// `~~struck~~`, `` `code` ``, `[label](url)`, `<url>`, bare URLs and `www.` addresses and the
+/// email addresses written on their own, and `\*` for a file's own punctuation.
 pub fn inline(s: &str) -> Vec<Span> {
     inline_runs(s).into_iter().map(|r| r.span).collect()
 }
@@ -506,6 +506,20 @@ pub fn inline_runs(s: &str) -> Vec<Run> {
                 span: Span::Link(url.to_string(), url.to_string()),
             });
             i += url.len();
+        } else if let Some(len) = www_at(rest).filter(|_| !before.is_some_and(in_word)) {
+            // An address written without its scheme is how a file lists a download page, so it is a
+            // link as well: the words keep the `www.` the author wrote and the click takes the
+            // `https://` a browser needs. A name standing hard against a letter or inside brackets
+            // is the file talking about an address rather than pointing at one, so it stays put.
+            flush(&mut text, &mut out, &mut from, i, strong, em);
+            let words = &rest[..len];
+            let url = format!("https://{words}");
+            out.push(Run {
+                at: i,
+                end: i + len,
+                span: Span::Link(words.to_string(), url),
+            });
+            i += len;
         } else if let Some((mail, len)) = rest.strip_prefix("mailto:").and_then(email_at) {
             flush(&mut text, &mut out, &mut from, i, strong, em);
             let url = format!("mailto:{mail}");
@@ -666,11 +680,34 @@ pub(crate) fn angle_link(s: &str) -> Option<(String, String, usize)> {
     Some((mail.to_string(), format!("mailto:{mail}"), end))
 }
 
-/// An email address at the start of `s`: the name before `@`, then a host of labels written in
-/// letters, digits and inner hyphens, with at least one dot and a last label that reads as a name
-/// of two or more characters. The name starts on a letter or digit, so a word that merely brushes
-/// past an address stays as it was written. Both scans are capped at what an address may hold, so
-/// a long run of letters with no `@` in it is read in one pass rather than restarted at every byte.
+/// A host name at the start of `s`: the bytes it holds and how many they are. Its labels are
+/// written in letters, digits and inner hyphens, and its last label reads as a name of two or more
+/// characters rather than as a number, which is what leaves `foo@bar` and `2 * 3.14` as the file
+/// wrote them. A full stop that ends the sentence stands after the host instead of inside it, and
+/// the read is capped at what a host may hold, so a long run of letters is passed over once.
+pub(crate) fn host_at(s: &str) -> Option<(&str, usize)> {
+    let mut n = s
+        .bytes()
+        .take(253)
+        .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        .count();
+    while s[..n].ends_with('.') {
+        n -= 1;
+    }
+    let domain = &s[..n];
+    let labels = domain.contains('.')
+        && domain
+            .split('.')
+            .all(|l| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-'));
+    let named = domain.rsplit('.').next().is_some_and(|t| {
+        t.len() >= 2 && (t.bytes().all(|b| b.is_ascii_alphabetic()) || t.starts_with("xn--"))
+    });
+    (labels && named).then_some((domain, n))
+}
+
+/// An email address at the start of `s`: the name before `@` and, after it, a host read by the same
+/// rule a web address is. The name starts on a letter or digit and does not end on a full stop, so
+/// a word that merely brushes past an address stays as it was written.
 pub(crate) fn email_at(s: &str) -> Option<(&str, usize)> {
     if !s.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric()) {
         return None;
@@ -683,26 +720,37 @@ pub(crate) fn email_at(s: &str) -> Option<(&str, usize)> {
     if s[..local].ends_with('.') || !s[local..].starts_with('@') {
         return None;
     }
-    let mut host = local
-        + 1
-        + s[local + 1..]
-            .bytes()
-            .take(253)
-            .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
-            .count();
-    // A full stop that ends the sentence stands after the address rather than in its host.
-    while s[local + 1..host].ends_with('.') {
-        host -= 1;
-    }
-    let domain = &s[local + 1..host];
-    let labels = domain.contains('.')
-        && domain
-            .split('.')
-            .all(|l| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-'));
-    let named = domain.rsplit('.').next().is_some_and(|t| {
-        t.len() >= 2 && (t.bytes().all(|b| b.is_ascii_alphabetic()) || t.starts_with("xn--"))
-    });
-    (labels && named).then_some((&s[..host], host))
+    let (_, host) = host_at(&s[local + 1..])?;
+    Some((&s[..local + 1 + host], local + 1 + host))
+}
+
+/// A bare address at the start of `s` written without its scheme, as `www.example.com/download`,
+/// and how many bytes it holds. The host is what carries the link, and whatever stands hard against
+/// it after — a path, a query, a fragment — belongs to the address. A bracket or a quote ends it,
+/// and so does the mark that ends the sentence.
+pub(crate) fn www_at(s: &str) -> Option<usize> {
+    let rest = s.strip_prefix("www.")?;
+    let host = host_at(rest)?.1;
+    let tail = rest[host..]
+        .bytes()
+        .take_while(|b| {
+            !b.is_ascii_whitespace()
+                && !matches!(b, b'(' | b')' | b'[' | b']' | b'<' | b'>' | b'"' | b'\'')
+        })
+        .count();
+    let words = 4 + host + tail;
+    Some(
+        s[..words]
+            .trim_end_matches(['.', ',', ';', ':', '!', '?'])
+            .len(),
+    )
+}
+
+/// Whether the character standing before a candidate address is one the address was written out
+/// of, which is what keeps `xwww.example.com` and a name in brackets from becoming a link.
+pub(crate) fn in_word(c: char) -> bool {
+    c.is_ascii_alphanumeric()
+        || matches!(c, '.' | '_' | '~' | '%' | '@' | '+' | '/' | '=' | '-' | '<')
 }
 
 #[cfg(test)]
@@ -993,6 +1041,51 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_www_address_links_over_https() {
+        assert_eq!(
+            inline("get it from www.bigtext.example now"),
+            [
+                Span::Text("get it from ".into()),
+                Span::Link(
+                    "www.bigtext.example".into(),
+                    "https://www.bigtext.example".into()
+                ),
+                Span::Text(" now".into()),
+            ]
+        );
+        // The words keep the `www.` the author wrote and the click takes the `https://` a browser
+        // needs. A path, a query and a fragment belong to the address, and the full stop that ends
+        // the sentence does not.
+        assert_eq!(
+            inline("see www.bigtext.example/dl?to=1#zip, then www.x.example:8080/a."),
+            [
+                Span::Text("see ".into()),
+                Span::Link(
+                    "www.bigtext.example/dl?to=1#zip".into(),
+                    "https://www.bigtext.example/dl?to=1#zip".into()
+                ),
+                Span::Text(", then ".into()),
+                Span::Link(
+                    "www.x.example:8080/a".into(),
+                    "https://www.x.example:8080/a".into(),
+                ),
+                Span::Text(".".into()),
+            ]
+        );
+        // What is not an address of its own stays words: a name hung off a longer one, a host with
+        // nothing to name it, one written inside brackets, and a path that merely reads like both.
+        for plain in [
+            "xwww.bigtext.example",
+            "<www.bigtext.example>",
+            "www.example",
+            "www.",
+            "src/www/index.html",
+        ] {
+            assert_eq!(inline(plain), [Span::Text(plain.into())], "{plain}");
+        }
+    }
+
+    #[test]
     fn words_held_by_a_pair_of_tildes_are_struck() {
         assert_eq!(
             inline("the ~~old width~~ and ~~**gone**~~ stay"),
@@ -1041,6 +1134,7 @@ mod tests {
             "a lone \\ backslash and `a\\b` stay put",
             "write <ops@bigtext.example> or press@bigtext.example, or mailto:desk@bigtext.example.",
             "the ~~old width~~ and ~~**gone**~~ and ~~no [pair](/u) in `src/x.rs`~~ stay",
+            "get www.bigtext.example/dl?to=1#zip and see [a](/b) and www.example plain",
         ];
         for s in lines {
             let runs = inline_runs(s);

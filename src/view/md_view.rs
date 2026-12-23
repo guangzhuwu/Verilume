@@ -1535,6 +1535,22 @@ mod tests {
         assert!(link_at(&links, pos2(rect.min.x - 2.0, rect.center().y)).is_none());
     }
 
+    /// An address the file wrote without its scheme opens the page it names all the same, and the
+    /// rectangle it is clickable across holds the address alone, not the word standing before it.
+    #[test]
+    fn a_bare_www_address_is_clickable_over_the_scheme_it_lacks() {
+        let links = set("Get it from www.bigtext.example/dl today.", 400.0);
+        assert_eq!(links.len(), 1, "{links:?}");
+        let (rect, url) = &links[0];
+        assert_eq!(url, "https://www.bigtext.example/dl");
+        assert!(openable(url), "{url} is a page the system shows");
+        assert_eq!(
+            link_at(&links, rect.center()).map(|(_, u)| u.as_str()),
+            Some(url.as_str())
+        );
+        assert!(link_at(&links, pos2(rect.min.x - 2.0, rect.center().y)).is_none());
+    }
+
     /// What the pane is asked to strike is the only part of the line that carries a stroke, so a
     /// reader sees which words the file wrote off without the marks themselves coming back.
     #[test]

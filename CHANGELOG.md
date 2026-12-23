@@ -15,6 +15,13 @@ All notable changes to BigText. Each release on
   read out by its own address instead, which is the only name the file gave it. The release notes
   over the empty document render badges the same way, so a build status there is a name a pointer
   can rest on rather than a gap in the paragraph.
+- **A bare `www.` address in a Markdown rendering is a link**: a download page listed as
+  `www.example.com/get` showed its four letters and dots as ordinary text, so a reader copied it
+  into a browser instead of clicking it. It now takes the link colour with the `www.` left in the
+  words and `https://` put on the address a click hands over, and its path, query and fragment come
+  along while the full stop that ends the sentence stays outside. A name written inside brackets,
+  and one hung off a longer word, is the file talking about an address rather than pointing at one,
+  so it shows as written. The release notes link one the same way.
 - **Words between a pair of tildes are struck in a Markdown rendering**: `~~no longer true~~` came
   out as a sentence with four tildes sitting in it, because the reading knew no mark for text a
   file had written off. Its words now carry a line drawn through them and the tildes go the way the

@@ -6300,6 +6300,76 @@ impl SelfTest {
             }),
         );
         s(
+            "Markdown preview: an address written without its scheme links over https",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                use crate::view::md_view::link_at;
+                let name = "mirror.md";
+                const FIX: &str = "# Mirror\n\nThe page is www.bigtext.example/dl and \
+                    <www.old.example> is a name, not a place.\n";
+                const WANT: &str = "https://www.bigtext.example/dl";
+                match c.mark {
+                    0 => {
+                        if c.first() {
+                            if std::fs::write(c.file(name), FIX).is_err() {
+                                return Step::Fail("the fixture could not be written".into());
+                            }
+                            app.open_path(c.file(name));
+                        }
+                        if !wait_ready(app) {
+                            return Step::Wait;
+                        }
+                        app.run(&ctx, Cmd::MarkdownPreview);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let (mode, links) = (doc(app).md_mode, doc(app).view.md_links.clone());
+                        if mode != MdMode::Rendered || links.is_empty() {
+                            if c.waited() > Duration::from_secs(8) {
+                                let l = links.len();
+                                leave_md(app);
+                                return Step::Fail(format!("mode {mode:?} with {l} links"));
+                            }
+                            return Step::Wait;
+                        }
+                        let Some((rect, _)) = links.iter().find(|(_, u)| u == WANT) else {
+                            let got: Vec<&str> = links.iter().map(|(_, u)| u.as_str()).collect();
+                            leave_md(app);
+                            return Step::Fail(format!("{WANT} is not among {got:?}"));
+                        };
+                        let rect = *rect;
+                        // The word standing before the address is no part of its place to click: a
+                        // rectangle that reached back over the space would answer here.
+                        let before = egui::pos2(rect.min.x - 2.0, rect.center().y);
+                        if link_at(&links, before).is_some() {
+                            leave_md(app);
+                            return Step::Fail(format!("{before:?} is still an address"));
+                        }
+                        // Only the address written on its own is a place to go. The one inside
+                        // brackets is the file naming an address, so a second link is one too many.
+                        if links.iter().any(|(_, u)| u.contains("old.example")) {
+                            leave_md(app);
+                            return Step::Fail("a name in brackets became a place".into());
+                        }
+                        let n = links.len();
+                        leave_md(app);
+                        check(n == 1, format!("{n} addresses where one is written bare"))
+                    }
+                    _ if c.waited() > Duration::from_secs(12) => {
+                        let step = c.mark;
+                        leave_md(app);
+                        Step::Fail(format!("step {step} of the address without a scheme"))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "Markdown preview: a click in a table's column lands on the words it shows",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

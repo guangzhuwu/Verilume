@@ -518,9 +518,10 @@ keyboard shortcuts.
   person expects: its label takes the hand cursor, its address shows while the pointer stands on it,
   and a click hands `http`, `https` and `mailto` to the system, while a scheme that would run
   something or read a file rather than show a page keeps the caret. A web address written on its own
-  is a link without brackets, and so is an email address, in brackets as `<name@host>` or standing
-  alone in its sentence, which opens a letter under `mailto:`. Inside a fence the markup is the
-  text: a `#` there stays a `#`.
+  is a link without brackets, and so is one written `www.host/path`, which keeps the `www.` in its
+  words and takes `https://` on the click. An email address is a link too, in brackets as
+  `<name@host>` or standing alone in its sentence, and it opens a letter under `mailto:`. Inside a
+  fence the markup is the text: a `#` there stays a `#`.
   An image has no picture to show in a pane of text, so it leaves the words written for it,
   standing over the bytes they were marked across and reaching the picture's address when clicked;
   an image nobody wrote words for is read out by its own address instead. HTML is shown as it

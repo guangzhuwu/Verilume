@@ -635,6 +635,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Click a word (Markdown preview) | Puts the caret on its byte, in a table's cell as in prose |
 | Click an address (Markdown preview) | Opens http, https or mailto; other schemes place the caret |
 | Email address (Markdown preview) | In brackets or on its own it is a link that opens a letter under mailto: |
+| www. address (Markdown preview) | Written without its scheme it is a link that opens over https; in brackets it stays as written |
 | Picture in the file (Markdown preview) | Leaves the words written for it, which stand for the picture and open its address |
 | ~~Words~~ (Markdown preview) | A pair of tildes draws a line through its words; one tilde, or an unshut pair, stays as written |
 | Find (Markdown preview) | Lights its match on the rendered words; the markup about them stays dark |

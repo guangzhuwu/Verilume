@@ -797,7 +797,7 @@ pub fn parse_notes(md: &str) -> Vec<Block> {
 }
 
 /// Inline Markdown: `**bold**`, `` `code` ``, `~~struck~~`, `[label](url)`, `<url>`, bare URLs and
-/// the email addresses written on their own.
+/// `www.` addresses and the email addresses written on their own.
 fn inline(s: &str) -> Vec<Span> {
     let mut out = Vec::new();
     let mut text = String::new();
@@ -815,6 +815,7 @@ fn inline(s: &str) -> Vec<Span> {
     let mut i = 0;
     while i < s.len() {
         let rest = &s[i..];
+        let before = s.get(..i).and_then(|b| b.chars().next_back());
         if let Some(c) = rest
             .strip_prefix('\\')
             .and_then(|r| r.chars().next())
@@ -878,6 +879,14 @@ fn inline(s: &str) -> Vec<Span> {
             flush(&mut text, &mut out, strong);
             out.push(Span::Link(url.to_string(), url.to_string()));
             i += url.len();
+        } else if let Some(len) =
+            crate::markdown::www_at(rest).filter(|_| !before.is_some_and(crate::markdown::in_word))
+        {
+            flush(&mut text, &mut out, strong);
+            let words = &rest[..len];
+            let url = format!("https://{words}");
+            out.push(Span::Link(words.to_string(), url));
+            i += len;
         } else if let Some((mail, len)) = rest
             .strip_prefix("mailto:")
             .and_then(crate::markdown::email_at)
@@ -1233,6 +1242,7 @@ mod tests {
             "| Platform | File |\n| --- | :---: |\n| Linux | [`a.tar.gz`](https://x/a) |\n\n",
             "```\ncode\n```\nhttps://x/y.\n\n",
             "Write to <ops@x.example> or press@x.example.\n\n",
+            "The mirror at www.x.example/dl serves it and <www.y.example> stays.\n\n",
             "The ~~old~~ and ~~**gone**~~ and ~single~ names are struck."
         );
         let t = |s: &str| Span::Text(s.into());
@@ -1279,6 +1289,13 @@ mod tests {
                     t(" or "),
                     Span::Link("press@x.example".into(), "mailto:press@x.example".into()),
                     t(".")
+                ]),
+                // An address written without its scheme is a link over the scheme it lacks. One
+                // standing inside brackets is the notes naming an address, not pointing at it.
+                Block::Paragraph(vec![
+                    t("The mirror at "),
+                    Span::Link("www.x.example/dl".into(), "https://www.x.example/dl".into()),
+                    t(" serves it and <www.y.example> stays.")
                 ]),
                 // A pair of tildes strikes its words, keeping the word a pair of stars set; one
                 // tilde is a file's own punctuation and shows as it was written.
