@@ -14540,8 +14540,11 @@ mod tests {
         .lines()
         .map(|l| serde_json::from_str(l).expect("one record per file"))
         .collect();
-        let patch = here("more/a.patch.jsonl");
-        assert_eq!(rows[0]["patch"], serde_json::json!(patch));
+        let patch = Path::new(&here("more")).join("a.patch.jsonl");
+        assert_eq!(
+            rows[0]["patch"],
+            serde_json::json!(patch.display().to_string())
+        );
         assert_eq!(rows[0]["patched"], serde_json::json!(2));
         assert_eq!(rows[0]["patch_holds_back"], serde_json::json!(0));
         assert!(rows[0].get("patch_refused").is_none(), "{rows:?}");
