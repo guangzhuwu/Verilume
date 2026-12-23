@@ -2572,6 +2572,11 @@ fn column_stats(r: &mut Run, column: &str) -> Result<Output, String> {
     if st.distinct_capped {
         v["distinct_at_least"] = json!(true);
     }
+    // An open quote makes the rows after it one field, so the count the agent is reading is of a
+    // text the file does not have; without this the agent reports a small table as a fact.
+    if st.unclosed {
+        v["unclosed_quote"] = json!(true);
+    }
     Ok(Output::new(v, "{n} rows", Some(st.rows)))
 }
 
@@ -2611,6 +2616,9 @@ fn group_by(r: &mut Run, column: &str, sum: Option<&str>, top: usize) -> Result<
     }
     if gr.capped {
         v["too_many_groups"] = json!(true);
+    }
+    if gr.unclosed {
+        v["unclosed_quote"] = json!(true);
     }
     Ok(Output::new(v, "{n} groups", Some(n)))
 }
@@ -2966,6 +2974,30 @@ mod tests {
         let o = go(web, "extract_values", json!({"pattern": "\\d{3}$"})).unwrap();
         assert_eq!(o.for_model["top"][0], json!({"value": "200", "matches": 2}));
         assert!(parse("extract_values", &json!({"pattern": "(x"})).is_err());
+    }
+
+    /// The agent is told what the terminal is told: the row count of a file whose last quote never
+    /// closes is a count of fewer rows than the file has, and an agent that is not told will report
+    /// the number as a property of the data instead of of the text.
+    #[test]
+    fn an_open_quote_is_reported_to_the_agent() {
+        let csv = "city,amount\nTashkent,3\nBukhara,\"5\nTashkent,7\n";
+        let o = go(csv, "column_stats", json!({"column": "amount"})).unwrap();
+        assert_eq!(o.for_model["rows"], json!(2));
+        assert_eq!(o.for_model["unclosed_quote"], json!(true));
+        let o = go(csv, "group_by", json!({"column": "city"})).unwrap();
+        assert_eq!(o.for_model["unclosed_quote"], json!(true));
+        let clean = go(
+            "city,amount\nTashkent,3\n",
+            "column_stats",
+            json!({"column": "amount"}),
+        )
+        .unwrap();
+        assert!(
+            clean.for_model.get("unclosed_quote").is_none(),
+            "{}",
+            clean.for_model
+        );
     }
 
     #[test]

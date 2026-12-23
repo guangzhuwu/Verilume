@@ -786,6 +786,10 @@ pub struct Record<'a> {
     pub content: Range<u64>,
     pub next: u64,
     pub fields: &'a [Range<u64>],
+    /// The record ended because the text ran out while a quoted field was still open, so every
+    /// line break after that quote is part of one field. A record so ended is the last one of the
+    /// scan, and a count of the records says less about the file than this flag does.
+    pub unclosed: bool,
     /// The scanner's current chunk and where it starts in the document (see [`Record::bytes`]).
     chunk: &'a [u8],
     chunk_base: u64,
@@ -885,6 +889,7 @@ pub fn for_each_record_in(
                         content: rec_start..content_end,
                         next: p + unit as u64,
                         fields: &fields,
+                        unclosed: false,
                         chunk,
                         chunk_base: base,
                     }) {
@@ -915,6 +920,10 @@ pub fn for_each_record_in(
         if !f(&Record {
             content: rec_start..len,
             next: len,
+            // Only an open quote outlives the last byte: a quote that closed leaves a state that
+            // waits for a delimiter or a line break, and a file without a final line break is a
+            // file of records like any other.
+            unclosed: st == State::Quoted,
             fields: &fields,
             chunk: &[],
             chunk_base: 0,
@@ -964,6 +973,9 @@ pub struct ColumnStats {
     pub distinct_capped: bool,
     /// The most frequent values with their counts (approximate when capped).
     pub top: Vec<(String, u64)>,
+    /// The text ended inside a quoted field, whose line breaks belong to it: the records after the
+    /// quote are fewer than the lines, and `rows` counts what is left. See [`Record::unclosed`].
+    pub unclosed: bool,
 }
 
 impl ColumnStats {
@@ -991,6 +1003,7 @@ pub fn column_stats(
     let mut first = header;
     let mut failed = false;
     let end = for_each_record(buf, d, cancel, progress, |r| {
+        s.unclosed |= r.unclosed;
         let raw;
         let value = match r.fields.get(col) {
             Some(f) => match r.bytes(buf, f) {
@@ -1085,6 +1098,9 @@ pub struct Groups {
     pub rows: u64,
     /// More than [`GROUPS_MAX`] values: rows of the others are not counted.
     pub capped: bool,
+    /// The text ended inside a quoted field, so the groups hold rows that the file's lines do
+    /// not have. See [`Record::unclosed`].
+    pub unclosed: bool,
 }
 
 /// Counts the rows per value of column `key` and, with `value`, sums that column per group
@@ -1116,6 +1132,7 @@ pub fn group_by(
         }
     };
     let end = for_each_record(buf, d, cancel, progress, |r| {
+        g.unclosed |= r.unclosed;
         let k = field(r, key, &mut failed);
         let v = value.map(|c| field(r, c, &mut failed));
         if failed {
@@ -2521,5 +2538,79 @@ mod rewrite_tests {
         assert_eq!(parse_number(" -1e3 "), Some(-1000.0));
         assert_eq!(parse_number("1.2.3"), None);
         assert_eq!(parse_number("inf"), None);
+    }
+
+    /// A quote that never closes swallows every line break after it, so a scan stops on a record
+    /// the file never ended. The last record says so; the ones before it keep their silence.
+    #[test]
+    fn an_open_quote_marks_the_record_it_ends() {
+        let (_f, t) = buf_with(b"a,b\nc,\"d");
+        let mut flags = Vec::new();
+        for_each_record(&t, Dialect::new(b','), &CancelToken::new(), None, |r| {
+            flags.push(r.unclosed);
+            true
+        });
+        assert_eq!(flags, vec![false, true]);
+    }
+
+    /// The two ways a quote ends without being a defect: the closing quote is the last byte of
+    /// the file, and a record whose quote closed is followed by a line break.
+    #[test]
+    fn a_closed_quote_is_not_an_open_one() {
+        for (text, want) in [
+            (b"a,\"b\"".as_slice(), vec![false]),
+            (b"a,\"b\"\n", vec![false]),
+            (b"a,\"b\"\nc,d\n", vec![false, false]),
+            (b"a,\"b\nc\nd\"\n", vec![false]),
+        ] {
+            let (_f, t) = buf_with(text);
+            let mut flags = Vec::new();
+            for_each_record(&t, Dialect::new(b','), &CancelToken::new(), None, |r| {
+                flags.push(r.unclosed);
+                true
+            });
+            assert_eq!(flags, want, "{}", String::from_utf8_lossy(text));
+        }
+    }
+
+    /// One stray quote in the middle of a table hides the rows after it: a summary of the column
+    /// counts two rows out of a file with three. Such a number is only honest next to the fact
+    /// that the text was cut open, which is what the scan reports.
+    #[test]
+    fn summaries_say_when_a_quote_was_left_open() {
+        let (_f, t) = buf_with(b"city,qty\nTashkent,3\nBukhara,\"5\nTashkent,7\n");
+        let s = column_stats(&t, Dialect::new(b','), 0, true, &CancelToken::new(), None).unwrap();
+        assert_eq!((s.rows, s.unclosed), (2, true));
+        let g = group_by(
+            &t,
+            Dialect::new(b','),
+            0,
+            Some(1),
+            true,
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap();
+        assert_eq!((g.rows, g.unclosed), (2, true));
+    }
+
+    /// The text must end outside the quotes for the flag to stay down, and the way to write that
+    /// is a doubled quote before the closing one: `"""` is an escaped quote and the field's end.
+    #[test]
+    fn a_well_closed_table_says_nothing_about_quotes() {
+        let (_f, t) = buf_with(b"city,qty\nTashkent,3\nBukhara,\"5 \"\"x\"\"\"\n");
+        let s = column_stats(&t, Dialect::new(b','), 0, true, &CancelToken::new(), None).unwrap();
+        assert_eq!((s.rows, s.unclosed), (2, false));
+        let g = group_by(
+            &t,
+            Dialect::new(b','),
+            0,
+            Some(1),
+            true,
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap();
+        assert_eq!((g.rows, g.unclosed), (2, false));
     }
 }

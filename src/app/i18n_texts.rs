@@ -712,6 +712,15 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Groups of “{name}”", "Группы по «{name}»", "“{name}” guruhlari"],
     ["{rows} rows in {n} groups", "Строк: {rows}, групп: {n}", "{n} ta guruhda {rows} qator"],
     ["Only the first {n} values are counted.", "Учтены только первые {n} значений.", "Faqat dastlabki {n} ta qiymat hisobga olindi."],
+    [
+        "A quoted field runs to the end of the file, so the rows after it are counted as one row \
+         and the totals are short of the file. “Check rows…” names the row that opens the quote.",
+        "Кавычка осталась открытой до конца файла, поэтому строки после неё считаются за одну, и \
+         итогов меньше, чем в файле. «Проверить строки…» укажет строку, где кавычка открыта.",
+        "Fayl oxirigacha yopilmagan qavs maydoni bor, shuning uchun undan keyingi qatorlar bitta \
+         qator sifatida sanaladi va hisoblar fayldagidan kam. «Qatorlarni tekshirish…» qavs \
+         ochilgan qatorni ko'rsatadi.",
+    ],
     ["The largest {n} are shown; Export saves all.", "Показаны {n} самых больших; «Экспорт» сохраняет все.", "Eng kattasidan {n} tasi ko'rsatilgan; eksport hammasini saqlaydi."],
     ["Export…", "Экспорт…", "Eksport…"],
     ["Export groups", "Экспорт групп", "Guruhlarni eksport qilish"],

@@ -638,6 +638,13 @@ pub static ES: &[(&str, &str)] = &[
     ("Groups of “{name}”", "Grupos de “{name}”"),
     ("{rows} rows in {n} groups", "{rows} filas en {n} grupos"),
     ("Only the first {n} values are counted.", "Solo se cuentan los primeros {n} valores."),
+    (
+        "A quoted field runs to the end of the file, so the rows after it are counted as one row \
+         and the totals are short of the file. “Check rows…” names the row that opens the quote.",
+        "Un campo entre comillas llega hasta el final del archivo, así que las filas posteriores \
+         cuentan como una sola y los totales se quedan cortos. «Comprobar filas…» indica la fila \
+         donde abre la comilla.",
+    ),
     ("The largest {n} are shown; Export saves all.", "Se muestran los {n} mayores; Exportar los guarda todos."),
     ("Export…", "Exportar…"),
     ("Export groups", "Exportar grupos"),

@@ -807,6 +807,16 @@ impl VerilumeApp {
                                 row(tr("Maximum"), num(s.max.unwrap_or(0.0)));
                             }
                         });
+                    if s.unclosed {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            tr(
+                                "A quoted field runs to the end of the file, so the rows after it \
+                                 are counted as one row and the totals are short of the file. \
+                                 “Check rows…” names the row that opens the quote.",
+                            ),
+                        );
+                    }
                     if !s.top.is_empty() {
                         ui.separator();
                         ui.strong(if s.distinct_capped {
@@ -896,6 +906,16 @@ impl VerilumeApp {
                             trf(
                                 "Only the first {n} values are counted.",
                                 &[("n", &fmt_count(csv::GROUPS_MAX as u64))],
+                            ),
+                        );
+                    }
+                    if g.unclosed {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            tr(
+                                "A quoted field runs to the end of the file, so the rows after it \
+                                 are counted as one row and the totals are short of the file. \
+                                 “Check rows…” names the row that opens the quote.",
                             ),
                         );
                     }

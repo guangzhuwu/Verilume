@@ -638,6 +638,13 @@ pub static DE: &[(&str, &str)] = &[
     ("Groups of “{name}”", "Gruppen von „{name}“"),
     ("{rows} rows in {n} groups", "{rows} Zeilen in {n} Gruppen"),
     ("Only the first {n} values are counted.", "Nur die ersten {n} Werte werden gezählt."),
+    (
+        "A quoted field runs to the end of the file, so the rows after it are counted as one row \
+         and the totals are short of the file. “Check rows…” names the row that opens the quote.",
+        "Ein Zitatfeld reicht bis ans Dateiende, daher zählen die Zeilen danach als eine Zeile und \
+         die Ergebnisse bleiben hinter der Datei zurück. „Zeilen prüfen…“ nennt die Zeile, in der \
+         das Anführungszeichen öffnet.",
+    ),
     ("The largest {n} are shown; Export saves all.", "Die größten {n} werden angezeigt; „Exportieren“ speichert alle."),
     ("Export…", "Exportieren…"),
     ("Export groups", "Gruppen exportieren"),

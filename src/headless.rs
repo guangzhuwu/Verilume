@@ -2791,6 +2791,17 @@ fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
             let c = col(&one("a COLUMN")?)?;
             let st = csv::column_stats(&buf, d, c, g.header, &cancel, None)
                 .map_err(|_| Fail("could not read the file".into()))?;
+            // A quote the file never closes turns every line after it into one field, so the row
+            // count of the column is short by however many lines it hid. The number alone reads as
+            // a fact about the data, which is why the reason for it is said next to it.
+            if st.unclosed {
+                writeln!(
+                    err,
+                    "verilume csv stats: a quoted field runs to the end of the file, so the rows \
+                     after its quote stand as one field and the counts are of fewer rows than the \
+                     file has. Run verilume csv validate for the row the quote opens on."
+                )?;
+            }
             if json() {
                 let top: Vec<serde_json::Value> = st
                     .top
@@ -2800,7 +2811,19 @@ fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
                 writeln!(
                     out,
                     "{}",
-                    serde_json::json!({"column": st.name, "rows": st.rows, "empty": st.empty, "numbers": st.numeric, "sum": st.sum, "min": st.min, "max": st.max, "mean": st.mean(), "distinct": st.distinct, "top": top})
+                    serde_json::json!({
+                        "column": st.name,
+                        "rows": st.rows,
+                        "empty": st.empty,
+                        "numbers": st.numeric,
+                        "sum": st.sum,
+                        "min": st.min,
+                        "max": st.max,
+                        "mean": st.mean(),
+                        "distinct": st.distinct,
+                        "unclosed_quote": st.unclosed,
+                        "top": top
+                    })
                 )?;
                 return Ok(0);
             }
@@ -2845,6 +2868,14 @@ fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
                     "verilume csv group: only the first {} values are counted, so the rest of the \
                      column's values are missing from the output",
                     csv::GROUPS_MAX
+                )?;
+            }
+            if gr.unclosed {
+                writeln!(
+                    err,
+                    "verilume csv group: a quoted field runs to the end of the file, so the rows \
+                     after its quote stand as one value and the counts are of fewer rows than the \
+                     file has. Run verilume csv validate for the row the quote opens on."
                 )?;
             }
             Ok(0)
@@ -10331,6 +10362,32 @@ mod tests {
             run_args(&["csv", &semi, "cut", "b", "--delimiter", "|"]).1,
             "b\n2\n"
         );
+    }
+
+    /// An open quote hides the rows after it, and a row count on its own reads as a fact about the
+    /// data rather than about the file's quoting. Both reports say what was cut open, in the one
+    /// sentence, and name the command that finds the row.
+    #[test]
+    fn csv_stats_and_group_notice_an_open_quote() {
+        let d = tempfile::tempdir().unwrap();
+        let t = file(
+            &d,
+            "q.csv",
+            b"city,qty\nTashkent,3\nBukhara,\"5\nTashkent,7\n",
+        );
+        let (code, out, err) = run_args(&["csv", &t, "stats", "city"]);
+        assert_eq!(code, 0);
+        assert!(out.contains("rows: 2\n"), "{out}");
+        assert!(err.contains("quoted field runs to the end"), "{err}");
+        assert!(err.contains("csv validate"), "{err}");
+        let (code, _, err) = run_args(&["csv", &t, "group", "city"]);
+        assert_eq!(
+            (code, err.contains("quoted field runs to the end")),
+            (0, true),
+            "{err}"
+        );
+        let (_, js, _) = run_args(&["csv", &t, "stats", "city", "--json"]);
+        assert!(js.contains("\"unclosed_quote\":true"), "{js}");
     }
 
     #[test]

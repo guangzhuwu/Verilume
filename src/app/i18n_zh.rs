@@ -633,6 +633,11 @@ pub static ZH: &[(&str, &str)] = &[
     ("Groups of “{name}”", "“{name}”的分组"),
     ("{rows} rows in {n} groups", "{rows} 行，共 {n} 组"),
     ("Only the first {n} values are counted.", "仅统计前 {n} 个值。"),
+    (
+        "A quoted field runs to the end of the file, so the rows after it are counted as one row \
+         and the totals are short of the file. “Check rows…” names the row that opens the quote.",
+        "引号字段一直开到文件末尾，它后面的行被算作一行，所以统计少于文件的行数。“检查行…”会指出引号开在哪一行。",
+    ),
     ("The largest {n} are shown; Export saves all.", "仅显示最大的 {n} 个；“导出”会保存全部。"),
     ("Export…", "导出…"),
     ("Export groups", "导出分组"),

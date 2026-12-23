@@ -637,6 +637,12 @@ pub static PT: &[(&str, &str)] = &[
     ("Groups of “{name}”", "Grupos de “{name}”"),
     ("{rows} rows in {n} groups", "{rows} linhas em {n} grupos"),
     ("Only the first {n} values are counted.", "Só os primeiros {n} valores são contados."),
+    (
+        "A quoted field runs to the end of the file, so the rows after it are counted as one row \
+         and the totals are short of the file. “Check rows…” names the row that opens the quote.",
+        "Um campo entre aspas vai até o fim do arquivo, então as linhas depois contam como uma só \
+         e os totais ficam abaixo do arquivo. “Verificar linhas…” mostra a linha que abre a aspa.",
+    ),
     ("The largest {n} are shown; Export saves all.", "Os {n} maiores são mostrados; Exportar salva todos."),
     ("Export…", "Exportar…"),
     ("Export groups", "Exportar grupos"),

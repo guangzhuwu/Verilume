@@ -633,6 +633,11 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Groups of “{name}”", "「{name}」的分組"),
     ("{rows} rows in {n} groups", "{rows} 列，共 {n} 組"),
     ("Only the first {n} values are counted.", "僅統計前 {n} 個值。"),
+    (
+        "A quoted field runs to the end of the file, so the rows after it are counted as one row \
+         and the totals are short of the file. “Check rows…” names the row that opens the quote.",
+        "引號欄位一路開啟到檔案結尾，其後的列會被算作一列，因此統計少於檔案的列數。「檢查列…」會指出引號開啟於哪一列。",
+    ),
     ("The largest {n} are shown; Export saves all.", "僅顯示最大的 {n} 個；「匯出」會儲存全部。"),
     ("Export…", "匯出…"),
     ("Export groups", "匯出分組"),

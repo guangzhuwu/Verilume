@@ -89,6 +89,13 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   knows, so `数据` does not match inside `数据库`. Only the first half was documented; both now sit
   on the tooltip of every **Whole word** switch, and each half is pinned where a search bounds a
   word and where a bulk-replace list does.
+- **A count said nothing about the rows it swallowed**: one stray quote makes every line after it
+  part of one field, so **Column statistics**, **Groups**, `csv stats` and `csv group` reported two
+  rows for a file with three, and the number read as a property of the data. The scan now carries
+  that the text ended inside a quote, and every report says so in one sentence — in the panel, in
+  warning colour beside the totals; on stderr, where it also names **Check rows…** as the command
+  that finds the row the quote opens on; and as `unclosed_quote` in `--json` and in the agent's
+  tool result, where a short table is the kind of fact an agent would repeat.
 - **A save through a symbolic link replaced the link with a copy**: the swap renamed a new file over
   the link's own name, so the new text sat on a plain file wearing it, the file behind it kept the
   old lines, and the way the user reaches it was gone. The new file, its `.bak` and the original's

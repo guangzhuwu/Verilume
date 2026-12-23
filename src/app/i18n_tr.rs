@@ -637,6 +637,13 @@ pub static TR: &[(&str, &str)] = &[
     ("Groups of “{name}”", "“{name}” grupları"),
     ("{rows} rows in {n} groups", "{n} grupta {rows} satır"),
     ("Only the first {n} values are counted.", "Yalnızca ilk {n} değer sayılır."),
+    (
+        "A quoted field runs to the end of the file, so the rows after it are counted as one row \
+         and the totals are short of the file. “Check rows…” names the row that opens the quote.",
+        "Bir alıntı alanı dosyanın sonuna kadar açık kalır, bu yüzden sonraki satırlar tek satır \
+         sayılır ve toplamlar dosyanın gerisinde kalır. «Satırları denetle…» alıntıyı açan satırı \
+         gösterir.",
+    ),
     ("The largest {n} are shown; Export saves all.", "En büyük {n} tanesi gösteriliyor; Dışa aktar tümünü kaydeder."),
     ("Export…", "Dışa aktar…"),
     ("Export groups", "Grupları dışa aktar"),
