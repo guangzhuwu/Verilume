@@ -676,6 +676,10 @@ fn spans_ui(ui: &mut egui::Ui, spans: &[Span], strong: bool) {
                 Span::Strong(t) => {
                     ui.label(RichText::new(t).strong());
                 }
+                Span::Strike(t) => {
+                    let struck = RichText::new(t).strikethrough();
+                    ui.label(if strong { struck.strong() } else { struck });
+                }
                 Span::Code(t) => {
                     ui.label(RichText::new(t).code());
                 }

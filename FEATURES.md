@@ -507,9 +507,10 @@ keyboard shortcuts.
   Markdown) turns into the document its markup describes — **View → Markdown preview** (`Ctrl+Alt+P`)
   for the pane alone, **View → Markdown preview beside the text** (`Ctrl+Alt+M`) for the source and its
   rendering side by side at one place in the file. Headings are set larger and bolder by their level,
-  `**strong**` and `*emphasis*` are painted as they mean, `` `code` `` and fenced blocks take the
-  monospaced face on their own background, `[label](url)` shows its label in the link colour, lists
-  hang a real bullet or keep their own number, `- [x]` becomes a checked box, quotations are dimmed
+  `**strong**` and `*emphasis*` are painted as they mean and `~~struck~~` is drawn with a line
+  through its words, `` `code` `` and fenced blocks take the monospaced face on their own
+  background, `[label](url)` shows its label in the link colour, lists hang a real bullet or keep
+  their own number, `- [x]` becomes a checked box, quotations are dimmed
   behind a rule, `---` is drawn as one, and a table's columns fit its words with its header underlined.
   What a block is made of is hung in its indent instead of standing in its words, so a click on a
   word puts the caret at the byte that word was written at, in a column as in prose. The pane's own

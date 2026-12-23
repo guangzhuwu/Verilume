@@ -655,6 +655,11 @@ fn append_spans(
                 } else {
                     Stroke::NONE
                 },
+                strikethrough: if matches!(span, Span::Strike(_)) {
+                    Stroke::new(0.6, f.color)
+                } else {
+                    Stroke::NONE
+                },
                 ..Default::default()
             },
         );
@@ -1425,16 +1430,9 @@ mod tests {
         assert_eq!(kind_name(Kind::Para), "para");
     }
 
-    /// A line set as the pane sets it, answered with the places its links were put. Kept out of the
-    /// pane because the answer comes from a laid-out galley, which a frame has and a test of one
-    /// piece of arithmetic does not need.
-    fn set(body: &str, width: f32) -> Vec<(Rect, String)> {
-        let ctx = egui::Context::default();
-        // The fonts a line is measured with exist only after a frame has been run, so an empty one
-        // is run first. It hands over the atlas of the fonts it made; nothing here draws it, so
-        // its deltas are put away on purpose, as egui asks before one is dropped.
-        let mut frame = ctx.run_ui(egui::RawInput::default(), |_| {});
-        frame.textures_delta.clear();
+    /// A line set as the pane sets it: the job its words are laid out from, with the characters
+    /// each run was put across beside it.
+    fn laid_out(body: &str, width: f32) -> (text::LayoutJob, Vec<(usize, usize, String)>) {
         let look = Look::new(&egui::Visuals::dark());
         let f = Face {
             font: FontId::proportional(14.0),
@@ -1451,6 +1449,20 @@ mod tests {
         };
         let mut runs = Vec::new();
         append_spans(&mut job, body, &f, &look, true, &mut runs);
+        (job, runs)
+    }
+
+    /// A line set as the pane sets it, answered with the places its links were put. Kept out of the
+    /// pane because the answer comes from a laid-out galley, which a frame has and a test of one
+    /// piece of arithmetic does not need.
+    fn set(body: &str, width: f32) -> Vec<(Rect, String)> {
+        let ctx = egui::Context::default();
+        // The fonts a line is measured with exist only after a frame has been run, so an empty one
+        // is run first. It hands over the atlas of the fonts it made; nothing here draws it, so
+        // its deltas are put away on purpose, as egui asks before one is dropped.
+        let mut frame = ctx.run_ui(egui::RawInput::default(), |_| {});
+        frame.textures_delta.clear();
+        let (job, runs) = laid_out(body, width);
         let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
         let mut out = Vec::new();
         for (from, to, url) in &runs {
@@ -1521,6 +1533,24 @@ mod tests {
         );
         // The word before the address is not part of its rectangle.
         assert!(link_at(&links, pos2(rect.min.x - 2.0, rect.center().y)).is_none());
+    }
+
+    /// What the pane is asked to strike is the only part of the line that carries a stroke, so a
+    /// reader sees which words the file wrote off without the marks themselves coming back.
+    #[test]
+    fn a_struck_run_carries_the_line_and_the_rest_of_the_line_does_not() {
+        let (job, _) = laid_out("the ~~old width~~ and the ~single~ new", 400.0);
+        let stroke = |s: &text::LayoutSection| s.format.strikethrough.width > 0.0;
+        let words = |s: &text::LayoutSection| &job.text[s.byte_range.start.0..s.byte_range.end.0];
+        let struck: Vec<&str> = job
+            .sections
+            .iter()
+            .filter(|s| stroke(s))
+            .map(words)
+            .collect();
+        assert_eq!(struck, ["old width"], "{job:?}");
+        let shown: String = job.sections.iter().flat_map(|s| words(s).chars()).collect();
+        assert_eq!(shown, "the old width and the ~single~ new");
     }
 
     #[test]

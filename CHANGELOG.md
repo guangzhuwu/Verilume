@@ -15,6 +15,13 @@ All notable changes to BigText. Each release on
   read out by its own address instead, which is the only name the file gave it. The release notes
   over the empty document render badges the same way, so a build status there is a name a pointer
   can rest on rather than a gap in the paragraph.
+- **Words between a pair of tildes are struck in a Markdown rendering**: `~~no longer true~~` came
+  out as a sentence with four tildes sitting in it, because the reading knew no mark for text a
+  file had written off. Its words now carry a line drawn through them and the tildes go the way the
+  stars of `**bold**` go, and a link or a span of code held inside keeps what it is, since a word a
+  click reaches matters more than the stroke about it. One tilde, and a pair the file never shut,
+  are punctuation of the file's own and show as written. The release notes strike a deprecated line
+  the same way.
 - **An email address in a Markdown rendering is a link to its mailbox**: a bare web address was
   already a link, but an address written in brackets as `<ops@example.com>` or simply standing in
   its sentence stayed plain text, and a reader had to copy it by hand. An email address, and one

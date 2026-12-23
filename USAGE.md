@@ -636,6 +636,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Click an address (Markdown preview) | Opens http, https or mailto; other schemes place the caret |
 | Email address (Markdown preview) | In brackets or on its own it is a link that opens a letter under mailto: |
 | Picture in the file (Markdown preview) | Leaves the words written for it, which stand for the picture and open its address |
+| ~~Words~~ (Markdown preview) | A pair of tildes draws a line through its words; one tilde, or an unshut pair, stays as written |
 | Find (Markdown preview) | Lights its match on the rendered words; the markup about them stays dark |
 | Find all (Markdown preview) | Lights every hit on the pane's bar, as the source's bar does |
 | Press the pane's bar (Markdown preview) | A lit row near the press answers it; the block the mark opens comes to the top |

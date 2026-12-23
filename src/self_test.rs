@@ -6204,6 +6204,102 @@ impl SelfTest {
             }),
         );
         s(
+            "Markdown preview: a pair of tildes strikes its words and leaves one tilde alone",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                let name = "roadmap.md";
+                const FIX: &str =
+                    "# Roadmap\n\nThe ~~old width~~ setting is gone, and ~one~ tilde stays.\n";
+                match c.mark {
+                    0 => {
+                        if c.first() {
+                            if std::fs::write(c.file(name), FIX).is_err() {
+                                return Step::Fail("the fixture could not be written".into());
+                            }
+                            app.open_path(c.file(name));
+                        }
+                        if !wait_ready(app) {
+                            return Step::Wait;
+                        }
+                        app.run(&ctx, Cmd::MarkdownPreview);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let (mode, links, hits) = {
+                            let d = doc(app);
+                            (d.md_mode, d.view.md_links.len(), d.view.md_hits.len())
+                        };
+                        if mode != MdMode::Rendered || hits == 0 {
+                            if c.waited() > Duration::from_secs(8) {
+                                leave_md(app);
+                                return Step::Fail(format!("mode {mode:?} with {hits} lines"));
+                            }
+                            return Step::Wait;
+                        }
+                        // A struck line holds no address, so nothing in it may be clickable.
+                        if links != 0 {
+                            leave_md(app);
+                            return Step::Fail(format!(
+                                "{links} links where a line is only struck"
+                            ));
+                        }
+                        // The words the tildes hold, in the file's own bytes. The page shows them
+                        // without the marks about them, so a click on their first letter means the
+                        // byte of their first letter and not the tilde written before it.
+                        let word = "old width";
+                        let at = FIX.find(word).unwrap_or(0) as u64;
+                        let (from, to) = (at, at + word.len() as u64);
+                        doc(app).select(from, to);
+                        c.mark_size = egui::vec2(from as f32, to as f32);
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        let (from, to) = (c.mark_size.x as u64, c.mark_size.y as u64);
+                        let marks = doc(app).view.md_marks.clone();
+                        let at = marks.iter().position(|(_, f, t)| *f == from && *t == to);
+                        let Some(i) = at else {
+                            return if c.waited() > Duration::from_secs(10) {
+                                leave_md(app);
+                                let got: Vec<(u64, u64)> =
+                                    marks.iter().map(|(_, f, t)| (*f, *t)).collect();
+                                Step::Fail(format!("{from}..{to} is not among {got:?}"))
+                            } else {
+                                Step::Wait
+                            };
+                        };
+                        // The mark's own left edge, which is where the page set the word's first
+                        // letter. A click answered by another byte means the mark sits off it.
+                        c.click(
+                            egui::pos2(marks[i].0.min.x + 1.0, marks[i].0.center().y),
+                            NONE,
+                        );
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let (at, want) = (doc(app).view.caret, c.mark_size.x as u64);
+                        leave_md(app);
+                        check(
+                            at == want,
+                            format!("a click on the struck word caret {at}, not {want}"),
+                        )
+                    }
+                    _ if c.waited() > Duration::from_secs(14) => {
+                        let step = c.mark;
+                        leave_md(app);
+                        Step::Fail(format!("step {step} of the struck words"))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "Markdown preview: a click in a table's column lands on the words it shows",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

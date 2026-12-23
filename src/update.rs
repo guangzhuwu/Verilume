@@ -696,14 +696,16 @@ pub enum Block {
 pub enum Span {
     Text(String),
     Strong(String),
+    /// Words a pair of tildes struck out, which is how notes mark something no longer true.
+    Strike(String),
     Code(String),
     /// Label and URL.
     Link(String, String),
 }
 
 /// Parses release notes into blocks. Covers what release notes use: headings, lists, tables
-/// (one row per item, the header row dropped), code blocks, **bold**, `code` and links;
-/// images are left out.
+/// (one row per item, the header row dropped), code blocks, **bold**, `code`, ~~struck~~ and
+/// links; images are left out.
 pub fn parse_notes(md: &str) -> Vec<Block> {
     enum Raw {
         Heading(String),
@@ -794,8 +796,8 @@ pub fn parse_notes(md: &str) -> Vec<Block> {
         .collect()
 }
 
-/// Inline Markdown: `**bold**`, `` `code` ``, `[label](url)`, `<url>`, bare URLs and the email
-/// addresses written on their own.
+/// Inline Markdown: `**bold**`, `` `code` ``, `~~struck~~`, `[label](url)`, `<url>`, bare URLs and
+/// the email addresses written on their own.
 fn inline(s: &str) -> Vec<Span> {
     let mut out = Vec::new();
     let mut text = String::new();
@@ -824,6 +826,22 @@ fn inline(s: &str) -> Vec<Span> {
             flush(&mut text, &mut out, strong);
             strong = !strong;
             i += 2;
+        } else if let Some(len) = rest
+            .strip_prefix("~~")
+            .and_then(|r| r.find("~~"))
+            .filter(|len| *len > 0)
+        {
+            // What the tildes hold is read as it was written and then struck, so the words of a
+            // deprecated line lose their stars without losing the line drawn through them. A code
+            // span and a link keep what they are, as they do in the rendering of a file.
+            flush(&mut text, &mut out, strong);
+            for span in inline(&rest[2..2 + len]) {
+                out.push(match span {
+                    Span::Text(t) | Span::Strong(t) => Span::Strike(t),
+                    other => other,
+                });
+            }
+            i += len + 4;
         } else if let Some(end) = rest.strip_prefix('`').and_then(|r| r.find('`')) {
             flush(&mut text, &mut out, strong);
             out.push(Span::Code(rest[1..1 + end].to_string()));
@@ -1214,7 +1232,8 @@ mod tests {
             "![shot](https://x/i.png)\n\n",
             "| Platform | File |\n| --- | :---: |\n| Linux | [`a.tar.gz`](https://x/a) |\n\n",
             "```\ncode\n```\nhttps://x/y.\n\n",
-            "Write to <ops@x.example> or press@x.example."
+            "Write to <ops@x.example> or press@x.example.\n\n",
+            "The ~~old~~ and ~~**gone**~~ and ~single~ names are struck."
         );
         let t = |s: &str| Span::Text(s.into());
         assert_eq!(
@@ -1260,6 +1279,15 @@ mod tests {
                     t(" or "),
                     Span::Link("press@x.example".into(), "mailto:press@x.example".into()),
                     t(".")
+                ]),
+                // A pair of tildes strikes its words, keeping the word a pair of stars set; one
+                // tilde is a file's own punctuation and shows as it was written.
+                Block::Paragraph(vec![
+                    t("The "),
+                    Span::Strike("old".into()),
+                    t(" and "),
+                    Span::Strike("gone".into()),
+                    t(" and ~single~ names are struck."),
                 ]),
             ]
         );

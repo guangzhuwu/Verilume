@@ -315,6 +315,9 @@ pub enum Span {
     Strong(String),
     /// Words set in italics, with `*one star*` or `_one underscore_`.
     Em(String),
+    /// Words struck through with `~~two tildes~~`, which is what a file writes for text that no
+    /// longer holds. A pair with no closing half is the file's own punctuation and stays plain.
+    Strike(String),
     Code(String),
     /// Label and URL.
     Link(String, String),
@@ -324,7 +327,12 @@ impl Span {
     /// The words a span shows, whatever else it is styled as.
     pub fn text(&self) -> &str {
         match self {
-            Span::Text(s) | Span::Strong(s) | Span::Em(s) | Span::Code(s) | Span::Link(s, _) => s,
+            Span::Text(s)
+            | Span::Strong(s)
+            | Span::Em(s)
+            | Span::Strike(s)
+            | Span::Code(s)
+            | Span::Link(s, _) => s,
         }
     }
 }
@@ -363,8 +371,8 @@ impl Run {
 }
 
 /// A line of text into its spans, which is what the reader paints with: `**bold**`, `*italic*`,
-/// `` `code` ``, `[label](url)`, `<url>`, bare URLs and the email addresses written on their own,
-/// and `\*` for a file's own punctuation.
+/// `~~struck~~`, `` `code` ``, `[label](url)`, `<url>`, bare URLs and the email addresses written
+/// on their own, and `\*` for a file's own punctuation.
 pub fn inline(s: &str) -> Vec<Span> {
     inline_runs(s).into_iter().map(|r| r.span).collect()
 }
@@ -417,6 +425,27 @@ pub fn inline_runs(s: &str) -> Vec<Run> {
             flush(&mut text, &mut out, &mut from, i, strong, em);
             strong = !strong;
             i += 2;
+        } else if let Some(len) = rest
+            .strip_prefix("~~")
+            .and_then(|r| r.find("~~"))
+            .filter(|len| *len > 0)
+        {
+            // The words a pair of tildes holds are read as they were written and then struck, so
+            // `~~**gone**~~` shows one struck word rather than a line of stars. A link and a span
+            // of code keep what they are: a click and a font of fixed width matter more here than
+            // the line drawn through them.
+            flush(&mut text, &mut out, &mut from, i, strong, em);
+            let words = &s[i + 2..i + 2 + len];
+            for mut run in inline_runs(words) {
+                run.at += i + 2;
+                run.end += i + 2;
+                run.span = match run.span {
+                    Span::Text(t) | Span::Strong(t) | Span::Em(t) => Span::Strike(t),
+                    other => other,
+                };
+                out.push(run);
+            }
+            i += len + 4;
         } else if let Some(end) = rest.strip_prefix('`').and_then(|r| r.find('`')) {
             flush(&mut text, &mut out, &mut from, i, strong, em);
             out.push(Run {
@@ -963,6 +992,39 @@ mod tests {
         }
     }
 
+    #[test]
+    fn words_held_by_a_pair_of_tildes_are_struck() {
+        assert_eq!(
+            inline("the ~~old width~~ and ~~**gone**~~ stay"),
+            [
+                Span::Text("the ".into()),
+                Span::Strike("old width".into()),
+                Span::Text(" and ".into()),
+                Span::Strike("gone".into()),
+                Span::Text(" stay".into()),
+            ]
+        );
+        // A link and a span of code inside the pair are kept as they are, and only the words about
+        // them are struck: a word a click reaches is worth more to a reader than the line drawn
+        // through it.
+        assert_eq!(
+            inline("~~see [the notes](/n) in `src/x.rs`~~"),
+            [
+                Span::Strike("see ".into()),
+                Span::Link("the notes".into(), "/n".into()),
+                Span::Strike(" in ".into()),
+                Span::Code("src/x.rs".into()),
+            ]
+        );
+        // Nothing is struck without the half that shuts the pair, so a file writing its own tildes
+        // — a home path, a run of them, one pair with no end — keeps every character it wrote.
+        for plain in ["no ~~pair here", "~/dev and ~one", "~~~", "~~", "a~~b"] {
+            assert_eq!(inline(plain), [Span::Text(plain.into())], "{plain}");
+        }
+        // An empty pair holds no word to strike, so the tildes are the file's own.
+        assert_eq!(inline("x ~~~~ y"), [Span::Text("x ~~~~ y".into())]);
+    }
+
     /// The bytes a run was read from hold its words and, between them, only the markup the run
     /// says it left out, so walking its own characters over them lands each one on the character
     /// it shows.
@@ -978,6 +1040,7 @@ mod tests {
             "2 * 3 * 4 and snake_case_name and _em_",
             "a lone \\ backslash and `a\\b` stay put",
             "write <ops@bigtext.example> or press@bigtext.example, or mailto:desk@bigtext.example.",
+            "the ~~old width~~ and ~~**gone**~~ and ~~no [pair](/u) in `src/x.rs`~~ stay",
         ];
         for s in lines {
             let runs = inline_runs(s);
