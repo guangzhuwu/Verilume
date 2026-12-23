@@ -140,7 +140,11 @@ impl VerilumeApp {
                 }
                 Ok(Some(_)) => {
                     verilume::decompress::remove_temp(&target);
-                    TaskOutcome::Failed(format!("{} {}", tr("This log is in none of the known formats: nginx / Apache, AWS load balancer, IIS, syslog or logfmt (key=value)."), tr("File → Log formats can describe its lines.")))
+                    TaskOutcome::Failed(format!(
+                        "{} {}",
+                        tr("This log is in none of the known formats: nginx / Apache, AWS load balancer, IIS, syslog or logfmt (key=value)."),
+                        tr("File → Convert data → Log formats can describe its lines.")
+                    ))
                 }
                 Ok(None) => {
                     verilume::decompress::remove_temp(&target);

@@ -31,6 +31,30 @@ Current release notes and downloads live in
   are read as they are, and a manifest from a newer build is refused by name instead of being
   quietly rewritten.
 
+### Inherited from BigText 0.27.0
+
+- **Chinese encodings** (upstream #46, by @FreshFeel1ng): GBK (which also reads GB2312), GB18030 and Big5
+  are detected when a file is opened, and can be chosen with File → Reopen with encoding or the encoding
+  menu in the status bar. Search, replace, editing, saving and File → Save with encoding work in them;
+  characters a target cannot represent are written as `?` and counted in the message. Searching a legacy
+  encoding decodes each read window once and maps every match back to the exact source bytes, so a Big5
+  character whose trailing byte is an ASCII letter cannot be matched inside another character, and lines
+  and Find snippets break at character boundaries rather than through a multibyte letter.
+- A remote file in GBK, GB18030 or Big5 is searched locally rather than asked of a server that cannot
+  decode it, so the answer is the same as for a file on disk.
+
+Verilume renders Markdown with its own engine, and this sync did not replace it: upstream's preview
+subsystem was measured against ours and set aside for a separate port, so the commands, the shortcuts and
+the appearance of the Markdown pane are the ones described under 0.27.0 below.
+
+### Fixed
+
+- **Hints name the submenu the command is in**: after the menus were grouped, the tooltips that send the
+  reader to a command still wrote `File → Compare with…`, `View → Table view`, `View → Log level bar` and
+  `File → Open log as table`. They now say `File → Comparison → Compare with…`,
+  `View → View mode → Table view`, `View → Toolbars → Log level bar` and
+  `File → Convert data → Open log as table`, in every language the interface speaks.
+
 ## 0.27.0 — 2026-12-23
 
 ### Added
@@ -1387,14 +1411,39 @@ Current release notes and downloads live in
   rows do.
 ### Changed
 
-- **Find and Replace is a window** (#39), laid out like EmEditor's: the Find and Replace with
+- **Find and Replace is a window** (#39, #40, by @Bountyacaunt), laid out like EmEditor's: the Find and Replace with
   fields one under another, every option a named checkbox (Case sensitive, Whole word, Regular
   expression, Dot matches newline, In selection; for the filter, Lines without a match, By
   fields, Time range), and the buttons in a column on the right, with Find next as the default.
   It is a window of its own, so it can be moved past Verilume's edges or to another screen,
   and it doesn't push the text down; F3, Ctrl+F, Ctrl+H and Ctrl+Shift+F work in it too.
-  Ctrl+F opens it without the replace field, Ctrl+H with it. **View → Compact find bar**
-  brings back the row over the text; every feature and shortcut works the same in both.
+  Ctrl+F opens it without the replace field, Ctrl+H with it. **View → Toolbars →
+  Compact find bar** brings back the row over the text; every feature and shortcut works the same in both.
+- **The View menu is grouped** (#41, #45, by @Bountyacaunt), as EmEditor's is: wrapping, line numbers and rulers, then
+  submenus: Marks (spaces, line breaks, right-to-left order), View mode (hex, table, JSON and
+  log views), Window (split, side by side, linked scrolling), Follow file, Toolbars, Text size
+  and Appearance (theme, interface scale, language, font). It went from about 40 lines to
+  about 20. Every command and shortcut is the same; Performance overlay (F12) moved to Help.
+- **The File menu is grouped** (#41, #45, by @Bountyacaunt) the same way: New, Open, Open recent, Sessions, Save and Save
+  as stay at the top, and the rest goes to submenus: Open in another way (hex, folder, remote,
+  container log), Save options (backup, recovery journal, line endings), Export, Comparison,
+  Convert data (merge logs, join tables, JSON array ↔ JSON Lines, log as table, log formats,
+  SQL dump) and File in the system (show in folder, terminal, default app). It went from about
+  50 lines, more than a Full HD screen holds, to about 22.
+
+### Fixed
+
+- Linux (X11) (#43, by @erwincoumans): the launch feedback ends when the window shows its first frame (some desktops kept
+  the busy cursor for 30 seconds), and a file opened while Verilume is closing starts a new window
+  instead of being lost.
+- A menu taller than the room under the menu bar scrolls (#41, #45, by @Bountyacaunt); before,
+  egui moved it up over the bar and the button that opened it.
+
+### Thanks
+
+This release is mostly the work of contributors. Thank you, @erwincoumans (Markdown preview, the
+Linux launch fixes), @Bountyacaunt (the find window, the grouped menus) and @FreshFeel1ng (Chinese
+encodings)!
 
 - **Every disagreement between rounds is named at once, with the values**: `repair --patches A --patches B`
   refused the first field two rounds said differently and left the rest uncounted, so a campaign with three
