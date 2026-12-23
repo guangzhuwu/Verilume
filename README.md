@@ -1,116 +1,180 @@
-# Verilume — open, search and edit 50 GB text and log files, free
+# Verilume
+
+**Local-first data quality, auditable repair, and large-file workbench for AI-era artifacts.**
 
 [![build](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml/badge.svg)](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/guangzhuwu/Verilume?sort=semver)](https://github.com/guangzhuwu/Verilume/releases/latest)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![website](https://img.shields.io/badge/website-guangzhuwu.github.io%2FVerilume-2dd4bf)](https://guangzhuwu.github.io/Verilume/)
 
-**Open, search and edit 1 GB, 10 GB and 50 GB text and log files without waiting for them to
-load.** Verilume Community Edition is a free, open-source fork of
-[BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev. It edits **huge files** — logs,
-CSV exports, SQL dumps, JSON — without loading a whole file into memory: the first screen of a
-50 GB file is drawn about 25 ms after you open it (from the OS cache) and the window keeps
-responding while the file is indexed and searched.
-A free alternative to EmEditor and UltraEdit, for Windows, Linux and macOS. Written in Rust, it
-is one self-contained binary with no runtime to install.
+**Language:** English · [简体中文](README.zh.md)
 
-**[Download](#download)** · [Website](https://guangzhuwu.github.io/Verilume/) · [All features](FEATURES.md) · [Usage](USAGE.md) · [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) · [中文](https://guangzhuwu.github.io/Verilume/zh/) · [Español](https://guangzhuwu.github.io/Verilume/es/) · [Português](https://guangzhuwu.github.io/Verilume/pt/) · [Deutsch](https://guangzhuwu.github.io/Verilume/de/) · [Türkçe](https://guangzhuwu.github.io/Verilume/tr/)
+Verilume is a local-first desktop and command-line workbench for huge text files, logs,
+datasets and AI-era artifacts. It opens, inspects, searches and edits files from megabytes to
+50 GB without loading them into memory, and adds an auditable workflow for checking and repairing
+JSONL, CSV, Parquet, Arrow, SQLite, SQL dumps and logs.
+
+The **Community Edition** in this repository is free and open source under the MIT License. It is
+a fork of [BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev; the streaming engine,
+GUI and command set are inherited from that base and continue to be developed as Verilume.
+
+**[Website](https://guangzhuwu.github.io/Verilume/) · [All features](FEATURES.md) · [Usage](USAGE.md) · [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) · [中文](https://guangzhuwu.github.io/Verilume/zh/) · [Español](https://guangzhuwu.github.io/Verilume/es/) · [Português](https://guangzhuwu.github.io/Verilume/pt/) · [Deutsch](https://guangzhuwu.github.io/Verilume/de/) · [Türkçe](https://guangzhuwu.github.io/Verilume/tr/)**
 
 ![Verilume opens a 50 GB log file at once, jumps to its end and its middle, searches it with a regular expression while the matches come in, and follows a growing log](docs/img/demo.gif)
 
-## What it is for
+## Why Verilume
 
-- **Finding what went wrong in gigabytes of logs.** Open the log, filter it to `ERROR` lines or a
-  regex, jump to the time of the incident, see errors per minute in a histogram, group lines by
-  message pattern, and follow the file as it grows. See
-  [opening a 10 GB log file](https://guangzhuwu.github.io/Verilume/guides/open-large-log-file/).
-- **Looking into a CSV or JSON export that is too big for Excel or an editor.** A CSV past
-  Excel's 1,048,576 rows opens as a table you can filter, sort and summarise without importing
-  it, and JSON Lines can be queried by field. See
-  [a CSV larger than Excel](https://guangzhuwu.github.io/Verilume/guides/open-csv-larger-than-excel/).
-- **Changing a huge file safely.** Edit anywhere, replace all matches in a 10 GB file with bounded
-  memory, and save through a temporary file that replaces the original atomically; or take one
-  table out of a SQL dump. See
-  [one table out of a mysqldump](https://guangzhuwu.github.io/Verilume/guides/extract-table-from-mysqldump/).
+- **The data is too big for ordinary tools.** Logs, exports, model transcripts and evaluation sets
+  routinely reach gigabytes. Verilume reads only what is on screen, searches at about 4 GB/s and
+  keeps a 50 GB file at about 110 MB of RAM.
+- **A correction must be provable.** Repairing records is not just replacing text: every change
+  should be selective by record key, leave untouched bytes untouched, record the previous value in
+  a ledger, and support verify, revert, replay, merge and drift checks.
+- **AI agents need a safe local boundary.** Verilume exposes its read-only inspection commands as
+  an MCP server over standard input and output, with root-directory confinement and redaction.
+  Files stay on the machine; agents receive compact results.
 
-What it does not do: there are no macros or plug-ins, and the known limits are listed in
-[FEATURES.md](FEATURES.md#known-limitations). The numbers below are measured with the file in the
-OS cache; how they were measured is under [Measured performance](#measured-performance).
+## Editions
 
-## Highlights
+| Edition | Where | Role |
+| --- | --- | --- |
+| **Community** | This repository, MIT | Open core: huge-file engine, viewer/editor, CLI, dataset checks, repair and ledger workflow, redaction, read-only MCP server, log forensics, Markdown preview |
+| **Pro** | Private `guangzhuwu/verilume-pro` | Quality & Repair Studio: dashboards, patch preview and replay, campaign reconciliation, report export, CI verification, MCP audit and approval workflows |
+| **Team / Enterprise** | Planned | Shared rule packs, SSO and permissions, approval policies, audit export, private deployment, MCP gateway, support and custom connectors |
 
-- **Any size opens without waiting.** The first screen of a 50 GB file is drawn in about 25 ms,
-  and the file stays at about 110 MB of memory. The line index builds in the background, and go to line works
-  before it finishes.
-- **Search at about 4 GB/s** (plain text and simple regular expressions, on a file in the OS
-  cache). Plain text or regex, Find All, a filter
-  view that works like `grep`, and Replace All streamed through a 10 GB file with bounded memory.
-- **Real editing, safe saving.** Undo, multiple cursors as in Sublime Text (Ctrl+D, Alt+F3,
-  Ctrl+Alt+↑/↓, Ctrl+click), column selection, and sorting and text operations on files of any
-  size. Saves write a temporary file and replace the original
-  atomically, and a recovery journal brings unsaved edits back after a crash.
-- **Made for logs.** Follow mode like `tail -F` — with alerts: a system notification and a sound
-  when a line like `ERROR|FATAL` arrives, an error surge, a message pattern never seen before or
-  a slow request (mutable for a while) — go to a time, a level bar, a time histogram, logs
-  merged by time, message patterns that group lines by template, and a before / after
-  comparison of two logs or two time ranges (new and gone patterns, 5xx rate, p95).
-- **Web server logs, summed up.** nginx and Apache access logs, AWS load balancer logs, IIS logs,
-  syslog and formats of your own (a regular expression with named groups) open as a table with a
-  column per field, and **Search → Web log report…** gives the top URLs, the 5xx errors per
-  minute and the slowest requests from one pass (a 1 GB log in under 2 seconds); a click shows
-  the requests behind a number.
-- **Tables and JSON.** CSV and TSV files open as tables with sorting, statistics, pivots and
-  joins. JSON gets a structure view, folding and queries over JSON Lines.
-- **Parquet and Arrow.** A `.parquet` file or an Arrow IPC file opens as a table of its rows,
-  and **File → Parquet / Arrow file info…** shows its columns, types, min / max, row groups and
-  metadata from the footer; checked columns open on their own, or the file as JSON Lines.
-- **SQL dumps.** **File → Convert data → SQL dump tables…** lists the tables of a mysqldump, pg_dump or SQLite
-  dump with their rows and sizes (a 1 GB dump in about a second), saves one table or several as
-  a file that restores on its own, and splits the dump into a file per table. A table's rows
-  show in a grid and save as CSV or JSON Lines, without restoring the database.
-- **SQLite databases.** A `.sqlite` file opens with no SQLite linked in: **File → SQLite database…**
-  says its page size, its encoding and what its schema holds, lists every table, index, view and
-  trigger with where its b-tree starts. A table whose rows can be read shows them in a grid, opens
-  them as a table of their own, or saves them as CSV or JSON Lines; a value longer than a page
-  comes back whole from its overflow pages. From a terminal the same reader is
-  `verilume-cli sqlite FILE info | tables | rows TABLE`.
-- **Compare, hex and archives.** A streaming diff of two huge files or two pasted texts, binary
-  files compared byte by byte, a hex view, and `.gz`, `.zst`, `.xz`, `.bz2`, `.zip` and `.tar`
-  files opened without unpacking them by hand.
-- **Logs on servers, without downloading them.** Open `user@server:/var/log/app.log` over SSH
-  with your keys, an `https://` file, or an `s3://` object with your AWS keys (MinIO and other
-  S3-compatible stores too) (**Ctrl+Shift+U**): only what is on screen comes over, and over SSH
-  searches run on the server. Or follow a log's last megabytes
-  like `tail -F` (`verilume -f user@server:/var/log/syslog`).
-- **Container and service logs.** Pick a Docker container, a Kubernetes pod (or its run before
-  the last crash) or a systemd service from a list, here or on a server over SSH, and its log
-  opens and follows as it grows — no `docker logs -f … | verilume -` to type.
-- **Also a comfortable code editor.** Python, JavaScript, TypeScript, Java, C#, C/C++, Go, Rust,
-  PHP, shell scripts, YAML and more are highlighted in One Dark, Monokai, GitHub or Solarized
-  colours with indent guides; a folder side bar works as in Sublime Text and works on the files
-  themselves there — rename, duplicate, cut, copy, paste and drag to move, with no Finder or
-  Explorer window to open; **Ctrl+P** finds a
-  file, **Ctrl+R** lists functions and classes, **Ctrl+/** comments lines out, and brackets close
-  themselves. Only the rows on screen are coloured, so a huge file stays just as fast.
-- **Ask in your own words (optional AI).** **Ctrl+K** opens **Ask Verilume**: "find all errors"
-  or "when did the timeouts start?" becomes Verilume's own steps (the level filter, Find All with
-  a regular expression it writes, field queries, the time histogram), which run on your
-  computer. The model gets the file's first lines and the steps' short results, never the file,
-  so a 50 GB file costs as little as a small one, and a change waits for **Apply**. Off until you
-  choose a provider: a cloud API or a model on your own computer (Ollama, LM Studio, llama.cpp);
-  see [Privacy](#privacy).
-- **Nine interface languages.** English, Russian, Uzbek, Simplified and Traditional Chinese,
-  Spanish, Portuguese, German and Turkish; a first start picks the system's language. In the
-  text, Arabic and Hebrew lines read right to left with their letters joined.
+The Pro repository has been initialized with the inherited MIT base and separate proprietary
+terms for new Pro code, but no Pro workbench modules are implemented yet. Community features
+remain MIT; Pro additions are developed separately rather than taking existing Community code
+out of the open repository.
 
-Scripts get the same streaming code without a window in `verilume-cli` (see [USAGE.md](USAGE.md)).
-Every feature is described in [FEATURES.md](FEATURES.md).
+## Current status
+
+- Verilume Community Edition is currently at **0.26.0** and carries the BigText 0.26.0 feature
+  set under the Verilume name.
+- **No binary release has been published for Verilume yet.** Build from source as shown below.
+- The main product wedge is the **AI dataset repair workflow** already available through the CLI
+  and local MCP server. The richer Pro workbench and team gateway are the next development phases.
+
+## What works today
+
+### Data quality and auditable repair
+
+The existing commands cover the core verify → repair → audit loop without uploading data:
+
+- **Check structure and consistency**: `validate` finds malformed CSV/TSV rows or JSON/JSONL;
+  `schema` reports where records disagree about fields; `shapediff` compares the shape of two
+  corpora; `keydiff` compares JSON Lines records by key and can emit a patch.
+- **Repair by record key**: `repair` applies patch files without rewriting unrelated bytes. It
+  preserves key order, spacing, escapes, numbers and non-record lines, handles packed
+  `.jsonl.gz`, `.zst`, `.xz` and `.bz2` files, refuses ambiguous or conflicting patches, and is
+  idempotent.
+- **Audit every change**: `--ledger FILE` appends the previous values before each write. From
+  that ledger, `--revert` restores files, `--replay` reapplies the latest state, `ledger --merge`
+  folds campaign rounds, `ledger --files` detects drift or missing files, and `--verify` checks
+  whether the corrections are actually present.
+- **Share safely**: `redact` and the GUI's Share safely workflow hide secrets, tokens, passwords,
+  cookies and e-mail addresses, optionally including IP addresses.
+- **Inspect data at scale**: CSV/TSV tables with filter, sort, pivot and join; JSON structure and
+  JSON Lines queries; Parquet and Arrow footer statistics and rows; SQLite tables without linking
+  SQLite; mysqldump, pg_dump and SQLite dump table extraction.
+
+```sh
+verilume-cli validate train.jsonl --as jsonl
+verilume-cli schema train.jsonl --top 20
+verilume-cli keydiff before.jsonl after.jsonl --key id --patch changes.patch.jsonl
+verilume-cli repair train.jsonl --patches changes.patch.jsonl --in-place --ledger repair.ledger.jsonl
+verilume-cli ledger repair.ledger.jsonl --files
+verilume-cli repair train.jsonl --revert repair.ledger.jsonl --in-place
+```
+
+### Local MCP gateway
+
+`verilume-cli mcp` (or `verilume --mcp`) serves read-only Verilume commands as Model Context
+Protocol tools over the process's standard input and output:
+
+- No network port is opened; the parent agent process owns the pipe and stops the server when it
+  closes.
+- Each read-only command is exposed as a tool whose parameters come from that command's help, so
+  new commands become available without a separate tool list.
+- `--root DIR` confines access to chosen folders and rejects paths or links escaping them.
+- Results pass through the configured redaction and are capped at 16 KB by default.
+- Commands that mutate files, spend AI credits or start another server are not exposed. Writing
+  is refused unless `--allow-write` is given, and even then only to a new name.
+
+### Log forensics
+
+- Follow growing logs with alerts, filter by level or regex, jump to a time, plot an error
+  histogram and group lines into message patterns.
+- Compare two logs or two time ranges for new or gone patterns, 5xx rate and p95 latency.
+- Find silences and bursts with `gaps`, summarize web access logs into top URLs, 5xx per minute
+  and slowest requests, parse distributed traces, and merge logs by time.
+- Collect evidence across files into an investigation case (`.bigtext-case`), check whether
+  source files moved or changed, and export a Markdown incident report.
+- Open local or remote Docker, Kubernetes and systemd logs, files over SSH, `https://` or `s3://`,
+  and compressed archives without unpacking them by hand.
+
+### Huge-file engine and editing
+
+- The first screen of a 50 GB file is drawn in about 25 ms from the OS cache and stays at about
+  110 MB of memory while the line index builds in the background.
+- Literal and simple regex search run at roughly 4 GB/s on cached files; Find All, filter view,
+  Replace All and edits use bounded memory and atomic saves.
+- Undo, multiple cursors, column selection, sorting, text transforms and a recovery journal make
+  it a practical editor as well as a reader.
+- Syntax highlighting for common languages, a folder side bar, diff, hex view, file comparison
+  and nine interface languages are built in.
+
+### Markdown and reports
+
+- Markdown preview for the pane or beside the source, plus Markdown syntax highlighting.
+- Copy or save search results, log comparisons, table views, investigation cases and other
+  reports as Markdown for review, handoff or incident notes.
+
+### Optional AI assistant
+
+**Ctrl+K** opens Ask Verilume: a request becomes Verilume steps that run on your computer, such
+as a level filter, regex search, field query or histogram. The model receives a short file
+profile and compact step results, not the whole file. AI is off until you choose a provider,
+which can be a cloud API or a local model (Ollama, LM Studio, llama.cpp); API keys stay in the
+system keychain.
+
+Every feature is described in [FEATURES.md](FEATURES.md). Known limits are listed under
+[FEATURES.md — Known limitations](FEATURES.md#known-limitations).
+
+## Quick start
+
+Build from source with a recent Rust toolchain:
+
+```sh
+git clone https://github.com/guangzhuwu/Verilume.git
+cd Verilume
+cargo build --release
+```
+
+Then run the GUI (`target/release/verilume`) or the scriptable CLI:
+
+```sh
+# Inspect and repair a JSONL dataset with an auditable ledger
+verilume-cli validate data.jsonl --as jsonl
+verilume-cli repair data.jsonl --patches fixes.patch.jsonl --in-place --ledger repair.ledger.jsonl
+verilume-cli ledger repair.ledger.jsonl --files
+
+# Start a local read-only MCP server for an agent
+verilume-cli mcp --root ./data
+
+# Open a huge log and collect an incident case
+verilume app.log
+verilume-cli gaps app.log --min 30s
+verilume-cli case incident.bigtext-case add app.log:120 --note "timeout began"
+```
+
+The full command line, every `verilume-cli` command and the keyboard shortcuts are in
+[USAGE.md](USAGE.md). Build instructions are in [CONTRIBUTING.md](CONTRIBUTING.md#building).
 
 ## Download
 
-Verilume has no published binary release yet. Build it from source with
-`cargo build --release` (see [Building](CONTRIBUTING.md#building)); this first community fork
-carries the same feature set as the BigText 0.26.0 base.
+Verilume has **no published binary release yet**. Build from source with `cargo build --release`;
+this first community fork carries the same feature set as the BigText 0.26.0 base.
 
 The upstream BigText releases remain available at
 [Erkinbek/bigtext](https://github.com/Erkinbek/bigtext/releases/latest). When this repository
@@ -129,6 +193,15 @@ build Verilume from source.
 Release files built by this repository's workflow will carry a signed build provenance:
 `gh attestation verify FILE --repo guangzhuwu/Verilume`, and `verilume-sbom.cdx.json` lists the
 Rust libraries inside (CycloneDX).
+
+## Product roadmap
+
+| Phase | Focus |
+| --- | --- |
+| **Phase 0 — Validation and packaging** | Package the existing schema / validate / shape / keydiff / repair / ledger / redact / MCP workflow as an "AI Dataset Repair Kit", publish demos and gather design partners |
+| **Phase 1 — Pro Workbench MVP** | Quality & Repair Studio dashboard, anomaly and drift lists, patch preview, apply/undo/replay, campaign reconciliation, report export, CI `--verify`, audited MCP approvals |
+| **Phase 2 — Agent layer and teams** | Read-only-first MCP gateway with patch proposals and human approval, shared rule packs, private/remote gateways, SSO, audit export |
+| **Phase 3 — Vertical and enterprise** | Log/incident forensics edition, artifact review for AI-generated Markdown and reports, private deployment and enterprise governance |
 
 ## How it compares
 
@@ -179,10 +252,11 @@ verilume app.log:120                                     open a file at line 120
 verilume --find ERROR app.log                            open it and search
 journalctl -f | verilume -                               follow standard input
 verilume-cli filter -i timeout app.log -o timeouts.log   save the matching lines
+verilume-cli repair data.jsonl --patches p.jsonl --in-place --ledger repair.ledger.jsonl
+verilume-cli mcp --root ./data                           serve read-only tools to an agent
 ```
 
-The full command line, every `verilume-cli` command and the keyboard shortcuts are in
-[USAGE.md](USAGE.md).
+The full command list is in [USAGE.md](USAGE.md).
 
 ## Measured performance
 
