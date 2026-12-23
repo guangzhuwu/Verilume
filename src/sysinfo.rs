@@ -160,7 +160,43 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+/// macOS books a process's own memory in the rusage record the jetsam limit is measured against:
+/// `ri_phys_footprint` is the dirty, wired and swapped-out total Activity Monitor shows, and
+/// `ri_lifetime_max_phys_footprint` the highest it stood at. Both are what a memory budget needs;
+/// resident size would count the file cache a mapped file pulls in and make every large open look
+/// like a leak.
+#[cfg(target_os = "macos")]
+mod imp {
+    fn footprint(peak: bool) -> Option<u64> {
+        let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+        // SAFETY: the pid is this process, the flavour promises a `rusage_info_v4`, and the buffer
+        // is a zeroed record of that type passed as the void pointer the signature asks for.
+        let ok = unsafe {
+            libc::proc_pid_rusage(
+                libc::getpid(),
+                libc::RUSAGE_INFO_V4,
+                &mut info as *mut _ as *mut libc::rusage_info_t,
+            )
+        };
+        if ok != 0 {
+            return None;
+        }
+        let n = if peak {
+            info.ri_lifetime_max_phys_footprint
+        } else {
+            info.ri_phys_footprint
+        };
+        (n > 0).then_some(n)
+    }
+    pub fn private_bytes() -> Option<u64> {
+        footprint(false)
+    }
+    pub fn peak_private_bytes() -> Option<u64> {
+        footprint(true)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod imp {
     pub fn private_bytes() -> Option<u64> {
         None
@@ -306,6 +342,22 @@ mod tests {
     fn free_space_of_the_temp_drive() {
         let free = super::free_space(&std::env::temp_dir().join("no").join("such").join("dir"));
         assert!(free.is_some_and(|f| f > 0), "{free:?}");
+    }
+
+    /// The benchmark gate budgets on memory, and a budget nobody can read passes by default.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_process_names_its_own_private_memory() {
+        let n = super::private_bytes();
+        assert!(
+            n.is_some_and(|b| b > 0),
+            "private memory came back as {n:?}"
+        );
+        let p = super::peak_private_bytes();
+        assert!(
+            p.is_some_and(|b| b >= n.unwrap_or(0)),
+            "peak {p:?} under the current {n:?}"
+        );
     }
 
     #[test]

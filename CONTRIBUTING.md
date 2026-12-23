@@ -16,7 +16,7 @@ This page explains how Verilume is built, how it works inside, and how it is tes
    git clone https://github.com/guangzhuwu/Verilume && cd verilume
    cargo run --release -- FILE                    # the editor (a release build: debug is slow on big files)
    cargo run --release --bin verilume-cli -- --help
-   scripts/gen-testfiles.sh --skip-big            # test files in testdata/, ~1.8 GB (Windows: scripts\gen-testfiles.ps1 -SkipBig)
+   scripts/gen-testfiles.sh --skip-big            # test files in testdata/, ~2.8 GB (Windows: scripts\gen-testfiles.ps1 -SkipBig)
    ```
 
    Without `--skip-big` the generator also writes a 10 GB file (~14 GB in all), which the
@@ -230,9 +230,25 @@ BIGTEXT_SELFTEST_K8S_PREVIOUS="|POD|TEXT" BIGTEXT_SELFTEST_JOURNAL="SERVER|UNIT|
 target/release/verilume --self-test ... # container and service logs against real Docker, Kubernetes, journald
 BIGTEXT_SELFTEST_NOTIFY=1 target/release/verilume --self-test ... # alerts show real notifications (otherwise kept)
 target/release/verilume-bench FILE    # core benchmarks (open, first screen, go-to, index, search, replace, memory)
-target/release/verilume --bench-ui FILE --report out.txt [--screenshot out.png]
+target/release/verilume-bench FILE --json run.json
+                                     # the same run as the numbers the gate reads
+target/release/verilume-bench --merge bench/gate/baseline-desktop-<class>.json run1.json run2.json run3.json run4.json
+                                     # the median of the runs, as the baseline file to commit
+target/release/verilume-bench --gate BASELINE bench/gate/thresholds.json RUN.json...
+                                     # judge the runs: non-zero exit names what moved
+scripts/bench.sh [DIR] [RUNS]        # the whole corpus, reports under target/bench/<date>/, ends with the gate
+target/release/verilume --bench-ui FILE --report out.txt [--screenshot out.png] [--bench-json run.json]
         [--scenario search:TEXT|edit|view|wrap|hex|close-search|close-replace]
 ```
+
+The **benchmark gate** judges those numbers: `bench/gate/thresholds.json` holds the budget of each
+metric and `bench/gate/baseline-<machine-class>.json` the accepted ones, and the `bench-gate` job of
+[build.yml](.github/workflows/build.yml) benches the packaged binaries of every pull request. A
+change that makes search slower, the index fatter, or the window leak does not merge. If a number
+moved because it *should* have — you made it faster, or the feature legitimately costs a little more
+— re-baseline it in the same pull request with `--merge` and say in the description why: the diff of
+`bench/gate/` is what review reads to see what the change promised. BENCHMARKS.md, "The benchmark
+gate", has the budgets, the failure modes and the commands.
 
 For the **SSH checks**, a throwaway server is enough: an `ubuntu:22.04` container with
 `openssh-server`, a test key in `/root/.ssh/authorized_keys`, port 22 published on

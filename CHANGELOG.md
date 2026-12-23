@@ -10,6 +10,29 @@ Current release notes and downloads live in
 
 ### Added
 
+- **A benchmark that can block a merge**: `verilume-bench FILE --json RUN.json` writes a run's
+  numbers as one JSON object, `verilume-bench --merge BASELINE RUN...` reduces several runs to the
+  median that gets committed, and `verilume-bench --gate BASELINE THRESHOLDS RUN...` judges them
+  against a committed budget. Three things fail it rather than one: a number past its budget, a
+  number the baseline reports that a run stops reporting, and a reported number nobody gave a budget
+  to — so a limit cannot be dodged by disappearing. The median of three to four runs is what is
+  judged, because the worst run on a shared machine blames the code for a noisy neighbour and the
+  best hides a real slowdown. `verilume --bench-ui FILE --bench-json RUN.json` reports the same
+  shape for the window: first frame, worker start, and the average, 99th percentile and worst frame
+  while indexing and while idle. The budgets live in `bench/gate/thresholds.json` and the accepted
+  numbers in `bench/gate/baseline-<machine-class>.json`; every pull request is judged by a
+  `bench-gate` job that benches the binaries the build packaged, and the weekly run judges the
+  published ones on all four platforms. See [BENCHMARKS.md](BENCHMARKS.md), "The benchmark gate".
+- **Memory a Mac reports in bytes**: the program's own private memory and its lifetime peak come
+  from the same record Activity Monitor and the jetsam limit use, so `verilume-bench` prints a real
+  number there instead of `n/a` and a memory budget can hold on macOS as it does on Windows and
+  Linux. Resident size is not used, since it counts the file cache a mapped file pulls in and turns
+  every large open into what looks like a leak.
+- **A JSONL corpus to bench**: `gen-testfiles --only jsonl-1g` writes a gigabyte of service-log
+  records — `ts`, `level`, `svc`, `pod`, `req_id`, `latency_ms`, `bytes`, `msg`, one JSON object per
+  line, about one line in 4096 multi-byte — from a fixed seed, so the file is the same bytes on any
+  machine and `jsonl-1g.jsonl` is the head of `jsonl-10g.jsonl`. Log-shaped text was measured
+  before; structured logs, which is what most people actually open, were not.
 - **An index that keeps up with the folder**: `workspace refresh INDEX` updates a workspace
   manifest in place and prints the paths that moved — added, removed, changed — while everything
   that still agrees is counted, not listed. The new manifest is built beside the old one and

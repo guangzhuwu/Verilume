@@ -2,11 +2,16 @@ name: bench
 
 # Runs the core benchmarks of BENCHMARKS.md (verilume-bench, no window) with the published release
 # binaries on GitHub-hosted runners: Linux x64, macOS arm64, macOS x64 (Intel) and Windows x64.
-# Started by hand from the Actions tab; the reports are uploaded as artifacts and copied into
-# bench/<date>-ci/<platform>/. Runners are shared virtual machines with little memory and disk,
-# so their numbers vary between runs and are lower than a desktop's: BENCHMARKS.md keeps them
-# apart from the desktop run. The GUI benchmark needs a real display and GPU and is not run here.
+# Started by hand from the Actions tab or once a week; the reports are uploaded as artifacts and
+# copied into bench/<date>-ci/<platform>/. Runners are shared virtual machines with little memory
+# and disk, so their numbers vary between runs and are lower than a desktop's: BENCHMARKS.md keeps
+# them apart from the desktop run. The GUI benchmark needs a real display and GPU and is not run
+# here. The median of the cached runs is judged against bench/gate/baseline-<platform>.json and
+# bench/gate/thresholds.json, so a run that no longer holds its budget fails the job: that is what
+# stops a slower build from being published (see BENCHMARKS.md, "The benchmark gate").
 on:
+  schedule:
+    - cron: "30 4 * * 2" # Tuesday 04:30 UTC
   workflow_dispatch:
     inputs:
       tag:
@@ -22,6 +27,12 @@ on:
         type: choice
         options: [all, cached]
         default: all
+      gate:
+        description: "on: a run that breaks its budget fails; off: report only (new machine class)"
+        required: false
+        type: choice
+        options: [on, off]
+        default: "on"
 
 permissions:
   contents: read
@@ -45,12 +56,25 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Download the release binaries
+      - name: Resolve the release
         run: |
           tag="${{ inputs.tag }}"
           [ -n "$tag" ] || tag="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
           echo "TAG=$tag" >> "$GITHUB_ENV"
-          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "${{ matrix.asset }}" -D dl
+
+      # The budgets come from the release being benched, so a run is judged by the rules that ship
+      # with the code it measures. Only the gate directory is fetched.
+      - name: Read the gate budgets
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          sparse-checkout: |
+            bench/gate
+          sparse-checkout-cone-mode: false
+
+      - name: Download the release binaries
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "${{ matrix.asset }}" -D dl
           cd dl
           case "${{ matrix.asset }}" in
             # The Windows runner's Git Bash has had no unzip since December 2026; Windows' own
@@ -95,13 +119,15 @@ jobs:
             "$BIN/gen-testfiles" --out testdata --only random-lines-1g
             exit 0
           fi
-          "$BIN/gen-testfiles" --out testdata --only random-lines-1g,single-line-2g,short-lines-100m,utf16le,cp1251
+          "$BIN/gen-testfiles" --out testdata \
+            --only random-lines-1g,jsonl-1g,single-line-2g,short-lines-100m,utf16le,cp1251
           free_gb=$(df -Pk testdata | awk 'NR == 2 { print int($4 / 1048576) }')
           echo "free disk after the small files: ${free_gb} GB" | tee -a out/machine.txt
-          if [ "$free_gb" -ge 20 ]; then
-            "$BIN/gen-testfiles" --out testdata --only random-lines-10g
+          # Two 10 GB files, and Replace All wants room for a copy of the 1 GB one.
+          if [ "$free_gb" -ge 30 ]; then
+            "$BIN/gen-testfiles" --out testdata --only random-lines-10g,jsonl-10g
           else
-            echo "random-lines-10g.txt: skipped, not enough disk" | tee -a out/machine.txt
+            echo "the 10 GB files: skipped, not enough disk" | tee -a out/machine.txt
           fi
 
       # As scripts/bench.sh, but without Replace All on 10 GB (it would write another 10 GB).
@@ -109,29 +135,63 @@ jobs:
         if: inputs.set != 'cached'
         run: |
           for run in $(seq 1 "${{ inputs.runs || '3' }}"); do
-            for f in random-lines-1g.txt single-line-2g.txt short-lines-100m.txt utf16le.txt cp1251.txt; do
-              "$BIN/verilume-bench" "testdata/$f" > "out/core-$f-run$run.txt"
+            for f in random-lines-1g.txt jsonl-1g.jsonl single-line-2g.txt short-lines-100m.txt \
+              utf16le.txt cp1251.txt; do
+              "$BIN/verilume-bench" "testdata/$f" --json "out/core-$f-run$run.json" \
+                > "out/core-$f-run$run.txt"
             done
-            if [ -f testdata/random-lines-10g.txt ]; then
-              "$BIN/verilume-bench" testdata/random-lines-10g.txt --no-replace > "out/core-random-lines-10g.txt-run$run.txt"
-            fi
+            for big in random-lines-10g.txt jsonl-10g.jsonl; do
+              if [ -f "testdata/$big" ]; then
+                "$BIN/verilume-bench" "testdata/$big" --no-replace \
+                  --json "out/core-$big-run$run.json" > "out/core-$big-run$run.txt"
+              fi
+            done
           done
           tail -n +1 out/*.txt
 
       # The same 1 GB file again and again: the first run reads it into the file cache (16 GB of
       # memory on Linux and Windows), the others measure the program and not the runner's disk,
-      # which the 10 GB file keeps evicting the other files from in the step above. The I/O test
-      # gives the cached read speed of the runner itself (pread or ReadFile, mmap views).
+      # which the 10 GB file keeps evicting the other files from in the step above. The judged runs
+      # include Replace All, because its throughput and peak memory are the numbers a release moves
+      # most often. The I/O test gives the cached read speed of the runner itself (pread or
+      # ReadFile, mmap views).
       - name: Cached file
         run: |
           f=testdata/random-lines-1g.txt
+          free_mb=$(df -Pk testdata | awk 'NR == 2 { print int($4 / 1024) }')
+          if [ "$free_mb" -lt 4096 ]; then
+            echo "::error::only ${free_mb} MB free: Replace All writes a 1 GB copy beside the file"
+            exit 1
+          fi
           "$BIN/verilume-bench" "$f" --no-replace > out/cached-warmup.txt
           for run in $(seq 1 "${{ inputs.runs || '3' }}"); do
-            "$BIN/verilume-bench" "$f" --no-replace > "out/cached-run$run.txt"
+            "$BIN/verilume-bench" "$f" --json "out/cached-run$run.json" > "out/cached-run$run.txt"
           done
-          BIGTEXT_IO_TEST=1 "$BIN/verilume-bench" "$f" > out/cached-io.txt
-          grep -H -E '^(index|literal|regex)' out/cached-*.txt
+          VERILUME_IO_TEST=1 "$BIN/verilume-bench" "$f" > out/cached-io.txt
+          grep -H -E '^(index|literal|regex|replace)' out/cached-*.txt
           cat out/cached-io.txt
+
+      # The median of the judged runs against the committed budget: a slowdown fails, a number that
+      # stopped being reported fails, and a reported number nobody gave a budget to fails, so no
+      # limit can be dodged by disappearing. A machine class with no baseline yet has to be
+      # bootstrapped by hand, and says so instead of passing.
+      - name: Gate
+        env:
+          GATE: ${{ inputs.gate }}
+          PLATFORM: ${{ matrix.name }}
+        run: |
+          base=bench/gate/baseline-${PLATFORM}.json
+          "$BIN/verilume-bench" --merge out/gate-median.json out/cached-run*.json
+          if [ ! -f "$base" ]; then
+            if [ "$GATE" = off ]; then
+              echo "gate=off and no baseline for ${PLATFORM}: commit out/gate-median.json as $base"
+              exit 0
+            fi
+            echo "::error::no committed baseline $base"
+            echo "Run this workflow once with gate=off, then commit out/gate-median.json to $base."
+            exit 1
+          fi
+          "$BIN/verilume-bench" --gate "$base" bench/gate/thresholds.json out/cached-run*.json
 
       - uses: actions/upload-artifact@v7
         if: always()

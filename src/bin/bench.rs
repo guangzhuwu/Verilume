@@ -2,16 +2,21 @@
 //!
 //! ```text
 //! verilume-bench FILE [--literal TEXT]... [--regex RE]... [--replace FROM=TO]
-//! [--chunked] [--no-replace]
+//! [--chunked] [--no-replace] [--json OUT]
+//! verilume-bench --gate BASELINE_JSON THRESHOLDS_JSON CURRENT_JSON...
+//! verilume-bench --merge BASELINE_JSON CURRENT_JSON...
 //! ```
 //! Measures open + detection, first screen layout, go-to before/after indexing, index
-//! throughput and memory, literal/regex search throughput and streaming replace-all
-//! throughput with peak private memory.
+//! throughput and memory, literal/regex search throughput with peak private memory.
+//! `--json` writes the same numbers as an object the gate can read; `--gate` compares runs against
+//! a committed baseline and a budget file and exits non-zero when they no longer hold it;
+//! `--merge` writes the median of runs as the baseline the gate judges the next change against.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use verilume::bench_report;
 use verilume::encoding;
 use verilume::file::{OpenMode, Source};
 use verilume::index::{self, LineIndex};
@@ -30,6 +35,101 @@ fn mem() -> String {
     sysinfo::private_bytes()
         .map(human_bytes)
         .unwrap_or_else(|| "n/a".into())
+}
+
+/// Private memory as a number, for the report the gate reads.
+fn mem_bytes() -> u64 {
+    sysinfo::private_bytes().unwrap_or(0)
+}
+
+/// Reads the reports of several runs, or nothing when one of them cannot be read: a gate that
+/// judged four of five runs would quietly pass on the missing fifth.
+fn read_runs(runs: &[std::path::PathBuf]) -> Option<Vec<serde_json::Value>> {
+    let mut out = Vec::with_capacity(runs.len());
+    for p in runs {
+        match std::fs::read_to_string(p)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+        {
+            Some(v) => out.push(v),
+            None => {
+                eprintln!("could not read the run {p:?}");
+                return None;
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Writes the middle of several runs as a baseline file. The same median the gate judges with, so
+/// re-baselining records the number that was actually judged rather than a best run someone hoped
+/// for. Returns 0 when written, 2 when there is nothing to merge or the file cannot be written.
+fn merge_out(out: &std::path::Path, runs: &[std::path::PathBuf]) -> i32 {
+    let Some(jsons) = read_runs(runs) else {
+        return 2;
+    };
+    if jsons.is_empty() {
+        eprintln!("merge: no run to merge");
+        return 2;
+    }
+    let text = match serde_json::to_string_pretty(&bench_report::median(&jsons)) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("merge: {e}");
+            return 2;
+        }
+    };
+    match std::fs::write(out, format!("{text}\n")) {
+        Ok(()) => {
+            println!("{}: the median of {} runs", out.display(), jsons.len());
+            0
+        }
+        Err(e) => {
+            eprintln!("merge: cannot write {out:?}: {e}");
+            2
+        }
+    }
+}
+
+/// Compares a set of runs with the committed baseline and prints what no longer holds: the median
+/// of the runs is what gets judged, because one run on a shared runner is a coin flip. 0 for a run
+/// inside its budget, 1 for a regression, 2 for a file that could not be read.
+fn gate_check(base: &std::path::Path, rules: &std::path::Path, runs: &[std::path::PathBuf]) -> i32 {
+    let read = |p: &std::path::Path| -> Option<serde_json::Value> {
+        let text = std::fs::read_to_string(p).ok()?;
+        serde_json::from_str(&text).ok()
+    };
+    let Some(b) = read(base) else {
+        eprintln!("gate: could not read the baseline {base:?}");
+        return 2;
+    };
+    let Some(r) = read(rules) else {
+        eprintln!("gate: could not read the budget {rules:?}");
+        return 2;
+    };
+    let Some(jsons) = read_runs(runs) else {
+        eprintln!("gate: could not read a run");
+        return 2;
+    };
+    if jsons.is_empty() {
+        eprintln!("gate: no run to judge");
+        return 2;
+    }
+    let cur = bench_report::median(&jsons);
+    let problems = bench_report::check(&b, &cur, &r);
+    for p in &problems {
+        println!("{p}");
+    }
+    match problems.len() {
+        0 => {
+            println!("within budget ({} runs, median judged)", jsons.len());
+            0
+        }
+        n => {
+            eprintln!("{n} benchmark regressions against {base:?}");
+            1
+        }
+    }
 }
 
 struct Rng(u64);
@@ -81,12 +181,15 @@ fn goto_bench(buf: &TextBuf, n: usize, max_line: u64, seed: u64) -> (f64, f64, b
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let mut file = None;
+    let mut paths: Vec<PathBuf> = Vec::new();
     let mut literals = Vec::new();
     let mut regexes = Vec::new();
     let mut replace: Option<(String, String)> = None;
     let mut mode = OpenMode::Auto;
     let mut do_replace = true;
+    let mut json_out: Option<PathBuf> = None;
+    let mut gate = false;
+    let mut merge = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--literal" => literals.push(args.next().expect("--literal TEXT")),
@@ -98,10 +201,38 @@ fn main() {
             }
             "--chunked" => mode = OpenMode::Chunked,
             "--no-replace" => do_replace = false,
-            _ => file = Some(PathBuf::from(a)),
+            "--json" => json_out = Some(PathBuf::from(args.next().expect("--json OUT"))),
+            "--gate" => gate = true,
+            "--merge" => merge = true,
+            _ => paths.push(PathBuf::from(a)),
         }
     }
-    let file = file.expect("usage: verilume-bench FILE [--literal T] [--regex R] [--replace A=B]");
+    if gate {
+        if paths.len() < 3 {
+            panic!("usage: verilume-bench --gate BASELINE THRESHOLDS CURRENT...");
+        }
+        let (base, rest) = paths.split_first().expect("checked above");
+        let (rules, runs) = rest.split_first().expect("checked above");
+        std::process::exit(gate_check(base, rules, runs));
+    }
+    if merge {
+        if paths.len() < 2 {
+            panic!("usage: verilume-bench --merge BASELINE CURRENT...");
+        }
+        let (out, runs) = paths.split_first().expect("checked above");
+        std::process::exit(merge_out(out, runs));
+    }
+    let file = paths.first().cloned().expect(
+        "usage: verilume-bench FILE [--literal T] [--regex R] [--replace A=B] [--json OUT]",
+    );
+    // The numbers the gate reads, collected beside the prose so a report and its JSON cannot
+    // drift apart.
+    let mut mm: Vec<(String, f64)> = Vec::new();
+    macro_rules! metric {
+        ($n:expr, $v:expr) => {
+            mm.push((String::from($n), $v as f64))
+        };
+    }
     if verilume::env_var("IO_TEST").is_some() {
         io_test(&file);
         return;
@@ -150,6 +281,8 @@ fn main() {
     let n = src.len().min(1 << 20);
     let det = encoding::detect(&src.read(0..n).unwrap(), n == src.len());
     let open_ms = ms(t.elapsed());
+    metric!("open_ms", open_ms);
+    metric!("memory_open_bytes", mem_bytes());
     println!(
         "private memory right after open (mapping created, nothing read): {}",
         mem()
@@ -170,16 +303,20 @@ fn main() {
     buf.blocking = true;
     let t = Instant::now();
     let chars = first_screen(&buf, 0, 60);
+    let fs = ms(t.elapsed());
     println!(
-        "first screen (60 rows, {chars} chars): {:.3} ms  => open-to-first-screen {:.2} ms",
-        ms(t.elapsed()),
-        open_ms + ms(t.elapsed())
+        "first screen (60 rows, {chars} chars): {fs:.3} ms  => open-to-first-screen {:.2} ms",
+        open_ms + fs
     );
+    metric!("first_screen_ms", fs);
+    metric!("open_to_first_screen_ms", open_ms + fs);
 
     // 3. Go-to before indexing (estimated positions).
     let est_lines = (src.len() as f64 / 120.0) as u64;
     let (avg, worst, _) = goto_bench(&buf, 200, est_lines, 1);
     println!("go-to line before indexing (estimate + layout of 50 rows): avg {avg:.3} ms, max {worst:.3} ms");
+    metric!("goto_before_avg_ms", avg);
+    metric!("goto_before_max_ms", worst);
 
     // 4. Index.
     let t = Instant::now();
@@ -196,15 +333,29 @@ fn main() {
     let mut buf = TextBuf::new(src.clone(), idx.clone(), det.codec);
     buf.blocking = true;
     println!("private memory with file open + index: {}", mem());
+    metric!("index_s", it.as_secs_f64());
+    metric!(
+        "index_mb_s",
+        src.len() as f64 / 1048576.0 / it.as_secs_f64().max(1e-9)
+    );
+    metric!("index_lines", idx.total_lines().unwrap_or(0));
+    metric!("index_memory_bytes", idx.memory_bytes());
+    metric!(
+        "index_pct_of_file",
+        idx.memory_bytes() as f64 * 100.0 / src.len().max(1) as f64
+    );
+    metric!("memory_indexed_bytes", mem_bytes());
 
     // 5. Go-to after indexing.
     let lines = idx.total_lines().unwrap_or(1);
     let (avg, worst, exact) = goto_bench(&buf, 2000, lines, 2);
     println!("go-to line after indexing (exact={exact}, + layout of 50 rows): avg {avg:.3} ms, max {worst:.3} ms");
+    metric!("goto_after_avg_ms", avg);
+    metric!("goto_after_max_ms", worst);
 
     // 6/7. Search throughput.
     let threads = search::search_threads(&buf, &(0..buf.len()));
-    let run = |q: &Query, label: &str| {
+    let mut search_mb_s = |q: &Query, label: &str, key: &str| {
         let m = Matcher::new(q, det.codec).expect("pattern");
         let t = Instant::now();
         let mut count = 0u64;
@@ -226,27 +377,34 @@ fn main() {
             },
             if threads == 1 { "" } else { "s" }
         );
+        mm.push((
+            format!("{key}_mb_s"),
+            buf.len() as f64 / 1048576.0 / s.max(1e-9),
+        ));
     };
-    for l in &literals {
-        run(
+    for (i, l) in literals.iter().enumerate() {
+        let key = format!("literal{}", i + 1);
+        search_mb_s(
             &Query {
                 pattern: l.clone(),
                 case_sensitive: true,
                 ..Default::default()
             },
             "literal",
+            &key,
         );
-        run(
+        search_mb_s(
             &Query {
                 pattern: l.clone(),
                 case_sensitive: false,
                 ..Default::default()
             },
             "literal (ignore case)",
+            &format!("{key}_icase"),
         );
     }
-    for r in &regexes {
-        run(
+    for (i, r) in regexes.iter().enumerate() {
+        search_mb_s(
             &Query {
                 pattern: r.clone(),
                 regex: true,
@@ -254,6 +412,7 @@ fn main() {
                 ..Default::default()
             },
             "regex",
+            &format!("regex{}", i + 1),
         );
     }
 
@@ -310,11 +469,25 @@ fn main() {
                     human_bytes(peak.load(std::sync::atomic::Ordering::Relaxed))
                 );
                 let _ = std::fs::remove_file(temp);
+                metric!("replace_s", s);
+                metric!("replace_mb_s", buf.len() as f64 / 1048576.0 / s.max(1e-9));
+                metric!("replace_bytes_out", stats.bytes_out);
+                metric!("replace_memory_before_bytes", before);
+                metric!(
+                    "replace_peak_bytes",
+                    peak.load(std::sync::atomic::Ordering::Relaxed)
+                );
             }
             Err(e) => println!("replace failed: {e}"),
         }
     }
     println!("private memory at end (file open, idle): {}", mem());
+    metric!("idle_bytes", mem_bytes());
+    if let Some(out) = json_out {
+        let text = bench_report::run_json(&mm, &file.display().to_string(), src.len());
+        std::fs::write(&out, text).expect("write the json report");
+        println!("json: {}", out.display());
+    }
 }
 
 /// Compares ways of streaming a cached file: pread into a reused buffer vs fresh mmap views.

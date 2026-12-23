@@ -64,8 +64,26 @@ pub struct BenchUi {
     index_time: Option<Duration>,
     index_mem: usize,
     pub screenshot: Option<PathBuf>,
+    /// Where to also write the run as JSON the benchmark gate reads (`--bench-json`); the report
+    /// stays the readable one. Frame time and idle memory only exist here, so this is what lets a
+    /// GUI regression block a merge.
+    pub json: Option<PathBuf>,
     pub scenario: Scenario,
     t_phase: Option<Instant>,
+}
+
+/// The average, p99 and max of a set of frame times, as three named numbers.
+fn frame_stats(mm: &mut Vec<(String, f64)>, key: &str, v: &[f32]) {
+    if v.is_empty() {
+        return;
+    }
+    let mut s = v.to_vec();
+    s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let avg = s.iter().sum::<f32>() as f64 / s.len() as f64;
+    let p99 = s[((s.len() as f32 * 0.99) as usize).min(s.len() - 1)] as f64;
+    mm.push((format!("{key}_avg_ms"), avg));
+    mm.push((format!("{key}_p99_ms"), p99));
+    mm.push((format!("{key}_max_ms"), s[s.len() - 1] as f64));
 }
 
 fn stats(v: &[f32]) -> String {
@@ -106,6 +124,7 @@ impl BenchUi {
             index_time: None,
             index_mem: 0,
             screenshot: None,
+            json: None,
             scenario: Scenario::Scroll,
             t_phase: None,
         }
@@ -429,6 +448,33 @@ impl BenchUi {
         }
         s.push_str(&self.log);
         let _ = std::fs::write(&self.report, s);
+        if let Some(out) = &self.json {
+            let mut mm: Vec<(String, f64)> = Vec::new();
+            if let Some(f) = app.first_frame {
+                mm.push(("startup_first_frame_ms".into(), f.as_secs_f64() * 1e3));
+            }
+            if let Some(fp) = self.first_paint {
+                mm.push(("first_paint_ms".into(), fp.as_secs_f64() * 1e3));
+            }
+            frame_stats(&mut mm, "goto_before", &self.goto_pre);
+            frame_stats(&mut mm, "scroll_indexing", &self.scroll_indexing);
+            frame_stats(&mut mm, "goto_after", &self.goto_post);
+            frame_stats(&mut mm, "scroll_idle", &self.scroll_idle);
+            if let Some(t) = self.index_time {
+                mm.push(("index_s".into(), t.as_secs_f64()));
+                mm.push(("index_memory_bytes".into(), self.index_mem as f64));
+            }
+            if let Some(o) = self.open_worker {
+                mm.push(("open_worker_ms".into(), o.as_secs_f64() * 1e3));
+            }
+            if let Some(m) = self.idle_mem {
+                mm.push(("idle_bytes".into(), m as f64));
+            }
+            let size = d.map(|d| d.buf.len()).unwrap_or(0);
+            let text =
+                verilume::bench_report::run_json(&mm, &self.file.display().to_string(), size);
+            let _ = std::fs::write(out, text);
+        }
     }
 }
 

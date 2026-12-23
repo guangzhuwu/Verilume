@@ -163,6 +163,57 @@ jobs:
             dist/*setup*.exe
           if-no-files-found: error
 
+  # The numbers a change moves, judged against the budget in bench/gate: a slower build or a bigger
+  # footprint fails the pull request instead of surfacing a release later. It runs the binaries the
+  # job above packaged, so nothing is built twice. BENCHMARKS.md, "The benchmark gate".
+  bench-gate:
+    name: bench-gate
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: verilume-linux-x64
+          path: pkg
+
+      # Only the budgets are needed here, and they are read from the branch being merged.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            bench/gate
+          sparse-checkout-cone-mode: false
+
+      - name: Bench
+        run: |
+          bin=pkg/verilume-linux-x64
+          mkdir -p out
+          "$bin/gen-testfiles" --out testdata --only random-lines-1g
+          f=testdata/random-lines-1g.txt
+          "$bin/verilume-bench" "$f" --no-replace > out/warmup.txt
+          for run in 1 2 3; do
+            "$bin/verilume-bench" "$f" --json "out/run$run.json" > "out/run$run.txt"
+          done
+          "$bin/verilume-bench" --merge out/gate-median.json out/run1.json out/run2.json \
+            out/run3.json
+
+      - name: Gate
+        run: |
+          bin=pkg/verilume-linux-x64
+          base=bench/gate/baseline-linux-x64.json
+          if [ ! -f "$base" ]; then
+            echo "::error::no committed baseline $base"
+            echo "Commit this job's out/gate-median.json to $base once; the gate judges after."
+            exit 1
+          fi
+          "$bin/verilume-bench" --gate "$base" bench/gate/thresholds.json out/run1.json \
+            out/run2.json out/run3.json
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-gate
+          path: out
+
   # The VS Code extension (packaging/vscode): its tests and the .vsix, which the release carries.
   vscode:
     name: vscode-extension

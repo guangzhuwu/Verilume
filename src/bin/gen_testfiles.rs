@@ -3,10 +3,11 @@
 //! ```text
 //! gen-testfiles [--out DIR] [--only a,b,...] [--skip-big] [--force]
 //! ```
-//! Files: random-lines-1g.txt, random-lines-10g.txt, single-line-2g.txt, utf16le.txt,
-//! cp1251.txt, binary.bin, mixed-eol.txt, short-lines-100m.txt and a handful of small edge cases;
-//! random-lines-50g.txt only with `--only random-lines-50g`. Every file comes from a fixed seed,
-//! so the same command makes the same bytes on any machine.
+//! Files: random-lines-1g.txt, random-lines-10g.txt, jsonl-1g.jsonl, jsonl-10g.jsonl,
+//! single-line-2g.txt, utf16le.txt, cp1251.txt, binary.bin, mixed-eol.txt, short-lines-100m.txt
+//! and a handful of small edge cases; random-lines-50g.txt and jsonl-50g.jsonl come only with
+//! `--only random-lines-50g` and `--only jsonl-50g`. Every file comes from a fixed seed, so the
+//! same command makes the same bytes on any machine.
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -101,6 +102,25 @@ const RU_WORDS: &[&str] = &[
     "текст",
 ];
 
+// The JSONL corpus: one fixed seed for every size, so jsonl-1g.jsonl is the head of jsonl-10g.
+const JSONL_SEED: u64 = 0x20_26_11_03;
+const SVCS: &[&str] = &["gateway", "auth", "billing", "search", "cart", "mailer"];
+// MSGS[0] carries both words the default bench patterns look for.
+const MSGS: &[&str] = &[
+    "upstream timeout while waiting for connection",
+    "connection reset by peer during response write",
+    "cache miss, reading from the primary shard",
+    "retry scheduled after the backoff window",
+    "request served from the edge cache",
+    "checksum mismatch while streaming payload",
+    "worker queue depth above the soft limit",
+];
+// About one line in 4096 (0.02%) keeps a multi-byte message for the codec path.
+const MSGS_UTF8: &[&str] = &[
+    "超时：等待上游连接时被对端重置",
+    "соединение сброшено до конца ответа",
+];
+
 fn write_until(path: &Path, target: u64, mut fill: impl FnMut(&mut Vec<u8>)) -> io::Result<u64> {
     let mut w = BufWriter::with_capacity(8 * MIB as usize, File::create(path)?);
     let mut buf = Vec::with_capacity(9 * MIB as usize);
@@ -145,6 +165,101 @@ fn gen_random_lines(path: &Path, size: u64) -> io::Result<u64> {
     let mut rng = Rng(size);
     let mut line_no = 0;
     write_until(path, size, |b| log_line(&mut rng, &mut line_no, b, b"\n"))
+}
+
+/// The wall clock of a JSONL record, started at 2026-11-03T00:00:00.000Z and moved forward a
+/// fraction of a second per line. Calendar fields are carried, not derived, so a line costs no
+/// walk over the months even in the 50 GB file.
+struct Clock {
+    year: u32,
+    month: u32,
+    day: u32,
+    day_ms: u64,
+}
+
+impl Clock {
+    fn new() -> Self {
+        Clock {
+            year: 2026,
+            month: 11,
+            day: 3,
+            day_ms: 0,
+        }
+    }
+
+    fn tick(&mut self, add_ms: u64) {
+        self.day_ms += add_ms;
+        while self.day_ms >= 86_400_000 {
+            self.day_ms -= 86_400_000;
+            self.day += 1;
+            if self.day > days_in(self.month, self.year) {
+                self.day = 1;
+                self.month += 1;
+                if self.month > 12 {
+                    self.month = 1;
+                    self.year += 1;
+                }
+            }
+        }
+    }
+}
+
+fn days_in(month: u32, year: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        _ => {
+            if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) {
+                29
+            } else {
+                28
+            }
+        }
+    }
+}
+
+/// One record, ~150-200 bytes, with the keys in the order the tooling reads them.
+fn jsonl_line(rng: &mut Rng, clock: &mut Clock, buf: &mut Vec<u8>) {
+    clock.tick(120 + rng.below(900));
+    let svc = SVCS[rng.below(SVCS.len() as u64) as usize];
+    let level = match rng.below(100) {
+        0..=77 => "INFO",
+        78..=85 => "WARN",
+        86..=92 => "ERROR",
+        93..=97 => "DEBUG",
+        _ => "TRACE",
+    };
+    let msg = if rng.below(4096) == 0 {
+        MSGS_UTF8[rng.below(MSGS_UTF8.len() as u64) as usize]
+    } else {
+        MSGS[rng.below(MSGS.len() as u64) as usize]
+    };
+    let req = rng.below(1 << 32);
+    let pod = rng.below(1 << 12);
+    let latency = if rng.below(20) == 0 {
+        1_000 + rng.below(4_000)
+    } else {
+        1 + rng.below(900)
+    };
+    let bytes = 200 + rng.below(65_000);
+    let (year, month, day) = (clock.year, clock.month, clock.day);
+    let hh = clock.day_ms / 3_600_000;
+    let mi = (clock.day_ms / 60_000) % 60;
+    let se = (clock.day_ms / 1_000) % 60;
+    let ml = clock.day_ms % 1_000;
+    let _ = writeln!(
+        buf,
+        "{{\"ts\":\"{year}-{month:02}-{day:02}T{hh:02}:{mi:02}:{se:02}.{ml:03}Z\",\
+         \"level\":\"{level}\",\"svc\":\"{svc}\",\"pod\":\"{svc}-{pod:03x}\",\
+         \"req_id\":\"{req:08x}\",\"latency_ms\":{latency},\"bytes\":{bytes},\
+         \"msg\":\"{msg}\"}}"
+    );
+}
+
+fn gen_jsonl(path: &Path, size: u64) -> io::Result<u64> {
+    let mut rng = Rng(JSONL_SEED);
+    let mut clock = Clock::new();
+    write_until(path, size, |b| jsonl_line(&mut rng, &mut clock, b))
 }
 
 fn gen_single_line(path: &Path, size: u64) -> io::Result<u64> {
@@ -317,6 +432,7 @@ fn main() -> io::Result<()> {
     type Gen = fn(&Path, u64) -> io::Result<u64>;
     let mut jobs: Vec<(&str, u64, Gen, bool)> = vec![
         ("random-lines-1g.txt", GIB, gen_random_lines, false),
+        ("jsonl-1g.jsonl", GIB, gen_jsonl, false),
         ("single-line-2g.txt", 2 * GIB, gen_single_line, true),
         ("utf16le.txt", 64 * MIB, gen_utf16le, false),
         ("cp1251.txt", 64 * MIB, gen_cp1251, false),
@@ -324,16 +440,21 @@ fn main() -> io::Result<()> {
         ("mixed-eol.txt", 64 * MIB, gen_mixed_eol, false),
         ("short-lines-100m.txt", 100_000_000, gen_short_lines, false),
         ("random-lines-10g.txt", 10 * GIB, gen_random_lines, true),
+        ("jsonl-10g.jsonl", 10 * GIB, gen_jsonl, true),
     ];
-    // The 50 GB file of BENCHMARKS.md is made only when asked for by name
-    // (`--only random-lines-50g`), so a plain run does not fill the disk.
+    // The 50 GB files of BENCHMARKS.md are made only when asked for by name
+    // (`--only random-lines-50g`, `--only jsonl-50g`), so a plain run does not fill the disk.
     const HUGE: &str = "random-lines-50g.txt";
+    const HUGE_JSONL: &str = "jsonl-50g.jsonl";
     if only
         .iter()
         .flatten()
         .any(|o| o.starts_with("random-lines-50g"))
     {
         jobs.push((HUGE, 50 * GIB, gen_random_lines, true));
+    }
+    if only.iter().flatten().any(|o| o.starts_with("jsonl-50g")) {
+        jobs.push((HUGE_JSONL, 50 * GIB, gen_jsonl, true));
     }
     for (name, size, f, big) in jobs {
         if let Some(only) = &only {
@@ -361,4 +482,120 @@ fn main() -> io::Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEYS: &[&str] = &[
+        "ts",
+        "level",
+        "svc",
+        "pod",
+        "req_id",
+        "latency_ms",
+        "bytes",
+        "msg",
+    ];
+
+    /// A scratch dir under `data/tmp`, gone when the test that made it returns.
+    fn scratch() -> tempfile::TempDir {
+        std::fs::create_dir_all("data/tmp").expect("data/tmp");
+        tempfile::TempDir::new_in("data/tmp").expect("temp dir under data/tmp")
+    }
+
+    /// The same entry point the job table uses, on a size of a few hundred KB at most.
+    fn make(dir: &Path, name: &str, want: u64) -> (PathBuf, u64) {
+        let path = dir.join(name);
+        let got = gen_jsonl(&path, want).expect("generate the fixture");
+        (path, got)
+    }
+
+    #[test]
+    fn jsonl_stops_within_one_line_of_the_size() {
+        let dir = scratch();
+        let want = 200 * 1024;
+        let (path, got) = make(dir.path(), "size.jsonl", want);
+        let text = std::fs::read_to_string(&path).expect("read the fixture back");
+        assert_eq!(text.len() as u64, got, "the return is the file size");
+        assert!(text.ends_with('\n'), "the last line is a line");
+        let last = text.lines().last().expect("at least one line").len() + 1;
+        assert!(
+            got >= want && got - want <= last as u64,
+            "wrote {got} bytes for a target of {want}, the last line is {last}"
+        );
+    }
+
+    #[test]
+    fn jsonl_lines_are_objects_with_the_keys_in_order() {
+        let dir = scratch();
+        let (path, _) = make(dir.path(), "shape.jsonl", 160 * 1024);
+        let text = std::fs::read_to_string(&path).expect("the fixture is utf-8");
+        let mut n = 0u64;
+        for line in text.lines() {
+            n += 1;
+            let value: serde_json::Value =
+                serde_json::from_str(line).unwrap_or_else(|e| panic!("line {n}: {e}"));
+            let obj = value.as_object().expect("every line is an object");
+            assert_eq!(obj.len(), KEYS.len(), "line {n} carries extra keys");
+            for key in KEYS {
+                assert!(obj.contains_key(*key), "line {n} has no {key}");
+                assert!(!obj[*key].is_null(), "line {n} has a null {key}");
+            }
+            assert!(obj["ts"].is_string(), "ts of line {n} is not text");
+            assert!(obj["msg"].is_string(), "msg of line {n} is not text");
+            assert!(obj["latency_ms"].is_number(), "latency_ms of line {n}");
+            assert!(obj["bytes"].is_number(), "bytes of line {n}");
+            assert!(
+                line.starts_with("{\"ts\":\""),
+                "line {n} does not open with ts"
+            );
+            assert!(line.ends_with("\"}"), "line {n} does not close with msg");
+            // The order the generator promised: a map would sort the names, so scan the bytes.
+            let mut from = 0usize;
+            for key in KEYS {
+                let pat = format!("\"{key}\":");
+                let at = line[from..]
+                    .find(&pat)
+                    .unwrap_or_else(|| panic!("line {n} has {key} out of order"))
+                    + from;
+                from = at + pat.len();
+            }
+            assert!(
+                (120..=260).contains(&line.len()),
+                "line {n} is {} bytes",
+                line.len()
+            );
+        }
+        assert!(n > 200, "only {n} lines were generated");
+    }
+
+    #[test]
+    fn jsonl_same_size_writes_the_same_bytes() {
+        let dir = scratch();
+        let want = 96 * 1024;
+        let (a, an) = make(dir.path(), "a.jsonl", want);
+        let (b, bn) = make(dir.path(), "b.jsonl", want);
+        assert_eq!(an, bn, "the two runs reported different sizes");
+        assert_eq!(
+            std::fs::read(&a).expect("read a"),
+            std::fs::read(&b).expect("read b"),
+            "one seed must make one file"
+        );
+    }
+
+    #[test]
+    fn jsonl_lines_hold_the_bench_words() {
+        let dir = scratch();
+        let (path, _) = make(dir.path(), "words.jsonl", 96 * 1024);
+        let text = std::fs::read_to_string(&path).expect("the fixture is utf-8");
+        let hit = text
+            .lines()
+            .find(|l| l.contains("timeout") && l.contains("connection"));
+        assert!(
+            hit.is_some(),
+            "the default bench pattern finds no line with timeout and connection"
+        );
+    }
 }

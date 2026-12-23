@@ -1,5 +1,5 @@
-# Generates the benchmark corpus (~14 GB with the 10 GB file; -SkipBig for ~1.8 GB;
-# -Only random-lines-50g adds the 50 GB file of BENCHMARKS.md).
+# Generates the benchmark corpus (~25 GB with the two 10 GB files; -SkipBig for ~2.8 GB;
+# -Only random-lines-50g and -Only jsonl-50g add the 50 GB files of BENCHMARKS.md one at a time).
 param([string]$Out = "testdata", [switch]$SkipBig, [switch]$Force, [string]$Only = "")
 Set-Location (Join-Path $PSScriptRoot "..")
 $extra = @()

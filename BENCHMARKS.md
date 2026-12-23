@@ -1,12 +1,19 @@
 # Benchmarks
 
-How BigText's speed and memory numbers are measured, so that anyone can repeat them and check
+How Verilume's speed and memory numbers are measured, so that anyone can repeat them and check
 them. The numbers in the README's [Performance context](README.md#performance-context) section
 come from here.
 
-Latest run: **BigText 0.14.0 on Windows 11, 24 November 2026 (evening, PC idle), files in the OS
-cache.** Raw reports: [`bench/2026-11-24-windows/`](bench/2026-11-24-windows/). The run before it
-(0.12.0, 23 November) is in [Earlier runs](#earlier-runs).
+The tables below come from **BigText 0.14.0 on Windows 11, 24 November 2026 (evening, PC idle,
+files in the OS cache)** — BigText being the project Verilume forked from. They are kept because
+they are what the same corpus and tools measured on a desktop, and because a fork has to show what
+it started from. Raw reports: [`bench/2026-11-24-windows/`](bench/2026-11-24-windows/). The run
+before it (0.12.0, 23 November) is in [Earlier runs](#earlier-runs).
+
+Verilume's own numbers are dated where they are written: [The benchmark gate](#the-benchmark-gate)
+says which budgets the committed baselines hold, and
+[The JSONL corpus](#the-jsonl-corpus-0270-macos-arm64) carries the 0.27.0 macOS arm64 run of
+24 December 2026.
 
 ## Summary
 
@@ -83,6 +90,7 @@ any machine:
 ```
 scripts/gen-testfiles.sh                         # ~14 GB (Windows: scripts\gen-testfiles.ps1)
 scripts/gen-testfiles.sh --only random-lines-50g # the 50 GB file (-Only random-lines-50g)
+scripts/gen-testfiles.sh --only jsonl-50g         # the 50 GB JSONL file
 ```
 
 | File | Size | Lines | Content |
@@ -90,6 +98,9 @@ scripts/gen-testfiles.sh --only random-lines-50g # the 50 GB file (-Only random-
 | `random-lines-1g.txt` | 1 GiB | 9,069,553 | log-like lines: date, time, level, `id=`, random words |
 | `random-lines-10g.txt` | 10 GiB | 90,713,192 | the same, 10× |
 | `random-lines-50g.txt` | 50 GiB | 453,592,927 | the same, 50× |
+| `jsonl-1g.jsonl` | 1 GiB | 5,859,456 | JSON Lines log records, see [The JSONL corpus](#the-jsonl-corpus-0270-macos-arm64) |
+| `jsonl-10g.jsonl` | 10 GiB | 58,594,478 | the same, 10× |
+| `jsonl-50g.jsonl` | 50 GiB | — | only with `--only jsonl-50g`; not measured yet |
 | `single-line-2g.txt` | 2 GiB | 1 | one line of base64 with a marker in the middle |
 | `short-lines-100m.txt` | 466 MiB | 100,000,001 | very short lines |
 | `utf16le.txt` | 64 MiB | 690,320 | UTF-16 LE text |
@@ -125,17 +136,17 @@ measure it elsewhere, empty the cache before each run:
 - **Go to line** (`--bench-ui`): the frame that jumps to a pseudo-random line (fixed seed) and lays
   it out. Before the index is done the line's position is estimated, and corrected when the index
   arrives.
-- **Background line index** (`bigtext-bench`): the sparse index of the whole file, one 8-byte
+- **Background line index** (`verilume-bench`): the sparse index of the whole file, one 8-byte
   checkpoint per 64 KB, built in the background while the window stays usable. Since 0.14.0 a
   large local file is counted on up to 8 threads, in file order (`BIGTEXT_INDEX_THREADS=1` for
   one); network and removable drives keep one reader.
-- **Search** (`bigtext-bench`): one pass over the whole file counting every match, in bytes of the
+- **Search** (`verilume-bench`): one pass over the whole file counting every match, in bytes of the
   file per second. The file is searched in 16 MB windows; case-sensitive literal text uses
   `memchr::memmem` on the raw bytes, everything else the `regex` crate, with a 1 MB overlap between
   windows so a match on a window edge is not missed. Since 0.14.0 the windows of a local file
   over 64 MB are searched on up to 4 threads (`BIGTEXT_SEARCH_THREADS=1` for one), and each
   report line says how many; the chunked reading path stays on one thread.
-- **Replace All** (`bigtext-bench`): `timeout` → `TIMEOUT!` streamed into a new temporary file in
+- **Replace All** (`verilume-bench`): `timeout` → `TIMEOUT!` streamed into a new temporary file in
   the same folder, then fsync; wall time and the peak private memory sampled every 20 ms. The
   output is deleted afterwards.
 - **Private memory**: the process's private bytes (Windows commit charge). About 95 MB of the GUI
@@ -153,10 +164,96 @@ The GUI benchmark opens a window and takes the keyboard focus for about five min
 PC alone while it runs. One GUI run by hand:
 
 ```
-target/release/bigtext --bench-ui testdata/random-lines-10g.txt --report report.txt
-target/release/bigtext --bench-ui FILE --scenario "search:timeout connection" --report r.txt
-target/release/bigtext --bench-ui FILE --scenario close-search --report r.txt
+target/release/verilume --bench-ui testdata/random-lines-10g.txt --report report.txt
+target/release/verilume --bench-ui FILE --scenario "search:timeout connection" --report r.txt
+target/release/verilume --bench-ui FILE --scenario close-search --report r.txt
 ```
+
+## The benchmark gate
+
+A benchmark that only prints sentences cannot stop a merge. The bench binary therefore writes the
+same numbers as JSON and judges them:
+
+```
+verilume-bench FILE --json RUN.json          # one run as an object the gate reads
+verilume-bench --merge BASELINE RUN...       # the middle of several runs, as a baseline file
+verilume-bench --gate BASELINE THRESHOLDS RUN...   # judge the runs, exit non-zero on a regression
+```
+
+The **median of the runs** is what gets judged, because one run on a shared runner is a coin flip:
+the worst of three blames the code for a noisy neighbour and the best hides a real slowdown.
+`verilume --bench-ui FILE --report R --bench-json RUN.json` writes the GUI half of the same shape.
+
+Every judged set starts with a run nobody judges, to put the file in the OS cache. Without it the
+first run measures the disk: a cold pass over the 1 GB fixture indexes at about 5,400 MB/s where a
+cached one reaches 49,000, so a script that forgot the warmup reports a nine-fold "regression" in code
+that did not change.
+
+Three things break the gate, not only slowness: a metric that moves past its budget, a metric the
+baseline reports and a run stops reporting, and a metric a run reports that has no budget at all. A
+limit cannot be dodged by disappearing, nor by adding a cost nobody budgeted. A new metric
+with a rule passes once, because there is nothing to compare it with yet, and the next committed
+baseline judges it; a new metric without one fails on the run that introduced it.
+
+### Where the numbers live
+
+`bench/gate/thresholds.json` holds the budget of every metric; `bench/gate/baseline-<class>.json`
+holds the accepted numbers of one machine class. The classes are the four CI runners (`linux-x64`,
+`macos-arm64`, `macos-x64`, `windows-x64`) plus `desktop-macos-arm64` for a developer machine, whose
+files are named the same way and judged by the same budget file: the ratios are a class's own
+history, and the `max` and `min` entries are the ceilings the product promises however fast the box
+is. `baseline-desktop-macos-arm64.json` is the median of four runs of `random-lines-1g.txt` on an
+Apple M5 with 16 GB of RAM, file in the OS cache, Verilume 0.27.0, 24 December 2026.
+
+| Kind | What fails it | Metrics |
+|---|---|---|
+| latency | above 1.35× the baseline | `open_ms`, `first_screen_ms`, `open_to_first_screen_ms`, `index_s`, `replace_s`, `open_worker_ms`, `first_paint_ms`, `startup_first_frame_ms`, the two `scroll_*_avg_ms` |
+| latency, looser | above 1.5× | every `*_p99_ms`, plus `goto_before_avg_ms` and `goto_after_avg_ms` |
+| latency, loosest | above 2.0× | every `*_max_ms`: one scheduling hiccup must not fail a job |
+| throughput | below 0.75× the baseline | `index_mb_s`, `literal1_mb_s`, `literal1_icase_mb_s`, `regex1_mb_s`, `regex2_mb_s`, `replace_mb_s` |
+| memory | above 1.25×, or 1.5× | `index_*_bytes`, `index_pct_of_file`, `memory_indexed_bytes`, `replace_peak_bytes`, `idle_bytes`; 1.5× for `memory_open_bytes` and `replace_memory_before_bytes` |
+| absolute | past the `max`, however fast the box | `open_ms` ≤ 900, `first_screen_ms` and `first_paint_ms` ≤ 1500, `open_to_first_screen_ms` ≤ 2500, `startup_first_frame_ms` ≤ 6000 |
+| exact | not the fixture's number | `index_lines` = 9,069,553 and `replace_bytes_out` = 1,075,960,991: the seed is fixed, so a run that disagrees mis-indexed or mis-wrote |
+
+### Where it runs
+
+- [`.github/workflows/build.yml`](.github/workflows/build.yml), job `bench-gate`: every pull request
+  and every push to `main` benches `random-lines-1g.txt` with the binaries the `build` job just
+  packaged — three runs, their median judged — so a slower search, a fatter index or a leak fails
+  the pull request rather than surfacing a release later.
+- [`.github/workflows/bench.yml`](.github/workflows/bench.yml), step `Gate`: the weekly run and a
+  manual run on a release tag bench the *published* binaries of all four platforms and judge them,
+  which is the number a release is announced against. Dispatch it with `gate: off` for the first run
+  of a machine class, and commit the job's `out/gate-median.json` as that class's baseline.
+
+A machine class with no committed baseline fails the job with the file to commit rather than passing
+quietly: a budget nobody can read is not a budget.
+
+One failure deserves a re-run instead of a wider budget: a `*_max_ms` on a desktop. Four quiet runs
+of the judged set put `goto_after_max_ms` at 0.287–0.423 ms, and the same set run while a build was
+live reported 2.712 ms — one frame, no other number moved. The budget is 2× the baseline precisely
+because the worst frame is the one a scheduler touches, and the gate is loud about it on purpose: the
+answer is to run the set again on a quiet machine, not to edit `thresholds.json` until the noise fits.
+
+### Re-baselining
+
+After a change that is faster, or after a deliberate budget change. Keep Replace All in the runs, or
+the new baseline stops reporting `replace_*` and the gate fails on the missing numbers:
+
+```
+B=testdata/random-lines-1g.txt          # needs 4 GB free beside it
+./target/release/verilume-bench "$B" --no-replace &>/dev/null   # warm the cache, judged by nobody
+for i in 1 2 3 4; do
+  ./target/release/verilume-bench "$B" --json "out/r$i.json" &>/dev/null
+done
+./target/release/verilume-bench --merge bench/gate/baseline-desktop-macos-arm64.json \
+  out/r1.json out/r2.json out/r3.json out/r4.json
+```
+
+Commit the baseline in the same change, so the next one is judged against it. Never edit a baseline
+to silence a red gate: the line the gate prints names the number that moved and what it used to be,
+which is the whole point of having it. `git log -p bench/gate` is the history of what the product
+promised, and an unexplained change there is the thing to ask about in review.
 
 ## Other results of this run
 
@@ -177,9 +274,48 @@ target/release/bigtext --bench-ui FILE --scenario close-search --report r.txt
   exits at once (each whole run, start included, took about 1 s), the file is unchanged and no
   temporary file is left.
 
+### The JSONL corpus (0.27.0, macOS arm64)
+
+`testdata/jsonl-1g.jsonl` and `jsonl-10g.jsonl` come from `gen-testfiles --only jsonl-1g` (fixed seed
+`0x20261103`, so 1 GB is the head of 10 GB): one JSON object per line, 120–260 bytes, keys in the
+order the tooling reads them (`ts`, `level`, `svc`, `pod`, `req_id`, `latency_ms`, `bytes`, `msg`),
+a wall clock that advances 0.12–1.0 s per record from 2026-11-03, 77% `INFO`, and about one line in
+4096 carrying a multi-byte message so the codec path is exercised. This is the shape real users open
+Verilume for — a service's log dump — which the space-separated corpus above does not test.
+
+Median of one run each, Apple M5 with 16 GB of RAM, 24 December 2026, the file in the OS cache:
+
+| | `jsonl-1g.jsonl` | `jsonl-10g.jsonl` |
+|---|---|---|
+| Open + encoding detect | 0.96 ms | 1.39 ms |
+| First screen | 0.123 ms (60 rows) | 0.138 ms (60 rows) |
+| Go to line, before indexing | 0.119 ms avg, 0.321 ms max | 0.470 ms avg, 3.329 ms max |
+| Index | 0.021 s, 5,859,456 lines | 1.81 s, 58,594,478 lines |
+| Index throughput | 48,248 MB/s | 5,647 MB/s |
+| Index memory | 130 KB (0.0124% of file) | 2.03 MB (0.0198%) |
+| Private memory, open + indexed | 67.4 MB | 70.7 MB |
+| Go to line, after indexing | 0.113 ms avg, 0.311 ms max | 0.425 ms avg, 2.908 ms max |
+| Literal search | 19,426 MB/s | 6,859 MB/s |
+| Literal, ignore case | 16,723 MB/s | 6,710 MB/s |
+| Regex (`id=99\d{4} `) | 19,013 MB/s | 6,604 MB/s |
+| Regex (`ERROR\] id=\d+ timeout`) | 19,138 MB/s | 6,449 MB/s |
+| Replace All | 0.255 s, 4,015 MB/s, 836,593 replacements | not run (would write another 10 GB) |
+| Private memory, idle | 264 MB | 256 MB |
+
+Two honest caveats, both of which the gate exists to keep visible:
+
+- **The search numbers are scan throughput, not match-finding.** The default patterns come from the
+  log-line corpus and match nothing here: every literal and regex row above found 0 matches. Only
+  Replace All (on `timeout`) actually found lines — 836,593 of them, one byte each, which is why the
+  output is 1,074,578,457 bytes for a 1,073,741,864-byte input.
+- **The 10 GB row is cache-assisted.** The file had just been written on a 16 GB machine, so the OS
+  held a large part of it and the rest came from the SSD; it is not a cold-read number. The same 1 GB
+  file indexes at 3,979 MB/s when a 10 GB write has pushed it out of the cache, which is the whole
+  reason the judged runs use a cached file and never a raw first read.
+
 ## Linux, macOS and Windows on GitHub runners
 
-The [bench workflow](.github/workflows/bench.yml) ran the core benchmark (`bigtext-bench`, no
+The [bench workflow](.github/workflows/bench.yml) ran the core benchmark (`verilume-bench`, no
 window) with the published 0.14.0 binaries on four GitHub-hosted runners, 3 runs each, on
 25 November 2026. Raw reports: [`bench/2026-11-25-ci/`](bench/2026-11-25-ci/); the 0.12.0 run of
 23 November is in [`bench/2026-11-23-ci/`](bench/2026-11-23-ci/). Runners are shared virtual
@@ -328,3 +464,11 @@ private memory of all its processes then.
   benchmark on them.
 - Files larger than RAM.
 - The time to present the first frame, after its cause is understood.
+- `jsonl-50g.jsonl`. The 50 GB text files were measured; the JSONL generator accepts the same
+  `--only jsonl-50g`, but 50 GB of records plus the copy Replace All writes needs the disk for it.
+- The GUI half of the gate. `verilume --bench-ui --bench-json` reports the `startup_*`, `open_worker_*`
+  and `scroll_*` metrics and `thresholds.json` has a budget for each, but no runner starts a window,
+  so those budgets are only judged where someone runs the GUI bench by hand.
+- Runner baselines. `bench/gate/baseline-linux-x64.json` and the other three classes come from the
+  first `gate: off` run of the workflow after this landed; until each is committed, that class's gate
+  step fails with the file to commit instead of passing.

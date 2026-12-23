@@ -8,6 +8,7 @@
 
 pub mod ai;
 pub mod ansi;
+pub mod bench_report;
 pub mod bindiff;
 pub mod brackets;
 pub mod case;

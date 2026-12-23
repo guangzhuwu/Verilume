@@ -183,6 +183,7 @@ fn main() -> eframe::Result {
     let mut user = cli::UserArgs::default();
     let mut errors = Vec::new();
     let mut bench: Option<(PathBuf, PathBuf)> = None;
+    let mut bench_json: Option<PathBuf> = None;
     let mut screenshot: Option<PathBuf> = None;
     let mut scenario = bench_ui::Scenario::Scroll;
     let mut self_test: Option<PathBuf> = None;
@@ -198,6 +199,13 @@ fn main() -> eframe::Result {
                     .map(PathBuf::from)
                     .expect("--bench-ui needs a file");
                 bench = Some((file, PathBuf::from("bench-ui-report.txt")));
+            }
+            Some("--bench-json") => {
+                bench_json = Some(
+                    args.next()
+                        .map(PathBuf::from)
+                        .expect("--bench-json needs a file"),
+                );
             }
             Some("--screenshot") => screenshot = args.next().map(PathBuf::from),
             Some("--self-test") => self_test = Some(PathBuf::from("self-test-report.txt")),
@@ -420,6 +428,7 @@ fn main() -> eframe::Result {
                 let mut b = bench_ui::BenchUi::new(file, report);
                 b.screenshot = screenshot.clone();
                 b.scenario = scenario;
+                b.json = bench_json.clone();
                 app.bench = Some(b);
             }
             if let Some(report) = self_test {
