@@ -14,13 +14,30 @@ Verilume 是一个本地优先的桌面与命令行工作台，用于处理超�
 既是 UltraEdit 与 EmEditor 的免费开源替代品，也为 JSONL、CSV、Parquet、Arrow、SQLite、SQL
 转储和日志提供可审计的检查与修复流程。
 
-本仓库中的**社区版（Community Edition）**以 MIT 许可证免费开源。它基于 Erkin Pardayev 的
-[BigText](https://github.com/Erkinbek/bigtext) 分叉而来，流式引擎、GUI 与命令集继承自该基座，
-并将继续以 Verilume 的名称演进。
+本仓库中的**社区版（Community Edition）**以 MIT 许可证免费开源。它构建在 Erkin Pardayev 创建的
+[BigText](https://github.com/Erkinbek/bigtext) 之上；流式超大文件引擎、GUI 框架、命令框架以及
+大量编辑器基础能力均来自 BigText，没有它就没有 Verilume。
 
 **[官网](https://guangzhuwu.github.io/Verilume/zh/) · [全部功能](FEATURES.md) · [用法](USAGE.md) · [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) · [English](https://guangzhuwu.github.io/Verilume/) · [Español](https://guangzhuwu.github.io/Verilume/es/) · [Português](https://guangzhuwu.github.io/Verilume/pt/) · [Deutsch](https://guangzhuwu.github.io/Verilume/de/) · [Türkçe](https://guangzhuwu.github.io/Verilume/tr/)**
 
 ![Verilume 立即打开 50 GB 日志，跳转到末尾和中间，用正则表达式搜索并持续接收匹配结果，同时跟随持续增长的日志](docs/img/demo.gif)
+
+## 构建于 BigText 之上，但有自己的方向
+
+Verilume 站在 [BigText](https://github.com/Erkinbek/bigtext) 的肩膀上；BigText 由 **Erkin
+Pardayev** 及其贡献者创建。我们真诚感谢他们的开源工作：BigText 是本项目的基座，没有它就不会有
+Verilume。BigText 始终是一个独立的项目，欢迎访问、使用并支持
+[Erkinbek/bigtext](https://github.com/Erkinbek/bigtext)。Verilume 是独立分叉，与 BigText 项目
+没有隶属或官方背书关系。原始版权声明与分叉归属分别保留在 [LICENSE](LICENSE) 与
+[NOTICE](NOTICE) 中。
+
+Verilume **不是 BigText 改名后的翻版**。它保留超大文件编辑器与日志查看器作为基础，并在此之上增加
+新的目标：成为面向 AI 时代产物的**本地优先数据质量、可审计修复与超大文件工作台**。
+
+| | |
+|---|---|
+| **继承自 BigText 的基座** | 流式超大文件引擎、内存映射 I/O、高速字面量与正则搜索、GUI 框架、命令框架、基础超大文件编辑器与查看器，以及大部分既有编辑功能 |
+| **Verilume 发展的方向** | 数据质量检查与记录级修复（`validate`、`schema`、`shapediff`、`keydiff`、`repair`、`ledger`）、基于台账的可回滚可验证修改、漂移检测、面向 AI 代理的只读本地 MCP 网关、日志取证与调查案例、Markdown 审阅与报告、可选 AI 助手，以及持续改进的编辑器与日志查看体验 |
 
 ## 为什么选择 Verilume
 
@@ -347,14 +364,16 @@ Verilume 继承了这些代码，但尚未以新名称重新运行这些基准�
   隐私政策。
 - Verilume 不收集任何遥测、使用统计或崩溃报告。
 
-## 作者与上游
+## 致谢与上游
 
-Verilume 社区版由 Verilume contributors 维护。
+Verilume 社区版由 Verilume contributors 维护。本项目分叉自
+[BigText](https://github.com/Erkinbek/bigtext)，其基座属于 BigText 作者 **Erkin Pardayev** 与
+BigText 贡献者；感谢你们的开源工作让这个项目成为可能。
 
-- GitHub：[github.com/guangzhuwu](https://github.com/guangzhuwu)
-- 仓库：[github.com/guangzhuwu/Verilume](https://github.com/guangzhuwu/Verilume)
-- 上游 BigText：[github.com/Erkinbek/bigtext](https://github.com/Erkinbek/bigtext)，作者
+- BigText 上游：[github.com/Erkinbek/bigtext](https://github.com/Erkinbek/bigtext)，作者
   Erkin Pardayev
+- Verilume 仓库：[github.com/guangzhuwu/Verilume](https://github.com/guangzhuwu/Verilume)
+- 维护者：[github.com/guangzhuwu](https://github.com/guangzhuwu)
 
 本项目依据 [MIT 许可证](LICENSE) 授权。原始 BigText 版权声明保留在 [LICENSE](LICENSE) 中；
 分叉归属见 [NOTICE](NOTICE)。工具栏图标来自 [Phosphor Icons](https://phosphoricons.com)

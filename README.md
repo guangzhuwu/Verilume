@@ -16,12 +16,32 @@ UltraEdit and EmEditor as well as a workspace for checking and repairing JSONL, 
 Arrow, SQLite, SQL dumps and logs.
 
 The **Community Edition** in this repository is free and open source under the MIT License. It is
-a fork of [BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev; the streaming engine,
-GUI and command set are inherited from that base and continue to be developed as Verilume.
+built on [BigText](https://github.com/Erkinbek/bigtext), created by Erkin Pardayev. The streaming
+large-file engine, GUI shell, command framework and much of the editor foundation come from
+BigText, and Verilume would not exist without it.
 
 **[Website](https://guangzhuwu.github.io/Verilume/) · [All features](FEATURES.md) · [Usage](USAGE.md) · [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) · [中文](https://guangzhuwu.github.io/Verilume/zh/) · [Español](https://guangzhuwu.github.io/Verilume/es/) · [Português](https://guangzhuwu.github.io/Verilume/pt/) · [Deutsch](https://guangzhuwu.github.io/Verilume/de/) · [Türkçe](https://guangzhuwu.github.io/Verilume/tr/)**
 
 ![Verilume opens a 50 GB log file at once, jumps to its end and its middle, searches it with a regular expression while the matches come in, and follows a growing log](docs/img/demo.gif)
+
+## Built on BigText, with a direction of its own
+
+Verilume stands on the shoulders of [BigText](https://github.com/Erkinbek/bigtext), created by
+**Erkin Pardayev** and its contributors. We are sincerely grateful for their open-source work:
+BigText is the base of this project, and Verilume would not exist without it. BigText remains its
+own independent project — please visit, use and support it at
+[Erkinbek/bigtext](https://github.com/Erkinbek/bigtext). Verilume is an independent fork and is not
+affiliated with or endorsed by the BigText project. The original copyright notice and fork
+attribution are retained in [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Verilume is **not a renamed copy of BigText**. It keeps the large-file editor and log viewer as
+its foundation, and adds a new goal on top: a **local-first data quality, auditable repair and
+large-file workbench for AI-era artifacts**.
+
+| | |
+|---|---|
+| **Foundation inherited from BigText** | streaming large-file engine, memory-mapped I/O, fast literal and regex search, GUI shell, command framework, base large-file editor and viewer, and much of the existing editor feature set |
+| **Direction developed for Verilume** | data-quality checks and record-level repair (`validate`, `schema`, `shapediff`, `keydiff`, `repair`, `ledger`), ledger-backed reversible and verifiable changes, drift detection, a read-only local MCP gateway for AI agents, log forensics and investigation cases, Markdown review and reporting, an optional AI assistant, and ongoing editor and log-viewer improvements |
 
 ## Why Verilume
 
@@ -382,14 +402,16 @@ requested by the user or the person installing or operating it.
   provider's own privacy policy applies to what you send it.
 - Verilume collects no telemetry, usage statistics or crash reports.
 
-## Author and upstream
+## Credits and upstream
 
-Verilume Community Edition is maintained by the Verilume contributors.
+Verilume Community Edition is maintained by the Verilume contributors. It is a fork of
+[BigText](https://github.com/Erkinbek/bigtext) and its foundation belongs to BigText's author
+**Erkin Pardayev** and the BigText contributors. Thank you for making this work possible.
 
-- GitHub: [github.com/guangzhuwu](https://github.com/guangzhuwu)
-- Repository: [github.com/guangzhuwu/Verilume](https://github.com/guangzhuwu/Verilume)
-- Upstream BigText: [github.com/Erkinbek/bigtext](https://github.com/Erkinbek/bigtext), by
+- BigText upstream: [github.com/Erkinbek/bigtext](https://github.com/Erkinbek/bigtext), by
   Erkin Pardayev
+- Verilume: [github.com/guangzhuwu/Verilume](https://github.com/guangzhuwu/Verilume)
+- Maintainer: [github.com/guangzhuwu](https://github.com/guangzhuwu)
 
 Licensed under the [MIT license](LICENSE). The original BigText copyright notice is retained in
 [LICENSE](LICENSE); see [NOTICE](NOTICE) for the fork attribution. The toolbar icons are
