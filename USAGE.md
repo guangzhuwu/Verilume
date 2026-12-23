@@ -260,6 +260,14 @@ whose files the agent may read:
 ```
 verilume-cli mcp --print-config --root ~/work/data
 ```
+The same answer is in **AI → AI settings**: a group there reads out what a caller would hold with
+these folders open — which folders, whether a file may be created, whether secrets come back
+hidden, how much text one answer carries, and how many commands are offered because the rest would
+write, spend credits or start another server — and *Copy client config* puts that JSON on the
+clipboard. Both are built by the one function `--print-config` prints, so the window cannot
+describe a narrower access than the command hands out. The checkbox that adds `--allow-write`
+belongs to the copy rather than to the settings: close the window and the next copy is read-only
+again. Nothing in what a client is told names a place to connect, because there is none.
 The server reads until its input closes and keeps its own lines on stderr, which
 is what leaves the protocol's channel clean.
 `filter` and `count` take more patterns: `-e PAT` (each must match, or one of them with `--any`)

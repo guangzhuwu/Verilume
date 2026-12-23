@@ -1245,41 +1245,51 @@ fn tools_result() -> Map<String, Value> {
 /// allowed to do. `mcpServers` is the shape the desktop clients read, so the answer to "how do I
 /// connect Verilume" is a file to paste rather than this source to read; the `verilume` key beside
 /// it is the same facts in words, for the person doing the pasting.
-fn config(s: &Server, out: &mut dyn Write) -> i32 {
+///
+/// This is the one place those facts are assembled. The window that shows a user what an agent
+/// could do takes them from here rather than describing them again, so the two cannot drift apart
+/// and leave the window the thing that lies.
+pub fn plan(roots: &[PathBuf], allow_write: bool, privacy: &Privacy) -> Value {
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("verilume"));
+    let roots = roots_or_cwd(roots.to_vec());
     let mut args: Vec<String> = vec!["mcp".to_string()];
-    for r in &s.roots {
+    for r in &roots {
         args.push("--root".into());
         args.push(r.display().to_string());
     }
-    if s.allow_write {
+    if allow_write {
         args.push("--allow-write".into());
     }
-    if !s.privacy.redact {
+    if !privacy.redact {
         args.push("--no-redact".into());
     }
     args.push("--limit".into());
-    args.push(s.privacy.limit.to_string());
+    args.push(privacy.limit.to_string());
     let not: Vec<&str> = headless::commands()
         .iter()
         .filter(|c| hidden(c).is_some())
         .copied()
         .collect();
-    let v = json!({
+    json!({
         "mcpServers": { "verilume": {
             "command": exe.display().to_string(),
             "args": args,
         } },
         "verilume": {
-            "roots": s.roots.iter().map(|r| r.display().to_string()).collect::<Vec<String>>(),
-            "write": if s.allow_write { "new files only" } else { "refused" },
-            "redact": if s.privacy.redact { "on" } else { "off" },
-            "limit": s.privacy.limit,
+            "roots": roots.iter().map(|r| r.display().to_string()).collect::<Vec<String>>(),
+            "write": if allow_write { "new files only" } else { "refused" },
+            "redact": if privacy.redact { "on" } else { "off" },
+            "limit": privacy.limit,
             "tools": tools().iter().filter_map(|t| t["name"].as_str()).collect::<Vec<&str>>(),
             "notOffered": not,
             "note": "A client that reads only mcpServers takes that key on its own.",
         }
-    });
+    })
+}
+
+/// [`plan`] as the command prints it: indented JSON, and a line of its own about the failure.
+fn config(s: &Server, out: &mut dyn Write) -> i32 {
+    let v = plan(&s.roots, s.allow_write, &s.privacy);
     match serde_json::to_string_pretty(&v) {
         Ok(text) => {
             let _ = writeln!(out, "{text}");
@@ -2440,5 +2450,202 @@ mod tests {
         // A batch is not a message on a channel that answers one line at a time.
         let r = ask(&mut s, &json!([req(json!(4), "ping", json!({}))]));
         assert_eq!(r["error"]["code"], INVALID_PARAMS, "{r}");
+    }
+
+    /// The window that shows the exposure and the command that prints it must not be two answers:
+    /// one of them would be a description someone keeps in step by hand, and the day it drifts the
+    /// window is the thing that lies about what a caller may read.
+    #[test]
+    fn the_window_and_the_command_say_the_same_exposure() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Privacy {
+            redact: false,
+            ips: false,
+            limit: 4096,
+            journal: false,
+        };
+        let mut out: Vec<u8> = Vec::new();
+        let mut err: Vec<u8> = Vec::new();
+        let code = command(
+            &[
+                "--root".to_string(),
+                d.path().display().to_string(),
+                "--no-redact".to_string(),
+                "--limit".to_string(),
+                "4096".to_string(),
+                "--print-config".to_string(),
+            ],
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+        let printed: Value = serde_json::from_str(String::from_utf8(out).unwrap().trim()).unwrap();
+        assert_eq!(
+            printed,
+            plan(&[d.path().to_path_buf()], false, &p),
+            "what --print-config says is not what a window would show"
+        );
+    }
+
+    /// MC-3: what a caller reads stays between the caller and this process. A call that only asked
+    /// leaves no file anywhere and no record of the bytes it passed back — the journal belongs to
+    /// the assistant's own requests, not to an agent that read a line — and the server's own lines
+    /// name folders and counts rather than what is in them.
+    #[test]
+    fn an_answer_leaves_no_file_and_no_record_of_what_it_read() {
+        let d = tempfile::tempdir().unwrap();
+        let secret = "token=anextremelyprivatesecretvalue\n";
+        std::fs::write(d.path().join("a.txt"), secret.repeat(3)).unwrap();
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        // Even the setting that does keep a copy of what was sent changes nothing here, and with
+        // the hiding off — so the bytes really are in the answer — nothing of them is left behind.
+        s.privacy.journal = true;
+        s.privacy.redact = false;
+        let line = req(
+            json!(1),
+            "tools/call",
+            json!({"name": "verilume_head", "arguments": {"file": "a.txt", "n": "2"}}),
+        )
+        .to_string();
+        let mut out: Vec<u8> = Vec::new();
+        let mut err: Vec<u8> = Vec::new();
+        let code = s.serve(
+            &mut std::io::Cursor::new(format!("{line}\n").into_bytes()),
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+        let said = String::from_utf8(out).unwrap();
+        assert!(
+            said.contains("anextremelyprivatesecretvalue"),
+            "the caller got no answer: {said}"
+        );
+        // The folder holds only the file that was already in it.
+        let left: Vec<String> = std::fs::read_dir(d.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(left, vec!["a.txt".to_string()], "{left:?}");
+        // What the server said about itself is not a copy of the user's file.
+        let own = String::from_utf8(err).unwrap();
+        assert!(
+            !own.contains("anextremelyprivatesecretvalue"),
+            "the server's own lines repeat the file: {own}"
+        );
+        assert!(own.contains("verilume mcp:"), "{own}");
+    }
+
+    #[test]
+    fn a_plan_that_allows_writes_says_new_files_only() {
+        let v = plan(&[], true, &Privacy::default());
+        assert_eq!(v["verilume"]["write"], json!("new files only"), "{v}");
+        let args: Vec<&str> = v["mcpServers"]["verilume"]["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap_or_default())
+            .collect();
+        assert!(args.contains(&"--allow-write"), "{args:?}");
+    }
+
+    /// A client needs a folder it can find, not a promise about where the program happens to run,
+    /// so a plan with no roots says the one the server would read and names it absolutely.
+    #[test]
+    fn a_plan_with_no_root_names_the_folder_the_program_runs_in() {
+        let v = plan(&[], false, &Privacy::default());
+        let cwd = std::env::current_dir().unwrap();
+        let roots: Vec<&str> = v["verilume"]["roots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(roots, vec![cwd.display().to_string()], "{v}");
+        assert_eq!(v["verilume"]["write"], json!("refused"), "{v}");
+        let args = v["mcpServers"]["verilume"]["args"].as_array().unwrap();
+        for pair in args.windows(2) {
+            if pair[0] == json!("--root") {
+                assert!(
+                    Path::new(pair[1].as_str().unwrap()).is_absolute(),
+                    "{pair:?} is not a folder a client can find"
+                );
+            }
+        }
+        // What is offered, and what is withheld, are part of the exposure a user is shown.
+        assert!(
+            v["verilume"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t == "verilume_filter"),
+            "{v}"
+        );
+        assert!(
+            v["verilume"]["notOffered"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c == "replace"),
+            "{v}"
+        );
+    }
+
+    #[test]
+    fn what_a_client_is_told_names_a_program_and_never_a_place_to_connect() {
+        // A setup carrying a url or a port is one a client keeps connected: something listening, a
+        // session outliving the program the user closed, and a port another program could reach.
+        // Verilume answers on a pipe instead, so nothing it hands over may name an endpoint.
+        fn keys(v: &Value, into: &mut Vec<String>) {
+            match v {
+                Value::Object(map) => {
+                    for (k, child) in map {
+                        into.push(k.clone());
+                        keys(child, into);
+                    }
+                }
+                Value::Array(items) => {
+                    for child in items {
+                        keys(child, into);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let v = plan(&[d.path().to_path_buf()], false, &Privacy::default());
+        let mut named = Vec::new();
+        keys(&v, &mut named);
+        for endpoint in [
+            "url",
+            "uri",
+            "endpoint",
+            "port",
+            "host",
+            "transport",
+            "type",
+            "sse",
+        ] {
+            assert!(
+                !named.iter().any(|k| k == endpoint),
+                "the setup named {endpoint}: {named:?}"
+            );
+        }
+        assert!(
+            !v.to_string().contains("://"),
+            "the setup carried an address: {v}"
+        );
+        let server = &v["mcpServers"]["verilume"];
+        assert!(
+            !server["command"].as_str().unwrap_or_default().is_empty(),
+            "{v}"
+        );
+        let args = server["args"].as_array().unwrap();
+        assert_eq!(args[0], json!("mcp"), "{args:?}");
+        for arg in args.iter().filter_map(|a| a.as_str()) {
+            assert!(
+                !arg.contains("port") && !arg.contains("listen"),
+                "{arg} would open a socket"
+            );
+        }
     }
 }

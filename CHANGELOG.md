@@ -38,6 +38,17 @@ Current release notes and downloads live in
   server and reads no input, so a script can run it and paste the answer before anything is
   launched, without reading the manual to find the switches. `verilume --mcp --print-config` says the
   same from the windowed program.
+- **The same answer read out in the window**: AI settings gained a group, "An agent asking from
+  another program", that names what an MCP caller would hold with these folders open — which
+  folders it may read, whether it may create a file that is not there yet, whether secrets come
+  back hidden, how much file text one answer carries, and how many of the commands are offered
+  because the rest would change a file, spend credits or start another server. *Copy client
+  config* puts that JSON on the clipboard, and both it and `verilume-cli mcp --print-config`
+  assemble it from one function, so the window cannot promise a narrower access than the command
+  hands out. A checkbox adds `--allow-write` to that one paste; it is a choice about the config
+  being copied, not a setting, and the next copy is read-only once the window has closed. The
+  group says plainly that nothing is listening: Verilume starts no server of its own, and the one
+  that launches it is a program the user already trusts.
 
 ### Inherited from BigText 0.27.0
 

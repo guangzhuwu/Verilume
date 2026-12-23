@@ -39,6 +39,9 @@ pub struct SettingsUi {
     busy_models: bool,
     test: Option<Result<String, String>>,
     busy_test: bool,
+    /// Whether the config this window offers would let an agent create files. A choice about one
+    /// paste, not a setting: it returns to read-only when the window closes.
+    mcp_write: bool,
     reports: Arc<Mutex<Reports>>,
 }
 
@@ -380,6 +383,105 @@ impl VerilumeApp {
                             changed = true;
                         }
                     });
+                    ui.add_space(6.0);
+                    // The exposure an agent would have is read out of the same function that
+                    // `mcp --print-config` prints, so this window and that command cannot drift
+                    // apart and leave the window the thing that misstates what a caller may do.
+                    super::form::group(ui, tr("An agent asking from another program"), |ui| {
+                        let dir = self
+                            .docs
+                            .get(self.active)
+                            .and_then(|d| d.path.as_ref())
+                            .and_then(|p| p.parent())
+                            .map(|p| vec![p.to_path_buf()])
+                            .unwrap_or_default();
+                        let allow = self.ai.settings.mcp_write;
+                        let redact = self.ai.cfg.privacy.redact;
+                        let limit = self.ai.cfg.privacy.limit;
+                        let v = verilume::mcp::plan(&dir, allow, &self.ai.cfg.privacy);
+                        let count =
+                            |key: &str| v["verilume"][key].as_array().map_or(0, |a| a.len());
+                        let roots: Vec<String> = v["verilume"]["roots"]
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(|r| r.as_str().map(str::to_string))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        egui::Grid::new("ai-mcp")
+                            .num_columns(2)
+                            .spacing(super::form::GRID_SPACING)
+                            .min_col_width(FORM_LABEL_WIDTH)
+                            .show(ui, |ui| {
+                                ui.label(tr("Folders a caller may read"));
+                                ui.label(roots.join("   ")).on_hover_text(tr(
+                                    "Switches that name a file are held to these folders: a path \
+                                     reaching outside them, or a link leading out of one, is \
+                                     refused rather than run",
+                                ));
+                                ui.end_row();
+                                ui.label(tr("Changing a file"));
+                                ui.label(if allow {
+                                    tr("Creates a file that is not there yet, and never changes \
+                                       one that is")
+                                } else {
+                                    tr("Refused: every command only reads")
+                                });
+                                ui.end_row();
+                                ui.label(tr("Secrets in what comes back"));
+                                ui.label(if redact {
+                                    tr("Hidden the way the settings above say")
+                                } else {
+                                    tr("Passed through as they are")
+                                });
+                                ui.end_row();
+                                ui.label(tr("File text per answer, at most"));
+                                ui.label(format!("{} KB", limit / 1024));
+                                ui.end_row();
+                                ui.label(tr("Commands it can call"));
+                                ui.label(trf(
+                                    "{n} of {m}: the ones that only read. {k} that would change \
+                                     a file, spend credits or start another server are not \
+                                     offered.",
+                                    &[
+                                        ("n", &count("tools").to_string()),
+                                        ("m", &(count("tools") + count("notOffered")).to_string()),
+                                        ("k", &count("notOffered").to_string()),
+                                    ],
+                                ));
+                                ui.end_row();
+                            });
+                        // Deliberately not part of `changed`: it is a choice about the config this
+                        // paste carries, not a setting to keep.
+                        ui.checkbox(
+                            &mut self.ai.settings.mcp_write,
+                            tr("Let the config allow creating a new file"),
+                        )
+                        .on_hover_text(tr(
+                            "Off means an agent can read but never write. On means a caller may \
+                             make a file that is not there yet; a file that is already there is \
+                             still never changed",
+                        ));
+                        ui.horizontal(|ui| {
+                            if ui.button(tr("Copy client config")).clicked() {
+                                if let Ok(text) = serde_json::to_string_pretty(&v) {
+                                    ui.ctx().copy_text(text);
+                                }
+                            }
+                            ui.label(tr(
+                                "The same answer `verilume-cli mcp --print-config` prints.",
+                            ));
+                        });
+                        ui.label(tr(
+                            "Nothing is listening: Verilume starts no server of its own. The \
+                             program that launches one is the one the user already trusts, and \
+                             the server stops when it closes the pipe.",
+                        ));
+                    });
+                    // The group is the last thing in the dialog; without room below it its own
+                    // border reads as the dialog's edge.
+                    ui.add_space(6.0);
                 });
             });
         if !open {

@@ -11148,6 +11148,94 @@ impl SelfTest {
             shot_step("selftest-ai-settings.png"),
         );
         s(
+            "AI forms: what the window says an agent may do is what the server would do",
+            Box::new(|app, _c| {
+                let dir = app
+                    .docs
+                    .get(app.active)
+                    .and_then(|d| d.path.as_ref())
+                    .and_then(|p| p.parent())
+                    .map(|p| vec![p.to_path_buf()])
+                    .unwrap_or_default();
+                let read = verilume::mcp::plan(&dir, false, &app.ai.cfg.privacy);
+                let said = |v: &serde_json::Value, key: &str| -> String {
+                    v["verilume"][key]
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_default()
+                };
+                let roots = read["verilume"]["roots"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let writing = verilume::mcp::plan(&dir, true, &app.ai.cfg.privacy);
+                let n = read["verilume"]["tools"].as_array().map_or(0, |a| a.len());
+                let k = read["verilume"]["notOffered"]
+                    .as_array()
+                    .map_or(0, |a| a.len());
+                let hide = if app.ai.cfg.privacy.redact {
+                    "on"
+                } else {
+                    "off"
+                };
+                let mut why = String::new();
+                if said(&read, "write") != "refused" {
+                    why = "the read-only default is not what a server would do".into();
+                } else if said(&writing, "write") != "new files only" {
+                    why = "allowing a write did not reach the config".into();
+                } else if roots.is_empty()
+                    || !roots
+                        .iter()
+                        .all(|r| r.as_str().is_some_and(|s| Path::new(s).is_absolute()))
+                {
+                    why = "a window must name folders a client can find".into();
+                } else if n == 0 || k == 0 {
+                    why = format!("the window counts {n} tools and {k} withheld");
+                } else if said(&read, "redact") != hide {
+                    why = "the window hides secrets the settings do not".into();
+                }
+                check(why.is_empty(), why)
+            }),
+        );
+        // The exposure group is the last thing in the dialog, so scrolling to the bottom of it
+        // shows the whole panel. egui smooths wheel input over frames, so the events keep coming
+        // for a moment rather than being sent once.
+        s(
+            "AI forms: scrolled to what an agent may do",
+            Box::new(|app, c| {
+                let t = c.mark_time.elapsed();
+                if c.mark == 0 {
+                    c.mark_now();
+                    let at = app.ctx_clone().map(|ctx| ctx.content_rect().center());
+                    c.mark = 1;
+                    if let Some(at) = at {
+                        c.event(Event::PointerMoved(at), NONE);
+                    }
+                    return Step::Wait;
+                }
+                if t < Duration::from_millis(1200) {
+                    c.event(
+                        Event::MouseWheel {
+                            unit: MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, -60.0),
+                            phase: TouchPhase::Move,
+                            modifiers: NONE,
+                        },
+                        NONE,
+                    );
+                    return Step::Wait;
+                }
+                if t < Duration::from_millis(1600) {
+                    return Step::Wait;
+                }
+                Step::Next
+            }),
+        );
+        s(
+            "screenshot: AI settings exposure",
+            shot_step("selftest-ai-settings-mcp.png"),
+        );
+        s(
             "AI forms: the find bar's AI window opens",
             Box::new(|app, _c| {
                 app.ai.settings.open = false;

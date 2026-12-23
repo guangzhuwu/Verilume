@@ -1587,7 +1587,11 @@ keyboard shortcuts.
   `--allow-write` and a name that is not there yet and is not a link. `verilume-cli mcp
   --print-config` prints the setup a client asks for — the program to run, the folders it may read,
   and what it is allowed to do — so connecting Verilume to an agent is a paste rather than a search
-  through the manual.
+  through the manual. **AI → AI settings** says the same in words inside the window — which folders,
+  whether a file may be created, whether secrets come back hidden, how much text one answer carries,
+  and how many commands are withheld because they would write — and *Copy client config* hands over
+  that same JSON, both read out of the one function the command prints, so the window cannot promise
+  a narrower access than the server actually has.
 - **AI providers** (**AI → AI settings…**): Anthropic's Messages API (Claude; Claude Opus 5.5 by
   default, with prompt caching and a thinking effort to choose) and the OpenAI-compatible API
   for OpenAI, Google Gemini, Mistral, DeepSeek, xAI, Groq, OpenRouter, Qwen (DashScope), Kimi
