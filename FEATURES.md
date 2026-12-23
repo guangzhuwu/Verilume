@@ -239,7 +239,10 @@ keyboard shortcuts.
   text at its own size.
 - **Menus**: File, Edit, Search, View, AI and Help hang from the menu bar, and one taller than the
   room the window leaves under the bar scrolls within that room instead of sliding up over the bar
-  and losing its bottom rows, so the whole of a long menu is reachable in a short window.
+  and losing its bottom rows, so the whole of a long menu is reachable in a short window. A group
+  inside a menu and a right-click menu scroll on their own, so a long recent-files or patterns list
+  stays reachable while the menu that holds it keeps its place; Tab moves through the rows and the
+  one in focus is scrolled into view.
 - **Full screen and zen mode**: F11 for full screen; View → Window → Zen mode (Ctrl+Shift+F11) hides the
   menu, tab, level and status bars (the menu comes back at the top edge, Esc leaves); View → Line
   numbers turns the gutter off in the text and table views; View → Column ruler shows a scale of

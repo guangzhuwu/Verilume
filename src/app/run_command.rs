@@ -18,6 +18,7 @@ use super::document::EditKind;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
 use super::VerilumeApp;
+use crate::menus;
 
 /// Commands remembered for the window's history.
 pub const HISTORY_MAX: usize = 30;
@@ -508,7 +509,7 @@ impl VerilumeApp {
     pub(super) fn tools_menu(&mut self, ui: &mut egui::Ui) {
         let tools = self.settings.tools.clone();
         ui.add_enabled_ui(!tools.is_empty(), |ui| {
-            ui.menu_button(tr("External tools"), |ui| {
+            menus::button(ui, tr("External tools"), |ui| {
                 for t in &tools {
                     if ui.button(&t.name).on_hover_text(&t.command).clicked() {
                         self.run_tool(t);
@@ -516,7 +517,7 @@ impl VerilumeApp {
                     }
                 }
                 ui.separator();
-                ui.menu_button(tr("Remove"), |ui| {
+                menus::button(ui, tr("Remove"), |ui| {
                     for t in &tools {
                         if ui.button(&t.name).clicked() {
                             self.settings.tools.retain(|x| x.name != t.name);

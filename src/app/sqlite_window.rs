@@ -15,6 +15,7 @@ use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
 use super::VerilumeApp;
+use crate::menus;
 
 /// Rows shown under the list when one is asked for.
 pub const PREVIEW_ROWS: u64 = 100;
@@ -349,7 +350,7 @@ impl VerilumeApp {
                                 if resp.clicked() {
                                     act = Some(Act::Choose(o.name.clone()));
                                 }
-                                resp.context_menu(|ui| {
+                                menus::context(&resp, |ui| {
                                     let ready = o.browsable();
                                     if ui
                                         .add_enabled(ready, egui::Button::new(tr("Show its rows")))

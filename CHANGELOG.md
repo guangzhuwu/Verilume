@@ -61,10 +61,18 @@ Current release notes and downloads live in
   and Find snippets break at character boundaries rather than through a multibyte letter.
 - A remote file in GBK, GB18030 or Big5 is searched locally rather than asked of a server that cannot
   decode it, so the answer is the same as for a file on disk.
+- **Menus inside menus** (upstream #47, by @workpro): a group opened from a menu, and a right-click
+  menu, scrolls by itself, so the rows past the bottom of a long list — recent files, saved
+  patterns, a folder's actions — are a wheel away instead of outside the window, and the row Tab
+  stops on is kept in view. Each one remembers its own place, so scrolling a group does not move
+  the menu that holds it. Verilume keeps its own measure of the room a top-level menu has under
+  the bar.
 
 Verilume renders Markdown with its own engine, and this sync did not replace it: upstream's preview
 subsystem was measured against ours and set aside for a separate port, so the commands, the shortcuts and
-the appearance of the Markdown pane are the ones described under 0.27.0 below.
+the appearance of the Markdown pane are the ones described under 0.27.0 below. Upstream's scrollable
+heading, table and outline menus belong to a formatting toolbar that the Verilume pane does not
+have, so that file stays removed, and the bullet above covers the menus our own pane does draw.
 
 ### Fixed
 
@@ -116,6 +124,14 @@ the appearance of the Markdown pane are the ones described under 0.27.0 below.
   `File → Open log as table`. They now say `File → Comparison → Compare with…`,
   `View → View mode → Table view`, `View → Toolbars → Log level bar` and
   `File → Convert data → Open log as table`, in every language the interface speaks.
+
+## Unreleased
+
+### Fixed
+
+- Long submenus and right-click menus scroll independently in small windows. Clicking a
+  scrollbar keeps the menu open, and Tab brings the focused command into view. The Markdown
+  toolbar menus, including the heading outline, also fit the window.
 
 ## 0.27.0 — 2026-12-23
 

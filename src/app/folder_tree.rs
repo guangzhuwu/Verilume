@@ -17,6 +17,7 @@ use super::i18n::{tr, trf};
 use super::shell::ShellAction;
 use super::toolbar::icons::regular as icon;
 use super::VerilumeApp;
+use crate::menus;
 
 /// Names never shown: version control and system clutter, as Sublime Text hides them.
 const HIDDEN: &[&str] = &[
@@ -698,7 +699,7 @@ impl VerilumeApp {
                         .sense(egui::Sense::click()),
                 )
                 .on_hover_text(display_path(&root));
-            head.context_menu(|ui| {
+            menus::context(&head, |ui| {
                 folder_menu(
                     ui,
                     &root,
@@ -921,7 +922,7 @@ impl VerilumeApp {
                                     vec![entry.path.clone()]
                                 };
                                 let at = entry.path.clone();
-                                r.context_menu(|ui| {
+                                menus::context(&r, |ui| {
                                     if entry.dir {
                                         folder_menu(ui, &at, false, &paths, &clip, busy, &mut act);
                                     } else {

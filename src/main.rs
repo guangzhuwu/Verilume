@@ -5,6 +5,7 @@ mod app;
 mod bench_ui;
 mod cli;
 mod instance;
+mod menus;
 #[cfg(target_os = "macos")]
 mod open_docs;
 mod self_test;

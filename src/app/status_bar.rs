@@ -13,6 +13,7 @@ use verilume::jobs::human_bytes;
 use super::commands::Cmd;
 use super::i18n::{tr, trf};
 use super::{filter_panel, follow_id, marks, VerilumeApp};
+use crate::menus;
 
 /// How the status bar was laid out last frame (the self-test reads it too).
 #[derive(Default)]
@@ -226,10 +227,9 @@ fn field_menu(
     tip: &str,
     content: impl FnOnce(&mut egui::Ui),
 ) {
-    let (r, _) =
-        egui::containers::menu::MenuButton::from_button(egui::Button::new(text).frame(false))
-            .ui(ui, content);
-    r.on_hover_cursor(CursorIcon::PointingHand)
+    menus::custom_button(ui, egui::Button::new(text).frame(false), content)
+        .response
+        .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(tip);
 }
 
@@ -499,7 +499,7 @@ impl VerilumeApp {
         if let Some(t) = &self.announcement {
             crate::view::a11y::live_region(ui.ctx(), egui::Id::new("verilume-announcement"), t);
         }
-        bar.response.context_menu(|ui| {
+        menus::context(&bar.response, |ui| {
             if let Some(f) = fields.menu(ui) {
                 acts.push(StatusAct::Fields(f));
             }

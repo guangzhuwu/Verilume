@@ -13,6 +13,7 @@ use verilume::textops::Op;
 
 use super::i18n::{tr, trf};
 use super::{text_menu, toggle_split, GotoDialog, GotoMode, VerilumeApp};
+use crate::menus;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cmd {
@@ -1693,7 +1694,7 @@ impl VerilumeApp {
     /// View → Wrap at and Ruler at column.
     fn wrap_menu(&mut self, ui: &mut egui::Ui) {
         let before = (self.settings.wrap_column, self.settings.ruler);
-        ui.menu_button(tr("Wrap at"), |ui| {
+        menus::button(ui, tr("Wrap at"), |ui| {
             let s = &mut self.settings;
             if ui
                 .radio(s.wrap_column.is_none(), tr("Window width"))
@@ -2001,7 +2002,10 @@ impl VerilumeApp {
         }
 
         /// A row of a menu that opens a group of its own, recorded by its English key so the suite
-        /// can open it by name. The rows are the ones this frame drew, wherever they landed.
+        /// can open it by name. The rows are the ones this frame drew, wherever they landed. The
+        /// group scrolls on its own, because a group is where the lists that have no fixed length
+        /// live (recent files, saved patterns) and a group whose tail cannot be reached is a group
+        /// whose last entries do not exist.
         fn group(
             groups: &RefCell<Vec<text_menu::Entry>>,
             ui: &mut egui::Ui,
@@ -2009,7 +2013,7 @@ impl VerilumeApp {
             add: impl FnOnce(&mut egui::Ui),
         ) {
             let enabled = ui.is_enabled();
-            let r = ui.menu_button(tr(title), add).response;
+            let r = menus::button(ui, tr(title), add).response;
             groups.borrow_mut().push(text_menu::Entry {
                 label: title,
                 rect: r.rect,
@@ -2663,6 +2667,42 @@ impl VerilumeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bar's own menu and the recent-files group inside it scroll separately: the group must
+    /// reach its last row while the parent keeps the row that opened it on screen, which is only
+    /// true if the group carries its own scroll and the parent's offset does not move with it.
+    #[test]
+    fn file_menu_and_recent_files_scroll_independently() {
+        use crate::menus::tests::TestPanel;
+        use egui::{pos2, vec2, Event};
+
+        let mut app = crate::app::test_app();
+        app.recent = (0..15).map(|i| format!("recent-{i}.log").into()).collect();
+        let mut panel = TestPanel::new(vec2(900.0, 300.0), |ui| app.menu_bar(ui));
+        let open = panel.open(tr("File"));
+        let new = panel.label(&open, tr("New")).unwrap();
+        assert!(panel.label(&open, tr("Exit")).is_none());
+        let recent = panel.label(&open, tr("Open recent")).unwrap();
+        panel.frame(vec![Event::PointerMoved(recent.center())]);
+        panel.frame(vec![]);
+        let child = panel.frame(vec![]);
+        let first = panel.label(&child, "recent-0.log").unwrap();
+        assert!(panel.label(&child, tr("Clear list")).is_none());
+        let child_bottom = panel.scroll_down(first.center());
+        assert!(panel.label(&child_bottom, "recent-0.log").is_none());
+        assert!(panel.label(&child_bottom, tr("Clear list")).is_some());
+        assert_eq!(panel.label(&child_bottom, tr("Open recent")), Some(recent));
+
+        let bottom = panel.scroll_down(pos2(new.center().x, 100.0));
+        assert!(panel.label(&bottom, tr("New")).is_none());
+        let exit = panel.label(&bottom, tr("Exit")).unwrap().center();
+        let clicked = panel.click(exit);
+        assert!(clicked.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .any(|c| matches!(c, egui::ViewportCommand::Close)));
+        assert!(!panel.is_open());
+    }
 
     #[test]
     fn ids_are_unique_and_round_trip() {
