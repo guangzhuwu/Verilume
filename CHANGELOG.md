@@ -6,6 +6,31 @@ editor work and are kept for history, with product and command names updated to 
 Current release notes and downloads live in
 [this repository](https://github.com/guangzhuwu/Verilume/releases).
 
+## Unreleased
+
+### Added
+
+- **An index that keeps up with the folder**: `workspace refresh INDEX` updates a workspace
+  manifest in place and prints the paths that moved — added, removed, changed — while everything
+  that still agrees is counted, not listed. The new manifest is built beside the old one and
+  replaces it only once it is complete, so interrupting a refresh over a million files leaves the
+  index you had intact rather than a half-written one. A folder that moved away is an error until
+  `--root DIR` says where it went, because guessing would quietly rebase an index onto a different
+  corpus. Exit code 0 means nothing moved and 1 means something did, so a scheduled walk over a
+  corpus answers as a check rather than as a log line.
+- **Two ways to ask what disagrees**: `workspace diff A B` compares two manifests of the same
+  folder — a week-old index against today's, or the index a repair round left behind against the one
+  before it — and `workspace diff INDEX` checks a manifest against the folder itself, naming the
+  paths with no file there. Both are read-only and neither opens a file, so the answer costs a
+  listing and a stat per name. `--limit` caps the rows printed while the counts still cover the
+  whole comparison, and `--json` gives one record with a `rows` array of
+  `{path, status, from, to}`, where each side carries the size and modification time it was seen at.
+- **A manifest that notices a write inside the same second**: entries now keep `mtime_ns` beside
+  `mtime` when the filesystem reports a nanosecond, so a file rewritten to the same length in the
+  same second is a change rather than a file the index still believes. Manifests written without it
+  are read as they are, and a manifest from a newer build is refused by name instead of being
+  quietly rewritten.
+
 ## 0.27.0 — 2026-12-23
 
 ### Added

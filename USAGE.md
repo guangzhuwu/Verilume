@@ -65,6 +65,9 @@ verilume-cli dupes DIR [--min 4KB] [--hidden] [--names '*.jpg;*.png'] [--top N] 
                                                                 which files of a folder hold the same bytes
 verilume-cli workspace index DIR --out INDEX [--names '*.jsonl;*.md'] [--except 'vendor;node_modules'] [--hidden] [--max N]
                                                                 a persistent JSON Lines manifest of a folder's files
+verilume-cli workspace refresh INDEX [--root DIR] [--names LIST] [--except LIST] [--hidden] [--max N] [--limit N] [--json]
+                                                                update a manifest in place and print what moved
+verilume-cli workspace diff A B | INDEX [--limit N] [--json]   compare two manifests, or one with its folder
 verilume-cli workspace search INDEX PATTERN [-i] [-w] [-E] [--names LIST] [--except LIST] [--jobs N] [--limit N] [--max-file SIZE] [--json]
                                                                 search the manifest's files in parallel, in manifest order
 verilume-cli workspace stats INDEX [--json]                     files, bytes and the extension breakdown of a manifest
@@ -127,7 +130,10 @@ said differently, its `said` array naming each round's file, line and value (a r
 field out says `remove`), and then the error that counts them; on `schema` it is one record per file, on
 `shapediff` one record for the pair, on `keydiff` one record for each finding and then the totals;
 `workspace index` prints one summary record, `workspace search` one `{file, line, offset, text}` record per
-match, and `workspace stats` one summary record with the extension breakdown.
+match, and `workspace stats` one summary record with the extension breakdown. `workspace refresh` and
+`workspace diff` each print one record with the counts and a `rows` array of `{path, status, from, to}`, where
+`status` is `added`, `removed`, `changed`, `missing`, `unreadable` or `over_limit` and `from` and `to` are
+`{size, mtime, mtime_ns}` — the side that has no file says so by leaving that half out.
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
@@ -181,7 +187,8 @@ stands: what went through stays through, because taking it back would be a secon
 and the line says how many were written before the folder said no.
 `workspace` works over folders with many small files. `workspace index DIR --out INDEX` writes a
 persistent JSON Lines manifest: a header record naming the root, then one `{path, size, mtime}` record per
-file in deterministic order. Hidden folders are skipped unless `--hidden`; `--names` and `--except` use the
+file in deterministic order, with `mtime_ns` when the filesystem reports a nanosecond — it is what tells two
+writes in the same second apart, so a manifest of a folder you are editing does not go stale unnoticed. Hidden folders are skipped unless `--hidden`; `--names` and `--except` use the
 same masks as `grep -r`; the cap is 1,000,000 files by default (`--max` changes it) and a capped run says
 so on stderr. The manifest is written atomically, skips `.verilume.tmp` files and never indexes the
 destination manifest itself. `workspace search INDEX PATTERN [-i] [-w] [-E]` searches the manifest's files
@@ -189,6 +196,17 @@ with a fixed worker pool (`--jobs`, default available CPUs at most 16) and print
 as `file:line:text` or JSON records; `--limit` caps matches (1,000; one file contributes at most that
 many) and `--max-file SIZE` skips larger files. Missing, binary, unreadable, over-limit and
 changed-since-index files are counted on stderr; exit code 0 means a match, 1 no match, 2 an error.
+`workspace refresh INDEX [--root DIR]` updates a manifest in place and prints the paths that moved: `added`,
+`removed` and `changed`, with everything else counted as `same`. It builds the new manifest beside the old one
+and moves it over the original only when it is complete, so a cancelled or failing run leaves the manifest as it
+was; `--names`, `--except`, `--hidden` and `--max` mean what they mean in `index`, and past a `--max` cut the paths
+an index still names are `over_limit` rather than `removed`, because the folder does hold them. A folder that is
+gone is an error: `--root DIR` is how you say the folder moved.
+`workspace diff A B` compares two manifests (what B added, dropped and saw change since A), and `workspace diff
+INDEX` checks a manifest against the folder it names — read-only, which is the whole difference from `refresh`.
+A path with no file there is `missing` when entries are checked one by one and `removed` when a side of the
+comparison no longer names it. Neither form opens a file, so nothing is counted as binary. `--limit` caps the
+rows printed (1,000) while the counts still cover the comparison, and `truncated` says rows were left out.
 `workspace stats INDEX` reports files, bytes and the extension breakdown.
 `ask` uses the provider set up in the app (or `--provider ID --model M --url URL`, the key from
 the provider's environment variable such as `ANTHROPIC_API_KEY`, or the keychain; `--workspace ID`
@@ -550,7 +568,9 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | --- | --- | --- |
 | 0 | Done: something was found, or the files are the same | all |
 | 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `csv … replace` (no cell changed), `head`, `tail`, `slice`, `replace`, `rename` (no name changed), `dupes` (no copies), `workspace search` (no match), `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `sqlite tables` (no objects), `sqlite rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
-| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `diff-dir` (the folders do not agree), `only-in` (lines only in A), `jsondiff`, `diff-table`, `keydiff` (a record whose fields differ, or one that came or went), `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
+| 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `diff-dir` (the folders do not agree),
+`workspace refresh` (a path added, removed, changed or unreadable), `workspace diff` (the sides do not agree),
+`only-in` (lines only in A), `jsondiff`, `diff-table`, `keydiff` (a record whose fields differ, or one that came or went), `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
 The commands that write a converted or reordered file (`convert`, `sort`, `uniq`, `transform`,
@@ -565,7 +585,9 @@ working until 2.0:
 - the command names, their options and what each option means;
 - the exit codes above;
 - CSV headers and the order of their columns, and the fields of JSON records (including the manifest
-  header and `{path, size, mtime}` records written by `workspace index`);
+  header and `{path, size, mtime}` records written by `workspace index` (`mtime_ns` when the filesystem
+  reports one, and a manifest of version 1 or 2 is read by either build);
+- the `status` words and the `rows` fields of `workspace refresh` and `workspace diff`;
 - that a file written with `-o` keeps the input's encoding and line breaks.
 
 These can change in any release: text written for people (the output of `stats`, `report`,

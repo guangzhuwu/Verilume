@@ -695,12 +695,22 @@ keyboard shortcuts.
   `--put-in`, `--prefix`, `--suffix`, `--case`, `--number START[,STEP[,WIDTH]]`, over the names given or
   every file of `-r DIR` that fits `--names` — and it answers with the plan, reasons and all, until
   `--apply` is what says write; `--csv` gives one row per name as `path,new,why`.
-- **Workspace / Corpus index and parallel search** (CLI): `verilume-cli workspace index DIR --out INDEX`
-  writes a persistent JSON Lines manifest of a folder with many small files — a header record naming the
-  root, then `{path, size, mtime}` records in deterministic order, up to 1,000,000 files by default.
+- **Workspace / Corpus index, refresh, comparison and parallel search** (CLI):
+  `verilume-cli workspace index DIR --out INDEX` writes a persistent JSON Lines manifest of a folder with
+  many small files — a header record naming the root, then `{path, size, mtime}` records in deterministic
+  order, with `mtime_ns` too when the filesystem reports a nanosecond, up to 1,000,000 files by default.
   Hidden folders are skipped unless `--hidden`; `--names` and `--except` use the same masks as `grep -r`;
   the manifest is written atomically, skips `.verilume.tmp` files and never indexes the destination manifest
-  itself. `verilume-cli workspace search INDEX PATTERN [-i] [-w] [-E] [--jobs N] [--limit N]
+  itself. `verilume-cli workspace refresh INDEX [--root DIR] [--names LIST] [--except LIST] [--hidden]
+  [--max N] [--limit N] [--json]` updates a manifest in place and prints the paths that moved — `added`,
+  `removed`, `changed`, with the rest counted `same` — building the new manifest beside the old one and
+  replacing it only once complete, so a cancelled or failing run leaves the original as it was; a folder the
+  manifest no longer finds is an error unless `--root` names where it moved. `verilume-cli workspace diff
+  A B` compares two manifests (what B added, dropped and saw change since A) and `workspace diff INDEX`
+  checks one manifest against its folder, where a path with no file there is `missing`; both are read-only,
+  open no file, and print the same counts and `rows`. For both commands exit code 0 means the sides agree,
+  1 means they do not, 2 an error, and `--json` gives the counts with a `rows` array of
+  `{path, status, from, to}`. `verilume-cli workspace search INDEX PATTERN [-i] [-w] [-E] [--jobs N] [--limit N]
   [--max-file SIZE] [--json]` searches the manifest's files with a fixed worker pool (default available
   CPUs, at most 16), prints results in manifest order as `file:line:text` or `{file, line, offset, text}`
   records, and reports missing, binary, unreadable, over-limit and changed-since-index files on stderr;
@@ -1660,7 +1670,10 @@ keyboard shortcuts.
   difference; astronomically unlikely) and re-synchronises within 4,096 lines / 16 MB. It
   reads the whole document again however small the edit, and a comparison does not follow
   later edits (the panel says when it is outdated).
-- Workspace / Corpus mode is CLI-first: the manifest, parallel search and stats commands are available
-  today, while a unified GUI workspace view and batch audit workflow over the manifest are not yet
-  implemented. `workspace index` caps at 1,000,000 files by default and reports when the cap is reached;
-  `workspace search` is read-only and does not apply replacements.
+- Workspace / Corpus mode is CLI-first: the manifest, its refresh, the two comparisons, the parallel
+  search and the stats command are available today, while a unified GUI workspace view and batch audit
+  workflow over the manifest are not yet implemented. `workspace index` caps at 1,000,000 files by default
+  and reports when the cap is reached; `workspace search` is read-only and does not apply replacements, and
+  `workspace refresh` updates the manifest only, never the files it names. `workspace diff` compares what
+  the manifests record — size and modification time — so a file rewritten with the same length in the same
+  nanosecond is the one change it cannot see.

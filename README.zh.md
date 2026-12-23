@@ -163,7 +163,14 @@ Workspace / Corpus 模式以 CLI 为先落地，并延续编辑器的本地、�
 - **持久化清单：** `verilume-cli workspace index DIR --out corpus.workspace.jsonl` 按确定顺序遍历
   文件夹，记录每个文件的相对路径、大小和修改时间。默认跳过隐藏文件夹（`--hidden` 可包含）；
   `--names` 与 `--except` 过滤遍历；默认上限 100 万个文件（可用 `--max` 调整）。清单以原子方式
-  写入，且永远不会索引 `.verilume.tmp` 文件和目标清单自身。
+  写入，且永远不会索引 `.verilume.tmp` 文件和目标清单自身。文件系统报告纳秒时，清单还会记录
+  `mtime_ns`，因此同一秒内的两次改写也不会被漏掉。
+- **增量刷新：** `verilume-cli workspace refresh corpus.workspace.jsonl` 就地更新清单并打印变动的路径
+  ——`added`、`removed`、`changed`，其余计入 `same`。新清单先在旧清单旁构建，完整后才替换旧文件，
+  因此中途取消或失败都不会破坏原清单。退出码：`0` 表示没有变化，`1` 表示有变化，`2` 表示错误。
+- **先比较再信任索引：** `verilume-cli workspace diff A B` 说明较新的清单相对旧清单新增、移除和改动
+  了哪些路径；`verilume-cli workspace diff corpus.workspace.jsonl` 把清单与它记录的文件夹逐条核对，报告
+  `changed` 与 `missing`。两种形式都只读，且不打开任何文件内容。
 - **有界并行搜索：** `verilume-cli workspace search corpus.workspace.jsonl PATTERN --jobs 8
   --limit 1000` 使用固定工作线程池搜索清单中的文件，并按清单顺序输出 `file:line:text` 或 JSON
   记录。缺失、二进制、不可读、超限和索引后发生变化的文件会在 stderr 报告。退出码：`0` 表示有匹配，
@@ -172,8 +179,9 @@ Workspace / Corpus 模式以 CLI 为先落地，并延续编辑器的本地、�
   分布；加 `--json` 便于脚本处理。
 - **跨多文件批量操作：** 现有多个文件工具作用于同一批文件夹：`grep -r`、`replace -r`、`diff-dir`、
   `dupes`、`rename -r`，以及 MCP 中受根目录限制的文件夹工具。
-- **当前边界：** 清单、并行搜索和统计命令是 Workspace / Corpus 模式已落地的 CLI MVP。统一的 GUI
-  工作区视图以及基于同一清单的批量审计工作流尚未实现；GUI 目前仍按原样编辑单文件与文件夹侧栏。
+- **当前边界：** 清单、增量刷新、两种比较、并行搜索和统计命令是 Workspace / Corpus 模式已落地的
+  CLI MVP。统一的 GUI 工作区视图以及基于同一清单的批量审计工作流尚未实现；GUI 目前仍按原样编辑
+  单文件与文件夹侧栏。
 
 ## Verilume 工作台
 
@@ -293,6 +301,7 @@ verilume-cli case incident.verilume-case add app.log:120 --note "timeout began"
 
 # 为小文件语料建立清单、并行搜索并查看统计
 verilume-cli workspace index ./corpus --out corpus.workspace.jsonl
+verilume-cli workspace refresh corpus.workspace.jsonl          # 索引之后什么变了
 verilume-cli workspace search corpus.workspace.jsonl "error" -i --jobs 8
 verilume-cli workspace stats corpus.workspace.jsonl --json
 ```
@@ -348,9 +357,10 @@ Notepad++、VS Code 等工具的对比见 [BENCHMARKS.md](BENCHMARKS.md)。
 ## 常见问题
 
 **Verilume 如何处理包含大量小文件的文件夹？** Workspace / Corpus 模式可用 `workspace index` 建立
-持久化 JSON Lines 清单，用 `workspace search` 并行搜索清单中的文件，用 `workspace stats` 报告文件数、
-字节数和扩展名分布；现有批量工具覆盖文件夹比较、重复文件检测、批量替换和批量重命名。清单、搜索和
-统计命令目前已在 CLI 中可用；统一的 GUI 工作区视图尚未实现。
+持久化 JSON Lines 清单，用 `workspace refresh` 保持它与文件夹一致，用 `workspace diff` 把两份清单或一份
+清单与文件夹逐条比对，用 `workspace search` 并行搜索清单中的文件，用 `workspace stats` 报告文件数、
+字节数和扩展名分布；现有批量工具覆盖重复文件检测、批量替换和批量重命名。这些命令目前已在 CLI 中
+可用；统一的 GUI 工作区视图尚未实现。
 
 **修复为什么可审计？** 补丁按记录键定位，并保持无关字节不变。台账在每次写入前记录旧值；你可以校验
 修复是否存在、回滚、重放、合并多轮战役台账，并检测后续文件漂移。完整流程见

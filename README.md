@@ -182,7 +182,15 @@ scriptable principles.
   folder in deterministic order and records each file's relative path, size and modification time. Hidden
   folders are skipped unless `--hidden`; `--names` and `--except` filter the walk; the cap is 1,000,000
   files by default (`--max` changes it). The manifest is written atomically, and `.verilume.tmp` files and
-  the destination manifest are never indexed.
+  the destination manifest are never indexed. It records each file's modification time to the nanosecond
+  (`mtime_ns`) when the filesystem reports one, so a folder you keep editing does not go stale unnoticed.
+- **Incremental refresh:** `verilume-cli workspace refresh corpus.workspace.jsonl` updates a manifest in place
+  and prints what moved — `added`, `removed`, `changed` — while the rest is counted as `same`. The new manifest
+  is built beside the old one and moved over it only when complete, so a cancelled run leaves the old one
+  intact. Exit code `0` means nothing moved, `1` means something did, `2` an error.
+- **Compare before trusting an index:** `verilume-cli workspace diff A B` says what the newer manifest added,
+  dropped and saw change, and `verilume-cli workspace diff corpus.workspace.jsonl` checks a manifest against the
+  folder itself, reporting `changed` and `missing` paths. Both are read-only and never open a file.
 - **Bounded parallel search:** `verilume-cli workspace search corpus.workspace.jsonl PATTERN --jobs 8
   --limit 1000` searches the manifest's files with a fixed worker pool and prints results in manifest
   order as `file:line:text` or JSON records. Missing, binary, unreadable, over-limit and changed-since-index
@@ -191,9 +199,10 @@ scriptable principles.
   bytes and the extension breakdown; add `--json` for scripts.
 - **Batch operations across many files:** The existing multi-file tools work on the same folders:
   `grep -r`, `replace -r`, `diff-dir`, `dupes`, `rename -r`, plus root-confined folder tools over MCP.
-- **Current boundary:** The manifest, parallel search and stats commands are the shipped CLI MVP of
-  Workspace / Corpus mode. A unified GUI workspace view and a batch audit workflow over the same manifest
-  are not implemented yet; the GUI continues to edit single files and the folder sidebar as before.
+- **Current boundary:** The manifest, its incremental refresh, the two comparisons, the parallel search and
+  the stats command are the shipped CLI MVP of Workspace / Corpus mode. A unified GUI workspace view and a
+  batch audit workflow over the same manifest are not implemented yet; the GUI continues to edit single files
+  and the folder sidebar as before.
 
 ## The Verilume workbench
 
@@ -323,6 +332,7 @@ verilume-cli case incident.verilume-case add app.log:120 --note "timeout began"
 
 # Index a folder of small files, search it in parallel and summarize it
 verilume-cli workspace index ./corpus --out corpus.workspace.jsonl
+verilume-cli workspace refresh corpus.workspace.jsonl          # what moved since the index
 verilume-cli workspace search corpus.workspace.jsonl "error" -i --jobs 8
 verilume-cli workspace stats corpus.workspace.jsonl --json
 ```
@@ -384,10 +394,11 @@ Verilume does not transfer information to other networked systems unless you req
 ## Frequently asked questions
 
 **How does Verilume handle folders with many small files?** Workspace / Corpus mode builds a persistent
-JSON Lines manifest with `workspace index`, searches the manifest's files in parallel with `workspace
-search`, and reports file count, bytes and extension breakdown with `workspace stats`; existing batch tools
-cover folder diff, duplicate detection, batch replace and batch rename. The manifest, search and stats
-commands are available in the CLI today; a unified GUI workspace view is not implemented yet.
+JSON Lines manifest with `workspace index` and keeps it current with `workspace refresh`, checks an index
+against its folder or against another index with `workspace diff`, searches the manifest's files in parallel
+with `workspace search`, and reports file count, bytes and extension breakdown with `workspace stats`; existing
+batch tools cover duplicate detection, batch replace and batch rename. These are CLI commands today; a unified
+GUI workspace view is not implemented yet.
 
 **How is a repair auditable?** A patch targets records by key and leaves unrelated bytes alone. The
 ledger records previous values before each write; you can verify that corrections are present, revert
