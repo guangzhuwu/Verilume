@@ -547,7 +547,11 @@ impl VerilumeApp {
             ui.toggle_value(&mut q.case_sensitive, RichText::new("Aa").monospace())
                 .on_hover_text(tr("Case sensitive"));
             ui.toggle_value(&mut q.whole_word, RichText::new("W").monospace())
-                .on_hover_text(tr("Whole word"));
+                .on_hover_text(tr(
+                    "Whole word: an ASCII pattern is bounded by ASCII, so caf matches the start \
+                     of café; a pattern with letters outside ASCII is bounded by whole words of \
+                     that script.",
+                ));
             ui.toggle_value(&mut q.regex, RichText::new(".*").monospace())
                 .on_hover_text(tr("Regular expression (linear time)"));
             ui.toggle_value(&mut q.dot_all, RichText::new("\\n").monospace())
@@ -845,7 +849,12 @@ impl VerilumeApp {
                 ui.set_width(column);
                 let q = &mut self.search.query;
                 ui.checkbox(&mut q.case_sensitive, tr("Case sensitive"));
-                ui.checkbox(&mut q.whole_word, tr("Whole word"));
+                ui.checkbox(&mut q.whole_word, tr("Whole word"))
+                    .on_hover_text(tr(
+                    "Whole word: an ASCII pattern is bounded by ASCII, so caf matches the start \
+                     of café; a pattern with letters outside ASCII is bounded by whole words of \
+                     that script.",
+                ));
                 ui.checkbox(&mut q.regex, tr("Regular expression"))
                     .on_hover_text(tr("Regular expression (linear time)"));
                 ui.horizontal(|ui| {

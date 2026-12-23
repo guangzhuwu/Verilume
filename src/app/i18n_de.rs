@@ -188,6 +188,13 @@ pub static DE: &[(&str, &str)] = &[
     ("The replacement takes the case of its match.", "Die Ersetzung übernimmt die Großschreibung ihrer Übereinstimmung."),
     ("Each line takes the case of the match it answered.", "Jede Zeile übernimmt die Großschreibung der Übereinstimmung, die sie beantwortet."),
     ("Whole word", "Ganzes Wort"),
+    (
+        "Whole word: an ASCII pattern is bounded by ASCII, so caf matches the start of café; a \
+         pattern with letters outside ASCII is bounded by whole words of that script.",
+        "Ganzes Wort: Ein ASCII-Muster wird durch ASCII begrenzt, daher passt caf zum Anfang von \
+         café; ein Muster mit Buchstaben außerhalb von ASCII wird durch ganze Wörter dieser \
+         Schrift begrenzt.",
+    ),
     ("Regular expression (linear time)", "Regulärer Ausdruck (lineare Zeit)"),
     ("Multiline: dot matches newline", "Mehrzeilig: Punkt passt auch auf Zeilenumbruch"),
     ("Search in the selected block (Find next, Find All, Replace All)", "Im ausgewählten Block suchen (Weitersuchen, Alle suchen, Alle ersetzen)"),

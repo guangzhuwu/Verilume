@@ -229,6 +229,15 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["The replacement takes the case of its match.", "Замена берёт регистр своего совпадения.", "Almashtirish o‘z moslashuvining registrini oladi."],
     ["Each line takes the case of the match it answered.", "Каждая строка берёт регистр того совпадения, на которое она ответила.", "Har bir qator javob bergan moslashuvining registrini oladi."],
     ["Whole word", "Слово целиком", "Butun so'z"],
+    [
+        "Whole word: an ASCII pattern is bounded by ASCII, so caf matches the start of café; a \
+         pattern with letters outside ASCII is bounded by whole words of that script.",
+        "Целое слово: ASCII-шаблон ограничен ASCII, поэтому caf совпадёт с началом café; шаблон с \
+         буквами вне ASCII ограничен целыми словами этого письма.",
+        "Butun so'z: ASCII namunasi ASCII bilan chegaralanadi, shuning uchun caf «café» boshiga \
+         mos keladi; ASCII tashqarisidagi harfli namuna o'sha yozuvning butun so'zlari bilan \
+         chegaralanadi.",
+    ],
     ["Regular expression (linear time)", "Регулярное выражение (линейное время)", "Muntazam ifoda (chiziqli vaqt)"],
     ["Multiline: dot matches newline", "Многострочный: точка совпадает с переводом строки", "Ko'p satrli: nuqta satr ko'chishiga ham mos"],
     ["Search in the selected block (Find next, Find All, Replace All)", "Искать в выделенном блоке (Далее, Найти все, Заменить все)", "Belgilangan blokda qidirish (Keyingi, Hammasini topish, Hammasini almashtirish)"],

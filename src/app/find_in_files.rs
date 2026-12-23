@@ -426,7 +426,11 @@ impl VerilumeApp {
                             ui.toggle_value(&mut q.case_sensitive, RichText::new("Aa").monospace())
                                 .on_hover_text(tr("Case sensitive"));
                             ui.toggle_value(&mut q.whole_word, RichText::new("W").monospace())
-                                .on_hover_text(tr("Whole word"));
+                                .on_hover_text(tr(
+                                    "Whole word: an ASCII pattern is bounded by ASCII, so caf \
+                                     matches the start of café; a pattern with letters outside \
+                                     ASCII is bounded by whole words of that script.",
+                                ));
                             ui.toggle_value(&mut q.regex, RichText::new(".*").monospace())
                                 .on_hover_text(tr("Regular expression (linear time)"));
                         });

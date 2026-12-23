@@ -188,6 +188,12 @@ pub static TR: &[(&str, &str)] = &[
     ("The replacement takes the case of its match.", "Değiştirme metni, eşleşmesinin harf durumunu alır."),
     ("Each line takes the case of the match it answered.", "Her satır, yanıtladığı eşleşmenin harf durumunu alır."),
     ("Whole word", "Tam sözcük"),
+    (
+        "Whole word: an ASCII pattern is bounded by ASCII, so caf matches the start of café; a \
+         pattern with letters outside ASCII is bounded by whole words of that script.",
+        "Tam sözcük: ASCII kalıp ASCII ile sınırlanır, bu yüzden caf, café sözcüğünün başına \
+         uyar; ASCII dışı harfler içeren kalıp o yazının tam sözcükleriyle sınırlanır.",
+    ),
     ("Regular expression (linear time)", "Düzenli ifade (doğrusal zaman)"),
     ("Multiline: dot matches newline", "Çok satırlı: nokta satır sonuyla da eşleşir"),
     ("Search in the selected block (Find next, Find All, Replace All)", "Seçili blokta ara (Sonrakini bul, Tümünü bul, Tümünü değiştir)"),

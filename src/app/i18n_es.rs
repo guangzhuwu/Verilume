@@ -188,6 +188,13 @@ pub static ES: &[(&str, &str)] = &[
     ("The replacement takes the case of its match.", "El reemplazo toma las mayúsculas de su coincidencia."),
     ("Each line takes the case of the match it answered.", "Cada línea toma las mayúsculas de la coincidencia que resolvió."),
     ("Whole word", "Palabra completa"),
+    (
+        "Whole word: an ASCII pattern is bounded by ASCII, so caf matches the start of café; a \
+         pattern with letters outside ASCII is bounded by whole words of that script.",
+        "Palabra completa: un patrón ASCII se limita por ASCII, así que caf coincide con el inicio \
+         de café; un patrón con letras fuera de ASCII se limita a palabras completas de esa \
+         escritura.",
+    ),
     ("Regular expression (linear time)", "Expresión regular (tiempo lineal)"),
     ("Multiline: dot matches newline", "Multilínea: el punto coincide con el salto de línea"),
     ("Search in the selected block (Find next, Find All, Replace All)", "Buscar en el bloque seleccionado (Buscar siguiente, Buscar todo, Reemplazar todo)"),

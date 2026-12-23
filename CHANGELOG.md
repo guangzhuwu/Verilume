@@ -76,6 +76,19 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **A refused pattern left nothing to write instead**: look-around and backreferences are not in
+  this engine, and the error said only that, so a `(?<=\$)100` ended the edit. The message now
+  names the rewrite — match the wider text, capture the part that matters, and reuse it in the
+  replacement with `$1` — and it is appended where the pattern is compiled, so the find bar, the
+  command line and a script that forwards stderr say the same sentence. A remote search runs on
+  another engine, the server's `grep -P`, and that difference is written down where the rest of
+  the limitation is.
+- **Whole word told one half of its own rule**: an ASCII pattern is bounded by ASCII, which is
+  why a whole-word `caf` matches the start of `café` and why `error` is a whole word inside
+  `出现error提示`, while a pattern with a letter outside ASCII is bounded by the words the engine
+  knows, so `数据` does not match inside `数据库`. Only the first half was documented; both now sit
+  on the tooltip of every **Whole word** switch, and each half is pinned where a search bounds a
+  word and where a bulk-replace list does.
 - **A save through a symbolic link replaced the link with a copy**: the swap renamed a new file over
   the link's own name, so the new text sat on a plain file wearing it, the file behind it kept the
   old lines, and the way the user reaches it was gone. The new file, its `.bak` and the original's

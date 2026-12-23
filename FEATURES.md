@@ -1660,7 +1660,10 @@ keyboard shortcuts.
   refused for a local one.
 - **Whole word** with a pattern of plain ASCII letters checks word boundaries by ASCII (it is
   much faster that way): a word that goes on with a non-ASCII letter counts as ending there,
-  so a whole-word `caf` also matches the start of `café`.
+  so a whole-word `caf` also matches the start of `café`, and `error` is a whole word in
+  `出现error提示`. A pattern that itself holds a letter outside ASCII is bounded by the words the
+  engine knows instead, so a whole-word `数据` matches on its own but not inside `数据库`. The
+  rule is on the tooltip of every **Whole word** switch.
 - Sorting lines, removing duplicate lines and the column editor's "down to the end" read lines
   of up to 16 MB; a longer line is handled as 16 MB pieces.
 - Column numbers inside soft-broken lines (> 64 KB) are byte-based estimates (`Col ~N`).

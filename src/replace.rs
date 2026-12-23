@@ -1617,6 +1617,23 @@ mod tests {
         assert!(Matcher::new(&q, Codec::utf8()).is_err());
     }
 
+    /// A bulk list bounds a word the way a whole-word search does, on both sides of the rule: an
+    /// ASCII term breaks before a letter the ASCII class does not know, and a term written with a
+    /// letter outside ASCII is bounded by the letters the engine itself recognises. The first half
+    /// is why the rule is said out loud where the switch is: a list that mends `caf` takes the
+    /// start of `café` with it and leaves the accent behind.
+    #[test]
+    fn pairs_bound_words_like_a_whole_word_search() {
+        let (out, n) = in_pairs(
+            "caf café 数据库 数据",
+            &[("caf", "C"), ("数据", "S")],
+            false,
+            true,
+        );
+        assert_eq!(n, 3, "{out}");
+        assert_eq!(out, "C Cé 数据库 S");
+    }
+
     /// The list as it is pasted or typed: two columns apart by a tab or by `=>`, the gaps and the
     /// comments skipped, and the text of a pair kept exactly as written.
     #[test]

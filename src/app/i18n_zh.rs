@@ -185,6 +185,11 @@ pub static ZH: &[(&str, &str)] = &[
     ("The replacement takes the case of its match.", "替换文本采用它所匹配文本的大小写。"),
     ("Each line takes the case of the match it answered.", "每一行采用它应答的那处匹配的大小写。"),
     ("Whole word", "全字匹配"),
+    (
+        "Whole word: an ASCII pattern is bounded by ASCII, so caf matches the start of café; a \
+         pattern with letters outside ASCII is bounded by whole words of that script.",
+        "整词：纯 ASCII 的模式按 ASCII 判定边界，所以 caf 会命中 café 的开头；含 ASCII 之外字母的模式按该文字的整词判定边界。",
+    ),
     ("Regular expression (linear time)", "正则表达式（线性时间）"),
     ("Multiline: dot matches newline", "多行：点号匹配换行符"),
     ("Search in the selected block (Find next, Find All, Replace All)", "在选中块中搜索（查找下一个 / 查找全部 / 全部替换）"),

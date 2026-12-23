@@ -1695,6 +1695,31 @@ mod tests {
         assert_eq!(all(&t, &m), vec![(0, 3), (17, 20)]);
     }
 
+    /// The ASCII half of the whole-word rule: a pattern of plain ASCII letters decides the
+    /// boundary by ASCII, because that is the fast test, so a letter outside ASCII ends the
+    /// word and a match that a Unicode boundary would refuse is reported. Over-reporting is
+    /// the safe direction here: the user sees the extra hit in the preview and rejects it,
+    /// while a missing one would pass unedited.
+    #[test]
+    fn whole_word_ascii_pattern_breaks_before_a_non_ascii_letter() {
+        let (_f, t) = buf_with("caf café caf".as_bytes(), Codec::utf8());
+        let mut query = q("caf");
+        query.whole_word = true;
+        let m = Matcher::new(&query, Codec::utf8()).unwrap();
+        assert_eq!(all(&t, &m), vec![(0, 3), (4, 7), (10, 13)]);
+    }
+
+    /// The other half: a pattern that itself holds a non-ASCII letter is bounded by Unicode
+    /// word characters, so a Han pattern does not match inside a longer Han run.
+    #[test]
+    fn whole_word_non_ascii_pattern_stays_inside_its_own_word() {
+        let (_f, t) = buf_with("数据库 数据".as_bytes(), Codec::utf8());
+        let mut query = q("数据");
+        query.whole_word = true;
+        let m = Matcher::new(&query, Codec::utf8()).unwrap();
+        assert_eq!(all(&t, &m), vec![(10, 16)]);
+    }
+
     #[test]
     fn lookaround_error_offers_a_rewrite() {
         let mut query = q(r"(?<=\$)100");
