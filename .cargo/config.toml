@@ -2,3 +2,12 @@
 # which a clean Windows install (and the winget validation machine) does not have.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The dev profile inherits debug = 2 (and Cargo.toml builds dependencies at opt-level = 2), so one
+# clippy plus test round filled target/debug with 21 GB of DWARF (measured 2026-12-22). Line tables
+# keep panic locations and backtraces while shrinking the same round to 2.9 GB. Incremental data
+# is off for the same reason. Kept in the profile table, not [env], because cargo reads its own
+# profile settings before [env] applies.
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
