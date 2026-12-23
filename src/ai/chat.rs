@@ -1,5 +1,5 @@
 //! A conversation with a model, the same for every provider: messages made of blocks (text,
-//! tool calls and their results), the request BigText sends and the reply it gets back. The
+//! tool calls and their results), the request Verilume sends and the reply it gets back. The
 //! protocol modules turn these into each provider's JSON and back.
 
 use serde_json::Value;
@@ -13,7 +13,7 @@ pub enum Role {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     Text(String),
-    /// The model asks BigText to run a tool.
+    /// The model asks Verilume to run a tool.
     ToolUse {
         id: String,
         name: String,

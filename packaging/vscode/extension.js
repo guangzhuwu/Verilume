@@ -1,4 +1,4 @@
-// Open in BigText: hands files and folders from VS Code to BigText, and offers it for files too
+// Open in Verilume: hands files and folders from VS Code to Verilume, and offers it for files too
 // big to edit comfortably in VS Code.
 "use strict";
 
@@ -7,15 +7,15 @@ const cp = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { findBigText, target, humanSize } = require("./find");
+const { findVerilume, target, humanSize } = require("./find");
 
-const DOWNLOAD = "https://erkinbek.github.io/bigtext/#download";
+const DOWNLOAD = "https://guangzhuwu.github.io/Verilume/#download";
 
-/** BigText's executable: the bigtext.path setting, or where the installers put it. */
+/** Verilume's executable: the verilume.path setting, or where the installers put it. */
 function exePath() {
-  const set = vscode.workspace.getConfiguration("bigtext").get("path", "").trim();
+  const set = vscode.workspace.getConfiguration("verilume").get("path", "").trim();
   if (set) return fs.existsSync(set) ? set : null;
-  return findBigText(process.platform, process.env, os.homedir(), fs.existsSync);
+  return findVerilume(process.platform, process.env, os.homedir(), fs.existsSync);
 }
 
 async function launch(args) {
@@ -24,17 +24,17 @@ async function launch(args) {
     const download = vscode.l10n.t("Download");
     const setPath = vscode.l10n.t("Set path");
     const pick = await vscode.window.showErrorMessage(
-      vscode.l10n.t("BigText was not found. Install it, or set its path in the bigtext.path setting."),
+      vscode.l10n.t("Verilume was not found. Install it, or set its path in the verilume.path setting."),
       download,
       setPath,
     );
     if (pick === download) vscode.env.openExternal(vscode.Uri.parse(DOWNLOAD));
-    if (pick === setPath) vscode.commands.executeCommand("workbench.action.openSettings", "bigtext.path");
+    if (pick === setPath) vscode.commands.executeCommand("workbench.action.openSettings", "verilume.path");
     return;
   }
-  const failed = (e) => vscode.window.showErrorMessage(vscode.l10n.t("Could not start BigText: {0}", e.message));
+  const failed = (e) => vscode.window.showErrorMessage(vscode.l10n.t("Could not start Verilume: {0}", e.message));
   try {
-    // A running BigText takes the files itself, so this returns at once.
+    // A running Verilume takes the files itself, so this returns at once.
     const child = cp.spawn(exe, args, { detached: true, stdio: "ignore" });
     child.on("error", failed);
     child.unref();
@@ -49,12 +49,12 @@ function activeTabUri() {
   return input && input.uri instanceof vscode.Uri ? input.uri : undefined;
 }
 
-/** Files already offered to BigText in this session. */
+/** Files already offered to Verilume in this session. */
 const offered = new Set();
 
-/** Offers BigText for a file that is bigger than the bigtext.suggestAboveMB setting. */
+/** Offers Verilume for a file that is bigger than the verilume.suggestAboveMB setting. */
 async function offer(tab) {
-  const config = vscode.workspace.getConfiguration("bigtext");
+  const config = vscode.workspace.getConfiguration("verilume");
   const mb = config.get("suggestAboveMB", 50);
   const uri = tab.input && tab.input.uri;
   if (!mb || !(uri instanceof vscode.Uri) || uri.scheme !== "file" || offered.has(uri.fsPath)) return;
@@ -66,10 +66,10 @@ async function offer(tab) {
   }
   if (size < mb * 2 ** 20) return;
   offered.add(uri.fsPath);
-  const open = vscode.l10n.t("Open in BigText");
+  const open = vscode.l10n.t("Open in Verilume");
   const never = vscode.l10n.t("Don't ask again");
   const pick = await vscode.window.showInformationMessage(
-    vscode.l10n.t("{0} is {1}. BigText opens it without loading it into memory.", path.basename(uri.fsPath), humanSize(size)),
+    vscode.l10n.t("{0} is {1}. Verilume opens it without loading it into memory.", path.basename(uri.fsPath), humanSize(size)),
     open,
     never,
   );
@@ -79,7 +79,7 @@ async function offer(tab) {
 
 function activate(context) {
   context.subscriptions.push(
-    vscode.commands.registerCommand("bigtext.open", (uri) => {
+    vscode.commands.registerCommand("verilume.open", (uri) => {
       // From the editor (or its tab), at the caret's line; from the explorer, the file.
       const editor = vscode.window.activeTextEditor;
       let line;
@@ -94,7 +94,7 @@ function activate(context) {
       }
       launch([target(uri.fsPath, line)]);
     }),
-    vscode.commands.registerCommand("bigtext.openFolder", (uri) => {
+    vscode.commands.registerCommand("verilume.openFolder", (uri) => {
       uri = uri instanceof vscode.Uri ? uri : vscode.workspace.workspaceFolders?.[0]?.uri;
       if (uri && uri.scheme === "file") launch([uri.fsPath]);
     }),

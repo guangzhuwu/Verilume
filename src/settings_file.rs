@@ -1,5 +1,5 @@
 //! Where the app keeps its settings (`state.txt`), and the searches saved in it, for the command
-//! line to run them (`bigtext-cli filter --saved NAME`) as the app does.
+//! line to run them (`verilume-cli filter --saved NAME`) as the app does.
 
 use std::io::{self, BufRead, Read};
 use std::path::{Path, PathBuf};
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::search::Query;
 
 /// A portable copy keeps its settings in this folder next to the program.
-pub const PORTABLE_DIR: &str = "BigText-data";
+pub const PORTABLE_DIR: &str = "Verilume-data";
 
 /// The portable settings folder, when there is one next to the program.
 pub fn portable_dir() -> Option<PathBuf> {
@@ -21,7 +21,7 @@ pub fn state_file() -> Option<PathBuf> {
     if std::env::var_os("BIGTEXT_NO_STATE").is_some() {
         return None;
     }
-    // Portable mode: a BigText-data folder next to the program.
+    // Portable mode: a Verilume-data folder next to the program.
     if let Some(d) = portable_dir() {
         return Some(d.join("state.txt"));
     }
@@ -35,7 +35,7 @@ pub fn state_file() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
     }?;
-    Some(base.join("BigText").join("state.txt"))
+    Some(base.join("Verilume").join("state.txt"))
 }
 
 /// A search saved in the app (the search bar's ★ menu).
@@ -160,7 +160,8 @@ pub fn saved_searches(path: &Path) -> io::Result<Vec<SavedSearch>> {
     let not_settings = || {
         io::Error::new(
             io::ErrorKind::InvalidData,
-            "not a BigText settings file (the app's state.txt, or one from Help → Export settings)",
+            "not a Verilume settings file (the app's state.txt, or one from Help → Export \
+             settings)",
         )
     };
     let (mut first, mut header, mut keys_seen, mut saved_lines) = (true, false, false, false);

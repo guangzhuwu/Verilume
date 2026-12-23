@@ -1,5 +1,5 @@
 //! The AI assistant's core. A model never reads the file: it turns a request ("find all the
-//! errors") into calls of BigText's own tools, BigText runs them on this computer and gives the
+//! errors") into calls of Verilume's own tools, Verilume runs them on this computer and gives the
 //! model only short, bounded results. Nothing is sent anywhere until the user sets up a
 //! provider and asks something.
 //!
@@ -35,7 +35,7 @@ pub enum Protocol {
     OpenAi,
 }
 
-/// A provider BigText knows: its protocol, address, key variable and (for Anthropic) model.
+/// A provider Verilume knows: its protocol, address, key variable and (for Anthropic) model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Preset {
     pub id: &'static str,

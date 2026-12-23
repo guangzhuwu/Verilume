@@ -1,4 +1,4 @@
-//! Scripted GUI benchmark (`bigtext --bench-ui FILE [--report OUT]`): opens a file, measures time
+//! Scripted GUI benchmark (`verilume --bench-ui FILE [--report OUT]`): opens a file, measures time
 //! to first paint, frame times while scrolling during background indexing, go-to latency before
 //! and after indexing, and idle memory. Writes a plain-text report and exits.
 
@@ -6,10 +6,10 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bigtext::jobs::human_bytes;
-use bigtext::text::rows;
+use verilume::jobs::human_bytes;
+use verilume::text::rows;
 
-use crate::app::BigTextApp;
+use crate::app::VerilumeApp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -123,7 +123,7 @@ impl BenchUi {
         self.n = 0;
     }
 
-    pub fn before_frame(&mut self, app: &mut BigTextApp, ctx: &egui::Context) {
+    pub fn before_frame(&mut self, app: &mut VerilumeApp, ctx: &egui::Context) {
         ctx.request_repaint();
         self.act = false;
         self.n += 1;
@@ -222,7 +222,7 @@ impl BenchUi {
                     let _ = write_png(path, img.size[0] as u32, img.size[1] as u32, &rgba);
                 }
                 if self.n > 60 {
-                    self.idle_mem = bigtext::sysinfo::private_bytes();
+                    self.idle_mem = verilume::sysinfo::private_bytes();
                     self.write_report(app);
                     self.set(Phase::Done);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -317,7 +317,7 @@ impl BenchUi {
                 let Some(d) = app.active_doc() else { return };
                 let indexing = !d.buf.index.is_done();
                 d.set_caret(d.min_caret(), false);
-                d.insert_text("EDITED BY BIGTEXT BENCH\n");
+                d.insert_text("EDITED BY VERILUME BENCH\n");
                 let _ = writeln!(
                     self.log,
                     "inserted text at start (index still running: {indexing}); saving"
@@ -350,7 +350,7 @@ impl BenchUi {
         }
     }
 
-    pub fn after_frame(&mut self, _app: &mut BigTextApp, _ctx: &egui::Context, ms: f32) {
+    pub fn after_frame(&mut self, _app: &mut VerilumeApp, _ctx: &egui::Context, ms: f32) {
         if !self.act {
             return;
         }
@@ -364,10 +364,10 @@ impl BenchUi {
         }
     }
 
-    fn write_report(&mut self, app: &BigTextApp) {
+    fn write_report(&mut self, app: &VerilumeApp) {
         let d = app.docs.get(app.active);
         let mut s = String::new();
-        let _ = writeln!(s, "BigText GUI benchmark");
+        let _ = writeln!(s, "Verilume GUI benchmark");
         let _ = writeln!(s, "file: {}", self.file.display());
         if let Some(d) = d {
             let _ = writeln!(

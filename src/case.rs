@@ -28,7 +28,7 @@ use crate::timestamp;
 /// The file name extension of a case.
 pub const EXTENSION: &str = "bigtext-case";
 const FORMAT: &str = "bigtext-case";
-/// The format version this BigText writes and the newest it reads.
+/// The format version this Verilume writes and the newest it reads.
 pub const VERSION: u32 = 1;
 /// Bytes at a file's start whose hash tells a replaced file from the same one grown.
 pub const HEAD_BYTES: u64 = 64 * 1024;
@@ -264,18 +264,19 @@ impl Case {
     pub fn parse(text: &str) -> Result<Case, String> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let v: serde_json::Value =
-            serde_json::from_str(text).map_err(|e| format!("Not a BigText case: {e}"))?;
+            serde_json::from_str(text).map_err(|e| format!("Not a Verilume case: {e}"))?;
         if v.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
-            return Err("Not a BigText case (no \"format\": \"bigtext-case\").".into());
+            return Err("Not a Verilume case (no \"format\": \"bigtext-case\").".into());
         }
         let version = v.get("version").and_then(|n| n.as_u64()).unwrap_or(0);
         if version > VERSION as u64 {
             return Err(format!(
-                "This case was made by a newer BigText (format version {version}); update BigText to open it."
+                "This case was made by a newer Verilume (format version {version}); update \
+                 Verilume to open it."
             ));
         }
         let mut c: Case =
-            serde_json::from_value(v).map_err(|e| format!("Not a BigText case: {e}"))?;
+            serde_json::from_value(v).map_err(|e| format!("Not a Verilume case: {e}"))?;
         c.evidence.retain(|e| e.start <= e.end);
         Ok(c)
     }
@@ -563,7 +564,7 @@ pub enum SourceState {
     /// It could not be opened (the reason).
     Missing(String),
     /// Not checked: inside an archive or a compressed file (checked when it is open in
-    /// BigText).
+    /// Verilume).
     NotChecked,
 }
 
@@ -634,7 +635,7 @@ pub fn open_source(s: &SourceRef, case_dir: Option<&Path>) -> Result<Opened, Sou
                 })
             }
             None => Err(SourceState::Missing(
-                "Not an address BigText can open.".into(),
+                "Not an address Verilume can open.".into(),
             )),
         };
     }
@@ -1186,7 +1187,7 @@ mod tests {
         assert!(c.evidence[0].line_exact);
         assert_eq!(c.title, "");
         let newer = r#"{"format":"bigtext-case","version":2}"#;
-        assert!(Case::parse(newer).unwrap_err().contains("newer BigText"));
+        assert!(Case::parse(newer).unwrap_err().contains("newer Verilume"));
         assert!(Case::parse(r#"{"version":1}"#).is_err());
         assert!(Case::parse("not json").is_err());
     }

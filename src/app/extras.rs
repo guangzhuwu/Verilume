@@ -4,15 +4,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bigtext::diff::{self, DiffEnd, Hunk};
-use bigtext::file::{self, OpenMode, Source};
-use bigtext::jobs::{self, CancelToken, Progress};
+use verilume::diff::{self, DiffEnd, Hunk};
+use verilume::file::{self, OpenMode, Source};
+use verilume::jobs::{self, CancelToken, Progress};
 
 use super::document::{Document, Restore};
 use super::folder_tree::Sort;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::BigTextApp;
+use super::VerilumeApp;
 use crate::view::text_view::{self, DiffOverlay, ViewEnv};
 
 pub const RECENT_MAX: usize = 15;
@@ -62,7 +62,7 @@ pub struct Persisted {
     pub skip_version: Option<String>,
     /// Unix time of the last update check.
     pub update_checked: Option<u64>,
-    /// The version that saved the settings (after an update, BigText says what changed).
+    /// The version that saved the settings (after an update, Verilume says what changed).
     pub seen_version: Option<String>,
     /// Read from a settings file, so not a first start.
     pub loaded: bool,
@@ -165,16 +165,16 @@ pub struct Persisted {
     pub workspace_recent: Vec<PathBuf>,
     /// AI → AI settings: the `ai_*` lines as they are (see `ai_settings::AiConfig`).
     pub ai: Vec<String>,
-    /// The window's place when BigText closed.
+    /// The window's place when Verilume closed.
     pub window: Option<super::window_place::WindowPlace>,
 }
 
-/// What BigText remembers about a file, put back when it opens again.
+/// What Verilume remembers about a file, put back when it opens again.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FileOpts {
     pub path: PathBuf,
     /// Chosen with File → Reopen with encoding.
-    pub enc: Option<bigtext::encoding::Encoding>,
+    pub enc: Option<verilume::encoding::Encoding>,
     /// View → Highlight as.
     pub lang: Option<crate::view::highlight::Lang>,
     pub table: bool,
@@ -283,7 +283,7 @@ pub(super) fn parse_file_opts(v: &str) -> Option<FileOpts> {
         .flatten();
     Some(FileOpts {
         path,
-        enc: bigtext::encoding::Encoding::ALL
+        enc: verilume::encoding::Encoding::ALL
             .into_iter()
             .find(|e| e.name() == enc),
         lang: crate::view::highlight::Lang::ALL
@@ -346,11 +346,11 @@ pub(super) fn remember(list: &mut Vec<FileOpts>, d: &Document) {
     }
 }
 
-pub(super) use bigtext::settings_file::{query_flags, query_from};
+pub(super) use verilume::settings_file::{query_flags, query_from};
 
 /// "name|flags|invert|column|pattern".
 fn parse_saved(v: &str) -> Option<super::saved_searches::SavedSearch> {
-    bigtext::settings_file::parse_saved(v)
+    verilume::settings_file::parse_saved(v)
 }
 
 /// "enabled|color|flags|pattern".
@@ -409,7 +409,7 @@ pub(super) fn parse_mark(v: &str) -> Option<super::marks::Mark> {
     let color = it.next()?.parse().ok()?;
     let flags = it.next()?;
     let pattern = it.next()?.to_string();
-    let query = bigtext::search::Query {
+    let query = verilume::search::Query {
         pattern,
         regex: flags.contains('r'),
         case_sensitive: flags.contains('c'),
@@ -430,17 +430,17 @@ fn cache_folder() -> Option<PathBuf> {
 
 /// Turns the saved line counts on or off. Off empties the folder first: a habit that is unwanted
 /// should leave no files behind, and the counts are of no use to anybody else.
-pub(crate) fn use_index_cache(app: &mut BigTextApp, on: bool) {
+pub(crate) fn use_index_cache(app: &mut VerilumeApp, on: bool) {
     if !on {
-        bigtext::index_cache::clear();
+        verilume::index_cache::clear();
     }
-    bigtext::index_cache::set_dir(if on { cache_folder() } else { None });
+    verilume::index_cache::set_dir(if on { cache_folder() } else { None });
     app.settings.index_cache = on;
     app.persist_state();
 }
 
 pub fn state_file() -> Option<PathBuf> {
-    bigtext::settings_file::state_file()
+    verilume::settings_file::state_file()
 }
 
 pub fn load() -> Persisted {
@@ -526,10 +526,10 @@ pub(super) fn parse(text: &str) -> Persisted {
             "update_checked" => p.update_checked = v.parse().ok(),
             "mark" => p.marks.extend(parse_mark(v)),
             "saved" => p.saved.extend(parse_saved(v)),
-            "macro" => p.macros.extend(bigtext::settings_file::parse_macro(v)),
+            "macro" => p.macros.extend(verilume::settings_file::parse_macro(v)),
             "log_format" => p
                 .log_formats
-                .extend(bigtext::settings_file::parse_log_format(v)),
+                .extend(verilume::settings_file::parse_log_format(v)),
             "pinned" => p.pinned.push(PathBuf::from(v)),
             "find" => p.history.push(v.to_string()),
             "lang" => p.lang = Some(v.to_string()),
@@ -880,7 +880,7 @@ pub fn save_async(p: Persisted) {
     jobs::spawn("save-state", move || write_state(&path, &text));
 }
 
-/// Writes the state before returning: on exit, when a new BigText process reads it right away.
+/// Writes the state before returning: on exit, when a new Verilume process reads it right away.
 pub fn save_now(p: Persisted) {
     if let Some(path) = state_file() {
         write_state(&path, &serialize(&p));
@@ -898,7 +898,7 @@ fn write_state(path: &Path, text: &str) {
 }
 
 /// Writes a small file whole or not at all: a temporary file of this process beside it, synced,
-/// then renamed over it (another BigText writing the same file at once has its own).
+/// then renamed over it (another Verilume writing the same file at once has its own).
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -1080,8 +1080,8 @@ fn word_runs(own: &[u8], theirs: &[u8]) -> Option<Vec<std::ops::Range<usize>>> {
 /// from the line's changed middle is worth it, and the middle itself where it is not.
 pub fn changed_parts(
     hunks: &[Hunk],
-    own: &bigtext::text::TextBuf,
-    other: &bigtext::text::TextBuf,
+    own: &verilume::text::TextBuf,
+    other: &verilume::text::TextBuf,
     range: std::ops::Range<u64>,
     a: bool,
     color: egui::Color32,
@@ -1137,10 +1137,10 @@ pub fn changed_parts(
 
 /// The offset to show `line` at the top, and whether it is exact (the index may still be
 /// counting lines).
-fn line_top(buf: &bigtext::text::TextBuf, line: u64) -> (u64, bool) {
+fn line_top(buf: &verilume::text::TextBuf, line: u64) -> (u64, bool) {
     match buf.line_start(line) {
         Some((o, true)) => (o, true),
-        Some((o, false)) => (bigtext::text::rows::seg_start(buf, o).unwrap_or(o), false),
+        Some((o, false)) => (verilume::text::rows::seg_start(buf, o).unwrap_or(o), false),
         None => {
             let (n, exact) = buf.line_count();
             (
@@ -1233,7 +1233,7 @@ pub(super) fn show_side_by_side(
                 diff_spans(hunks, range, true)
             }
         };
-        let hl = |buf: &bigtext::text::TextBuf, range: std::ops::Range<u64>| {
+        let hl = |buf: &verilume::text::TextBuf, range: std::ops::Range<u64>| {
             let mut v = (env.highlight)(buf, range.clone());
             if !outdated {
                 v.extend(changed_parts(hunks, buf, b_buf, range, true, red));
@@ -1267,7 +1267,7 @@ pub(super) fn show_side_by_side(
     {
         let a_buf = &a.buf;
         let spans = |range: std::ops::Range<u64>| diff_spans(hunks, range, false);
-        let hl = |buf: &bigtext::text::TextBuf, range: std::ops::Range<u64>| {
+        let hl = |buf: &verilume::text::TextBuf, range: std::ops::Range<u64>| {
             if outdated {
                 Vec::new()
             } else {
@@ -1318,7 +1318,7 @@ pub struct PatchDone {
     /// The patch's file name and its number of hunks.
     pub name: String,
     pub total: usize,
-    pub planned: bigtext::patch::Planned,
+    pub planned: verilume::patch::Planned,
 }
 
 pub struct DiffResults {
@@ -1335,7 +1335,7 @@ pub struct DiffResults {
     pub progress: Progress,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(super) fn add_recent(&mut self, path: &Path) {
         let p = PathBuf::from(file::display_path(path));
         self.recent.retain(|r| !super::same_path(r, &p));
@@ -1382,7 +1382,7 @@ impl BigTextApp {
             update_asked: Some(self.update.asked),
             skip_version: self.update.skipped.map(|v| v.to_string()),
             update_checked: Some(self.update.last_check).filter(|&t| t > 0),
-            seen_version: Some(bigtext::update::Version::current().to_string()),
+            seen_version: Some(verilume::update::Version::current().to_string()),
             loaded: false,
             unreadable: false,
             marks: self.settings.marks.clone(),
@@ -1569,9 +1569,9 @@ impl BigTextApp {
         self.clips.items = p.clips.iter().cloned().collect();
         self.registers.load(&p.regs);
         self.settings.unpack_dir = p.unpack_dir.clone();
-        bigtext::decompress::set_unpack_dir(p.unpack_dir.clone());
+        verilume::decompress::set_unpack_dir(p.unpack_dir.clone());
         self.settings.index_cache = p.index_cache.unwrap_or(true);
-        bigtext::index_cache::set_dir(if self.settings.index_cache {
+        verilume::index_cache::set_dir(if self.settings.index_cache {
             cache_folder()
         } else {
             None
@@ -1888,7 +1888,7 @@ impl BigTextApp {
                 } else {
                     (&*src, &doc, &other_name, &doc_name)
                 };
-            let u = bigtext::unified::Unified {
+            let u = verilume::unified::Unified {
                 a,
                 b,
                 a_name,
@@ -1902,7 +1902,7 @@ impl BigTextApp {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             super::tasks::write_via_temp(&target, |w| {
-                let differ = bigtext::unified::write_unified(&u, w, cancel, Some(progress))?;
+                let differ = verilume::unified::write_unified(&u, w, cancel, Some(progress))?;
                 Ok(differ.map(|d| {
                     if d {
                         trf("Saved the differences as {file}.", &[("file", &file_name)])
@@ -1958,7 +1958,7 @@ impl BigTextApp {
                 }
             },
         };
-        let mut files = match bigtext::patch::parse(&text) {
+        let mut files = match verilume::patch::parse(&text) {
             Ok(f) => f,
             Err(e) => {
                 self.error = Some(trf(
@@ -1993,8 +1993,8 @@ impl BigTextApp {
         };
         let hunks = files.swap_remove(i).hunks;
         let eol: &[u8] = match d.line_ending {
-            bigtext::encoding::LineEnding::CrLf => b"\r\n",
-            bigtext::encoding::LineEnding::Cr => b"\r",
+            verilume::encoding::LineEnding::CrLf => b"\r\n",
+            verilume::encoding::LineEnding::Cr => b"\r",
             _ => b"\n",
         };
         let eol = eol.to_vec();
@@ -2002,7 +2002,7 @@ impl BigTextApp {
         let (doc, version, total) = (d.id, d.version, hunks.len());
         self.spawn_task(
             trf("Applying {file}", &[("file", &pname)]),
-            move |progress, cancel| match bigtext::patch::plan(
+            move |progress, cancel| match verilume::patch::plan(
                 &snap,
                 &hunks,
                 &eol,
@@ -2064,8 +2064,8 @@ impl BigTextApp {
                 .take(10)
                 .map(|&(k, line, why)| {
                     let why = match why {
-                        bigtext::patch::Reject::NotFound => tr("not found"),
-                        bigtext::patch::Reject::Ambiguous => tr("matches more than one place"),
+                        verilume::patch::Reject::NotFound => tr("not found"),
+                        verilume::patch::Reject::Ambiguous => tr("matches more than one place"),
                     };
                     trf(
                         "#{k} (line {line}): {why}",
@@ -2245,7 +2245,7 @@ impl BigTextApp {
                     let Some(h) = g.hunks.get(i).copied() else {
                         break;
                     };
-                    let snippet = |b: Option<&[u8]>, codec: bigtext::encoding::Codec| -> String {
+                    let snippet = |b: Option<&[u8]>, codec: verilume::encoding::Codec| -> String {
                         match b {
                             Some(b) => {
                                 let s = codec.decode_lossy(b);
@@ -2265,7 +2265,7 @@ impl BigTextApp {
                             buf.codec,
                         ),
                         Some(buf) => (String::new(), buf.codec),
-                        None => (String::new(), bigtext::encoding::Codec::utf8()),
+                        None => (String::new(), verilume::encoding::Codec::utf8()),
                     };
                     let b_text = match &other {
                         Some(s) if h.b_count > 0 => snippet(
@@ -2407,17 +2407,17 @@ mod tests {
     use super::*;
 
     /// A pair of files as the two buffers the panes read, with the files held open by the caller.
-    fn panes(data: &[u8]) -> (tempfile::NamedTempFile, bigtext::text::TextBuf) {
+    fn panes(data: &[u8]) -> (tempfile::NamedTempFile, verilume::text::TextBuf) {
         use std::io::Write as _;
         let mut f = tempfile::NamedTempFile::new().unwrap();
         f.write_all(data).unwrap();
         f.flush().unwrap();
         let src = Source::open(f.path(), OpenMode::Auto).unwrap();
         let len = src.len();
-        let mut buf = bigtext::text::TextBuf::new(
+        let mut buf = verilume::text::TextBuf::new(
             Arc::new(src),
-            bigtext::index::LineIndex::new(len),
-            bigtext::encoding::Codec::utf8(),
+            verilume::index::LineIndex::new(len),
+            verilume::encoding::Codec::utf8(),
         );
         buf.blocking = true;
         (f, buf)
@@ -2426,8 +2426,8 @@ mod tests {
     /// What the marks of a pane cover, in order, as the text of the file itself.
     fn marked(
         hunks: &[Hunk],
-        own: &bigtext::text::TextBuf,
-        other: &bigtext::text::TextBuf,
+        own: &verilume::text::TextBuf,
+        other: &verilume::text::TextBuf,
         a: bool,
     ) -> Vec<String> {
         let red = egui::Color32::RED;
@@ -2674,7 +2674,7 @@ mod tests {
             loaded: false,
             unreadable: false,
             marks: vec![super::super::marks::Mark {
-                query: bigtext::search::Query {
+                query: verilume::search::Query {
                     pattern: r"id=\d+|x".into(),
                     regex: true,
                     case_sensitive: true,
@@ -2750,7 +2750,7 @@ mod tests {
             file_opts: vec![
                 FileOpts {
                     path: PathBuf::from("/data/a|b.txt"),
-                    enc: Some(bigtext::encoding::Encoding::Windows1251),
+                    enc: Some(verilume::encoding::Encoding::Windows1251),
                     lang: Some(crate::view::highlight::Lang::Csv(b'\t')),
                     table: true,
                     read_only: true,
@@ -2774,7 +2774,7 @@ mod tests {
             saved: vec![
                 super::super::saved_searches::SavedSearch {
                     name: "5xx responses".into(),
-                    query: bigtext::search::Query {
+                    query: verilume::search::Query {
                         pattern: r#"" 5\d\d |a|b"#.into(),
                         regex: true,
                         case_sensitive: true,
@@ -2786,7 +2786,7 @@ mod tests {
                 },
                 super::super::saved_searches::SavedSearch {
                     name: "not ok".into(),
-                    query: bigtext::search::Query {
+                    query: verilume::search::Query {
                         pattern: "ok".into(),
                         regex: false,
                         case_sensitive: false,

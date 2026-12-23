@@ -336,7 +336,7 @@ impl Lang {
         let stamped = lines
             .iter()
             .filter(|l| {
-                bigtext::timestamp::parse(&l.chars().take(40).collect::<String>()).is_some()
+                verilume::timestamp::parse(&l.chars().take(40).collect::<String>()).is_some()
             })
             .count();
         if stamped > 0 && stamped * 2 >= lines.len() {

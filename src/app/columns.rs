@@ -2,14 +2,14 @@
 //! built on a worker and applied as one undoable edit; bigger files are rewritten on disk like a
 //! large Replace All (temp file, atomic swap, optional backup).
 
-use bigtext::csv::{self, Dialect};
-use bigtext::jobs::{self, human_bytes, CancelToken, Progress};
-use bigtext::text::Batch;
+use verilume::csv::{self, Dialect};
+use verilume::jobs::{self, human_bytes, CancelToken, Progress};
+use verilume::text::Batch;
 
 use super::document::Banner;
 use super::i18n::{tr, trf};
 use super::ops::{SaveJob, WriteSpec};
-use super::{BigTextApp, Confirm, ConfirmAction, Msg};
+use super::{Confirm, ConfirmAction, Msg, VerilumeApp};
 
 /// Larger documents are rewritten on disk (no undo) instead of in memory.
 pub const IN_MEMORY_MAX: u64 = 64 * 1024 * 1024;
@@ -49,7 +49,7 @@ fn name_list(names: &[String]) -> String {
     s
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Asks before deleting `cols` (sorted) of the active document.
     pub(super) fn ask_delete_columns(&mut self, cols: Vec<usize>, names: Vec<String>) {
         let Some(d) = self.docs.get(self.active) else {

@@ -1,6 +1,6 @@
 """Sets the formula and the cask to a release.
 
-    python3 update.py VERSION SHA256SUMS.txt Formula/bigtext.rb Casks/bigtext-app.rb
+    python3 update.py VERSION SHA256SUMS.txt Formula/verilume.rb Casks/verilume-app.rb
 
 The checksums come from the release's SHA256SUMS.txt: in the formula, the sha256 under each url
 gets the checksum of the file that url names; in the cask, `arm:` and `intel:` get those of the
@@ -31,7 +31,7 @@ def main(version, sums_path, formula, cask):
     text = replace(text, version_line, rf"\g<1>{version}\2", 1, formula)
     text = replace(
         text,
-        r'(url "[^"\n]*/(bigtext-[^"/\n]+)"\n\s*sha256 ")[0-9a-f]{64}(")',
+        r'(url "[^"\n]*/(verilume-[^"/\n]+)"\n\s*sha256 ")[0-9a-f]{64}(")',
         lambda m: m.group(1) + sums[m.group(2)] + m.group(3),
         3,
         formula,
@@ -42,7 +42,7 @@ def main(version, sums_path, formula, cask):
     with open(cask, encoding="utf-8") as f:
         text = f.read()
     text = replace(text, version_line, rf"\g<1>{version}\2", 1, cask)
-    for key, name in (("arm", "bigtext-macos-arm64.app.zip"), ("intel", "bigtext-macos-x64.app.zip")):
+    for key, name in (("arm", "verilume-macos-arm64.app.zip"), ("intel", "verilume-macos-x64.app.zip")):
         text = replace(text, rf'(\b{key}:\s*")[0-9a-f]{{64}}(")', rf"\g<1>{sums[name]}\2", 1, cask)
     with open(cask, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)

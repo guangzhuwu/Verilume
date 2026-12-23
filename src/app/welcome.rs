@@ -1,4 +1,4 @@
-//! The page over an empty start (what to open, a 1 GB sample log to try BigText on, the main
+//! The page over an empty start (what to open, a 1 GB sample log to try Verilume on, the main
 //! keys) and the note after an update (what changed in this version, from CHANGELOG.md).
 
 use std::io::{BufWriter, Write as _};
@@ -7,12 +7,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::update::{parse_notes, Block, Version};
 use egui::RichText;
+use verilume::update::{parse_notes, Block, Version};
 
 use super::commands::Cmd;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// The release notes of every version; the current one's are shown after an update.
 const CHANGELOG: &str = include_str!("../../CHANGELOG.md");
@@ -127,7 +127,7 @@ pub fn section(md: &str, v: Version) -> Option<&str> {
 }
 
 pub fn default_sample_path() -> PathBuf {
-    std::env::temp_dir().join("bigtext-sample-1gb.log")
+    std::env::temp_dir().join("verilume-sample-1gb.log")
 }
 
 /// Writes a web-service log of at least `size` bytes to `path` (through a `.part` file, so a
@@ -214,7 +214,7 @@ pub fn write_sample(path: &Path, size: u64, written: &AtomicU64) -> std::io::Res
     std::fs::rename(&part, path)
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// The page shows over the empty document of a fresh start, until it gets text or a file
     /// is opened.
     pub(crate) fn welcome_visible(&self) -> bool {
@@ -259,7 +259,7 @@ impl BigTextApp {
             job.error.clone(),
             self.waker.clone(),
         );
-        bigtext::jobs::spawn("sample-log", move || {
+        verilume::jobs::spawn("sample-log", move || {
             if let Err(e) = write_sample(&path, size, &written) {
                 *error.lock().unwrap() = Some(e.to_string());
             }
@@ -296,7 +296,7 @@ impl BigTextApp {
             egui::Frame::popup(ui.style()).inner_margin(22.0).show(ui, |ui| {
                 ui.set_width(width);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("BigText").size(26.0).strong());
+                    ui.label(RichText::new("Verilume").size(26.0).strong());
                     ui.weak(Version::current().to_string());
                 });
                 ui.label(tr("A text editor for huge files: it opens 1–50+ GB without loading them into memory."));
@@ -332,7 +332,10 @@ impl BigTextApp {
                 ui.separator();
                 match &self.welcome.sample {
                     None => {
-                        ui.label(tr("No big file at hand? BigText can write a 1 GB sample log to try it on."));
+                        ui.label(tr(
+                            "No big file at hand? Verilume can write a 1 GB sample log to try it \
+                             on.",
+                        ));
                         if ui.button(tr("Create a 1 GB sample log")).clicked() {
                             sample = true;
                         }
@@ -385,8 +388,8 @@ impl BigTextApp {
             ui.add_space(8.0);
             // One version: its release; several: the list of releases.
             let page = match notes.as_slice() {
-                [(v, _)] => format!("https://github.com/Erkinbek/bigtext/releases/tag/v{v}"),
-                _ => "https://github.com/Erkinbek/bigtext/releases".to_owned(),
+                [(v, _)] => format!("https://github.com/guangzhuwu/Verilume/releases/tag/v{v}"),
+                _ => "https://github.com/guangzhuwu/Verilume/releases".to_owned(),
             };
             ui.horizontal(|ui| {
                 ui.hyperlink_to(tr("Full release notes on GitHub"), page);
@@ -478,7 +481,7 @@ mod tests {
 
     #[test]
     fn writes_a_sample_log() {
-        let dir = std::env::temp_dir().join(format!("bigtext-sample-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("verilume-sample-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("sample.log");
         let written = AtomicU64::new(0);

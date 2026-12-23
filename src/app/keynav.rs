@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use super::i18n::trf;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Keeps the current row of a `show_rows` list in view. Such a list draws only its visible rows,
 /// so `scroll_to_me` cannot reach the others: when the current row changes to one that was not
@@ -43,7 +43,7 @@ impl RowReveal {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Ctrl+N: tab `n` (1-based); 9 is the last tab.
     pub(crate) fn goto_tab(&mut self, n: u8) {
         let count = self.docs.len();

@@ -2,12 +2,12 @@
 //! caret, one row), on the block's rows as one undoable edit, or down to the end of the file as
 //! a rewrite on disk.
 
-use bigtext::column_edit::ColumnGen;
-use bigtext::text::rows;
+use verilume::column_edit::ColumnGen;
+use verilume::text::rows;
 
 use super::i18n::{tr, trf};
 use super::ops::WriteSpec;
-use super::{BigTextApp, Confirm, ConfirmAction};
+use super::{Confirm, ConfirmAction, VerilumeApp};
 use crate::view::block::{block_rows, edit_block, Block, BlockEdit};
 
 pub struct ColumnEditor {
@@ -65,7 +65,7 @@ impl ColumnEditor {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_column_editor(&mut self) {
         match self.docs.get(self.active) {
             Some(d) if d.view.wrap => self.notify(

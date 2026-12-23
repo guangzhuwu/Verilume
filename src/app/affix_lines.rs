@@ -7,12 +7,12 @@
 
 use std::ops::Range;
 
-use bigtext::textops::AffixSpec;
+use verilume::textops::AffixSpec;
 
 use super::i18n::tr;
 use super::preview;
 use super::text_tools::Job;
-use super::{form, BigTextApp};
+use super::{form, VerilumeApp};
 
 #[derive(Clone, Debug, Default)]
 pub struct AffixUi {
@@ -65,7 +65,7 @@ fn unescape(s: &str) -> String {
     out
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_affix_lines(&mut self) {
         let ui = &mut self.affix;
         ui.open = true;
@@ -85,7 +85,7 @@ impl BigTextApp {
             return Vec::new();
         };
         let spec = self.affix.spec();
-        preview::before_after(d, |text| bigtext::textops::affix_lines(text, &spec))
+        preview::before_after(d, |text| verilume::textops::affix_lines(text, &spec))
     }
 
     pub(super) fn affix_lines_window(&mut self, ctx: &egui::Context) {

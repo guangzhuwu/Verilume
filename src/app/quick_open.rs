@@ -11,7 +11,7 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Key, Modifiers};
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Files listed from a folder at most.
 pub const MAX_FILES: usize = 200_000;
@@ -67,7 +67,7 @@ impl FileIndex {
     }
 
     /// Lists `root` again on a worker unless a fresh listing of it is at hand.
-    pub fn refresh(&mut self, root: &Path, waker: bigtext::jobs::Waker, force: bool) {
+    pub fn refresh(&mut self, root: &Path, waker: verilume::jobs::Waker, force: bool) {
         let same = self.root.as_deref() == Some(root);
         let fresh = same && self.listed.is_some_and(|t| t.elapsed() < STALE);
         if same {
@@ -89,7 +89,7 @@ impl FileIndex {
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
         let root = root.to_path_buf();
-        bigtext::jobs::spawn("list-files", move || {
+        verilume::jobs::spawn("list-files", move || {
             let (files, truncated) = walk(&root, MAX_FILES);
             let _ = tx.send((root, files, truncated));
             waker();
@@ -290,7 +290,7 @@ pub fn best(query: &str, candidates: &[String], n: usize) -> Vec<(usize, Vec<usi
     v.into_iter().map(|(i, _, p)| (i, p)).collect()
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Search → Go to file.
     pub(crate) fn open_quick_open(&mut self) {
         if let Some(root) = self.folder.root.clone() {
@@ -311,7 +311,7 @@ impl BigTextApp {
             .filter_map(|d| d.path.as_deref())
             .chain(self.recent.iter().map(PathBuf::as_path))
         {
-            let s = bigtext::file::display_path(p);
+            let s = verilume::file::display_path(p);
             if !v.contains(&s) {
                 v.push(s);
             }
@@ -519,7 +519,7 @@ mod tests {
         assert_eq!(split_query("main.rs:42"), ("main.rs", Some(42)));
         assert_eq!(split_query("C:\\x"), ("C:\\x", None));
         assert_eq!(split_query(" a : "), ("a :", None));
-        let dir = std::env::temp_dir().join(format!("bigtext-quick-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("verilume-quick-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src/sub")).unwrap();
         std::fs::create_dir_all(dir.join("node_modules/x")).unwrap();
@@ -545,7 +545,7 @@ mod tests {
     /// reason to leave the person looking at the list of a folder they have moved away from.
     #[test]
     fn a_folder_opened_while_another_walk_is_on_its_way_is_listed_anyway() {
-        let base = std::env::temp_dir().join(format!("bigtext-index-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("verilume-index-{}", std::process::id()));
         let left = base.join("left");
         let came = base.join("came");
         let _ = std::fs::remove_dir_all(&base);
@@ -554,7 +554,7 @@ mod tests {
         }
         std::fs::write(left.join("gone.txt"), "x").unwrap();
         std::fs::write(came.join("here.txt"), "x").unwrap();
-        let waker: bigtext::jobs::Waker = std::sync::Arc::new(|| {});
+        let waker: verilume::jobs::Waker = std::sync::Arc::new(|| {});
         let mut ix = FileIndex::default();
         ix.refresh(&left, waker.clone(), false);
         assert!(ix.listing(), "the first walk never started");

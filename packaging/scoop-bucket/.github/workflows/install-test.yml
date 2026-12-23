@@ -1,6 +1,6 @@
 name: Install test
 
-# Installs BigText from this bucket with a fresh Scoop, runs it, and checks that autoupdate
+# Installs Verilume from this bucket with a fresh Scoop, runs it, and checks that autoupdate
 # computes the same URL and hash for the current version.
 on:
   push:
@@ -26,19 +26,19 @@ jobs:
           .\install.ps1 -RunAsAdmin
           Join-Path $HOME 'scoop\shims' | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
 
-      - name: Install BigText from this bucket
+      - name: Install Verilume from this bucket
         run: |
           # `scoop bucket add` takes only git URLs, so the manifest is installed from its file.
-          scoop install .\bucket\bigtext.json
+          scoop install .\bucket\verilume.json
           if ($LASTEXITCODE) { throw "scoop install failed" }
           Set-Content -NoNewline -Path app.log -Value "2024-05-01 10:00:00 INFO a`n2024-05-01 10:00:01 ERROR b`n"
-          $n = (bigtext-cli count ERROR app.log | Out-String).Trim()
-          if ($n -ne '1') { throw "bigtext-cli count printed '$n'" }
+          $n = (verilume-cli count ERROR app.log | Out-String).Trim()
+          if ($n -ne '1') { throw "verilume-cli count printed '$n'" }
 
       - name: Autoupdate gives the same manifest for the current version
         run: |
           $env:SCOOP_HOME = scoop prefix scoop
-          $version = (Get-Content bucket\bigtext.json -Raw | ConvertFrom-Json).version
+          $version = (Get-Content bucket\verilume.json -Raw | ConvertFrom-Json).version
           # The template's bin\checkver.ps1 passes -Dir itself.
-          .\bin\checkver.ps1 -App bigtext -Version $version -ForceUpdate
-          git diff --exit-code -- bucket/bigtext.json
+          .\bin\checkver.ps1 -App verilume -Version $version -ForceUpdate
+          git diff --exit-code -- bucket/verilume.json

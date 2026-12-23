@@ -86,9 +86,9 @@ pub fn lang() -> Lang {
         .unwrap_or(Lang::En)
 }
 
-/// The language the system is set to, when BigText speaks it (for a first start).
+/// The language the system is set to, when Verilume speaks it (for a first start).
 pub fn system_lang() -> Option<Lang> {
-    locale_lang(&bigtext::sysinfo::os_locale()?)
+    locale_lang(&verilume::sysinfo::os_locale()?)
 }
 
 /// The language of a locale tag such as `zh_TW.UTF-8` or `zh-Hant-HK`.
@@ -155,7 +155,7 @@ pub fn trf(s: &'static str, args: &[(&str, &str)]) -> String {
 
 use super::i18n_texts::TEXTS;
 
-impl super::BigTextApp {
+impl super::VerilumeApp {
     /// View → Language.
     pub(super) fn language_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button(format!("{} (Language)", tr("Language")), |ui| {
@@ -342,7 +342,7 @@ mod tests {
         "syslog",
         "syslog (RFC 5424)",
         "custom log format",
-        // The Markdown and check states of an investigation case (bigtext::case).
+        // The Markdown and check states of an investigation case (verilume::case).
         "Sources",
         "None yet.",
         "Modified",
@@ -362,9 +362,9 @@ mod tests {
         "Lines {n}",
         "File",
         "Size",
-        // The error of a trace file in another encoding (bigtext::trace).
+        // The error of a trace file in another encoding (verilume::trace).
         "Traces are read from UTF-8 JSON files",
-        // The Markdown of a log comparison (bigtext::log_compare).
+        // The Markdown of a log comparison (verilume::log_compare).
         "Log comparison",
         "And {n} more.",
         "New patterns (only in B)",
@@ -474,6 +474,17 @@ mod tests {
                     match c {
                         '"' => break,
                         '\\' => match it.next() {
+                            Some('\n') => {
+                                while it.peek().is_some_and(|c| c.is_whitespace()) {
+                                    it.next();
+                                }
+                            }
+                            Some('\r') if it.peek() == Some(&'\n') => {
+                                it.next();
+                                while it.peek().is_some_and(|c| c.is_whitespace()) {
+                                    it.next();
+                                }
+                            }
                             Some('n') => s.push('\n'),
                             Some('t') => s.push('\t'),
                             Some(o) => s.push(o),
@@ -563,11 +574,11 @@ mod tests {
                 .map(String::from),
         );
         keys.extend(DYNAMIC.iter().map(|s| s.to_string()));
-        // The messages of Parquet and Arrow files (bigtext::columnar).
-        keys.extend(bigtext::columnar::TEXTS.iter().map(|s| s.to_string()));
-        // S3's messages, translated by bigtext::s3::localize.
+        // The messages of Parquet and Arrow files (verilume::columnar).
+        keys.extend(verilume::columnar::TEXTS.iter().map(|s| s.to_string()));
+        // S3's messages, translated by verilume::s3::localize.
         keys.extend(
-            bigtext::s3::texts::ALL
+            verilume::s3::texts::ALL
                 .iter()
                 .filter(|t| !t.is_empty())
                 .map(|s| s.to_string()),

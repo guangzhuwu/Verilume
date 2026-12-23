@@ -16,14 +16,14 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{human_bytes, CancelToken, Progress};
-use bigtext::remote::{quote, ssh_base, SshFile};
+use verilume::jobs::{human_bytes, CancelToken, Progress};
+use verilume::remote::{quote, ssh_base, SshFile};
 
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::BigTextApp;
+use super::VerilumeApp;
 
-pub use bigtext::remote::{parse_address as parse, Address as Source};
+pub use verilume::remote::{parse_address as parse, Address as Source};
 
 /// The name of a local copy of a remote file.
 pub(crate) trait CopyName {
@@ -87,16 +87,18 @@ pub fn ssh_command(
     c
 }
 
-/// A message of `bigtext::remote` or `bigtext::s3` (S3's errors, where the keys came from) in
+/// A message of `verilume::remote` or `verilume::s3` (S3's errors, where the keys came from) in
 /// the interface's language.
 pub(crate) fn tr_remote(msg: &str) -> String {
-    bigtext::s3::localize(msg, &tr)
+    verilume::s3::localize(msg, &tr)
 }
 
 /// What went wrong with `ssh`, with the hint about signing in in the interface's language.
 pub(crate) fn ssh_error(stderr: &str, code: Option<i32>) -> String {
-    const HINT: &str = "BigText signs in with your SSH keys or agent (and known hosts); password sign-in is not supported.";
-    bigtext::remote::ssh_error(stderr, code).replace(HINT, tr(HINT))
+    const HINT: &str =
+        "Verilume signs in with your SSH keys or agent (and known hosts); password sign-in is \
+         not supported.";
+    verilume::remote::ssh_error(stderr, code).replace(HINT, tr(HINT))
 }
 
 fn spawn_ssh(mut c: Command) -> Result<Child, String> {
@@ -113,7 +115,7 @@ fn temp_file(src: &Source) -> Result<(PathBuf, File), String> {
 pub(crate) fn temp_copy(name: &str) -> Result<(PathBuf, File), String> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = bigtext::decompress::temp_dir().join(format!("{}-remote-{n}", std::process::id()));
+    let dir = verilume::decompress::temp_dir().join(format!("{}-remote-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(name);
     let file = File::create(&path).map_err(|e| e.to_string())?;
@@ -156,10 +158,10 @@ fn download(
     match src {
         Source::Http { url } => {
             let agent = ureq::Agent::config_builder()
-                .user_agent(format!("BigText/{}", env!("CARGO_PKG_VERSION")))
+                .user_agent(format!("Verilume/{}", env!("CARGO_PKG_VERSION")))
                 .timeout_connect(Some(Duration::from_secs(15)))
                 .timeout_per_read(Some(Duration::from_secs(60)))
-                .proxy(bigtext::net_proxy::proxy())
+                .proxy(verilume::net_proxy::proxy())
                 .build()
                 .new_agent();
             let resp = agent.get(url).call().map_err(|e| match e {
@@ -186,15 +188,18 @@ fn download(
             .map_err(|e| e.to_string())
         }
         Source::S3 { bucket, key } => {
-            use bigtext::file::RangeRead;
-            use bigtext::remote::{HttpOpen, HttpRange};
-            let cfg = bigtext::s3::config();
+            use verilume::file::RangeRead;
+            use verilume::remote::{HttpOpen, HttpRange};
+            let cfg = verilume::s3::config();
             let (r, len) = match HttpRange::open_s3(&cfg, bucket, key).map_err(|e| tr_remote(&e))? {
                 HttpOpen::Ranges(r, len) => (r, len),
                 // A public object on a store that sends only whole files.
                 HttpOpen::NoRanges => {
-                    let region = cfg.region.as_deref().unwrap_or(bigtext::s3::DEFAULT_REGION);
-                    let url = bigtext::s3::target(&cfg, bucket, key, region)?.url;
+                    let region = cfg
+                        .region
+                        .as_deref()
+                        .unwrap_or(verilume::s3::DEFAULT_REGION);
+                    let url = verilume::s3::target(&cfg, bucket, key, region)?.url;
                     return download(&Source::Http { url }, file, progress, cancel);
                 }
             };
@@ -343,8 +348,8 @@ pub struct RemoteDone {
 
 /// A remote file ready to be read in place.
 pub struct RemoteOpened {
-    pub source: Arc<bigtext::file::Source>,
-    pub detected: bigtext::encoding::Detected,
+    pub source: Arc<verilume::file::Source>,
+    pub detected: verilume::encoding::Detected,
     /// Line counts of the whole 64 KB blocks of its first megabyte (an index prefix: line
     /// numbers further on are estimated from its average line length).
     pub prefix: Vec<u64>,
@@ -362,15 +367,15 @@ pub enum RemoteFail {
 /// Connects to `src`, learns its size and reads its first megabyte (for the encoding and the
 /// length of its lines); nothing else is read until it is needed.
 fn open_parts(src: &Source) -> Result<Box<RemoteOpened>, RemoteFail> {
-    use bigtext::remote::{HttpOpen, HttpRange, SshRange};
+    use verilume::remote::{HttpOpen, HttpRange, SshRange};
     let fail = |e: String| RemoteFail::Error(tr_remote(&e));
-    let (reader, len, ssh): (Box<dyn bigtext::file::RangeRead>, u64, Option<SshFile>) = match src {
+    let (reader, len, ssh): (Box<dyn verilume::file::RangeRead>, u64, Option<SshFile>) = match src {
         Source::Http { url } => match HttpRange::open(url).map_err(fail)? {
             HttpOpen::Ranges(r, len) => (Box::new(r), len, None),
             HttpOpen::NoRanges => return Err(RemoteFail::NoRanges),
         },
         Source::S3 { bucket, key } => {
-            match HttpRange::open_s3(&bigtext::s3::config(), bucket, key).map_err(fail)? {
+            match HttpRange::open_s3(&verilume::s3::config(), bucket, key).map_err(fail)? {
                 HttpOpen::Ranges(r, len) => (Box::new(r), len, None),
                 HttpOpen::NoRanges => return Err(RemoteFail::NoRanges),
             }
@@ -385,13 +390,13 @@ fn open_parts(src: &Source) -> Result<Box<RemoteOpened>, RemoteFail> {
             (Box::new(r), len, Some(file))
         }
     };
-    let source = Arc::new(bigtext::file::Source::remote(reader, len, None));
+    let source = Arc::new(verilume::file::Source::remote(reader, len, None));
     let n = len.min(1 << 20);
     let sample = source
         .read(0..n)
         .map_err(|e| RemoteFail::Error(tr_remote(&e.to_string())))?;
-    let detected = bigtext::encoding::detect(&sample, n == len);
-    let block = bigtext::index::BLOCK;
+    let detected = verilume::encoding::detect(&sample, n == len);
+    let block = verilume::index::BLOCK;
     let blocks = if n == len {
         len.div_ceil(block)
     } else {
@@ -411,7 +416,7 @@ fn open_parts(src: &Source) -> Result<Box<RemoteOpened>, RemoteFail> {
     }))
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// File → Open remote file or URL…
     pub(crate) fn open_remote_dialog(&mut self) {
         self.remote.open = true;
@@ -422,7 +427,7 @@ impl BigTextApp {
 
     /// Opens `addr` as `how` says.
     pub(crate) fn open_remote(&mut self, addr: &str, how: How) -> Result<(), String> {
-        let src = parse(addr).ok_or_else(|| tr("Not an address BigText can open.").to_string())?;
+        let src = parse(addr).ok_or_else(|| tr("Not an address Verilume can open.").to_string())?;
         let title = src.title();
         if how == How::InPlace {
             self.open_in_place(src);
@@ -454,7 +459,7 @@ impl BigTextApp {
                     match download(&src, &mut file, progress, cancel) {
                         _ if cancel.is_cancelled() => {
                             drop(file);
-                            bigtext::decompress::remove_temp(&path);
+                            verilume::decompress::remove_temp(&path);
                             TaskOutcome::Cancelled
                         }
                         Ok(bytes) => TaskOutcome::Remote(Box::new(RemoteDone {
@@ -465,7 +470,7 @@ impl BigTextApp {
                         })),
                         Err(e) => {
                             drop(file);
-                            bigtext::decompress::remove_temp(&path);
+                            verilume::decompress::remove_temp(&path);
                             TaskOutcome::Failed(format!(
                                 "{}: {e}",
                                 trf("Could not read {name}", &[("name", &title)])
@@ -507,7 +512,7 @@ impl BigTextApp {
         self.docs.push(d);
         self.active = self.docs.len() - 1;
         let (tx, waker) = (self.tx.clone(), self.waker.clone());
-        bigtext::jobs::spawn("remote-open", move || {
+        verilume::jobs::spawn("remote-open", move || {
             let result = open_parts(&src);
             let _ = tx.send(super::Msg::RemoteOpened {
                 doc: id,
@@ -600,7 +605,7 @@ impl BigTextApp {
         let child = Arc::new(Mutex::new(Some(child)));
         let (tx, rx) = channel();
         let (waker, held) = (self.waker.clone(), child.clone());
-        bigtext::jobs::spawn("remote-follow", move || {
+        verilume::jobs::spawn("remote-follow", move || {
             let copied = pump(stdout, &mut file, None, None);
             let mut s = String::new();
             let _ = stderr.read_to_string(&mut s);
@@ -649,8 +654,8 @@ impl BigTextApp {
         let child = Arc::new(Mutex::new(Some(child)));
         let (tx, rx) = channel();
         let (waker, held) = (self.waker.clone(), child.clone());
-        bigtext::jobs::spawn("log-follow", move || {
-            let copied = bigtext::logsources::copy_merged(stdout, stderr, file, None);
+        verilume::jobs::spawn("log-follow", move || {
+            let copied = verilume::logsources::copy_merged(stdout, stderr, file, None);
             let code = exit_code(&held);
             let _ = tx.send(match copied {
                 Err(e) => Err(e.to_string()),
@@ -733,7 +738,7 @@ impl BigTextApp {
         let ssh = matches!(parse(&r.addr), Some(Source::Ssh { .. }));
         let s3 = matches!(parse(&r.addr), Some(Source::S3 { .. }));
         if s3 && r.s3_note.is_none() {
-            r.s3_note = Some(s3_note(&bigtext::s3::config()));
+            r.s3_note = Some(s3_note(&verilume::s3::config()));
         }
         let (mut go, mut cancel) = (false, false);
         egui::Modal::new(egui::Id::new("remote")).show(ctx, |ui| {
@@ -796,7 +801,7 @@ impl BigTextApp {
 
 /// What the dialog says about an `s3://` address: whose keys sign its requests, and where it
 /// is read from.
-pub(crate) fn s3_note(cfg: &bigtext::s3::Config) -> String {
+pub(crate) fn s3_note(cfg: &verilume::s3::Config) -> String {
     let mut s = match &cfg.creds {
         Some(k) => trf(
             "Requests to S3 are signed with the AWS keys from {from}.",
@@ -817,7 +822,7 @@ pub(crate) fn s3_note(cfg: &bigtext::s3::Config) -> String {
             "S3-compatible store: {endpoint}.",
             &[("endpoint", e.as_str())],
         ),
-        None => tr("AWS_ENDPOINT_URL points BigText at MinIO or another S3-compatible store.")
+        None => tr("AWS_ENDPOINT_URL points Verilume at MinIO or another S3-compatible store.")
             .to_string(),
     });
     s
@@ -925,7 +930,7 @@ mod tests {
         let (path, mut file) = temp_file(&src).unwrap();
         let r = download(&src, &mut file, &Progress::default(), &CancelToken::new());
         drop(file);
-        bigtext::decompress::remove_temp(&path);
+        verilume::decompress::remove_temp(&path);
         match r {
             Err(e) if e.contains("ssh was not found") => {}
             Err(e) => assert!(
@@ -959,6 +964,6 @@ mod tests {
             (11, "line1\nline2".to_string())
         );
         assert!(path.ends_with("app.log"));
-        bigtext::decompress::remove_temp(&path);
+        verilume::decompress::remove_temp(&path);
     }
 }

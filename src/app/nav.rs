@@ -1,7 +1,7 @@
 //! Back and forward (Alt+Left / Alt+Right): the places the caret jumped away from — with Go to,
 //! F3, F8, a bookmark, a click in a result list — and the tabs left, across tabs.
 
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Places kept.
 const NAV_MAX: usize = 100;
@@ -33,7 +33,7 @@ impl NavHistory {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     fn here(&self) -> Option<(NavEntry, u64)> {
         let d = self.docs.get(self.active)?;
         Some((

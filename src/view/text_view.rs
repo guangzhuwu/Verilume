@@ -1,7 +1,7 @@
 //! Custom virtualized text view.
 //!
 //! Only the rows on screen are read and decoded, and of each row only the horizontal slice that
-//! is visible. Rows come from [`bigtext::text::rows`], so every computation is bounded no matter
+//! is visible. Rows come from [`verilume::text::rows`], so every computation is bounded no matter
 //! how long a line is. All positions are byte offsets; nothing here touches the whole file.
 
 use std::collections::HashMap;
@@ -13,8 +13,8 @@ use egui::{
     Pos2, Rect, Response, Sense, Ui,
 };
 
-use bigtext::text::rows::{self, CellKind, Pending, Row};
-use bigtext::text::TextBuf;
+use verilume::text::rows::{self, CellKind, Pending, Row};
+use verilume::text::TextBuf;
 
 use super::block::{block_rows, block_text, edit_block, Block, BlockEdit};
 use crate::app::document::Document;
@@ -768,7 +768,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
         });
         // A row with right-to-left text (Hebrew, Arabic…) shows its clusters in display order:
         // the cells are walked left to right on the screen, not in the stored order.
-        let shown_order = bigtext::text::bidi::visual_row(&codec, &bytes, row.start);
+        let shown_order = verilume::text::bidi::visual_row(&codec, &bytes, row.start);
         if let Some(v) = &shown_order {
             cells.clear();
             pre.clear();
@@ -867,7 +867,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
                             cell: c.cell,
                             width,
                             alone: group.len() > 1 || rtl,
-                            join: rtl && shown_order.is_some() && bigtext::text::bidi::joins(c.ch),
+                            join: rtl && shown_order.is_some() && verilume::text::bidi::joins(c.ch),
                             text,
                             adv,
                         });
@@ -975,18 +975,18 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
             src: &src,
             map: &map,
         };
-        let mut spans: Vec<bigtext::ansi::Piece> = Vec::new();
+        let mut spans: Vec<verilume::ansi::Piece> = Vec::new();
         if ansi_on && !src.is_empty() {
             // A row can start in the middle of a colour the line opened, and the part of it left of
             // the screen says which: the row is read from the style that prefix ended in.
-            let lead = bigtext::ansi::Style::default();
+            let lead = verilume::ansi::Style::default();
             let from = if pre.is_empty() {
                 lead
             } else {
                 let mut gone = Vec::new();
-                bigtext::ansi::pieces(&pre, lead, &mut gone)
+                verilume::ansi::pieces(&pre, lead, &mut gone)
             };
-            bigtext::ansi::pieces(&src, from, &mut spans);
+            verilume::ansi::pieces(&src, from, &mut spans);
         }
         build_job(
             &mut job,
@@ -1165,7 +1165,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
         if env.show_ws.breaks && reached_end && row.is_last_in_seg() && row.seg.has_nl {
             let glyph = if row.seg.next - row.seg.content_end >= 2 * codec.unit() as u64 {
                 "↵"
-            } else if codec.nl == bigtext::encoding::NlByte::Cr {
+            } else if codec.nl == verilume::encoding::NlByte::Cr {
                 "←"
             } else {
                 "↓"
@@ -1512,7 +1512,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
                         "Unpacking… {pct}% of {size}",
                         &[
                             ("pct", &format!("{:.0}", p.fraction() * 100.0)),
-                            ("size", &bigtext::jobs::human_bytes(p.total())),
+                            ("size", &verilume::jobs::human_bytes(p.total())),
                         ],
                     )
                 }
@@ -1623,15 +1623,15 @@ impl Ink {
     /// terminal's; bold lifts the standard eight to their bright forms the way a terminal does;
     /// inverse is a swap of the two, so it answers with the pane's own colours where the line
     /// named none; and hidden leaves the place of the text empty. A blink is not shown at all.
-    fn styled(st: &bigtext::ansi::Style, normal: Color32, look: &Look) -> Ink {
-        let rgb = |c: bigtext::ansi::Color| {
+    fn styled(st: &verilume::ansi::Style, normal: Color32, look: &Look) -> Ink {
+        let rgb = |c: verilume::ansi::Color| {
             // The named eight are a convention, so the accessibility palette may answer for them; a
             // colour the file chose by number is the file's own and is shown as written.
             let (r, g, b) = match c {
-                bigtext::ansi::Color::Ansi(i) if crate::app::theme::cvd() => {
+                verilume::ansi::Color::Ansi(i) if crate::app::theme::cvd() => {
                     crate::app::theme::cvd_ansi(i, look.dark)
                 }
-                c => bigtext::ansi::rgb(c, look.dark).into(),
+                c => verilume::ansi::rgb(c, look.dark).into(),
             };
             let c = Color32::from_rgb(r, g, b);
             if crate::app::theme::high_contrast_on() {
@@ -1640,8 +1640,8 @@ impl Ink {
                 c
             }
         };
-        let bright = |c: bigtext::ansi::Color| match c {
-            bigtext::ansi::Color::Ansi(i) if i < 8 => bigtext::ansi::Color::Ansi(i + 8),
+        let bright = |c: verilume::ansi::Color| match c {
+            verilume::ansi::Color::Ansi(i) if i < 8 => verilume::ansi::Color::Ansi(i + 8),
             c => c,
         };
         let fg = st.fg.map(|c| rgb(if st.bold { bright(c) } else { c }));
@@ -1680,7 +1680,7 @@ fn build_job(
     normal: Color32,
     weak: Color32,
     look: &Look,
-    ansi: &[bigtext::ansi::Piece],
+    ansi: &[verilume::ansi::Piece],
     mut painted: Option<&mut Vec<(String, Color32, Color32)>>,
 ) {
     let text = shown.run;
@@ -1974,7 +1974,7 @@ fn read_out(doc: &Document, bar: Rect, at: f32) -> Option<String> {
         parts.push(format!(
             "{} {}",
             tr("Quiet"),
-            bigtext::timestamp::format_span(m.quiet[row])
+            verilume::timestamp::format_span(m.quiet[row])
         ));
     }
     if bits & MARK_BURST != 0 {
@@ -2149,7 +2149,7 @@ fn put(rows: &mut [u8], lane: &mut [u16], first: &mut [u64], at: usize, off: u64
 /// log kept quiet, and the stretch its events came too thick to read. Only what the scan found
 /// since the last frame is booked, which is what lets a bar of a thousand rows hold a hundred
 /// thousand gaps.
-fn book_time(m: &mut ScrollMarks, g: &bigtext::gaps::Gaps, len: u64, h: u32) {
+fn book_time(m: &mut ScrollMarks, g: &verilume::gaps::Gaps, len: u64, h: u32) {
     for x in &g.gaps[m.quiet_done.min(g.gaps.len())..] {
         let at = bin(x.before, len, h);
         m.rows[at] |= MARK_QUIET;
@@ -2567,7 +2567,7 @@ fn epoch_tooltip(
     let s = i - b[..i].iter().rev().take_while(|c| num(c)).count();
     let e = i + b[i..].iter().take_while(|c| num(c)).count();
     let word = String::from_utf8_lossy(&b[s..e]);
-    if let Some(text) = bigtext::timestamp::epoch_text(word.trim_matches('.')) {
+    if let Some(text) = verilume::timestamp::epoch_text(word.trim_matches('.')) {
         resp.clone().on_hover_text_at_pointer(text);
     }
 }
@@ -3180,7 +3180,7 @@ fn handle_block_event(ctx: &egui::Context, doc: &mut Document, ev: &Event) -> bo
 /// Shift+Alt+arrows (Ctrl too, since Shift+Alt alone switches the keyboard layout on many
 /// systems): make or grow a column block from the keyboard.
 fn block_key(doc: &mut Document, ev: &Event, wrap: Option<usize>) -> bool {
-    use bigtext::text::rows;
+    use verilume::text::rows;
     let Event::Key {
         key,
         pressed: true,
@@ -3372,7 +3372,7 @@ fn copy(ctx: &egui::Context, doc: &mut Document, actions: &mut Vec<ViewAction>, 
 
 /// Inserts clipboard text, converting its line breaks to the document's style.
 pub fn paste(doc: &mut Document, s: &str) {
-    use bigtext::encoding::LineEnding;
+    use verilume::encoding::LineEnding;
     let normalized: std::borrow::Cow<str> = match doc.line_ending {
         LineEnding::CrLf => {
             let lf = s.replace("\r\n", "\n");
@@ -3755,8 +3755,8 @@ mod tests {
     }
 
     /// A gap between the two given bytes, `ms` long.
-    fn gap(before: u64, after: u64, ms: i64) -> bigtext::gaps::Gap {
-        bigtext::gaps::Gap {
+    fn gap(before: u64, after: u64, ms: i64) -> verilume::gaps::Gap {
+        verilume::gaps::Gap {
             before,
             after,
             from: 0,
@@ -3770,7 +3770,7 @@ mod tests {
     #[test]
     fn a_seam_of_silence_marks_the_row_it_stalls_on() {
         let mut m = bar(20);
-        let g = bigtext::gaps::Gaps {
+        let g = verilume::gaps::Gaps {
             gaps: vec![gap(100, 130, 55_000)],
             ..Default::default()
         };
@@ -3785,7 +3785,7 @@ mod tests {
         );
         // A clock that went back is as much of a stall as one that stood still.
         let mut q = bar(20);
-        let back = bigtext::gaps::Gaps {
+        let back = verilume::gaps::Gaps {
             gaps: vec![gap(100, 130, -60_000)],
             ..Default::default()
         };
@@ -3801,8 +3801,8 @@ mod tests {
     #[test]
     fn a_storm_marks_every_row_its_lines_cover() {
         let mut m = bar(20);
-        let g = bigtext::gaps::Gaps {
-            bursts: vec![bigtext::gaps::Burst {
+        let g = verilume::gaps::Gaps {
+            bursts: vec![verilume::gaps::Burst {
                 start: 100,
                 end: 300,
                 from: 100,
@@ -3823,8 +3823,8 @@ mod tests {
     /// rows, and a shorter one loses nothing: the same storm, the same file, two windows.
     #[test]
     fn the_rows_a_storm_covers_are_the_bars_own_business() {
-        let g = bigtext::gaps::Gaps {
-            bursts: vec![bigtext::gaps::Burst {
+        let g = verilume::gaps::Gaps {
+            bursts: vec![verilume::gaps::Burst {
                 start: 100,
                 end: 300,
                 from: 100,
@@ -3849,7 +3849,7 @@ mod tests {
     #[test]
     fn a_match_keeps_a_press_from_a_seam_sharing_its_row() {
         let mut m = marks(20, &[(3, 400)]);
-        let g = bigtext::gaps::Gaps {
+        let g = verilume::gaps::Gaps {
             gaps: vec![gap(150, 160, 70_000), gap(850, 880, 41_000)],
             ..Default::default()
         };

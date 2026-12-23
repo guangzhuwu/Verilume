@@ -52,7 +52,7 @@ impl WindowPlace {
     }
 }
 
-impl super::BigTextApp {
+impl super::VerilumeApp {
     /// Notes the window's place as it is now, for the settings saved on exit. While it is
     /// maximized only that is noted: the place it goes back to stays the one from before.
     /// Nothing is noted while it is minimized or full screen.

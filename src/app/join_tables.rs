@@ -1,13 +1,13 @@
 //! File → Join tables…: the rows of one open table with the other columns of the rows of another
 //! that have the same key, as a new read-only table.
 
-use bigtext::csv_join::{self, JoinSpec};
-use bigtext::jobs::{CancelToken, Progress};
+use verilume::csv_join::{self, JoinSpec};
+use verilume::jobs::{CancelToken, Progress};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// The join dialog: tabs (by document id) and key columns.
 pub struct JoinDialog {
@@ -18,7 +18,7 @@ pub struct JoinDialog {
     pub inner: bool,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Indices of the tabs showing a ready table.
     fn table_tabs(&self) -> Vec<usize> {
         (0..self.docs.len())
@@ -126,7 +126,7 @@ impl BigTextApp {
         };
         let (lsnap, rsnap) = (l.buf.snapshot(), r.buf.snapshot());
         let title = format!("{} + {}", l.title, r.title);
-        let target = bigtext::decompress::temp_file("joined.csv");
+        let target = verilume::decompress::temp_file("joined.csv");
         self.spawn_task(
             tr("Joining tables").into(),
             move |progress: &Progress, cancel: &CancelToken| {
@@ -169,11 +169,11 @@ impl BigTextApp {
                         }))
                     }
                     Ok(None) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         TaskOutcome::Cancelled
                     }
                     Err(e) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         TaskOutcome::Failed(e.to_string())
                     }
                 }

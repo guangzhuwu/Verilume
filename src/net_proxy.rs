@@ -1,4 +1,4 @@
-//! The proxy for BigText's own web requests: the update check and download, and files opened
+//! The proxy for Verilume's own web requests: the update check and download, and files opened
 //! from `https://` and `s3://` addresses.
 //!
 //! `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY` (with `NO_PROXY`) when one is set, as curl reads

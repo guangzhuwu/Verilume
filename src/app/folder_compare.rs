@@ -1,5 +1,5 @@
 //! File → Compare folders…: two folders and the names they do not agree about. The engine
-//! ([`bigtext::folder_diff`]) answers which names are missing on one side, which hold different
+//! ([`verilume::folder_diff`]) answers which names are missing on one side, which hold different
 //! bytes and which cannot be told; this window shows that list and carries a row into the file
 //! comparison, the folder it belongs to, or the other folder.
 //!
@@ -11,15 +11,15 @@ use std::path::{Path, PathBuf};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, TextEdit};
 
-use bigtext::file::display_path;
-use bigtext::find_files;
-use bigtext::folder_diff::{self, By, Kind, Opts, Report, Row, Side};
-use bigtext::jobs::human_bytes;
+use verilume::file::display_path;
+use verilume::find_files;
+use verilume::folder_diff::{self, By, Kind, Opts, Report, Row, Side};
+use verilume::jobs::human_bytes;
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::{same_path, BigTextApp};
+use super::{same_path, VerilumeApp};
 
 /// The answer of a run, kept with the folders it was about: a row is only a place in a folder, and
 /// the window has to know which folder to join it back to.
@@ -90,7 +90,7 @@ fn kind_color(k: Kind, v: &egui::Visuals) -> Color32 {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_folder_compare(&mut self) {
         self.cmp.open = true;
         self.cmp.focus = true;

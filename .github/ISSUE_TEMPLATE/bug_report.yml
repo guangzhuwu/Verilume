@@ -5,11 +5,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time. A security problem goes to the [security policy](https://github.com/Erkinbek/bigtext/security/policy) instead, not here.
+        Thanks for taking the time. A security problem goes to the [security policy](https://github.com/guangzhuwu/Verilume/security/policy) instead, not here.
   - type: input
     id: version
     attributes:
-      label: BigText version
+      label: Verilume version
       description: Help → About shows it.
       placeholder: "0.10.0"
     validations:

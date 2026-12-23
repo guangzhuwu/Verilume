@@ -7,12 +7,12 @@ use std::collections::HashMap;
 
 use egui::{Key, KeyboardShortcut, Modifiers};
 
-use bigtext::encoding::{Encoding, LineEnding};
-use bigtext::file;
-use bigtext::textops::Op;
+use verilume::encoding::{Encoding, LineEnding};
+use verilume::file;
+use verilume::textops::Op;
 
 use super::i18n::{tr, trf};
-use super::{text_menu, toggle_split, BigTextApp, GotoDialog, GotoMode};
+use super::{text_menu, toggle_split, GotoDialog, GotoMode, VerilumeApp};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cmd {
@@ -145,7 +145,7 @@ pub enum Cmd {
     FindOpenTabs,
     ReplaceInFiles,
     /// Search → Replace with a list of pairs…: the lines of a list are the searches and their
-    /// replacements at once, the same list `bigtext-cli replace --pairs` takes.
+    /// replacements at once, the same list `verilume-cli replace --pairs` takes.
     ReplacePairs,
     NextLevel,
     PrevLevel,
@@ -241,7 +241,7 @@ pub enum Cmd {
     ColourBlind,
     /// Interface scale, per cent.
     Scale(u16),
-    /// AI → Ask BigText.
+    /// AI → Ask Verilume.
     AskAi,
     AiSettings,
     AiExplain,
@@ -736,9 +736,9 @@ impl Cmd {
             Cmd::ImportSettings => "Import settings…",
             Cmd::Portable => "Portable mode…",
             Cmd::CheckUpdates => "Check for updates…",
-            Cmd::About => "About BigText",
+            Cmd::About => "About Verilume",
             Cmd::UnpackDir => "Unpacked copies folder…",
-            Cmd::AskAi => "Ask BigText…",
+            Cmd::AskAi => "Ask Verilume…",
             Cmd::AiSettings => "AI settings…",
             Cmd::AiExplain => "Explain the selection",
             Cmd::AiReport => "Incident report from bookmarks",
@@ -1236,9 +1236,9 @@ fn matches(query: &str, text: &str) -> bool {
         .all(|w| t.contains(w))
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn run(&mut self, ctx: &egui::Context, cmd: Cmd) {
-        fn doc(app: &mut BigTextApp) -> Option<&mut super::document::Document> {
+        fn doc(app: &mut VerilumeApp) -> Option<&mut super::document::Document> {
             let i = app.active;
             app.docs.get_mut(i)
         }
@@ -1331,7 +1331,7 @@ impl BigTextApp {
             Cmd::AiReport => self.ai_report(),
             Cmd::CompareBackup => {
                 if let Some(p) = self.docs.get(self.active).and_then(|d| d.path.as_deref()) {
-                    let bak = bigtext::save::backup_path_for(p);
+                    let bak = verilume::save::backup_path_for(p);
                     self.start_diff_with(super::extras::DiffOther::Backup(bak));
                 }
             }
@@ -1573,7 +1573,7 @@ impl BigTextApp {
             }
             Cmd::ReadingOrder => {
                 self.settings.bidi = !self.settings.bidi;
-                bigtext::text::bidi::set_enabled(self.settings.bidi);
+                verilume::text::bidi::set_enabled(self.settings.bidi);
                 self.persist_state();
             }
             Cmd::Toolbar => {
@@ -1805,7 +1805,7 @@ impl BigTextApp {
             }
             Cmd::CompareBackup => d
                 .and_then(|d| d.path.as_deref())
-                .is_some_and(|p| bigtext::save::backup_path_for(p).exists()),
+                .is_some_and(|p| verilume::save::backup_path_for(p).exists()),
             Cmd::ApplyPatch => d.is_some_and(|d| d.is_ready() && d.editable()),
             Cmd::RepairRecords => {
                 d.is_some_and(|d| d.is_ready() && d.path.is_some() && !d.temporary)
@@ -1944,7 +1944,7 @@ impl BigTextApp {
     fn item(&self, ui: &mut egui::Ui, cmd: Cmd) -> Option<Cmd> {
         let label = tr(cmd.label());
         let enabled = self.enabled(cmd);
-        let clicked = if BigTextApp::is_toggle(cmd) {
+        let clicked = if VerilumeApp::is_toggle(cmd) {
             let mut on = self.is_on(cmd);
             let text = match self.keymap.get(cmd) {
                 Some(k) => format!("{label}\t{}", key_text(k)),
@@ -2145,7 +2145,7 @@ impl BigTextApp {
                     let table = self.docs.get(self.active).is_some_and(|d| d.table && d.is_ready() && d.table_state.dialect.is_some());
                     ui.add_enabled_ui(table, |ui| {
                         group(&groups, ui, "Export table as", |ui| {
-                            for format in bigtext::table_export::Format::ALL {
+                            for format in verilume::table_export::Format::ALL {
                                 if ui.button(format!("{}…", tr(format.name()))).clicked() {
                                     ui.close();
                                     self.export_table(None, format);

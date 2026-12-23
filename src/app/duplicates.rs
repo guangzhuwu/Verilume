@@ -1,5 +1,5 @@
 //! File → Find duplicate files…: one folder and the names inside it that hold the same bytes. The
-//! engine ([`bigtext::duplicates`]) walks the folder and answers which names are copies, what they
+//! engine ([`verilume::duplicates`]) walks the folder and answers which names are copies, what they
 //! weigh and what they are worth; this window shows that answer, opens a pair of the names in the
 //! file comparison, puts the digest on the clipboard, and asks before it moves anything to the trash.
 //!
@@ -11,15 +11,15 @@ use std::path::{Path, PathBuf};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, TextEdit};
 
-use bigtext::duplicates::{self, Group, Opts, Report};
-use bigtext::file::display_path;
-use bigtext::find_files;
-use bigtext::jobs::human_bytes;
+use verilume::duplicates::{self, Group, Opts, Report};
+use verilume::file::display_path;
+use verilume::find_files;
+use verilume::jobs::human_bytes;
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::{shell, BigTextApp};
+use super::{shell, VerilumeApp};
 
 /// Groups the list shows, and names of one group. A folder can hold tens of thousands of both, and
 /// the window is for the top of that pile: the copies that waste the most.
@@ -60,7 +60,7 @@ pub struct DupesUi {
     focus: bool,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_duplicates(&mut self) {
         self.dupes.open = true;
         self.dupes.focus = true;
@@ -100,7 +100,7 @@ impl BigTextApp {
         let min_size = match self.dupes.min.trim() {
             "" => 1,
             t => {
-                let Some(n) = bigtext::headless::parse_size(t) else {
+                let Some(n) = verilume::headless::parse_size(t) else {
                     self.error = Some(trf(
                         "“{size}” is not a size. Try 4 KB or 10 MB.",
                         &[("size", t)],

@@ -8,7 +8,7 @@
 use super::clipboard::{label, CLIP_BYTES_MAX};
 use super::i18n::tr;
 use super::preview;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Slots, numbered from one on the screen.
 pub const SLOTS: usize = 8;
@@ -113,7 +113,7 @@ fn ask(ui: &mut egui::Ui, name: &'static str, on: bool) -> bool {
     ui.add_enabled(on, egui::Button::new(tr(name))).clicked()
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_registers(&mut self) {
         self.registers.open = Some(0);
     }

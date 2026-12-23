@@ -5,12 +5,12 @@
 
 use std::ops::Range;
 
-use bigtext::jobs::{self, human_bytes};
-use bigtext::textops::{self, Op};
+use verilume::jobs::{self, human_bytes};
+use verilume::textops::{self, Op};
 
 use super::document::EditKind;
 use super::i18n::{tr, trf};
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// Text operations work in memory on at most this much text.
 pub const TEXT_OP_MAX: u64 = 64 * 1024 * 1024;
@@ -23,8 +23,8 @@ pub const TEXT_OP_MAX: u64 = 64 * 1024 * 1024;
 #[derive(Clone)]
 pub enum Job {
     Op(Op),
-    Column(bigtext::extsort::SortSpec),
-    Affix(bigtext::textops::AffixSpec),
+    Column(verilume::extsort::SortSpec),
+    Affix(verilume::textops::AffixSpec),
 }
 
 impl Job {
@@ -40,8 +40,8 @@ impl Job {
     /// The rule a sort through temporary runs would use, which is what a document too big for memory
     /// gets: the operations that order lines, and the column the dialog collected. `None` for a
     /// change that can be made a piece at a time instead.
-    pub fn sort_spec(&self) -> Option<bigtext::extsort::SortSpec> {
-        use bigtext::extsort::{SortMode, SortSpec};
+    pub fn sort_spec(&self) -> Option<verilume::extsort::SortSpec> {
+        use verilume::extsort::{SortMode, SortSpec};
         match self {
             Job::Column(spec) => Some(*spec),
             Job::Op(Op::SortAsc) => Some(SortSpec::default()),
@@ -74,13 +74,13 @@ impl Job {
     fn run(
         &self,
         text: &str,
-        codec: bigtext::encoding::Codec,
+        codec: verilume::encoding::Codec,
         crlf: bool,
         original: &[u8],
     ) -> Result<Outcome, String> {
         let out = match self {
             Job::Op(op) if op.is_codec_op() => return judge(*op, text, codec, crlf, original),
-            Job::Op(op) => textops::apply(*op, text, bigtext::text::rows::TAB_WIDTH)?,
+            Job::Op(op) => textops::apply(*op, text, verilume::text::rows::TAB_WIDTH)?,
             // The sorting engine's own comparison, so that a selection and a file of any size, which
             // goes through temporary runs, give the same order.
             Job::Column(spec) => textops::sort_lines_by(text, spec),
@@ -159,12 +159,12 @@ fn hex_dump(b: &[u8]) -> String {
 fn judge(
     op: Op,
     text: &str,
-    codec: bigtext::encoding::Codec,
+    codec: verilume::encoding::Codec,
     crlf: bool,
     original: &[u8],
 ) -> Result<Outcome, String> {
     if op == Op::B64Decode {
-        if let Some(j) = bigtext::codec::jwt(text) {
+        if let Some(j) = verilume::codec::jwt(text) {
             return Ok(Outcome::Show {
                 bytes: j.clone().into_bytes(),
                 text: j,
@@ -214,7 +214,7 @@ fn judge(
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn text_op(&mut self, op: Op) {
         let Some(d) = self.docs.get(self.active) else {
             return;
@@ -269,7 +269,7 @@ impl BigTextApp {
             if let Some(spec) = spec {
                 // Sorted on disk through temporary runs.
                 let what = match ask {
-                    Job::Column(_) if spec.mode == bigtext::extsort::SortMode::Unique => {
+                    Job::Column(_) if spec.mode == verilume::extsort::SortMode::Unique => {
                         tr("The lines are ordered by the column you named and repeats of a value drop out")
                     }
                     Job::Column(_) => tr("The lines are ordered by the column you named"),
@@ -284,9 +284,9 @@ impl BigTextApp {
                 let eol =
                     d.buf
                         .codec
-                        .encode(if d.line_ending == bigtext::encoding::LineEnding::CrLf {
+                        .encode(if d.line_ending == verilume::encoding::LineEnding::CrLf {
                             "\r\n"
-                        } else if d.buf.codec.nl == bigtext::encoding::NlByte::Cr {
+                        } else if d.buf.codec.nl == verilume::encoding::NlByte::Cr {
                             "\r"
                         } else {
                             "\n"
@@ -358,7 +358,7 @@ impl BigTextApp {
             return;
         }
         let (snap, doc, version) = (d.buf.snapshot(), d.id, d.version);
-        let crlf = d.line_ending == bigtext::encoding::LineEnding::CrLf;
+        let crlf = d.line_ending == verilume::encoding::LineEnding::CrLf;
         let tx = self.tx.clone();
         let waker = self.waker.clone();
         self.text_job += 1;
@@ -471,7 +471,7 @@ impl BigTextApp {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(super) fn text_result_window(&mut self, ctx: &egui::Context) {
         let Some(r) = &self.text_result else { return };
         let mut open = true;
@@ -537,7 +537,7 @@ impl BigTextApp {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Edit → Text → Count duplicate lines…: each line once with its count, most frequent first,
     /// as a new table (any size).
     pub(crate) fn count_duplicates(&mut self) {
@@ -551,7 +551,7 @@ impl BigTextApp {
             d.buf.snapshot(),
             trf("Line counts of {name}", &[("name", &d.title)]),
         );
-        let target = bigtext::decompress::temp_file("line-counts.csv");
+        let target = verilume::decompress::temp_file("line-counts.csv");
         self.spawn_task(
             tr("Counting duplicate lines").into(),
             move |progress, cancel| {
@@ -561,12 +561,12 @@ impl BigTextApp {
                     }
                     let mut w =
                         std::io::BufWriter::with_capacity(8 << 20, std::fs::File::create(&target)?);
-                    let spec = bigtext::extsort::SortSpec {
-                        mode: bigtext::extsort::SortMode::Count,
+                    let spec = verilume::extsort::SortSpec {
+                        mode: verilume::extsort::SortMode::Count,
                         counts_csv: true,
                         ..Default::default()
                     };
-                    let n = bigtext::extsort::sort_to(
+                    let n = verilume::extsort::sort_to(
                         &snap,
                         spec,
                         b"\n",
@@ -589,11 +589,11 @@ impl BigTextApp {
                         }))
                     }
                     Ok(None) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         super::tasks::TaskOutcome::Cancelled
                     }
                     Err(e) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         super::tasks::TaskOutcome::Failed(e.to_string())
                     }
                 }
@@ -615,8 +615,8 @@ impl BigTextApp {
             d.buf.snapshot(),
             trf("Word counts of {name}", &[("name", &d.title)]),
         );
-        let words = bigtext::decompress::temp_file("words.txt");
-        let target = bigtext::decompress::temp_file("word-counts.csv");
+        let words = verilume::decompress::temp_file("words.txt");
+        let target = verilume::decompress::temp_file("word-counts.csv");
         self.spawn_task(tr("Counting words").into(), move |progress, cancel| {
             use std::io::Write;
             let res = (|| -> std::io::Result<Option<u64>> {
@@ -654,7 +654,7 @@ impl BigTextApp {
                             }
                         }
                     };
-                    for w in bigtext::textops::words_of(&codec.decode_lossy(&bytes[..cut])) {
+                    for w in verilume::textops::words_of(&codec.decode_lossy(&bytes[..cut])) {
                         writeln!(out, "{w}")?;
                     }
                     pos += cut as u64;
@@ -663,27 +663,27 @@ impl BigTextApp {
                 out.flush()?;
                 drop(out);
                 // The words file is now the document, and the counting is the engine's.
-                let src = std::sync::Arc::new(bigtext::file::Source::open(
+                let src = std::sync::Arc::new(verilume::file::Source::open(
                     &words,
-                    bigtext::file::OpenMode::Auto,
+                    verilume::file::OpenMode::Auto,
                 )?);
                 let len = src.len();
-                let buf = bigtext::text::TextBuf::new(
+                let buf = verilume::text::TextBuf::new(
                     src,
-                    bigtext::index::LineIndex::new(len),
-                    bigtext::encoding::Codec::utf8(),
+                    verilume::index::LineIndex::new(len),
+                    verilume::encoding::Codec::utf8(),
                 );
                 let snap = buf.snapshot();
                 progress.set_done(0);
                 let mut w = std::io::BufWriter::new(std::fs::File::create(&target)?);
-                let spec = bigtext::extsort::SortSpec {
-                    mode: bigtext::extsort::SortMode::Count,
+                let spec = verilume::extsort::SortSpec {
+                    mode: verilume::extsort::SortMode::Count,
                     counts_csv: true,
                     count_label: Some("word"),
                     ..Default::default()
                 };
                 let n =
-                    bigtext::extsort::sort_to(&snap, spec, b"\n", &mut w, cancel, Some(progress))?;
+                    verilume::extsort::sort_to(&snap, spec, b"\n", &mut w, cancel, Some(progress))?;
                 w.flush()?;
                 drop(w);
                 std::fs::remove_file(&words).ok();
@@ -701,13 +701,13 @@ impl BigTextApp {
                     }))
                 }
                 Ok(None) => {
-                    bigtext::decompress::remove_temp(&target);
-                    bigtext::decompress::remove_temp(&words);
+                    verilume::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&words);
                     super::tasks::TaskOutcome::Cancelled
                 }
                 Err(e) => {
-                    bigtext::decompress::remove_temp(&target);
-                    bigtext::decompress::remove_temp(&words);
+                    verilume::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&words);
                     super::tasks::TaskOutcome::Failed(e.to_string())
                 }
             }
@@ -732,7 +732,12 @@ mod tests {
         assert_eq!(ask.name(), "Prefix and suffix");
         assert!(ask.sort_spec().is_none());
         let out = ask
-            .run("a\nb\n", bigtext::encoding::Codec::utf8(), false, b"a\nb\n")
+            .run(
+                "a\nb\n",
+                verilume::encoding::Codec::utf8(),
+                false,
+                b"a\nb\n",
+            )
             .unwrap();
         match out {
             Outcome::Replace(bytes) => assert_eq!(bytes, b"\"a\",\n\"b\",\n"),

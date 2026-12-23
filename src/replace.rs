@@ -480,7 +480,7 @@ impl Template {
                 regex_syntax::escape(&p.find)
             };
             let alt = if whole { bounded(&one, &p.find) } else { one };
-            let name = format!("__bigtext{num}");
+            let name = format!("__verilume{num}");
             alts.push(format!("(?P<{name}>{alt})"));
             let (mut pieces, _) = scan(&p.with, regex);
             if pieces.is_empty() {

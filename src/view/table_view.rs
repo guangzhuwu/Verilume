@@ -1,7 +1,7 @@
 //! Table view for CSV / TSV documents.
 //!
 //! Virtualized like the text view: only the rows on screen are read (each bounded by the
-//! segment length, see `bigtext::text::rows`) and only the visible columns are decoded. A row
+//! segment length, see `verilume::text::rows`) and only the visible columns are decoded. A row
 //! is a line, so a quoted field that spans lines shows as several rows; the text itself is
 //! never changed by the view.
 
@@ -15,11 +15,11 @@ use egui::{
 
 use std::sync::{Arc, Mutex};
 
-use bigtext::csv::{self, Dialect};
-use bigtext::csv_rows::{self, RecordIndex};
-use bigtext::jobs::CancelToken;
-use bigtext::text::rows::{self, Pending, Row};
-use bigtext::text::TextBuf;
+use verilume::csv::{self, Dialect};
+use verilume::csv_rows::{self, RecordIndex};
+use verilume::jobs::CancelToken;
+use verilume::text::rows::{self, Pending, Row};
+use verilume::text::TextBuf;
 
 use super::highlight::Lang;
 use super::text_view::{self, MenuPlace};
@@ -110,7 +110,7 @@ pub struct CellEdit {
     focus: bool,
 }
 
-/// A table's layout as BigText remembers it for a file.
+/// A table's layout as Verilume remembers it for a file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableLayout {
     pub delim: u8,
@@ -331,7 +331,7 @@ pub enum TableAction {
     /// Write these columns (all when `None`) as JSON, JSON Lines, Markdown or Excel.
     ExportAs {
         cols: Option<Vec<usize>>,
-        format: bigtext::table_export::Format,
+        format: verilume::table_export::Format,
     },
     /// Count (and sum) the rows per value of this column.
     GroupBy {
@@ -391,7 +391,7 @@ impl Line {
         f.map_or(self.row.end, |f| self.base + f.start as u64)
     }
 
-    fn value(&self, codec: &bigtext::encoding::Codec, d: Dialect, col: usize) -> Option<String> {
+    fn value(&self, codec: &verilume::encoding::Codec, d: Dialect, col: usize) -> Option<String> {
         let r = self.fields.get(col)?;
         Some(display(&csv::field_value(codec, d, &self.bytes[r.clone()])))
     }
@@ -1421,7 +1421,7 @@ pub(crate) fn column_menu(
     };
     ui.menu_button(label, |ui| {
         act(ui, true, "CSV…", TableAction::Export { cols: cols.clone() });
-        for format in bigtext::table_export::Format::ALL {
+        for format in verilume::table_export::Format::ALL {
             act(
                 ui,
                 true,
@@ -1485,7 +1485,7 @@ fn paint_text(
     // Right-to-left text (Hebrew, Arabic…) in reading order: the pieces left to right, each
     // word of right-to-left letters a section of its own, which the shaper turns around and
     // joins. A value that reads right to left aligns right, as numbers do.
-    if let Some((pieces, rtl)) = bigtext::text::bidi::display_pieces(&shown) {
+    if let Some((pieces, rtl)) = verilume::text::bidi::display_pieces(&shown) {
         let mut job = egui::text::LayoutJob::default();
         for (r, _) in &pieces {
             job.append(
@@ -1611,7 +1611,7 @@ fn is_whole(row: &Row, len: u64) -> bool {
 /// Cell `col` of a row, for its menu; `None` when the row is a piece of a longer one that may
 /// hold only a part of the cell (the first piece has all its cells but the last).
 fn menu_cell(
-    codec: &bigtext::encoding::Codec,
+    codec: &verilume::encoding::Codec,
     d: Dialect,
     l: &Line,
     col: usize,

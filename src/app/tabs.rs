@@ -4,10 +4,10 @@
 
 use egui::{Key, Modifiers, RichText};
 
-use bigtext::file;
+use verilume::file;
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 pub struct TabSwitcher {
     /// Document ids, most recently used first.
@@ -45,7 +45,7 @@ struct TabList {
     pick: Option<usize>,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Keeps `mru` in step with the active tab and the open documents.
     pub(super) fn track_mru(&mut self) {
         let ids: Vec<u64> = self.docs.iter().map(|d| d.id).collect();

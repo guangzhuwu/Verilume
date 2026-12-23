@@ -1,8 +1,8 @@
 {
-  "displayName": "Open in BigText",
-  "description": "Abre archivos y logs enormes desde VS Code en BigText, el editor gratuito que abre archivos de 50 GB sin cargarlos en memoria.",
-  "command.open": "Abrir en BigText",
-  "command.openFolder": "Abrir carpeta en BigText",
-  "config.path": "Ruta al programa BigText (`bigtext.exe` en Windows). Déjala vacía para encontrar el instalado.",
-  "config.suggest": "Cuando VS Code abre un archivo de más de estos megabytes, ofrecer abrirlo en BigText. `0` desactiva la oferta."
+  "displayName": "Open in Verilume",
+  "description": "Abre archivos y logs enormes desde VS Code en Verilume, el editor gratuito que abre archivos de 50 GB sin cargarlos en memoria.",
+  "command.open": "Abrir en Verilume",
+  "command.openFolder": "Abrir carpeta en Verilume",
+  "config.path": "Ruta al programa Verilume (`verilume.exe` en Windows). Déjala vacía para encontrar el instalado.",
+  "config.suggest": "Cuando VS Code abre un archivo de más de estos megabytes, ofrecer abrirlo en Verilume. `0` desactiva la oferta."
 }

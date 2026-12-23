@@ -1,7 +1,7 @@
 # SQLite fixtures
 
 Database files written by sqlite3 3.54.0 — Homebrew's, except for the last pair, whose log had to be
-copied out of a session still holding it, which was macOS's own build — rather than by BigText's
+copied out of a session still holding it, which was macOS's own build — rather than by Verilume's
 reader, so that the tests read what another implementation produced. Each passes
 `PRAGMA integrity_check`. They are used by the reader's unit tests (`src/sqlite.rs`, `mod tests`),
 by the command test (`src/headless.rs`, `sqlite_browse`) and by the GUI self-test's

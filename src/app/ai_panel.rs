@@ -1,5 +1,5 @@
-//! Ask BigText (AI → Ask BigText, Ctrl+K): the assistant's panel. A request becomes steps —
-//! BigText's own searches, filters, level and field queries — that run on this computer and
+//! Ask Verilume (AI → Ask Verilume, Ctrl+K): the assistant's panel. A request becomes steps —
+//! Verilume's own searches, filters, level and field queries — that run on this computer and
 //! show their results where they always show (Find All, the filter view, the histogram…). The
 //! model only sees the file's profile and the steps' short results. Steps that only read run
 //! without asking where the settings allow it; steps that change the file wait for Apply.
@@ -11,18 +11,18 @@ use std::time::Instant;
 use egui::{Key, Modifiers, RichText};
 use serde_json::{json, Value};
 
-use bigtext::ai::agent::{Config, Next, Session, Step};
-use bigtext::ai::chat::{Event, Message, Reply, Role, Usage};
-use bigtext::ai::keys::KeyStore;
-use bigtext::ai::privacy::{self, Redact};
-use bigtext::ai::profile::Profile;
-use bigtext::ai::tools::{self, Change, Kind, Output, Show, Times};
-use bigtext::ai::{preset, AiError, Protocol, Provider};
-use bigtext::jobs::{self, CancelToken};
+use verilume::ai::agent::{Config, Next, Session, Step};
+use verilume::ai::chat::{Event, Message, Reply, Role, Usage};
+use verilume::ai::keys::KeyStore;
+use verilume::ai::privacy::{self, Redact};
+use verilume::ai::profile::Profile;
+use verilume::ai::tools::{self, Change, Kind, Output, Show, Times};
+use verilume::ai::{preset, AiError, Protocol, Provider};
+use verilume::jobs::{self, CancelToken};
 
 use super::ai_settings::{resolve_key, AiConfig, SettingsUi};
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// One line of the conversation.
 pub enum Entry {
@@ -252,7 +252,7 @@ fn result_of(c: &Card) -> Result<Value, String> {
     }
 }
 
-/// The price of `u` in dollars, for the Anthropic models whose prices BigText knows.
+/// The price of `u` in dollars, for the Anthropic models whose prices Verilume knows.
 fn cost(model: &str, u: &Usage) -> Option<f64> {
     let (input, output, cached) = match model.trim() {
         "claude-opus-5-5" => (4.0, 20.0, 0.20),
@@ -287,14 +287,14 @@ fn transcript(system: &str, messages: &[Message]) -> String {
         });
         for b in &m.blocks {
             match b {
-                bigtext::ai::chat::Block::Text(t) => out.push_str(t),
-                bigtext::ai::chat::Block::ToolUse { name, input, .. } => {
+                verilume::ai::chat::Block::Text(t) => out.push_str(t),
+                verilume::ai::chat::Block::ToolUse { name, input, .. } => {
                     out.push_str(&format!("(calls {name} {input})"))
                 }
-                bigtext::ai::chat::Block::ToolResult { content, .. } => {
+                verilume::ai::chat::Block::ToolResult { content, .. } => {
                     out.push_str(&format!("(result {content})"))
                 }
-                bigtext::ai::chat::Block::Opaque(_) => {}
+                verilume::ai::chat::Block::Opaque(_) => {}
             }
             out.push('\n');
         }
@@ -328,8 +328,8 @@ fn line_links(text: &str) -> Vec<(usize, usize, u64)> {
     out
 }
 
-impl BigTextApp {
-    /// AI → Ask BigText: opens the panel, or the settings when no provider is set up.
+impl VerilumeApp {
+    /// AI → Ask Verilume: opens the panel, or the settings when no provider is set up.
     pub(crate) fn open_ask(&mut self) {
         if self.ai.open && !self.ai.focus {
             self.ai.focus = true;
@@ -419,7 +419,7 @@ impl BigTextApp {
             writes: self.ai.cfg.writes && d.editable(),
             effort: anthropic.then_some(self.ai.cfg.effort),
             max_tokens: 8192,
-            language: bigtext::ai::prompt::language_name(super::i18n::lang().code()).into(),
+            language: verilume::ai::prompt::language_name(super::i18n::lang().code()).into(),
             limit: self.ai.cfg.privacy.limit,
         };
         let (snap, name) = (d.buf.snapshot(), d.title.clone());
@@ -587,9 +587,9 @@ impl BigTextApp {
                         .ok()
                         .and_then(|c| c.pattern())
                         .and_then(|p| {
-                            let m = bigtext::search::Matcher::new(
+                            let m = verilume::search::Matcher::new(
                                 &p.query(),
-                                bigtext::encoding::Codec::utf8(),
+                                verilume::encoding::Codec::utf8(),
                             )
                             .ok()?;
                             let hits = self
@@ -817,7 +817,7 @@ impl BigTextApp {
         }
     }
 
-    /// Shows a step's result where BigText always shows it.
+    /// Shows a step's result where Verilume always shows it.
     fn ai_show(&mut self, show: &Show) {
         match show.clone() {
             Show::FindAll { query, times } => {
@@ -872,7 +872,7 @@ impl BigTextApp {
                 if let Some(d) = self.docs.get_mut(self.active) {
                     for n in lines {
                         if let Some((off, _)) = d.buf.line_start(n.saturating_sub(1)) {
-                            let ls = bigtext::filter::line_start_at(&d.buf, off).unwrap_or(off);
+                            let ls = verilume::filter::line_start_at(&d.buf, off).unwrap_or(off);
                             if let Err(i) = d.bookmarks.binary_search(&ls) {
                                 d.bookmarks.insert(i, ls);
                             }
@@ -979,7 +979,9 @@ impl BigTextApp {
             .show(ctx, |ui| {
                 super::form::roomy(ui);
                 ui.label(trf(
-                    "This is the first request to {provider}. BigText sends it this text (secrets hidden), BigText's instructions and the list of its tools, never the file. Later requests add the steps' short results.",
+                    "This is the first request to {provider}. Verilume sends it this text (secrets \
+                     hidden), Verilume's instructions and the list of its tools, never the file. \
+                     Later requests add the steps' short results.",
                     &[("provider", name)],
                 ));
                 ui.label(
@@ -992,15 +994,17 @@ impl BigTextApp {
                     ))
                     .weak(),
                 );
-                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    let mut t = c.text.as_str();
-                    ui.add(
-                        egui::TextEdit::multiline(&mut t)
-                            .font(egui::TextStyle::Monospace)
-                            .margin(super::form::FIELD_MARGIN)
-                            .desired_width(f32::INFINITY),
-                    );
-                });
+                egui::ScrollArea::vertical()
+                    .max_height(320.0)
+                    .show(ui, |ui| {
+                        let mut t = c.text.as_str();
+                        ui.add(
+                            egui::TextEdit::multiline(&mut t)
+                                .font(egui::TextStyle::Monospace)
+                                .margin(super::form::FIELD_MARGIN)
+                                .desired_width(f32::INFINITY),
+                        );
+                    });
                 ui.checkbox(&mut c.dont_ask, tr("Do not ask again for this provider"));
                 ui.horizontal(|ui| {
                     if ui.button(tr("Send")).clicked() {
@@ -1036,7 +1040,7 @@ impl BigTextApp {
         let mut new = false;
         let mut settings = false;
         ui.horizontal(|ui| {
-            ui.strong(tr("Ask BigText"));
+            ui.strong(tr("Ask Verilume"));
             match self.ai.cfg.provider() {
                 Some(p) => {
                     let badge = if p.is_local() {
@@ -1183,7 +1187,14 @@ impl BigTextApp {
 
     fn ai_entries(&mut self, ui: &mut egui::Ui) {
         if self.ai.entries.is_empty() {
-            ui.label(RichText::new(tr("Ask in your own words. BigText turns the request into its own searches and filters, runs them on this computer and shows the results where they always appear. The model sees only the file's first lines and short results.")).weak());
+            ui.label(
+                RichText::new(tr(
+                    "Ask in your own words. Verilume turns the request into its own searches and \
+                     filters, runs them on this computer and shows the results where they always \
+                     appear. The model sees only the file's first lines and short results.",
+                ))
+                .weak(),
+            );
             ui.add_space(6.0);
             for ex in [
                 tr("Find all errors"),

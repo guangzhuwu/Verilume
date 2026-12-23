@@ -1,7 +1,7 @@
 # Parquet and Arrow fixtures
 
 The GUI self-test's files (`src/self_test.rs`, the `parquet:` steps), written by pyarrow 21.0.0
-rather than by BigText's own dependencies, so that the test reads what another writer produced:
+rather than by Verilume's own dependencies, so that the test reads what another writer produced:
 
 | Fixture | What it is |
 |---|---|

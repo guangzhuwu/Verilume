@@ -4,11 +4,11 @@
 
 use std::time::{Duration, Instant};
 
-use bigtext::jobs::{self, CancelToken};
-use bigtext::timestamp;
+use verilume::jobs::{self, CancelToken};
+use verilume::timestamp;
 
 use super::i18n::{tr, trf};
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkMode {
@@ -66,7 +66,7 @@ pub fn pair_mut<T>(v: &mut [T], a: usize, b: usize) -> (&mut T, &mut T) {
 /// How often the linked log looks up a new time while scrolling.
 const LINK_DEBOUNCE: Duration = Duration::from_millis(100);
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Moves every other open text tab to the time of the caret's line.
     pub(crate) fn time_all_tabs(&mut self) {
         let Some(d) = self.docs.get(self.active) else {
@@ -213,7 +213,7 @@ impl BigTextApp {
                 let b = &mut self.docs[pi];
                 let off = ((b.buf.len() as f64 * f) as u64).min(b.buf.len());
                 let wrap = crate::view::text_view::wrap_cols(&b.view);
-                b.view.top = bigtext::text::rows::row_at(&b.buf, off, wrap)
+                b.view.top = verilume::text::rows::row_at(&b.buf, off, wrap)
                     .map(|r| r.start)
                     .unwrap_or(off);
             }

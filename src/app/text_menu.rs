@@ -2,14 +2,14 @@
 //! the line numbers. The view says that a menu is open and where ([`text_view::Menu`]); it is
 //! shown here, where the commands, their keys and their state are.
 
-use bigtext::search::Query;
-use bigtext::textops::Op;
 use egui::{Event, Key, Modifiers, Ui};
+use verilume::search::Query;
+use verilume::textops::Op;
 
 use super::commands::{key_text, Cmd};
 use super::document::Document;
 use super::i18n::tr;
-use super::BigTextApp;
+use super::VerilumeApp;
 use crate::view::context_menu;
 use crate::view::highlight::Lang;
 use crate::view::table_view::MenuCell;
@@ -48,7 +48,7 @@ pub struct Entry {
 
 /// The menu being built: its entries so far and the one clicked.
 struct Items<'a> {
-    app: &'a BigTextApp,
+    app: &'a VerilumeApp,
     entries: Vec<Entry>,
     clicked: Option<Act>,
 }
@@ -234,7 +234,7 @@ fn line_items(ui: &mut Ui, d: &Document, table: bool, m: &mut Items) {
     m.cmd(ui, Cmd::ClearBookmarks, marked);
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Shows the open right-click menu and does what is chosen in it.
     pub(super) fn text_context_menu(&mut self, menu: text_view::Menu) {
         let active = self.docs.get(self.active).is_some_and(|d| d.id == menu.doc);

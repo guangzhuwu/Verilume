@@ -1,6 +1,6 @@
 name: update
 
-# Brings the formula and the cask to the latest BigText release.
+# Brings the formula and the cask to the latest Verilume release.
 on:
   schedule:
     - cron: "40 */6 * * *"
@@ -20,9 +20,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(gh release view --repo Erkinbek/bigtext --json tagName --jq .tagName)
-          gh release download "$tag" --repo Erkinbek/bigtext --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP"
-          python3 .github/update.py "${tag#v}" "$RUNNER_TEMP/SHA256SUMS.txt" Formula/bigtext.rb Casks/bigtext-app.rb
+          tag=$(gh release view --repo guangzhuwu/Verilume --json tagName --jq .tagName)
+          gh release download "$tag" --repo guangzhuwu/Verilume --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP"
+          python3 .github/update.py "${tag#v}" "$RUNNER_TEMP/SHA256SUMS.txt" Formula/verilume.rb Casks/verilume-app.rb
           if git diff --quiet; then
             echo "Already at $tag."
             exit 0
@@ -30,5 +30,5 @@ jobs:
           git diff
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "bigtext ${tag#v}"
+          git commit -am "verilume ${tag#v}"
           git push

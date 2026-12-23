@@ -6,16 +6,16 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use bigtext::filter::{self, FilterSpec};
-use bigtext::jobs::{self, CancelToken};
-use bigtext::jsonq::FieldQuery;
-use bigtext::search::Matcher;
-use bigtext::text::Batch;
+use verilume::filter::{self, FilterSpec};
+use verilume::jobs::{self, CancelToken};
+use verilume::jsonq::FieldQuery;
+use verilume::search::Matcher;
+use verilume::text::Batch;
 
 use super::filter_panel::{fmt_count, line_meets, term_refs, FilterTerm};
 use super::i18n::{tr, trf};
 use super::ops::WriteSpec;
-use super::{BigTextApp, Confirm, ConfirmAction, Msg};
+use super::{Confirm, ConfirmAction, Msg, VerilumeApp};
 
 /// The lines a filter shows, as a test of one line's bytes.
 pub struct LineSel {
@@ -58,7 +58,7 @@ pub struct LinesRemoved {
     pub lines: u64,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Why the filter's lines cannot be removed in place, if they cannot.
     pub(crate) fn lines_edit_blocked(&self) -> Option<&'static str> {
         let d = self.docs.get(self.active)?;

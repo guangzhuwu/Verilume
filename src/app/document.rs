@@ -5,14 +5,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bigtext::encoding::{Detected, LineEnding};
-use bigtext::file::{self, Source};
-use bigtext::index::{self, LineIndex};
-use bigtext::index_cache;
-use bigtext::jobs::{CancelToken, Waker};
-use bigtext::text::rows;
-use bigtext::text::{Swap, TextBuf};
-use bigtext::witness::{Stale, Witness};
+use verilume::encoding::{Detected, LineEnding};
+use verilume::file::{self, Source};
+use verilume::index::{self, LineIndex};
+use verilume::index_cache;
+use verilume::jobs::{CancelToken, Waker};
+use verilume::text::rows;
+use verilume::text::{Swap, TextBuf};
+use verilume::witness::{Stale, Witness};
 
 /// Line commands (duplicate/delete line) scan at most this far on the UI thread; longer lines
 /// can still be selected and edited.
@@ -247,12 +247,12 @@ impl Default for ViewState {
     }
 }
 
-/// The highlighting checkpoints being found for a document (`BigTextApp::hl_tick` starts it).
+/// The highlighting checkpoints being found for a document (`VerilumeApp::hl_tick` starts it).
 pub struct HlJob {
     pub version: u64,
     pub lang: crate::view::highlight::Lang,
     pub data: std::sync::Arc<std::sync::Mutex<std::sync::Arc<crate::view::hl_rows::HlIndex>>>,
-    pub cancel: bigtext::jobs::CancelToken,
+    pub cancel: verilume::jobs::CancelToken,
 }
 
 pub struct Document {
@@ -319,7 +319,7 @@ pub struct Document {
     /// The compressed file this document is an unpacked copy of (`path` is the temporary copy).
     pub unpacked_from: Option<PathBuf>,
     /// `unpacked_from` is a Parquet or Arrow file, and this a copy of its rows.
-    pub columnar: Option<bigtext::columnar::Kind>,
+    pub columnar: Option<verilume::columnar::Kind>,
     /// Some columns of it, or it as JSON Lines (opened from File → Parquet / Arrow file info…):
     /// not reopened by the session, and its choices are not remembered under the file's name.
     pub columnar_part: bool,
@@ -332,14 +332,14 @@ pub struct Document {
     /// the copy is deleted when the tab closes.
     pub temporary: bool,
     /// A file on an SSH server read in place: searches run there with grep.
-    pub remote_ssh: Option<bigtext::remote::SshFile>,
+    pub remote_ssh: Option<verilume::remote::SshFile>,
     /// The address of a remote file read in place or downloaded whole (its offsets are the
     /// remote file's): what an investigation case points to.
     pub remote_addr: Option<String>,
     /// Progress and cancellation of the open job (shown while a compressed file is unpacked).
-    pub unpacking: Option<(bigtext::jobs::Progress, CancelToken)>,
+    pub unpacking: Option<(verilume::jobs::Progress, CancelToken)>,
     /// The rest of an unpacked copy that is open already is still being unpacked.
-    pub growing: Option<(bigtext::jobs::Progress, CancelToken)>,
+    pub growing: Option<(verilume::jobs::Progress, CancelToken)>,
     /// Character count of the selection, cached.
     sel_chars: std::cell::Cell<Option<(SelKey, Option<u64>)>>,
     /// Second pane of a split view (shares caret and selection, scrolls independently).
@@ -394,7 +394,7 @@ pub struct Document {
     /// The line Go to this time in all tabs moved to (with the version it is for).
     pub time_mark: Option<(u64, u64)>,
     /// The encoding chosen with File → Reopen with encoding (`None`: detected).
-    pub forced_enc: Option<bigtext::encoding::Encoding>,
+    pub forced_enc: Option<verilume::encoding::Encoding>,
     /// Read-only because of the file (its attribute, an unpacked copy), not by choice.
     pub file_read_only: bool,
     last_indexed: u64,
@@ -420,7 +420,7 @@ pub struct Restore {
 /// What a document's file was when its text was read from it: a file with other bytes there is not
 /// the one the unedited pieces are offsets into, so both a write and a re-attach are checked
 /// against this. Length and change time alone miss an edit that kept them, which is what
-/// [`bigtext::witness`] is for.
+/// [`verilume::witness`] is for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FileStamp {
     witness: Witness,
@@ -544,7 +544,7 @@ impl Document {
             id,
             path: Some(path),
             title,
-            buf: TextBuf::new(src.clone(), idx, bigtext::encoding::Codec::utf8()),
+            buf: TextBuf::new(src.clone(), idx, verilume::encoding::Codec::utf8()),
             opened: FileStamp::of(&src),
             line_ending: LineEnding::Unknown,
             eol_on_save: None,
@@ -1131,7 +1131,7 @@ impl Document {
         let cr = codec.cr_unit();
         let nl = codec.nl_unit();
         let n = (cr.len() + nl.len()) as u64;
-        if off < n || codec.nl != bigtext::encoding::NlByte::Lf {
+        if off < n || codec.nl != verilume::encoding::NlByte::Lf {
             return None;
         }
         let b = self.buf.read(off - n..off)?;
@@ -1446,7 +1446,7 @@ impl Document {
                 let nl = off + i as u64;
                 let cr = codec.cr_unit();
                 let mut ce = nl;
-                if codec.nl == bigtext::encoding::NlByte::Lf
+                if codec.nl == verilume::encoding::NlByte::Lf
                     && i >= cr.len()
                     && &after[i - cr.len()..i] == cr
                 {
@@ -1502,8 +1502,8 @@ impl Document {
             return None;
         }
         let (x, y) = (
-            bigtext::timestamp::stamp_at(&self.buf, a)?,
-            bigtext::timestamp::stamp_at(&self.buf, b)?,
+            verilume::timestamp::stamp_at(&self.buf, a)?,
+            verilume::timestamp::stamp_at(&self.buf, b)?,
         );
         (x.has_date == y.has_date).then_some(y.ms - x.ms)
     }
@@ -2217,7 +2217,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.txt");
         std::fs::write(&path, "hello world").unwrap();
-        let open = || Source::open(&path, bigtext::file::OpenMode::Auto).unwrap();
+        let open = || Source::open(&path, verilume::file::OpenMode::Auto).unwrap();
         let stamp = FileStamp::of(&open());
         assert!(stamp.matches(&open()));
         // As long, other bytes, written later.
@@ -2240,7 +2240,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("fixed.txt");
         std::fs::write(&path, "hello world").unwrap();
-        let open = || Source::open(&path, bigtext::file::OpenMode::Auto).unwrap();
+        let open = || Source::open(&path, verilume::file::OpenMode::Auto).unwrap();
         let stamp = FileStamp::of(&open());
         let then = std::fs::metadata(&path).unwrap().modified().unwrap();
         let mut f = std::fs::File::options().write(true).open(&path).unwrap();
@@ -2262,10 +2262,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.txt");
         std::fs::write(&path, bytes).unwrap();
-        let src = Arc::new(Source::open(&path, bigtext::file::OpenMode::Auto).unwrap());
-        let det = bigtext::encoding::detect(&src.read(0..src.len()).unwrap(), true);
+        let src = Arc::new(Source::open(&path, verilume::file::OpenMode::Auto).unwrap());
+        let det = verilume::encoding::detect(&src.read(0..src.len()).unwrap(), true);
         let mut d = Document::loading(1, path);
-        d.install(src, det, None, bigtext::jobs::noop_waker());
+        d.install(src, det, None, verilume::jobs::noop_waker());
         (dir, d)
     }
 

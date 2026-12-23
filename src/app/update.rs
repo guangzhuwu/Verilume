@@ -9,12 +9,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use egui::RichText;
 
-use bigtext::jobs::{self, human_bytes, CancelToken, Progress};
-use bigtext::update::{self, Block, Manager, Method, Span, Version};
+use verilume::jobs::{self, human_bytes, CancelToken, Progress};
+use verilume::update::{self, Block, Manager, Method, Span, Version};
 
 use super::extras::Persisted;
 use super::i18n::{tr, trf};
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// Automatic checks run at most this often (seconds).
 const CHECK_INTERVAL: u64 = 24 * 60 * 60;
@@ -35,11 +35,11 @@ pub struct Offer {
     method: Method,
 }
 
-/// A downloaded update that takes effect when BigText restarts.
+/// A downloaded update that takes effect when Verilume restarts.
 pub enum Pending {
     /// The executable was replaced; a restart runs the new one.
     Replaced { version: Version, exe: PathBuf },
-    /// The installer runs when BigText exits.
+    /// The installer runs when Verilume exits.
     Installer { version: Version, setup: PathBuf },
 }
 
@@ -47,7 +47,7 @@ pub enum Pending {
 enum Stage {
     #[default]
     Idle,
-    /// The first start: may BigText check on its own?
+    /// The first start: may Verilume check on its own?
     Ask,
     /// A check the user asked for is running.
     Checking,
@@ -82,7 +82,7 @@ pub struct UpdateUi {
     pub last_check: u64,
     retry_at: Option<Instant>,
     pending: Option<Pending>,
-    /// "Restart now" was chosen: on exit the update is applied and BigText starts again.
+    /// "Restart now" was chosen: on exit the update is applied and Verilume starts again.
     pub restart: bool,
 }
 
@@ -229,7 +229,7 @@ enum Action {
     Copy(&'static str),
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Starts the automatic check when it is due; called every frame.
     pub(super) fn update_tick(&mut self) {
         let u = &self.update;
@@ -355,7 +355,7 @@ impl BigTextApp {
                         .map(|()| Pending::Installer { version, setup })
                 }
                 Method::Package(_) | Method::Manual => {
-                    Err(tr("This copy of BigText cannot update itself.").into())
+                    Err(tr("This copy of Verilume cannot update itself.").into())
                 }
             };
             let _ = tx.send(Msg::Update(Event::Downloaded(result)));
@@ -386,7 +386,7 @@ impl BigTextApp {
             // The window is gone by now.
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Error)
-                .set_title("BigText")
+                .set_title("Verilume")
                 .set_description(trf(
                     "Could not start the update: {e}",
                     &[("e", &e.to_string())],
@@ -411,7 +411,11 @@ impl BigTextApp {
                 Stage::Idle => {}
                 Stage::Ask => {
                     ui.heading(tr("Check for updates automatically?"));
-                    ui.label(tr("BigText can ask GitHub once a day whether a newer version is out. Only that request goes out, with BigText's version; nothing about you or your files."));
+                    ui.label(tr(
+                        "Verilume can ask GitHub once a day whether a newer version is out. Only \
+                         that request goes out, with Verilume's version; nothing about you or your \
+                         files.",
+                    ));
                     ui.add_space(4.0);
                     ui.weak(tr("Help → Check for updates… works either way, and the Help menu changes this choice later."));
                     ui.add_space(6.0);
@@ -436,7 +440,13 @@ impl BigTextApp {
                 }
                 Stage::Offer(o) => {
                     ui.heading(tr("Update available"));
-                    ui.label(trf("BigText {new} is available. You have {current}.", &[("new", &o.version.to_string()), ("current", &current.to_string())]));
+                    ui.label(trf(
+                        "Verilume {new} is available. You have {current}.",
+                        &[
+                            ("new", &o.version.to_string()),
+                            ("current", &current.to_string()),
+                        ],
+                    ));
                     ui.add_space(6.0);
                     notes_ui(ui, o);
                     ui.add_space(6.0);
@@ -475,7 +485,10 @@ impl BigTextApp {
                     ui.checkbox(&mut u.auto, tr("Check for updates automatically"));
                 }
                 Stage::Downloading { offer, progress, cancel } => {
-                    ui.heading(trf("Downloading BigText {v}", &[("v", &offer.version.to_string())]));
+                    ui.heading(trf(
+                        "Downloading Verilume {v}",
+                        &[("v", &offer.version.to_string())],
+                    ));
                     ui.add_space(6.0);
                     let text = trf("{done} of {total}", &[("done", &human_bytes(progress.done())), ("total", &human_bytes(progress.total()))]);
                     ui.add(egui::ProgressBar::new(progress.fraction()).text(text));
@@ -490,14 +503,26 @@ impl BigTextApp {
                 Stage::Ready => {
                     let (version, text) = match &u.pending {
                         Some(Pending::Replaced { version, .. }) => {
-                            (*version, tr("The new version starts the next time you open BigText. Restart now to switch to it; your open files reopen."))
+                            (
+                                *version,
+                                tr(
+                                    "The new version starts the next time you open Verilume. \
+                                     Restart now to switch to it; your open files reopen.",
+                                ),
+                            )
                         }
                         Some(Pending::Installer { version, .. }) => {
-                            (*version, tr("The installer runs when BigText closes. Restart now to install it; BigText then reopens with your files."))
+                            (
+                                *version,
+                                tr(
+                                    "The installer runs when Verilume closes. Restart now to \
+                                     install it; Verilume then reopens with your files.",
+                                ),
+                            )
                         }
                         None => (current, ""),
                     };
-                    ui.heading(trf("BigText {v} is ready", &[("v", &version.to_string())]));
+                    ui.heading(trf("Verilume {v} is ready", &[("v", &version.to_string())]));
                     ui.label(text);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -510,7 +535,7 @@ impl BigTextApp {
                     });
                 }
                 Stage::UpToDate => {
-                    ui.heading(tr("BigText is up to date"));
+                    ui.heading(tr("Verilume is up to date"));
                     ui.label(trf("You have the latest version, {v}.", &[("v", &current.to_string())]));
                     ui.add_space(6.0);
                     if ui.button(tr("OK")).clicked() {
@@ -560,7 +585,7 @@ impl BigTextApp {
             Some(Action::Restart) => {
                 if self.writes_in_progress() {
                     self.error = Some(
-                        tr("A file is being saved. Restart BigText when saving has finished.")
+                        tr("A file is being saved. Restart Verilume when saving has finished.")
                             .into(),
                     );
                 } else {
@@ -722,7 +747,7 @@ mod tests {
             (scoop.as_str(), cmd),
             (
                 "This copy was installed with Scoop. To update it, run:",
-                "scoop update bigtext"
+                "scoop update verilume"
             )
         );
         assert!(package_hint(Manager::Homebrew).0.contains("Homebrew"));
@@ -733,9 +758,9 @@ mod tests {
         let (suse, cmd) = package_hint(Manager::RpmZypper);
         assert!(suse.contains(".rpm package") && cmd.starts_with("sudo zypper install"));
         assert!(package_hint(Manager::Aur).0.contains("AUR helper"));
-        // Only a copy BigText can replace gets "Update now"; the .deb gets the download page.
+        // Only a copy Verilume can replace gets "Update now"; the .deb gets the download page.
         let asset = update::Asset {
-            name: "bigtext-linux-x64.AppImage".into(),
+            name: "verilume-linux-x64.AppImage".into(),
             url: String::new(),
             size: 1,
             sha256: None,

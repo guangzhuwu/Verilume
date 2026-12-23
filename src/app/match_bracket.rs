@@ -2,12 +2,12 @@
 //! bracket (Ctrl+]) jumps to the partner — or, away from a bracket, to the bracket that encloses
 //! the caret. The jump searches the whole file on a worker; the highlight looks at most 1 MB away.
 
-use bigtext::brackets::{self, Pair};
-use bigtext::jobs::{self, CancelToken};
+use verilume::brackets::{self, Pair};
+use verilume::jobs::{self, CancelToken};
 
 use super::i18n::tr;
 use super::search_panel::FindJob;
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// The highlight looks this far for a partner (on the UI thread).
 const HIGHLIGHT_LIMIT: u64 = 1 << 20;
@@ -22,7 +22,7 @@ pub struct BracketJump {
 #[derive(Default)]
 pub struct PairCache(Option<((u64, u64, u64), Option<Pair>)>);
 
-impl BigTextApp {
+impl VerilumeApp {
     /// The bracket or tag pair at the active document's caret (cached).
     pub(crate) fn caret_pair(&mut self) -> Option<Pair> {
         let d = self.docs.get(self.active)?;

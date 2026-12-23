@@ -8,11 +8,11 @@
 
 use std::path::PathBuf;
 
-use bigtext::file;
-use bigtext::jobs;
+use verilume::file;
+use verilume::jobs;
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// A text longer than this is not shown in its box any more: drawing it would slow the window.
 const SHOWN_MAX: usize = 1 << 20;
@@ -54,7 +54,7 @@ pub struct CompareTexts {
     pub bytes: bool,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(super) fn compare_texts_window(&mut self, ctx: &egui::Context) {
         if !self.compare_texts.open {
             return;
@@ -202,7 +202,7 @@ impl BigTextApp {
                 paths[i] = (f.clone(), false);
                 continue;
             }
-            let p = bigtext::decompress::temp_file(name);
+            let p = verilume::decompress::temp_file(name);
             let written = match p.parent() {
                 Some(dir) => std::fs::create_dir_all(dir),
                 None => Ok(()),
@@ -261,7 +261,7 @@ impl BigTextApp {
                 .iter()
                 .any(|d| d.path.as_deref() == Some(t.as_path()))
             {
-                bigtext::decompress::remove_temp(&t);
+                verilume::decompress::remove_temp(&t);
             }
         }
     }

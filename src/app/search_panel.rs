@@ -7,15 +7,15 @@ use std::time::{Duration, Instant};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, Key, RichText, TextEdit};
 
-use bigtext::encoding::Codec;
-use bigtext::jobs::{self, CancelToken, Progress, Throttle};
-use bigtext::search::{self, Matcher, Query, SearchEnd};
-use bigtext::text::{rows, TextBuf};
+use verilume::encoding::Codec;
+use verilume::jobs::{self, CancelToken, Progress, Throttle};
+use verilume::search::{self, Matcher, Query, SearchEnd};
+use verilume::text::{rows, TextBuf};
 
 use super::document::Document;
 use super::i18n::{tr, trf};
 use super::match_values::{SendTo, ValuesTo};
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// Maximum number of results kept by "Find All".
 pub const RESULT_CAP: usize = 1_000_000;
@@ -116,9 +116,9 @@ pub struct SearchUi {
     compiled: Option<(Query, Codec, Result<Arc<Matcher>, String>)>,
     /// The inner size the find window was last given (it follows what it shows).
     window_size: Option<egui::Vec2>,
-    /// Whether the find window was usable last frame (no dialog of BigText's was open).
+    /// Whether the find window was usable last frame (no dialog of Verilume's was open).
     window_enabled: bool,
-    /// The open question or error is shown in the find window, not in BigText's.
+    /// The open question or error is shown in the find window, not in Verilume's.
     pub(super) dialog_in_window: bool,
 }
 
@@ -164,7 +164,7 @@ impl SearchUi {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_search(&mut self, replace: bool) {
         self.search.open = true;
         // The window shows the replace field for Ctrl+H only; the compact bar keeps it once open.
@@ -239,12 +239,12 @@ impl BigTextApp {
         if let Some(file) = d
             .remote_ssh
             .clone()
-            .filter(|_| bigtext::remote::server_can_search(&self.search.query, &d.buf.codec))
+            .filter(|_| verilume::remote::server_can_search(&self.search.query, &d.buf.codec))
         {
             let (q, whole) = (self.search.query.clone(), range == (0..d.buf.len()));
             data.lock().unwrap().server = true;
             jobs::spawn("find-all-server", move || {
-                use bigtext::remote::{grep_script, run_grep, ssh_script, Pick};
+                use verilume::remote::{grep_script, run_grep, ssh_script, Pick};
                 let started = Instant::now();
                 let part = (!whole).then_some((range.start, range.end));
                 let cmd = ssh_script(&file, &grep_script(&file.path, &q, part, Pick::All));
@@ -406,11 +406,11 @@ impl BigTextApp {
         if let Some(file) = d
             .remote_ssh
             .clone()
-            .filter(|_| bigtext::remote::server_can_search(&self.search.query, &snap.codec))
+            .filter(|_| verilume::remote::server_can_search(&self.search.query, &snap.codec))
         {
             let q = self.search.query.clone();
             jobs::spawn("find-next-server", move || {
-                use bigtext::remote::{grep_script, run_grep, ssh_script, Pick};
+                use verilume::remote::{grep_script, run_grep, ssh_script, Pick};
                 let mut error = None;
                 let mut one = |range: (u64, u64), pick: Pick| {
                     let mut f = None;
@@ -657,7 +657,7 @@ impl BigTextApp {
 
     /// The Find / Find and Replace window: fields and named options on the left, the buttons in
     /// a column on the right (the default; View → Compact find bar turns it into a row).
-    /// The find window; `enabled` is false while a dialog of BigText's is open.
+    /// The find window; `enabled` is false while a dialog of Verilume's is open.
     pub(super) fn search_window(&mut self, ctx: &egui::Context, enabled: bool) {
         if self.confirm.is_none() && self.error.is_none() {
             self.search.dialog_in_window = false;
@@ -676,7 +676,7 @@ impl BigTextApp {
         };
         if ctx.embed_viewports() {
             // One window only (the self-test, the tour and the demo, which drive and capture
-            // BigText's window): the find window is drawn inside it, at its top right.
+            // Verilume's window): the find window is drawn inside it, at its top right.
             let area = ctx.content_rect();
             egui::Window::new(title)
                 .id(egui::Id::new("search_window"))
@@ -691,13 +691,13 @@ impl BigTextApp {
                     self.search_window_body(ui, codec, &mut act);
                 });
         } else {
-            // A window of its own (a viewport), so it can be moved past the edges of BigText's
+            // A window of its own (a viewport), so it can be moved past the edges of Verilume's
             // window.
             let id = egui::ViewportId::from_hash_of("search_window");
             if self.search.focus_find {
                 ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
             }
-            // A dialog of BigText's has just opened.
+            // A dialog of Verilume's has just opened.
             let dialog_opened = !enabled && self.search.window_enabled;
             self.search.window_enabled = enabled;
             let size = self.search.window_size.unwrap_or(egui::vec2(640.0, 260.0));
@@ -712,7 +712,7 @@ impl BigTextApp {
                     open = false;
                 }
                 // A question or an error that comes up while this window has the keyboard (Replace
-                // All asking about the disk) shows here: BigText's window may be behind this one,
+                // All asking about the disk) shows here: Verilume's window may be behind this one,
                 // and Wayland lets neither be brought forward.
                 if dialog_opened && ui.input(|i| i.viewport().focused == Some(true)) {
                     if self.confirm.is_some() || self.error.is_some() {
@@ -1336,7 +1336,7 @@ impl BigTextApp {
                     title,
                     move |w, progress, cancel| {
                         progress.set_total(snap.len());
-                        Ok(bigtext::filter::write_lines_to(
+                        Ok(verilume::filter::write_lines_to(
                             &snap,
                             &m,
                             Default::default(),
@@ -1432,8 +1432,8 @@ impl BigTextApp {
             }
             // The bracket or tag pair at the caret.
             let ranges = match pair {
-                Some(bigtext::brackets::Pair::Brackets(a, b)) => [(a, a + 1), (b, b + 1)],
-                Some(bigtext::brackets::Pair::Tags(a, b)) => [a, b],
+                Some(verilume::brackets::Pair::Brackets(a, b)) => [(a, a + 1), (b, b + 1)],
+                Some(verilume::brackets::Pair::Tags(a, b)) => [a, b],
                 None => [(0, 0); 2],
             };
             v.extend(

@@ -20,7 +20,7 @@ use egui::{Key, KeyboardShortcut, RichText};
 
 use super::commands::{capture_modifiers, key_from_string, key_text, pressed_key, Cmd, Keymap};
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// A macro the person kept (Edit → Macros → Save macro): a name and the commands it runs, in order.
 #[derive(Clone, Debug, PartialEq)]
@@ -257,7 +257,7 @@ enum Act {
     Bind(String),
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Edit → Macros → Record macro: starts the gathering, or stops it. A run stopped with nothing
     /// in it is forgotten, so a slip of the key leaves no empty macro behind.
     pub(crate) fn toggle_recording(&mut self) {
@@ -831,7 +831,7 @@ impl BigTextApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bigtext::textops::Op;
+    use verilume::textops::Op;
 
     #[test]
     fn only_the_commands_that_change_the_text_are_gathered() {

@@ -11,4 +11,4 @@ releases="$(grep -E '^## [0-9]+\.[0-9]+\.[0-9]+ .* [0-9]{4}-[0-9]{2}-[0-9]{2}' "
 [ -n "$releases" ] || { echo "metainfo.sh: no dated releases in CHANGELOG.md" >&2; exit 1; }
 mkdir -p "$(dirname "$out")"
 awk -v rel="$releases" '/metainfo.sh puts the newest releases/ { print rel; next } { print }' \
-  "$here/io.github.erkinbek.bigtext.metainfo.xml" > "$out"
+  "$here/io.github.guangzhuwu.verilume.metainfo.xml" > "$out"

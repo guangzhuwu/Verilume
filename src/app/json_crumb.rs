@@ -6,10 +6,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::json::{self, Checkpoint, Step};
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::json::{self, Checkpoint, Step};
 
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// Checkpoints are recorded this far apart, and smaller documents need none.
 pub const EVERY: u64 = 8 << 20;
@@ -89,7 +89,7 @@ fn json_lines(d: &super::document::Document) -> bool {
     matches!(ext.as_str(), "jsonl" | "ndjson")
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Looks up the path at the caret when it has moved (or the text changed) and rested.
     pub(super) fn json_crumb_tick(&mut self, ctx: &egui::Context) {
         if !self.settings.json_crumb {

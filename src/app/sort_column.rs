@@ -4,12 +4,12 @@
 //! own, so the preview the dialog shows, the edit it writes and the temporary runs a document too big
 //! for memory goes through all answer with the same comparison.
 
-use bigtext::extsort::{Key, SortSpec};
+use verilume::extsort::{Key, SortSpec};
 
 use super::i18n::tr;
 use super::preview;
 use super::text_tools::Job;
-use super::{form, BigTextApp};
+use super::{form, VerilumeApp};
 
 /// The separators offered as buttons: the ones a machine writes between fields.
 pub const SEPS: [char; 5] = [',', ';', '\t', '|', ' '];
@@ -74,9 +74,9 @@ impl SortColUi {
             natural: self.natural,
             ignore_case: !self.match_case,
             mode: if self.unique {
-                bigtext::extsort::SortMode::Unique
+                verilume::extsort::SortMode::Unique
             } else {
-                bigtext::extsort::SortMode::Sort
+                verilume::extsort::SortMode::Sort
             },
             key: Some(Key {
                 field: self.field.max(1),
@@ -87,7 +87,7 @@ impl SortColUi {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_sort_column(&mut self) {
         let ui = &mut self.sort_col;
         ui.open = true;
@@ -108,7 +108,7 @@ impl BigTextApp {
             return Vec::new();
         };
         let spec = self.sort_col.spec();
-        preview::before_after(d, |text| bigtext::textops::sort_lines_by(text, &spec))
+        preview::before_after(d, |text| verilume::textops::sort_lines_by(text, &spec))
     }
 
     pub(super) fn sort_column_window(&mut self, ctx: &egui::Context) {

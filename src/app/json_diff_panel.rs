@@ -6,12 +6,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::json_diff::{self, Change};
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::json_diff::{self, Change};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Default)]
 pub struct JsonDiffData {
@@ -42,23 +42,23 @@ pub struct JsonDiffUi {
 }
 
 /// A JSON file as a text to read from a worker.
-pub(crate) fn open_text(path: &std::path::Path) -> Result<bigtext::text::TextBuf, String> {
-    let src = bigtext::file::Source::open(path, bigtext::file::OpenMode::Auto)
+pub(crate) fn open_text(path: &std::path::Path) -> Result<verilume::text::TextBuf, String> {
+    let src = verilume::file::Source::open(path, verilume::file::OpenMode::Auto)
         .map_err(|e| e.to_string())?;
     let n = src.len().min(1 << 20);
     let det =
-        bigtext::encoding::detect(&src.read(0..n).map_err(|e| e.to_string())?, n == src.len());
+        verilume::encoding::detect(&src.read(0..n).map_err(|e| e.to_string())?, n == src.len());
     let len = src.len();
-    let mut buf = bigtext::text::TextBuf::new(
+    let mut buf = verilume::text::TextBuf::new(
         Arc::new(src),
-        bigtext::index::LineIndex::new(len),
+        verilume::index::LineIndex::new(len),
         det.codec,
     );
     buf.blocking = true;
     Ok(buf)
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn compare_json_dialog(&mut self) {
         let mut dlg = crate::app::native_dialog::file()
             .set_title(tr("Compare JSON with"))
@@ -69,7 +69,7 @@ impl BigTextApp {
             .and_then(|d| d.path.as_ref())
             .and_then(|p| p.parent())
         {
-            dlg = dlg.set_directory(bigtext::file::display_path(dir));
+            dlg = dlg.set_directory(verilume::file::display_path(dir));
         }
         if let Some(p) = dlg.pick_file() {
             self.compare_json_with(p);
@@ -113,7 +113,7 @@ impl BigTextApp {
                 let pb = match json_diff::flatten_to_temp(&b, "b.flat", &cancel, Some(&progress)) {
                     Ok(Some(p)) => p,
                     other => {
-                        bigtext::decompress::remove_temp(&pa);
+                        verilume::decompress::remove_temp(&pa);
                         return other.map(|_| ());
                     }
                 };
@@ -132,8 +132,8 @@ impl BigTextApp {
                     }
                     true
                 });
-                bigtext::decompress::remove_temp(&pa);
-                bigtext::decompress::remove_temp(&pb);
+                verilume::decompress::remove_temp(&pa);
+                verilume::decompress::remove_temp(&pb);
                 data.lock().unwrap().changes.append(&mut batch);
                 res.map(|_| ())
             })();

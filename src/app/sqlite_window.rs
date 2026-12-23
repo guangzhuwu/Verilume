@@ -1,5 +1,5 @@
 //! SQLite databases (File → SQLite database…): a database file read as SQLite stores it, which is
-//! what [`bigtext::sqlite`] does, so no SQLite is needed. What the header says, every table,
+//! what [`verilume::sqlite`] does, so no SQLite is needed. What the header says, every table,
 //! index, view and trigger with where its b-tree starts, and the first rows of a table. A click
 //! shows an object's `CREATE` statement; a table's rows show in a grid, open as a table, or save
 //! as CSV or JSON Lines.
@@ -7,14 +7,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bigtext::jobs::{CancelToken, Progress};
-use bigtext::sqldump::{self, rows::Column};
-use bigtext::sqlite::{self, Db, Format, Info, Object, Value};
+use verilume::jobs::{CancelToken, Progress};
+use verilume::sqldump::{self, rows::Column};
+use verilume::sqlite::{self, Db, Format, Info, Object, Value};
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Rows shown under the list when one is asked for.
 pub const PREVIEW_ROWS: u64 = 100;
@@ -55,7 +55,7 @@ enum Act {
     CloseRows,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// File → SQLite database…
     pub(crate) fn open_sqlite_browse(&mut self) {
         self.sqlite.open = true;
@@ -151,7 +151,7 @@ impl BigTextApp {
         let Some((db, stem, o)) = self.sqlite_parts(&name) else {
             return;
         };
-        let target = bigtext::decompress::temp_file(&rows_file(&stem, &o.name, Format::Csv));
+        let target = verilume::decompress::temp_file(&rows_file(&stem, &o.name, Format::Csv));
         let title = trf("{name} (rows)", &[("name", &o.name)]);
         let columns = o.columns;
         let root = o.root;
@@ -189,11 +189,11 @@ impl BigTextApp {
                         message: trf("{n} rows", &[("n", &fmt_count(n))]),
                     })),
                     Ok(None) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         TaskOutcome::Cancelled
                     }
                     Err(e) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         TaskOutcome::Failed(e.to_string())
                     }
                 }

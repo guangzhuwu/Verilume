@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use bigtext::logformat::{self, Custom, CustomError, Format, Split, Splitter};
+use verilume::logformat::{self, Custom, CustomError, Format, Split, Splitter};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Lines of the active document shown split into the columns of the pattern being typed.
 const PREVIEW_ROWS: usize = 5;
@@ -115,7 +115,7 @@ fn cut(s: &str, n: usize) -> String {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Makes the user's log formats (those that compile) known to everything that reads logs.
     pub(crate) fn apply_log_formats(&self) {
         let list = self
@@ -182,7 +182,11 @@ impl BigTextApp {
             .resizable(true)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.weak(tr("A log format of your own: a regular expression with a named group per column. A log whose first lines mostly match it opens with File → Open log as table, and field queries and bigtext-cli use its columns."));
+                ui.weak(tr(
+                    "A log format of your own: a regular expression with a named group per column. \
+                     A log whose first lines mostly match it opens with File → Open log as table, \
+                     and field queries and verilume-cli use its columns.",
+                ));
                 ui.add_space(4.0);
                 if saved.is_empty() {
                     ui.weak(tr("No log formats yet."));

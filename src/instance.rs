@@ -1,4 +1,4 @@
-//! One window for every launch: a second `bigtext app.log:120` hands its files to the BigText
+//! One window for every launch: a second `verilume app.log:120` hands its files to the Verilume
 //! already running (which opens them in new tabs and comes to the front) instead of starting
 //! another process. The running one listens on a loopback port written, with a random token,
 //! to a lock file next to the settings, which only this user can read; `--new-window` skips it.
@@ -11,7 +11,7 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bigtext::search::Query;
+use verilume::search::Query;
 
 use crate::app::raise::Raiser;
 use crate::app::StartOptions;
@@ -127,11 +127,11 @@ pub fn decode(lines: &[String], token: &str) -> Option<StartOptions> {
     Some(start)
 }
 
-/// Hands `start` to the running BigText; true when it took it.
+/// Hands `start` to the running Verilume; true when it took it.
 pub fn try_send(lock: &Path, start: &StartOptions) -> bool {
     match send(lock, start, true) {
         Reply::Ok => true,
-        // A BigText older than the activate line refuses the whole request and opens nothing,
+        // A Verilume older than the activate line refuses the whole request and opens nothing,
         // so it gets the request again without that line. Not after any other answer or the
         // wait running out: the files may have been opened then.
         Reply::Closed if start.activation.as_deref().is_some_and(usable_token) => {
@@ -244,7 +244,7 @@ pub fn serve(
     let tok = token.clone();
     let closing = Arc::new(AtomicBool::new(false));
     let stop = closing.clone();
-    bigtext::jobs::spawn("instance", move || {
+    verilume::jobs::spawn("instance", move || {
         for conn in listener.incoming() {
             if stop.load(Ordering::Acquire) {
                 break;
@@ -288,7 +288,7 @@ pub fn serve(
 /// window does not even see `to_front`, so `raiser` acts from here.
 pub fn deliverer(
     tx: Sender<crate::app::Msg>,
-    waker: bigtext::jobs::Waker,
+    waker: verilume::jobs::Waker,
     to_front: Arc<AtomicBool>,
     raiser: Raiser,
 ) -> impl Fn(StartOptions) + Send + 'static {
@@ -307,7 +307,7 @@ pub fn deliverer(
 pub fn serve_app(
     lock: PathBuf,
     tx: Sender<crate::app::Msg>,
-    waker: bigtext::jobs::Waker,
+    waker: verilume::jobs::Waker,
     to_front: Arc<AtomicBool>,
     raiser: Raiser,
 ) -> Option<Server> {
@@ -385,7 +385,7 @@ mod tests {
         assert_eq!(sent(Some("x\nfile\t/etc/passwd\t")), None);
     }
 
-    /// A fake running BigText on its own lock file: `answer` gets each request's lines and
+    /// A fake running Verilume on its own lock file: `answer` gets each request's lines and
     /// says what to send back (`None`: close without a word); the requests are kept.
     fn fake_server(
         dir: &Path,
@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn an_older_window_that_refuses_the_token_gets_the_files_without_it() {
         let dir = tempfile::tempdir().unwrap();
-        // An older BigText does not know the activate line: it closes without a word.
+        // An older Verilume does not know the activate line: it closes without a word.
         let (lock, seen) = fake_server(dir.path(), |lines| {
             (!lines.iter().any(|l| l.starts_with("activate"))).then_some("ok\n")
         });

@@ -1,5 +1,5 @@
 name: Feature request
-description: Something BigText could do for your files
+description: Something Verilume could do for your files
 labels: ["enhancement"]
 body:
   - type: textarea
@@ -12,7 +12,7 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: How could BigText help?
+      label: How could Verilume help?
       description: How you imagine it, if you have an idea.
   - type: input
     id: files

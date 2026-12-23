@@ -158,7 +158,7 @@ pub fn parse_address(addr: &str) -> Option<Address> {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .user_agent(format!("BigText/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("Verilume/{}", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_per_read(Some(Duration::from_secs(60)))
         .proxy(crate::net_proxy::proxy())
@@ -264,7 +264,7 @@ impl S3Auth {
 /// bucket's region and the error in them (a 301 for another region has no Location).
 fn s3_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .user_agent(format!("BigText/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("Verilume/{}", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_per_read(Some(Duration::from_secs(60)))
         .proxy(crate::net_proxy::proxy())
@@ -607,7 +607,10 @@ pub fn ssh_error(stderr: &str, code: Option<i32>) -> String {
         s.lines().last().unwrap_or(s).to_string()
     };
     if s.contains("Permission denied") || s.contains("Host key verification failed") {
-        msg = format!("{msg}\nBigText signs in with your SSH keys or agent (and known hosts); password sign-in is not supported.");
+        msg = format!(
+            "{msg}\nVerilume signs in with your SSH keys or agent (and known hosts); password \
+             sign-in is not supported."
+        );
     }
     msg
 }
@@ -669,7 +672,7 @@ impl RangeRead for SshRange {
 // ---------------------------------------------------------------------------------------------
 // Searching on the SSH server
 
-/// Whether `grep` on the server finds what BigText would: the file is UTF-8 or a single-byte
+/// Whether `grep` on the server finds what Verilume would: the file is UTF-8 or a single-byte
 /// encoding (then only for an ASCII pattern), and the search does not span lines.
 pub fn server_can_search(q: &Query, codec: &Codec) -> bool {
     let bytes_match = match codec.enc {

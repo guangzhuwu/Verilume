@@ -346,7 +346,7 @@ pub fn log_command(
                 (None, true) => a.push("-k".into()),
                 (None, false) => {}
             }
-            // ISO times, which BigText's time tools read.
+            // ISO times, which Verilume's time tools read.
             a.extend(["-o".into(), "short-iso".into(), "--no-pager".into()]);
             match amount {
                 Amount::Lines(n) => a.extend(["-n".into(), n.to_string()]),

@@ -1,7 +1,7 @@
 //! File → Rename files…: one rule over the names chosen in the side bar, every name shown as it
 //! would become before a single one of them is written to the folder.
 //!
-//! The rules live in [`bigtext::rename`], which answers in types rather than words: what each file
+//! The rules live in [`verilume::rename`], which answers in types rather than words: what each file
 //! would be called and, where the folder cannot hold that, which of its reasons applies. This window
 //! shows that answer one row at a time — the name a file has, the name it would take, and the reason
 //! a row stands out of the run — and then applies the rows that can stand in the order that makes the
@@ -10,7 +10,8 @@
 //! the question, and Apply is the answer. The folders are walked on a worker, so the list can lag
 //! the rule by that walk; while it does, the window says so and Apply stays shut, because a lagging
 //! list is the answer to a rule nobody holds any more.
-//! `bigtext-cli rename` is the same rule and the same plan with no window and no Apply button, for the
+//! `verilume-cli rename` is the same rule and the same plan with no window and no Apply button,
+//! for the
 //! batch a script names rather than a person selects.
 
 use std::collections::HashSet;
@@ -20,13 +21,13 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, TextEdit};
 
-use bigtext::file::display_path;
-use bigtext::jobs::{self, Waker};
-use bigtext::rename::{self, Case, Count, Row, Spec, Why};
+use verilume::file::display_path;
+use verilume::jobs::{self, Waker};
+use verilume::rename::{self, Case, Count, Row, Spec, Why};
 
 use super::file_ops::name_of;
 use super::i18n::{tr, trf};
-use super::{same_path, BigTextApp};
+use super::{same_path, VerilumeApp};
 
 /// Names the list shows. A folder can hold tens of thousands, and the window is for the top of that
 /// pile; the run itself takes every row, listed here or not.
@@ -232,7 +233,7 @@ pub(crate) struct Renaming {
     pub(crate) before: Moves,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Opens the window over `files`: the side bar's choice, or the one file it was opened on.
     pub(crate) fn open_rename_all(&mut self, files: Vec<PathBuf>) {
         if files.is_empty() {
@@ -660,7 +661,7 @@ impl BigTextApp {
             // Whether the batch ended because the folder refused a name or because Cancel was
             // pressed makes no difference to what follows: the names that went through are the
             // ones the tree, the tabs and the ledger have to answer for.
-            let (applied, stopped) = match bigtext::fsops::rename_all(&moves, progress, cancel) {
+            let (applied, stopped) = match verilume::fsops::rename_all(&moves, progress, cancel) {
                 Ok(d) => (d.pairs, None),
                 Err(f) => {
                     let e = super::friendly_io(&f.cause, &f.item);
@@ -1049,6 +1050,6 @@ mod tests {
 
     /// A folder of the fixture's own, out of the way of any real file.
     fn temp_dir(what: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("bigtext-rename-{what}-{}", std::process::id()))
+        std::env::temp_dir().join(format!("verilume-rename-{what}-{}", std::process::id()))
     }
 }

@@ -1,5 +1,5 @@
 //! A conversation about one file, step by step: the user asks, the model plans tool calls,
-//! BigText checks and runs them, their bounded results go back, the model answers. The app
+//! Verilume checks and runs them, their bounded results go back, the model answers. The app
 //! drives it one request at a time on a worker thread (and asks before steps that change the
 //! file); the command line and the tests use [`drive`].
 //!
@@ -351,7 +351,7 @@ impl Session {
             .iter()
             .any(|b| matches!(b, Block::ToolResult { is_error: true, .. }));
         if !self.cfg.explain && !errors {
-            // Shown in BigText's panels; the results go with the next question.
+            // Shown in Verilume's panels; the results go with the next question.
             self.pending = blocks;
             return false;
         }

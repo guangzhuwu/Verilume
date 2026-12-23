@@ -1,7 +1,8 @@
 //! Core benchmarks on a real file (no GUI).
 //!
 //! ```text
-//! bigtext-bench FILE [--literal TEXT]... [--regex RE]... [--replace FROM=TO] [--chunked] [--no-replace]
+//! verilume-bench FILE [--literal TEXT]... [--regex RE]... [--replace FROM=TO]
+//! [--chunked] [--no-replace]
 //! ```
 //! Measures open + detection, first screen layout, go-to before/after indexing, index
 //! throughput and memory, literal/regex search throughput and streaming replace-all
@@ -11,15 +12,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bigtext::encoding;
-use bigtext::file::{OpenMode, Source};
-use bigtext::index::{self, LineIndex};
-use bigtext::jobs::{human_bytes, CancelToken, Progress};
-use bigtext::replace::Template;
-use bigtext::save::{self, Transform};
-use bigtext::search::{self, Matcher, Query};
-use bigtext::sysinfo;
-use bigtext::text::{rows, TextBuf};
+use verilume::encoding;
+use verilume::file::{OpenMode, Source};
+use verilume::index::{self, LineIndex};
+use verilume::jobs::{human_bytes, CancelToken, Progress};
+use verilume::replace::Template;
+use verilume::save::{self, Transform};
+use verilume::search::{self, Matcher, Query};
+use verilume::sysinfo;
+use verilume::text::{rows, TextBuf};
 
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1e3
@@ -100,7 +101,7 @@ fn main() {
             _ => file = Some(PathBuf::from(a)),
         }
     }
-    let file = file.expect("usage: bigtext-bench FILE [--literal T] [--regex R] [--replace A=B]");
+    let file = file.expect("usage: verilume-bench FILE [--literal T] [--regex R] [--replace A=B]");
     if std::env::var_os("BIGTEXT_IO_TEST").is_some() {
         io_test(&file);
         return;
@@ -111,7 +112,7 @@ fn main() {
         let t = Instant::now();
         let mut hunks = 0u64;
         let mut changed = (0u64, 0u64);
-        let end = bigtext::diff::diff(&a, &b, &CancelToken::new(), None, |h| {
+        let end = verilume::diff::diff(&a, &b, &CancelToken::new(), None, |h| {
             hunks += 1;
             changed.0 += h.a_count;
             changed.1 += h.b_count;
@@ -328,8 +329,8 @@ fn io_test(path: &std::path::Path) {
     let mut n = 0u64;
     while pos < len {
         let k = step.min(len - pos) as usize;
-        bigtext::file::read_exact_at(&f, &mut buf[..k], pos).unwrap();
-        n += bigtext::encoding::count_byte(&buf[..k], b'\n');
+        verilume::file::read_exact_at(&f, &mut buf[..k], pos).unwrap();
+        n += verilume::encoding::count_byte(&buf[..k], b'\n');
         pos += k as u64;
     }
     println!(
@@ -349,7 +350,7 @@ fn io_test(path: &std::path::Path) {
                     .map(&f)
                     .unwrap()
             };
-            n += bigtext::encoding::count_byte(&m, b'\n');
+            n += verilume::encoding::count_byte(&m, b'\n');
             pos += k;
         }
         println!(
@@ -361,7 +362,7 @@ fn io_test(path: &std::path::Path) {
     let m = unsafe { memmap2::Mmap::map(&f).unwrap() };
     for pass in 0..2 {
         let t = Instant::now();
-        let n = bigtext::encoding::count_byte(&m[..len as usize], b'\n');
+        let n = verilume::encoding::count_byte(&m[..len as usize], b'\n');
         println!(
             "global mmap pass {pass} + count: {:.2} GB/s ({n})",
             len as f64 / 1073741824.0 / t.elapsed().as_secs_f64()

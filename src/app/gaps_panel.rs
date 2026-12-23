@@ -7,13 +7,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::gaps::{self, Gaps};
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::timestamp;
+use verilume::gaps::{self, Gaps};
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::timestamp;
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Bytes looked back for the previous line with a timestamp.
 const BACK: u64 = 64 * 1024;
@@ -73,7 +73,7 @@ impl Default for GapsUi {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Shows the gaps panel, finding the gaps of the active document if needed.
     pub(crate) fn open_gaps(&mut self) {
         self.gaps.open = true;
@@ -350,7 +350,7 @@ fn storm_row(b: gaps::Burst, from: &str, line: u64, exact: bool) -> String {
 
 /// Milliseconds between the timestamp of the line at `ls` and that of the nearest line above it
 /// with one (within [`BACK`] bytes).
-fn prev_delta(buf: &bigtext::text::TextBuf, ls: u64) -> Option<i64> {
+fn prev_delta(buf: &verilume::text::TextBuf, ls: u64) -> Option<i64> {
     let here = timestamp::stamp_at(buf, ls)?;
     let codec = buf.codec;
     let unit = codec.unit() as u64;
@@ -413,7 +413,7 @@ mod tests {
 
     /// Paints the panel once, which is what builds the list a person sees. The texture deltas are
     /// handed back and dropped, since the test reads no pixels.
-    fn paint(app: &mut BigTextApp) {
+    fn paint(app: &mut VerilumeApp) {
         let ctx = egui::Context::default();
         ctx.run_ui(Default::default(), |ctx| {
             egui::Window::new("gaps").show(ctx, |ui| app.gaps_panel(ui));
@@ -444,10 +444,10 @@ mod tests {
         )
         .unwrap();
         let mut app = crate::app::test_app();
-        let o = crate::app::open_worker(&path, None, bigtext::file::OpenMode::Auto).unwrap();
+        let o = crate::app::open_worker(&path, None, verilume::file::OpenMode::Auto).unwrap();
         let mut d = Document::loading(7, o.path.clone());
         d.install(o.source, o.detected, None, app.waker.clone());
-        let g = bigtext::gaps::scan(&d.buf, 30_000, &CancelToken::new(), None, |_| {})
+        let g = verilume::gaps::scan(&d.buf, 30_000, &CancelToken::new(), None, |_| {})
             .unwrap()
             .unwrap();
         assert_eq!((g.bursts.len(), g.gaps.len()), (2, 2), "{g:?}");

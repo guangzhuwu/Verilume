@@ -1,36 +1,37 @@
-# BigText — open, search and edit 50 GB text and log files, free
+# Verilume — open, search and edit 50 GB text and log files, free
 
-[![build](https://github.com/Erkinbek/bigtext/actions/workflows/build.yml/badge.svg)](https://github.com/Erkinbek/bigtext/actions/workflows/build.yml)
-[![release](https://img.shields.io/github/v/release/Erkinbek/bigtext?sort=semver)](https://github.com/Erkinbek/bigtext/releases/latest)
+[![build](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml/badge.svg)](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/guangzhuwu/Verilume?sort=semver)](https://github.com/guangzhuwu/Verilume/releases/latest)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![website](https://img.shields.io/badge/website-erkinbek.github.io%2Fbigtext-2dd4bf)](https://erkinbek.github.io/bigtext/)
+[![website](https://img.shields.io/badge/website-guangzhuwu.github.io%2FVerilume-2dd4bf)](https://guangzhuwu.github.io/Verilume/)
 
 **Open, search and edit 1 GB, 10 GB and 50 GB text and log files without waiting for them to
-load.** BigText is a free, open-source editor for **huge files** — logs, CSV exports, SQL dumps,
-JSON — that never loads a whole file into memory: the first screen of a 50 GB file is drawn about
-25 ms after you open it (from the OS cache) and the window keeps responding while the file is
-indexed and searched.
+load.** Verilume Community Edition is a free, open-source fork of
+[BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev. It edits **huge files** — logs,
+CSV exports, SQL dumps, JSON — without loading a whole file into memory: the first screen of a
+50 GB file is drawn about 25 ms after you open it (from the OS cache) and the window keeps
+responding while the file is indexed and searched.
 A free alternative to EmEditor and UltraEdit, for Windows, Linux and macOS. Written in Rust, it
 is one self-contained binary with no runtime to install.
 
-**[Download](#download)** · [Website](https://erkinbek.github.io/bigtext/) · [All features](FEATURES.md) · [Usage](USAGE.md) · [Русский](https://erkinbek.github.io/bigtext/ru/) · [O'zbekcha](https://erkinbek.github.io/bigtext/uz/) · [中文](https://erkinbek.github.io/bigtext/zh/) · [Español](https://erkinbek.github.io/bigtext/es/) · [Português](https://erkinbek.github.io/bigtext/pt/) · [Deutsch](https://erkinbek.github.io/bigtext/de/) · [Türkçe](https://erkinbek.github.io/bigtext/tr/)
+**[Download](#download)** · [Website](https://guangzhuwu.github.io/Verilume/) · [All features](FEATURES.md) · [Usage](USAGE.md) · [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) · [中文](https://guangzhuwu.github.io/Verilume/zh/) · [Español](https://guangzhuwu.github.io/Verilume/es/) · [Português](https://guangzhuwu.github.io/Verilume/pt/) · [Deutsch](https://guangzhuwu.github.io/Verilume/de/) · [Türkçe](https://guangzhuwu.github.io/Verilume/tr/)
 
-![BigText opens a 50 GB log file at once, jumps to its end and its middle, searches it with a regular expression while the matches come in, and follows a growing log](docs/img/demo.gif)
+![Verilume opens a 50 GB log file at once, jumps to its end and its middle, searches it with a regular expression while the matches come in, and follows a growing log](docs/img/demo.gif)
 
 ## What it is for
 
 - **Finding what went wrong in gigabytes of logs.** Open the log, filter it to `ERROR` lines or a
   regex, jump to the time of the incident, see errors per minute in a histogram, group lines by
   message pattern, and follow the file as it grows. See
-  [opening a 10 GB log file](https://erkinbek.github.io/bigtext/guides/open-large-log-file/).
+  [opening a 10 GB log file](https://guangzhuwu.github.io/Verilume/guides/open-large-log-file/).
 - **Looking into a CSV or JSON export that is too big for Excel or an editor.** A CSV past
   Excel's 1,048,576 rows opens as a table you can filter, sort and summarise without importing
   it, and JSON Lines can be queried by field. See
-  [a CSV larger than Excel](https://erkinbek.github.io/bigtext/guides/open-csv-larger-than-excel/).
+  [a CSV larger than Excel](https://guangzhuwu.github.io/Verilume/guides/open-csv-larger-than-excel/).
 - **Changing a huge file safely.** Edit anywhere, replace all matches in a 10 GB file with bounded
   memory, and save through a temporary file that replaces the original atomically; or take one
   table out of a SQL dump. See
-  [one table out of a mysqldump](https://erkinbek.github.io/bigtext/guides/extract-table-from-mysqldump/).
+  [one table out of a mysqldump](https://guangzhuwu.github.io/Verilume/guides/extract-table-from-mysqldump/).
 
 What it does not do: there are no macros or plug-ins, and the known limits are listed in
 [FEATURES.md](FEATURES.md#known-limitations). The numbers below are measured with the file in the
@@ -72,7 +73,7 @@ OS cache; how they were measured is under [Measured performance](#measured-perfo
   trigger with where its b-tree starts. A table whose rows can be read shows them in a grid, opens
   them as a table of their own, or saves them as CSV or JSON Lines; a value longer than a page
   comes back whole from its overflow pages. From a terminal the same reader is
-  `bigtext-cli sqlite FILE info | tables | rows TABLE`.
+  `verilume-cli sqlite FILE info | tables | rows TABLE`.
 - **Compare, hex and archives.** A streaming diff of two huge files or two pasted texts, binary
   files compared byte by byte, a hex view, and `.gz`, `.zst`, `.xz`, `.bz2`, `.zip` and `.tar`
   files opened without unpacking them by hand.
@@ -80,10 +81,10 @@ OS cache; how they were measured is under [Measured performance](#measured-perfo
   with your keys, an `https://` file, or an `s3://` object with your AWS keys (MinIO and other
   S3-compatible stores too) (**Ctrl+Shift+U**): only what is on screen comes over, and over SSH
   searches run on the server. Or follow a log's last megabytes
-  like `tail -F` (`bigtext -f user@server:/var/log/syslog`).
+  like `tail -F` (`verilume -f user@server:/var/log/syslog`).
 - **Container and service logs.** Pick a Docker container, a Kubernetes pod (or its run before
   the last crash) or a systemd service from a list, here or on a server over SSH, and its log
-  opens and follows as it grows — no `docker logs -f … | bigtext -` to type.
+  opens and follows as it grows — no `docker logs -f … | verilume -` to type.
 - **Also a comfortable code editor.** Python, JavaScript, TypeScript, Java, C#, C/C++, Go, Rust,
   PHP, shell scripts, YAML and more are highlighted in One Dark, Monokai, GitHub or Solarized
   colours with indent guides; a folder side bar works as in Sublime Text and works on the files
@@ -91,8 +92,8 @@ OS cache; how they were measured is under [Measured performance](#measured-perfo
   Explorer window to open; **Ctrl+P** finds a
   file, **Ctrl+R** lists functions and classes, **Ctrl+/** comments lines out, and brackets close
   themselves. Only the rows on screen are coloured, so a huge file stays just as fast.
-- **Ask in your own words (optional AI).** **Ctrl+K** opens **Ask BigText**: "find all errors"
-  or "when did the timeouts start?" becomes BigText's own steps (the level filter, Find All with
+- **Ask in your own words (optional AI).** **Ctrl+K** opens **Ask Verilume**: "find all errors"
+  or "when did the timeouts start?" becomes Verilume's own steps (the level filter, Find All with
   a regular expression it writes, field queries, the time histogram), which run on your
   computer. The model gets the file's first lines and the steps' short results, never the file,
   so a 50 GB file costs as little as a small one, and a change waits for **Apply**. Off until you
@@ -102,33 +103,32 @@ OS cache; how they were measured is under [Measured performance](#measured-perfo
   Spanish, Portuguese, German and Turkish; a first start picks the system's language. In the
   text, Arabic and Hebrew lines read right to left with their letters joined.
 
-Scripts get the same streaming code without a window in `bigtext-cli` (see [USAGE.md](USAGE.md)).
+Scripts get the same streaming code without a window in `verilume-cli` (see [USAGE.md](USAGE.md)).
 Every feature is described in [FEATURES.md](FEATURES.md).
 
 ## Download
 
-Latest release: [all files and release notes](https://github.com/Erkinbek/bigtext/releases/latest) · [changelog](CHANGELOG.md) · [Privacy](#privacy)
+Verilume has no published binary release yet. Build it from source with
+`cargo build --release` (see [Building](CONTRIBUTING.md#building)); this first community fork
+carries the same feature set as the BigText 0.26.0 base.
 
-| Platform | Download |
+The upstream BigText releases remain available at
+[Erkinbek/bigtext](https://github.com/Erkinbek/bigtext/releases/latest). When this repository
+publishes its own files, they will use these names:
+
+| Platform | Future release files |
 | --- | --- |
-| Windows 10 / 11 | [Installer](https://github.com/Erkinbek/bigtext/releases/latest/download/bigtext-setup-windows-x64.exe) (adds “Open with” and an Explorer context-menu entry) · [portable .zip](https://github.com/Erkinbek/bigtext/releases/latest/download/bigtext-windows-x64.zip) (unsigned: SmartScreen may ask, **More info → Run anyway**) |
-| Linux x64 | [AppImage](https://github.com/Erkinbek/bigtext/releases/latest/download/bigtext-linux-x64.AppImage) · [.deb](https://github.com/Erkinbek/bigtext/releases/latest/download/bigtext-linux-x64.deb) (Debian, Ubuntu) · [.rpm](https://github.com/Erkinbek/bigtext/releases/latest/download/bigtext-linux-x64.rpm) (Fedora, RHEL 10, openSUSE Tumbleweed) · [.tar.gz](https://github.com/Erkinbek/bigtext/releases/latest/download/bigtext-linux-x64.tar.gz) |
-| macOS | BigText.app for [Apple Silicon](https://github.com/Erkinbek/bigtext/releases/latest/download/bigtext-macos-arm64.app.zip) · [Intel](https://github.com/Erkinbek/bigtext/releases/latest/download/bigtext-macos-x64.app.zip); plain binaries: [Apple Silicon](https://github.com/Erkinbek/bigtext/releases/latest/download/bigtext-macos-arm64.tar.gz) · [Intel](https://github.com/Erkinbek/bigtext/releases/latest/download/bigtext-macos-x64.tar.gz) (not notarized by Apple: if macOS says it could not verify BigText, open **System Settings → Privacy & Security** and click **Open Anyway**; if it says the app is damaged (0.16.1 and earlier), run `xattr -dr com.apple.quarantine /Applications/BigText.app` once; the Intel builds have not been tried on an Intel Mac yet) |
+| Windows 10 / 11 | `verilume-setup-windows-x64.exe`, `verilume-windows-x64.zip` |
+| Linux x64 | `verilume-linux-x64.AppImage`, `verilume-linux-x64.deb`, `verilume-linux-x64.rpm`, `verilume-linux-x64.tar.gz` |
+| macOS | `verilume-macos-arm64.app.zip`, `verilume-macos-x64.app.zip`, `verilume-macos-arm64.tar.gz`, `verilume-macos-x64.tar.gz` |
 
-With a package manager:
+Package manager channels (Scoop, Homebrew, AUR, crates.io, winget) and the VS Code extension are
+not yet published for Verilume. Until they are, install upstream BigText from its channels or
+build Verilume from source.
 
-| Package manager | Command |
-| --- | --- |
-| [Scoop](https://scoop.sh/) (Windows) | `scoop bucket add bigtext https://github.com/Erkinbek/scoop-bigtext`, then `scoop install bigtext/bigtext` |
-| [Homebrew](https://brew.sh/) (macOS, Linux) | `brew install erkinbek/tap/bigtext`; the macOS app: `brew install --cask erkinbek/tap/bigtext-app` |
-| [AUR](https://aur.archlinux.org/packages/bigtext-bin) (Arch Linux) | `yay -S bigtext-bin`, or the same package with another AUR helper |
-| Cargo (any platform) | `cargo install bigtext` ([crates.io](https://crates.io/crates/bigtext); on Linux, first install the packages listed under [Building](CONTRIBUTING.md#linux)) |
-
-Or build it yourself (see [Building](CONTRIBUTING.md#building)).
-
-Since 0.11.0 every release file has a signed build provenance: `gh attestation verify FILE --repo
-Erkinbek/bigtext` checks that it was built by this repository's workflow from the tagged source, and
-`bigtext-sbom.cdx.json` lists the Rust libraries inside (CycloneDX).
+Release files built by this repository's workflow will carry a signed build provenance:
+`gh attestation verify FILE --repo guangzhuwu/Verilume`, and `verilume-sbom.cdx.json` lists the
+Rust libraries inside (CycloneDX).
 
 ## How it compares
 
@@ -136,14 +136,14 @@ Notepad++ and VS Code read the whole file into memory, so a 10 GB log needs at l
 free RAM. The editors built for huge files are paid or read-only: EmEditor Professional is a
 subscription (its free edition is for home and school use and has no large file controller or
 filter), UltraEdit is sold as a subscription or a perpetual licence, and klogg views and searches
-files without editing them. BigText opens, searches **and edits** files of any size on Windows,
+files without editing them. Verilume opens, searches **and edits** files of any size on Windows,
 Linux and macOS, and it is free and open source. How much memory klogg, Notepad++, VS Code and
-BigText kept for a 1 GB and a 10 GB file on one PC, and how long each worked on it, is in
+Verilume kept for a 1 GB and a 10 GB file on one PC, and how long each worked on it, is in
 [BENCHMARKS.md](BENCHMARKS.md#comparing-with-other-editors).
 
 | Editor | Price | Open source | Platforms | A 10 GB file | Editing huge files |
 | --- | --- | --- | --- | --- | --- |
-| **BigText** | Free | ✅ MIT | Windows, Linux, macOS | ✅ Reads only the part on screen, about 100 MB of RAM | ✅ Streaming replace, atomic save |
+| **Verilume** | Free | ✅ MIT | Windows, Linux, macOS | ✅ Reads only the part on screen, about 100 MB of RAM | ✅ Streaming replace, atomic save |
 | EmEditor | Paid subscription (free edition for home and school use only) | ❌ | Windows; a macOS preview since November 2026 | ✅ | ✅ |
 | UltraEdit | Paid (subscription or perpetual licence) | ❌ | Windows, Linux, macOS | ✅ | ✅ |
 | klogg | Free | ✅ GPL-3.0 | Windows, Linux, macOS | ✅ | ❌ Views and searches only |
@@ -160,7 +160,7 @@ BigText kept for a 1 GB and a 10 GB file on one PC, and how long each worked on 
 [klogg](https://github.com/variar/klogg),
 [Notepad++ file loading](https://github.com/notepad-plus-plus/notepad-plus-plus/blob/master/PowerEditor/src/ScintillaComponent/Buffer.cpp),
 [VS Code text buffer](https://code.visualstudio.com/blogs/2018/03/23/text-buffer-reimplementation).
-Something out of date? [Open an issue](https://github.com/Erkinbek/bigtext/issues).</sub>
+Something out of date? [Open an issue](https://github.com/guangzhuwu/Verilume/issues).</sub>
 
 ## Screenshots
 
@@ -170,28 +170,29 @@ Something out of date? [Open an issue](https://github.com/Erkinbek/bigtext/issue
 | **Hex view in the middle of a 10 GB file** | **Light theme, JSON, split view, bookmarks** |
 | ![Hex view at offset 0x140000000 of a 10 GB file](docs/img/hex.webp) | ![JSON file with syntax highlighting in a split view with bookmarks](docs/img/json.webp) |
 
-The screenshots are made by the app itself: `bigtext --screenshots DIR testdata/random-lines-10g.txt`.
+The screenshots are made by the app itself: `verilume --screenshots DIR testdata/random-lines-10g.txt`.
 
 ## Usage
 
 ```
-bigtext app.log:120                                     open a file at line 120
-bigtext --find ERROR app.log                            open it and search
-journalctl -f | bigtext -                               follow standard input
-bigtext-cli filter -i timeout app.log -o timeouts.log   save the matching lines
+verilume app.log:120                                     open a file at line 120
+verilume --find ERROR app.log                            open it and search
+journalctl -f | verilume -                               follow standard input
+verilume-cli filter -i timeout app.log -o timeouts.log   save the matching lines
 ```
 
-The full command line, every `bigtext-cli` command and the keyboard shortcuts are in
+The full command line, every `verilume-cli` command and the keyboard shortcuts are in
 [USAGE.md](USAGE.md).
 
 ## Measured performance
 
-Measured with BigText 0.14.0 on 24 November 2026 (evening, PC idle) on Windows 11 Pro, Intel
+Measured on upstream BigText 0.14.0 on 24 November 2026 (evening, PC idle) on Windows 11 Pro, Intel
 Core Ultra 9 285 (24 cores), 191 GB RAM, NVMe SSD, release build, with the files in the OS page
 cache; each figure is the range over 3 runs. A cold disk, Linux and macOS were not measured. GUI
-numbers come from `bigtext --bench-ui` (frame time = CPU time of one egui frame including our
-layout), core numbers from `bigtext-bench`. **[BENCHMARKS.md](BENCHMARKS.md)** has the method, the definitions, the test
-file generator and how to repeat the run; the raw reports are in
+numbers come from upstream `bigtext --bench-ui` (frame time = CPU time of one egui frame including
+our layout), core numbers from upstream `bigtext-bench`. Verilume inherits this code and has not
+re-run these benchmarks under its new name yet. **[BENCHMARKS.md](BENCHMARKS.md)** has the method,
+the definitions, the test file generator and how to repeat the run; the raw reports are in
 [`bench/2026-11-24-windows/`](bench/2026-11-24-windows/).
 
 ### Targets
@@ -238,13 +239,13 @@ file generator and how to repeat the run; the raw reports are in
 ## Documentation
 
 - [FEATURES.md](FEATURES.md): every feature in detail, and the known limitations.
-- [USAGE.md](USAGE.md): the command line, `bigtext-cli` and the keyboard shortcuts.
+- [USAGE.md](USAGE.md): the command line, `verilume-cli` and the keyboard shortcuts.
 - [CONTRIBUTING.md](CONTRIBUTING.md): building, architecture, tests, the website and releasing.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release.
 - [SECURITY.md](SECURITY.md): reporting a vulnerability privately.
-- Guides on the website: [a CSV past Excel's 1,048,576 rows](https://erkinbek.github.io/bigtext/guides/open-csv-larger-than-excel/),
-  [a 10 GB log file](https://erkinbek.github.io/bigtext/guides/open-large-log-file/),
-  [one table out of a mysqldump](https://erkinbek.github.io/bigtext/guides/extract-table-from-mysqldump/).
+- Guides on the website: [a CSV past Excel's 1,048,576 rows](https://guangzhuwu.github.io/Verilume/guides/open-csv-larger-than-excel/),
+  [a 10 GB log file](https://guangzhuwu.github.io/Verilume/guides/open-large-log-file/),
+  [one table out of a mysqldump](https://guangzhuwu.github.io/Verilume/guides/extract-table-from-mysqldump/).
 
 ## Privacy
 
@@ -252,34 +253,35 @@ This program will not transfer any information to other networked systems unless
 requested by the user or the person installing or operating it.
 
 - **Update check**: only when you ask for it (**Help → Check for updates…**), or once a day if
-  you agreed to automatic checks when BigText first started (the Help menu changes this). The
-  request goes to GitHub's API (`api.github.com`) and carries BigText's version; nothing about
+  you agreed to automatic checks when Verilume first started (the Help menu changes this). The
+  request goes to GitHub's API (`api.github.com`) and carries Verilume's version; nothing about
   you or your files. **Update now** downloads the new version from GitHub. GitHub's
   [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
   applies to these requests.
 - **Remote files**: **Open remote file or URL…** connects only to the server or address you
   type, with your own `ssh` and keys for SSH.
 - **AI assistant**: off, and sends nothing, until you choose a provider in **AI → AI
-  settings…**. Then a request you type in **Ask BigText** goes to that provider with a short
+  settings…**. Then a request you type in **Ask Verilume** goes to that provider with a short
   profile of the open file (its kind, size, format and first lines) and the short results of the
-  steps BigText runs on your computer (counts and at most 20 lines each); the file itself is
+  steps Verilume runs on your computer (counts and at most 20 lines each); the file itself is
   never sent. Before lines go to a cloud provider they pass through the same redaction as
   **Share safely** (tokens, keys, passwords, cookies, e-mail addresses and, if you choose, IP
-  addresses); one question sends at most 16 KB of file text (you can change it); and BigText
+  addresses); one question sends at most 16 KB of file text (you can change it); and Verilume
   shows what it will send before the first request to each provider. With a server on your own
   computer (Ollama, LM Studio, llama.cpp or vLLM on `localhost`) nothing leaves it. API keys
   stay in the system keychain (in portable mode, an encrypted file), never in the settings. The
   provider's own privacy policy applies to what you send it.
-- BigText collects no telemetry, usage statistics or crash reports.
+- Verilume collects no telemetry, usage statistics or crash reports.
 
-## Author
+## Author and upstream
 
-**Erkin Pardayev**
+Verilume Community Edition is maintained by the Verilume contributors.
 
-- GitHub: [github.com/Erkinbek](https://github.com/Erkinbek)
-- Repository: [github.com/Erkinbek/bigtext](https://github.com/Erkinbek/bigtext)
-- Telegram: [@ErkinPardayev](https://t.me/ErkinPardayev)
-- E-mail: [erkin.pardayev@gmail.com](mailto:erkin.pardayev@gmail.com)
+- GitHub: [github.com/guangzhuwu](https://github.com/guangzhuwu)
+- Repository: [github.com/guangzhuwu/Verilume](https://github.com/guangzhuwu/Verilume)
+- Upstream BigText: [github.com/Erkinbek/bigtext](https://github.com/Erkinbek/bigtext), by
+  Erkin Pardayev
 
-Licensed under the [MIT license](LICENSE). The toolbar icons are [Phosphor Icons](https://phosphoricons.com)
-([MIT license](LICENSE-PHOSPHOR)).
+Licensed under the [MIT license](LICENSE). The original BigText copyright notice is retained in
+[LICENSE](LICENSE); see [NOTICE](NOTICE) for the fork attribution. The toolbar icons are
+[Phosphor Icons](https://phosphoricons.com) ([MIT license](LICENSE-PHOSPHOR)).

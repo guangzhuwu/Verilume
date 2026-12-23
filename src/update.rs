@@ -1,7 +1,7 @@
 //! Updates from the project's GitHub releases: finding newer versions and their release notes,
 //! downloading a release file (size and SHA-256 checked) and installing it. A portable copy
 //! swaps its executable in place; a copy installed with the Windows setup program runs the new
-//! installer once BigText has exited. Everything here blocks, so it runs on worker threads.
+//! installer once Verilume has exited. Everything here blocks, so it runs on worker threads.
 
 use std::fmt;
 use std::fs::{self, File};
@@ -16,24 +16,24 @@ use sha2::{Digest, Sha256};
 use crate::jobs::{CancelToken, Progress};
 
 /// GitHub API listing of the releases, newest first.
-const RELEASES_API: &str = "https://api.github.com/repos/Erkinbek/bigtext/releases?per_page=30";
-pub const RELEASES_PAGE: &str = "https://github.com/Erkinbek/bigtext/releases/latest";
+const RELEASES_API: &str = "https://api.github.com/repos/guangzhuwu/Verilume/releases?per_page=30";
+pub const RELEASES_PAGE: &str = "https://github.com/guangzhuwu/Verilume/releases/latest";
 
 const EXE_NAME: &str = if cfg!(windows) {
-    "bigtext.exe"
+    "verilume.exe"
 } else {
-    "bigtext"
+    "verilume"
 };
-const INSTALLER_ASSET: &str = "bigtext-setup-windows-x64.exe";
+const INSTALLER_ASSET: &str = "verilume-setup-windows-x64.exe";
 /// The release archive with this platform's build (names as CI publishes them).
 const ARCHIVE_ASSET: Option<&str> = if cfg!(all(windows, target_arch = "x86_64")) {
-    Some("bigtext-windows-x64.zip")
+    Some("verilume-windows-x64.zip")
 } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-    Some("bigtext-linux-x64.tar.gz")
+    Some("verilume-linux-x64.tar.gz")
 } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-    Some("bigtext-macos-arm64.tar.gz")
+    Some("verilume-macos-arm64.tar.gz")
 } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-    Some("bigtext-macos-x64.tar.gz")
+    Some("verilume-macos-x64.tar.gz")
 } else {
     None
 };
@@ -160,7 +160,7 @@ pub fn parse_newer(json: &str, current: Version) -> Result<Vec<Release>, String>
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .user_agent(format!(
-            "BigText/{} (+https://github.com/Erkinbek/bigtext)",
+            "Verilume/{} (+https://github.com/guangzhuwu/Verilume)",
             env!("CARGO_PKG_VERSION")
         ))
         .timeout_connect(Some(Duration::from_secs(15)))
@@ -193,13 +193,13 @@ pub fn check(current: Version) -> Result<Vec<Release>, String> {
     parse_newer(&json, current)
 }
 
-/// How this copy of BigText updates itself.
+/// How this copy of Verilume updates itself.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Method {
     /// Unpack the release archive and swap the executable `exe` for the new one (or, for an
     /// AppImage, swap the AppImage file `exe` for the new AppImage).
     Replace { asset: Asset, exe: PathBuf },
-    /// Installed with the Windows setup program: run the new installer after BigText exits, so
+    /// Installed with the Windows setup program: run the new installer after Verilume exits, so
     /// the version in "Installed apps", the shortcuts and the uninstaller stay right.
     Installer { asset: Asset },
     /// Installed by a package manager (or cargo): the user runs its update command, so the
@@ -215,9 +215,9 @@ pub enum Manager {
     Cargo,
     Scoop,
     Homebrew,
-    /// The `bigtext-app` cask (BigText.app).
+    /// The `verilume-app` cask (Verilume.app).
     HomebrewCask,
-    /// The `bigtext-bin` package from the AUR.
+    /// The `verilume-bin` package from the AUR.
     Aur,
     /// The `.deb` package from the release.
     Deb,
@@ -243,22 +243,22 @@ impl Manager {
     /// The command that updates it.
     pub fn command(self) -> &'static str {
         match self {
-            Manager::Cargo => "cargo install bigtext",
-            Manager::Scoop => "scoop update bigtext",
-            Manager::Homebrew => "brew upgrade bigtext",
-            Manager::HomebrewCask => "brew upgrade --cask bigtext-app",
-            Manager::Aur => "yay -S bigtext-bin",
-            Manager::Deb => "sudo apt install ./bigtext-linux-x64.deb",
-            Manager::Rpm => "sudo dnf install ./bigtext-linux-x64.rpm",
+            Manager::Cargo => "cargo install verilume",
+            Manager::Scoop => "scoop update verilume",
+            Manager::Homebrew => "brew upgrade verilume",
+            Manager::HomebrewCask => "brew upgrade --cask verilume-app",
+            Manager::Aur => "yay -S verilume-bin",
+            Manager::Deb => "sudo apt install ./verilume-linux-x64.deb",
+            Manager::Rpm => "sudo dnf install ./verilume-linux-x64.rpm",
             Manager::RpmZypper => {
-                "sudo zypper install --allow-unsigned-rpm ./bigtext-linux-x64.rpm"
+                "sudo zypper install --allow-unsigned-rpm ./verilume-linux-x64.rpm"
             }
         }
     }
 }
 
 /// The release's AppImage, which an AppImage updates to.
-const APPIMAGE_ASSET: &str = "bigtext-linux-x64.AppImage";
+const APPIMAGE_ASSET: &str = "verilume-linux-x64.AppImage";
 
 /// Path of the running executable; on Unix with symlinks resolved, so the real file is replaced.
 /// Run from an AppImage, the AppImage file: the executable inside it is on a read-only mount.
@@ -338,18 +338,18 @@ fn package_manager(exe: &Path, root: &Path) -> Option<Manager> {
     let parts: Vec<&std::ffi::OsStr> = exe.iter().collect();
     if parts
         .windows(2)
-        .any(|w| w[0] == "Cellar" && w[1] == "bigtext")
+        .any(|w| w[0] == "Cellar" && w[1] == "verilume")
     {
         return Some(Manager::Homebrew);
     }
-    // The cask moves BigText.app to Applications and keeps its record in the Caskroom.
+    // The cask moves Verilume.app to Applications and keeps its record in the Caskroom.
     let in_app = parts
         .windows(3)
         .any(|w| w[0].to_string_lossy().ends_with(".app") && w[1] == "Contents" && w[2] == "MacOS");
     if in_app
         && [
-            "opt/homebrew/Caskroom/bigtext-app",
-            "usr/local/Caskroom/bigtext-app",
+            "opt/homebrew/Caskroom/verilume-app",
+            "usr/local/Caskroom/verilume-app",
         ]
         .iter()
         .any(|p| root.join(p).is_dir())
@@ -358,12 +358,12 @@ fn package_manager(exe: &Path, root: &Path) -> Option<Manager> {
     }
     if dir == root.join("usr").join("bin") {
         let pacman = fs::read_dir(root.join("var/lib/pacman/local")).is_ok_and(|mut d| {
-            d.any(|e| e.is_ok_and(|e| e.file_name().to_string_lossy().starts_with("bigtext-bin-")))
+            d.any(|e| e.is_ok_and(|e| e.file_name().to_string_lossy().starts_with("verilume-bin-")))
         });
         if pacman {
             return Some(Manager::Aur);
         }
-        if root.join("var/lib/dpkg/info/bigtext.list").is_file() {
+        if root.join("var/lib/dpkg/info/verilume.list").is_file() {
             return Some(Manager::Deb);
         }
         // The .rpm puts the license where rpm-based systems keep them (the .deb does not), on a
@@ -371,7 +371,7 @@ fn package_manager(exe: &Path, root: &Path) -> Option<Manager> {
         let rpmdb = ["usr/lib/sysimage/rpm", "var/lib/rpm"]
             .iter()
             .any(|d| root.join(d).is_dir());
-        if rpmdb && root.join("usr/share/licenses/bigtext/LICENSE").is_file() {
+        if rpmdb && root.join("usr/share/licenses/verilume/LICENSE").is_file() {
             // openSUSE has zypper instead of dnf. The package is not signed, so zypper has to
             // be told that it may install it.
             if root.join("usr/bin/zypper").is_file() {
@@ -396,7 +396,7 @@ fn is_cargo_bin(dir: &Path) -> bool {
     }
 }
 
-/// `path` with `suffix` appended to its file name (`bigtext.exe` → `bigtext.exe.old`).
+/// `path` with `suffix` appended to its file name (`verilume.exe` → `verilume.exe.old`).
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
     s.push(suffix);
@@ -405,7 +405,7 @@ fn sibling(path: &Path, suffix: &str) -> PathBuf {
 
 /// Where the Windows installer is downloaded to.
 pub fn download_dir() -> PathBuf {
-    std::env::temp_dir().join("bigtext-update")
+    std::env::temp_dir().join("verilume-update")
 }
 
 /// Downloads `asset` to `dest` and checks its size and SHA-256; on any failure, or when
@@ -421,7 +421,7 @@ pub fn download(
     // Created before the request, so an unwritable folder fails without a download.
     let mut file = fs::create_dir_all(dir)
         .and_then(|()| File::create(&part))
-        .map_err(|e| format!("BigText cannot write to {}: {e}", dir.display()))?;
+        .map_err(|e| format!("Verilume cannot write to {}: {e}", dir.display()))?;
     progress.set_total(asset.size);
     progress.set_done(0);
     let result = (|| {
@@ -517,7 +517,7 @@ pub fn update_exe(
     result
 }
 
-/// Writes the BigText executable found in a release archive (`.zip` or `.tar.gz`) to `out`.
+/// Writes the Verilume executable found in a release archive (`.zip` or `.tar.gz`) to `out`.
 pub fn extract_exe(archive: &Path, out: &Path) -> Result<(), String> {
     let bad = |e: &dyn fmt::Display| format!("Could not unpack {}: {e}", archive.display());
     let file = File::open(archive).map_err(|e| bad(&e))?;
@@ -613,7 +613,7 @@ pub fn cleanup(exe: &Path) {
     }
 }
 
-/// Starts `exe` as a new process (the updated BigText).
+/// Starts `exe` as a new process (the updated Verilume).
 pub fn relaunch(exe: &Path) -> io::Result<()> {
     Command::new(exe)
         .stdin(Stdio::null())
@@ -624,8 +624,8 @@ pub fn relaunch(exe: &Path) -> io::Result<()> {
 }
 
 /// Starts the downloaded Windows installer without its wizard pages (it keeps the previous
-/// folder, install mode and tasks). With `relaunch` it opens BigText again when it is done;
-/// see the `[Run]` section of installer/bigtext.iss.
+/// folder, install mode and tasks). With `relaunch` it opens Verilume again when it is done;
+/// see the `[Run]` section of installer/verilume.iss.
 pub fn run_installer(setup: &Path, relaunch: bool) -> io::Result<()> {
     let mut cmd = Command::new(setup);
     cmd.args([
@@ -943,8 +943,10 @@ mod tests {
         {"tag_name":"v0.3.0-rc.1","html_url":"https://x/rc","prerelease":true,"assets":[]},
         {"tag_name":"v0.2.1","html_url":"https://x/0.2.1","draft":true,"assets":[]},
         {"tag_name":"v0.1.10","html_url":"https://x/0.1.10","body":"## What's new in 0.1.10\n- B","assets":[
-            {"name":"bigtext-windows-x64.zip","browser_download_url":"https://x/a.zip","size":10,"digest":"sha256:ABCD"},
-            {"name":"bigtext-setup-windows-x64.exe","browser_download_url":"https://x/s.exe","size":20,"digest":null}]},
+            {"name":"verilume-windows-x64.zip","browser_download_url":"https://x/a.zip",
+             "size":10,"digest":"sha256:ABCD"},
+            {"name":"verilume-setup-windows-x64.exe","browser_download_url":"https://x/s.exe",
+             "size":20,"digest":null}]},
         {"tag_name":"v0.1.2","html_url":"https://x/0.1.2","body":null,"assets":[]},
         {"tag_name":"v0.1.1","html_url":"https://x/0.1.1","body":"old","assets":[]},
         {"tag_name":"latest","html_url":"https://x/latest","assets":[]}
@@ -957,13 +959,13 @@ mod tests {
         assert_eq!(v, [Version(0, 1, 10), Version(0, 1, 2)]);
         assert_eq!(r[0].notes, "## What's new in 0.1.10\n- B");
         assert_eq!(r[1].notes, "");
-        let zip = r[0].asset("bigtext-windows-x64.zip").unwrap();
+        let zip = r[0].asset("verilume-windows-x64.zip").unwrap();
         assert_eq!(
             (zip.url.as_str(), zip.size, zip.sha256.as_deref()),
             ("https://x/a.zip", 10, Some("abcd"))
         );
         assert_eq!(
-            r[0].asset("bigtext-setup-windows-x64.exe").unwrap().sha256,
+            r[0].asset("verilume-setup-windows-x64.exe").unwrap().sha256,
             None
         );
         assert!(parse_newer(RELEASES, Version(0, 1, 10)).unwrap().is_empty());
@@ -993,11 +995,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join(EXE_NAME);
         let all = release(&[
-            "bigtext-setup-windows-x64.exe",
-            "bigtext-windows-x64.zip",
-            "bigtext-linux-x64.tar.gz",
-            "bigtext-macos-arm64.tar.gz",
-            "bigtext-macos-x64.tar.gz",
+            "verilume-setup-windows-x64.exe",
+            "verilume-windows-x64.zip",
+            "verilume-linux-x64.tar.gz",
+            "verilume-macos-arm64.tar.gz",
+            "verilume-macos-x64.tar.gz",
         ]);
         match (method(&all, &exe), ARCHIVE_ASSET) {
             (Method::Replace { asset, exe: e }, Some(name)) => {
@@ -1013,7 +1015,7 @@ mod tests {
                 matches!(method(&all, &exe), Method::Installer { asset } if asset.name == INSTALLER_ASSET)
             );
             assert_eq!(
-                method(&release(&["bigtext-windows-x64.zip"]), &exe),
+                method(&release(&["verilume-windows-x64.zip"]), &exe),
                 Method::Manual
             );
         }
@@ -1024,18 +1026,18 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
         let all = release(&[
-            "bigtext-windows-x64.zip",
-            "bigtext-linux-x64.tar.gz",
-            "bigtext-linux-x64.AppImage",
-            "bigtext-macos-arm64.tar.gz",
-            "bigtext-macos-x64.tar.gz",
+            "verilume-windows-x64.zip",
+            "verilume-linux-x64.tar.gz",
+            "verilume-linux-x64.AppImage",
+            "verilume-macos-arm64.tar.gz",
+            "verilume-macos-x64.tar.gz",
         ]);
         let pm = |exe: &Path| match method_in(&all, exe, false, r) {
             Method::Package(m) => Some(m),
             _ => None,
         };
         // Scoop: its manifest and install record beside the executable.
-        let scoop = r.join("scoop/apps/bigtext/0.8.0");
+        let scoop = r.join("scoop/apps/verilume/0.8.0");
         fs::create_dir_all(&scoop).unwrap();
         assert_eq!(pm(&scoop.join(EXE_NAME)), None);
         fs::write(scoop.join("manifest.json"), b"{}").unwrap();
@@ -1043,38 +1045,38 @@ mod tests {
         assert_eq!(pm(&scoop.join(EXE_NAME)), Some(Manager::Scoop));
         // Homebrew: the formula's keg, and the cask's app with its Caskroom record.
         assert_eq!(
-            pm(&r.join("opt/homebrew/Cellar/bigtext/0.8.0/bin/bigtext")),
+            pm(&r.join("opt/homebrew/Cellar/verilume/0.8.0/bin/verilume")),
             Some(Manager::Homebrew)
         );
         assert_eq!(
-            pm(&r.join("opt/homebrew/Cellar/other/1.0/bin/bigtext")),
+            pm(&r.join("opt/homebrew/Cellar/other/1.0/bin/verilume")),
             None
         );
-        let app = r.join("Applications/BigText.app/Contents/MacOS/bigtext");
+        let app = r.join("Applications/Verilume.app/Contents/MacOS/verilume");
         assert_eq!(pm(&app), None);
-        fs::create_dir_all(r.join("opt/homebrew/Caskroom/bigtext-app/0.8.0")).unwrap();
+        fs::create_dir_all(r.join("opt/homebrew/Caskroom/verilume-app/0.8.0")).unwrap();
         assert_eq!(pm(&app), Some(Manager::HomebrewCask));
         // /usr/bin: the .deb's file list, or the AUR package in pacman's database.
-        let usr_bin = r.join("usr").join("bin").join("bigtext");
+        let usr_bin = r.join("usr").join("bin").join("verilume");
         assert_eq!(pm(&usr_bin), None);
         fs::create_dir_all(r.join("var/lib/dpkg/info")).unwrap();
         fs::write(
-            r.join("var/lib/dpkg/info/bigtext.list"),
-            b"/usr/bin/bigtext\n",
+            r.join("var/lib/dpkg/info/verilume.list"),
+            b"/usr/bin/verilume\n",
         )
         .unwrap();
         assert_eq!(pm(&usr_bin), Some(Manager::Deb));
-        fs::create_dir_all(r.join("var/lib/pacman/local/bigtext-bin-0.8.0-1")).unwrap();
+        fs::create_dir_all(r.join("var/lib/pacman/local/verilume-bin-0.8.0-1")).unwrap();
         assert_eq!(pm(&usr_bin), Some(Manager::Aur));
         // The .rpm's license, which counts only on a system with an rpm database.
         let rpm = r.join("rpm-system");
-        let rpm_bin = rpm.join("usr/bin/bigtext");
+        let rpm_bin = rpm.join("usr/bin/verilume");
         let rpm_pm = || match method_in(&all, &rpm_bin, false, &rpm) {
             Method::Package(m) => Some(m),
             _ => None,
         };
-        fs::create_dir_all(rpm.join("usr/share/licenses/bigtext")).unwrap();
-        fs::write(rpm.join("usr/share/licenses/bigtext/LICENSE"), b"MIT").unwrap();
+        fs::create_dir_all(rpm.join("usr/share/licenses/verilume")).unwrap();
+        fs::write(rpm.join("usr/share/licenses/verilume/LICENSE"), b"MIT").unwrap();
         assert_eq!(rpm_pm(), None);
         fs::create_dir_all(rpm.join("usr/lib/sysimage/rpm")).unwrap();
         assert_eq!(rpm_pm(), Some(Manager::Rpm));
@@ -1082,14 +1084,14 @@ mod tests {
         fs::create_dir_all(rpm.join("usr/bin")).unwrap();
         fs::write(rpm.join("usr/bin/zypper"), b"").unwrap();
         assert_eq!(rpm_pm(), Some(Manager::RpmZypper));
-        assert_eq!(pm(&r.join("home/me/bin/bigtext")), None);
+        assert_eq!(pm(&r.join("home/me/bin/verilume")), None);
         // An AppImage is replaced by the release's AppImage, wherever it is.
-        let image = r.join("home/me/Apps/bigtext-linux-x64.AppImage");
+        let image = r.join("home/me/Apps/verilume-linux-x64.AppImage");
         assert!(
             matches!(method_in(&all, &image, true, r), Method::Replace { asset, exe } if asset.name == APPIMAGE_ASSET && exe == image)
         );
         assert_eq!(
-            method_in(&release(&["bigtext-linux-x64.tar.gz"]), &image, true, r),
+            method_in(&release(&["verilume-linux-x64.tar.gz"]), &image, true, r),
             Method::Manual
         );
         for m in [
@@ -1102,7 +1104,7 @@ mod tests {
             Manager::Rpm,
             Manager::RpmZypper,
         ] {
-            assert!(m.command().contains("bigtext") && !m.name().is_empty());
+            assert!(m.command().contains("verilume") && !m.name().is_empty());
         }
     }
 
@@ -1111,16 +1113,16 @@ mod tests {
         let mount = tempfile::tempdir().unwrap();
         let exe = fs::canonicalize(mount.path())
             .unwrap()
-            .join("usr/bin/bigtext");
+            .join("usr/bin/verilume");
         let os = |p: &Path| Some(p.as_os_str().to_owned());
-        let file = PathBuf::from("/home/me/bigtext.AppImage");
+        let file = PathBuf::from("/home/me/verilume.AppImage");
         assert_eq!(
             appimage_of(&exe, os(mount.path()), os(&file)),
             Some(file.clone())
         );
         // Started from another AppImage (say a terminal), which set the variables for itself.
         assert_eq!(
-            appimage_of(Path::new("/usr/bin/bigtext"), os(mount.path()), os(&file)),
+            appimage_of(Path::new("/usr/bin/verilume"), os(mount.path()), os(&file)),
             None
         );
         assert_eq!(appimage_of(&exe, None, os(&file)), None);
@@ -1130,7 +1132,7 @@ mod tests {
     #[test]
     fn a_failed_appimage_download_leaves_the_appimage_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let image = dir.path().join("bigtext.AppImage");
+        let image = dir.path().join("verilume.AppImage");
         fs::write(&image, b"old").unwrap();
         let new = b"new appimage";
         let src = dir.path().join("served");
@@ -1183,12 +1185,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("out");
         let bench = format!(
-            "bigtext-x/bigtext-bench{}",
+            "verilume-x/verilume-bench{}",
             if cfg!(windows) { ".exe" } else { "" }
         );
-        let main = format!("bigtext-x/{EXE_NAME}");
+        let main = format!("verilume-x/{EXE_NAME}");
         let entries: [(&str, &[u8]); 3] = [
-            ("bigtext-x/README.md", b"readme"),
+            ("verilume-x/README.md", b"readme"),
             (&bench, b"bench"),
             (&main, b"the new exe"),
         ];
@@ -1238,7 +1240,7 @@ mod tests {
     #[test]
     fn notes_markdown() {
         let md = concat!(
-            "## Fixes\n\n- **Icon** in `bigtext.exe`, see [the docs](https://x/d \"t\").\n",
+            "## Fixes\n\n- **Icon** in `verilume.exe`, see [the docs](https://x/d \"t\").\n",
             "  continued\n  - nested\n1. first\n\nSome text\nmore text <https://a/b>.\n\n",
             "![shot](https://x/i.png)\n\n",
             "| Platform | File |\n| --- | :---: |\n| Linux | [`a.tar.gz`](https://x/a) |\n\n",
@@ -1259,7 +1261,7 @@ mod tests {
                     vec![
                         Span::Strong("Icon".into()),
                         t(" in "),
-                        Span::Code("bigtext.exe".into()),
+                        Span::Code("verilume.exe".into()),
                         t(", see "),
                         Span::Link("the docs".into(), "https://x/d".into()),
                         t(". continued")

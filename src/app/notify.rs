@@ -1,6 +1,6 @@
 //! System notifications and sounds for alerts on new lines, without extra libraries: on
 //! Windows a notification-area icon's balloon (shown as a notification in the Action Center,
-//! with BigText's name and icon; a click comes back to BigText), on Linux `notify-send` or the
+//! with Verilume's name and icon; a click comes back to Verilume), on Linux `notify-send` or the
 //! notification service over `gdbus`, on macOS `osascript`. Sounds: the notification's own, or
 //! the system's warning sound alone.
 
@@ -58,7 +58,7 @@ fn spawn(program: &str, args: &[&str]) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    bigtext::remote::hide_console(&mut c);
+    verilume::remote::hide_console(&mut c);
     match c.spawn() {
         Ok(mut child) => {
             // Reaped, so no zombie is left.
@@ -79,7 +79,7 @@ mod os {
     }
 
     pub fn show(title: &str, body: &str, sound: bool) -> bool {
-        let mut args = vec!["-a", "BigText", "-i", "bigtext"];
+        let mut args = vec!["-a", "Verilume", "-i", "verilume"];
         if sound {
             args.extend(["-h", "string:sound-name:dialog-warning"]);
         }
@@ -99,9 +99,9 @@ mod os {
             "--dest=org.freedesktop.Notifications",
             "--object-path=/org/freedesktop/Notifications",
             "--method=org.freedesktop.Notifications.Notify",
-            "'BigText'",
+            "'Verilume'",
             "0",
-            "'bigtext'",
+            "'verilume'",
             t.as_str(),
             b.as_str(),
             "[]",
@@ -228,7 +228,7 @@ mod os {
                 .name("notify-icon".into())
                 .spawn(move || unsafe {
                     let inst = GetModuleHandleW(std::ptr::null());
-                    let class: Vec<u16> = "BigTextAlerts\0".encode_utf16().collect();
+                    let class: Vec<u16> = "VerilumeAlerts\0".encode_utf16().collect();
                     let mut wc: WNDCLASSW = std::mem::zeroed();
                     wc.lpfnWndProc = Some(events);
                     wc.hInstance = inst;
@@ -281,7 +281,7 @@ mod os {
         d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
         d.uCallbackMessage = EVENTS;
         d.hIcon = ICON.load(Ordering::Relaxed) as HICON;
-        wide("BigText", &mut d.szTip);
+        wide("Verilume", &mut d.szTip);
         // SAFETY: `d` is a valid NOTIFYICONDATAW for this window.
         unsafe {
             if Shell_NotifyIconW(NIM_ADD, &d) == 0 {

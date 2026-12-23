@@ -1,6 +1,6 @@
 //! Search → Replace in files…: count the matches of the search text in every file of a folder whose
 //! name fits, show the files that hold them, and replace in the ones that are still checked. The
-//! list comes before the write on purpose: a sweep of a folder is the one edit in BigText that can
+//! list comes before the write on purpose: a sweep of a folder is the one edit in Verilume that can
 //! spread a mistake into a thousand files, and the count is what a person agrees to.
 
 use std::collections::{HashMap, HashSet};
@@ -9,17 +9,17 @@ use std::path::{Path, PathBuf};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, RichText, TextEdit};
 
-use bigtext::encoding::Codec;
-use bigtext::find_files;
-use bigtext::jobs::human_bytes;
-use bigtext::replace::Template;
-use bigtext::replace_files::{self, Pass, Scan};
-use bigtext::search::{Matcher, Query};
+use verilume::encoding::Codec;
+use verilume::find_files;
+use verilume::jobs::human_bytes;
+use verilume::replace::Template;
+use verilume::replace_files::{self, Pass, Scan};
+use verilume::search::{Matcher, Query};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::{same_path, BigTextApp};
+use super::{same_path, VerilumeApp};
 
 /// What the counting found, kept until the sweep runs or a new count replaces it.
 pub struct Plan {
@@ -118,7 +118,7 @@ fn pass_label(why: &Pass) -> &'static str {
 
 /// The fullest sentence a passed file carries: an engine message is worth more than the kind.
 fn pass_detail(why: &Pass, path: &Path) -> String {
-    let file = bigtext::file::display_path(path);
+    let file = verilume::file::display_path(path);
     match why {
         Pass::Io(e) | Pass::Pattern(e) => e.clone(),
         Pass::Changed(stale) => super::ops::stale_words(*stale, &file),
@@ -144,7 +144,7 @@ fn pass_words(passed: &[(PathBuf, Pass)]) -> String {
         .join(", ")
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_replace_in_files(&mut self) {
         self.repl.open = true;
         self.repl.focus = true;
@@ -153,7 +153,7 @@ impl BigTextApp {
                 .folder
                 .root
                 .as_deref()
-                .map(bigtext::file::display_path)
+                .map(verilume::file::display_path)
                 .unwrap_or_default();
         }
         if self.repl.dir.is_empty() {
@@ -163,7 +163,7 @@ impl BigTextApp {
                 .and_then(|d| d.unpacked_from.as_deref().or(d.path.as_deref()))
                 .and_then(Path::parent)
             {
-                self.repl.dir = bigtext::file::display_path(dir);
+                self.repl.dir = verilume::file::display_path(dir);
             }
         }
     }
@@ -449,7 +449,7 @@ impl BigTextApp {
                                     dlg = dlg.set_directory(&self.repl.dir);
                                 }
                                 if let Some(d) = dlg.pick_folder() {
-                                    self.repl.dir = bigtext::file::display_path(&d);
+                                    self.repl.dir = verilume::file::display_path(&d);
                                 }
                             }
                         });
@@ -555,7 +555,7 @@ impl BigTextApp {
                 "looked in {done} files of {dir}",
                 &[
                     ("done", &fmt_count(s.read as u64)),
-                    ("dir", &bigtext::file::display_path(&plan.dir)),
+                    ("dir", &verilume::file::display_path(&plan.dir)),
                 ],
             ));
             if s.excluded > 0 {
@@ -603,7 +603,7 @@ impl BigTextApp {
                     let tip = if locked {
                         tr("This file is open here with unsaved changes.").into()
                     } else {
-                        bigtext::file::display_path(&path)
+                        verilume::file::display_path(&path)
                     };
                     let box_ui = ui
                         .add_enabled(!locked, egui::Checkbox::new(&mut box_on, ""))
@@ -619,12 +619,12 @@ impl BigTextApp {
                         .strip_prefix(&dir)
                         .map(Path::to_path_buf)
                         .unwrap_or_else(|_| path.clone());
-                    let shown = bigtext::file::display_path(&rel);
+                    let shown = verilume::file::display_path(&rel);
                     super::fonts::note_missing(ui.ctx(), font, &shown);
                     let job = file_job(&shown, hits, font, ui.visuals(), locked);
                     if ui
                         .add(egui::Label::new(job).sense(egui::Sense::click()))
-                        .on_hover_text(bigtext::file::display_path(&path))
+                        .on_hover_text(verilume::file::display_path(&path))
                         .clicked()
                     {
                         opened = Some(path.clone());
@@ -642,7 +642,7 @@ impl BigTextApp {
                         .strip_prefix(&done.dir)
                         .map(Path::to_path_buf)
                         .unwrap_or_else(|_| c.path.clone());
-                    let shown = bigtext::file::display_path(&rel);
+                    let shown = verilume::file::display_path(&rel);
                     super::fonts::note_missing(ui.ctx(), font, &shown);
                     ui.add(egui::Label::new(LayoutJob::simple(
                         shown,
@@ -712,7 +712,7 @@ fn list_passed(ui: &mut egui::Ui, passed: &[(PathBuf, Pass)], dir: &Path) {
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|_| path.clone());
             ui.horizontal(|ui| {
-                ui.label(bigtext::file::display_path(&rel));
+                ui.label(verilume::file::display_path(&rel));
                 let detail = pass_detail(why, path);
                 ui.weak(tr(pass_label(why))).on_hover_text(detail);
             });

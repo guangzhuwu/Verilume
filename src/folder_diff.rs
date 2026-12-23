@@ -1,7 +1,7 @@
 //! Comparing two folders: which names both sides hold, which hold different bytes, and which one
 //! side has alone. Nothing here asks the user or names a command: the window's Compare folders… and
-//! `bigtext-cli diff-dir` both show what [`compare`] found and open a pair in the file comparison when
-//! they are told to.
+//! `verilume-cli diff-dir` both show what [`compare`] found and open a pair in the file comparison
+//! when they are told to.
 //!
 //! Only the two name lists a folder is working on are held at once, and only the names the sides do
 //! not agree about become rows, so a pair of trees costs the differences and nothing else. Bytes are

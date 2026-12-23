@@ -3,20 +3,20 @@
 //! files or a slow network drive never stalls the window; only the rows on screen are drawn.
 //! A click opens a file (or the tab it is already open in). The open folder, whether the side
 //! bar shows and the expanded folders are kept with the session; expanded folders are read again
-//! when BigText comes back to the front.
+//! when Verilume comes back to the front.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
-use bigtext::file::display_path;
-use bigtext::jobs::{self, human_bytes, Waker};
+use verilume::file::display_path;
+use verilume::jobs::{self, human_bytes, Waker};
 
 use super::i18n::{tr, trf};
 use super::shell::ShellAction;
 use super::toolbar::icons::regular as icon;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Names never shown: version control and system clutter, as Sublime Text hides them.
 const HIDDEN: &[&str] = &[
@@ -559,7 +559,7 @@ enum Act {
     CopyTo(Vec<PathBuf>, PathBuf),
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// File → Open folder…
     pub(crate) fn open_folder_dialog(&mut self) {
         let mut dlg = crate::app::native_dialog::file().set_title(tr("Open folder"));

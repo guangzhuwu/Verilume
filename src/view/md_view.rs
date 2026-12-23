@@ -9,10 +9,10 @@ use egui::{
     Response, Sense, Stroke, Ui,
 };
 
-use bigtext::filter::line_start_at;
-use bigtext::lines::LineReader;
-use bigtext::markdown::{self, Blocks, Kind, Span};
-use bigtext::text::TextBuf;
+use verilume::filter::line_start_at;
+use verilume::lines::LineReader;
+use verilume::markdown::{self, Blocks, Kind, Span};
+use verilume::text::TextBuf;
 
 use crate::app::document::Document;
 use crate::app::i18n::{tr, trf};
@@ -1476,18 +1476,18 @@ mod tests {
     #[test]
     fn a_links_rectangle_covers_its_words_and_nothing_beside_them() {
         let links = set(
-            "Read the [manual](https://bigtext.example/doc) first.",
+            "Read the [manual](https://verilume.example/doc) first.",
             400.0,
         );
         assert_eq!(links.len(), 1, "{links:?}");
         let (rect, url) = &links[0];
-        assert_eq!(url, "https://bigtext.example/doc");
+        assert_eq!(url, "https://verilume.example/doc");
         assert!(rect.width() > 10.0 && rect.height() > 5.0, "{rect:?}");
         // The words before it are not part of it, nor is the pane's own margin.
         assert!(rect.min.x > 10.0, "{rect:?}");
         assert_eq!(
             link_at(links.as_slice(), rect.center()).map(|(_, u)| u.as_str()),
-            Some("https://bigtext.example/doc")
+            Some("https://verilume.example/doc")
         );
         assert!(link_at(&links, pos2(rect.min.x - 2.0, rect.center().y)).is_none());
         assert!(link_at(&links, pos2(rect.center().x, rect.min.y - 2.0)).is_none());
@@ -1523,13 +1523,13 @@ mod tests {
 
     #[test]
     fn a_bare_email_address_is_clickable_where_it_stands_in_the_line() {
-        let links = set("Write to ops@bigtext.example today.", 400.0);
+        let links = set("Write to ops@verilume.example today.", 400.0);
         assert_eq!(links.len(), 1, "{links:?}");
         let (rect, url) = &links[0];
-        assert_eq!(url, "mailto:ops@bigtext.example");
+        assert_eq!(url, "mailto:ops@verilume.example");
         assert_eq!(
             link_at(&links, rect.center()).map(|(_, u)| u.as_str()),
-            Some("mailto:ops@bigtext.example")
+            Some("mailto:ops@verilume.example")
         );
         // The word before the address is not part of its rectangle.
         assert!(link_at(&links, pos2(rect.min.x - 2.0, rect.center().y)).is_none());
@@ -1539,10 +1539,10 @@ mod tests {
     /// rectangle it is clickable across holds the address alone, not the word standing before it.
     #[test]
     fn a_bare_www_address_is_clickable_over_the_scheme_it_lacks() {
-        let links = set("Get it from www.bigtext.example/dl today.", 400.0);
+        let links = set("Get it from www.verilume.example/dl today.", 400.0);
         assert_eq!(links.len(), 1, "{links:?}");
         let (rect, url) = &links[0];
-        assert_eq!(url, "https://www.bigtext.example/dl");
+        assert_eq!(url, "https://www.verilume.example/dl");
         assert!(openable(url), "{url} is a page the system shows");
         assert_eq!(
             link_at(&links, rect.center()).map(|(_, u)| u.as_str()),

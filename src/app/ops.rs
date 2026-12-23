@@ -9,20 +9,20 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use bigtext::csv::Dialect;
-use bigtext::encoding::{Encoding, LineEnding};
-use bigtext::file::{self, Source};
-use bigtext::index::LineIndex;
-use bigtext::jobs::{self, human_bytes, CancelToken, Progress};
-use bigtext::replace::{self, Collected, ReplaceStats, Template};
-use bigtext::save::{self, SaveError, Transform};
-use bigtext::search::Matcher;
-use bigtext::text::Batch;
-use bigtext::witness::Stale;
+use verilume::csv::Dialect;
+use verilume::encoding::{Encoding, LineEnding};
+use verilume::file::{self, Source};
+use verilume::index::LineIndex;
+use verilume::jobs::{self, human_bytes, CancelToken, Progress};
+use verilume::replace::{self, Collected, ReplaceStats, Template};
+use verilume::save::{self, SaveError, Transform};
+use verilume::search::Matcher;
+use verilume::text::Batch;
+use verilume::witness::Stale;
 
 use super::document::{Banner, DocState, FileStamp};
 use super::i18n::{tr, trf};
-use super::{open_worker, same_path, BigTextApp, Confirm, ConfirmAction, Msg, Opened};
+use super::{open_worker, same_path, Confirm, ConfirmAction, Msg, Opened, VerilumeApp};
 
 /// Replacements up to the limit of File → Save options are applied as undoable piece-table edits.
 /// This is the limit a first start uses and the one the setting goes back to.
@@ -46,7 +46,7 @@ pub struct PreviewJob {
     seq: u64,
     doc: u64,
     version: u64,
-    query: bigtext::search::Query,
+    query: verilume::search::Query,
     with: String,
     /// Whether the row asked for the case of each match to be kept, which is part of the answer the
     /// preview shows, so a preview taken without it is stale once the box is ticked.
@@ -76,7 +76,7 @@ pub enum WriteSpec {
     },
     Csv {
         dialect: Dialect,
-        rewrite: bigtext::csv::Rewrite,
+        rewrite: verilume::csv::Rewrite,
     },
     /// Delete the lines a filter shows (or, with `keep`, all the others).
     Lines {
@@ -85,23 +85,23 @@ pub enum WriteSpec {
     },
     /// A text operation over a range too large to change in memory.
     TextOp {
-        op: bigtext::textops::Op,
+        op: verilume::textops::Op,
         range: std::ops::Range<u64>,
     },
     /// The affixes on the lines of a range too large to change in memory.
     Affix {
-        spec: bigtext::textops::AffixSpec,
+        spec: verilume::textops::AffixSpec,
         range: std::ops::Range<u64>,
     },
     /// A column filled from a line to the end of the file.
     ColumnEdit {
         from: u64,
         cells: (u32, u32),
-        gen: bigtext::column_edit::ColumnGen,
+        gen: verilume::column_edit::ColumnGen,
     },
     /// The lines sorted on disk.
     Sort {
-        spec: bigtext::extsort::SortSpec,
+        spec: verilume::extsort::SortSpec,
         eol: Vec<u8>,
     },
 }
@@ -116,10 +116,10 @@ pub enum WriteKind {
     /// Saved in another encoding.
     Transcode(Encoding),
     /// A CSV table was rewritten (sorted, columns moved).
-    Csv(bigtext::csv::Rewrite),
+    Csv(verilume::csv::Rewrite),
     /// Lines were deleted.
     Lines,
-    TextOp(bigtext::textops::Op),
+    TextOp(verilume::textops::Op),
     Affix,
     ColumnEdit,
     Sort,
@@ -226,7 +226,7 @@ fn save_spec(d: &super::document::Document, encoding: Option<(Encoding, bool)>) 
 /// file is the save dialog's question to ask, and a file that is gone is one saving brings back.
 ///
 /// An unedited piece of the buffer is an offset into the opened file rather than a copy of it, so a
-/// write here replaces bytes this process never read: see [`bigtext::witness`].
+/// write here replaces bytes this process never read: see [`verilume::witness`].
 fn stale_write(d: &super::document::Document, target: &Path) -> Option<Stale> {
     if !d.path.as_deref().is_some_and(|p| same_path(p, target)) {
         return None;
@@ -255,7 +255,7 @@ pub struct ReplaceEvery {
     pub tabs: usize,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn save(&mut self, save_as: bool) {
         self.save_with(save_as, None);
     }
@@ -277,7 +277,7 @@ impl BigTextApp {
                 let name = d
                     .unpacked_from
                     .as_deref()
-                    .map(bigtext::decompress::inner_name)
+                    .map(verilume::decompress::inner_name)
                     .unwrap_or_else(|| d.title.clone());
                 let mut dlg = crate::app::native_dialog::file()
                     .set_title(super::i18n::tr("Save As"))
@@ -438,7 +438,7 @@ impl BigTextApp {
                     .parent()
                     .map(std::path::Path::to_path_buf)
                     .unwrap_or_default();
-                if let Some(free) = bigtext::sysinfo::free_space(&dir) {
+                if let Some(free) = verilume::sysinfo::free_space(&dir) {
                     if need > free {
                         let resume = super::Resume::Write {
                             doc: id,
@@ -565,7 +565,7 @@ impl BigTextApp {
                         WriteKind::Transcode(enc) => Some(enc),
                         _ => None,
                     },
-                    bigtext::file::OpenMode::Auto,
+                    verilume::file::OpenMode::Auto,
                 )
                 .map_err(|e| {
                     (
@@ -575,7 +575,7 @@ impl BigTextApp {
                 }),
                 Err(e) => {
                     let reopened = match &original {
-                        Some(p) => open_worker(p, None, bigtext::file::OpenMode::Auto),
+                        Some(p) => open_worker(p, None, verilume::file::OpenMode::Auto),
                         None => Err("no original file".into()),
                     };
                     Err((e, reopened))
@@ -613,7 +613,7 @@ impl BigTextApp {
                     d.unpacked_from = None;
                     if let Some(temp) = d.path.clone() {
                         jobs::spawn("remove-unpacked", move || {
-                            bigtext::decompress::remove_temp(&temp)
+                            verilume::decompress::remove_temp(&temp)
                         });
                     }
                 }
@@ -655,14 +655,14 @@ impl BigTextApp {
                     WriteKind::Save if quick => trf("Saved {size}.", &[("size", &human_bytes(d.buf.len()))]),
                     WriteKind::Save => trf("Saved {size} in {secs}s.", &[("size", &human_bytes(d.buf.len())), ("secs", &format!("{secs:.2}"))]),
                     WriteKind::Csv(rw) => {
-                        if matches!(rw, bigtext::csv::Rewrite::Derive { .. }) {
+                        if matches!(rw, verilume::csv::Rewrite::Derive { .. }) {
                             d.table_state.keep_layout();
                         }
-                        if let bigtext::csv::Rewrite::Swap(a, b) = rw {
+                        if let verilume::csv::Rewrite::Swap(a, b) = rw {
                             d.table_state.columns_swapped(*a, *b);
                         }
                         // A column's replace counts the cells it changed, not the lines it copied.
-                        if matches!(rw, bigtext::csv::Rewrite::ReplaceColumn { .. }) {
+                        if matches!(rw, verilume::csv::Rewrite::ReplaceColumn { .. }) {
                             super::i18n::trf("Replaced in {n} cells; wrote {size} in {secs}s.", &[("n", &f.stats.count.to_string()), ("size", &human_bytes(f.stats.bytes_out)), ("secs", &format!("{secs:.2}"))])
                         } else {
                             super::i18n::trf("Rewrote all {n} lines; wrote {size} in {secs}s.", &[("n", &f.stats.count.to_string()), ("size", &human_bytes(f.stats.bytes_out)), ("secs", &format!("{secs:.2}"))])
@@ -709,7 +709,7 @@ impl BigTextApp {
                     Ok(()) => {}
                     // Text that is all typed (an untitled document) needs no file: it stays
                     // editable, so the user can save it somewhere else.
-                    Err(_) if d.buf.pieces().all(|p| p.buf == bigtext::text::Buf::Add) => {
+                    Err(_) if d.buf.pieces().all(|p| p.buf == verilume::text::Buf::Add) => {
                         d.state = DocState::Ready;
                     }
                     Err(e) => d.state = DocState::Failed(format!("{msg}\n{e}")),
@@ -786,7 +786,7 @@ impl BigTextApp {
         let d = &mut self.docs[self.active];
         let (s, e) = d.selection();
         let is_match =
-            s != e && bigtext::search::matches_in_view(&d.buf, &m, s..e, 64).contains(&(s, e));
+            s != e && verilume::search::matches_in_view(&d.buf, &m, s..e, 64).contains(&(s, e));
         if is_match && d.editable() {
             let snap = d.buf.snapshot();
             let bytes = tpl.expand(&snap, &m, s, e);
@@ -1268,7 +1268,7 @@ mod tests {
         path: &std::path::Path,
         range: std::ops::Range<usize>,
         edit: &str,
-    ) -> (u64, BigTextApp) {
+    ) -> (u64, VerilumeApp) {
         let mut app = crate::app::test_app();
         let o = open_worker(path, None, file::OpenMode::Auto).unwrap();
         let mut d = Document::loading(5, o.path.clone());
@@ -1306,7 +1306,7 @@ mod tests {
     }
 
     /// Waits for the document's write to end.
-    fn finish_write(app: &mut BigTextApp, id: u64) {
+    fn finish_write(app: &mut VerilumeApp, id: u64) {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             app.poll_messages();
@@ -1368,7 +1368,7 @@ mod tests {
     }
 
     /// An app whose document is "one two one" with Replace "one" → `with` filled in.
-    fn preview_app(with: &str) -> BigTextApp {
+    fn preview_app(with: &str) -> VerilumeApp {
         let mut app = crate::app::test_app();
         let d = &mut app.docs[app.active];
         d.edit(0..0, b"one two one\n", EditKind::Other);
@@ -1377,12 +1377,12 @@ mod tests {
         app
     }
 
-    fn preview_token(app: &BigTextApp) -> CancelToken {
+    fn preview_token(app: &VerilumeApp) -> CancelToken {
         app.preview_job.as_ref().unwrap().cancel.clone()
     }
 
     /// Polls for 200 ms, and until no preview is running.
-    fn settle_previews(app: &mut BigTextApp) {
+    fn settle_previews(app: &mut VerilumeApp) {
         let start = Instant::now();
         while start.elapsed() < Duration::from_millis(200)
             || (app.preview_job.is_some() && start.elapsed() < Duration::from_secs(30))

@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use egui::{Align, CursorIcon, Layout, RichText};
 
-use bigtext::encoding::{Encoding, LineEnding};
-use bigtext::file;
-use bigtext::jobs::human_bytes;
+use verilume::encoding::{Encoding, LineEnding};
+use verilume::file;
+use verilume::jobs::human_bytes;
 
 use super::commands::Cmd;
 use super::i18n::{tr, trf};
-use super::{filter_panel, follow_id, marks, BigTextApp};
+use super::{filter_panel, follow_id, marks, VerilumeApp};
 
 /// How the status bar was laid out last frame (the self-test reads it too).
 #[derive(Default)]
@@ -124,7 +124,7 @@ impl StatusFields {
 /// Whether a file mixes lone CRs into LF line breaks, so that a conversion can turn them into
 /// line breaks too.
 pub(crate) fn lone_cr_applies(d: &super::document::Document) -> bool {
-    d.line_ending == LineEnding::Mixed && d.buf.codec.nl == bigtext::encoding::NlByte::Lf
+    d.line_ending == LineEnding::Mixed && d.buf.codec.nl == verilume::encoding::NlByte::Lf
 }
 
 /// What a click in the status bar asks for, done once the bar is drawn.
@@ -174,8 +174,8 @@ fn crumb(
         .iter()
         .map(|(s, _)| {
             short(match s {
-                bigtext::json::Step::Key(k) => k.clone(),
-                bigtext::json::Step::Index(i) => format!("[{i}]"),
+                verilume::json::Step::Key(k) => k.clone(),
+                verilume::json::Step::Index(i) => format!("[{i}]"),
             })
         })
         .collect();
@@ -233,7 +233,7 @@ fn field_menu(
         .on_hover_text(tip);
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
         let ids = self.caret_ids();
         let delta = self.caret_time_delta();
@@ -259,7 +259,13 @@ impl BigTextApp {
                     let col = match d.buf.line_start(line) {
                         Some((ls, true)) if caret >= ls && caret - ls <= 128 * 1024 => {
                             let b = d.buf.read(ls..caret);
-                            b.map(|b| format!("{}", bigtext::text::rows::cell_width(&d.buf.codec, &b, ls) + 1)).unwrap_or_else(|| "…".into())
+                            b.map(|b| {
+                                format!(
+                                    "{}",
+                                    verilume::text::rows::cell_width(&d.buf.codec, &b, ls) + 1
+                                )
+                            })
+                            .unwrap_or_else(|| "…".into())
                         }
                         Some((ls, _)) if caret >= ls => format!("~{}", caret - ls + 1),
                         _ => "?".into(),
@@ -270,7 +276,8 @@ impl BigTextApp {
                     }
                     if let Some(ms) = delta.filter(|_| fields.dt) {
                         ui.separator();
-                        ui.label(format!("Δ {}", bigtext::timestamp::format_delta(ms))).on_hover_text(tr("Time since the previous line with a timestamp"));
+                        ui.label(format!("Δ {}", verilume::timestamp::format_delta(ms)))
+                            .on_hover_text(tr("Time since the previous line with a timestamp"));
                     }
                     if !d.view.extra.is_empty() {
                         ui.separator();
@@ -304,7 +311,11 @@ impl BigTextApp {
                         ui.label(text);
                         if let Some(ms) = d.selection_time_delta().filter(|_| fields.dt) {
                             ui.separator();
-                            ui.label(format!("Δt {}", bigtext::timestamp::format_delta(ms))).on_hover_text(tr("Time between the timestamps of the first and last selected lines"));
+                            ui.label(format!("Δt {}", verilume::timestamp::format_delta(ms)))
+                                .on_hover_text(tr(
+                                    "Time between the timestamps of the first and last selected \
+                                     lines",
+                                ));
                         }
                     }
                     if let Some(b) = d.view.block {
@@ -486,7 +497,7 @@ impl BigTextApp {
             right_fixed_w,
         };
         if let Some(t) = &self.announcement {
-            crate::view::a11y::live_region(ui.ctx(), egui::Id::new("bigtext-announcement"), t);
+            crate::view::a11y::live_region(ui.ctx(), egui::Id::new("verilume-announcement"), t);
         }
         bar.response.context_menu(|ui| {
             if let Some(f) = fields.menu(ui) {

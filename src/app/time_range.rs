@@ -1,12 +1,12 @@
 //! A time range (the search bar's Time button): Filter, Find All and the level bar then read only
 //! the lines between two times, found with two binary searches instead of a full pass.
 
-use bigtext::jobs::{self, CancelToken};
-use bigtext::loglevel::Levels;
-use bigtext::timestamp::{self, Stamp};
+use verilume::jobs::{self, CancelToken};
+use verilume::loglevel::Levels;
+use verilume::timestamp::{self, Stamp};
 
 use super::i18n::{tr, trf};
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// What to do once the range's lines are found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +62,7 @@ fn parse(t: &str) -> Result<Option<Stamp>, String> {
         .ok_or_else(|| trf("Not a time: {text}", &[("text", t)]))
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// The bytes of the time range for the active document; when they are not known yet, starts
     /// finding them and runs `after` then.
     pub(crate) fn time_window(&mut self, after: After) -> Window {

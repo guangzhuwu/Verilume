@@ -1,17 +1,17 @@
 //! Share safely (File menu): the selection, or the whole document, with secrets and personal data
-//! hidden ([`bigtext::redact`]). The preview shows the first lines exactly as they will be written
+//! hidden ([`verilume::redact`]). The preview shows the first lines exactly as they will be written
 //! (the same salt makes the same labels); then copy it (up to 4 MB) or save it to a file (any
 //! size, streamed on a worker).
 
 use std::io::Write;
 
-use bigtext::jobs::{human_bytes, CancelToken};
-use bigtext::redact::{self, Options, Redactor, KINDS};
+use verilume::jobs::{human_bytes, CancelToken};
+use verilume::redact::{self, Options, Redactor, KINDS};
 
 use super::filter_panel::file_name;
 use super::i18n::{tr, trf};
 use super::tasks;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Bytes read for the preview.
 const PREVIEW_BYTES: u64 = 256 * 1024;
@@ -50,7 +50,7 @@ fn shared_name(name: &str) -> String {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_share(&mut self) {
         if !self.docs.get(self.active).is_some_and(|d| d.is_ready()) {
             return;

@@ -8,14 +8,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bigtext::encoding::{Codec, Encoding, NlByte};
-use bigtext::file::{OpenMode, Source};
-use bigtext::index::LineIndex;
-use bigtext::loglevel::{Level, Levels};
-use bigtext::search::Query;
-use bigtext::settings_file::{query_from, saved_searches, SavedSearch};
-use bigtext::text::{Buf, TextBuf};
-use bigtext::update::Version;
+use verilume::encoding::{Codec, Encoding, NlByte};
+use verilume::file::{OpenMode, Source};
+use verilume::index::LineIndex;
+use verilume::loglevel::{Level, Levels};
+use verilume::search::Query;
+use verilume::settings_file::{query_from, saved_searches, SavedSearch};
+use verilume::text::{Buf, TextBuf};
+use verilume::update::Version;
 
 use super::alerts::{self, AlertsUi};
 use super::commands::{key_from_string, key_to_string, Cmd};
@@ -296,7 +296,7 @@ fn text_but_old_ini(text: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 // What this version does with them.
 
-/// The theme shown after reading `p`, as `BigTextApp::restore_look` picks it (`None`: the
+/// The theme shown after reading `p`, as `VerilumeApp::restore_look` picks it (`None`: the
 /// system's dark or light mode, also when the file names no theme).
 fn shown_theme(p: &Persisted) -> Option<Theme> {
     if p.theme_system == Some(true) {
@@ -399,7 +399,7 @@ fn assert_first_save_keeps(p: &Persisted, old: &str, old_ini: bool) {
     assert_same(p, &extras::parse(&new));
 }
 
-/// The values go into the app on start and come back out on its first save (`BigTextApp::new`,
+/// The values go into the app on start and come back out on its first save (`VerilumeApp::new`,
 /// `persisted`) through conversions that must not drop them.
 fn assert_app_keeps(p: &Persisted) {
     for (id, k) in &p.keys {
@@ -429,7 +429,7 @@ fn assert_app_keeps(p: &Persisted) {
         assert_eq!(f.clamp(6.0, 72.0), f);
     }
     if let Some((n, _)) = p.filter_ctx {
-        assert!(n <= bigtext::filter::CONTEXT_MAX);
+        assert!(n <= verilume::filter::CONTEXT_MAX);
     }
     // A threshold read from a file sits inside the bounds the menu gives it, which is the
     // clamp on the reading side holding to it.
@@ -452,7 +452,7 @@ fn assert_app_keeps(p: &Persisted) {
     }
 }
 
-/// `bigtext-cli filter --saved NAME` finds the saved searches in the file too.
+/// `verilume-cli filter --saved NAME` finds the saved searches in the file too.
 fn assert_cli_reads_saved(text: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.txt");
@@ -579,7 +579,7 @@ fn state_0_2_0() {
     assert_eq!(shown_theme(&p), Some(Theme::Light));
     assert_eq!((p.backup_on_save, p.syntax), (Some(true), Some(true)));
     assert_eq!(p.update_check, Some(false));
-    // Turning the check off before BigText asked is an answer: it stays off, unasked.
+    // Turning the check off before Verilume asked is an answer: it stays off, unasked.
     assert_eq!(update_after(&p), (true, false));
     assert_eq!(p.skip_version.as_deref(), Some("0.2.1"));
     assert_eq!(p.update_checked, Some(1_793_093_400));
@@ -596,7 +596,7 @@ fn state_0_3_0() {
     assert_eq!(p.font_size, Some(13.5));
     assert_eq!(shown_theme(&p), Some(Theme::Dark));
     assert_eq!((p.backup_on_save, p.syntax), (Some(false), Some(false)));
-    // Left on (the old default) is not an answer: BigText asks (by design, `UpdateUi::restore`).
+    // Left on (the old default) is not an answer: Verilume asks (by design, `UpdateUi::restore`).
     assert_eq!(p.update_check, Some(true));
     assert_eq!(update_after(&p), (false, false));
     assert_eq!(p.skip_version.as_deref(), Some("0.3.1"));

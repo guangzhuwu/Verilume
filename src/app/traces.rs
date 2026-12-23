@@ -1,5 +1,5 @@
 //! Search → Trace waterfall…: the traces of an OpenTelemetry, Jaeger or Zipkin export (or of
-//! JSON log lines with span ids and durations, see [`bigtext::trace`]) as a list, and the chosen
+//! JSON log lines with span ids and durations, see [`verilume::trace`]) as a list, and the chosen
 //! one as a waterfall: each span under its parent with a bar for when it ran. A click on a span
 //! goes to its record; ▸ folds the spans under it.
 
@@ -7,12 +7,12 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::trace::{self, Row, Sort, Traces, NO_OFFSET};
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::trace::{self, Row, Sort, Traces, NO_OFFSET};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// What the background reading ends with: the traces (`None` when cancelled) or an error.
 type Outcome = Result<Option<Traces>, String>;
@@ -146,7 +146,7 @@ fn service_color(service: u32, dark: bool) -> egui::Color32 {
     egui::Color32::from_rgb(r, g, b)
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Opens the window and reads the active document's spans, unless they were read from this
     /// version already; the trace on the caret's line is chosen.
     pub(crate) fn open_traces(&mut self) {
@@ -390,7 +390,11 @@ impl BigTextApp {
                     );
                 }
                 if data.traces.is_empty() {
-                    ui.label(tr("No spans found. BigText reads OpenTelemetry (OTLP JSON), Jaeger and Zipkin JSON exports, and JSON log lines with a trace id, a span id and a duration or an end time."));
+                    ui.label(tr(
+                        "No spans found. Verilume reads OpenTelemetry (OTLP JSON), Jaeger and \
+                         Zipkin JSON exports, and JSON log lines with a trace id, a span id and a \
+                         duration or an end time.",
+                    ));
                     return;
                 }
                 // The list of traces.

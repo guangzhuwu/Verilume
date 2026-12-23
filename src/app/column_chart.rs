@@ -5,14 +5,14 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::csv::{Cond, CondOp};
-use bigtext::csv_chart::{self, ChartKind, ColumnChart};
-use bigtext::jobs::{self, CancelToken, Progress};
+use verilume::csv::{Cond, CondOp};
+use verilume::csv_chart::{self, ChartKind, ColumnChart};
+use verilume::jobs::{self, CancelToken, Progress};
 
 use super::csv_tools::CondDialog;
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Default)]
 pub struct ChartData {
@@ -41,7 +41,7 @@ pub struct ChartUi {
     pub open: bool,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn start_column_chart(&mut self, col: usize) {
         let name = self
             .column_names_of(self.active)
@@ -87,7 +87,7 @@ impl BigTextApp {
             let mut g = data.lock().unwrap();
             match r {
                 Ok(c) => g.chart = Some(c),
-                Err(bigtext::csv::ScanEnd::Cancelled) => {}
+                Err(verilume::csv::ScanEnd::Cancelled) => {}
                 Err(_) => g.error = Some(tr("Could not read the document.").into()),
             }
             g.done = true;

@@ -11,7 +11,7 @@ use sha2::{Digest, Sha224, Sha256, Sha384, Sha512};
 
 use super::document::Banner;
 use super::i18n::tr;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// The largest selection hashed on the UI thread: SHA-256 runs at a few hundred MB/s, so this
 /// stays a held breath rather than a frozen window. Bigger inputs want the whole-file digest
@@ -48,7 +48,7 @@ pub fn digests(b: &[u8]) -> [String; 4] {
     ]
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_hash(&mut self) {
         let Some(d) = self.docs.get(self.active) else {
             return;

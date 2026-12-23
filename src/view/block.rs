@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use bigtext::text::rows::{self, Pending, Row};
+use verilume::text::rows::{self, Pending, Row};
 
 use crate::app::document::Document;
 
@@ -88,7 +88,7 @@ fn parts(doc: &Document, b: &Block, rows: &[Row]) -> Result<Vec<Range<u64>>, Pen
 /// The block's text, one line per row (for the clipboard).
 pub fn block_text(doc: &Document, b: &Block) -> Option<String> {
     let rows = block_rows(doc, b).ok()?;
-    let eol = if doc.line_ending == bigtext::encoding::LineEnding::CrLf {
+    let eol = if doc.line_ending == verilume::encoding::LineEnding::CrLf {
         "\r\n"
     } else {
         "\n"

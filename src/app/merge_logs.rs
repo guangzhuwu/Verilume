@@ -7,15 +7,15 @@ use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bigtext::encoding::Codec;
-use bigtext::jobs::{human_bytes, CancelToken, Progress};
-use bigtext::merge::{self, Input};
-use bigtext::search::{Matcher, Query};
+use verilume::encoding::Codec;
+use verilume::jobs::{human_bytes, CancelToken, Progress};
+use verilume::merge::{self, Input};
+use verilume::search::{Matcher, Query};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::BigTextApp;
+use super::VerilumeApp;
 use crate::view::highlight::Lang;
 
 /// Labels longer than this are shortened.
@@ -125,15 +125,15 @@ fn merge_job(
             }))
         }
         Ok(None) => {
-            bigtext::decompress::remove_temp(&target);
+            verilume::decompress::remove_temp(&target);
             TaskOutcome::Cancelled
         }
         Err(e) => {
-            bigtext::decompress::remove_temp(&target);
+            verilume::decompress::remove_temp(&target);
             TaskOutcome::Failed(trf(
                 "Could not merge the logs into {file}: {e}",
                 &[
-                    ("file", &bigtext::file::display_path(&target)),
+                    ("file", &verilume::file::display_path(&target)),
                     ("e", &e.to_string()),
                 ],
             ))
@@ -141,7 +141,7 @@ fn merge_job(
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_merge(&mut self) {
         self.merge.open = true;
         self.merge.picked = self
@@ -172,7 +172,7 @@ impl BigTextApp {
                 label,
             })
             .collect();
-        let target = bigtext::decompress::temp_file("merged.log");
+        let target = verilume::decompress::temp_file("merged.log");
         self.merge.open = false;
         self.spawn_task(tr("Merging logs").into(), move |progress, cancel| {
             merge_job(inputs, target, progress, cancel)

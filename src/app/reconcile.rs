@@ -1,4 +1,4 @@
-//! File → Reconcile a campaign against its ledgers…: the walk of `bigtext ledger LEDGER… --files`,
+//! File → Reconcile a campaign against its ledgers…: the walk of `verilume ledger LEDGER… --files`,
 //! run over the ledgers a campaign left in a folder. A campaign repairs a records file round by round
 //! and writes one ledger per round, so a folder of rounds is more record than a person can hold: what
 //! the rounds signed for and what the file says now are read back from the ledgers instead. Each file
@@ -9,9 +9,9 @@
 
 use std::path::PathBuf;
 
-use bigtext::jobs::{CancelToken, Progress};
-use bigtext::repair::{self, ReconAsk};
-use bigtext::witness::Witness;
+use verilume::jobs::{CancelToken, Progress};
+use verilume::repair::{self, ReconAsk};
+use verilume::witness::Witness;
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
@@ -19,7 +19,7 @@ use super::native_dialog;
 use super::ops::stale_words;
 use super::shell::ShellAction;
 use super::tasks::TaskOutcome;
-use super::{same_path, theme, BigTextApp};
+use super::{same_path, theme, VerilumeApp};
 
 /// How many of a drifted file's findings the row names before it counts the rest, which is the depth a
 /// window reads at: a list of rows is scrolled, so it keeps the few that say what kind of drift it is.
@@ -169,7 +169,7 @@ pub(crate) struct Seen {
     pub(crate) show: Option<egui::Rect>,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Asks for the ledgers and walks them. Split from the picker so a drag, a saved search or a test
     /// can reach the same place.
     pub(crate) fn reconcile_campaign(&mut self) {

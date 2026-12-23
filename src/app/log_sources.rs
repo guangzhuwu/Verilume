@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::logsources::{self as ls, Amount, Container, Host, Pod, Target, Unit};
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::logsources::{self as ls, Amount, Container, Host, Pod, Target, Unit};
 
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// A listing command gives up after this long.
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -417,7 +417,7 @@ fn read_listing(key: &ListKey) -> Listing {
     out
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// File → Open container or service log…
     pub(crate) fn open_log_sources(&mut self) {
         self.log_sources.open = true;
@@ -483,7 +483,7 @@ impl BigTextApp {
             move |progress: &Progress, cancel: &CancelToken| -> TaskOutcome {
                 let mut cmd = cmd;
                 let failed = |path: &std::path::Path, e: String| {
-                    bigtext::decompress::remove_temp(path);
+                    verilume::decompress::remove_temp(path);
                     TaskOutcome::Failed(format!(
                         "{}: {e}",
                         trf("Could not read {name}", &[("name", &title)])
@@ -518,7 +518,7 @@ impl BigTextApp {
                     .and_then(|mut c| c.wait().ok())
                     .and_then(|st| st.code());
                 if cancel.is_cancelled() {
-                    bigtext::decompress::remove_temp(&path);
+                    verilume::decompress::remove_temp(&path);
                     return TaskOutcome::Cancelled;
                 }
                 match copied {

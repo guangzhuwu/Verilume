@@ -13,9 +13,9 @@ use std::path::Path;
 
 use crate::jobs::{CancelToken, Progress};
 
-/// The message of a BigText built without the `parquet` feature.
+/// The message of a Verilume built without the `parquet` feature.
 pub const NOT_BUILT: &str =
-    "This BigText was built without Parquet and Arrow support (the parquet Cargo feature).";
+    "This Verilume was built without Parquet and Arrow support (the parquet Cargo feature).";
 
 /// Whether this build reads the files.
 pub const AVAILABLE: bool = cfg!(feature = "parquet");
@@ -185,7 +185,7 @@ impl Info {
         }
     }
 
-    /// A report for a terminal (`bigtext-cli parquet FILE`).
+    /// A report for a terminal (`verilume-cli parquet FILE`).
     pub fn text(&self, name: &str) -> String {
         use crate::jobs::human_bytes;
         let mut s = format!(

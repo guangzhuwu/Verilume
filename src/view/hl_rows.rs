@@ -9,9 +9,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use bigtext::jobs::CancelToken;
-use bigtext::text::rows::{self, Pending, Row};
-use bigtext::text::TextBuf;
+use verilume::jobs::CancelToken;
+use verilume::text::rows::{self, Pending, Row};
+use verilume::text::TextBuf;
 
 use super::highlight::{self, Lang, State};
 
@@ -237,10 +237,10 @@ pub fn state_at(buf: &TextBuf, lang: Lang, at: u64) -> Result<State, Pending> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bigtext::encoding::Codec;
-    use bigtext::file::{OpenMode, Source};
-    use bigtext::index::LineIndex;
     use std::sync::Arc;
+    use verilume::encoding::Codec;
+    use verilume::file::{OpenMode, Source};
+    use verilume::index::LineIndex;
 
     fn buf(text: &str) -> (tempfile::NamedTempFile, TextBuf) {
         let mut f = tempfile::NamedTempFile::new().unwrap();

@@ -10,13 +10,13 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{self, CancelToken, Throttle};
-use bigtext::search::{self, Matcher, Query, SearchEnd};
-use bigtext::text::TextBuf;
+use verilume::jobs::{self, CancelToken, Throttle};
+use verilume::search::{self, Matcher, Query, SearchEnd};
+use verilume::text::TextBuf;
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// Matches between two checkpoints, at most.
 const MARK_EVERY: u64 = 4096;
@@ -109,7 +109,7 @@ fn number_of(
     number.filter(|_| !cancel.is_cancelled())
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Starts counting the current pattern's matches in the active document, unless a count of
     /// them is there or running, or Find All's complete results give the number.
     pub(super) fn start_match_count(&mut self) {
@@ -303,16 +303,17 @@ impl BigTextApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bigtext::encoding::Codec;
     use std::io::Write;
+    use verilume::encoding::Codec;
 
     fn buf_with(data: &[u8]) -> (tempfile::NamedTempFile, TextBuf) {
         let mut f = tempfile::NamedTempFile::new().unwrap();
         f.write_all(data).unwrap();
         f.flush().unwrap();
-        let src =
-            Arc::new(bigtext::file::Source::open(f.path(), bigtext::file::OpenMode::Auto).unwrap());
-        let idx = bigtext::index::build_blocking(&src, Codec::utf8());
+        let src = Arc::new(
+            verilume::file::Source::open(f.path(), verilume::file::OpenMode::Auto).unwrap(),
+        );
+        let idx = verilume::index::build_blocking(&src, Codec::utf8());
         let mut t = TextBuf::new(src, idx, Codec::utf8());
         t.blocking = true;
         (f, t)

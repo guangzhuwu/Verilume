@@ -8,16 +8,16 @@ use std::io::Write;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use bigtext::encoding::Encoding;
-use bigtext::file;
-use bigtext::jobs::{human_bytes, Progress};
-use bigtext::pipe::{self, Shell};
-use bigtext::text::TextBuf;
+use verilume::encoding::Encoding;
+use verilume::file;
+use verilume::jobs::{human_bytes, Progress};
+use verilume::pipe::{self, Shell};
+use verilume::text::TextBuf;
 
 use super::document::EditKind;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Commands remembered for the window's history.
 pub const HISTORY_MAX: usize = 30;
@@ -170,7 +170,7 @@ pub fn expand(
         .replace("{selection}", selection)
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_run_command(&mut self) {
         let ui = &mut self.run_cmd;
         ui.open = true;
@@ -308,7 +308,7 @@ impl BigTextApp {
         let (snap, doc, version, codec) = (d.buf.snapshot(), d.id, d.version, d.buf.codec);
         let label = trf("Running {cmd}", &[("cmd", &short(&command))]);
         self.spawn_task(label, move |progress: &Progress, cancel| {
-            let path = bigtext::decompress::temp_file("output.txt");
+            let path = verilume::decompress::temp_file("output.txt");
             let file = path
                 .parent()
                 .map(std::fs::create_dir_all)
@@ -345,7 +345,7 @@ impl BigTextApp {
                         // A replacement's file is no longer needed once it is in hand; a tab is
                         // to be opened from it, so that one is left to the frame.
                         if landing == RunOutput::Replace {
-                            bigtext::decompress::remove_temp(&path);
+                            verilume::decompress::remove_temp(&path);
                         }
                     }
                     TaskOutcome::Command(Box::new(CommandOutput {
@@ -362,7 +362,7 @@ impl BigTextApp {
                 }
                 Err(e) => {
                     drop(file);
-                    bigtext::decompress::remove_temp(&path);
+                    verilume::decompress::remove_temp(&path);
                     if e.kind() == std::io::ErrorKind::Interrupted {
                         TaskOutcome::Cancelled
                     } else {
@@ -379,7 +379,7 @@ impl BigTextApp {
     pub(super) fn on_command_output(&mut self, o: CommandOutput) {
         let code = o.code.map(|c| c.to_string()).unwrap_or_else(|| "?".into());
         if o.code != Some(0) {
-            bigtext::decompress::remove_temp(&o.path);
+            verilume::decompress::remove_temp(&o.path);
             let err = o.stderr.trim();
             let mut msg = trf(
                 "“{cmd}” exited with {code}; nothing was changed.",
@@ -395,7 +395,7 @@ impl BigTextApp {
         let size = std::fs::metadata(&o.path).map(|m| m.len()).unwrap_or(0);
         match o.output {
             RunOutput::ExitCode => {
-                bigtext::decompress::remove_temp(&o.path);
+                verilume::decompress::remove_temp(&o.path);
                 self.notify(
                     trf(
                         "“{cmd}” exited with {code} and wrote {size}.",

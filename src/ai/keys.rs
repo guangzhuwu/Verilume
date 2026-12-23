@@ -14,7 +14,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use super::Preset;
 
 /// The name keys are stored under in the keychain.
-pub const SERVICE: &str = "BigText AI";
+pub const SERVICE: &str = "Verilume AI";
 
 /// The generic variable read for any provider when its own is not set.
 pub const ENV_ANY: &str = "BIGTEXT_AI_KEY";
@@ -57,7 +57,7 @@ pub enum Kind {
     File(PathBuf),
 }
 
-/// The keys of this copy of BigText.
+/// The keys of this copy of Verilume.
 #[derive(Clone, Debug)]
 pub struct KeyStore {
     pub kind: Kind,
@@ -394,7 +394,7 @@ mod os {
 
     pub fn set(account: &str, key: &str) -> Result<(), String> {
         let mut t = target(account);
-        let mut user = wide("BigText");
+        let mut user = wide("Verilume");
         let mut blob = key.as_bytes().to_vec();
         let c = CREDENTIALW {
             Flags: 0,
@@ -704,7 +704,7 @@ mod tests {
             kind: Kind::Keychain,
             passphrase: None,
         };
-        let acct = "bigtext-test-account";
+        let acct = "verilume-test-account";
         s.set(acct, "sk-test-keychain").unwrap();
         assert_eq!(s.get(acct).unwrap().as_deref(), Some("sk-test-keychain"));
         s.delete(acct).unwrap();

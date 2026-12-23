@@ -1,14 +1,14 @@
 //! Brings the window to the front on Wayland with the activation token of a later launch.
 //!
 //! Wayland lets a window come forward only with a token the desktop gave to what the user
-//! clicked: a file manager passes it to the BigText it starts, which hands it over with the
+//! clicked: a file manager passes it to the Verilume it starts, which hands it over with the
 //! file (see `instance`). winit cannot use such a token on a window that is already open, and
 //! a minimized window draws no frames, so this is called from the thread that takes the files.
 
 #[cfg(target_os = "linux")]
 pub use wayland::Raiser;
 
-/// The other systems raise the window in `BigTextApp::logic`.
+/// The other systems raise the window in `VerilumeApp::logic`.
 #[cfg(not(target_os = "linux"))]
 #[derive(Clone, Default)]
 pub struct Raiser(());

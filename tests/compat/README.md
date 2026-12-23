@@ -5,7 +5,7 @@ them must still be read right by the current code, and its first save must keep 
 None of these formats has a version field (only the journal's `bigtext-journal 1` header), so
 the tests in `src/app/compat_tests.rs` are the only guard:
 
-    cargo test --bin bigtext compat_tests
+    cargo test --bin verilume compat_tests
 
 A fixture exists only for a release whose writer output changed. The files have no comment
 lines, so that they stay exactly what the writer produced; this page says where each came from.
@@ -45,7 +45,7 @@ the FNV-1a of the header line. The tab lines from v0.4.0 on and `session/v0.4.0.
 U+001F before the archive's file name. The `.add` files are the typed bytes, as written.
 
 Every fixture was then read by its own release's parser and written back by that release's
-writer (`git archive <tag>`, a small test appended to the module, `cargo test --bin bigtext`),
+writer (`git archive <tag>`, a small test appended to the module, `cargo test --bin verilume`),
 and came out byte for byte the same; a newer fixture fed to an older release does not.
 
 ## Found by these tests

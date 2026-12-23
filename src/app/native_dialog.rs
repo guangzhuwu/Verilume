@@ -1,8 +1,8 @@
-//! The system's file dialogs (rfd), owned by BigText's window.
+//! The system's file dialogs (rfd), owned by Verilume's window.
 //!
-//! A dialog without an owner is a window of its own: a click on BigText put it behind, while
-//! BigText waited for it and looked hung (discussion #20). An owned dialog stays in front of
-//! BigText, and BigText's window stays out of the way until it is closed.
+//! A dialog without an owner is a window of its own: a click on Verilume put it behind, while
+//! Verilume waited for it and looked hung (discussion #20). An owned dialog stays in front of
+//! Verilume, and Verilume's window stays out of the way until it is closed.
 
 use std::cell::RefCell;
 
@@ -22,7 +22,7 @@ pub fn remember(frame: &eframe::Frame) {
     });
 }
 
-/// A file dialog owned by BigText's window (on another thread, or before the first frame, one
+/// A file dialog owned by Verilume's window (on another thread, or before the first frame, one
 /// of its own, as before).
 pub fn file() -> rfd::FileDialog {
     OWNED.with(|o| o.borrow().clone()).unwrap_or_default()

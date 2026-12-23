@@ -1,4 +1,4 @@
-//! BigText's tools for scripts, without a window: `bigtext-cli COMMAND …` (or `bigtext --COMMAND
+//! Verilume's tools for scripts, without a window: `verilume-cli COMMAND …` (or `verilume --COMMAND
 //! …`). They stream like the editor does, so they work on files of any size.
 //!
 //! Exit codes: 0 done (for the commands that search: something was found), 1 nothing found
@@ -26,7 +26,7 @@ use crate::timestamp;
 use crate::witness::{Stale, Witness};
 
 pub const USAGE: &str = "\
-bigtext-cli: BigText's tools for scripts (bigtext --COMMAND works too)
+verilume-cli: Verilume's tools for scripts (verilume --COMMAND works too)
 COMMAND --help (or -h) prints only that command's part of this help;
 --version (or -V) prints the version.
 
@@ -112,7 +112,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         as JSON); with --rows, its rows as CSV (nested values as text), or
         with --jsonl as JSON Lines (nesting kept), only the --columns asked
         for, in their order, and at most --head N rows. Exit code 2 when the
-        file is damaged or BigText was built without the parquet feature.
+        file is damaged or Verilume was built without the parquet feature.
   patterns FILE [--top N] [--rare] [-o OUT]
         The log's message templates (numbers, ids, IPs and paths replaced by
         <n>, <hex>, <ip>, <path>) with how many lines each has, as CSV, most
@@ -270,9 +270,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         a name says so on stderr, since what it answered is then a part of the
         folder. Exit code 1 when nothing is a copy of anything.
   saved [--settings FILE]
-        The searches saved in BigText (the search bar's star menu);
+        The searches saved in Verilume (the search bar's star menu);
         filter, count and grep --saved NAME run one. Exit code 1 when there
-        are none, 2 when FILE is not a BigText settings file.
+        are none, 2 when FILE is not a Verilume settings file.
   --json on filter, levels, grep, count, stats, replace (with -o or
     --in-place), repair, ledger, saved, keydiff and csv stats gives one JSON
     record per line ({file, line, offset, text, context}; replace --in-place
@@ -676,7 +676,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
   ask FILE QUESTION... [--plan] [--json] [--provider ID] [--model M]
           [--url URL] [--workspace ID] [--steps N] [--settings FILE]
         Asks the AI provider set up in the app (AI -> AI settings) about the
-        file, as Ask BigText does: the model plans BigText's steps, which run
+        file, as Ask Verilume does: the model plans Verilume's steps, which run
         here, and gets only the file's profile and the steps' short results
         (secrets hidden as the settings say). Prints each step on stderr and
         the answer; --plan only prints the first step planned, without running
@@ -784,7 +784,7 @@ pub fn commands() -> &'static [&'static str] {
 }
 
 /// Whether `arg` starts a command of the windowed program: `--filter`. A bare `filter` is a
-/// file name there, so a file named like a command opens; `bigtext-cli` takes both forms.
+/// file name there, so a file named like a command opens; `verilume-cli` takes both forms.
 pub fn is_command(arg: &str) -> bool {
     arg.strip_prefix("--")
         .is_some_and(|name| COMMANDS.contains(&name))
@@ -2207,7 +2207,7 @@ fn cmd_sqldump(args: &[String], out: &mut dyn Write) -> Res<i32> {
                     Some(i) => which.push(i),
                     None => {
                         return fail(format!(
-                            "no table {n} in {file} (bigtext-cli sqldump {file} tables lists them)"
+                            "no table {n} in {file} (verilume-cli sqldump {file} tables lists them)"
                         ))
                     }
                 }
@@ -2233,7 +2233,7 @@ fn cmd_sqldump(args: &[String], out: &mut dyn Write) -> Res<i32> {
         ("rows", Some(name)) => {
             let Some(t) = dump.find(name) else {
                 return fail(format!(
-                    "no table {name} in {file} (bigtext-cli sqldump {file} tables lists them)"
+                    "no table {name} in {file} (verilume-cli sqldump {file} tables lists them)"
                 ));
             };
             use crate::sqldump::rows::{self, RowFormat};
@@ -2350,7 +2350,7 @@ fn cmd_sqlite(args: &[String], out: &mut dyn Write) -> Res<i32> {
         ("rows", Some(name)) => {
             let Some(o) = db.find(name)? else {
                 return fail(format!(
-                    "no table {name} in {file} (bigtext-cli sqlite {file} tables lists them)"
+                    "no table {name} in {file} (verilume-cli sqlite {file} tables lists them)"
                 ));
             };
             if !o.browsable() {
@@ -2793,7 +2793,7 @@ fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
             if gr.capped {
                 writeln!(
                     err,
-                    "bigtext csv group: only the first {} values are counted, so the rest of the \
+                    "verilume csv group: only the first {} values are counted, so the rest of the \
                      column's values are missing from the output",
                     csv::GROUPS_MAX
                 )?;
@@ -2822,7 +2822,7 @@ fn cmd_csv(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
             if cells == 0 {
                 let _ = writeln!(
                     err,
-                    "bigtext csv replace: no value of {name} matched {pattern}"
+                    "verilume csv replace: no value of {name} matched {pattern}"
                 );
             }
             Ok(if cells > 0 { 0 } else { 1 })
@@ -3671,7 +3671,7 @@ fn cmd_rename(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
     if stuck > 0 && (a.flag(&["-q"]) || a.flag(&["--csv"])) {
         let _ = writeln!(
             err,
-            "bigtext rename: {} of these {} names could not be moved as the rule reads them",
+            "verilume rename: {} of these {} names could not be moved as the rule reads them",
             stuck,
             files.len()
         );
@@ -3818,14 +3818,14 @@ fn cmd_dupes(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i
     if r.capped {
         let _ = writeln!(
             err,
-            "bigtext dupes: the folder holds more copies than {} groups it lists",
+            "verilume dupes: the folder holds more copies than {} groups it lists",
             r.groups.len()
         );
     }
     if r.too_deep > 0 {
         let _ = writeln!(
             err,
-            "bigtext dupes: {} {} deeper than the walk go{} and stay{} uncounted",
+            "verilume dupes: {} {} deeper than the walk go{} and stay{} uncounted",
             r.too_deep,
             if r.too_deep == 1 {
                 "folder is"
@@ -3840,7 +3840,7 @@ fn cmd_dupes(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i
         let (what, why) = &r.errors[0];
         let _ = writeln!(
             err,
-            "bigtext dupes: {} {} could not be read, the first of them {} ({})",
+            "verilume dupes: {} {} could not be read, the first of them {} ({})",
             r.errors.len(),
             if r.errors.len() == 1 { "name" } else { "names" },
             display_path(what),
@@ -3872,7 +3872,7 @@ fn pass_words(why: &crate::replace_files::Pass, path: &Path) -> String {
     match why {
         Binary => format!("{} is not text; left as it is", display_path(path)),
         Packed => format!(
-            "{} is an archive BigText unpacks to read; -r writes text, so it is left as it is",
+            "{} is an archive Verilume unpacks to read; -r writes text, so it is left as it is",
             display_path(path)
         ),
         ReadOnly => read_only_guard(path, false).unwrap_or_default(),
@@ -4960,7 +4960,7 @@ fn repair_targets(
                 // files it stopped is what the report closes with.
                 let head = m.lines().next().unwrap_or_default().to_string();
                 if !told.contains(&head) {
-                    let _ = writeln!(err, "bigtext repair: {m}");
+                    let _ = writeln!(err, "verilume repair: {m}");
                     told.push(head);
                 }
                 tally.refused += 1;
@@ -5065,7 +5065,7 @@ fn walk_campaign(
                 }
             }
             Err(Fail(m)) => {
-                let _ = writeln!(err, "bigtext repair: {m}");
+                let _ = writeln!(err, "verilume repair: {m}");
                 counts.refused += 1;
             }
         }
@@ -5169,7 +5169,8 @@ fn repair_paired(
             };
             let _ = writeln!(
                 err,
-                "bigtext repair: “{}” cannot be paired with {}: {why}, so give the run --patches for each file",
+                "verilume repair: “{}” cannot be paired with {}: {why}, so give the run \
+                 --patches for each file",
                 display_path(t),
                 both.join(" and ")
             );
@@ -5195,7 +5196,7 @@ fn repair_paired(
                 }
             }
             Err(Fail(m)) => {
-                let _ = writeln!(err, "bigtext repair: {m}");
+                let _ = writeln!(err, "verilume repair: {m}");
                 tally.refused += 1;
             }
         }
@@ -5682,7 +5683,8 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                     // middle of an answer and a report a campaign reads should hand back the whole of it.
                     writeln!(
                         out,
-                        "  put {} {} back with: bigtext-cli repair {found} --patches {p}{merged}{keyed} --in-place",
+                        "  put {} {} back with: verilume-cli repair {found} --patches \
+                         {p}{merged}{keyed} --in-place",
                         n,
                         word(n as u64, "record", "records")
                     )?;
@@ -5722,7 +5724,8 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                     .collect();
                 writeln!(
                     out,
-                    "  put back everything the rounds left with: bigtext-cli repair {found} {} --in-place",
+                    "  put back everything the rounds left with: verilume-cli repair {found} {} \
+                     --in-place",
                     each.join(" ")
                 )?;
             }
@@ -5765,7 +5768,8 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                 let merged = if carried > 0 { " --merge-patch" } else { "" };
                 writeln!(
                     out,
-                    "  put them all back with: bigtext-cli repair TARGET... --patch-dir {}{merged} --in-place",
+                    "  put them all back with: verilume-cli repair TARGET... --patch-dir \
+                     {}{merged} --in-place",
                     display_path(into)
                 )?;
             }
@@ -5863,18 +5867,18 @@ fn cmd_ledger(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
                 let merged = display_path(Path::new(where_));
                 writeln!(
                     out,
-                    "  undo all with: bigtext-cli repair --revert {merged} --all-files --in-place"
+                    "  undo all with: verilume-cli repair --revert {merged} --all-files --in-place"
                 )?;
                 writeln!(
                     out,
-                    "  redo all with: bigtext-cli repair --replay {merged} --all-files --in-place"
+                    "  redo all with: verilume-cli repair --replay {merged} --all-files --in-place"
                 )?;
             }
             for t in &got.files {
                 let rounds = display_path(t);
                 writeln!(
                     out,
-                    "  undo with: bigtext-cli repair {rounds} --revert {where_} --in-place"
+                    "  undo with: verilume-cli repair {rounds} --revert {where_} --in-place"
                 )?;
             }
         }
@@ -7182,14 +7186,14 @@ fn cmd_dir_diff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Re
     if r.capped {
         let _ = writeln!(
             err,
-            "bigtext diff-dir: the folders disagree more than the {} names it lists",
+            "verilume diff-dir: the folders disagree more than the {} names it lists",
             r.rows.len()
         );
     }
     if r.too_deep > 0 {
         let _ = writeln!(
             err,
-            "bigtext diff-dir: {} {} deeper than the walk go{} and stay{} untold",
+            "verilume diff-dir: {} {} deeper than the walk go{} and stay{} untold",
             r.too_deep,
             if r.too_deep == 1 {
                 "folder is"
@@ -7204,7 +7208,7 @@ fn cmd_dir_diff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Re
         let (what, why) = &r.errors[0];
         let _ = writeln!(
             err,
-            "bigtext diff-dir: {} {} could not be read, the first of them {} ({})",
+            "verilume diff-dir: {} {} could not be read, the first of them {} ({})",
             r.errors.len(),
             if r.errors.len() == 1 { "name" } else { "names" },
             display_path(what),
@@ -7214,7 +7218,7 @@ fn cmd_dir_diff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Re
     if r.unknown > 0 {
         let _ = writeln!(
             err,
-            "bigtext diff-dir: {} {} the run could not tell apart, so the folders are not said to \
+            "verilume diff-dir: {} {} the run could not tell apart, so the folders are not said to \
              agree about {}",
             r.unknown,
             if r.unknown == 1 { "name" } else { "names" },
@@ -7453,7 +7457,7 @@ fn cmd_validate(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Re
         if c.capped {
             writeln!(
                 err,
-                "bigtext validate: the list stops at {} problems, so the file has more than that",
+                "verilume validate: the list stops at {} problems, so the file has more than that",
                 crate::json_check::PROBLEMS_MAX
             )?;
         }
@@ -7515,7 +7519,7 @@ fn cmd_validate(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Re
     if c.capped {
         writeln!(
             err,
-            "bigtext validate: the list stops at {} problems, so the file has more than that",
+            "verilume validate: the list stops at {} problems, so the file has more than that",
             crate::csv_check::PROBLEMS_MAX
         )?;
     }
@@ -8335,7 +8339,7 @@ fn cmd_gaps(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i3
             if more > 0 {
                 writeln!(
                     err,
-                    "bigtext gaps: … and {more} more of {} bursts",
+                    "verilume gaps: … and {more} more of {} bursts",
                     g.bursts.len()
                 )?;
             }
@@ -8343,7 +8347,8 @@ fn cmd_gaps(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i3
         if g.burst_capped {
             writeln!(
                 err,
-                "bigtext gaps: the scan stops listing at {} bursts, so the file has more than that",
+                "verilume gaps: the scan stops listing at {} bursts, so the file has more than \
+                 that",
                 crate::gaps::BURSTS_MAX
             )?;
         }
@@ -8365,7 +8370,7 @@ fn cmd_gaps(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i3
         if more > 0 {
             writeln!(
                 err,
-                "bigtext gaps: … and {more} more of {} gaps",
+                "verilume gaps: … and {more} more of {} gaps",
                 g.gaps.len()
             )?;
         }
@@ -8373,7 +8378,7 @@ fn cmd_gaps(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i3
     if g.capped {
         writeln!(
             err,
-            "bigtext gaps: the scan stops listing at {} gaps, so the file has more than that",
+            "verilume gaps: the scan stops listing at {} gaps, so the file has more than that",
             crate::gaps::GAPS_MAX
         )?;
     }
@@ -8662,7 +8667,7 @@ fn run_batch(cmd: &str, rest: &[String], out: &mut dyn Write, err: &mut dyn Writ
     ) {
         Ok(f) => f,
         Err(Fail(e)) => {
-            let _ = writeln!(err, "bigtext {cmd}: {e}");
+            let _ = writeln!(err, "verilume {cmd}: {e}");
             return Some(2);
         }
     };
@@ -8677,12 +8682,16 @@ fn run_batch(cmd: &str, rest: &[String], out: &mut dyn Write, err: &mut dyn Writ
     let single = if cmd == "grep" { "filter" } else { cmd };
     let json = JSON.with(|j| j.get());
     if files.len() > 1 && own.iter().any(|o| o == "-o" || o == "--output") {
-        let _ = writeln!(err, "bigtext {cmd}: -o writes one file; with several input files use --out-dir DIR (a NAME.filtered.EXT per file)");
+        let _ = writeln!(
+            err,
+            "verilume {cmd}: -o writes one file; with several input files use --out-dir DIR \
+             (a NAME.filtered.EXT per file)"
+        );
         return Some(2);
     }
     if let Some(d) = &out_dir {
         if let Err(e) = std::fs::create_dir_all(d) {
-            let _ = writeln!(err, "bigtext {cmd}: {d}: {e}");
+            let _ = writeln!(err, "verilume {cmd}: {d}: {e}");
             return Some(2);
         }
     }
@@ -8810,7 +8819,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
                 if json {
                     let _ = writeln!(out, "{}", serde_json::json!({"error": e}));
                 } else {
-                    let _ = writeln!(err, "bigtext {cmd}: {e}");
+                    let _ = writeln!(err, "verilume {cmd}: {e}");
                 }
                 return 2;
             }
@@ -8891,7 +8900,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             2
         }
         Err(Fail(m)) => {
-            let _ = writeln!(err, "bigtext {cmd}: {m}");
+            let _ = writeln!(err, "verilume {cmd}: {m}");
             2
         }
     }
@@ -9020,11 +9029,11 @@ mod tests {
     fn the_windowed_program_takes_commands_with_two_dashes() {
         assert!(is_command("--filter"));
         assert!(is_command("--diff-table"));
-        // A bare name is a file there (`bigtext sort` opens a file named sort).
+        // A bare name is a file there (`verilume sort` opens a file named sort).
         assert!(!is_command("sort"));
         assert!(!is_command("-sort"));
         assert!(!is_command("--nope"));
-        // bigtext-cli takes both.
+        // verilume-cli takes both.
         let d = tempfile::tempdir().unwrap();
         let f = file(&d, "a.log", b"b\na\n");
         assert_eq!(run_args(&["sort", &f]).1, "a\nb\n");
@@ -9068,7 +9077,7 @@ mod tests {
         let (code, _, err) =
             run_args(&["filter", "x", &d.path().join("missing").to_string_lossy()]);
         assert_eq!(code, 2);
-        assert!(err.starts_with("bigtext filter: "), "{err}");
+        assert!(err.starts_with("verilume filter: "), "{err}");
         assert_eq!(run_args(&["filter", "--bogus", "x", &log]).0, 2);
         assert_eq!(run_args(&["frobnicate"]).0, 2);
         assert_eq!(run_args(&["filter", "-E", "(", &log]).0, 2);
@@ -9192,7 +9201,7 @@ mod tests {
         let bad = file(&d, "bad.json", b"[{\"a\":1} {\"a\":2}]");
         let (code, _, err) = run_args(&["convert", &bad, "--to", "csv"]);
         assert_eq!(code, 2);
-        assert!(err.starts_with("bigtext convert: expected ','"), "{err}");
+        assert!(err.starts_with("verilume convert: expected ','"), "{err}");
     }
 
     #[test]
@@ -10709,8 +10718,8 @@ mod tests {
             (1, String::new(), String::new())
         );
         // Anything else is an error that names the file.
-        let not =
-            "not a BigText settings file (the app's state.txt, or one from Help → Export settings)";
+        let not = "not a Verilume settings file (the app's state.txt, or one from Help → Export \
+             settings)";
         for (name, text) in [
             (
                 "app.log",
@@ -10731,7 +10740,11 @@ mod tests {
             let shown = display_path(Path::new(&f));
             assert_eq!(
                 run_args(&["saved", "--settings", &f]),
-                (2, String::new(), format!("bigtext saved: {shown}: {not}\n")),
+                (
+                    2,
+                    String::new(),
+                    format!("verilume saved: {shown}: {not}\n")
+                ),
                 "{name}"
             );
             if name == "app.log" {
@@ -10748,7 +10761,11 @@ mod tests {
                 );
                 assert_eq!(
                     run_args(&["count", "--saved", "Errors", "--settings", &f, &f]),
-                    (2, String::new(), format!("bigtext count: {shown}: {not}\n"))
+                    (
+                        2,
+                        String::new(),
+                        format!("verilume count: {shown}: {not}\n")
+                    )
                 );
             }
         }
@@ -10758,7 +10775,7 @@ mod tests {
         let (code, out, err) = run_args(&["saved", "--settings", &missing.to_string_lossy()]);
         assert_eq!((code, out.as_str()), (2, ""));
         assert!(
-            err.starts_with(&format!("bigtext saved: {shown}: ")) && !err.contains(not),
+            err.starts_with(&format!("verilume saved: {shown}: ")) && !err.contains(not),
             "{err}"
         );
         // An exported file (after a byte order mark, with a hand edit in another encoding).
@@ -11706,7 +11723,8 @@ mod tests {
         let raw = |name: &str| std::fs::read(d.path().join(name)).unwrap();
         let path = |name: &str| format!("{}/{}", d.path().display(), name);
         // Both directions of the container go through `flate2`, which shares no code with the
-        // packer: a file bigtext calls a gzip that nothing else can open, or a gzip bigtext cannot
+        // packer: a file verilume calls a gzip that nothing else can open, or a gzip verilume
+        // cannot
         // read, fails here rather than in the read the repair does of its own output.
         let pack = |name: &str, body: &str| {
             let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -14216,7 +14234,7 @@ mod tests {
         let pd = here("patches");
         let (code, out, _) = run_args(&["ledger", &l, "--files", "--patch-dir", &pd]);
         assert_eq!(code, 1, "{out}");
-        let head = format!("  put 2 records back with: bigtext-cli repair {a} --patches");
+        let head = format!("  put 2 records back with: verilume-cli repair {a} --patches");
         let tail = format!("{pd}/a.patch.jsonl --in-place");
         assert!(out.contains(&head) && out.contains(&tail), "{out}");
         // The folder is made by the patch that needs it, and the patch holds what the round left, byte
@@ -14427,7 +14445,7 @@ mod tests {
         let pd = here("patches");
         let (code, out, _) = run_args(&["ledger", &l1, &l2, "--files", "--patch-dir", &pd]);
         assert_eq!(code, 1, "{out}");
-        let head = format!("  put 1 record back with: bigtext-cli repair {a} --patches");
+        let head = format!("  put 1 record back with: verilume-cli repair {a} --patches");
         let tail = format!("{pd}/a.patch.jsonl --in-place");
         assert!(out.contains(&head) && out.contains(&tail), "{out}");
         assert!(
@@ -14753,7 +14771,7 @@ mod tests {
         // per file, with the files left for the run to name.
         assert!(
             out.contains(&format!(
-                "put them all back with: bigtext-cli repair TARGET... --patch-dir {pd} --in-place"
+                "put them all back with: verilume-cli repair TARGET... --patch-dir {pd} --in-place"
             )),
             "{out}"
         );
@@ -15322,7 +15340,8 @@ mod tests {
         );
         assert!(
             out.contains(&format!(
-                "put back everything the rounds left with: bigtext-cli repair {a} --replay {l1} --replay {l2} --in-place"
+                "put back everything the rounds left with: verilume-cli repair {a} --replay {l1} \
+                 --replay {l2} --in-place"
             )),
             "{out}"
         );
@@ -15468,7 +15487,7 @@ mod tests {
         let (code, out, _) = run_args(&["ledger", &camp, "--merge", "-o", &all]);
         assert_eq!(code, 0, "{out}");
         assert!(
-            out.contains("  redo all with: bigtext-cli repair --replay ")
+            out.contains("  redo all with: verilume-cli repair --replay ")
                 && out.contains(&format!("{all} --all-files --in-place")),
             "{out}"
         );
@@ -15750,7 +15769,7 @@ mod tests {
             out.contains("2 records files: 1 took a change or already had it, 1 refused"),
             "{out}"
         );
-        assert!(err.contains("bigtext repair:"), "{err}");
+        assert!(err.contains("verilume repair:"), "{err}");
         // The file it could reach went back all the same, which is the half a refusal must not undo.
         assert_eq!(read("f.jsonl"), "{\"id\":1,\"q\":\"second\"}\n");
     }
@@ -16728,7 +16747,7 @@ mod tests {
         let (code, shown, note) = run_args(&["gaps", &many, "--top", "1"]);
         assert_eq!(code, 0, "{note}");
         assert_eq!(shown.lines().count(), 1, "{shown}");
-        assert_eq!(note, "bigtext gaps: … and 1 more of 2 gaps\n", "{note}");
+        assert_eq!(note, "verilume gaps: … and 1 more of 2 gaps\n", "{note}");
         assert_eq!(run_args(&["gaps", &many, "--top", "x"]).0, 2);
         // The times as the file writes them.
         let iso = file(
@@ -16781,7 +16800,7 @@ mod tests {
         let (code, out, err) = run_args(&["gaps", "--bursts", &log, "--top", "0"]);
         assert_eq!(code, 0, "{err}");
         assert_eq!(out, String::new(), "{out}");
-        assert_eq!(err, "bigtext gaps: … and 1 more of 1 bursts\n", "{err}");
+        assert_eq!(err, "verilume gaps: … and 1 more of 1 bursts\n", "{err}");
     }
 
     /// `--time` cuts a log on its own clock, and the CSV flags the documentation promised are read.
@@ -17059,7 +17078,7 @@ x,-9
             "  split",
             "  levels",
             "  grep",
-            "bigtext-cli:",
+            "verilume-cli:",
             "COMMAND --help",
         ] {
             assert!(!out.contains(other), "{other}: {out}");

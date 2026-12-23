@@ -1,5 +1,5 @@
 //! File → Investigation case…: the findings of an investigation across files, kept in a
-//! `.bigtext-case` file (see [`bigtext::case`]): a title and summary, the files, and lines
+//! `.bigtext-case` file (see [`verilume::case`]): a title and summary, the files, and lines
 //! from them with notes and times. Edit → Add line to case takes the caret's line (or the
 //! selected lines); Check tells which lines are no longer where they were taken, and Find moved
 //! lines looks for them. The files themselves never go into the case.
@@ -8,13 +8,13 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use bigtext::case::{self, Case, EvidenceState, Opened, Report, SourceRef, SourceState};
-use bigtext::file;
-use bigtext::jobs::{self, human_bytes, CancelToken};
+use verilume::case::{self, Case, EvidenceState, Opened, Report, SourceRef, SourceState};
+use verilume::file;
+use verilume::jobs::{self, human_bytes, CancelToken};
 
 use super::document::{Document, Restore};
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// An excerpt in the window is cut after this many characters.
 const SHOWN_CHARS: usize = 140;
@@ -101,7 +101,7 @@ fn state_color(ui: &egui::Ui, ok: bool, warn: bool) -> egui::Color32 {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_case_window(&mut self) {
         self.case.open = true;
     }

@@ -2,13 +2,13 @@
 //! of a time column), columns by another, and counts or a sum, mean, minimum or maximum in the
 //! cells, as a new read-only table.
 
-use bigtext::csv_pivot::{self, Agg, Bucket, PivotSpec};
-use bigtext::jobs::{CancelToken, Progress};
+use verilume::csv_pivot::{self, Agg, Bucket, PivotSpec};
+use verilume::jobs::{CancelToken, Progress};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 pub struct PivotDialog {
     pub rows: usize,
@@ -38,7 +38,7 @@ fn bucket_label(b: Bucket) -> &'static str {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_pivot(&mut self, col: usize) {
         let names = self.column_names_of(self.active);
         let cols = if col + 1 < names.len() { col + 1 } else { 0 };
@@ -139,13 +139,13 @@ impl BigTextApp {
             ..spec
         };
         let (snap, doc) = (d.buf.snapshot(), d.title.clone());
-        let target = bigtext::decompress::temp_file("pivot.csv");
+        let target = verilume::decompress::temp_file("pivot.csv");
         let title = trf("Pivot of {name}", &[("name", &doc)]);
         self.spawn_task(tr("Making the pivot table").into(), move |progress: &Progress, cancel: &CancelToken| {
             let res = (|| {
                 let p = match csv_pivot::pivot(&snap, dialect, spec, cancel, Some(progress)) {
                     Ok(p) => p,
-                    Err(bigtext::csv::ScanEnd::Cancelled) => return Ok(None),
+                    Err(verilume::csv::ScanEnd::Cancelled) => return Ok(None),
                     Err(_) => return Err(std::io::Error::other(tr("Could not read the document."))),
                 };
                 if let Some(dir) = target.parent() {
@@ -167,11 +167,11 @@ impl BigTextApp {
                     TaskOutcome::TempTable(Box::new(tasks::TempTable { path: target, title, message }))
                 }
                 Ok(None) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Cancelled
                 }
                 Err(e) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Failed(e.to_string())
                 }
             }

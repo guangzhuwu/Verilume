@@ -6,13 +6,13 @@
 
 use egui::RichText;
 
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::json::{self, Child, Kind, Page, Resume};
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::json::{self, Child, Kind, Page, Resume};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// Children listed per page.
 pub const PAGE: usize = 200;
@@ -54,7 +54,7 @@ pub struct JsonDone {
     pub msg: JsonMsg,
 }
 
-fn summary(buf: &bigtext::text::TextBuf, c: &Child, xml: bool) -> String {
+fn summary(buf: &verilume::text::TextBuf, c: &Child, xml: bool) -> String {
     if xml {
         // An element's text: between its start and end tags.
         if c.kind == Kind::Object {
@@ -95,7 +95,7 @@ fn summary(buf: &bigtext::text::TextBuf, c: &Child, xml: bool) -> String {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Shows or hides the JSON structure panel; the outline starts with the top-level value.
     pub(crate) fn toggle_json_panel(&mut self) {
         self.json_open = !self.json_open;
@@ -122,7 +122,7 @@ impl BigTextApp {
             xml,
         };
         let root = if xml {
-            bigtext::xml::root(&d.buf, &CancelToken::new())
+            verilume::xml::root(&d.buf, &CancelToken::new())
         } else {
             json::root(&d.buf, &CancelToken::new())
         };
@@ -179,7 +179,7 @@ impl BigTextApp {
         let (tx, waker) = (self.tx.clone(), self.waker.clone());
         jobs::spawn("json-children", move || {
             let page = if xml {
-                bigtext::xml::children(&snap, at, resume, PAGE, &CancelToken::new())
+                verilume::xml::children(&snap, at, resume, PAGE, &CancelToken::new())
             } else {
                 json::children(&snap, at, resume, PAGE, &CancelToken::new())
             };
@@ -194,7 +194,7 @@ impl BigTextApp {
 
     fn json_job(
         &mut self,
-        f: impl FnOnce(&bigtext::text::TextBuf, &CancelToken) -> JsonMsg + Send + 'static,
+        f: impl FnOnce(&verilume::text::TextBuf, &CancelToken) -> JsonMsg + Send + 'static,
     ) {
         let Some(d) = self.docs.get_mut(self.active) else {
             return;
@@ -229,9 +229,9 @@ impl BigTextApp {
             .and_then(|d| d.json.as_ref())
             .is_some_and(|t| t.xml)
         {
-            match bigtext::xml::parse_path(path) {
+            match verilume::xml::parse_path(path) {
                 Ok(steps) => self.json_job(move |buf, cancel| {
-                    JsonMsg::Goto(bigtext::xml::resolve(buf, &steps, cancel))
+                    JsonMsg::Goto(verilume::xml::resolve(buf, &steps, cancel))
                 }),
                 Err(e) => {
                     if let Some(t) = self.docs.get_mut(self.active).and_then(|d| d.json.as_mut()) {
@@ -266,8 +266,8 @@ impl BigTextApp {
         {
             self.json_job(move |buf, cancel| {
                 JsonMsg::PathAt(
-                    bigtext::xml::path_at(buf, caret, cancel)
-                        .map(|s| bigtext::xml::format_path(&s)),
+                    verilume::xml::path_at(buf, caret, cancel)
+                        .map(|s| verilume::xml::format_path(&s)),
                 )
             });
             return;
@@ -526,7 +526,7 @@ impl BigTextApp {
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "lines".into());
-        let target = bigtext::decompress::temp_file(&format!("{stem}.csv"));
+        let target = verilume::decompress::temp_file(&format!("{stem}.csv"));
         let title = trf("{name} (table)", &[("name", &d.title)]);
         self.spawn_task(
             tr("Converting JSON Lines").into(),
@@ -577,11 +577,11 @@ impl BigTextApp {
                         }))
                     }
                     Ok(None) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         TaskOutcome::Cancelled
                     }
                     Err(e) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         TaskOutcome::Failed(e.to_string())
                     }
                 }

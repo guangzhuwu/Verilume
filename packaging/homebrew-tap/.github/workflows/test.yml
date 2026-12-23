@@ -21,16 +21,16 @@ jobs:
 
       - name: Formula
         run: |
-          brew install erkinbek/tap/bigtext
-          brew test erkinbek/tap/bigtext
-          brew uninstall --formula erkinbek/tap/bigtext
+          brew install guangzhuwu/tap/verilume
+          brew test guangzhuwu/tap/verilume
+          brew uninstall --formula guangzhuwu/tap/verilume
 
       - name: Cask
         run: |
-          brew install --cask erkinbek/tap/bigtext-app
-          ls /Applications/BigText.app/Contents/MacOS
+          brew install --cask guangzhuwu/tap/verilume-app
+          ls /Applications/Verilume.app/Contents/MacOS
           printf '2024-05-01 10:00:00 INFO a\n2024-05-01 10:00:01 ERROR b\n' > "$RUNNER_TEMP/app.log"
-          test "$(bigtext-cli count ERROR "$RUNNER_TEMP/app.log")" = 1
+          test "$(verilume-cli count ERROR "$RUNNER_TEMP/app.log")" = 1
 
   linux:
     runs-on: ubuntu-latest
@@ -41,8 +41,8 @@ jobs:
         run: |
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew tap erkinbek/tap "$GITHUB_WORKSPACE"
-          brew install erkinbek/tap/bigtext
-          brew test erkinbek/tap/bigtext
+          brew install guangzhuwu/tap/verilume
+          brew test guangzhuwu/tap/verilume
 
   update-script:
     runs-on: ubuntu-latest
@@ -54,7 +54,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^  version "\(.*\)"/\1/p' Formula/bigtext.rb)
-          gh release download "v$version" --repo Erkinbek/bigtext --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP"
-          python3 .github/update.py "$version" "$RUNNER_TEMP/SHA256SUMS.txt" Formula/bigtext.rb Casks/bigtext-app.rb
+          version=$(sed -n 's/^  version "\(.*\)"/\1/p' Formula/verilume.rb)
+          gh release download "v$version" --repo guangzhuwu/Verilume --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP"
+          python3 .github/update.py "$version" "$RUNNER_TEMP/SHA256SUMS.txt" Formula/verilume.rb Casks/verilume-app.rb
           git diff --exit-code

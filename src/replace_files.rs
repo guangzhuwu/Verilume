@@ -95,7 +95,7 @@ pub struct Written {
     pub cancelled: bool,
 }
 
-/// Whether a name belongs to BigText's own work in a folder rather than to the user: the temp file
+/// Whether a name belongs to Verilume's own work in a folder rather than to the user: the temp file
 /// a save is still writing, the copy `ReplaceFileW` makes on Windows, or the `--bak` copy a past run
 /// left as its way back. A sweep of `*.tmp` must not rewrite the file that is about to become a log,
 /// and a second sweep must not edit the safety copy the first one made — which is the one file in the
@@ -108,7 +108,7 @@ fn ours(path: &Path) -> bool {
     name.ends_with(".bigtext.tmp") || name.ends_with(".bak.tmp") || name.ends_with(".bak")
 }
 
-/// Whether the file is something BigText reads by unpacking it rather than text it can put back. A
+/// Whether the file is something Verilume reads by unpacking it rather than text it can put back. A
 /// week of logs is half `.gz` by name alone, and a sweep must not answer that with a byte heuristic:
 /// the replacement text streamed into a `.gz` is a file nothing can open afterwards.
 fn packed(path: &Path) -> bool {
@@ -691,7 +691,7 @@ mod tests {
     }
 
     #[test]
-    fn the_run_leaves_bigtexts_own_temp_files_alone() {
+    fn the_run_leaves_verilumes_own_temp_files_alone() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         put(root, "notes.txt", b"ERROR\n");

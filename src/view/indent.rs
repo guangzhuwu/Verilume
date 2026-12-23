@@ -1,7 +1,7 @@
 //! Indent guides for code: the indentation step guessed from the start of a file, and the
 //! indentation of blank lines taken from the lines around them.
 
-use bigtext::text::rows::TAB_WIDTH;
+use verilume::text::rows::TAB_WIDTH;
 
 /// How much of the start of a file the step is guessed from.
 pub const GUESS_BYTES: u64 = 64 * 1024;

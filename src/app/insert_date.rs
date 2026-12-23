@@ -7,11 +7,11 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bigtext::{sysinfo, timestamp};
+use verilume::{sysinfo, timestamp};
 
 use super::document::EditKind;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// The format the dialog holds when nothing was kept from an earlier one.
 pub const DEFAULT_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
@@ -67,7 +67,7 @@ fn sample(format: &str, utc: bool) -> String {
     timestamp::wall_text(now, off, format)
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_insert_time(&mut self) {
         let kept = self.settings.time_format.clone();
         let ui = &mut self.insert_time;

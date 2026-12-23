@@ -1,6 +1,6 @@
 //! Search → Replace with a list of pairs…: one window holds the list, reads it as it is typed and
 //! asks it of the document in a single walk, so a bulk correction of a dozen spellings is one pass
-//! rather than a dozen. It takes the same list `bigtext-cli replace --pairs` takes — what to find,
+//! rather than a dozen. It takes the same list `verilume-cli replace --pairs` takes — what to find,
 //! a tab or `=>`, then what to write, with `#` lines and empty lines left out — so a list written
 //! for a script runs here as it stands. The write is the one Replace All makes: an undoable batch
 //! up to `UNDO_THRESHOLD` replacements, and beyond that the atomic on-disk rewrite that the confirm
@@ -8,13 +8,13 @@
 
 use std::sync::{Arc, Mutex};
 
-use bigtext::jobs::{self, CancelToken};
-use bigtext::replace::{self, Template};
-use bigtext::search::{self, Matcher, Query, SearchEnd};
+use verilume::jobs::{self, CancelToken};
+use verilume::replace::{self, Template};
+use verilume::search::{self, Matcher, Query, SearchEnd};
 
 use super::document::Document;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// What the window holds: the list as typed, the four flags it is read under, and the answers it
 /// gave, which stay between the times the window is opened, because such a list is worked on.
@@ -76,7 +76,7 @@ fn pairs_query(
     })
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Search → Replace with a list of pairs…: the window opens on the tab standing now.
     pub(crate) fn open_pairs_win(&mut self) {
         self.pairs_win.open = true;

@@ -1,5 +1,5 @@
 //! Themes: Dark, Light and two high-contrast ones, colour-blind-safe colours (Okabe-Ito) for
-//! everything BigText paints itself, and the interface scale.
+//! everything Verilume paints itself, and the interface scale.
 //!
 //! The stock themes keep their colours: a painted colour goes through [`role`], which only
 //! changes it when colour-blind-safe colours or high contrast are on.
@@ -195,7 +195,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme, system: bool, cvd: bool) {
     ctx.set_theme(t);
 }
 
-/// The theme shown while BigText follows the system.
+/// The theme shown while Verilume follows the system.
 pub fn shown(ctx: &egui::Context) -> Theme {
     if ctx.theme() == egui::Theme::Dark {
         Theme::Dark

@@ -1,4 +1,4 @@
-//! BigText desktop application entry point.
+//! Verilume desktop application entry point.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
@@ -40,7 +40,7 @@ fn tell(title: &str, text: &str, error: bool) {
 /// Copies standard input into a temporary file on a thread and returns the file, which the
 /// editor then follows as it grows.
 fn stdin_to_temp() -> std::io::Result<PathBuf> {
-    let dir = bigtext::decompress::temp_dir().join(format!("{}-stdin", std::process::id()));
+    let dir = verilume::decompress::temp_dir().join(format!("{}-stdin", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let path = dir.join("stdin.txt");
     let mut file = std::fs::File::create(&path)?;
@@ -159,19 +159,19 @@ pub(crate) fn desktop_windows() -> (usize, Vec<String>) {
 }
 
 fn main() -> eframe::Result {
-    // `bigtext --filter …` and the other script commands run without a window.
+    // `verilume --filter …` and the other script commands run without a window.
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw
         .first()
-        .is_some_and(|a| bigtext::headless::is_command(a))
+        .is_some_and(|a| verilume::headless::is_command(a))
     {
         #[cfg(windows)]
         if cfg!(not(debug_assertions)) {
             attach_console();
         }
         // The log formats saved in the app (File → Log formats) work here too.
-        bigtext::settings_file::load_log_formats();
-        let code = bigtext::headless::run(
+        verilume::settings_file::load_log_formats();
+        let code = verilume::headless::run(
             &raw,
             &mut std::io::stdout().lock(),
             &mut std::io::stderr().lock(),
@@ -273,27 +273,27 @@ fn main() -> eframe::Result {
         }
     }
     if user.help {
-        tell("BigText", cli::USAGE, false);
+        tell("Verilume", cli::USAGE, false);
         return Ok(());
     }
     if user.version {
         tell(
-            "BigText",
-            &format!("BigText {}", env!("CARGO_PKG_VERSION")),
+            "Verilume",
+            &format!("Verilume {}", env!("CARGO_PKG_VERSION")),
             false,
         );
         return Ok(());
     }
     if !errors.is_empty() {
         tell(
-            "BigText",
+            "Verilume",
             &format!("{}\n\n{}", errors.join("\n"), cli::USAGE),
             true,
         );
         std::process::exit(2);
     }
 
-    // Files go to the BigText already running, unless asked otherwise.
+    // Files go to the Verilume already running, unless asked otherwise.
     let tools = bench.is_some() || self_test.is_some() || tour.is_some() || demo.is_some();
     if !tools && !user.new_window && !user.stdin && !user.files.is_empty() {
         let start = app::StartOptions {
@@ -328,7 +328,7 @@ fn main() -> eframe::Result {
         Some(Ok(p)) => Some(p),
         Some(Err(e)) => {
             tell(
-                "BigText",
+                "Verilume",
                 &format!("Could not read standard input: {e}"),
                 true,
             );
@@ -350,9 +350,9 @@ fn main() -> eframe::Result {
     }
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("BigText")
-        // Matches packaging/linux/bigtext.desktop, so Linux desktops show the right icon.
-        .with_app_id("bigtext")
+        .with_title("Verilume")
+        // Matches packaging/linux/verilume.desktop, so Linux desktops show the right icon.
+        .with_app_id("verilume")
         .with_inner_size([1200.0, 800.0])
         .with_drag_and_drop(true);
     // Without an icon eframe shows its own egui logo in the title bar and taskbar.
@@ -389,12 +389,12 @@ fn main() -> eframe::Result {
         stay_unseen();
     }
     let result = eframe::run_native(
-        "BigText",
+        "Verilume",
         options,
         Box::new(move |cc| {
             let persist =
                 bench.is_none() && self_test.is_none() && tour.is_none() && demo.is_none();
-            let mut app = app::BigTextApp::new(cc, start, process_start, persist);
+            let mut app = app::VerilumeApp::new(cc, start, process_start, persist);
             #[cfg(target_os = "macos")]
             {
                 app.unseen = unseen;
@@ -444,9 +444,10 @@ fn main() -> eframe::Result {
         // A release build on Windows has no console, so without this the window just never appears.
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title("BigText")
+            .set_title("Verilume")
             .set_description(format!(
-                "BigText could not open its window:\n\n{e}\n\nBigText draws with OpenGL 2.0 or newer; updating the graphics driver usually helps."
+                "Verilume could not open its window:\n\n{e}\n\nVerilume draws with OpenGL 2.0 or \
+                 newer; updating the graphics driver usually helps."
             ))
             .set_buttons(rfd::MessageButtons::Ok)
             .show();

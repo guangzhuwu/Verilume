@@ -1,6 +1,6 @@
 name: aur
 
-# Builds the AUR package bigtext-bin (packaging/aur/PKGBUILD) from a release, installs it and
+# Builds the AUR package verilume-bin (packaging/aur/PKGBUILD) from a release, installs it and
 # checks it, then pushes it to the AUR once publishing is set up: the repository variable
 # AUR_PUBLISH is "true" and the secret AUR_SSH_PRIVATE_KEY holds the private half of an SSH key
 # added to the AUR account (packaging/README.md → AUR). Runs after a successful build of a v* tag,
@@ -49,7 +49,7 @@ jobs:
           chown builder /tmp/pkg/PKGBUILD
           su builder -c "cd /tmp/pkg && updpkgsums && makepkg --printsrcinfo > .SRCINFO"
           # The downloaded tarball must be the one the release's SHA256SUMS.txt lists.
-          want=$(curl -fsSL "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt" | awk '$2 == "bigtext-linux-x64.tar.gz" { print $1 }')
+          want=$(curl -fsSL "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt" | awk '$2 == "verilume-linux-x64.tar.gz" { print $1 }')
           grep -q "sha256sums = $want" /tmp/pkg/.SRCINFO
           cat /tmp/pkg/PKGBUILD /tmp/pkg/.SRCINFO
 
@@ -59,10 +59,10 @@ jobs:
           # Nothing is compiled, so the dependencies are not needed to build; pacman -U installs
           # them from the repositories, which also checks that every name in depends exists.
           su builder -c "cd /tmp/pkg && makepkg --noconfirm --nodeps"
-          pacman -U --noconfirm /tmp/pkg/bigtext-bin-*.pkg.tar.zst
-          pacman -Ql bigtext-bin
+          pacman -U --noconfirm /tmp/pkg/verilume-bin-*.pkg.tar.zst
+          pacman -Ql verilume-bin
           printf '2024-05-01 10:00:00 INFO a\n2024-05-01 10:00:01 ERROR b\n' > /tmp/app.log
-          test "$(bigtext-cli count ERROR /tmp/app.log)" = 1
+          test "$(verilume-cli count ERROR /tmp/app.log)" = 1
 
       - name: Push to the AUR
         if: vars.AUR_PUBLISH == 'true'
@@ -75,7 +75,7 @@ jobs:
           chmod 600 ~/.ssh/aur
           ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes"
-          git clone ssh://aur@aur.archlinux.org/bigtext-bin.git /tmp/aur
+          git clone ssh://aur@aur.archlinux.org/verilume-bin.git /tmp/aur
           cp /tmp/pkg/PKGBUILD /tmp/pkg/.SRCINFO /tmp/aur/
           cd /tmp/aur
           git add PKGBUILD .SRCINFO
@@ -83,5 +83,5 @@ jobs:
             echo "The AUR already has $VERSION."
             exit 0
           fi
-          git -c user.name="Erkin Pardayev" -c user.email="erkin.pardayev@gmail.com" commit -m "Update to $VERSION"
+          git -c user.name="wuguangzhu" -c user.email="guangzhuwu@gmail.com" commit -m "Update to $VERSION"
           git push origin HEAD:master

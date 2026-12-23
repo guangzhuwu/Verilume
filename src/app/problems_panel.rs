@@ -5,14 +5,14 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::csv;
-use bigtext::csv_check::{self, Checked, Kind, Problem};
-use bigtext::jobs::{self, CancelToken, Progress, Throttle};
+use verilume::csv;
+use verilume::csv_check::{self, Checked, Kind, Problem};
+use verilume::jobs::{self, CancelToken, Progress, Throttle};
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Default)]
 pub struct ProblemsData {
@@ -61,7 +61,7 @@ pub fn describe(k: Kind) -> String {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Checks the active table's rows in the background and shows the problems panel.
     pub(crate) fn check_rows(&mut self) {
         let numeric: Vec<usize> = self
@@ -291,7 +291,7 @@ impl BigTextApp {
                 tasks::write_via_temp(&target, |w| {
                     let bom = snap.codec.bom_len as u64;
                     if bom > 0 {
-                        bigtext::filter::write_range_to(&snap, 0..bom, w, cancel, None)?;
+                        verilume::filter::write_range_to(&snap, 0..bom, w, cancel, None)?;
                     }
                     if header {
                         // The header record, which may span lines.
@@ -303,11 +303,11 @@ impl BigTextApp {
                             })
                             .unwrap_or(bom);
                         if rows.first().is_none_or(|r| r.0 > bom) {
-                            bigtext::filter::write_range_to(&snap, bom..first, w, cancel, None)?;
+                            verilume::filter::write_range_to(&snap, bom..first, w, cancel, None)?;
                         }
                     }
                     for &(a, b) in &rows {
-                        if bigtext::filter::write_range_to(&snap, a..b, w, cancel, Some(progress))?
+                        if verilume::filter::write_range_to(&snap, a..b, w, cancel, Some(progress))?
                             .is_none()
                         {
                             return Ok(None);

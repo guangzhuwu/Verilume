@@ -1,10 +1,10 @@
 {
   "Download": "Herunterladen",
   "Set path": "Pfad festlegen",
-  "BigText was not found. Install it, or set its path in the bigtext.path setting.": "BigText wurde nicht gefunden. Installieren Sie es oder legen Sie den Pfad in der Einstellung bigtext.path fest.",
-  "Could not start BigText: {0}": "BigText konnte nicht gestartet werden: {0}",
-  "Open in BigText": "In BigText öffnen",
+  "Verilume was not found. Install it, or set its path in the verilume.path setting.": "Verilume wurde nicht gefunden. Installieren Sie es oder legen Sie den Pfad in der Einstellung verilume.path fest.",
+  "Could not start Verilume: {0}": "Verilume konnte nicht gestartet werden: {0}",
+  "Open in Verilume": "In Verilume öffnen",
   "Don't ask again": "Nicht mehr fragen",
-  "{0} is {1}. BigText opens it without loading it into memory.": "{0} ist {1} groß. BigText öffnet die Datei, ohne sie in den Speicher zu laden.",
+  "{0} is {1}. Verilume opens it without loading it into memory.": "{0} ist {1} groß. Verilume öffnet die Datei, ohne sie in den Speicher zu laden.",
   "Open a file that is on disk first.": "Öffnen Sie zuerst eine Datei, die auf dem Datenträger liegt."
 }

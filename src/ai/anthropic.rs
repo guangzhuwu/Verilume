@@ -8,7 +8,7 @@ use super::chat::{Block, Event, Message, Reply, Request, Role, Stop, Usage};
 use super::http::{self, AiError, Body, Sse};
 use crate::jobs::CancelToken;
 
-/// The API version BigText speaks.
+/// The API version Verilume speaks.
 pub const VERSION: &str = "2026-10-21";
 
 fn headers(key: Option<&str>, workspace: Option<&str>) -> Vec<(&'static str, String)> {

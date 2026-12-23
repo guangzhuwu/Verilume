@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 
-use bigtext::extract;
-use bigtext::jobs::{self, human_bytes, CancelToken, Progress};
-use bigtext::search::{self, Matcher};
+use verilume::extract;
+use verilume::jobs::{self, human_bytes, CancelToken, Progress};
+use verilume::search::{self, Matcher};
 
 use super::filter_panel::{file_name, fmt_count, CappedVec, COPY_MAX};
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// Where the lines or the matched texts of Find All go.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -47,7 +47,7 @@ pub(super) fn short_pattern(p: &str) -> String {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Top values… or the "Matches ▾" menu of the Find All results.
     pub(crate) fn open_values(&mut self, to: ValuesTo) {
         let Some(d) = self.docs.get(self.active) else {
@@ -221,7 +221,7 @@ impl BigTextApp {
             );
             return;
         }
-        let target = bigtext::decompress::temp_file("values.csv");
+        let target = verilume::decompress::temp_file("values.csv");
         let title = trf(
             "Values of “{pattern}” ({name})",
             &[("pattern", &r.query.pattern), ("name", &doc)],
@@ -248,11 +248,11 @@ impl BigTextApp {
                     TaskOutcome::TempTable(Box::new(tasks::TempTable { path: target, title, message }))
                 }
                 Ok(None) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Cancelled
                 }
                 Err(e) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Failed(e.to_string())
                 }
             }

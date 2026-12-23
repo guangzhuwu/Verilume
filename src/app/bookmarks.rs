@@ -5,13 +5,13 @@
 
 use std::path::Path;
 
-use bigtext::file;
-use bigtext::text::TextBuf;
+use verilume::file;
+use verilume::text::TextBuf;
 
 use super::document::EditKind;
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// A bookmarked line's text in the window is cut after this many characters.
 const SHOWN_CHARS: usize = 160;
@@ -112,7 +112,7 @@ pub fn markdown(title: &str, path: Option<&Path>, entries: &[Entry]) -> String {
     s
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// The active document's bookmarks as Markdown (`None` without bookmarks).
     pub(crate) fn bookmarks_markdown(&self) -> Option<(String, String)> {
         let d = self.docs.get(self.active)?;

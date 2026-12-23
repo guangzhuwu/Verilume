@@ -1,18 +1,18 @@
 //! Search → Compare logs (before / after)…: two open logs, or two time ranges of the active one,
-//! side by side (see [`bigtext::log_compare`]): the summary, then the message patterns by their
+//! side by side (see [`verilume::log_compare`]): the summary, then the message patterns by their
 //! change in share, the new and the gone ones; a row goes to an example line.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::log_compare::{self, Comparison, Row, Side, View};
-use bigtext::loglevel::Level;
-use bigtext::timestamp;
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::log_compare::{self, Comparison, Row, Side, View};
+use verilume::loglevel::Level;
+use verilume::timestamp;
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Rows shown in each section of the Markdown.
 const MARKDOWN_TOP: usize = 20;
@@ -83,7 +83,7 @@ fn or_na(v: Option<String>) -> String {
     v.unwrap_or_else(|| tr("N/A").into())
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_compare_logs(&mut self) {
         let ui = &mut self.compare_logs;
         ui.open = true;
@@ -129,7 +129,7 @@ impl BigTextApp {
         let (sa, sb) = (a.buf.snapshot(), b.buf.snapshot());
         let cancel = CancelToken::new();
         // The time ranges, found by binary search in the log.
-        let range = |buf: &bigtext::text::TextBuf, from: &str, to: &str| {
+        let range = |buf: &verilume::text::TextBuf, from: &str, to: &str| {
             let parse = |t: &str| {
                 let t = t.trim();
                 if t.is_empty() {

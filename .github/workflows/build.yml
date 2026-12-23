@@ -86,7 +86,7 @@ jobs:
         run: cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
 
       # --bins: the window's own tests (src/app, src/view: recovery journal, editing,
-      # translations) live in the `bigtext` binary, not in the library.
+      # translations) live in the `verilume` binary, not in the library.
       - name: Unit tests
         if: matrix.test
         run: cargo test --lib --bins --target ${{ matrix.target }}
@@ -98,11 +98,11 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $out = "dist/bigtext-${{ matrix.name }}"
+          $out = "dist/verilume-${{ matrix.name }}"
           New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/bigtext.exe $out/
-          Copy-Item target/${{ matrix.target }}/release/bigtext-cli.exe $out/
-          Copy-Item target/${{ matrix.target }}/release/bigtext-bench.exe $out/
+          Copy-Item target/${{ matrix.target }}/release/verilume.exe $out/
+          Copy-Item target/${{ matrix.target }}/release/verilume-cli.exe $out/
+          Copy-Item target/${{ matrix.target }}/release/verilume-bench.exe $out/
           Copy-Item target/${{ matrix.target }}/release/gen-testfiles.exe $out/
           Copy-Item README.md, FEATURES.md, USAGE.md $out/
 
@@ -112,48 +112,48 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DSourceExe="$PWD\target\${{ matrix.target }}\release\bigtext.exe" /O"$PWD\dist" installer\bigtext.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DSourceExe="$PWD\target\${{ matrix.target }}\release\verilume.exe" /O"$PWD\dist" installer\verilume.iss
 
       - name: Package (Unix)
         if: runner.os != 'Windows'
         run: |
-          out="dist/bigtext-${{ matrix.name }}"
+          out="dist/verilume-${{ matrix.name }}"
           mkdir -p "$out"
-          cp target/${{ matrix.target }}/release/bigtext target/${{ matrix.target }}/release/bigtext-cli target/${{ matrix.target }}/release/bigtext-bench \
+          cp target/${{ matrix.target }}/release/verilume target/${{ matrix.target }}/release/verilume-cli target/${{ matrix.target }}/release/verilume-bench \
              target/${{ matrix.target }}/release/gen-testfiles README.md FEATURES.md USAGE.md "$out/"
           if [ "$RUNNER_OS" = Linux ]; then
-            cp packaging/linux/bigtext.desktop assets/icon-256.png "$out/"
+            cp packaging/linux/verilume.desktop assets/icon-256.png "$out/"
           fi
-          tar -C dist -czf "dist/bigtext-${{ matrix.name }}.tar.gz" "bigtext-${{ matrix.name }}"
+          tar -C dist -czf "dist/verilume-${{ matrix.name }}.tar.gz" "verilume-${{ matrix.name }}"
 
       - name: Package .deb (Linux)
         if: runner.os == 'Linux'
         run: |
           version="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          bash packaging/linux/build-deb.sh "$version" target/${{ matrix.target }}/release "dist/bigtext-${{ matrix.name }}.deb"
+          bash packaging/linux/build-deb.sh "$version" target/${{ matrix.target }}/release "dist/verilume-${{ matrix.name }}.deb"
 
       - name: Package .rpm (Linux)
         if: runner.os == 'Linux'
         run: |
           version="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          bash packaging/linux/build-rpm.sh "$version" target/${{ matrix.target }}/release "dist/bigtext-${{ matrix.name }}.rpm"
+          bash packaging/linux/build-rpm.sh "$version" target/${{ matrix.target }}/release "dist/verilume-${{ matrix.name }}.rpm"
 
       - name: Package AppImage (Linux, optional)
         if: runner.os == 'Linux'
         continue-on-error: true
-        run: bash packaging/linux/build-appimage.sh target/${{ matrix.target }}/release "$PWD/dist/bigtext-${{ matrix.name }}.AppImage"
+        run: bash packaging/linux/build-appimage.sh target/${{ matrix.target }}/release "$PWD/dist/verilume-${{ matrix.name }}.AppImage"
 
-      - name: Package BigText.app (macOS)
+      - name: Package Verilume.app (macOS)
         if: runner.os == 'macOS'
         run: |
           version="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          bash packaging/macos/build-app.sh "$version" target/${{ matrix.target }}/release "dist/bigtext-${{ matrix.name }}.app.zip"
+          bash packaging/macos/build-app.sh "$version" target/${{ matrix.target }}/release "dist/verilume-${{ matrix.name }}.app.zip"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: bigtext-${{ matrix.name }}
+          name: verilume-${{ matrix.name }}
           path: |
-            dist/bigtext-${{ matrix.name }}
+            dist/verilume-${{ matrix.name }}
             dist/*.tar.gz
             dist/*.deb
             dist/*.rpm
@@ -181,12 +181,12 @@ jobs:
         run: node --test test/*.test.js
 
       - name: Package .vsix
-        run: npx --yes @vscode/vsce@3 package -o bigtext-vscode.vsix
+        run: npx --yes @vscode/vsce@3 package -o verilume-vscode.vsix
 
       - uses: actions/upload-artifact@v7
         with:
-          name: bigtext-vscode
-          path: packaging/vscode/bigtext-vscode.vsix
+          name: verilume-vscode
+          path: packaging/vscode/verilume-vscode.vsix
           if-no-files-found: error
 
   # Starts the AppImage the way the AppImage catalog's test does (Ubuntu 22.04 with its X packages,
@@ -201,7 +201,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: bigtext-linux-x64
+          name: verilume-linux-x64
           path: dist
 
       # The list the catalog's test installs ("packages:" in its log), minus OCR and sound.
@@ -228,22 +228,22 @@ jobs:
           sleep 2
           export HOME=/tmp/home
           mkdir -p "$HOME"
-          chmod +x dist/bigtext-linux-x64.AppImage
-          dist/bigtext-linux-x64.AppImage --appimage-extract-and-run > app.log 2>&1 &
-          for _ in $(seq 30); do xdotool search --name BigText > /dev/null 2>&1 && break; sleep 1; done
+          chmod +x dist/verilume-linux-x64.AppImage
+          dist/verilume-linux-x64.AppImage --appimage-extract-and-run > app.log 2>&1 &
+          for _ in $(seq 30); do xdotool search --name Verilume > /dev/null 2>&1 && break; sleep 1; done
           sleep 3
           import -window root shot.png
-          if ! xdotool search --name BigText > /dev/null 2>&1; then
+          if ! xdotool search --name Verilume > /dev/null 2>&1; then
             # Annotations, which the run's page shows without opening the log.
             log="$(head -c 3000 app.log | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
             windows="$(xwininfo -root -tree | grep -v 'has no name' | head -n 15 | awk '{ printf "%s%%0A", $0 }')"
-            echo "::error::No BigText window after 30 s. Its output:%0A$log"
+            echo "::error::No Verilume window after 30 s. Its output:%0A$log"
             echo "::warning::Windows on the screen:%0A$windows"
             exit 1
           fi
           # Light theme about 0.6-0.95 (a dialog dims it), dark about 0.1.
           mean="$(convert shot.png -colorspace Gray -format '%[fx:mean]' info:)"
-          echo "::notice::BigText window found; mean brightness $mean (light above 0.35)"
+          echo "::notice::Verilume window found; mean brightness $mean (light above 0.35)"
           if ! awk -v m="$mean" 'BEGIN { exit !(m > 0.35) }'; then
             echo "::error::The window is dark (mean brightness $mean) on a system not set to dark mode"
             exit 1
@@ -275,22 +275,22 @@ jobs:
         run: |
           set -euo pipefail
           mkdir out
-          cp dist/bigtext-windows-x64/*setup*.exe out/bigtext-setup-windows-x64.exe
-          (cd dist/bigtext-windows-x64 && zip -qr ../../out/bigtext-windows-x64.zip bigtext-windows-x64)
-          cp dist/bigtext-*/bigtext-*.tar.gz out/
+          cp dist/verilume-windows-x64/*setup*.exe out/verilume-setup-windows-x64.exe
+          (cd dist/verilume-windows-x64 && zip -qr ../../out/verilume-windows-x64.zip verilume-windows-x64)
+          cp dist/verilume-*/verilume-*.tar.gz out/
           find dist -maxdepth 2 \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.AppImage.zsync' -o -name '*.app.zip' -o -name '*.vsix' \) -exec cp {} out/ \;
           (cd out && sha256sum * > SHA256SUMS.txt)
           ls -l out
           # The opening lines of the notes; "What's new" is written by hand afterwards
           # (CONTRIBUTING.md → Releasing).
-          notes="**BigText** is a free, open-source desktop text editor for **huge files** (1–50+ GB) that never loads a whole file into memory.
-          Website: [erkinbek.github.io/bigtext](https://erkinbek.github.io/bigtext/) · [Русский](https://erkinbek.github.io/bigtext/ru/) · [O'zbekcha](https://erkinbek.github.io/bigtext/uz/) · [Privacy](https://github.com/Erkinbek/bigtext#privacy)"
+          notes="**Verilume** is a free, open-source desktop text editor for **huge files** (1–50+ GB) that never loads a whole file into memory.
+          Website: [guangzhuwu.github.io/Verilume](https://guangzhuwu.github.io/Verilume/) · [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) · [Privacy](https://github.com/guangzhuwu/Verilume#privacy)"
           gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
-            --title "BigText $GITHUB_REF_NAME" --notes "$notes" --generate-notes
+            --title "Verilume $GITHUB_REF_NAME" --notes "$notes" --generate-notes
 
   # Where each release file came from: a signed build provenance attestation ties its SHA-256 to
   # this workflow run, the tag and the commit (`gh attestation verify FILE --repo
-  # Erkinbek/bigtext`), and a CycloneDX SBOM lists the Rust libraries (from Cargo.lock). A job of
+  # guangzhuwu/Verilume`), and a CycloneDX SBOM lists the Rust libraries (from Cargo.lock). A job of
   # its own, after the release: if it fails, the release, crates.io and winget still go out.
   provenance:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -313,7 +313,7 @@ jobs:
         with:
           path: .
           format: cyclonedx-json
-          output-file: out/bigtext-sbom.cdx.json
+          output-file: out/verilume-sbom.cdx.json
           upload-artifact: false
           upload-release-assets: false
 
@@ -324,7 +324,7 @@ jobs:
       - name: Add the SBOM to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" out/bigtext-sbom.cdx.json --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$GITHUB_REF_NAME" out/verilume-sbom.cdx.json --repo "$GITHUB_REPOSITORY"
 
   # Publishes the crate with crates.io trusted publishing (no stored token). Enabled once
   # the repository variable CRATES_IO_PUBLISH is "true"; see README → Releasing.
@@ -379,10 +379,10 @@ jobs:
           # winget-pkgs is huge and this endpoint often answers 429 at first, so retry.
           for wait in 5 15 30 60 0; do
             status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
-              https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/e/Erkinbek/BigText)
+              https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/g/guangzhuwu/Verilume)
             case "$status" in
               200) echo "listed=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
-              404) echo "Erkinbek.BigText is not in winget-pkgs yet; the winget submission was skipped."; exit 0 ;;
+              404) echo "guangzhuwu.Verilume is not in winget-pkgs yet; the winget submission was skipped."; exit 0 ;;
             esac
             echo "GitHub API returned HTTP $status"
             sleep "$wait"
@@ -393,9 +393,9 @@ jobs:
         if: steps.listed.outputs.listed == 'true'
         uses: vedantmgoyal9/winget-releaser@v2
         with:
-          identifier: Erkinbek.BigText
+          identifier: guangzhuwu.Verilume
           installers-regex: 'setup-windows-x64\.exe$'
-          release-notes-url: https://github.com/Erkinbek/bigtext/releases/tag/${{ github.ref_name }}
+          release-notes-url: https://github.com/guangzhuwu/Verilume/releases/tag/${{ github.ref_name }}
           token: ${{ secrets.WINGET_TOKEN }}
 
       - name: Skip (no WINGET_TOKEN)

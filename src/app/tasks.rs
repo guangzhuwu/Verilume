@@ -1,16 +1,16 @@
 //! Background tasks that are not tied to a document's save slot (exports, splitting, column
 //! statistics): each shows a progress bar with Cancel in the status bar, and a notice when done.
 
-use bigtext::decompress::Packer;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use verilume::decompress::Packer;
 
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::save;
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::save;
 
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 pub struct Task {
     pub id: u64,
@@ -28,19 +28,19 @@ pub enum TaskOutcome {
     Cancelled,
     Failed(String),
     /// Column statistics (document title, figures) for the stats window.
-    Stats(Box<(String, bigtext::csv::ColumnStats)>),
+    Stats(Box<(String, verilume::csv::ColumnStats)>),
     /// Logs merged into a temporary file, to open as a document.
     Merged(Box<super::merge_logs::MergedLogs>),
     /// Rows per value of a column (document title, groups) for the groups window.
-    Groups(Box<(String, bigtext::csv::Groups)>),
+    Groups(Box<(String, verilume::csv::Groups)>),
     /// A temporary CSV (converted JSON Lines, filtered rows) to open read-only as a table.
     TempTable(Box<TempTable>),
     /// A temporary text file (the lines or matches of Find All) to open as a document to edit.
     TempText(Box<TempTable>),
     /// The fields of JSON records (document title, fields) for the fields window.
-    JsonFields(Box<(String, bigtext::json_fields::Fields)>),
+    JsonFields(Box<(String, verilume::json_fields::Fields)>),
     /// The fields of another JSON file, to compare the fields window's reading against.
-    ShapeAgainst(Box<(String, bigtext::json_fields::Fields)>),
+    ShapeAgainst(Box<(String, verilume::json_fields::Fields)>),
     /// Where a patch's hunks go, to apply to the document.
     Patch(Box<super::extras::PatchDone>),
     /// A remote file or web address downloaded into a temporary copy, to open.
@@ -96,7 +96,7 @@ pub fn write_via_temp(
         Ok(f) => f,
         Err(e) => return TaskOutcome::Failed(save::describe(&e, target)),
     };
-    let kind = bigtext::decompress::target_kind(target);
+    let kind = verilume::decompress::target_kind(target);
     let r = (|| {
         let mut w = Packer::new(BufWriter::with_capacity(8 << 20, &file), kind)?;
         let r = write(&mut w)?;
@@ -115,7 +115,7 @@ pub fn write_via_temp(
                     message.push(' ');
                     message.push_str(&super::i18n::trf(
                         "Compressed to {size}.",
-                        &[("size", &bigtext::jobs::human_bytes(m.len()))],
+                        &[("size", &verilume::jobs::human_bytes(m.len()))],
                     ));
                 }
                 TaskOutcome::Done {
@@ -136,7 +136,7 @@ pub fn write_via_temp(
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Runs `f` on a worker with its own progress and cancel button in the status bar, and says which
     /// task it is: a window that disabled its buttons for the run needs the id to know that the run it
     /// is waiting on is the one that ended, rather than some other one that finished first.
@@ -268,7 +268,7 @@ impl BigTextApp {
             + Send
             + 'static,
     ) {
-        let target = bigtext::decompress::temp_file(name);
+        let target = verilume::decompress::temp_file(name);
         self.spawn_task(label, move |progress, cancel| {
             let r = (|| {
                 if let Some(dir) = target.parent() {
@@ -286,11 +286,11 @@ impl BigTextApp {
                     message,
                 })),
                 Ok(None) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Cancelled
                 }
                 Err(e) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Failed(e.to_string())
                 }
             }

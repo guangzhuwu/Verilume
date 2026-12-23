@@ -8,14 +8,14 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{self, human_bytes, CancelToken, Progress};
-use bigtext::sqldump::rows::{self, Cell, Preview, RowFormat};
-use bigtext::sqldump::{self, Dump, Extract};
+use verilume::jobs::{self, human_bytes, CancelToken, Progress};
+use verilume::sqldump::rows::{self, Cell, Preview, RowFormat};
+use verilume::sqldump::{self, Dump, Extract};
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Default)]
 pub struct DumpData {
@@ -85,7 +85,7 @@ enum Act {
     CloseRows,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// File → SQL dump tables…
     pub(crate) fn open_sql_dump(&mut self) {
         self.sql_dump.open = true;
@@ -348,7 +348,7 @@ impl BigTextApp {
             return;
         };
         let file = rows_file(&stem, &name, RowFormat::Csv);
-        let target = bigtext::decompress::temp_file(&file);
+        let target = verilume::decompress::temp_file(&file);
         let title = trf("{name} (rows)", &[("name", &name)]);
         self.spawn_task(
             tr("Writing the rows").into(),
@@ -384,11 +384,11 @@ impl BigTextApp {
                         message: trf("{n} rows", &[("n", &fmt_count(n))]),
                     })),
                     Ok(None) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         TaskOutcome::Cancelled
                     }
                     Err(e) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         TaskOutcome::Failed(e.to_string())
                     }
                 }
@@ -413,7 +413,7 @@ impl BigTextApp {
 
     pub(crate) fn save_dump_rows_to(
         &mut self,
-        snap: bigtext::text::TextBuf,
+        snap: verilume::text::TextBuf,
         dump: Dump,
         t: usize,
         format: RowFormat,
@@ -438,7 +438,7 @@ impl BigTextApp {
     }
 
     /// The finished dump of the active document, its file stem and a snapshot.
-    pub(crate) fn dump_parts(&self) -> Option<(Dump, String, bigtext::text::TextBuf)> {
+    pub(crate) fn dump_parts(&self) -> Option<(Dump, String, verilume::text::TextBuf)> {
         let d = self.docs.get(self.active)?;
         let r = d.sql_dump.as_ref().filter(|r| r.version == d.version)?;
         let dump = r.data.lock().unwrap().d.clone()?;
@@ -515,11 +515,11 @@ impl BigTextApp {
                             }))
                         }
                         Ok(None) => {
-                            bigtext::decompress::remove_temp(&path);
+                            verilume::decompress::remove_temp(&path);
                             TaskOutcome::Cancelled
                         }
                         Err(e) => {
-                            bigtext::decompress::remove_temp(&path);
+                            verilume::decompress::remove_temp(&path);
                             TaskOutcome::Failed(e.to_string())
                         }
                     }
@@ -564,17 +564,31 @@ impl BigTextApp {
         }
         let Some(dir) = dlg.pick_folder() else { return };
         let settings = self.sql_dump.settings;
-        self.spawn_task(tr("Splitting the dump").into(), move |progress: &Progress, cancel: &CancelToken| -> TaskOutcome {
-            match sqldump::split(&snap, &dump, &dir, &stem, settings, cancel, Some(progress)) {
-                Ok(Some(files)) => {
-                    let total: u64 = files.iter().map(|f| f.1).sum();
-                    let message = trf("Wrote {n} files ({size}) to {dir}; restore them in the order of their names.", &[("n", &files.len().to_string()), ("size", &human_bytes(total)), ("dir", &bigtext::file::display_path(&dir))]);
-                    TaskOutcome::Done { message, open: files.first().map(|f| f.0.clone()) }
+        self.spawn_task(
+            tr("Splitting the dump").into(),
+            move |progress: &Progress, cancel: &CancelToken| -> TaskOutcome {
+                match sqldump::split(&snap, &dump, &dir, &stem, settings, cancel, Some(progress)) {
+                    Ok(Some(files)) => {
+                        let total: u64 = files.iter().map(|f| f.1).sum();
+                        let message = trf(
+                        "Wrote {n} files ({size}) to {dir}; restore them in the order of their \
+                         names.",
+                        &[
+                            ("n", &files.len().to_string()),
+                            ("size", &human_bytes(total)),
+                            ("dir", &verilume::file::display_path(&dir)),
+                        ],
+                    );
+                        TaskOutcome::Done {
+                            message,
+                            open: files.first().map(|f| f.0.clone()),
+                        }
+                    }
+                    Ok(None) => TaskOutcome::Cancelled,
+                    Err(e) => TaskOutcome::Failed(e.to_string()),
                 }
-                Ok(None) => TaskOutcome::Cancelled,
-                Err(e) => TaskOutcome::Failed(e.to_string()),
-            }
-        });
+            },
+        );
     }
 }
 

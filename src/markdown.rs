@@ -1081,38 +1081,38 @@ mod tests {
     #[test]
     fn an_email_address_is_a_link_to_its_own_mailbox() {
         assert_eq!(
-            inline("write to <ops@bigtext.example> now"),
+            inline("write to <ops@verilume.example> now"),
             [
                 Span::Text("write to ".into()),
                 Span::Link(
-                    "ops@bigtext.example".into(),
-                    "mailto:ops@bigtext.example".into()
+                    "ops@verilume.example".into(),
+                    "mailto:ops@verilume.example".into()
                 ),
                 Span::Text(" now".into()),
             ]
         );
         assert_eq!(
-            inline("reach press@bigtext.example, or mailto:desk@bigtext.example."),
+            inline("reach press@verilume.example, or mailto:desk@verilume.example."),
             [
                 Span::Text("reach ".into()),
                 Span::Link(
-                    "press@bigtext.example".into(),
-                    "mailto:press@bigtext.example".into()
+                    "press@verilume.example".into(),
+                    "mailto:press@verilume.example".into()
                 ),
                 Span::Text(", or ".into()),
                 Span::Link(
-                    "mailto:desk@bigtext.example".into(),
-                    "mailto:desk@bigtext.example".into()
+                    "mailto:desk@verilume.example".into(),
+                    "mailto:desk@verilume.example".into()
                 ),
                 Span::Text(".".into()),
             ]
         );
         assert_eq!(
-            inline("<mailto:desk@bigtext.example> and <https://x.example/a>"),
+            inline("<mailto:desk@verilume.example> and <https://x.example/a>"),
             [
                 Span::Link(
-                    "mailto:desk@bigtext.example".into(),
-                    "mailto:desk@bigtext.example".into()
+                    "mailto:desk@verilume.example".into(),
+                    "mailto:desk@verilume.example".into()
                 ),
                 Span::Text(" and ".into()),
                 Span::Link("https://x.example/a".into(), "https://x.example/a".into()),
@@ -1130,10 +1130,10 @@ mod tests {
         // host, a host label opening on a hyphen, and a last label that names nothing.
         for plain in [
             "foo@bar",
-            "<@bigtext.example>",
+            "<@verilume.example>",
             "foo@big_text.example",
-            "foo@-bigtext.example",
-            "foo@bigtext.e1",
+            "foo@-verilume.example",
+            "foo@verilume.e1",
         ] {
             assert_eq!(inline(plain), [Span::Text(plain.into())], "{plain}");
         }
@@ -1142,12 +1142,12 @@ mod tests {
     #[test]
     fn a_bare_www_address_links_over_https() {
         assert_eq!(
-            inline("get it from www.bigtext.example now"),
+            inline("get it from www.verilume.example now"),
             [
                 Span::Text("get it from ".into()),
                 Span::Link(
-                    "www.bigtext.example".into(),
-                    "https://www.bigtext.example".into()
+                    "www.verilume.example".into(),
+                    "https://www.verilume.example".into()
                 ),
                 Span::Text(" now".into()),
             ]
@@ -1156,12 +1156,12 @@ mod tests {
         // needs. A path, a query and a fragment belong to the address, and the full stop that ends
         // the sentence does not.
         assert_eq!(
-            inline("see www.bigtext.example/dl?to=1#zip, then www.x.example:8080/a."),
+            inline("see www.verilume.example/dl?to=1#zip, then www.x.example:8080/a."),
             [
                 Span::Text("see ".into()),
                 Span::Link(
-                    "www.bigtext.example/dl?to=1#zip".into(),
-                    "https://www.bigtext.example/dl?to=1#zip".into()
+                    "www.verilume.example/dl?to=1#zip".into(),
+                    "https://www.verilume.example/dl?to=1#zip".into()
                 ),
                 Span::Text(", then ".into()),
                 Span::Link(
@@ -1174,8 +1174,8 @@ mod tests {
         // What is not an address of its own stays words: a name hung off a longer one, a host with
         // nothing to name it, one written inside brackets, and a path that merely reads like both.
         for plain in [
-            "xwww.bigtext.example",
-            "<www.bigtext.example>",
+            "xwww.verilume.example",
+            "<www.verilume.example>",
             "www.example",
             "www.",
             "src/www/index.html",
@@ -1231,9 +1231,10 @@ mod tests {
             r#"a ![](/x.png "the title") and ![alt](/y.png "another") b"#,
             "2 * 3 * 4 and snake_case_name and _em_",
             "a lone \\ backslash and `a\\b` stay put",
-            "write <ops@bigtext.example> or press@bigtext.example, or mailto:desk@bigtext.example.",
+            "write <ops@verilume.example> or press@verilume.example, \
+             or mailto:desk@verilume.example.",
             "the ~~old width~~ and ~~**gone**~~ and ~~no [pair](/u) in `src/x.rs`~~ stay",
-            "get www.bigtext.example/dl?to=1#zip and see [a](/b) and www.example plain",
+            "get www.verilume.example/dl?to=1#zip and see [a](/b) and www.example plain",
         ];
         for s in lines {
             let runs = inline_runs(s);

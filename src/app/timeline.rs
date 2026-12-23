@@ -7,15 +7,15 @@ use std::time::Duration;
 
 use egui::{Color32, Rect, Sense, Stroke};
 
-use bigtext::histogram::{self, Histogram};
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::loglevel::{self, Level, Levels};
-use bigtext::search::Matcher;
-use bigtext::timestamp;
+use verilume::histogram::{self, Histogram};
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::loglevel::{self, Level, Levels};
+use verilume::search::Matcher;
+use verilume::timestamp;
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 use crate::view::highlight::{self, Kind};
 
 /// What the coloured part of a bar counts.
@@ -78,7 +78,7 @@ impl Default for TimelineUi {
 /// Bars are at least this many pixels wide.
 const BAR_MIN_PX: f32 = 5.0;
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Shows the histogram panel, building the histogram of the active document if needed.
     pub(crate) fn open_timeline(&mut self) {
         self.timeline.open = true;

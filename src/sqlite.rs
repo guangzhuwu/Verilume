@@ -121,7 +121,7 @@ impl Info {
         }
     }
 
-    /// The lines `bigtext-cli sqlite FILE info` writes.
+    /// The lines `verilume-cli sqlite FILE info` writes.
     pub fn text(&self, name: &str) -> String {
         use std::fmt::Write as _;
         let mut s = String::new();

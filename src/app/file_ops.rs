@@ -7,13 +7,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
-use bigtext::file::display_path;
-use bigtext::fsops::{Action, Done};
-use bigtext::rename;
 use egui::Key;
+use verilume::file::display_path;
+use verilume::fsops::{Action, Done};
+use verilume::rename;
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NameKind {
@@ -118,7 +118,7 @@ pub fn bad_name(name: &str) -> Option<&'static str> {
     if n.is_empty() {
         return Some("Type a name.");
     }
-    if !bigtext::fsops::name_ok(n) {
+    if !verilume::fsops::name_ok(n) {
         return Some("This name cannot be used for a file.");
     }
     None
@@ -141,20 +141,20 @@ pub fn name_of(p: &Path) -> String {
 }
 
 /// Why a paste was refused, before it wrote anything.
-fn refused_text(r: &bigtext::fsops::Refused) -> String {
+fn refused_text(r: &verilume::fsops::Refused) -> String {
     match r {
-        bigtext::fsops::Refused::NoFolder(p) => trf(
+        verilume::fsops::Refused::NoFolder(p) => trf(
             "“{name}” is not a folder any more.",
             &[("name", &name_of(p))],
         ),
-        bigtext::fsops::Refused::Gone(p) => {
+        verilume::fsops::Refused::Gone(p) => {
             trf("“{name}” is not there any more.", &[("name", &name_of(p))])
         }
-        bigtext::fsops::Refused::AlreadyThere(p) => trf(
+        verilume::fsops::Refused::AlreadyThere(p) => trf(
             "“{name}” is already in that folder.",
             &[("name", &name_of(p))],
         ),
-        bigtext::fsops::Refused::IntoItself { from, into } => trf(
+        verilume::fsops::Refused::IntoItself { from, into } => trf(
             "A folder cannot go inside itself: “{into}” is part of “{name}”.",
             &[("name", &name_of(from)), ("into", &name_of(into))],
         ),
@@ -170,7 +170,7 @@ fn under(p: &Path, root: &Path) -> bool {
     p == root || p.starts_with(&root)
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn ask_name(&mut self, kind: NameKind, base: PathBuf) {
         let name = if kind == NameKind::Rename {
             base.file_name()
@@ -379,8 +379,8 @@ impl BigTextApp {
             return;
         }
         let pairs = match dir.as_deref() {
-            Some(d) => bigtext::fsops::plan(&paths, d, job.action()),
-            None => bigtext::fsops::plan_dupes(&paths),
+            Some(d) => verilume::fsops::plan(&paths, d, job.action()),
+            None => verilume::fsops::plan_dupes(&paths),
         };
         let pairs = match pairs {
             Ok(p) => p,
@@ -414,7 +414,7 @@ impl BigTextApp {
         let action = job.action();
         let label = job.label().to_string();
         let id = self.spawn_task(label, move |progress, cancel| {
-            let (done, failed) = match bigtext::fsops::run(action, &pairs, progress, cancel) {
+            let (done, failed) = match verilume::fsops::run(action, &pairs, progress, cancel) {
                 Ok(d) => (d, None),
                 Err(f) => {
                     let e = super::friendly_io(&f.cause, &f.item);
@@ -558,7 +558,7 @@ impl BigTextApp {
         }
         let (tx, waker) = (self.file_ops.tx.clone(), self.waker.clone());
         self.file_ops.trashing += 1;
-        bigtext::jobs::spawn("trash", move || {
+        verilume::jobs::spawn("trash", move || {
             let r = super::shell::move_to_trash(&path);
             let _ = tx.send((path, r));
             waker();

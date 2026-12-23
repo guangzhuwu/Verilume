@@ -4,16 +4,16 @@
 
 use std::sync::{Arc, Mutex};
 
-pub use bigtext::ai::config::{resolve_key, AiConfig, KeyStatus, ProviderConf, STEPS_MAX};
+pub use verilume::ai::config::{resolve_key, AiConfig, KeyStatus, ProviderConf, STEPS_MAX};
 
-use bigtext::ai::chat::{Effort, Message, Request, ToolSpec};
-use bigtext::ai::keys::{self, KeyStore};
-use bigtext::ai::privacy;
-use bigtext::ai::{preset, AiError, Provider, PRESETS};
-use bigtext::jobs::{self, CancelToken};
+use verilume::ai::chat::{Effort, Message, Request, ToolSpec};
+use verilume::ai::keys::{self, KeyStore};
+use verilume::ai::privacy;
+use verilume::ai::{preset, AiError, Provider, PRESETS};
+use verilume::jobs::{self, CancelToken};
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// What a worker reports back to the settings window.
 #[derive(Default)]
@@ -94,7 +94,7 @@ fn test_provider(p: &Provider) -> Result<String, String> {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_ai_settings(&mut self) {
         self.ai.settings.open = true;
         self.ai.settings.key = None;
@@ -175,7 +175,11 @@ impl BigTextApp {
             .show(ctx, |ui| {
                 super::form::roomy(ui);
                 egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-                    ui.label(tr("The assistant turns a request into BigText's own searches and filters, runs them on this computer and sends the model only short results, never the file."));
+                    ui.label(tr(
+                        "The assistant turns a request into Verilume's own searches and filters, \
+                         runs them on this computer and sends the model only short results, never \
+                         the file.",
+                    ));
                     ui.add_space(4.0);
                     super::form::group(ui, tr("Connection"), |ui| {
                         let cfg = &mut self.ai.cfg;
@@ -266,7 +270,7 @@ impl BigTextApp {
                                         ui.end_row();
                                     }
                                 }
-                                if p.protocol == bigtext::ai::Protocol::Anthropic {
+                                if p.protocol == verilume::ai::Protocol::Anthropic {
                                     ui.label(tr("Workspace ID"));
                                     changed |= ui
                                         .add(super::form::line(&mut c.workspace).desired_width(FORM_FIELD_WIDTH).hint_text(tr("only for an organization key")))
@@ -274,7 +278,7 @@ impl BigTextApp {
                                         .changed();
                                     ui.end_row();
                                 }
-                                let local = bigtext::ai::http::is_local(&c.url);
+                                let local = verilume::ai::http::is_local(&c.url);
                                 ui.label("");
                                 ui.label(egui::RichText::new(if local {
                                     tr("Local: nothing leaves this computer.")
@@ -285,7 +289,7 @@ impl BigTextApp {
                                 ui.label(tr("Tool calling"));
                                 changed |= ui.checkbox(&mut c.tools, tr("The model calls tools itself (several steps)")).on_hover_text(tr("Off: the model plans one step as JSON, which small local models manage more often")).changed();
                                 ui.end_row();
-                                if p.protocol == bigtext::ai::Protocol::Anthropic {
+                                if p.protocol == verilume::ai::Protocol::Anthropic {
                                     ui.label(tr("Thinking"));
                                     ui.horizontal(|ui| {
                                         for (e, label) in [(Effort::Low, tr("Fast")), (Effort::Medium, tr("Balanced")), (Effort::High, tr("Thorough"))] {

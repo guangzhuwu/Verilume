@@ -95,7 +95,7 @@ impl Document {
             }
             GotoTarget::Percent(p) => {
                 let off = ((len as f64) * p / 100.0) as u64;
-                let off = bigtext::text::rows::seg_start(&self.buf, off.min(len)).unwrap_or(off);
+                let off = verilume::text::rows::seg_start(&self.buf, off.min(len)).unwrap_or(off);
                 self.goto_offset(off);
             }
             GotoTarget::Offset(o) => self.goto_offset(o),

@@ -38,9 +38,12 @@ pub mod texts {
     pub const REGIONS: &str = "S3 kept naming another region for the bucket.";
     pub const NOT_ENDPOINT: &str = "Not an endpoint address: {endpoint}.";
     pub const NO_KEYS: &str = "The object is not public, and no AWS keys were found: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or put them in ~/.aws/credentials (AWS_PROFILE picks the profile).";
-    pub const SSO: &str = "The profile {profile} signs in with AWS SSO; BigText reads keys only from the environment and the credentials files.";
-    pub const PROCESS: &str = "The profile {profile} gets its keys from a program; BigText reads keys only from the environment and the credentials files.";
-    pub const ROLE: &str = "The profile {profile} takes on a role; BigText reads keys only from the environment and the credentials files.";
+    pub const SSO: &str = "The profile {profile} signs in with AWS SSO; Verilume reads keys \
+                            only from the environment and the credentials files.";
+    pub const PROCESS: &str = "The profile {profile} gets its keys from a program; Verilume \
+                                reads keys only from the environment and the credentials files.";
+    pub const ROLE: &str = "The profile {profile} takes on a role; Verilume reads keys only \
+                             from the environment and the credentials files.";
 
     /// All of them, the more specific of two that start alike first.
     pub const ALL: [&str; 19] = [
@@ -128,7 +131,7 @@ pub struct Config {
     /// objects are addressed by path there (`http://minio:9000/bucket/key`).
     pub endpoint: Option<String>,
     pub profile: String,
-    /// Why the profile has no keys BigText can use: a sentence naming where they would come
+    /// Why the profile has no keys Verilume can use: a sentence naming where they would come
     /// from ([`texts::SSO`], [`texts::PROCESS`], [`texts::ROLE`]).
     pub unsupported: Option<String>,
 }
@@ -690,7 +693,10 @@ mod tests {
         assert!(c.creds.is_none());
         assert_eq!(
             c.unsupported.as_deref(),
-            Some("The profile sso signs in with AWS SSO; BigText reads keys only from the environment and the credentials files.")
+            Some(
+                "The profile sso signs in with AWS SSO; Verilume reads keys only from the \
+                 environment and the credentials files."
+            )
         );
         let c = cfg(&[("AWS_PROFILE", "role")]);
         assert!(c

@@ -1,13 +1,13 @@
 //! Column header → Compare table with…: two open tables compared by a key column whatever
 //! their row order; the rows changed, removed and added open as a new read-only table.
 
-use bigtext::csv_diff::{self, KeyedSpec};
-use bigtext::jobs::{CancelToken, Progress};
+use verilume::csv_diff::{self, KeyedSpec};
+use verilume::jobs::{CancelToken, Progress};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// The dialog: the two tables (by document id) and their key columns.
 pub struct CompareTablesDialog {
@@ -19,7 +19,7 @@ pub struct CompareTablesDialog {
     pub all: bool,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Indices of the tabs showing a ready table.
     fn ready_tables(&self) -> Vec<usize> {
         (0..self.docs.len())
@@ -161,7 +161,7 @@ impl BigTextApp {
         };
         let (asnap, bsnap) = (a.buf.snapshot(), b.buf.snapshot());
         let title = format!("{} vs {}", a.title, b.title);
-        let target = bigtext::decompress::temp_file("compared.csv");
+        let target = verilume::decompress::temp_file("compared.csv");
         self.spawn_task(tr("Comparing tables").into(), move |progress: &Progress, cancel: &CancelToken| {
             let res = (|| {
                 if let Some(dir) = target.parent() {
@@ -181,11 +181,11 @@ impl BigTextApp {
                     TaskOutcome::TempTable(Box::new(tasks::TempTable { path: target, title, message }))
                 }
                 Ok(None) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Cancelled
                 }
                 Err(e) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Failed(e.to_string())
                 }
             }

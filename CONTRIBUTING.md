@@ -1,7 +1,7 @@
 # Building and contributing
 
-Bug reports and ideas are welcome in the [issue tracker](https://github.com/Erkinbek/bigtext/issues).
-This page explains how BigText is built, how it works inside, and how it is tested and released.
+Bug reports and ideas are welcome in the [issue tracker](https://github.com/guangzhuwu/Verilume/issues).
+This page explains how Verilume is built, how it works inside, and how it is tested and released.
 
 ## First run
 
@@ -13,9 +13,9 @@ This page explains how BigText is built, how it works inside, and how it is test
 2. Build and run:
 
    ```
-   git clone https://github.com/Erkinbek/bigtext && cd bigtext
+   git clone https://github.com/guangzhuwu/Verilume && cd verilume
    cargo run --release -- FILE                    # the editor (a release build: debug is slow on big files)
-   cargo run --release --bin bigtext-cli -- --help
+   cargo run --release --bin verilume-cli -- --help
    scripts/gen-testfiles.sh --skip-big            # test files in testdata/, ~1.8 GB (Windows: scripts\gen-testfiles.ps1 -SkipBig)
    ```
 
@@ -30,19 +30,19 @@ This page explains how BigText is built, how it works inside, and how it is test
    ```
 
    For a change to the window (menus, the text view, dialogs), also run the GUI self-test
-   (`target/release/bigtext --self-test --report report.txt`, see
+   (`target/release/verilume --self-test --report report.txt`, see
    [Tests and benchmarks](#tests-and-benchmarks)) and try the change on a large file.
 
 The core (`src/lib.rs`: file access, encodings, index, piece table, search, replace, save and the
 log, CSV, JSON and SQL tools) is a library that all four binaries use; the window (`app/`,
-`view/`, the self-test and the GUI benchmark) belongs to the `bigtext` binary. The
+`view/`, the self-test and the GUI benchmark) belongs to the `verilume` binary. The
 [architecture map](#architecture) says where each part lives, and
 [the rules below](#rules-for-new-code) are the ones every change has to keep.
 
 ## Building
 
-The workspace builds four binaries: `bigtext` (the editor), `bigtext-cli` (the script
-commands), `bigtext-bench` (core benchmarks) and `gen-testfiles` (test corpus generator).
+The workspace builds four binaries: `verilume` (the editor), `verilume-cli` (the script
+commands), `verilume-bench` (core benchmarks) and `gen-testfiles` (test corpus generator).
 `packaging/` has the Linux `.deb` / AppImage and macOS `.app` scripts, the AUR package, and the
 Scoop bucket and Homebrew tap (see [packaging/README.md](packaging/README.md)).
 
@@ -50,9 +50,9 @@ Scoop bucket and Homebrew tap (see [packaging/README.md](packaging/README.md)).
 
 1. Install [Rust](https://rustup.rs) (`stable-x86_64-pc-windows-msvc`) and the Visual Studio
    Build Tools with the "Desktop development with C++" workload.
-2. `cargo build --release` → `target\release\bigtext.exe` is the portable executable.
+2. `cargo build --release` → `target\release\verilume.exe` is the portable executable.
 3. Optional installer: install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then
-   `ISCC.exe /DSourceExe=%CD%\target\release\bigtext.exe installer\bigtext.iss`
+   `ISCC.exe /DSourceExe=%CD%\target\release\verilume.exe installer\verilume.iss`
    (adds Start-menu entry, "Open with" registration and an Explorer context-menu item).
 
 ### Linux
@@ -75,7 +75,7 @@ Install the Xcode command line tools, then `cargo build --release` (Apple silico
 
 [.github/workflows/build.yml](.github/workflows/build.yml) builds Windows x64, Linux x64 and
 macOS arm64/x64, runs the unit tests and uploads the binaries plus the Windows installer
-(`bigtext-<version>-setup.exe`) as artifacts of every run. The installer was checked with a silent
+(`verilume-<version>-setup.exe`) as artifacts of every run. The installer was checked with a silent
 per-user install (`/VERYSILENT /CURRENTUSER`): files, "Open with" and Explorer context-menu
 entries and the Start-menu shortcut are created, the installed exe runs, and the uninstaller
 removes all of it.
@@ -87,7 +87,7 @@ removes all of it.
 
 ## Architecture
 
-BigText is written in Rust with a custom virtualized text view on top of `egui`/`eframe` (glow
+Verilume is written in Rust with a custom virtualized text view on top of `egui`/`eframe` (glow
 renderer).
 
 ```
@@ -116,19 +116,19 @@ src/
   redact.rs         Share safely: secrets and personal data replaced by labels
   decompress.rs     .gz/.zst/.xz/.bz2 and zip/tar members, unpacked to temp files
   remote.rs         HTTP(S)/S3 range reads and files over ssh, read in parts
-  headless.rs       bigtext-cli commands (filter, count, split, stats, query, redact, ...)
+  headless.rs       verilume-cli commands (filter, count, split, stats, query, redact, ...)
   update.rs         update check and self-update from GitHub releases
   robustness.rs     seeded random/broken input for the parsers and decompressors (tests only)
   app/              egui shell: tabs, menus, search panel, results list, dialogs, save protocol,
                     session/recent files, compare panel, the tool panels and translations (i18n_*.rs)
   view/             custom virtualized text view, CSV table view, hex view, syntax highlighting
-  cli.rs            the editor's command-line options (bigtext FILE:LINE, -f, --find, ...)
+  cli.rs            the editor's command-line options (verilume FILE:LINE, -f, --find, ...)
   self_test.rs      in-app GUI self-test driven by synthetic input
   bench_ui.rs       scripted GUI benchmark (--bench-ui)
-  bin/              bigtext-cli, gen-testfiles, bigtext-bench
+  bin/              verilume-cli, gen-testfiles, verilume-bench
 ```
 
-`app/`, `view/`, `cli.rs`, `self_test.rs` and `bench_ui.rs` are modules of the `bigtext` binary
+`app/`, `view/`, `cli.rs`, `self_test.rs` and `bench_ui.rs` are modules of the `verilume` binary
 (`src/main.rs`); everything else is the library in `src/lib.rs`. Each file starts with a `//!`
 comment that says what it does.
 
@@ -199,7 +199,7 @@ makes `git blame` look past it (GitHub does this by itself).
 ```
 cargo test --lib --bins              # the unit tests: index, piece table, rows, search, replace, save,
                                      # encodings, diff, highlighting, log formats, SQL dumps, CSV, ...
-cargo test --lib headless            # the bigtext-cli commands (src/headless.rs), on temp files
+cargo test --lib headless            # the verilume-cli commands (src/headless.rs), on temp files
 cargo test --lib update -- --ignored # downloads and unpacks the latest release (needs the network)
 BIGTEXT_FUZZ_ROUNDS=50 cargo test --release --lib robustness
                                      # random and broken input for the file parsers and compressed
@@ -210,27 +210,27 @@ cargo test --release --lib bench_a_batch_of_names_costs -- --ignored --nocapture
                                      # the batch is written in and the rows settled with that order
                                      # against deriving it again, reading a name back through it,
                                      # and the renames the frame hands to a worker
-target/release/bigtext --self-test --report report.txt [--screenshot shots/x.png]
+target/release/verilume --self-test --report report.txt [--screenshot shots/x.png]
                                      # GUI checks with synthetic mouse/keyboard/clipboard input; PASS/FAIL per check in the report,
                                      # the count on stdout, and a non-zero exit when any check failed
 BIGTEXT_SELFTEST_ONLY="repair records" \
-target/release/bigtext --self-test ...
+target/release/verilume --self-test ...
                                      # one check (with the setup that makes its files) instead of the whole suite,
                                      # for repeating it while it is being written — the report says the run
                                      # was filtered, and only an unfiltered one proves the suite
-BIGTEXT_WINDOW=1 target/release/bigtext --self-test ...
+BIGTEXT_WINDOW=1 target/release/verilume --self-test ...
                                      # put the window on the desktop, to watch the run with your own eyes
 scripts/gen-testfiles.ps1            # or scripts/gen-testfiles.sh; -SkipBig / --skip-big avoids the 10 GB file
 BIGTEXT_SSH_CONFIG=test/ssh_config BIGTEXT_SELFTEST_SSH=root@test-host:/var/log/app/big.log \
-target/release/bigtext --self-test ... # also reads a file in place over SSH and searches it on the server
+target/release/verilume --self-test ... # also reads a file in place over SSH and searches it on the server
 BIGTEXT_SSH_LIVE="root@127.0.0.1 2222 /var/log/app/big.log KEY KNOWN_HOSTS" \
 cargo test --lib ssh_live -- --ignored   # the SSH range reader and grep against a real server
 BIGTEXT_SELFTEST_DOCKER="|CONTAINER|TEXT" BIGTEXT_SELFTEST_K8S="|POD|TEXT|CONTAINER" \
 BIGTEXT_SELFTEST_K8S_PREVIOUS="|POD|TEXT" BIGTEXT_SELFTEST_JOURNAL="SERVER|UNIT|TEXT" \
-target/release/bigtext --self-test ... # container and service logs against real Docker, Kubernetes, journald
-BIGTEXT_SELFTEST_NOTIFY=1 target/release/bigtext --self-test ... # alerts show real notifications (otherwise kept)
-target/release/bigtext-bench FILE    # core benchmarks (open, first screen, go-to, index, search, replace, memory)
-target/release/bigtext --bench-ui FILE --report out.txt [--screenshot out.png]
+target/release/verilume --self-test ... # container and service logs against real Docker, Kubernetes, journald
+BIGTEXT_SELFTEST_NOTIFY=1 target/release/verilume --self-test ... # alerts show real notifications (otherwise kept)
+target/release/verilume-bench FILE    # core benchmarks (open, first screen, go-to, index, search, replace, memory)
+target/release/verilume --bench-ui FILE --report out.txt [--screenshot out.png]
         [--scenario search:TEXT|edit|view|wrap|hex|close-search|close-replace]
 ```
 
@@ -238,7 +238,7 @@ For the **SSH checks**, a throwaway server is enough: an `ubuntu:22.04` containe
 `openssh-server`, a test key in `/root/.ssh/authorized_keys`, port 22 published on
 127.0.0.1:2222, and a test log of 64-byte lines (`printf "%-63s\n"` of `line NNNNNNN of the
 remote file`, with ` ERROR disk full` on every thousandth line from line 7). `BIGTEXT_SSH_CONFIG`
-points BigText's `ssh` at a config of its own (`ssh -F`), with a `Host test-host` entry naming
+points Verilume's `ssh` at a config of its own (`ssh -F`), with a `Host test-host` entry naming
 the port, the key, `UserKnownHostsFile` and `StrictHostKeyChecking accept-new`, so your own
 `~/.ssh` is not touched.
 
@@ -268,7 +268,7 @@ path longer than 260 characters (open, edit, save), a Unicode path, the chunked 
 counts passed, failed and skipped checks (the SSH, container and notification checks are
 skipped without their variables) and its second the longest UI frame of the run beside the longest
 of those frames the app spent on its own; nothing may fail, and
-the same count is printed on stdout with a non-zero exit code, so `bigtext --self-test` gates a
+the same count is printed on stdout with a non-zero exit code, so `verilume --self-test` gates a
 build without anyone reading a file. That header number is not the app being slow to answer: the
 harness reads document state, pushes synthetic events and writes screenshots inside the very frame
 it is timing, so a step that builds a 69 MB fixture reports a second-long frame the window never
@@ -315,7 +315,7 @@ Unicode path).
 
 ## Website
 
-The project website ([erkinbek.github.io/bigtext](https://erkinbek.github.io/bigtext/)) lives in `docs/` and is served by
+The project website ([guangzhuwu.github.io/Verilume](https://guangzhuwu.github.io/Verilume/)) lives in `docs/` and is served by
 GitHub Pages from the `main` branch. It is generated in the program's eight languages
 (English, Russian and Uzbek in the script, Chinese, Spanish, Portuguese, German and Turkish in
 `scripts/site_<lang>.py`; a check stops the build when a text is missing in one of them) by
@@ -325,7 +325,7 @@ GitHub Pages from the `main` branch. It is generated in the program's eight lang
 `scripts/site_guides.py`:
 
 ```
-target/release/bigtext --screenshots target/shots testdata/random-lines-10g.txt
+target/release/verilume --screenshots target/shots testdata/random-lines-10g.txt
 python scripts/build-site.py
 ```
 
@@ -338,26 +338,26 @@ new one.
 
 ```
 copy /b testdata\random-lines-10g.txt+testdata\random-lines-10g.txt+testdata\random-lines-10g.txt+testdata\random-lines-10g.txt+testdata\random-lines-10g.txt testdata\random-lines-50g.txt
-target/release/bigtext --demo target/demo testdata/random-lines-50g.txt
+target/release/verilume --demo target/demo testdata/random-lines-50g.txt
 python scripts/make-demo.py
 ```
 
 ## Releasing
 
-1. Bump the version in `Cargo.toml`, `installer/bigtext.iss` and `scripts/build-site.py`, add
+1. Bump the version in `Cargo.toml`, `installer/verilume.iss` and `scripts/build-site.py`, add
    the release to [CHANGELOG.md](CHANGELOG.md), run `python scripts/build-site.py --no-images`
    and commit.
-2. Push a tag: `git tag -a v0.1.2 -m "BigText 0.1.2"` and `git push origin v0.1.2`.
+2. Push a tag: `git tag -a v0.1.2 -m "Verilume 0.1.2"` and `git push origin v0.1.2`.
 3. CI builds every platform and publishes a GitHub release with version-free asset names
    (so `releases/latest/download/<file>` links keep working, and the in-app updater finds
-   `bigtext-setup-windows-x64.exe`, `bigtext-windows-x64.zip` and the `.tar.gz` files by these
+   `verilume-setup-windows-x64.exe`, `verilume-windows-x64.zip` and the `.tar.gz` files by these
    names). Write the changes under a `## What's new in 0.1.2` heading in the release notes: the
    update dialog shows that section (and the whole notes when there is no such heading). Then:
    - **crates.io** (`crates-io` job) publishes the crate with
      [trusted publishing](https://crates.io/docs/trusted-publishing), so no token is stored.
      It runs when the repository variable `CRATES_IO_PUBLISH` is `true`. One-time setup: the
      first version is published by hand (`cargo login`, then `cargo publish`); then on crates.io
-     → bigtext → Settings → Trusted Publishing add the repository `Erkinbek/bigtext` with the
+     → verilume → Settings → Trusted Publishing add the repository `guangzhuwu/Verilume` with the
      workflow `build.yml`.
    - **winget** (`winget` job) opens a pull request with the new version at
      [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) through
@@ -366,7 +366,7 @@ python scripts/make-demo.py
      under the repository owner, and it only updates a package that is already in winget: the
      first version is submitted by hand from the manifests in `packaging/winget/`, which pass
      `winget validate`. Until that submission is merged the job skips itself.
-   - **AUR**: [`bigtext-bin`](https://aur.archlinux.org/packages/bigtext-bin) picks up the new
+   - **AUR**: [`verilume-bin`](https://aur.archlinux.org/packages/verilume-bin) picks up the new
      version within a day or two. The `aur` workflow, after the build, builds
      `packaging/aur/PKGBUILD` from the release in an Arch container and checks it; it pushes to
      the AUR only once `AUR_PUBLISH` and `AUR_SSH_PRIVATE_KEY` are set

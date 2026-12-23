@@ -317,7 +317,7 @@ pub fn export<W: Write + Seek>(
                         .enumerate()
                         .map(|(i, v)| format!("{}:{}", json_string(&name(i)), json_string(v)))
                         .collect();
-                    // Records without spaces, as every JSON record bigtext writes; an array
+                    // Records without spaces, as every JSON record verilume writes; an array
                     // has one per line, as JSON Lines → JSON writes it.
                     if format == Format::Json {
                         w.write_all(if stats.rows == 0 { b"\n" } else { b",\n" })?;

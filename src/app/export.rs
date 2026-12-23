@@ -1,15 +1,15 @@
 //! File → Export lines…, Save selection as… and Split file…: writing parts of the document to
 //! new files on a worker, at line boundaries and with bounded memory.
 
-use bigtext::filter;
-use bigtext::jobs::{human_bytes, CancelToken, Progress};
-use bigtext::split::{self, SplitBy};
-use bigtext::text::TextBuf;
+use verilume::filter;
+use verilume::jobs::{human_bytes, CancelToken, Progress};
+use verilume::split::{self, SplitBy};
+use verilume::text::TextBuf;
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 pub struct LinesDialog {
     from: String,
@@ -25,7 +25,7 @@ pub struct SplitDialog {
     by_lines: bool,
     /// A CSV's header row at the top of every part.
     header: bool,
-    pack: Option<bigtext::decompress::Kind>,
+    pack: Option<verilume::decompress::Kind>,
     size_mb: String,
     lines: String,
     error: Option<String>,
@@ -71,12 +71,12 @@ fn write_range(
     })
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// File name the outputs are named after.
     pub(crate) fn output_base_name(&self) -> String {
         match self.docs.get(self.active) {
             Some(d) => match (&d.unpacked_from, &d.path) {
-                (Some(p), _) => bigtext::decompress::inner_name(p),
+                (Some(p), _) => verilume::decompress::inner_name(p),
                 (None, Some(_)) => d.title.clone(),
                 (None, None) => format!("{}.txt", d.title),
             },
@@ -141,8 +141,8 @@ impl BigTextApp {
     /// is on `from`'s day) to a file the user picks.
     pub(crate) fn export_times(
         &mut self,
-        from: Option<bigtext::timestamp::Stamp>,
-        to: Option<bigtext::timestamp::Stamp>,
+        from: Option<verilume::timestamp::Stamp>,
+        to: Option<verilume::timestamp::Stamp>,
         target: Option<std::path::PathBuf>,
     ) {
         let Some(d) = self.docs.get(self.active) else {
@@ -155,15 +155,15 @@ impl BigTextApp {
             return;
         };
         let to = match (from, to) {
-            (Some(f), Some(t)) => Some(bigtext::timestamp::rebase(t, f)),
+            (Some(f), Some(t)) => Some(verilume::timestamp::rebase(t, f)),
             (_, t) => t,
         };
         self.spawn_task(
             tr("Exporting lines between times").into(),
-            move |progress, cancel| match bigtext::timestamp::time_range(&snap, from, to, cancel) {
+            move |progress, cancel| match verilume::timestamp::time_range(&snap, from, to, cancel) {
                 Ok((s, e)) if e > s => write_range(&snap, s..e, &target, progress, cancel),
                 Ok(_) => TaskOutcome::Failed(tr("No lines between these times.").into()),
-                Err(bigtext::timestamp::TimeError::Cancelled) => TaskOutcome::Cancelled,
+                Err(verilume::timestamp::TimeError::Cancelled) => TaskOutcome::Cancelled,
                 Err(_) => {
                     TaskOutcome::Failed(tr("The document has no timestamps to go by.").into())
                 }
@@ -197,7 +197,7 @@ impl BigTextApp {
         );
     }
 
-    fn split_file(&mut self, by: SplitBy, pack: Option<bigtext::decompress::Kind>, header: bool) {
+    fn split_file(&mut self, by: SplitBy, pack: Option<verilume::decompress::Kind>, header: bool) {
         let Some(d) = self.docs.get(self.active) else {
             return;
         };
@@ -218,7 +218,7 @@ impl BigTextApp {
             .or(d.path.as_ref())
             .and_then(|p| p.parent())
         {
-            dlg = dlg.set_directory(bigtext::file::display_path(dir));
+            dlg = dlg.set_directory(verilume::file::display_path(dir));
         }
         let Some(dir) = dlg.pick_folder() else { return };
         let name = self.output_base_name();
@@ -232,7 +232,7 @@ impl BigTextApp {
                         "Wrote {n} parts to {dir}.",
                         &[
                             ("n", &fmt_count(files.len() as u64)),
-                            ("dir", &bigtext::file::display_path(&dir)),
+                            ("dir", &verilume::file::display_path(&dir)),
                         ],
                     ),
                     open: files.first().cloned(),
@@ -247,7 +247,7 @@ impl BigTextApp {
                         )],
                     ))
                 }
-                Err(e) => TaskOutcome::Failed(bigtext::save::describe(&e, &dir)),
+                Err(e) => TaskOutcome::Failed(verilume::save::describe(&e, &dir)),
             },
         );
     }
@@ -295,7 +295,13 @@ impl BigTextApp {
                 }
                 if ui.button(tr("Save as…")).clicked() {
                     if g.times {
-                        let t = |s: &str| if s.trim().is_empty() { Ok(None) } else { bigtext::timestamp::parse_input(s).map(Some).ok_or(()) };
+                        let t = |s: &str| {
+                            if s.trim().is_empty() {
+                                Ok(None)
+                            } else {
+                                verilume::timestamp::parse_input(s).map(Some).ok_or(())
+                            }
+                        };
                         match (t(&g.from_time), t(&g.to_time)) {
                             (Ok(a), Ok(b)) if a.is_some() || b.is_some() => go_times = Some((a, b)),
                             _ => g.error = Some(tr("Enter a time like 2024-05-01 14:00:00 or 14:30.").into()),
@@ -343,7 +349,7 @@ impl BigTextApp {
                     let shown = g.pack.map(|k| format!(".{}", k.extension())).unwrap_or_else(|| tr("no").into());
                     egui::ComboBox::from_id_salt("split-pack").selected_text(shown).show_ui(ui, |ui| {
                         ui.selectable_value(&mut g.pack, None, tr("no"));
-                        for k in bigtext::decompress::Kind::ALL {
+                        for k in verilume::decompress::Kind::ALL {
                             ui.selectable_value(&mut g.pack, Some(k), format!(".{}", k.extension()));
                         }
                     });

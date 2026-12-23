@@ -2,11 +2,11 @@
 //! expression, previewed on the rows on screen, then written into every record (one undo step
 //! up to 64 MB, a rewrite of the file above).
 
-use bigtext::csv::{self, Rewrite};
-use bigtext::csv_expr::Expr;
+use verilume::csv::{self, Rewrite};
+use verilume::csv_expr::Expr;
 
 use super::i18n::tr;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Rows previewed.
 const PREVIEW_ROWS: usize = 10;
@@ -20,7 +20,7 @@ pub struct DeriveDialog {
     focus: bool,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_derive(&mut self) {
         let names = self.column_names_of(self.active);
         let expr = names

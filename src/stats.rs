@@ -1,4 +1,4 @@
-//! A file's figures in one streaming pass (File → Properties, `bigtext-cli stats`): lines, line
+//! A file's figures in one streaming pass (File → Properties, `verilume-cli stats`): lines, line
 //! breaks by kind, the longest line, NUL bytes, bytes that are not UTF-8, a missing final line
 //! break, the first and last time; and its SHA-256.
 

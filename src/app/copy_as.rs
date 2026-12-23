@@ -4,7 +4,7 @@
 use crate::view::highlight::{self, Lang};
 
 use super::i18n::tr;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// The selection copied at most.
 const COPY_AS_MAX: u64 = 4 << 20;
@@ -141,7 +141,7 @@ fn copy_html(html: &str, text: &str) -> Result<(), String> {
     c.set().html(html, Some(text)).map_err(|e| e.to_string())
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Copies the selection as `how`.
     pub(crate) fn copy_as(&mut self, ctx: &egui::Context, how: CopyAs) {
         let Some(d) = self.docs.get(self.active) else {

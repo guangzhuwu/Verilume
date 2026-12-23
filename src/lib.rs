@@ -1,4 +1,4 @@
-//! BigText core: file access, encodings, line index, piece table, search, replace and save.
+//! Verilume core: file access, encodings, line index, piece table, search, replace and save.
 //! Nothing in this crate depends on the GUI; `main.rs` hosts the egui front end.
 
 // The byte loops keep `chunks_exact`: with Rust 1.100, `as_chunks` was about 3% slower in

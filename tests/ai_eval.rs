@@ -22,14 +22,14 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use bigtext::ai::agent::{drive, Config, Session};
-use bigtext::ai::fake::{FakeReply, FakeServer};
-use bigtext::ai::profile::Profile;
-use bigtext::ai::tools::{self, Call, Output};
-use bigtext::ai::{preset, Protocol, Provider};
-use bigtext::file::{OpenMode, Source};
-use bigtext::jobs::CancelToken;
-use bigtext::text::TextBuf;
+use verilume::ai::agent::{drive, Config, Session};
+use verilume::ai::fake::{FakeReply, FakeServer};
+use verilume::ai::profile::Profile;
+use verilume::ai::tools::{self, Call, Output};
+use verilume::ai::{preset, Protocol, Provider};
+use verilume::file::{OpenMode, Source};
+use verilume::jobs::CancelToken;
+use verilume::text::TextBuf;
 
 /// One question.
 struct Case {
@@ -603,9 +603,9 @@ fn cases(t: &Truth) -> Vec<Case> {
 fn open(path: &Path) -> TextBuf {
     let src = Source::open(path, OpenMode::Auto).unwrap();
     let n = src.len().min(1 << 20);
-    let det = bigtext::encoding::detect(&src.read(0..n).unwrap(), n == src.len());
+    let det = verilume::encoding::detect(&src.read(0..n).unwrap(), n == src.len());
     let src = Arc::new(src);
-    let idx = bigtext::index::build_blocking(&src, det.codec);
+    let idx = verilume::index::build_blocking(&src, det.codec);
     let mut b = TextBuf::new(src, idx, det.codec);
     b.blocking = true;
     b
@@ -816,7 +816,7 @@ fn eval() {
     if let Some(u) = env("BIGTEXT_EVAL_URL") {
         p.url = u;
     }
-    p.key = bigtext::ai::keys::from_env(pr).map(|k| k.0);
+    p.key = verilume::ai::keys::from_env(pr).map(|k| k.0);
     p.check().expect("provider not set up");
     let tools = env("BIGTEXT_EVAL_TOOLS").map(|v| v != "0").unwrap_or(true);
     let steps = env("BIGTEXT_EVAL_STEPS")
@@ -826,11 +826,11 @@ fn eval() {
     let cfg = Config {
         tools,
         max_steps: steps,
-        effort: (p.protocol == Protocol::Anthropic).then_some(bigtext::ai::chat::Effort::Low),
+        effort: (p.protocol == Protocol::Anthropic).then_some(verilume::ai::chat::Effort::Low),
         ..Config::default()
     };
     let only = env("BIGTEXT_EVAL_ONLY");
-    let dir: PathBuf = std::env::temp_dir().join("bigtext-ai-eval");
+    let dir: PathBuf = std::env::temp_dir().join("verilume-ai-eval");
     std::fs::create_dir_all(&dir).unwrap();
     let truth = write_files(&dir);
     let cases: Vec<Case> = cases(&truth)

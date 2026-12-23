@@ -1,4 +1,4 @@
-//! Short demos for four kinds of users (REJA 2.6): `bigtext --demo DIR --demo-for NAME`, NAME
+//! Short demos for four kinds of users (REJA 2.6): `verilume --demo DIR --demo-for NAME`, NAME
 //! one of `devops`, `data`, `dba`, `soc`. Each makes its own sample file in target/demo-data
 //! (kept for the next run), records its frames to DIR/frames-NAME like the main demo, and shows
 //! only what the app really does, with the real file size in its captions. The frames become a
@@ -290,8 +290,8 @@ fn app_log(path: &Path) -> std::io::Result<()> {
 fn scene(
     caption: &'static str,
     ms: u64,
-    mut start: impl FnMut(&mut BigTextApp, &mut Ctx) + 'static,
-    mut ready: impl FnMut(&mut BigTextApp) -> bool + 'static,
+    mut start: impl FnMut(&mut VerilumeApp, &mut Ctx) + 'static,
+    mut ready: impl FnMut(&mut VerilumeApp) -> bool + 'static,
 ) -> StepFn {
     Box::new(move |app, c| {
         if c.first() {
@@ -371,7 +371,7 @@ fn open_scene(file: &'static str, what: &'static str) -> StepFn {
             }
             c.caption = Some(format!(
                 "A {} {what}, open at once: only what is on screen is read",
-                bigtext::jobs::human_bytes(d.buf.len())
+                verilume::jobs::human_bytes(d.buf.len())
             ));
             c.mark = 1;
             c.mark_time = Instant::now();
@@ -390,8 +390,9 @@ fn card() -> StepFn {
         if c.first() {
             c.caption = None;
             c.card = Some((
-                "BigText".into(),
-                "Free and open source · Windows, Linux, macOS\nerkinbek.github.io/bigtext".into(),
+                "Verilume".into(),
+                "Free and open source · Windows, Linux, macOS\nguangzhuwu.github.io/Verilume"
+                    .into(),
             ));
             c.mark_time = Instant::now();
         }
@@ -403,14 +404,14 @@ fn card() -> StepFn {
     })
 }
 
-fn filter_done(app: &mut BigTextApp) -> bool {
+fn filter_done(app: &mut VerilumeApp) -> bool {
     doc(app)
         .filter
         .as_ref()
         .is_some_and(|r| r.data.lock().unwrap().done)
 }
 
-fn close_filter(app: &mut BigTextApp) {
+fn close_filter(app: &mut VerilumeApp) {
     app.search.fields = false;
     if let Some(r) = doc(app).filter.take() {
         r.cancel.cancel();
@@ -476,7 +477,7 @@ fn devops() -> Vec<(&'static str, StepFn)> {
 
 fn data() -> Vec<(&'static str, StepFn)> {
     use crate::view::table_view::TableAction;
-    use bigtext::csv::{Cond, CondOp};
+    use verilume::csv::{Cond, CondOp};
     vec![
         ("make the CSV", setup(orders_csv, "orders.csv")),
         (
@@ -581,7 +582,7 @@ fn soc() -> Vec<(&'static str, StepFn)> {
                 "Find All: the failed logins",
                 3500,
                 |app, _| {
-                    app.search.query = bigtext::search::Query {
+                    app.search.query = verilume::search::Query {
                         pattern: "auth failed".into(),
                         regex: false,
                         case_sensitive: true,

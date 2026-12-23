@@ -1,18 +1,18 @@
 {
-  "name": "bigtext",
+  "name": "verilume",
   "displayName": "%displayName%",
   "description": "%description%",
   "version": "0.1.0",
-  "publisher": "erkinbek",
+  "publisher": "guangzhuwu",
   "license": "MIT",
   "icon": "icon.png",
-  "homepage": "https://erkinbek.github.io/bigtext/",
+  "homepage": "https://guangzhuwu.github.io/Verilume/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Erkinbek/bigtext"
+    "url": "https://github.com/guangzhuwu/Verilume"
   },
   "bugs": {
-    "url": "https://github.com/Erkinbek/bigtext/issues"
+    "url": "https://github.com/guangzhuwu/Verilume/issues"
   },
   "engines": {
     "vscode": "^1.85.0"
@@ -37,60 +37,60 @@
   "contributes": {
     "commands": [
       {
-        "command": "bigtext.open",
+        "command": "verilume.open",
         "title": "%command.open%",
-        "category": "BigText"
+        "category": "Verilume"
       },
       {
-        "command": "bigtext.openFolder",
+        "command": "verilume.openFolder",
         "title": "%command.openFolder%",
-        "category": "BigText"
+        "category": "Verilume"
       }
     ],
     "menus": {
       "explorer/context": [
         {
-          "command": "bigtext.open",
+          "command": "verilume.open",
           "when": "resourceScheme == file && !explorerResourceIsFolder",
           "group": "navigation@90"
         },
         {
-          "command": "bigtext.openFolder",
+          "command": "verilume.openFolder",
           "when": "resourceScheme == file && explorerResourceIsFolder",
           "group": "navigation@90"
         }
       ],
       "editor/title/context": [
         {
-          "command": "bigtext.open",
+          "command": "verilume.open",
           "when": "resourceScheme == file",
           "group": "1_open@90"
         }
       ],
       "editor/context": [
         {
-          "command": "bigtext.open",
+          "command": "verilume.open",
           "when": "resourceScheme == file",
-          "group": "z_bigtext"
+          "group": "z_verilume"
         }
       ],
       "commandPalette": [
         {
-          "command": "bigtext.openFolder",
+          "command": "verilume.openFolder",
           "when": "workspaceFolderCount > 0"
         }
       ]
     },
     "configuration": {
-      "title": "BigText",
+      "title": "Verilume",
       "properties": {
-        "bigtext.path": {
+        "verilume.path": {
           "type": "string",
           "default": "",
           "scope": "machine",
           "markdownDescription": "%config.path%"
         },
-        "bigtext.suggestAboveMB": {
+        "verilume.suggestAboveMB": {
           "type": "number",
           "default": 50,
           "minimum": 0,

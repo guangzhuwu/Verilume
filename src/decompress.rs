@@ -418,7 +418,7 @@ pub fn unpack_member(
                 let mut z =
                     zip::ZipArchive::new(File::open(path)?).map_err(|e| damaged("zip", e))?;
                 // The name as listed; then as the `zip` crate reads it (UTF-8 or code page
-                // 437), which is also how BigText 0.25 and before listed names in other code
+                // 437), which is also how Verilume 0.25 and before listed names in other code
                 // pages (saved sessions).
                 let code_page = zip_code_page(&z);
                 let i = z
@@ -485,13 +485,13 @@ pub fn set_unpack_dir(dir: Option<PathBuf>) {
 }
 
 fn default_temp_dir() -> PathBuf {
-    std::env::temp_dir().join("BigText").join("unpacked")
+    std::env::temp_dir().join("Verilume").join("unpacked")
 }
 
 /// Directory for unpacked copies (in the system temp directory unless one was chosen).
 pub fn temp_dir() -> PathBuf {
     match &*UNPACK_DIR.lock().unwrap() {
-        Some(d) => d.join("BigText unpacked"),
+        Some(d) => d.join("Verilume unpacked"),
         None => default_temp_dir(),
     }
 }
@@ -557,7 +557,7 @@ pub fn temp_file(name: &str) -> PathBuf {
 }
 
 /// Removes unpacked copies left behind (by a crash) more than two days ago. Files still open
-/// in another BigText window cannot be deleted on Windows and are skipped.
+/// in another Verilume window cannot be deleted on Windows and are skipped.
 pub fn cleanup_old() {
     let limit = SystemTime::now() - Duration::from_secs(2 * 24 * 3600);
     let mut folders = vec![default_temp_dir()];
@@ -1213,7 +1213,7 @@ mod tests {
 
     /// Names without the UTF-8 flag read in the archive's own code page (#38): GBK from Chinese
     /// Windows, Shift_JIS, CP866; code page 437 stays the default, and a name as an older
-    /// BigText listed it (code page 437) still unpacks, for sessions saved before.
+    /// Verilume listed it (code page 437) still unpacks, for sessions saved before.
     #[test]
     fn zip_names_in_legacy_code_pages() {
         let dir = tempfile::tempdir().unwrap();
@@ -1284,7 +1284,7 @@ mod tests {
                 );
             }
         }
-        // As BigText 0.25 and before listed a GBK name (code page 437), for saved sessions.
+        // As Verilume 0.25 and before listed a GBK name (code page 437), for saved sessions.
         let p = dir.path().join("gbk.zip");
         let old = "╨┬╜¿╬─╝■╝╨/╦╡├≈.txt";
         let out = unpack_member(

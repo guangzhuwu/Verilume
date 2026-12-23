@@ -1,10 +1,10 @@
-//! BigText's commands as tools for another program, over the process's own standard input and
+//! Verilume's commands as tools for another program, over the process's own standard input and
 //! output (the Model Context Protocol, revision 2026-07-28, with the handshake era understood).
 //!
 //! The reason a text tool wants a server like this is specific: the file does not leave. An agent
 //! asked to say what is in a 4 GB log would otherwise have to be shown the log; here it asks
 //! [`crate::headless`] — `stats`, `gaps`, `filter`, `csv` — and gets the few hundred bytes of what
-//! BigText found, with the secrets in those bytes hidden the way the user's own AI settings say.
+//! Verilume found, with the secrets in those bytes hidden the way the user's own AI settings say.
 //! The commands are already written, already named and already documented in one place, so this
 //! module is a translation layer, and it goes out of its way to stay one: the tools, their
 //! parameters and their descriptions are read back out of [`headless::USAGE`], which is what lets a
@@ -14,7 +14,7 @@
 //!
 //! * **stdio, not a socket.** The client launches this process, so whoever launched it is already
 //!   trusted. There is no port to defend, no token to keep secret, and nothing listening once the
-//!   app is closed. [`crate::instance`] stays the only thing in BigText that opens one.
+//!   app is closed. [`crate::instance`] stays the only thing in Verilume that opens one.
 //! * **The commands that read, and none that write.** `replace`, `rename`, `repair`, `ledger`,
 //!   `case`, `split`, `sqldump` and `ask` change files or spend the user's AI credits, so they are
 //!   not offered at all ([`HIDDEN`]), and neither is `mcp`, which would only open another server.
@@ -454,7 +454,7 @@ fn hidden(cmd: &str) -> Option<&'static str> {
 fn describe(cmd: &str) -> String {
     let help = headless::command_help(cmd).unwrap_or_default();
     format!(
-        "Runs bigtext-cli {cmd} and returns what it printed: the report, not the file. \
+        "Runs verilume-cli {cmd} and returns what it printed: the report, not the file. \
          Switches and paths the synopsis lists are parameters below; anything else it takes \
          goes in args. Exit code 1 means nothing was found or the files disagree; 2 is an \
          error, which comes back as isError.\n{help}"
@@ -464,13 +464,13 @@ fn describe(cmd: &str) -> String {
 /// How to use this server, for the model rather than the programmer.
 fn instructions() -> String {
     let mut s = format!(
-        "BigText reads files of any size; its tools are its command line. Each returns the \
+        "Verilume reads files of any size; its tools are its command line. Each returns the \
          command's own output as text, capped at {} bytes, with secrets in it hidden as the \
          user's AI settings say. Nothing here writes unless the server was started with \
          --allow-write, and paths given as parameters are taken from the folder (or folders) \
          the server was started with; the args list is taken from the working directory. \
          A command with no matches answers exit 1, which is a result and not an error. \
-         Use bigtext_help with no argument to see every command, and with one to read that \
+         Use verilume_help with no argument to see every command, and with one to read that \
          command's whole help.",
         Privacy::default().limit
     );
@@ -508,17 +508,17 @@ fn tools() -> Vec<Value> {
             );
             let schema = json!({ "type": "object", "properties": props });
             json!({
-                "name": format!("bigtext_{c}"),
-                "title": format!("BigText {c}"),
+                "name": format!("verilume_{c}"),
+                "title": format!("Verilume {c}"),
                 "description": describe(c),
                 "inputSchema": schema,
             })
         })
         .collect();
     ts.push(json!({
-        "name": "bigtext_help",
-        "title": "BigText help",
-        "description": "The help text BigText carries for its own commands: every command \
+        "name": "verilume_help",
+        "title": "Verilume help",
+        "description": "The help text Verilume carries for its own commands: every command \
                         with its synopsis when asked for nothing, or one command's whole entry \
                         when its name is given.",
         "inputSchema": {
@@ -540,7 +540,7 @@ fn supported() -> Vec<&'static str> {
 }
 
 fn server_info() -> Value {
-    json!({ "name": "bigtext", "version": env!("CARGO_PKG_VERSION"), "title": "BigText" })
+    json!({ "name": "verilume", "version": env!("CARGO_PKG_VERSION"), "title": "Verilume" })
 }
 
 fn error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value {
@@ -747,7 +747,7 @@ impl Server {
         let rs: Vec<String> = self.roots.iter().map(|r| r.display().to_string()).collect();
         let _ = writeln!(
             err,
-            "bigtext mcp: {n} tools, reading {rs:?}, writing {}",
+            "verilume mcp: {n} tools, reading {rs:?}, writing {}",
             if self.allow_write {
                 "new files only"
             } else {
@@ -780,9 +780,9 @@ impl Server {
         let Some(name) = p.get("name").and_then(Value::as_str) else {
             return refused("tools/call needs a tool name".into());
         };
-        let Some(tool) = name.strip_prefix("bigtext_") else {
+        let Some(tool) = name.strip_prefix("verilume_") else {
             return refused(format!(
-                "no tool {name} here; they are named bigtext_COMMAND, and bigtext_help \
+                "no tool {name} here; they are named verilume_COMMAND, and verilume_help \
                  reads up any command"
             ));
         };
@@ -794,7 +794,7 @@ impl Server {
         if tool == "help" {
             return match args.get("command").and_then(Value::as_str) {
                 Some(c) if !headless::commands().contains(&c) => refused(format!(
-                    "no command {c}; bigtext_help with no argument lists them"
+                    "no command {c}; verilume_help with no argument lists them"
                 )),
                 Some(c) => match args.keys().find(|k| k.as_str() != "command") {
                     Some(k) => refused(format!("unknown parameter {k}; help takes command")),
@@ -808,11 +808,11 @@ impl Server {
         }
         if !headless::commands().contains(&tool) {
             return refused(format!(
-                "no command {tool}; bigtext_help with no argument lists them"
+                "no command {tool}; verilume_help with no argument lists them"
             ));
         }
         if let Some(why) = hidden(tool) {
-            return refused(format!("bigtext {tool} is not offered here: {why}"));
+            return refused(format!("verilume {tool} is not offered here: {why}"));
         }
         let ps = params(tool);
         let argv = match self.argv(tool, &ps, &args) {
@@ -1171,7 +1171,7 @@ pub fn command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             "--no-redact" => no_redact = true,
             "--allow-write" => allow_write = true,
             other => {
-                let _ = writeln!(err, "bigtext mcp: unknown option {other}");
+                let _ = writeln!(err, "verilume mcp: unknown option {other}");
                 return 2;
             }
         }
@@ -1190,7 +1190,7 @@ pub fn command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
 
 /// An option that was named with nothing after it, which cannot be served.
 fn need(err: &mut dyn Write, what: &str) -> i32 {
-    let _ = writeln!(err, "bigtext mcp: {what} needs a value");
+    let _ = writeln!(err, "verilume mcp: {what} needs a value");
     2
 }
 
@@ -1227,8 +1227,11 @@ mod tests {
         assert_eq!(r["resultType"], "complete");
         assert_eq!(r["supportedVersions"][0], json!(MODERN));
         assert!(r["capabilities"]["tools"].is_object());
-        assert_eq!(r["_meta"][K_SERVER_INFO]["name"], "bigtext");
-        assert!(r["instructions"].as_str().unwrap().contains("bigtext_help"));
+        assert_eq!(r["_meta"][K_SERVER_INFO]["name"], "verilume");
+        assert!(r["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("verilume_help"));
     }
 
     #[test]
@@ -1299,7 +1302,7 @@ mod tests {
             "clientInfo":{"name":"Old","version":"1"}}});
         let r = results(&mut s, &init);
         assert_eq!(r["protocolVersion"], "2025-06-18");
-        assert_eq!(r["serverInfo"]["name"], "bigtext");
+        assert_eq!(r["serverInfo"]["name"], "verilume");
         assert!(r.get("resultType").is_none());
         let list = json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}});
         let r = results(&mut s, &list);
@@ -1328,7 +1331,7 @@ mod tests {
             assert!(schema.is_object() && schema["type"] == "object", "{name}");
             let props = schema["properties"].as_object().unwrap();
             assert!(
-                props.contains_key("args") || name == "bigtext_help",
+                props.contains_key("args") || name == "verilume_help",
                 "{name}"
             );
             for (k, v) in props {
@@ -1345,7 +1348,7 @@ mod tests {
         }
         for (c, _) in HIDDEN {
             assert!(
-                ts.iter().all(|t| t["name"] != format!("bigtext_{c}")),
+                ts.iter().all(|t| t["name"] != format!("verilume_{c}")),
                 "{c}"
             );
         }
@@ -1420,7 +1423,7 @@ mod tests {
         let call = req(
             json!("c1"),
             "tools/call",
-            json!({"name": "bigtext_filter", "arguments": {"pattern": "error", "file": "a.txt"}}),
+            json!({"name": "verilume_filter", "arguments": {"pattern": "error", "file": "a.txt"}}),
         );
         let r = results(&mut s, &call);
         assert_eq!(r["isError"], false);
@@ -1440,7 +1443,7 @@ mod tests {
         let none = req(
             json!("c2"),
             "tools/call",
-            json!({"name": "bigtext_count", "arguments": {"pattern": "zzz", "file": "a.txt"}}),
+            json!({"name": "verilume_count", "arguments": {"pattern": "zzz", "file": "a.txt"}}),
         );
         let r = results(&mut s, &none);
         assert_eq!(r["isError"], false);
@@ -1462,7 +1465,7 @@ mod tests {
         let call = req(
             json!("dot"),
             "tools/call",
-            json!({ "name": "bigtext_stats", "arguments": { "file": name } }),
+            json!({ "name": "verilume_stats", "arguments": { "file": name } }),
         );
         let r = results(&mut s, &call);
         assert_eq!(r["isError"], false, "{}", r["content"][0]["text"]);
@@ -1474,7 +1477,7 @@ mod tests {
         let call = req(
             json!(1),
             "tools/call",
-            json!({"name": "bigtext_stats", "arguments": {"file": "/nowhere/at/all/xyzzy.log"}}),
+            json!({"name": "verilume_stats", "arguments": {"file": "/nowhere/at/all/xyzzy.log"}}),
         );
         let r = results(&mut s, &call);
         assert_eq!(r["isError"], true);
@@ -1493,7 +1496,7 @@ mod tests {
         let out = req(
             json!(1),
             "tools/call",
-            json!({"name": "bigtext_filter", "arguments": {
+            json!({"name": "verilume_filter", "arguments": {
                 "pattern": "one", "file": "a.txt", "o": "found.txt"}}),
         );
         let r = results(&mut s, &out);
@@ -1508,7 +1511,7 @@ mod tests {
             json!(2),
             "tools/call",
             json!({
-                "name": "bigtext_stats",
+                "name": "verilume_stats",
                 "arguments": { "file": "a.txt", "args": ["-o", "s.txt"] }
             }),
         );
@@ -1516,14 +1519,14 @@ mod tests {
         let inplace = req(
             json!(3),
             "tools/call",
-            json!({"name": "bigtext_stats", "arguments": {"file": "a.txt", "args": ["--force"]}}),
+            json!({"name": "verilume_stats", "arguments": {"file": "a.txt", "args": ["--force"]}}),
         );
         assert_eq!(results(&mut s, &inplace)["isError"], true);
         // A file two levels up is not this server's to read, and neither is a link out of it.
         let up = req(
             json!(4),
             "tools/call",
-            json!({"name": "bigtext_stats", "arguments": {"file": "../../etc/passwd"}}),
+            json!({"name": "verilume_stats", "arguments": {"file": "../../etc/passwd"}}),
         );
         assert_eq!(results(&mut s, &up)["isError"], true);
         let outside = tempfile::tempdir().unwrap();
@@ -1534,7 +1537,7 @@ mod tests {
                 &req(
                     json!(5),
                     "tools/call",
-                    json!({"name": "bigtext_stats", "arguments": {"file": elsewhere}}),
+                    json!({"name": "verilume_stats", "arguments": {"file": elsewhere}}),
                 )
                 .to_string(),
             )
@@ -1549,7 +1552,7 @@ mod tests {
                     &req(
                         json!(6),
                         "tools/call",
-                        json!({"name": "bigtext_stats", "arguments": {"file": "link.txt"}}),
+                        json!({"name": "verilume_stats", "arguments": {"file": "link.txt"}}),
                     )
                     .to_string(),
                 )
@@ -1566,7 +1569,7 @@ mod tests {
         let call = req(
             json!(1),
             "tools/call",
-            json!({"name": "bigtext_filter", "arguments": {
+            json!({"name": "verilume_filter", "arguments": {
                 "pattern": "one", "file": "a.txt", "o": "found.txt"}}),
         );
         let r = results(&mut s, &call);
@@ -1579,7 +1582,7 @@ mod tests {
         let again = req(
             json!(2),
             "tools/call",
-            json!({"name": "bigtext_filter", "arguments": {
+            json!({"name": "verilume_filter", "arguments": {
                 "pattern": "two", "file": "a.txt", "o": "found.txt"}}),
         );
         let r = results(&mut s, &again);
@@ -1602,7 +1605,7 @@ mod tests {
         let call = req(
             json!(1),
             "tools/call",
-            json!({"name": "bigtext_head", "arguments": {"file": "big.txt", "n": "4000"}}),
+            json!({"name": "verilume_head", "arguments": {"file": "big.txt", "n": "4000"}}),
         );
         let r = results(&mut s, &call);
         let text = r["content"][0]["text"].as_str().unwrap();
@@ -1628,7 +1631,7 @@ mod tests {
         let call = req(
             json!(1),
             "tools/call",
-            json!({"name": "bigtext_filter", "arguments": {"pattern": "token", "file": "s.txt"}}),
+            json!({"name": "verilume_filter", "arguments": {"pattern": "token", "file": "s.txt"}}),
         );
         let r = results(&mut s, &call);
         let text = r["content"][0]["text"].as_str().unwrap();
@@ -1644,7 +1647,7 @@ mod tests {
         let call = req(
             json!(1),
             "tools/call",
-            json!({"name": "bigtext_stats", "arguments": {"file": "a.txt", "ignorecase": true}}),
+            json!({"name": "verilume_stats", "arguments": {"file": "a.txt", "ignorecase": true}}),
         );
         let r = results(&mut s, &call);
         assert_eq!(r["isError"], true);
@@ -1655,7 +1658,7 @@ mod tests {
         let gone = req(
             json!(2),
             "tools/call",
-            json!({"name": "bigtext_replace", "arguments": {}}),
+            json!({"name": "verilume_replace", "arguments": {}}),
         );
         assert!(results(&mut s, &gone)["content"][0]["text"]
             .as_str()
@@ -1671,7 +1674,7 @@ mod tests {
             &req(
                 json!(1),
                 "tools/call",
-                json!({"name": "bigtext_help", "arguments": {}}),
+                json!({"name": "verilume_help", "arguments": {}}),
             ),
         );
         let text = all["content"][0]["text"].as_str().unwrap();
@@ -1682,7 +1685,7 @@ mod tests {
             &req(
                 json!(2),
                 "tools/call",
-                json!({"name": "bigtext_help", "arguments": {"command": "gaps"}}),
+                json!({"name": "verilume_help", "arguments": {"command": "gaps"}}),
             ),
         );
         assert!(one["content"][0]["text"]
@@ -1694,7 +1697,7 @@ mod tests {
             &req(
                 json!(3),
                 "tools/call",
-                json!({"name": "bigtext_help", "arguments": {"command": "nope"}}),
+                json!({"name": "verilume_help", "arguments": {"command": "nope"}}),
             ),
         );
         assert_eq!(nope["isError"], true);
@@ -1712,7 +1715,7 @@ mod tests {
                 json!(3),
                 "tools/call",
                 json!({
-                    "name": "bigtext_grep",
+                    "name": "verilume_grep",
                     "arguments": { "pattern": "hello", "files": ["a.txt"] }
                 }),
             ),

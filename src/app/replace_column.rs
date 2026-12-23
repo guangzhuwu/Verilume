@@ -3,14 +3,14 @@
 //! rows on screen and then written into every record (one undo step up to 64 MB, a rewrite of the
 //! file above).
 
-use bigtext::csv::Rewrite;
-use bigtext::encoding::Codec;
-use bigtext::replace::{replace_bytes, Template};
-use bigtext::search::{Matcher, Query};
 use egui::RichText;
+use verilume::csv::Rewrite;
+use verilume::encoding::Codec;
+use verilume::replace::{replace_bytes, Template};
+use verilume::search::{Matcher, Query};
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Cell changes the preview lists.
 pub(crate) const PREVIEW_CELLS: usize = 12;
@@ -32,7 +32,7 @@ pub struct ColumnReplaceDialog {
     built: Option<(Query, Result<Matcher, String>)>,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Opens the dialog for column `col`, asking the find bar's pattern first: what a user just
     /// searched for is usually what they mean to change.
     pub(crate) fn open_replace_in_column(&mut self, col: usize, name: &str) {

@@ -129,12 +129,12 @@ use std::time::{Duration, Instant};
 
 use egui::Key;
 
-use bigtext::encoding::{self, Detected, Encoding};
-use bigtext::file::{self, OpenMode, Source};
-use bigtext::jobs::{self, human_bytes, CancelToken, Waker};
-use bigtext::replace::Template;
-use bigtext::search::Matcher;
-use bigtext::text::Batch;
+use verilume::encoding::{self, Detected, Encoding};
+use verilume::file::{self, OpenMode, Source};
+use verilume::jobs::{self, human_bytes, CancelToken, Waker};
+use verilume::replace::Template;
+use verilume::search::Matcher;
+use verilume::text::Batch;
 
 use crate::view::{hex_view, md_view, table_view, text_view};
 use document::{Banner, DocState, Document, Restore};
@@ -144,7 +144,7 @@ use document::{Banner, DocState, Document, Restore};
 pub struct StartOptions {
     /// Files with the line to open them at.
     pub files: Vec<(PathBuf, Option<u64>)>,
-    pub find: Option<bigtext::search::Query>,
+    pub find: Option<verilume::search::Query>,
     pub follow: bool,
     /// `--hex`: the files open in the hex view.
     pub hex: bool,
@@ -170,7 +170,7 @@ pub struct Opened {
     /// An unpacked copy opened while the rest is still being unpacked.
     pub growing: bool,
     /// `unpacked` is a Parquet or Arrow file and `path` the copy of its rows.
-    pub columnar: Option<bigtext::columnar::Kind>,
+    pub columnar: Option<verilume::columnar::Kind>,
 }
 
 /// The Replace preview: the document id, each match as (offset, text before, text after), and the
@@ -227,7 +227,7 @@ pub enum Msg {
     Preview {
         doc: u64,
         version: u64,
-        /// Which preview it is (`BigTextApp::preview_seq`).
+        /// Which preview it is (`VerilumeApp::preview_seq`).
         seq: u64,
         items: Vec<(u64, String, String)>,
         lines: Vec<u64>,
@@ -253,7 +253,7 @@ pub enum Msg {
         limit: usize,
     },
     /// An archive's files, for the picker: (tab, archive, files).
-    ArchiveListed(Box<(u64, PathBuf, Vec<bigtext::decompress::Member>)>),
+    ArchiveListed(Box<(u64, PathBuf, Vec<verilume::decompress::Member>)>),
     Update(update::Event),
     ColumnsDeleted(Box<columns::ColumnsDeleted>),
     TaskDone {
@@ -265,7 +265,7 @@ pub enum Msg {
     TimeFound {
         doc: u64,
         version: u64,
-        result: Result<u64, bigtext::timestamp::TimeError>,
+        result: Result<u64, verilume::timestamp::TimeError>,
     },
     Aligned(Box<time_link::Aligned>),
     JsonCrumb(Box<json_crumb::CrumbMsg>),
@@ -350,7 +350,7 @@ pub struct Settings {
     pub ruler: Option<u16>,
     /// View → Column ruler: a scale of columns above the text.
     pub column_ruler: bool,
-    /// View → Right-to-left text in reading order (`bigtext::text::bidi`).
+    /// View → Right-to-left text in reading order (`verilume::text::bidi`).
     pub bidi: bool,
     /// View → Toolbar: a row of buttons under the menu.
     pub toolbar: bool,
@@ -419,14 +419,14 @@ enum ConfirmAction {
     },
     DeleteColumns {
         doc: u64,
-        dialect: bigtext::csv::Dialect,
+        dialect: verilume::csv::Dialect,
         cols: Vec<usize>,
         on_disk: bool,
     },
     CsvRewrite {
         doc: u64,
-        dialect: bigtext::csv::Dialect,
-        rewrite: bigtext::csv::Rewrite,
+        dialect: verilume::csv::Dialect,
+        rewrite: verilume::csv::Rewrite,
         on_disk: bool,
     },
     LowSpace(Box<LowSpace>),
@@ -437,24 +437,24 @@ enum ConfirmAction {
     },
     TextOpOnDisk {
         doc: u64,
-        op: bigtext::textops::Op,
+        op: verilume::textops::Op,
         range: std::ops::Range<u64>,
     },
     ColumnEditOnDisk {
         doc: u64,
         from: u64,
         cells: (u32, u32),
-        gen: bigtext::column_edit::ColumnGen,
+        gen: verilume::column_edit::ColumnGen,
     },
     SortOnDisk {
         doc: u64,
-        spec: bigtext::extsort::SortSpec,
+        spec: verilume::extsort::SortSpec,
         eol: Vec<u8>,
     },
     /// The affixes of the dialog, written on the lines of a range too large for memory.
     AffixOnDisk {
         doc: u64,
-        spec: bigtext::textops::AffixSpec,
+        spec: verilume::textops::AffixSpec,
         range: std::ops::Range<u64>,
     },
     /// A file or folder of the side bar to the Recycle Bin.
@@ -541,7 +541,7 @@ pub fn next_scan() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-pub struct BigTextApp {
+pub struct VerilumeApp {
     pub docs: Vec<Document>,
     pub active: usize,
     next_id: u64,
@@ -628,7 +628,7 @@ pub struct BigTextApp {
     pub md: md_panel::MdUi,
     pub range: time_range::TimeRangeUi,
     pub patterns: patterns_window::PatternsUi,
-    /// AI → Ask BigText.
+    /// AI → Ask Verilume.
     pub ai: ai_panel::AiUi,
     /// The search bar's AI button: a pattern from a description.
     pub ai_regex: ai_regex::RegexUi,
@@ -664,7 +664,7 @@ pub struct BigTextApp {
     /// the count is what a person agrees to.
     pub repl: replace_in_files::ReplaceUi,
     /// Search → Replace with a list of pairs…: the list a bulk correction is written as, the same
-    /// one `bigtext-cli replace --pairs` takes, with the count and the answer it gave.
+    /// one `verilume-cli replace --pairs` takes, with the count and the answer it gave.
     pub pairs_win: replace_pairs::PairsUi,
     /// File → Compare folders…: the names two folders do not agree about, with the row that opens
     /// the pair, and the one name the other folder lacks.
@@ -733,7 +733,7 @@ pub struct BigTextApp {
     pub shortcuts_ui: commands::ShortcutsUi,
     pub fonts: fonts::FontsUi,
     /// Matcher for the occurrences of the selected text, by the text it was built for.
-    occurrences: Option<(String, bigtext::encoding::Codec, Option<Arc<Matcher>>)>,
+    occurrences: Option<(String, verilume::encoding::Codec, Option<Arc<Matcher>>)>,
     /// Document to search once it is open (command line --find).
     pending_find: Option<u64>,
     /// What was chosen for files that are not open, most recently used first.
@@ -877,7 +877,10 @@ fn unpack_error(path: &Path, e: std::io::Error) -> String {
         _ => i18n::trf(
             "Could not unpack into {dir}: {e}",
             &[
-                ("dir", &file::display_path(&bigtext::decompress::temp_dir())),
+                (
+                    "dir",
+                    &file::display_path(&verilume::decompress::temp_dir()),
+                ),
                 ("e", &e.to_string()),
             ],
         ),
@@ -892,7 +895,7 @@ fn open_member(
     cancel: &CancelToken,
     progress: &jobs::Progress,
 ) -> Result<Opened, String> {
-    use bigtext::decompress as dc;
+    use verilume::decompress as dc;
     let archive = dc::detect_archive(path).ok_or_else(|| {
         i18n::trf(
             "{file} is not an archive any more.",
@@ -938,16 +941,16 @@ pub struct Unpacked {
 fn open_unpacking(
     doc: u64,
     path: &Path,
-    kind: bigtext::decompress::Kind,
+    kind: verilume::decompress::Kind,
     forced: Option<Encoding>,
     cancel: &CancelToken,
     progress: &jobs::Progress,
     tx: &Sender<Msg>,
     waker: &Waker,
 ) {
-    let temp = bigtext::decompress::temp_path_for(path);
+    let temp = verilume::decompress::temp_path_for(path);
     open_live(doc, path, &temp, None, forced, tx, waker, |ready| {
-        bigtext::decompress::unpack_live(path, kind, &temp, cancel, progress, ready)
+        verilume::decompress::unpack_live(path, kind, &temp, cancel, progress, ready)
     });
 }
 
@@ -957,8 +960,8 @@ fn open_unpacking(
 fn open_columnar(
     doc: u64,
     path: &Path,
-    kind: bigtext::columnar::Kind,
-    opts: &bigtext::columnar::Options,
+    kind: verilume::columnar::Kind,
+    opts: &verilume::columnar::Options,
     cancel: &CancelToken,
     progress: &jobs::Progress,
     tx: &Sender<Msg>,
@@ -969,12 +972,12 @@ fn open_columnar(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "rows".into());
     let ext = match opts.output {
-        bigtext::columnar::Output::Csv => "csv",
-        bigtext::columnar::Output::Jsonl => "jsonl",
+        verilume::columnar::Output::Csv => "csv",
+        verilume::columnar::Output::Jsonl => "jsonl",
     };
-    let temp = bigtext::decompress::temp_file(&format!("{name}.{ext}"));
+    let temp = verilume::decompress::temp_file(&format!("{name}.{ext}"));
     open_live(doc, path, &temp, Some(kind), None, tx, waker, |ready| {
-        bigtext::columnar::write_rows_live(path, kind, opts, &temp, cancel, progress, ready)
+        verilume::columnar::write_rows_live(path, kind, opts, &temp, cancel, progress, ready)
     });
 }
 
@@ -987,13 +990,13 @@ fn open_live(
     doc: u64,
     path: &Path,
     temp: &Path,
-    columnar: Option<bigtext::columnar::Kind>,
+    columnar: Option<verilume::columnar::Kind>,
     forced: Option<Encoding>,
     tx: &Sender<Msg>,
     waker: &Waker,
     produce: impl FnOnce(Box<dyn FnOnce() + '_>) -> std::io::Result<Option<u64>>,
 ) {
-    use bigtext::decompress as dc;
+    use verilume::decompress as dc;
     let temp = temp.to_path_buf();
     let opened = std::cell::Cell::new(false);
     let result = produce(Box::new(|| {
@@ -1054,17 +1057,17 @@ fn open_or_unpack(
     cancel: &CancelToken,
     progress: &jobs::Progress,
 ) -> Result<Opened, String> {
-    let Some(kind) = bigtext::decompress::detect(path) else {
+    let Some(kind) = verilume::decompress::detect(path) else {
         return open_worker(path, forced, OpenMode::Auto);
     };
-    match bigtext::decompress::unpack(path, kind, cancel, progress) {
+    match verilume::decompress::unpack(path, kind, cancel, progress) {
         Ok(Some(temp)) => match open_worker(&temp, forced, OpenMode::Auto) {
             Ok(mut o) => {
                 o.unpacked = Some(path.to_path_buf());
                 Ok(o)
             }
             Err(e) => {
-                bigtext::decompress::remove_temp(&temp);
+                verilume::decompress::remove_temp(&temp);
                 Err(e)
             }
         },
@@ -1075,7 +1078,10 @@ fn open_or_unpack(
         Err(e) => Err(i18n::trf(
             "Could not unpack into {dir}: {e}",
             &[
-                ("dir", &file::display_path(&bigtext::decompress::temp_dir())),
+                (
+                    "dir",
+                    &file::display_path(&verilume::decompress::temp_dir()),
+                ),
                 ("e", &e.to_string()),
             ],
         )),
@@ -1083,7 +1089,7 @@ fn open_or_unpack(
 }
 
 /// What a tab with the rows of a Parquet or Arrow file says about them.
-fn columnar_banner(name: &str, kind: bigtext::columnar::Kind) -> String {
+fn columnar_banner(name: &str, kind: verilume::columnar::Kind) -> String {
     i18n::trf(
         "A read-only copy of the rows of {name} ({format}). File → Parquet / Arrow file info… shows its columns, statistics and row groups.",
         &[("name", name), ("format", kind.name())],
@@ -1109,9 +1115,9 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
 
 /// An app without a window, saved settings or journal folder, for tests.
 #[cfg(test)]
-pub(crate) fn test_app() -> BigTextApp {
+pub(crate) fn test_app() -> VerilumeApp {
     let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
-    BigTextApp::new(&cc, StartOptions::default(), Instant::now(), false)
+    VerilumeApp::new(&cc, StartOptions::default(), Instant::now(), false)
 }
 
 /// A Replace All on disk waiting for its confirmation.
@@ -1124,7 +1130,7 @@ struct PendingReplace {
     range: std::ops::Range<u64>,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         start: StartOptions,
@@ -1138,7 +1144,7 @@ impl BigTextApp {
         // The built-in fonts with the interface's fallbacks; a saved text font or Chinese below
         // applies them again.
         let _ = fonts::apply_font(&cc.egui_ctx, None);
-        let mut app = BigTextApp {
+        let mut app = VerilumeApp {
             docs: Vec::new(),
             active: 0,
             next_id: 1,
@@ -1339,7 +1345,11 @@ impl BigTextApp {
                 // Saving the defaults now would lose every saved search, key and highlight.
                 app.persist = false;
                 app.error = Some(
-                    i18n::tr("BigText could not read its settings file, so it starts with the default settings and does not save over the file in this session.").into(),
+                    i18n::tr(
+                        "Verilume could not read its settings file, so it starts with the default \
+                         settings and does not save over the file in this session.",
+                    )
+                    .into(),
                 );
             }
             // Until a theme is chosen, the system's dark or light mode.
@@ -1349,7 +1359,7 @@ impl BigTextApp {
             app.welcome
                 .after_start(state.loaded, state.seen_version.as_deref());
             update::cleanup_in_background();
-            jobs::spawn("cleanup-unpacked", bigtext::decompress::cleanup_old);
+            jobs::spawn("cleanup-unpacked", verilume::decompress::cleanup_old);
             app.settings.marks = std::mem::take(&mut state.marks);
             app.search.history = std::mem::take(&mut state.history);
             app.settings.level_bar = state.level_bar.unwrap_or(true);
@@ -1424,7 +1434,7 @@ impl BigTextApp {
             app.recovery.enabled = state.recovery.unwrap_or(true);
             app.settings.id_keys = state.id_keys.take();
             if let Some((n, e)) = state.filter_ctx {
-                app.settings.filter_context = n.min(bigtext::filter::CONTEXT_MAX);
+                app.settings.filter_context = n.min(verilume::filter::CONTEXT_MAX);
                 app.settings.filter_entries = e;
             }
             // A font that is gone or broken is forgotten; the built-in one is used.
@@ -1433,7 +1443,7 @@ impl BigTextApp {
                     app.settings.font_path = Some(p);
                 }
             }
-            // A first start speaks the system's language when BigText knows it.
+            // A first start speaks the system's language when Verilume knows it.
             if let Some(l) = state
                 .lang
                 .as_deref()
@@ -1469,7 +1479,7 @@ impl BigTextApp {
     /// Opens the files from the command line (at their lines, followed, searched).
     pub(crate) fn apply_start(&mut self, start: StartOptions) {
         let (follow, hex) = (start.follow, start.hex);
-        let opened = |app: &mut BigTextApp, path: PathBuf, line: Option<u64>, end: bool| {
+        let opened = |app: &mut VerilumeApp, path: PathBuf, line: Option<u64>, end: bool| {
             app.open_path_at(path, line);
             let Some(d) = app.docs.get_mut(app.active) else {
                 return;
@@ -1583,14 +1593,14 @@ impl BigTextApp {
         // An investigation case opens in its window, not as text.
         if path
             .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case(bigtext::case::EXTENSION))
+            .is_some_and(|e| e.eq_ignore_ascii_case(verilume::case::EXTENSION))
             && path.is_file()
         {
             return self.open_case_file(path);
         }
         let canon = std::path::absolute(&path).unwrap_or(path);
         // An archive opens again for another of its files.
-        let archive = bigtext::decompress::detect_archive(&canon).is_some();
+        let archive = verilume::decompress::detect_archive(&canon).is_some();
         if let Some(i) = self.docs.iter().position(|d| {
             !archive
                 && d.path
@@ -1632,7 +1642,7 @@ impl BigTextApp {
         if o.unpacked.is_some() {
             let temp = o.path.clone();
             jobs::spawn("remove-unpacked", move || {
-                bigtext::decompress::remove_temp(&temp)
+                verilume::decompress::remove_temp(&temp)
             });
         }
         Some(o.unpacked.clone().unwrap_or_else(|| o.path.clone()))
@@ -1662,7 +1672,7 @@ impl BigTextApp {
             .unwrap_or_default();
         d.title = format!(
             "{archive} › {}",
-            bigtext::decompress::member_file_name(&member)
+            verilume::decompress::member_file_name(&member)
         );
         d.member = Some(member.clone());
         self.docs.push(d);
@@ -1703,8 +1713,8 @@ impl BigTextApp {
             }
             let (mut member, mut size) = (member, size);
             // An archive lists its files first; one file opens without asking.
-            if let (None, Some(a)) = (&member, bigtext::decompress::detect_archive(&path)) {
-                match bigtext::decompress::list_members(&path, a, &cancel, &progress) {
+            if let (None, Some(a)) = (&member, verilume::decompress::detect_archive(&path)) {
+                match verilume::decompress::list_members(&path, a, &cancel, &progress) {
                     Ok(Some(m)) if m.len() == 1 => {
                         member = Some(m[0].name.clone());
                         size = Some(m[0].size);
@@ -1730,12 +1740,12 @@ impl BigTextApp {
                 // The size of the copy, against the free space where it goes.
                 let need = match &member {
                     Some(_) => size,
-                    None => bigtext::decompress::detect(&path)
-                        .map(|k| bigtext::decompress::estimate_unpacked(&path, k)),
+                    None => verilume::decompress::detect(&path)
+                        .map(|k| verilume::decompress::estimate_unpacked(&path, k)),
                 };
-                let dir = bigtext::decompress::temp_dir();
+                let dir = verilume::decompress::temp_dir();
                 if let (Some(need), Some(free)) =
-                    (need, need.and_then(|_| bigtext::sysinfo::free_space(&dir)))
+                    (need, need.and_then(|_| verilume::sysinfo::free_space(&dir)))
                 {
                     if need > free {
                         let resume = Resume::Open {
@@ -1760,13 +1770,13 @@ impl BigTextApp {
                 Some(m) => open_member(&path, m, forced, &cancel, &progress),
                 None => {
                     // A Parquet or Arrow file opens as a table of its rows.
-                    if let Some(kind) = bigtext::columnar::detect(&path) {
-                        let opts = bigtext::columnar::Options::default();
+                    if let Some(kind) = verilume::columnar::detect(&path) {
+                        let opts = verilume::columnar::Options::default();
                         return open_columnar(
                             id, &path, kind, &opts, &cancel, &progress, &tx, &waker,
                         );
                     }
-                    match bigtext::decompress::detect(&path) {
+                    match verilume::decompress::detect(&path) {
                         Some(kind) => {
                             return open_unpacking(
                                 id, &path, kind, forced, &cancel, &progress, &tx, &waker,
@@ -1786,8 +1796,8 @@ impl BigTextApp {
     pub(crate) fn open_columnar_copy(
         &mut self,
         path: PathBuf,
-        kind: bigtext::columnar::Kind,
-        opts: bigtext::columnar::Options,
+        kind: verilume::columnar::Kind,
+        opts: verilume::columnar::Options,
         title: String,
     ) {
         let id = self.alloc_id();
@@ -1861,7 +1871,7 @@ impl BigTextApp {
 
     /// Puts unpacked copies in `dir` from now on (`None`: the system temp folder).
     pub(crate) fn set_unpack_folder(&mut self, dir: Option<PathBuf>) {
-        bigtext::decompress::set_unpack_dir(dir.clone());
+        verilume::decompress::set_unpack_dir(dir.clone());
         self.settings.unpack_dir = dir;
         self.persist_state();
     }
@@ -1921,7 +1931,7 @@ impl BigTextApp {
                                         .unwrap_or_default();
                                     d.title = format!(
                                         "{archive} › {}",
-                                        bigtext::decompress::member_file_name(m)
+                                        verilume::decompress::member_file_name(m)
                                     );
                                     d.member = Some(m.clone());
                                 }
@@ -2021,7 +2031,7 @@ impl BigTextApp {
                         drop(result);
                         if o.0 {
                             jobs::spawn("remove-unpacked", move || {
-                                bigtext::decompress::remove_temp(&o.1)
+                                verilume::decompress::remove_temp(&o.1)
                             });
                         }
                     }
@@ -2167,7 +2177,7 @@ impl BigTextApp {
         &mut self,
         doc: u64,
         version: u64,
-        result: Result<u64, bigtext::timestamp::TimeError>,
+        result: Result<u64, verilume::timestamp::TimeError>,
     ) {
         let Some(g) = &mut self.goto else { return };
         if g.busy.take().is_none() {
@@ -2180,11 +2190,11 @@ impl BigTextApp {
                     d.goto_offset(off);
                 }
             }
-            Err(bigtext::timestamp::TimeError::NoTimestamps) => {
+            Err(verilume::timestamp::TimeError::NoTimestamps) => {
                 g.error =
                     Some(i18n::tr("No timestamps found at the start of the file's lines.").into())
             }
-            Err(bigtext::timestamp::TimeError::Cancelled) => {}
+            Err(verilume::timestamp::TimeError::Cancelled) => {}
         }
     }
 
@@ -2194,7 +2204,7 @@ impl BigTextApp {
         let Some(d) = self.doc_mut(u.doc).filter(|d| d.growing.is_some()) else {
             // The tab was closed meanwhile.
             jobs::spawn("remove-unpacked", move || {
-                bigtext::decompress::remove_temp(&u.temp)
+                verilume::decompress::remove_temp(&u.temp)
             });
             return;
         };
@@ -2281,7 +2291,7 @@ impl BigTextApp {
         if let (Some(temp), true) = (d.path.clone(), d.temporary) {
             drop(d);
             jobs::spawn("remove-unpacked", move || {
-                bigtext::decompress::remove_temp(&temp)
+                verilume::decompress::remove_temp(&temp)
             });
         }
         if self.docs.is_empty() {
@@ -2409,9 +2419,9 @@ impl BigTextApp {
     /// archive, a compressed or a Parquet file in a tab of its own, not unpacked.
     pub(crate) fn open_path_raw(&mut self, path: PathBuf) {
         let canon = std::path::absolute(&path).unwrap_or(path);
-        let unpacks = bigtext::decompress::detect_archive(&canon).is_some()
-            || bigtext::decompress::detect(&canon).is_some()
-            || bigtext::columnar::detect(&canon).is_some();
+        let unpacks = verilume::decompress::detect_archive(&canon).is_some()
+            || verilume::decompress::detect(&canon).is_some()
+            || verilume::columnar::detect(&canon).is_some();
         if !unpacks {
             return self.open_path_hex(canon);
         }
@@ -2602,7 +2612,7 @@ impl BigTextApp {
                     });
                 });
             if submit && g.busy.is_none() && g.mode == GotoMode::Time {
-                match bigtext::timestamp::parse_input(g.text.trim()) {
+                match verilume::timestamp::parse_input(g.text.trim()) {
                     Some(st) => {
                         g.error = None;
                         let cancel = CancelToken::new();
@@ -2612,7 +2622,7 @@ impl BigTextApp {
                             let tx = self.tx.clone();
                             let waker = self.waker.clone();
                             jobs::spawn("goto-time", move || {
-                                let result = bigtext::timestamp::find_time(&snap, st, &cancel);
+                                let result = verilume::timestamp::find_time(&snap, st, &cancel);
                                 if !cancel.is_cancelled() {
                                     let _ = tx.send(Msg::TimeFound {
                                         doc: id,
@@ -2648,7 +2658,7 @@ impl BigTextApp {
             }
         }
 
-        // In the find window instead where it came up there (see `search_window`); BigText's
+        // In the find window instead where it came up there (see `search_window`); Verilume's
         // window is still covered, so that nothing in it is clicked under the question.
         if !self.search.dialog_in_window {
             self.confirm_modal(ctx);
@@ -2705,7 +2715,7 @@ impl BigTextApp {
         }
 
         if self.show_about {
-            egui::Window::new(i18n::tr("About BigText"))
+            egui::Window::new(i18n::tr("About Verilume"))
                 .open(&mut self.show_about)
                 .collapsible(false)
                 .resizable(false)
@@ -2859,7 +2869,7 @@ impl BigTextApp {
                 self.instance = None;
                 self.end_recovery();
                 self.exit_confirmed = true;
-                // BigText's window, also when the question was in the find window.
+                // Verilume's window, also when the question was in the find window.
                 ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
             }
             (1, ConfirmAction::CopyLarge { doc, cut }) => self.start_copy_job(doc, cut),
@@ -2964,7 +2974,7 @@ impl BigTextApp {
                         self.frame.avg(),
                         self.frame.max()
                     ));
-                    if let Some(p) = bigtext::sysinfo::private_bytes() {
+                    if let Some(p) = verilume::sysinfo::private_bytes() {
                         ui.monospace(format!("private memory {}", human_bytes(p)));
                     }
                     if let Some(d) = d {
@@ -3086,7 +3096,7 @@ pub(super) fn watch(d: &mut Document, tx: Sender<Msg>, waker: Waker) {
     let stamp = d.opened;
     let id = d.id;
     jobs::spawn("watch", move || {
-        let id0 = bigtext::file::file_id(&path);
+        let id0 = verilume::file::file_id(&path);
         let mut last = None;
         // A path that vanishes counts as deleted after two looks (a rotation renames it away
         // and creates it again in between); it is still watched for coming back.
@@ -3115,7 +3125,7 @@ pub(super) fn watch(d: &mut Document, tx: Sender<Msg>, waker: Waker) {
             let file = if deleted {
                 None
             } else {
-                bigtext::file::file_id(&path)
+                verilume::file::file_id(&path)
             };
             let rotated = matches!((id0, file), (Some(a), Some(b)) if a != b);
             let shrunk = !deleted && len < len0;
@@ -3132,7 +3142,7 @@ pub(super) fn watch(d: &mut Document, tx: Sender<Msg>, waker: Waker) {
             if changed && last != Some(state) {
                 last = Some(state);
                 let rotated_to = if rotated || shrunk {
-                    bigtext::file::rotated_sibling(&path, std::time::SystemTime::now())
+                    verilume::file::rotated_sibling(&path, std::time::SystemTime::now())
                 } else {
                     None
                 };
@@ -3198,29 +3208,28 @@ thread_local! {
 }
 
 /// Author and project links shown in Help > About.
-pub const AUTHOR: &str = "Erkin Pardayev";
+pub const AUTHOR: &str = "Verilume contributors";
 pub const AUTHOR_LINKS: &[(&str, &str, &str)] = &[
     (
         "GitHub",
-        "github.com/Erkinbek",
-        "https://github.com/Erkinbek",
+        "github.com/guangzhuwu",
+        "https://github.com/guangzhuwu",
     ),
     (
         "Repository",
+        "github.com/guangzhuwu/Verilume",
+        "https://github.com/guangzhuwu/Verilume",
+    ),
+    (
+        "Upstream",
         "github.com/Erkinbek/bigtext",
         "https://github.com/Erkinbek/bigtext",
-    ),
-    ("Telegram", "@ErkinPardayev", "https://t.me/ErkinPardayev"),
-    (
-        "E-mail",
-        "erkin.pardayev@gmail.com",
-        "mailto:erkin.pardayev@gmail.com",
     ),
 ];
 
 fn about_contents(ui: &mut egui::Ui) {
     ui.vertical_centered(|ui| {
-        ui.heading("BigText");
+        ui.heading("Verilume");
         ui.label(i18n::trf(
             "Version {v}",
             &[("v", env!("CARGO_PKG_VERSION"))],
@@ -3247,7 +3256,7 @@ fn about_contents(ui: &mut egui::Ui) {
     ));
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn test_has_confirm(&self) -> bool {
         self.confirm.is_some()
     }
@@ -3342,13 +3351,13 @@ impl BigTextApp {
     }
 }
 
-impl eframe::App for BigTextApp {
+impl eframe::App for VerilumeApp {
     /// Runs before every `ui`, and also while the window is minimized, when eframe calls no
     /// `ui` at all: messages wait for `ui`, so a file handed over by a later launch would wait
     /// until the user brought the window back. Here the window comes back by itself, and the
     /// next `ui` opens the file.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        bigtext::text::bidi::set_enabled(self.settings.bidi);
+        verilume::text::bidi::set_enabled(self.settings.bidi);
         // Before anything else: the frames this run counts are worth nothing if the user is watching
         // their desktop change.
         #[cfg(target_os = "macos")]
@@ -3520,12 +3529,12 @@ impl eframe::App for BigTextApp {
         // The compact bar or the window. Both are drawn before the text, so the find field has
         // Esc first: the text would otherwise take the focus the field gives up on Esc and drop
         // the selection with the same key (the window shares the text's input where the backend
-        // shows it inside BigText's window).
+        // shows it inside Verilume's window).
         if self.search.open && self.settings.find_bar {
             egui::Panel::top("search").show(ui, |ui| self.search_panel(ui));
         } else {
             // Under a dialog the window (a window of its own, which the dialog does not cover)
-            // is greyed out like the rest of BigText.
+            // is greyed out like the rest of Verilume.
             self.search_window(&ui.ctx().clone(), !modal_open);
         }
         if self.level_bar_visible() && !zen {
@@ -4042,17 +4051,17 @@ impl eframe::App for BigTextApp {
             .map(|s| s.to_string_lossy().into_owned());
         let title = match (self.docs.get(self.active), &work) {
             (Some(d), Some(w)) => format!(
-                "{}{} — {w} — BigText",
+                "{}{} — {w} — Verilume",
                 d.title,
                 if d.is_modified() { " ●" } else { "" }
             ),
             (Some(d), None) => format!(
-                "{}{} — BigText",
+                "{}{} — Verilume",
                 d.title,
                 if d.is_modified() { " ●" } else { "" }
             ),
-            (None, Some(w)) => format!("{w} — BigText"),
-            (None, None) => "BigText".into(),
+            (None, Some(w)) => format!("{w} — Verilume"),
+            (None, None) => "Verilume".into(),
         };
         // Only when it changes: every viewport command asks for another frame, so sending the
         // title each frame kept an idle window repainting as fast as it could.

@@ -5,15 +5,15 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::patterns::{self, Patterns, Template};
-use bigtext::search::Query;
-use bigtext::timestamp;
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::patterns::{self, Patterns, Template};
+use verilume::search::Query;
+use verilume::timestamp;
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Default)]
 pub struct PatternsData {
@@ -54,7 +54,7 @@ enum Act {
     Rerun,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_patterns(&mut self) {
         self.patterns.open = true;
         let fresh = self.docs.get(self.active).and_then(|d| {

@@ -976,7 +976,7 @@ pub fn write<W: Write + ?Sized>(
     let font = first_stream + n;
     let (cid, desc, file, touser, info) = (font + 1, font + 2, font + 3, font + 4, font + 5);
     let mut book = Book::new(info);
-    let base = "BigText+Face";
+    let base = "Verilume+Face";
     book.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
     let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", first_page + i)).collect();
     book.object(
@@ -1043,7 +1043,7 @@ pub fn write<W: Write + ?Sized>(
     book.object(
         info,
         &format!(
-            "<< /Title {} /Producer (BigText) /Creator (BigText print) >>",
+            "<< /Title {} /Producer (Verilume) /Creator (Verilume print) >>",
             text_string(&job.v.file)
         ),
     );
@@ -1766,7 +1766,7 @@ mod tests {
         // The document also says what it is, which is what a file manager shows.
         let info = reference(&pdf, b"/Info ");
         let meta = String::from_utf8_lossy(&object(&pdf, info)).to_string();
-        assert!(meta.contains("/Producer (BigText)"), "{meta}");
+        assert!(meta.contains("/Producer (Verilume)"), "{meta}");
     }
 
     #[test]

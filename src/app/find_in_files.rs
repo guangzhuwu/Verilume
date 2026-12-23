@@ -10,16 +10,16 @@ use std::time::{Duration, Instant};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, RichText, TextEdit};
 
-use bigtext::encoding::Codec;
-use bigtext::find_files::{self, Hit};
-use bigtext::jobs::{self, CancelToken, Progress, Throttle};
-use bigtext::search::{Matcher, Query};
-use bigtext::text::TextBuf;
+use verilume::encoding::Codec;
+use verilume::find_files::{self, Hit};
+use verilume::jobs::{self, CancelToken, Progress, Throttle};
+use verilume::search::{Matcher, Query};
+use verilume::text::TextBuf;
 
 use super::document::Restore;
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::{same_path, BigTextApp};
+use super::{same_path, VerilumeApp};
 
 /// Matches kept at most.
 pub const HITS_CAP: usize = 100_000;
@@ -125,7 +125,7 @@ struct Job {
     data: Arc<Mutex<FilesData>>,
     cancel: CancelToken,
     progress: Progress,
-    waker: bigtext::jobs::Waker,
+    waker: verilume::jobs::Waker,
 }
 
 fn search_job(job: Job) {
@@ -253,13 +253,13 @@ fn search_job(job: Job) {
     waker();
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_find_in_files(&mut self) {
         self.files.open = true;
         self.files.focus = true;
         // The open folder first, as Sublime Text searches its folders.
         if let (true, Some(root)) = (self.files.dir.is_empty(), self.folder.root.as_deref()) {
-            self.files.dir = bigtext::file::display_path(root);
+            self.files.dir = verilume::file::display_path(root);
         }
         if self.files.dir.is_empty() {
             if let Some(dir) = self
@@ -268,7 +268,7 @@ impl BigTextApp {
                 .and_then(|d| d.unpacked_from.as_deref().or(d.path.as_deref()))
                 .and_then(Path::parent)
             {
-                self.files.dir = bigtext::file::display_path(dir);
+                self.files.dir = verilume::file::display_path(dir);
             }
         }
     }
@@ -447,7 +447,7 @@ impl BigTextApp {
                                     dlg = dlg.set_directory(&self.files.dir);
                                 }
                                 if let Some(d) = dlg.pick_folder() {
-                                    self.files.dir = bigtext::file::display_path(&d);
+                                    self.files.dir = verilume::file::display_path(&d);
                                 }
                             }
                         });
@@ -526,7 +526,7 @@ impl BigTextApp {
                     &[
                         ("done", &fmt_count(g.searched as u64)),
                         ("total", &fmt_count(g.total as u64)),
-                        ("dir", &bigtext::file::display_path(&r.dir)),
+                        ("dir", &verilume::file::display_path(&r.dir)),
                     ],
                 ));
                 if g.capped {
@@ -604,7 +604,7 @@ impl BigTextApp {
                         .strip_prefix(&dir)
                         .map(Path::to_path_buf)
                         .unwrap_or_else(|_| g.files[*f].clone());
-                    let shown = bigtext::file::display_path(&name);
+                    let shown = verilume::file::display_path(&name);
                     super::fonts::note_missing(ui.ctx(), &font, &shown);
                     let job = hit_job(&shown, h, &font, ui.visuals());
                     if ui.selectable_label(cur == Some(i), job).clicked() {

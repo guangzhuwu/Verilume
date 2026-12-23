@@ -1,12 +1,12 @@
-# Using BigText
+# Using Verilume
 
-The command line, the `bigtext-cli` commands for scripts and the keyboard shortcuts. Every
+The command line, the `verilume-cli` commands for scripts and the keyboard shortcuts. Every
 feature is described in [FEATURES.md](FEATURES.md).
 
 ## Command line
 
 ```
-bigtext [OPTIONS] [FILE[:LINE] ...]
+verilume [OPTIONS] [FILE[:LINE] ...]
 
   FILE:LINE        open FILE at line LINE (FILE:LINE:COLUMN, as compilers and grep -n
                    print it, works too)
@@ -21,96 +21,96 @@ bigtext [OPTIONS] [FILE[:LINE] ...]
                    the environment or ~/.aws (AWS_PROFILE); a public object without
                    them; AWS_ENDPOINT_URL for MinIO and other S3-compatible stores
   -                read standard input, following it as it grows
-                   (e.g.  journalctl -f | bigtext -)
+                   (e.g.  journalctl -f | verilume -)
   -n, --line N     go to line N in the last file
   --find TEXT      search for TEXT (from the start, or from --line)
   --regex RE       search for a regular expression
   -f, --follow     follow the files as they grow and are rotated, like tail -F
   --hex            open the files in the hex view
   --new-window     open a window of its own (files otherwise open in the
-                   BigText already running)
+                   Verilume already running)
   -h, --help       show this help
   -V, --version    print the version
 ```
 
 ## Commands for scripts
 
-For scripts, **`bigtext-cli`** (in every download; `bigtext --filter …` works too, with the two
-dashes: a bare name is a file for `bigtext`) runs the same streaming code without a window:
+For scripts, **`verilume-cli`** (in every download; `verilume --filter …` works too, with the two
+dashes: a bare name is a file for `verilume`) runs the same streaming code without a window:
 
 ```
-bigtext-cli filter [-v] [-i] [-w] [-E] PATTERN FILE [-o OUT]   lines with (-v: without) a match
-bigtext-cli levels ERROR,WARN FILE [-o OUT]                    lines of these log levels
-bigtext-cli count [-v] [-i] [-w] [-E] PATTERN FILE             number of matching lines
-bigtext-cli extract [-E] [-g N] [--count] PATTERN FILE          only the matched texts (or counts)
-bigtext-cli split (--size 100MB | --lines N | --time 1h) FILE [--out-dir DIR] [--csv] [--repeat-header]
+verilume-cli filter [-v] [-i] [-w] [-E] PATTERN FILE [-o OUT]   lines with (-v: without) a match
+verilume-cli levels ERROR,WARN FILE [-o OUT]                    lines of these log levels
+verilume-cli count [-v] [-i] [-w] [-E] PATTERN FILE             number of matching lines
+verilume-cli extract [-E] [-g N] [--count] PATTERN FILE          only the matched texts (or counts)
+verilume-cli split (--size 100MB | --lines N | --time 1h) FILE [--out-dir DIR] [--csv] [--repeat-header]
                                                                 parts; a CSV between records;
                                                                 --time cuts on the log's own clock
-bigtext-cli grep [-i] [-w] [-E] PATTERN FILES... | -r DIR      find in files (file:line:text)
-bigtext-cli head [-n N] FILE / tail [-n N] FILE                the first / last N lines
-bigtext-cli replace [-E] [-k] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--in-place [--bak] [--force]]
+verilume-cli grep [-i] [-w] [-E] PATTERN FILES... | -r DIR      find in files (file:line:text)
+verilume-cli head [-n N] FILE / tail [-n N] FILE                the first / last N lines
+verilume-cli replace [-E] [-k] PATTERN REPLACEMENT FILE | -r DIR [--names '*.log;*.gz'] [--except 'vendor; *.bak'] [--in-place [--bak] [--force]]
                                                                 Replace All, streamed; -r does every file
                                                                 of a folder, one atomic swap each; -k
                                                                 writes the replacement in the case the
                                                                 match it answers stood in
-bigtext-cli replace [-k] --pairs LIST FILE | --pairs LIST -r DIR --in-place [--bak] [--force]
+verilume-cli replace [-k] --pairs LIST FILE | --pairs LIST -r DIR --in-place [--bak] [--force]
                                                                 each line of LIST is a pair to swap:
                                                                 FIND<TAB>WITH or FIND=>WITH. All the
                                                                 pairs are found in one pass over the
                                                                 file, the list read top down; -k shapes
                                                                 each line by the case its match stood in
-bigtext-cli rename [FILES...] | -r DIR [--names '*.jpg;*.png'] [--except 'vendor; *.bak'] [--take-out X --put-in Y] [-E] [--prefix P] [--suffix S] [--case lower|upper|title] [--number 1[,STEP[,WIDTH]]] [--whole] [--csv] | --apply
+verilume-cli rename [FILES...] | -r DIR [--names '*.jpg;*.png'] [--except 'vendor; *.bak'] [--take-out X --put-in Y] [-E] [--prefix P] [--suffix S] [--case lower|upper|title] [--number 1[,STEP[,WIDTH]]] [--whole] [--csv] | --apply
                                                                 the side bar's Rename files… as a batch: the plan answers, --apply writes
-bigtext-cli dupes DIR [--min 4KB] [--hidden] [--names '*.jpg;*.png'] [--top N] [--csv] [-o OUT]
+verilume-cli dupes DIR [--min 4KB] [--hidden] [--names '*.jpg;*.png'] [--top N] [--csv] [-o OUT]
                                                                 which files of a folder hold the same bytes
-bigtext-cli saved / filter --saved NAME [--settings FILE]     searches saved in the app
-bigtext-cli slice FILE --lines A-B | --bytes A-B | --from T --to T [--with-header]   a part, by binary search
-bigtext-cli diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q] [--words] [-o OUT]
+verilume-cli saved / filter --saved NAME [--settings FILE]     searches saved in the app
+verilume-cli slice FILE --lines A-B | --bytes A-B | --from T --to T [--with-header]   a part, by binary search
+verilume-cli diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q] [--words] [-o OUT]
                                                                 a unified diff; --words marks the
                                                                 words that moved inside a line
-bigtext-cli diff-bytes A B [-l] [--max N]                      byte by byte, like cmp (-l: the places as CSV)
-bigtext-cli diff-dir A B [--by content|size] [--names '*.c;*.h'] [-i] [--hidden] [-q] [--csv] [-o OUT]
+verilume-cli diff-bytes A B [-l] [--max N]                      byte by byte, like cmp (-l: the places as CSV)
+verilume-cli diff-dir A B [--by content|size] [--names '*.c;*.h'] [-i] [--hidden] [-q] [--csv] [-o OUT]
                                                                 two folders compared name by name
-bigtext-cli only-in A B [-t] [--mask RE]                       lines of A nowhere in B
-bigtext-cli diff-table A B --on COL                            tables compared by key
-bigtext-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT]   JSON Lines records compared by key
-bigtext-cli sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]] FILE / uniq [-c] FILE / words FILE    any size, temp runs; -k by column; words gives count word
-bigtext-cli transform --op upper|lower|title|toggle|numbers|noblanks|merge|trim FILE  text ops, streamed
-bigtext-cli hash FILE... [--algo sha256|all]           the SHA-2 digests, as shasum writes them
-bigtext-cli format FILE [--style pretty|minify]                JSON formatting, streamed
-bigtext-cli stats FILE...                                      size, lines, encoding, first/last time
-bigtext-cli merge FILE FILE... [-o OUT]                        logs merged by time
-bigtext-cli convert FILE --to json|jsonl|md|xlsx|csv [-o OUT]  tables (JSON Lines, logfmt, web and syslog logs → CSV)
-bigtext-cli query FILE -q '.status >= 500 and .method = POST'   lines that meet a field query (JSON, logfmt, web, syslog)
-bigtext-cli report FILE [--urls | --minutes | --slow] [--top N]  web log: top URLs, 5xx per minute, slowest
-bigtext-cli redact FILE [-o OUT] [--ips] [--pattern RE]...    secrets and e-mails hidden, to share it
-bigtext-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] [-o OUT] [--out-dir DIR] [--format csv|jsonl]  SQL dump tables, a table's rows as CSV / JSON Lines
-bigtext-cli sqlite FILE [info | tables | rows TABLE] [-o OUT] [--format csv|jsonl] [--limit N]  a SQLite database and the -wal beside it, read without SQLite
-bigtext-cli parquet FILE [--json]                              a Parquet / Arrow file's columns, statistics, row groups
-bigtext-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
-bigtext-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
-bigtext-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
-bigtext-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
-bigtext-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--merge-patch] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
+verilume-cli only-in A B [-t] [--mask RE]                       lines of A nowhere in B
+verilume-cli diff-table A B --on COL                            tables compared by key
+verilume-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT]   JSON Lines records compared by key
+verilume-cli sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]] FILE / uniq [-c] FILE / words FILE    any size, temp runs; -k by column; words gives count word
+verilume-cli transform --op upper|lower|title|toggle|numbers|noblanks|merge|trim FILE  text ops, streamed
+verilume-cli hash FILE... [--algo sha256|all]           the SHA-2 digests, as shasum writes them
+verilume-cli format FILE [--style pretty|minify]                JSON formatting, streamed
+verilume-cli stats FILE...                                      size, lines, encoding, first/last time
+verilume-cli merge FILE FILE... [-o OUT]                        logs merged by time
+verilume-cli convert FILE --to json|jsonl|md|xlsx|csv [-o OUT]  tables (JSON Lines, logfmt, web and syslog logs → CSV)
+verilume-cli query FILE -q '.status >= 500 and .method = POST'   lines that meet a field query (JSON, logfmt, web, syslog)
+verilume-cli report FILE [--urls | --minutes | --slow] [--top N]  web log: top URLs, 5xx per minute, slowest
+verilume-cli redact FILE [-o OUT] [--ips] [--pattern RE]...    secrets and e-mails hidden, to share it
+verilume-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] [-o OUT] [--out-dir DIR] [--format csv|jsonl]  SQL dump tables, a table's rows as CSV / JSON Lines
+verilume-cli sqlite FILE [info | tables | rows TABLE] [-o OUT] [--format csv|jsonl] [--limit N]  a SQLite database and the -wal beside it, read without SQLite
+verilume-cli parquet FILE [--json]                              a Parquet / Arrow file's columns, statistics, row groups
+verilume-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
+verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
+verilume-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
+verilume-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
+verilume-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--merge-patch] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
                                                                 JSON Lines records corrected by key, the other bytes untouched
-bigtext-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL | replace [-i] [-w] [-E] COL PATTERN REPLACEMENT
+verilume-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL | replace [-i] [-w] [-E] COL PATTERN REPLACEMENT
                                                                 the table view's column tools; replace changes one column's values only
-bigtext-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
-bigtext-cli ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
+verilume-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
+verilume-cli ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
                                                                 a repair's undo records, read or folded into one
-bigtext-cli gaps FILE [--min 30s] [--top N] [--bursts]         silences and storms, by line number
+verilume-cli gaps FILE [--min 30s] [--top N] [--bursts]         silences and storms, by line number
                                                                 --bursts: the storms of ten stamps
                                                                 inside one second of each other
-bigtext-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
-bigtext-cli compare-logs BEFORE AFTER [--top N]                 before / after a deploy, as Markdown
-bigtext-cli traces FILE [--sort slowest|errors|spans|start] [--top N]  distributed traces (OTLP, Jaeger, Zipkin JSON) as CSV
-bigtext-cli traces FILE TRACE_ID                                one trace as a text waterfall
-bigtext-cli case CASE add FILE:LINE [--lines N] [--note TEXT]   a line into an investigation case
-bigtext-cli case CASE [show | check [--relocate] | report [-o OUT]]  its files and lines, are they in place
-bigtext-cli ask FILE QUESTION... [--plan] [--json]            the AI assistant (AI → AI settings)
+verilume-cli patterns FILE [--top N] [--rare] [-o OUT]          message templates with counts
+verilume-cli compare-logs BEFORE AFTER [--top N]                 before / after a deploy, as Markdown
+verilume-cli traces FILE [--sort slowest|errors|spans|start] [--top N]  distributed traces (OTLP, Jaeger, Zipkin JSON) as CSV
+verilume-cli traces FILE TRACE_ID                                one trace as a text waterfall
+verilume-cli case CASE add FILE:LINE [--lines N] [--note TEXT]   a line into an investigation case
+verilume-cli case CASE [show | check [--relocate] | report [-o OUT]]  its files and lines, are they in place
+verilume-cli ask FILE QUESTION... [--plan] [--json]            the AI assistant (AI → AI settings)
 ```
 
-`bigtext-cli --help` lists every command; `bigtext-cli COMMAND --help` (or `-h`) prints only that
+`verilume-cli --help` lists every command; `verilume-cli COMMAND --help` (or `-h`) prints only that
 command's part.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
 (`{file, line, offset, text}`, errors as `{"error": …}`); `replace --in-place` instead gives
@@ -175,7 +175,7 @@ and the line says how many were written before the folder said no.
 `ask` uses the provider set up in the app (or `--provider ID --model M --url URL`, the key from
 the provider's environment variable such as `ANTHROPIC_API_KEY`, or the keychain; `--workspace ID`
 or `ANTHROPIC_WORKSPACE_ID` for an Anthropic organization key not scoped to a workspace): the model plans
-BigText's steps, which run on your computer, and gets only the file's profile and the steps'
+Verilume's steps, which run on your computer, and gets only the file's profile and the steps'
 short results. It prints each step on stderr and the answer on stdout, never changes the file,
 and `--plan` prints the first step planned without running it.
 `print` cuts the file into the pages a sheet would hold: `--paper
@@ -201,9 +201,10 @@ on the line back, revision `2026-07-28`, with the older `initialize` handshake u
 agent can ask what is in a file of any size without the file ever leaving the machine. Nothing
 listens on a port: the program that launches the server is the one that trusts it (`claude mcp add`,
 `codex`, `cursor` and the rest all take one), and the server stops when that program closes the
-pipe. Each command that only reads is one tool (`bigtext_stats`, `bigtext_filter`, `bigtext_csv`, …)
-whose parameters are that command's own switches and paths, read out of the help, so a command added
-to BigText is callable here without a second list to update; `bigtext_help` prints the index or
+pipe. Each command that only reads is one tool (`verilume_stats`, `verilume_filter`,
+`verilume_csv`, …) whose parameters are that command's own switches and paths, read out of the
+help, so a command added to Verilume is callable here without a second list to update;
+`verilume_help` prints the index or
 one command's whole entry. What a tool returns is what the command printed, with the secrets in it
 hidden as **AI → AI settings** say and at most `--limit` bytes of it (16K by default). The commands
 that would change a file (`replace`, `print`, `rename`, `repair`, `ledger`, `case`, `split` and
@@ -560,7 +561,7 @@ speed. Until 1.0 the list above can still change, as it did in 0.15.
 | Variable | Effect |
 | --- | --- |
 | `BIGTEXT_INDEX_THREADS` | Threads that count a large local file's lines (1 to 64; default: the cores, at most 8). `1` reads with one thread, which can be faster on a spinning disk Windows does not report as one. |
-| `BIGTEXT_SEARCH_THREADS` | Threads for Find All, filters and the `bigtext-cli` searches of a local file over 64 MB (1 to 16; default: the cores, at most 4). `1` searches with one thread and less memory. |
+| `BIGTEXT_SEARCH_THREADS` | Threads for Find All, filters and the `verilume-cli` searches of a local file over 64 MB (1 to 16; default: the cores, at most 4). `1` searches with one thread and less memory. |
 
 Network and removable drives (and, on Linux, spinning disks) always use one thread.
 
@@ -601,7 +602,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Ctrl+Alt+Shift+P | Print…: the document as the pages of a sheet (File → Print…) |
 | Ctrl+Shift+C | Copy file:line |
 | Ctrl+Shift+P | Command palette |
-| Ctrl+K | Ask BigText: the AI assistant (set up in AI → AI settings…) |
+| Ctrl+K | Ask Verilume: the AI assistant (set up in AI → AI settings…) |
 | Alt+Left / Alt+Right | Back to where the caret jumped from / forward again (also the mouse's side buttons) |
 | Ctrl+G / Ctrl+Shift+G | Go to line / go to byte offset (decimal or `0x` hex; also `50%`, `+100` / `-100` from the caret, `$-100` from the end) |
 | Ctrl+Shift+T | Go to time (first log line at or after a timestamp) |
@@ -697,7 +698,7 @@ plays the rest.
 **Bind a key** in the row of a kept macro asks for one key, and the next key pressed becomes the key
 that plays it — from the Macros submenu or from the macro's row in **Help → Keyboard shortcuts**. It
 has to be a function key, or a key with Ctrl or Alt: a bare letter or Shift+A is what a person types,
-so BigText refuses it and leaves the capture open for another key. A key a command or another macro
+so Verilume refuses it and leaves the capture open for another key. A key a command or another macro
 waits for is taken from it, as rebinding a command does, and the message names what lost it;
 **Esc** cancels the capture and **Backspace** at its prompt leaves the macro unbound. The key goes
 with the macro, so deleting the macro (or **Reset all** in the shortcuts window) takes it back, and
@@ -833,8 +834,8 @@ goes, and lines with the same field are settled by the whole line, so two runs o
 answer the same way. Ticking **Drop lines repeating the column's value** keeps the first line of each
 value of that column and lets the repeats go — the one line per customer out of a month of orders —
 under the same case and number settings, and lines the column was not found in are all kept rather
-than collapsed into one of themselves. `bigtext-cli sort -u -k FIELD [-t SEP]` is the same pass on a
-file. The order is the sorting engine's own rule, the one `bigtext-cli sort -k` uses,
+than collapsed into one of themselves. `verilume-cli sort -u -k FIELD [-t SEP]` is the same
+pass on a file. The order is the sorting engine's own rule, the one `verilume-cli sort -k` uses,
 and a whole document of a saved file that is too big for memory is ordered through temporary runs on
 disk behind the same question the whole-line sorts ask, with the same optional `.bak`; a *selection*
 that big is refused with the size named, because there is no merge answer for a block cut out of the
@@ -862,7 +863,7 @@ dimmed, so the letters keep their columns — the unprintable escape stands as t
 writes it with, so the line reads `^[31m` rather than hiding a byte. It is a way of *looking*, and
 it changes nothing: the file on disk keeps every byte. **Edit → Convert the selection → Strip ANSI
 escapes** is the answer when the codes are the junk to get rid of — the words and the line breaks
-stay and one undo brings the sequences back; `bigtext-cli transform --op ansi FILE -o OUT` does the
+stay and one undo brings the sequences back; `verilume-cli transform --op ansi FILE -o OUT` does the
 same to a file, and `--op` there also takes `upper`, `lower`, `trim` and `tabs`.
 
 **File → File in the system → Rename files…** (Ctrl+Alt+R) renames the rows chosen in the side bar — two of them or two
@@ -915,9 +916,9 @@ the rows on screen would become, `before → after`, before anything is written,
 it changed rather than the lines: a column the pattern finds nothing in is said so, because a count of
 none in a table of thousands would otherwise read as work done. A change to a table up to 64 MB is one
 undo (Ctrl+Z); a bigger file is asked about first and then rewritten as a new file that takes its place.
-`bigtext-cli csv FILE replace COL PATTERN REPLACEMENT` does the same to a file without a window, asked
-of a cell's value the same way; the table goes to stdout or to `-o OUT`, and nothing matched is the
-exit code 1 with the column named on stderr.
+`verilume-cli csv FILE replace COL PATTERN REPLACEMENT` does the same to a file without a
+window, asked of a cell's value the same way; the table goes to stdout or to `-o OUT`, and
+nothing matched is the exit code 1 with the column named on stderr.
 
 File → Comparison → Repair records from a patch file… opens the window that answers before it writes (see
 [FEATURES.md](FEATURES.md)); its dialog picks several patch files, and **Add files…** joins more
@@ -961,8 +962,9 @@ how many lines no round spoke of, and how many corrections the file would not ta
 with the patch each came from, because a record with no such field, a key standing for two records and a key no
 longer in the file are three different things to go and correct. A file that is not where its ledgers read it was
 counts as missing and a file that cannot be read as refused, and the refusal is printed in the words the engine
-itself uses, which are the words `bigtext-cli` prints for the same folder. A file another program wrote while its
-corrections were being folded is refused rather than swapped, so nothing of it is guessed at.
+itself uses, which are the words `verilume-cli` prints for the same folder. A file another
+program wrote while its corrections were being folded is refused rather than swapped, so
+nothing of it is guessed at.
 
 The run is a worker with the progress bar and the Cancel button of the status bar: a cancel caught in its middle
 reports the files it reached and says the run was cut short. Afterwards every open tab holding a file the run moved

@@ -1,4 +1,4 @@
-//! What BigText tells the model: who it is, how to use the tools, what not to do. The text stays
+//! What Verilume tells the model: who it is, how to use the tools, what not to do. The text stays
 //! the same through a conversation (providers cache it, and Anthropic's thinking blocks are tied
 //! to it).
 
@@ -9,9 +9,9 @@ use super::tools::{Kind, TOOLS};
 /// The system prompt, for answers in `language` (an English name: "Uzbek (Latin script)").
 pub fn system(language: &str, json_mode: bool, writes: bool) -> String {
     let mut s = String::from(
-        "You are the assistant inside BigText, a desktop editor for very large text, log and data \
+        "You are the assistant inside Verilume, a desktop editor for very large text, log and data \
 files (often gigabytes). You help the user read, search, understand and edit the open file by \
-calling BigText's tools, which run on the user's computer. You never see the whole file: only \
+calling Verilume's tools, which run on the user's computer. You never see the whole file: only \
 its profile and what the tools return.\n\n\
 How to work:\n\
 - Get facts with tools. Never invent line numbers, counts, times or file content; take them \
@@ -42,14 +42,14 @@ it. Say what will change.\n",
         );
     } else {
         s.push_str(
-            "- You cannot change the file. If the user asks for a change, say which BigText \
+            "- You cannot change the file. If the user asks for a change, say which Verilume \
 command does it (Search → Replace, Edit → Delete line).\n",
         );
     }
     s.push_str(&format!(
         "\nAnswer in {language}. Be short: one to five sentences or a short list. Give counts \
-from the results. Refer to lines as L123 (BigText turns them into links); never invent them. \
-If the tools cannot do what is asked, say so and name the BigText feature that might help.\n"
+from the results. Refer to lines as L123 (Verilume turns them into links); never invent them. \
+If the tools cannot do what is asked, say so and name the Verilume feature that might help.\n"
     ));
     if json_mode {
         s.push_str(&json_instructions(writes));

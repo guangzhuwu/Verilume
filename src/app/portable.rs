@@ -1,7 +1,7 @@
 //! Portable mode and moving settings between computers.
 //!
-//! With a `BigText-data` folder next to the program, the settings, recent files and sessions are
-//! kept there instead of the user's profile, so BigText runs from a USB stick with its settings.
+//! With a `Verilume-data` folder next to the program, the settings, recent files and sessions are
+//! kept there instead of the user's profile, so Verilume runs from a USB stick with its settings.
 //! Help → Export settings / Import settings write and read the settings that are not about
 //! one computer's files: highlights, key bindings, saved searches, theme, font, language.
 
@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 
 use super::extras::{self, Persisted};
 use super::i18n::{self, tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Name of the folder that turns portable mode on.
-pub const PORTABLE_DIR: &str = "BigText-data";
+pub const PORTABLE_DIR: &str = "Verilume-data";
 
 #[derive(Default)]
 pub struct PortableUi {
@@ -21,7 +21,7 @@ pub struct PortableUi {
 
 /// The settings folder next to the program, when there is one.
 pub fn portable_dir() -> Option<PathBuf> {
-    bigtext::settings_file::portable_dir()
+    verilume::settings_file::portable_dir()
 }
 
 /// The settings to carry to another computer (no files, tabs or update state).
@@ -62,7 +62,7 @@ fn shareable(p: &Persisted) -> Persisted {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn export_settings_to(&self, path: &Path) -> Result<(), String> {
         let text = extras::serialize(&shareable(&self.persisted()))
             .replace("# BigText session state", "# BigText settings");
@@ -203,7 +203,7 @@ impl BigTextApp {
     pub(crate) fn export_settings(&mut self) {
         let Some(path) = crate::app::native_dialog::file()
             .set_title(tr("Export settings"))
-            .set_file_name("bigtext.settings")
+            .set_file_name("verilume.settings")
             .save_file()
         else {
             return;
@@ -223,7 +223,7 @@ impl BigTextApp {
     pub(crate) fn import_settings(&mut self, ctx: &egui::Context) {
         let Some(path) = crate::app::native_dialog::file()
             .set_title(tr("Import settings"))
-            .add_filter("BigText settings", &["settings", "txt"])
+            .add_filter("Verilume settings", &["settings", "txt"])
             .pick_file()
         else {
             return;
@@ -268,29 +268,44 @@ impl BigTextApp {
         }
         let mut open = true;
         let mut make = false;
-        egui::Window::new(tr("Portable mode")).collapsible(false).resizable(false).open(&mut open).show(ctx, |ui| {
-            ui.set_max_width(440.0);
-            match portable_dir() {
-                Some(d) => {
-                    ui.label(tr("BigText is portable: its settings, recent files and sessions are kept in"));
-                    ui.monospace(bigtext::file::display_path(&d));
-                    ui.weak(tr("Delete that folder (with BigText closed) to keep the settings in your user profile again."));
+        egui::Window::new(tr("Portable mode"))
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.set_max_width(440.0);
+                match portable_dir() {
+                    Some(d) => {
+                        ui.label(tr(
+                        "Verilume is portable: its settings, recent files and sessions are kept in",
+                    ));
+                        ui.monospace(verilume::file::display_path(&d));
+                        ui.weak(tr(
+                        "Delete that folder (with Verilume closed) to keep the settings in your \
+                         user profile again.",
+                    ));
+                    }
+                    None => {
+                        ui.label(tr(
+                        "Keep the settings, recent files and sessions next to verilume.exe instead \
+                         of your user profile, to run Verilume with its settings from a USB stick.",
+                    ));
+                        ui.weak(trf(
+                            "This creates a “{dir}” folder next to the program.",
+                            &[("dir", PORTABLE_DIR)],
+                        ));
+                        make = ui.button(tr("Make portable")).clicked();
+                    }
                 }
-                None => {
-                    ui.label(tr("Keep the settings, recent files and sessions next to bigtext.exe instead of your user profile, to run BigText with its settings from a USB stick."));
-                    ui.weak(trf("This creates a “{dir}” folder next to the program.", &[("dir", PORTABLE_DIR)]));
-                    make = ui.button(tr("Make portable")).clicked();
-                }
-            }
-        });
+            });
         if make {
             match self.make_portable() {
                 Ok(left_in) => {
-                    self.notify(tr("BigText is portable now.").into(), None);
+                    self.notify(tr("Verilume is portable now.").into(), None);
                     if let Some(old) = left_in {
                         self.error = Some(trf(
                             "Unsaved edits from an earlier session could not be moved and stay in {dir}.",
-                            &[("dir", &bigtext::file::display_path(&old))],
+                            &[("dir", &verilume::file::display_path(&old))],
                         ));
                     }
                 }

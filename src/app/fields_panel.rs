@@ -2,14 +2,14 @@
 //! caret, with a filter, an exclusion and a highlight per field, and a count of a field's values
 //! over the whole file.
 
-use bigtext::fields::{self, Field, Syntax};
-use bigtext::jobs::{CancelToken, Progress};
-use bigtext::search::Query;
+use verilume::fields::{self, Field, Syntax};
+use verilume::jobs::{CancelToken, Progress};
+use verilume::search::Query;
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// A longer line is not parsed.
 const LINE_MAX: u64 = 64 * 1024;
@@ -38,7 +38,7 @@ enum Act {
     Count(String, Syntax),
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn caret_fields(&mut self) -> Option<Parsed> {
         let d = self.docs.get(self.active)?;
         if !d.is_ready() || d.hex {
@@ -82,7 +82,7 @@ impl BigTextApp {
             Some(Parsed::TooLong) => {
                 ui.weak(trf(
                     "The line is longer than {size}.",
-                    &[("size", &bigtext::jobs::human_bytes(LINE_MAX))],
+                    &[("size", &verilume::jobs::human_bytes(LINE_MAX))],
                 ));
             }
             Some(Parsed::NotStructured) => {
@@ -163,7 +163,7 @@ impl BigTextApp {
             .chars()
             .map(|c| if c.is_alphanumeric() { c } else { '_' })
             .collect();
-        let target = bigtext::decompress::temp_file(&format!("{safe}-values.csv"));
+        let target = verilume::decompress::temp_file(&format!("{safe}-values.csv"));
         let title = trf("{key} values ({name})", &[("key", &key), ("name", &doc)]);
         self.spawn_task(tr("Counting values").into(), move |progress: &Progress, cancel: &CancelToken| {
             let r = (|| {
@@ -179,7 +179,7 @@ impl BigTextApp {
             })();
             match r {
                 Ok(Some(c)) if c.lines == 0 => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Failed(trf("No line has the field “{key}”.", &[("key", &key)]))
                 }
                 Ok(Some(c)) => {
@@ -191,11 +191,11 @@ impl BigTextApp {
                     TaskOutcome::TempTable(Box::new(super::tasks::TempTable { path: target, title, message }))
                 }
                 Ok(None) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Cancelled
                 }
                 Err(e) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Failed(e.to_string())
                 }
             }
@@ -244,8 +244,8 @@ pub(crate) fn query_for(f: &Field, syntax: Syntax) -> Query {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bigtext::encoding::Codec;
-    use bigtext::search::Matcher;
+    use verilume::encoding::Codec;
+    use verilume::search::Matcher;
 
     fn hits(q: &Query, line: &str) -> bool {
         let m = Matcher::new(q, Codec::utf8()).unwrap();

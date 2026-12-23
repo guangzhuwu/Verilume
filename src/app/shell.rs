@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::i18n::tr;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellAction {
@@ -32,7 +32,7 @@ fn folder_of(path: &Path) -> PathBuf {
 #[cfg(windows)]
 pub fn command(action: ShellAction, path: &Path) -> Command {
     use std::os::windows::process::CommandExt;
-    let shown = bigtext::file::display_path(path);
+    let shown = verilume::file::display_path(path);
     match action {
         ShellAction::Reveal if path.exists() => {
             let mut c = Command::new("explorer.exe");
@@ -41,7 +41,7 @@ pub fn command(action: ShellAction, path: &Path) -> Command {
         }
         ShellAction::Reveal => {
             let mut c = Command::new("explorer.exe");
-            c.arg(bigtext::file::display_path(&folder_of(path)));
+            c.arg(verilume::file::display_path(&folder_of(path)));
             c
         }
         ShellAction::Terminal => {
@@ -158,7 +158,7 @@ pub fn move_to_trash(path: &Path) -> Result<(), String> {
     };
     // The shell takes neither `\\?\` paths nor relative ones; the list ends with two NULs.
     let full = std::path::absolute(path).map_err(|e| e.to_string())?;
-    let mut from: Vec<u16> = std::ffi::OsStr::new(&bigtext::file::display_path(&full))
+    let mut from: Vec<u16> = std::ffi::OsStr::new(&verilume::file::display_path(&full))
         .encode_wide()
         .collect();
     from.extend([0, 0]);
@@ -265,7 +265,7 @@ pub fn move_to_trash(path: &Path) -> Result<(), String> {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     // In UTC: the specification asks for local time, which needs no more than a label here.
-    let date = bigtext::timestamp::format_key(secs as i64 * 1000, true, true).replace(' ', "T");
+    let date = verilume::timestamp::format_key(secs as i64 * 1000, true, true).replace(' ', "T");
     std::fs::write(
         info.join(format!("{target}.trashinfo")),
         format!("[Trash Info]\nPath={encoded}\nDeletionDate={date}\n"),
@@ -280,13 +280,13 @@ pub fn move_to_trash(path: &Path) -> Result<(), String> {
 /// Starts `action` for `path`; reaps the process on a worker.
 pub fn run(action: ShellAction, path: &Path) -> std::io::Result<()> {
     let mut child = command(action, path).spawn()?;
-    bigtext::jobs::spawn("shell", move || {
+    verilume::jobs::spawn("shell", move || {
         let _ = child.wait();
     });
     Ok(())
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// The file a document stands for: the compressed file or archive of an unpacked copy.
     pub(crate) fn shell_path(&self, id: u64) -> Option<PathBuf> {
         let d = self.docs.iter().find(|d| d.id == id)?;

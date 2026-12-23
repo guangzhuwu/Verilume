@@ -6,14 +6,14 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{self, human_bytes, CancelToken, Progress};
-use bigtext::logformat::{self, Format, Report};
-use bigtext::search::Query;
+use verilume::jobs::{self, human_bytes, CancelToken, Progress};
+use verilume::logformat::{self, Format, Report};
+use verilume::search::Query;
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Default)]
 pub struct ReportData {
@@ -92,7 +92,7 @@ const BAR_MIN: f32 = 3.0;
 const BAR_MAX: f32 = 18.0;
 const CHART_HEIGHT: f32 = 110.0;
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_log_report(&mut self) {
         self.log_report.open = true;
         let fresh = self
@@ -425,7 +425,7 @@ impl BigTextApp {
             );
             return;
         }
-        let target = bigtext::decompress::temp_file(&name);
+        let target = verilume::decompress::temp_file(&name);
         let title = format!("{} ({})", tr(tab.name()), d.title);
         self.spawn_task(
             tr("Saving").into(),
@@ -450,7 +450,7 @@ impl BigTextApp {
                         message: String::new(),
                     })),
                     Err(e) => {
-                        bigtext::decompress::remove_temp(&target);
+                        verilume::decompress::remove_temp(&target);
                         TaskOutcome::Failed(e.to_string())
                     }
                 }

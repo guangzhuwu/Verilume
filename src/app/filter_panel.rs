@@ -7,18 +7,18 @@ use std::time::{Duration, Instant};
 use egui::text::{LayoutJob, TextFormat};
 use egui::FontId;
 
-use bigtext::filter::{self, FilterSpec, LineKind};
-use bigtext::jobs::{self, human_bytes, CancelToken, Progress, Throttle};
-use bigtext::jsonq::FieldQuery;
-use bigtext::loglevel::{self, Level, Levels};
-use bigtext::search::{Matcher, Query, SearchEnd};
-use bigtext::text::TextBuf;
+use verilume::filter::{self, FilterSpec, LineKind};
+use verilume::jobs::{self, human_bytes, CancelToken, Progress, Throttle};
+use verilume::jsonq::FieldQuery;
+use verilume::loglevel::{self, Level, Levels};
+use verilume::search::{Matcher, Query, SearchEnd};
+use verilume::text::TextBuf;
 
 use super::follow_id::FollowSummary;
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
 use super::time_range::{After, Window};
-use super::{same_path, BigTextApp, Msg};
+use super::{same_path, Msg, VerilumeApp};
 
 /// Lines kept in the list; an export always writes all of them.
 pub const FILTER_CAP: usize = 5_000_000;
@@ -132,7 +132,7 @@ pub(crate) struct FilterRequest {
     pub json: Option<Arc<FieldQuery>>,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Starts filtering the active document by the search query.
     pub(crate) fn start_filter(&mut self) {
         let Some(d) = self.docs.get(self.active) else {
@@ -148,7 +148,7 @@ impl BigTextApp {
         let pattern = self.search.query.pattern.clone();
         if self.search.fields
             || (d.effective_lang() == crate::view::highlight::Lang::Json
-                && bigtext::jsonq::looks_like_query(&pattern))
+                && verilume::jsonq::looks_like_query(&pattern))
         {
             self.start_field_filter(&pattern);
             return;
@@ -217,7 +217,7 @@ impl BigTextApp {
         let format = if json {
             None
         } else {
-            bigtext::logformat::detect(&d.buf).ok().flatten()
+            verilume::logformat::detect(&d.buf).ok().flatten()
         };
         let logfmt = !json && format.is_none();
         let q = Arc::new(q.for_document(format, logfmt));
@@ -521,11 +521,11 @@ impl BigTextApp {
                     return false;
                 }
                 if let Some(em) = &errors {
-                    if let Some(st) = bigtext::timestamp::stamp_at(&snap, ls) {
+                    if let Some(st) = verilume::timestamp::stamp_at(&snap, ls) {
                         summary.first.get_or_insert(st);
                         summary.last = Some(st);
                     }
-                    if !bigtext::search::matches_in_view(&snap, em, ls..le.min(ls + 64 * 1024), 1)
+                    if !verilume::search::matches_in_view(&snap, em, ls..le.min(ls + 64 * 1024), 1)
                         .is_empty()
                     {
                         summary.errors += 1;
@@ -675,7 +675,7 @@ impl BigTextApp {
     }
 
     /// Save dialog for a new output file next to the active document; refuses files open in
-    /// BigText (they are memory-mapped and cannot be replaced).
+    /// Verilume (they are memory-mapped and cannot be replaced).
     pub(crate) fn pick_output_file(
         &mut self,
         title: &str,
@@ -690,7 +690,7 @@ impl BigTextApp {
             .and_then(|d| d.path.as_ref())
             .and_then(|p| p.parent())
         {
-            dlg = dlg.set_directory(bigtext::file::display_path(dir));
+            dlg = dlg.set_directory(verilume::file::display_path(dir));
         }
         let target = dlg.save_file()?;
         if self
@@ -698,7 +698,7 @@ impl BigTextApp {
             .iter()
             .any(|d| d.path.as_deref().is_some_and(|p| same_path(p, &target)))
         {
-            self.error = Some(tr("That file is open in BigText. Choose another file.").into());
+            self.error = Some(tr("That file is open in Verilume. Choose another file.").into());
             return None;
         }
         Some(target)
@@ -1086,7 +1086,7 @@ pub(super) fn export_lines(
 pub(super) fn file_name(p: &std::path::Path) -> String {
     p.file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| bigtext::file::display_path(p))
+        .unwrap_or_else(|| verilume::file::display_path(p))
 }
 
 /// 1234567 → "1,234,567".
@@ -1168,12 +1168,12 @@ pub(crate) fn line_job(
     let mut raw = &raw[..cut];
     // Drop the CR of a CRLF line break.
     let cr = codec.cr_unit();
-    if raw.ends_with(cr) && codec.nl == bigtext::encoding::NlByte::Lf {
+    if raw.ends_with(cr) && codec.nl == verilume::encoding::NlByte::Lf {
         raw = &raw[..raw.len() - cr.len()];
     }
     let end = start + raw.len() as u64;
     let hits = match m {
-        Some(m) if !context => bigtext::search::matches_in_view(buf, m, start..end, 64),
+        Some(m) if !context => verilume::search::matches_in_view(buf, m, start..end, 64),
         _ => Vec::new(),
     };
     let mut from = start;

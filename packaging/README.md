@@ -4,95 +4,92 @@ The release workflow (`.github/workflows/build.yml`) builds these from the relea
 
 | File | Built by | What it is |
 | --- | --- | --- |
-| `bigtext-setup-windows-x64.exe` | `installer/bigtext.iss` (Inno Setup) | Windows installer with "Open with" and the Explorer menu |
-| `bigtext-linux-x64.deb` | `linux/build-deb.sh` | Debian / Ubuntu package: `/usr/bin/bigtext`, `bigtext-cli`, menu entry, icon |
-| `bigtext-linux-x64.rpm` | `linux/build-rpm.sh` | The same as an rpm package for Fedora, RHEL / Alma / Rocky 10 and openSUSE Tumbleweed (the binaries need glibc 2.35, so not RHEL 9 or Leap 15); the window libraries are required by soname, so one package fits all of them |
-| `bigtext-linux-x64.AppImage` | `linux/build-appimage.sh` | One file that runs on most Linux systems |
-| `bigtext-linux-x64.AppImage.zsync` | `linux/build-appimage.sh` | Lets AppImageUpdate and similar tools update the AppImage by downloading only what changed (the AppImage carries `gh-releases-zsync` update information) |
-| `bigtext-macos-arm64.app.zip`, `…-x64.app.zip` | `macos/build-app.sh` | `BigText.app` for the Applications folder (ad-hoc signed, not notarized) |
-| `bigtext-vscode.vsix` | `vscode/` (`vsce package`) | The VS Code extension "Open in BigText", for installing by hand |
+| `verilume-setup-windows-x64.exe` | `installer/verilume.iss` (Inno Setup) | Windows installer with "Open with" and the Explorer menu |
+| `verilume-linux-x64.deb` | `linux/build-deb.sh` | Debian / Ubuntu package: `/usr/bin/verilume`, `verilume-cli`, menu entry, icon |
+| `verilume-linux-x64.rpm` | `linux/build-rpm.sh` | The same as an rpm package for Fedora, RHEL / Alma / Rocky 10 and openSUSE Tumbleweed (the binaries need glibc 2.35, so not RHEL 9 or Leap 15); the window libraries are required by soname, so one package fits all of them |
+| `verilume-linux-x64.AppImage` | `linux/build-appimage.sh` | One file that runs on most Linux systems |
+| `verilume-linux-x64.AppImage.zsync` | `linux/build-appimage.sh` | Lets AppImageUpdate and similar tools update the AppImage by downloading only what changed (the AppImage carries `gh-releases-zsync` update information) |
+| `verilume-macos-arm64.app.zip`, `…-x64.app.zip` | `macos/build-app.sh` | `Verilume.app` for the Applications folder (ad-hoc signed, not notarized) |
+| `verilume-vscode.vsix` | `vscode/` (`vsce package`) | The VS Code extension "Open in Verilume", for installing by hand |
 | `SHA256SUMS.txt` | the release job | Checksums of all files |
 
-`linux/bigtext.desktop` is the menu entry (also in the Linux tarball, with `icon-256.png`). The
-window's app id is `bigtext`, so desktops match it to this entry.
+`linux/verilume.desktop` is the menu entry (also in the Linux tarball, with `icon-256.png`). The
+window's app id is `verilume`, so desktops match it to this entry.
 
-`linux/io.github.erkinbek.bigtext.metainfo.xml` is the AppStream metadata (summary, description,
+`linux/io.github.guangzhuwu.verilume.metainfo.xml` is the AppStream metadata (summary, description,
 screenshots) that software centres and the AppImage catalog show; `linux/metainfo.sh` adds the
 newest releases from `CHANGELOG.md` and the AppImage and `.deb` scripts install it. Its
 screenshots are PNGs at `docs/img/appstream/` (written by `scripts/build-site.py` with the
 site's screenshots), so they go live with the website. The AppImage carries it as
-`io.github.erkinbek.bigtext.appdata.xml`: the catalog reads the summary only from an
+`io.github.guangzhuwu.verilume.appdata.xml`: the catalog reads the summary only from an
 `.appdata.xml` file, and its test fails on any `appstreamcli validate-tree` warning, which a
 file name other than the id would give. Check it with
-`appstreamcli validate --no-net packaging/linux/io.github.erkinbek.bigtext.metainfo.xml`
+`appstreamcli validate --no-net packaging/linux/io.github.guangzhuwu.verilume.metainfo.xml`
 (Ubuntu 22.04's appstreamcli is the oldest that matters: it does not know `<developer>` or a
 `vcs-browser` link).
 
-`winget/` holds the winget manifests; the release workflow's winget job submits new versions
-once the package is in `microsoft/winget-pkgs`.
+There are no Verilume winget manifests yet. The release workflow's winget job checks for
+`guangzhuwu.Verilume` in `microsoft/winget-pkgs` and skips until the package has been submitted
+by hand.
 
 ## Scoop and Homebrew
 
-`scoop-bucket/` and `homebrew-tap/` are the contents of the repositories `Erkinbek/scoop-bigtext`
-and `Erkinbek/homebrew-tap`, file for file, at version 0.7.0. Once those repositories exist they
-keep themselves up to date, so the copies here are only where they started:
+`scoop-bucket/` and `homebrew-tap/` are templates for the planned repositories
+`guangzhuwu/scoop-verilume` and `guangzhuwu/homebrew-tap`. They are not published yet. Once those
+repositories exist they keep themselves up to date, so the copies here are only where they
+started:
 
 - **Scoop**: the repository is made from the template `ScoopInstaller/BucketTemplate`, with
-  `bucket/bigtext.json`, `README.md` and `.github/workflows/install-test.yml` from here (and the
+  `bucket/verilume.json`, `README.md` and `.github/workflows/install-test.yml` from here (and the
   template's `bucket/app-name.json.template` removed). The template's Excavator workflow checks
   for a new release every four hours and updates the manifest from the release's
-  `SHA256SUMS.txt`; the install test installs BigText with a fresh Scoop and runs it.
-  `scoop bucket add bigtext https://github.com/Erkinbek/scoop-bigtext`, then
-  `scoop install bigtext/bigtext`.
-- **Homebrew**: `Formula/bigtext.rb` installs the release binaries (macOS arm64 and x64, Linux
+  `SHA256SUMS.txt`; the install test installs Verilume with a fresh Scoop and runs it.
+  `scoop bucket add verilume https://github.com/guangzhuwu/scoop-verilume`, then
+  `scoop install verilume/verilume`.
+- **Homebrew**: `Formula/verilume.rb` installs the release binaries (macOS arm64 and x64, Linux
   x64; Homebrew does not quarantine them, so macOS opens them without the unsigned-app warning),
-  `Casks/bigtext-app.rb` the macOS app (a name of its own, so `brew uninstall bigtext` is not
+  `Casks/verilume-app.rb` the macOS app (a name of its own, so `brew uninstall verilume` is not
   ambiguous). The update workflow brings both to the latest release every six hours
   (`.github/update.py` takes the checksums from `SHA256SUMS.txt`); the test workflow installs
-  both on macOS and the formula on Linux. `brew install erkinbek/tap/bigtext` or
-  `brew install --cask erkinbek/tap/bigtext-app`.
+  both on macOS and the formula on Linux. `brew install guangzhuwu/tap/verilume` or
+  `brew install --cask guangzhuwu/tap/verilume-app`.
 
 ## AUR
 
-[`bigtext-bin`](https://aur.archlinux.org/packages/bigtext-bin) is on the AUR since 2026-11-24:
-`yay -S bigtext-bin`, or the same package with another AUR helper. It installs the release's
-`bigtext-linux-x64.tar.gz`, and the AUR account that submitted it updates it a day or two after
-each release, so a release needs nothing from this repository.
-
-`aur/PKGBUILD` is the fuller version of the same package: besides the two binaries and the
-license it installs the desktop entry, the icon and the docs, and it lists the window-system
-libraries the binary loads at run time. The workflow `.github/workflows/aur.yml` sets its version
-and checksums after each release (or by hand from the Actions tab), builds it in an Arch Linux
-container, installs it and runs `bigtext-cli`, so every release is checked on Arch. It pushes to
-the AUR only when the repository variable `AUR_PUBLISH` is `true` and the secret
-`AUR_SSH_PRIVATE_KEY` holds the key of an AUR account that may push to `bigtext-bin`. To set that
-up:
+`verilume-bin` has not been submitted to the AUR yet. `aur/PKGBUILD` is the template for it:
+besides the two binaries and the license it installs the desktop entry, the icon and the docs,
+and it lists the window-system libraries the binary loads at run time. The workflow
+`.github/workflows/aur.yml` sets its version and checksums after each release (or by hand from
+the Actions tab), builds it in an Arch Linux container, installs it and runs `verilume-cli`, so
+every release is checked on Arch. It pushes to the AUR only when the repository variable
+`AUR_PUBLISH` is `true` and the secret `AUR_SSH_PRIVATE_KEY` holds the key of an AUR account that
+may push to `verilume-bin`. To set that up:
 
 1. Make an account on [aur.archlinux.org](https://aur.archlinux.org/register) and add the public
-   half of an SSH key (`ssh-keygen -t ed25519 -f aur -C bigtext-aur`) under *My Account*.
-2. Ask on the [package page](https://aur.archlinux.org/packages/bigtext-bin) to be added as a
-   co-maintainer: only the maintainer can add one.
+   half of an SSH key (`ssh-keygen -t ed25519 -f aur -C verilume-aur`) under *My Account*.
+2. Submit `verilume-bin` to the AUR (only a maintainer can add co-maintainers afterwards).
 3. `gh secret set AUR_SSH_PRIVATE_KEY < aur` and `gh variable set AUR_PUBLISH --body true`, then
    run the `aur` workflow by hand once.
 
 ## VS Code extension
 
-`vscode/` is the extension "Open in BigText": Open in BigText in the Explorer, on a tab and in the
-editor (at the caret's line), Open Folder in BigText, and an offer to open files over 50 MB in
-BigText. It finds BigText where the installers and package managers put it, or uses the
-`bigtext.path` setting. Plain JavaScript, no build step; `find.js` (where BigText is) has unit
+`vscode/` is the extension "Open in Verilume": Open in Verilume in the Explorer, on a tab and in the
+editor (at the caret's line), Open Folder in Verilume, and an offer to open files over 50 MB in
+Verilume. It finds Verilume where the installers and package managers put it, or uses the
+`verilume.path` setting. Plain JavaScript, no build step; `find.js` (where Verilume is) has unit
 tests: `cd packaging/vscode && node --test test/*.test.js`. CI packages it on every change and
-the release carries `bigtext-vscode.vsix` (install with `code --install-extension`).
+the release carries `verilume-vscode.vsix` (install with `code --install-extension`).
 
-Publishing it is done by hand, once a publisher exists (its id must be `erkinbek`, as in
-`package.json`, or change `publisher` there):
+The extension has not been published to a marketplace yet. Publishing it is done by hand, once a
+publisher exists (its id must be `guangzhuwu`, as in `package.json`, or change `publisher`
+there):
 
 1. **VS Code Marketplace**: create the publisher at
    [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage), make a
    personal access token in Azure DevOps with the *Marketplace → Manage* scope, then in
-   `packaging/vscode`: `npx @vscode/vsce login erkinbek` and `npx @vscode/vsce publish`.
+   `packaging/vscode`: `npx @vscode/vsce login guangzhuwu` and `npx @vscode/vsce publish`.
 2. **Open VSX** (VSCodium, Cursor, Windsurf): sign in at [open-vsx.org](https://open-vsx.org) with
-   GitHub, sign the publisher agreement, create the `erkinbek` namespace and a token, then
-   `npx ovsx publish bigtext-vscode.vsix -p <token>`.
+   GitHub, sign the publisher agreement, create the `guangzhuwu` namespace and a token, then
+   `npx ovsx publish verilume-vscode.vsix -p <token>`.
 
 A new version: raise `version` in `package.json`, add it to `CHANGELOG.md`, publish again.

@@ -501,7 +501,7 @@ mod tests {
         let w = Witness::of(&Source::empty());
         assert_eq!(w.len(), 0);
         assert_eq!(w.probe.map(|p| p.len), None);
-        assert_eq!(w.stale(Path::new("/nonexistent-bigtext")), None);
+        assert_eq!(w.stale(Path::new("/nonexistent-verilume")), None);
     }
 
     /// What a witness is for: written to a cache and read back on the next run, it answers exactly

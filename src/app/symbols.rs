@@ -12,7 +12,7 @@ use egui::{Key, Modifiers};
 use regex_automata::meta::Regex;
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 use crate::view::highlight::{self, Kind, Lang};
 
 /// How much of a file is read for its symbols.
@@ -211,7 +211,7 @@ pub fn scan(lang: Lang, text: &str, unit: u32) -> Vec<Symbol> {
                 .take_while(|c| *c == ' ' || *c == '\t')
                 .map(|c| {
                     if c == '\t' {
-                        bigtext::text::rows::TAB_WIDTH as u32
+                        verilume::text::rows::TAB_WIDTH as u32
                     } else {
                         1
                     }
@@ -293,7 +293,7 @@ impl SymbolsUi {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Search → Go to symbol.
     pub(crate) fn open_symbols(&mut self) {
         let Some(d) = self.docs.get(self.active) else {
@@ -322,7 +322,7 @@ impl BigTextApp {
         let unit = d.view.indent_unit.map_or(4, |u| u.1);
         let (tx, rx) = mpsc::channel();
         let waker = self.waker.clone();
-        bigtext::jobs::spawn("symbols", move || {
+        verilume::jobs::spawn("symbols", move || {
             let n = len.min(SCAN_MAX);
             let list = snap
                 .read(0..n)
@@ -446,7 +446,7 @@ impl BigTextApp {
                 if s.cut {
                     ui.weak(trf(
                         "Only the first {size} of the file are read.",
-                        &[("size", &bigtext::jobs::human_bytes(SCAN_MAX))],
+                        &[("size", &verilume::jobs::human_bytes(SCAN_MAX))],
                     ));
                 }
             });

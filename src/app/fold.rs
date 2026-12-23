@@ -2,13 +2,13 @@
 //! chip; Fold all at level 1 or 2 folds a JSON document's values at that depth. The ranges are
 //! found on a worker, so folding the root of a huge array does not block.
 
-use bigtext::brackets;
-use bigtext::jobs::{self, CancelToken};
-use bigtext::json;
+use verilume::brackets;
+use verilume::jobs::{self, CancelToken};
+use verilume::json;
 
 use super::i18n::{tr, trf};
 use super::search_panel::FindJob;
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 use crate::view::folds::{self, Fold};
 
 /// Folds kept at most (fold all on a huge array).
@@ -28,7 +28,7 @@ const ALL: u64 = u64::MAX;
 
 /// The fold of the bracket or tag at `caret`, or of the brackets around it (going out until
 /// they span lines).
-fn fold_at(buf: &bigtext::text::TextBuf, caret: u64, cancel: &CancelToken) -> Option<Fold> {
+fn fold_at(buf: &verilume::text::TextBuf, caret: u64, cancel: &CancelToken) -> Option<Fold> {
     if let Some(p) = brackets::at_caret(buf, caret) {
         if let Some(f) = brackets::partner(buf, p, ALL, cancel)
             .and_then(|q| folds::fold_between(buf, p.min(q), p.max(q)))
@@ -57,7 +57,7 @@ fn fold_at(buf: &bigtext::text::TextBuf, caret: u64, cancel: &CancelToken) -> Op
 
 /// The objects and arrays `level` deep in a JSON document, as folds (at most FOLDS_MAX).
 fn fold_level(
-    buf: &bigtext::text::TextBuf,
+    buf: &verilume::text::TextBuf,
     level: usize,
     cancel: &CancelToken,
 ) -> Result<(Vec<Fold>, bool), String> {
@@ -98,7 +98,7 @@ fn fold_level(
     Ok((folds, capped))
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Folding needs single-byte text shown as text.
     pub(crate) fn foldable(&self) -> bool {
         self.docs

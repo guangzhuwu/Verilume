@@ -1,22 +1,22 @@
-# Scoop bucket for BigText
+# Scoop bucket for Verilume
 
-[BigText](https://github.com/Erkinbek/bigtext) opens, searches and edits text and log files of
+[Verilume](https://github.com/guangzhuwu/Verilume) opens, searches and edits text and log files of
 any size (1–50+ GB) without freezing.
 
 ## Install
 
 ```
-scoop bucket add bigtext https://github.com/Erkinbek/scoop-bigtext
-scoop install bigtext/bigtext
+scoop bucket add verilume https://github.com/guangzhuwu/scoop-verilume
+scoop install verilume/verilume
 ```
 
-`bigtext` opens the window (with a file: `bigtext app.log:120`), `bigtext-cli` is for scripts,
-and the Start menu gets a BigText shortcut.
+`verilume` opens the window (with a file: `verilume app.log:120`), `verilume-cli` is for scripts,
+and the Start menu gets a Verilume shortcut.
 
 ## Update
 
 ```
-scoop update bigtext
+scoop update verilume
 ```
 
-The Excavator workflow brings the manifest to each new BigText release within four hours.
+The Excavator workflow brings the manifest to each new Verilume release within four hours.

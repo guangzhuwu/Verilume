@@ -17,7 +17,7 @@ use egui::{
     pos2, Align2, Color32, CursorIcon, Event, EventFilter, FontId, Key, Pos2, Rect, Sense, Ui,
 };
 
-use bigtext::file::Source;
+use verilume::file::Source;
 
 use crate::app::document::Document;
 use crate::app::i18n::{tr, trf};
@@ -552,7 +552,7 @@ pub fn show(
                     (theirs, &bytes[..])
                 };
                 rows.paint(&p, &v, cols[i], b, Some(other), changed[i]);
-                let size = bigtext::jobs::human_bytes(if i == 0 { len } else { other_len });
+                let size = verilume::jobs::human_bytes(if i == 0 { len } else { other_len });
                 p.text(
                     pos2(pane.left() + 6.0, pane.top() + 2.0),
                     Align2::LEFT_TOP,

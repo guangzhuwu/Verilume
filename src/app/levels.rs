@@ -3,14 +3,14 @@
 
 use egui::RichText;
 
-use bigtext::filter::{self, FilterSpec};
-use bigtext::jobs::{self, CancelToken};
-use bigtext::loglevel::{self, Level, Levels};
-use bigtext::search::{self, Matcher};
+use verilume::filter::{self, FilterSpec};
+use verilume::jobs::{self, CancelToken};
+use verilume::loglevel::{self, Level, Levels};
+use verilume::search::{self, Matcher};
 
 use super::commands::{key_text, Cmd};
 use super::i18n::{tr, trf};
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 use crate::view::highlight::{self, Kind, Lang};
 
 /// A line of the levels was found by F8 / Shift+F8.
@@ -31,7 +31,7 @@ fn kind(l: Level) -> Kind {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// The levels the active document's filter shows (empty when it has no level filter).
     fn shown_levels(&self) -> Levels {
         self.docs

@@ -1,11 +1,11 @@
-//! The tools the model may call: BigText's own search, filter, field query, level, time,
+//! The tools the model may call: Verilume's own search, filter, field query, level, time,
 //! histogram, pattern and editing features. The model sees each one's name, description and
 //! JSON schema. Its arguments are checked here (a regex that does not compile goes back to the
 //! model with the error), the tool runs on this computer over the file, and the model gets a
 //! short result: counts and at most a few thousand bytes of lines, whatever the file's size.
 //!
 //! Three kinds: [`Kind::Read`] tools only read (they may run without asking), [`Kind::App`]
-//! tools change what BigText shows (highlights, bookmarks, saved searches; never the file) and
+//! tools change what Verilume shows (highlights, bookmarks, saved searches; never the file) and
 //! [`Kind::Write`] tools change the file: they only prepare a [`Change`] with a preview, which
 //! runs when the user confirms it.
 
@@ -26,7 +26,7 @@ use crate::text::TextBuf;
 pub enum Kind {
     /// Reads the file; may run without asking.
     Read,
-    /// Changes what BigText shows, not the file.
+    /// Changes what Verilume shows, not the file.
     App,
     /// Changes the file: only after the user confirms.
     Write,
@@ -123,7 +123,7 @@ it again only after the file changed.",
         name: "find_all",
         kind: Kind::Read,
         description: "Finds every match of a text or regular expression in the open file and \
-lists them in BigText's Find All results. Returns the number of matches and the first lines with \
+lists them in Verilume's Find All results. Returns the number of matches and the first lines with \
 a match, with line numbers. For log levels prefer `levels`; for fields of JSON Lines, logfmt, \
 web server or syslog logs prefer `field_query`.",
         schema: || object(with(pattern_props(), time_props()), &["pattern"]),
@@ -153,7 +153,7 @@ nothing; use it to answer \"how many\" questions.",
         name: "filter_lines",
         kind: Kind::Read,
         description: "Shows only the lines with a match (or, with invert, without one) in \
-BigText's filter view, with optional lines of context around each. Returns the number of lines \
+Verilume's filter view, with optional lines of context around each. Returns the number of lines \
 and the first ones.",
         schema: || {
             object(
@@ -191,7 +191,7 @@ and logfmt fields by name (nested as .user.id), web server and syslog logs by th
         kind: Kind::Read,
         description: "Counts the lines of each log level (ERROR also counts FATAL, CRITICAL, \
 PANIC; WARN also WARNING; DEBUG also TRACE) and shows the lines of the chosen levels in the \
-filter view, as BigText's level bar does. Use it when the profile says log_levels is true.",
+filter view, as Verilume's level bar does. Use it when the profile says log_levels is true.",
         schema: || {
             object(
                 with(
@@ -209,7 +209,7 @@ filter view, as BigText's level bar does. Use it when the profile says log_level
     Tool {
         name: "time_range",
         kind: Kind::Read,
-        description: "Limits BigText's searches and filters to the lines between two times and \
+        description: "Limits Verilume's searches and filters to the lines between two times and \
 returns that range's first and last line numbers. Search tools also take from and to directly.",
         schema: || object(time_props(), &[]),
     },
@@ -217,7 +217,7 @@ returns that range's first and last line numbers. Search tools also take from an
         name: "histogram",
         kind: Kind::Read,
         description: "Lines per time interval over the whole log (at most 60 bars), optionally \
-counting only the lines with a match as hits. Opens BigText's time histogram. Use it to see when \
+counting only the lines with a match as hits. Opens Verilume's time histogram. Use it to see when \
 something started or peaked.",
         schema: || {
             object(
@@ -235,7 +235,7 @@ something started or peaked.",
         kind: Kind::Read,
         description: "Groups the log lines by message template (numbers, ids, IPs and paths \
 replaced by <n>, <hex>, <ip>, <path>) and returns the most frequent ones with their line counts. \
-Optionally only over the lines with a match. Opens BigText's Message patterns window.",
+Optionally only over the lines with a match. Opens Verilume's Message patterns window.",
         schema: || {
             object(
                 vec![
@@ -408,7 +408,7 @@ sum, minimum, maximum and mean, the number of different values and the most freq
     Tool {
         name: "go_to_line",
         kind: Kind::App,
-        description: "Scrolls BigText to a line and puts the caret there.",
+        description: "Scrolls Verilume to a line and puts the caret there.",
         schema: || object(vec![("line", int("The line, from 1."))], &["line"]),
     },
     Tool {
@@ -436,7 +436,7 @@ for an answer. Does not change the file.",
     Tool {
         name: "save_search",
         kind: Kind::App,
-        description: "Saves a search under a name in BigText's saved searches (the ★ menu of the \
+        description: "Saves a search under a name in Verilume's saved searches (the ★ menu of the \
 search bar), to run it again later.",
         schema: || {
             object(
@@ -999,7 +999,10 @@ impl Args<'_> {
         for (k, v) in [("from", &t.from), ("to", &t.to)] {
             if let Some(v) = v {
                 if crate::timestamp::parse_input(v).is_none() {
-                    return Err(format!("\"{k}\": \"{v}\" is not a time BigText reads; from and to are times (not line numbers), written like \"14:30\" or \"2024-05-01 14:30:00\""));
+                    return Err(format!(
+                        "\"{k}\": \"{v}\" is not a time Verilume reads; from and to are times \
+                         (not line numbers), written like \"14:30\" or \"2024-05-01 14:30:00\""
+                    ));
                 }
             }
         }
@@ -1593,7 +1596,7 @@ fn time_bytes(r: &Run, t: &Times) -> Result<Option<(u64, u64)>, String> {
     match crate::timestamp::time_range(r.buf, from, to, r.cancel) {
         Ok(range) => Ok(Some(range)),
         Err(crate::timestamp::TimeError::NoTimestamps) => {
-            Err("the file has no timestamps BigText reads, so from and to cannot be used".into())
+            Err("the file has no timestamps Verilume reads, so from and to cannot be used".into())
         }
         Err(crate::timestamp::TimeError::Cancelled) => Err(CANCELLED.into()),
     }
@@ -1949,7 +1952,7 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
                 .map_err(|e| e.to_string())?
                 .ok_or(CANCELLED)?;
             if h.buckets.is_empty() {
-                return Err("the file has no timestamps BigText reads".into());
+                return Err("the file has no timestamps Verilume reads".into());
             }
             let step = h.step_for(60);
             let bars: Vec<Value> = h
@@ -2063,7 +2066,7 @@ pub fn run(r: &mut Run, call: &Call) -> Result<Output, String> {
                 .map_err(|e| e.to_string())?
                 .ok_or(CANCELLED)?;
             if g.stamped == 0 {
-                return Err("the file has no timestamps BigText reads".into());
+                return Err("the file has no timestamps Verilume reads".into());
             }
             let mut gaps = g.gaps.clone();
             gaps.sort_by_key(|x| std::cmp::Reverse(x.ms().unsigned_abs()));

@@ -1,4 +1,4 @@
-//! HTTP for the providers: one agent with BigText's proxy (none for a server on this
+//! HTTP for the providers: one agent with Verilume's proxy (none for a server on this
 //! computer), errors with the provider's own message, retries when the provider is busy, and a
 //! reader of server-sent events for streamed answers.
 
@@ -62,7 +62,10 @@ impl AiError {
                 };
                 // An Anthropic organization key that is not scoped to a workspace.
                 if *code == 400 && message.contains("anthropic-workspace-id") {
-                    t.push_str(" In BigText: enter the workspace's ID under AI → AI settings → Workspace ID (bigtext-cli ask --workspace ID), or set ANTHROPIC_WORKSPACE_ID.");
+                    t.push_str(
+                        " In Verilume: enter the workspace's ID under AI → AI settings → Workspace \
+                         ID (verilume-cli ask --workspace ID), or set ANTHROPIC_WORKSPACE_ID.",
+                    );
                 }
                 t
             }
@@ -105,7 +108,7 @@ pub fn is_local(url: &str) -> bool {
 
 pub(crate) fn agent(local: bool) -> ureq::Agent {
     ureq::Agent::config_builder()
-        .user_agent(format!("BigText/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("Verilume/{}", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(Duration::from_secs(15)))
         // A local model on a CPU can take minutes before its first word; a cloud model streams.
         .timeout_per_read(Some(Duration::from_secs(if local { 600 } else { 180 })))

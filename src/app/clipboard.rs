@@ -1,10 +1,10 @@
-//! Edit → Paste from history… (Ctrl+Shift+V): the last texts copied in BigText, to copy and
+//! Edit → Paste from history… (Ctrl+Shift+V): the last texts copied in Verilume, to copy and
 //! paste again. Texts over 1 MB are not kept; they are kept across restarts only when asked.
 
 use std::collections::VecDeque;
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Texts kept.
 pub const CLIPS_MAX: usize = 30;
@@ -82,7 +82,7 @@ pub fn unescape(s: &str) -> String {
     out
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Keeps what this frame copied (every copy goes through egui's output).
     pub(super) fn record_copies(&mut self, ctx: &egui::Context) {
         let copied: Vec<String> = ctx.output(|o| {
@@ -162,23 +162,36 @@ impl BigTextApp {
         let (enter, esc) = (keys == Some(true), keys == Some(false));
         let mut pick = enter.then_some(sel);
         let mut keep = self.clips.keep;
-        egui::Window::new(tr("Paste from history")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_TOP, [0.0, 80.0]).show(ctx, |ui| {
-            ui.weak(tr("↑ ↓ to choose, Enter to paste, Esc to close"));
-            ui.separator();
-            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                for (i, t) in self.clips.items.iter().enumerate() {
-                    let r = ui.selectable_label(i == sel, egui::RichText::new(label(t)).monospace());
-                    if i == sel && moved {
-                        r.scroll_to_me(None);
-                    }
-                    if r.clicked() {
-                        pick = Some(i);
-                    }
-                }
+        egui::Window::new(tr("Paste from history"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 80.0])
+            .show(ctx, |ui| {
+                ui.weak(tr("↑ ↓ to choose, Enter to paste, Esc to close"));
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .max_height(360.0)
+                    .show(ui, |ui| {
+                        for (i, t) in self.clips.items.iter().enumerate() {
+                            let r = ui.selectable_label(
+                                i == sel,
+                                egui::RichText::new(label(t)).monospace(),
+                            );
+                            if i == sel && moved {
+                                r.scroll_to_me(None);
+                            }
+                            if r.clicked() {
+                                pick = Some(i);
+                            }
+                        }
+                    });
+                ui.separator();
+                ui.checkbox(&mut keep, tr("Keep across restarts"))
+                    .on_hover_text(tr(
+                    "Writes the copied texts into the settings file; off, they are forgotten when \
+                 Verilume closes",
+                ));
             });
-            ui.separator();
-            ui.checkbox(&mut keep, tr("Keep across restarts")).on_hover_text(tr("Writes the copied texts into the settings file; off, they are forgotten when BigText closes"));
-        });
         if keep != self.clips.keep {
             self.clips.keep = keep;
             self.persist_state();

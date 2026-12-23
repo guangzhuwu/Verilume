@@ -7,16 +7,16 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 
-use bigtext::columnar::{self, clip, Info, Kind, Options, Output};
-use bigtext::jobs::human_bytes;
+use verilume::columnar::{self, clip, Info, Kind, Options, Output};
+use verilume::jobs::human_bytes;
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
-/// A message of `bigtext::columnar` in the interface's language.
+/// A message of `verilume::columnar` in the interface's language.
 pub(crate) fn tr_columnar(msg: &str) -> String {
-    bigtext::template::localize(msg, &columnar::TEXTS, &tr)
+    verilume::template::localize(msg, &columnar::TEXTS, &tr)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,7 +59,7 @@ fn groups_text(info: &Info) -> String {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// File → Parquet / Arrow file info…
     pub(crate) fn open_columnar_info(&mut self) {
         let Some(d) = self.docs.get(self.active) else {
@@ -81,7 +81,7 @@ impl BigTextApp {
         let (tx, rx) = channel();
         c.job = Some(rx);
         let waker = self.waker.clone();
-        bigtext::jobs::spawn("columnar-info", move || {
+        verilume::jobs::spawn("columnar-info", move || {
             let r = columnar::info(&path, kind).map_err(|e| tr_columnar(&e.to_string()));
             let _ = tx.send(r);
             waker();

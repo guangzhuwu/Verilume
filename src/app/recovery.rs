@@ -2,7 +2,7 @@
 //! seconds after a pause in editing (or every 30 s of typing), a modified document's piece list
 //! and the bytes typed into it are written next to the settings: a few KB for a thousand edits
 //! to a 50 GB file. The next start offers to restore them, once the file on disk is checked to
-//! be the same. Each running BigText holds a lock, so another one's journals are left alone.
+//! be the same. Each running Verilume holds a lock, so another one's journals are left alone.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -12,16 +12,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bigtext::encoding::{Codec, Encoding, NlByte};
-use bigtext::file::{OpenMode, Source};
-use bigtext::index::LineIndex;
-use bigtext::jobs;
-use bigtext::text::{Buf, TextBuf};
+use verilume::encoding::{Codec, Encoding, NlByte};
+use verilume::file::{OpenMode, Source};
+use verilume::index::LineIndex;
+use verilume::jobs;
+use verilume::text::{Buf, TextBuf};
 
 use super::document::{Banner, DocState};
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// Typed bytes kept in a journal at most (a huge paste is not journaled).
 const ADD_MAX: usize = 256 << 20;
@@ -316,7 +316,7 @@ pub struct RecoveryState {
     /// This instance's lock, held while it runs.
     lock: Option<File>,
     entries: HashMap<u64, Entry>,
-    /// Journals left by a BigText that did not close properly.
+    /// Journals left by a Verilume that did not close properly.
     pub offered: Vec<Journal>,
     /// The journal waiting for its document to open.
     pending: HashMap<u64, Journal>,
@@ -343,7 +343,7 @@ impl RecoveryState {
     }
 }
 
-/// Journals named after this process's id when it starts were left by an earlier BigText that
+/// Journals named after this process's id when it starts were left by an earlier Verilume that
 /// had the same id and crashed. They get a name of their own (`<pid>.<time>-<doc>`), so that
 /// they are offered rather than skipped as this instance's, and this instance's own journals
 /// do not overwrite them.
@@ -362,7 +362,7 @@ fn keep_reused_pid_journals(dir: &Path) {
     }
 }
 
-/// Whether the BigText that wrote journals with this process id still runs.
+/// Whether the Verilume that wrote journals with this process id still runs.
 fn running(dir: &Path, pid: &str) -> bool {
     let p = dir.join(format!("{pid}.lock"));
     match File::options().write(true).open(&p) {
@@ -371,7 +371,7 @@ fn running(dir: &Path, pid: &str) -> bool {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Starts journaling into `dir` (taking this instance's lock) and finds what crashed
     /// instances left.
     pub(crate) fn start_recovery(&mut self, dir: Option<PathBuf>) {
@@ -446,7 +446,7 @@ impl BigTextApp {
     /// Moves journaling to `to`, where the settings went (Make portable): the next start looks
     /// for journals there only. What crashed instances left is moved along; this instance's
     /// journals are written whole in `to` and their old copies deleted once that is done, so
-    /// none is ever missing from both folders. A running BigText's journals are its own and
+    /// none is ever missing from both folders. A running Verilume's journals are its own and
     /// stay. Returns how many journals could not be moved: they stay where they are.
     pub(crate) fn move_recovery(&mut self, to: PathBuf) -> usize {
         let Some(from) = self.recovery.dir.clone() else {
@@ -722,7 +722,11 @@ impl BigTextApp {
             }
             Some(p) => {
                 if !unchanged(&j) {
-                    self.error = Some(trf("{file} changed on disk after these edits were made; putting them back would scramble it. Save text as… keeps the text you typed.", &[("file", &bigtext::file::display_path(p))]));
+                    self.error = Some(trf(
+                        "{file} changed on disk after these edits were made; putting them back \
+                         would scramble it. Save text as… keeps the text you typed.",
+                        &[("file", &verilume::file::display_path(p))],
+                    ));
                     self.recovery.offered.insert(i, j);
                     return;
                 }
@@ -813,7 +817,7 @@ impl BigTextApp {
                     let file = j
                         .path
                         .as_deref()
-                        .map(bigtext::file::display_path)
+                        .map(verilume::file::display_path)
                         .unwrap_or_default();
                     let out = tasks::write_via_temp(&target, |w| {
                         w.write_all(&text)?;
@@ -879,11 +883,17 @@ impl BigTextApp {
         };
         let (mut restore, mut save, mut discard) = (None, None, None);
         egui::Window::new(tr("Unsaved edits from the last session")).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.label(tr("BigText did not close properly. These documents had edits that were not saved:"));
+            ui.label(tr(
+                "Verilume did not close properly. These documents had edits that were not saved:",
+            ));
             ui.separator();
             for (i, j) in self.recovery.offered.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    let name = j.path.as_deref().map(bigtext::file::display_path).unwrap_or_else(|| j.title.clone());
+                    let name = j
+                        .path
+                        .as_deref()
+                        .map(verilume::file::display_path)
+                        .unwrap_or_else(|| j.title.clone());
                     ui.strong(name);
                     if let Some(t) = j.saved {
                         ui.weak(super::archive::date(t));
@@ -1054,7 +1064,7 @@ mod tests {
     }
 
     /// As if the pause in editing were over: the next tick writes the journals.
-    fn settle(app: &mut BigTextApp) {
+    fn settle(app: &mut VerilumeApp) {
         app.journal_tick();
         let past = Instant::now().checked_sub(Duration::from_secs(3)).unwrap();
         for e in app.recovery.entries.values_mut() {
@@ -1062,7 +1072,7 @@ mod tests {
         }
     }
 
-    fn wait_written(app: &mut BigTextApp) {
+    fn wait_written(app: &mut VerilumeApp) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while app.recovery.entries.values().any(|e| e.writing) {
             assert!(Instant::now() < deadline, "the journal was not written");
@@ -1071,17 +1081,17 @@ mod tests {
         }
     }
 
-    fn journal_now(app: &mut BigTextApp) {
+    fn journal_now(app: &mut VerilumeApp) {
         settle(app);
         app.journal_tick();
         wait_written(app);
     }
 
-    fn offered(app: &BigTextApp) -> Vec<String> {
+    fn offered(app: &VerilumeApp) -> Vec<String> {
         app.recovery.offered.iter().map(|j| j.id.clone()).collect()
     }
 
-    fn typed(app: &mut BigTextApp, at: u64, text: &[u8]) {
+    fn typed(app: &mut VerilumeApp, at: u64, text: &[u8]) {
         let d = &mut app.docs[app.active];
         d.edit(at..at, text, crate::app::document::EditKind::Typing);
     }
@@ -1099,7 +1109,7 @@ mod tests {
         journal_now(&mut app);
         let mine = RecoveryState::id(app.docs[app.active].id);
         assert_eq!(text_of(&old, &mine).as_deref(), Some("typed"));
-        // What a crashed BigText left (offered), and the journal of one that still runs.
+        // What a crashed Verilume left (offered), and the journal of one that still runs.
         let crashed = untitled("999999-7", vec![(Buf::Add, 0, 4)], 4);
         write_journal(&old, &crashed, false, b"lost", &no).unwrap();
         let running = File::create(old.join("999998.lock")).unwrap();
@@ -1116,7 +1126,7 @@ mod tests {
         assert!(!pieces_path(&old, "999999-7").exists());
         assert!(!add_path(&old, "999999-7").exists());
         assert_eq!(offered(&app), ["999999-7"]);
-        // The running BigText's stays with it.
+        // The running Verilume's stays with it.
         assert_eq!(text_of(&old, "999998-1").as_deref(), Some("other"));
         assert!(!pieces_path(&new, "999998-1").exists());
         // This instance's stays in the old folder, still locked, until written in the new one.

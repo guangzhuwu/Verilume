@@ -1,6 +1,6 @@
 name: bench
 
-# Runs the core benchmarks of BENCHMARKS.md (bigtext-bench, no window) with the published release
+# Runs the core benchmarks of BENCHMARKS.md (verilume-bench, no window) with the published release
 # binaries on GitHub-hosted runners: Linux x64, macOS arm64, macOS x64 (Intel) and Windows x64.
 # Started by hand from the Actions tab; the reports are uploaded as artifacts and copied into
 # bench/<date>-ci/<platform>/. Runners are shared virtual machines with little memory and disk,
@@ -35,10 +35,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x64, os: ubuntu-latest, asset: bigtext-linux-x64.tar.gz }
-          - { name: macos-arm64, os: macos-latest, asset: bigtext-macos-arm64.tar.gz }
-          - { name: macos-x64, os: macos-15-intel, asset: bigtext-macos-x64.tar.gz }
-          - { name: windows-x64, os: windows-latest, asset: bigtext-windows-x64.zip }
+          - { name: linux-x64, os: ubuntu-latest, asset: verilume-linux-x64.tar.gz }
+          - { name: macos-arm64, os: macos-latest, asset: verilume-macos-arm64.tar.gz }
+          - { name: macos-x64, os: macos-15-intel, asset: verilume-macos-x64.tar.gz }
+          - { name: windows-x64, os: windows-latest, asset: verilume-windows-x64.zip }
     defaults:
       run:
         shell: bash
@@ -63,13 +63,13 @@ jobs:
               fi ;;
             *) tar -xzf "${{ matrix.asset }}" ;;
           esac
-          echo "BIN=$PWD/bigtext-${{ matrix.name }}" >> "$GITHUB_ENV"
+          echo "BIN=$PWD/verilume-${{ matrix.name }}" >> "$GITHUB_ENV"
 
       - name: Machine
         run: |
           mkdir -p out
           {
-            echo "BigText $TAG, release binaries (${{ matrix.asset }})"
+            echo "Verilume $TAG, release binaries (${{ matrix.asset }})"
             echo "runner: ${{ matrix.os }} ($RUNNER_OS $RUNNER_ARCH), image ${ImageOS:-?} ${ImageVersion:-?}"
             date -u +"date: %Y-%m-%d %H:%M UTC"
             case "$RUNNER_OS" in
@@ -110,10 +110,10 @@ jobs:
         run: |
           for run in $(seq 1 "${{ inputs.runs || '3' }}"); do
             for f in random-lines-1g.txt single-line-2g.txt short-lines-100m.txt utf16le.txt cp1251.txt; do
-              "$BIN/bigtext-bench" "testdata/$f" > "out/core-$f-run$run.txt"
+              "$BIN/verilume-bench" "testdata/$f" > "out/core-$f-run$run.txt"
             done
             if [ -f testdata/random-lines-10g.txt ]; then
-              "$BIN/bigtext-bench" testdata/random-lines-10g.txt --no-replace > "out/core-random-lines-10g.txt-run$run.txt"
+              "$BIN/verilume-bench" testdata/random-lines-10g.txt --no-replace > "out/core-random-lines-10g.txt-run$run.txt"
             fi
           done
           tail -n +1 out/*.txt
@@ -125,11 +125,11 @@ jobs:
       - name: Cached file
         run: |
           f=testdata/random-lines-1g.txt
-          "$BIN/bigtext-bench" "$f" --no-replace > out/cached-warmup.txt
+          "$BIN/verilume-bench" "$f" --no-replace > out/cached-warmup.txt
           for run in $(seq 1 "${{ inputs.runs || '3' }}"); do
-            "$BIN/bigtext-bench" "$f" --no-replace > "out/cached-run$run.txt"
+            "$BIN/verilume-bench" "$f" --no-replace > "out/cached-run$run.txt"
           done
-          BIGTEXT_IO_TEST=1 "$BIN/bigtext-bench" "$f" > out/cached-io.txt
+          BIGTEXT_IO_TEST=1 "$BIN/verilume-bench" "$f" > out/cached-io.txt
           grep -H -E '^(index|literal|regex)' out/cached-*.txt
           cat out/cached-io.txt
 

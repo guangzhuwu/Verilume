@@ -1,5 +1,5 @@
 //! File → Compare binary files… (issue #33): the document, in the hex view, compared byte by
-//! byte with another file ([`bigtext::bindiff`]). The other file is shown beside it, scrolling
+//! byte with another file ([`verilume::bindiff`]). The other file is shown beside it, scrolling
 //! with it, the bytes that differ are marked on both sides, F7 / Shift+F7 go through the
 //! differences, and a panel below lists them.
 
@@ -8,12 +8,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bigtext::bindiff::{self, Stop, Summary};
-use bigtext::file::{self, OpenMode, Source};
-use bigtext::jobs::{self, CancelToken, Progress};
+use verilume::bindiff::{self, Stop, Summary};
+use verilume::file::{self, OpenMode, Source};
+use verilume::jobs::{self, CancelToken, Progress};
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Most differences kept for the list and F7; the counts go on past them.
 const CAP: usize = 1_000_000;
@@ -53,10 +53,10 @@ pub fn looks_binary(path: &std::path::Path) -> bool {
         return false;
     }
     let whole = head.len() < 64 * 1024;
-    bigtext::encoding::detect(&head, whole).looks_binary
+    verilume::encoding::detect(&head, whole).looks_binary
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// File → Compare binary files…: with a document in the hex view, the file to compare it
     /// with; else the two-sided window, set to compare bytes.
     pub(crate) fn compare_bytes_dialog(&mut self) {

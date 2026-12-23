@@ -1,8 +1,8 @@
 //! Folded objects, arrays and tags: the lines between an opening line and its closing line are
 //! hidden, and stepping through rows jumps over them.
 
-use bigtext::text::rows::{self, Pending, Row};
-use bigtext::text::TextBuf;
+use verilume::text::rows::{self, Pending, Row};
+use verilume::text::TextBuf;
 
 /// A folded value: the line holding its opening bracket stays, the lines up to the one holding
 /// the closing bracket are hidden.

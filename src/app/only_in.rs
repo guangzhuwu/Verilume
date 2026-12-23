@@ -5,14 +5,14 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bigtext::jobs::{self, human_bytes, CancelToken, Progress};
-use bigtext::setdiff::{self, Counts};
+use verilume::jobs::{self, human_bytes, CancelToken, Progress};
+use verilume::setdiff::{self, Counts};
 
 use super::extras::DiffSwitches;
 use super::filter_panel::{file_name, fmt_count, line_job, COPY_MAX};
 use super::i18n::{tr, trf};
 use super::tasks;
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 
 /// Lines listed at most (Save lines writes them all).
 pub const ONLY_IN_CAP: usize = 1_000_000;
@@ -48,7 +48,7 @@ pub struct OnlyInResults {
     pub progress: Progress,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Indices of the tabs with text to compare.
     fn text_tabs(&self) -> Vec<usize> {
         (0..self.docs.len())

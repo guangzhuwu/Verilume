@@ -3,12 +3,12 @@
 
 use std::path::PathBuf;
 
-use bigtext::decompress::Member;
-use bigtext::jobs::human_bytes;
+use verilume::decompress::Member;
+use verilume::jobs::human_bytes;
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// The list of an archive's files waiting for a pick; `doc` is the loading tab.
 pub struct ArchivePicker {
@@ -44,7 +44,7 @@ pub(crate) fn date(t: std::time::SystemTime) -> String {
     )
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(super) fn on_archive_listed(&mut self, doc: u64, archive: PathBuf, members: Vec<Member>) {
         let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
             return;
@@ -76,7 +76,7 @@ impl BigTextApp {
             .unwrap_or_default();
         d.title = format!(
             "{archive_name} › {}",
-            bigtext::decompress::member_file_name(member)
+            verilume::decompress::member_file_name(member)
         );
         d.member = Some(member.to_string());
         let size = p.members.iter().find(|m| m.name == member).map(|m| m.size);
@@ -92,7 +92,7 @@ impl BigTextApp {
         let mut set: Option<Option<PathBuf>> = None;
         egui::Window::new(tr("Unpacked copies folder")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.label(tr("Compressed files and archive members are unpacked into temporary copies here; joins, pivots and comparisons keep their temporary files here too."));
-            let shown = bigtext::file::display_path(&bigtext::decompress::temp_dir());
+            let shown = verilume::file::display_path(&verilume::decompress::temp_dir());
             ui.monospace(shown);
             if self.settings.unpack_dir.is_none() {
                 ui.weak(tr("(the system temp folder)"));
@@ -161,10 +161,10 @@ impl BigTextApp {
                         ],
                     ));
                 });
-                if p.members.len() >= bigtext::decompress::MEMBERS_MAX {
+                if p.members.len() >= verilume::decompress::MEMBERS_MAX {
                     ui.weak(trf(
                         "Only the first {n} files are listed.",
-                        &[("n", &fmt_count(bigtext::decompress::MEMBERS_MAX as u64))],
+                        &[("n", &fmt_count(verilume::decompress::MEMBERS_MAX as u64))],
                     ));
                 }
                 // Arrow keys move the selection, Enter opens it.

@@ -7,10 +7,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{self, CancelToken, Progress};
-use bigtext::markdown::{self, Blocks};
+use verilume::jobs::{self, CancelToken, Progress};
+use verilume::markdown::{self, Blocks};
 
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// How a Markdown file is shown.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -80,7 +80,7 @@ pub(crate) fn is_markdown(d: &super::document::Document) -> bool {
     named || d.effective_lang() == crate::view::highlight::Lang::Markdown
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Turns the rendered view on or off, the `split` kinds asking for the source beside the document.
     pub(crate) fn toggle_md(&mut self, split: bool) {
         let Some(d) = self.docs.get_mut(self.active) else {

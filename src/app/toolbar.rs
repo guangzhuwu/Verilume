@@ -19,13 +19,13 @@ egui_phosphor::subset! {
 }
 use icons::regular as icon;
 
-use bigtext::csv::{Dialect, DELIMITERS};
-use bigtext::textops::Op;
+use verilume::csv::{Dialect, DELIMITERS};
+use verilume::textops::Op;
 
 use super::commands::{key_text, Cmd};
 use super::document::Document;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 use crate::view::table_view::{self, TableAction};
 
 /// A button, or the line between two groups of them.
@@ -82,7 +82,7 @@ const BUTTON: Vec2 = vec2(24.0, 22.0);
 const GAP_W: f32 = 9.0;
 const ICON_SIZE: f32 = 16.0;
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(super) fn toolbar(&mut self, ui: &mut Ui) {
         let run = ui.horizontal(|ui| self.button_row(ui, MAIN)).inner;
         if let Some(c) = run {
@@ -652,7 +652,7 @@ fn columns_menu(ui: &mut Ui, s: &CsvState, out: &mut CsvOut) {
 }
 
 fn export_menu(ui: &mut Ui, out: &mut CsvOut) {
-    for format in bigtext::table_export::Format::ALL {
+    for format in verilume::table_export::Format::ALL {
         if ui.button(format!("{}…", tr(format.name()))).clicked() {
             out.action = Some(TableAction::ExportAs { cols: None, format });
             ui.close();

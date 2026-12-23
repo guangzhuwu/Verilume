@@ -15,7 +15,7 @@ use skrifa::instance::{LocationRef, Size};
 use skrifa::MetadataProvider;
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Default)]
 pub struct FontsUi {
@@ -394,7 +394,7 @@ fn wanted(c: char) -> bool {
     !c.is_ascii()
         && !c.is_whitespace()
         && !c.is_control()
-        && bigtext::text::rows::char_cells(c) > 0
+        && verilume::text::rows::char_cells(c) > 0
         && !matches!(c as u32, 0xE000..=0xF8FF | 0xFFF0..=0xFFFF | 0xF0000..=0x10FFFF)
 }
 
@@ -614,7 +614,7 @@ pub fn apply_font(ctx: &egui::Context, path: Option<&Path>) -> Result<bool, Stri
     Ok(mono)
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Looks for system fonts for the characters of the names the window is built around: the
     /// tabs and the path take theirs from the documents, the recent menu from the recent list.
     /// The long listings (folder tree, quick open, search results, archive members) are scanned
@@ -627,11 +627,11 @@ impl BigTextApp {
                 .into_iter()
                 .flatten()
             {
-                note_missing(ctx, &font, &bigtext::file::display_path(p));
+                note_missing(ctx, &font, &verilume::file::display_path(p));
             }
         }
         for p in &self.recent {
-            note_missing(ctx, &font, &bigtext::file::display_path(p));
+            note_missing(ctx, &font, &verilume::file::display_path(p));
         }
     }
 
@@ -681,7 +681,7 @@ impl BigTextApp {
                             let on = current.as_deref() == Some(p.as_path());
                             if ui
                                 .radio(on, name)
-                                .on_hover_text(bigtext::file::display_path(p))
+                                .on_hover_text(verilume::file::display_path(p))
                                 .clicked()
                             {
                                 choose = Some(Some(p.clone()));
@@ -691,7 +691,7 @@ impl BigTextApp {
                             .as_ref()
                             .filter(|p| !found.iter().any(|f| &f.1 == *p))
                         {
-                            let _ = ui.radio(true, bigtext::file::display_path(p));
+                            let _ = ui.radio(true, verilume::file::display_path(p));
                         }
                     });
                 if ui.button(tr("Other font file…")).clicked() {

@@ -7,16 +7,16 @@
 
 use std::path::PathBuf;
 
-use bigtext::jobs::{CancelToken, Progress};
-use bigtext::repair::{self, Outcome};
-use bigtext::witness::Witness;
+use verilume::jobs::{CancelToken, Progress};
+use verilume::repair::{self, Outcome};
+use verilume::witness::Witness;
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
 use super::native_dialog;
 use super::ops::stale_words;
 use super::tasks::TaskOutcome;
-use super::{same_path, BigTextApp};
+use super::{same_path, VerilumeApp};
 
 /// Which question a finished run answered.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -126,7 +126,7 @@ impl RepairUi {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn repair_records(&mut self) {
         let Some(d) = self.docs.get(self.active) else {
             return;

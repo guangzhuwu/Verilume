@@ -5,10 +5,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use bigtext::csv::{self, ColumnStats, Cond, CondOp, Dialect, Groups, Rewrite, ScanEnd};
-use bigtext::csv_rows::{index_records, RecordIndex};
-use bigtext::jobs::{self, human_bytes, CancelToken, Progress};
-use bigtext::text::Batch;
+use verilume::csv::{self, ColumnStats, Cond, CondOp, Dialect, Groups, Rewrite, ScanEnd};
+use verilume::csv_rows::{index_records, RecordIndex};
+use verilume::jobs::{self, human_bytes, CancelToken, Progress};
+use verilume::text::Batch;
 
 use super::columns::IN_MEMORY_MAX;
 use super::document::{Banner, EditKind};
@@ -16,11 +16,11 @@ use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
 use super::ops::{SaveJob, WriteSpec};
 use super::tasks::{self, TaskOutcome};
-use super::{BigTextApp, Confirm, ConfirmAction, Msg};
+use super::{Confirm, ConfirmAction, Msg, VerilumeApp};
 use crate::view::table_view::{RecordsJob, TableAction};
 
 /// Sorting keeps every row's key in memory, so it is limited to files of this size.
-pub const SORT_MAX: u64 = bigtext::csv::SORT_MAX;
+pub const SORT_MAX: u64 = verilume::csv::SORT_MAX;
 
 pub struct CsvRewritten {
     pub doc: u64,
@@ -95,7 +95,7 @@ fn describe(rw: &Rewrite, name: Option<&str>) -> String {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Reads where the records start in the CSV shown as a table, in the background, once for
     /// each version of the document and dialect, so a record whose quoted fields hold line
     /// breaks is one row.
@@ -336,7 +336,7 @@ impl BigTextApp {
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "rows".into());
-        let target = bigtext::decompress::temp_file(&format!("{stem}.filtered.csv"));
+        let target = verilume::decompress::temp_file(&format!("{stem}.filtered.csv"));
         let title = trf("{name} (filtered)", &[("name", &d.title)]);
         self.spawn_task(tr("Filtering rows").into(), move |progress, cancel| {
             let r = (|| {
@@ -373,11 +373,11 @@ impl BigTextApp {
                     }))
                 }
                 Ok(None) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Cancelled
                 }
                 Err(e) => {
-                    bigtext::decompress::remove_temp(&target);
+                    verilume::decompress::remove_temp(&target);
                     TaskOutcome::Failed(e.to_string())
                 }
             }
@@ -389,7 +389,7 @@ impl BigTextApp {
     pub(crate) fn export_table(
         &mut self,
         cols: Option<Vec<usize>>,
-        format: bigtext::table_export::Format,
+        format: verilume::table_export::Format,
     ) {
         let Some(d) = self.docs.get(self.active) else {
             return;
@@ -413,7 +413,7 @@ impl BigTextApp {
     pub(crate) fn export_table_to(
         &mut self,
         cols: Option<Vec<usize>>,
-        format: bigtext::table_export::Format,
+        format: verilume::table_export::Format,
         target: std::path::PathBuf,
     ) {
         let Some(d) = self.docs.get(self.active) else {
@@ -425,14 +425,14 @@ impl BigTextApp {
         let (snap, header) = (d.buf.snapshot(), d.table_state.header);
         self.spawn_task(tr("Exporting the table").into(), move |progress, cancel| {
             tasks::write_via_temp(&target, |w| {
-                let spec = bigtext::table_export::Spec {
+                let spec = verilume::table_export::Spec {
                     dialect,
                     cols: cols.as_deref(),
                     header,
                     format,
                 };
                 Ok(
-                    bigtext::table_export::export(&snap, spec, w, cancel, Some(progress))?.map(
+                    verilume::table_export::export(&snap, spec, w, cancel, Some(progress))?.map(
                         |st| {
                             let mut m = trf(
                                 "Exported {n} rows to {file}.",

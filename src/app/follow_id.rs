@@ -4,13 +4,13 @@
 
 use std::sync::Arc;
 
-use bigtext::correlate::{FoundId, IdFinder, DEFAULT_KEYS};
-use bigtext::filter::FilterSpec;
-use bigtext::search::{Matcher, Query};
-use bigtext::timestamp::{self, Stamp};
+use verilume::correlate::{FoundId, IdFinder, DEFAULT_KEYS};
+use verilume::filter::FilterSpec;
+use verilume::search::{Matcher, Query};
+use verilume::timestamp::{self, Stamp};
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// Chips shown in the status bar.
 const CHIPS: usize = 4;
@@ -61,7 +61,7 @@ impl FollowSummary {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// The keys whose values are ids (Search → Id patterns…).
     fn id_finder(&mut self) -> Arc<IdFinder> {
         let keys = self

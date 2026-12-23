@@ -2,11 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use bigtext::search::Query;
+use verilume::search::Query;
 
-pub const USAGE: &str = "BigText — fast text editor for huge files
+pub const USAGE: &str = "Verilume — fast text editor for huge files
 
-Usage: bigtext [OPTIONS] [FILE[:LINE] ...]
+Usage: verilume [OPTIONS] [FILE[:LINE] ...]
 
   FILE:LINE        open FILE at line LINE (FILE:LINE:COLUMN, as compilers and grep -n
                    print it, works too)
@@ -22,20 +22,20 @@ Usage: bigtext [OPTIONS] [FILE[:LINE] ...]
                    the environment or ~/.aws (AWS_PROFILE); a public object without
                    them; AWS_ENDPOINT_URL for MinIO and other S3-compatible stores
   -                read standard input, following it as it grows
-                   (e.g.  journalctl -f | bigtext -)
+                   (e.g.  journalctl -f | verilume -)
   -n, --line N     go to line N in the last file
   --find TEXT      search for TEXT (from the start, or from --line)
   --regex RE       search for a regular expression
   -f, --follow     follow the files as they grow and are rotated, like tail -F
   --hex            open the files in the hex view
   --new-window     open a window of its own (files otherwise open in the
-                   BigText already running)
+                   Verilume already running)
   -h, --help       show this help
   -V, --version    print the version
 
-Script commands run without a window as  bigtext --COMMAND …  (bigtext-cli COMMAND …
-in scripts on Windows, where bigtext.exe is a windowed program); all commands:
-  bigtext-cli --help
+Script commands run without a window as  verilume --COMMAND …  (verilume-cli COMMAND …
+in scripts on Windows, where verilume.exe is a windowed program); all commands:
+  verilume-cli --help
 ";
 
 #[derive(Debug, Default, PartialEq)]
@@ -111,7 +111,7 @@ pub fn take(
             });
         }
         _ if arg.starts_with("--") => {
-            return Err(format!("Unknown option {arg}. Run bigtext --help."))
+            return Err(format!("Unknown option {arg}. Run verilume --help."))
         }
         _ => args.files.push(split_line(arg, exists)),
     }
@@ -182,6 +182,6 @@ mod tests {
         assert!(parse(&["x.log", "-V"], &["x.log"]).unwrap().version);
         assert!(USAGE.contains("-V, --version"));
         // The editor's option, not a script command run without a window.
-        assert!(!bigtext::headless::is_command("--version"));
+        assert!(!verilume::headless::is_command("--version"));
     }
 }

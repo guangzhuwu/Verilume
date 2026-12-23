@@ -5,16 +5,16 @@
 use egui::RichText;
 
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
-pub use bigtext::settings_file::SavedSearch;
+pub use verilume::settings_file::SavedSearch;
 
 #[derive(Default)]
 pub struct SavedUi {
     pub new_name: String,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Saves the search bar's search under `name` (replacing one of that name).
     pub(crate) fn save_search(&mut self, name: &str) {
         let name = name.trim().replace(['|', '\n', '\r'], " ");

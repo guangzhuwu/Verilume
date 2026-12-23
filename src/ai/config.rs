@@ -1,6 +1,6 @@
 //! The assistant's settings as the settings file keeps them (`ai_*` lines): the provider, its
 //! address and model, how the assistant works and what it may send. Read by the app's AI settings
-//! and by `bigtext-cli ask`. Keys are never here (see [`super::keys`]).
+//! and by `verilume-cli ask`. Keys are never here (see [`super::keys`]).
 
 use super::chat::Effort;
 use super::keys::{self, KeyError, KeyStore};

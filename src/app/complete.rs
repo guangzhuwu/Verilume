@@ -17,7 +17,7 @@ use egui::{Key, Modifiers};
 
 use super::document::EditKind;
 use super::i18n::tr;
-use super::{BigTextApp, Document};
+use super::{Document, VerilumeApp};
 
 /// How much of a file the word list is built from.
 pub const SCAN_MAX: u64 = 16 * 1024 * 1024;
@@ -168,7 +168,7 @@ impl Complete {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Edit → Complete word. A list read from the version the file is on now is kept, so pressing the
     /// key again after typing does not read the file a second time.
     pub(crate) fn open_complete(&mut self) {
@@ -209,7 +209,7 @@ impl BigTextApp {
                 let (snap, len) = (d.buf.snapshot(), d.buf.len());
                 let (tx, rx) = mpsc::channel();
                 let waker = self.waker.clone();
-                bigtext::jobs::spawn("complete", move || {
+                verilume::jobs::spawn("complete", move || {
                     let n = len.min(SCAN_MAX);
                     let list = snap
                         .read(0..n)

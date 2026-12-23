@@ -1,4 +1,4 @@
-//! In-app GUI self-test: `bigtext --self-test [REPORT] [--screenshot-dir DIR]`.
+//! In-app GUI self-test: `verilume --self-test [REPORT] [--screenshot-dir DIR]`.
 //!
 //! Drives the real UI with synthetic egui input (mouse, keyboard, clipboard events) injected
 //! through `App::raw_input_hook`, then checks document and app state. It also covers the edge
@@ -16,7 +16,7 @@ use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, TouchPhas
 use crate::app::document::{Banner, Document};
 use crate::app::folder_tree::{Order, Sort};
 use crate::app::match_values::{SendTo, ValuesTo};
-use crate::app::BigTextApp;
+use crate::app::VerilumeApp;
 
 pub mod demos;
 
@@ -166,10 +166,10 @@ pub struct Ctx {
     live_stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
-type StepFn = Box<dyn FnMut(&mut BigTextApp, &mut Ctx) -> Step>;
-type PartFn = Box<dyn FnMut(&mut BigTextApp, &mut Ctx) -> Result<(), String>>;
+type StepFn = Box<dyn FnMut(&mut VerilumeApp, &mut Ctx) -> Step>;
+type PartFn = Box<dyn FnMut(&mut VerilumeApp, &mut Ctx) -> Result<(), String>>;
 
-/// Whether the run that just finished had any failing step, so `bigtext --self-test` can exit
+/// Whether the run that just finished had any failing step, so `verilume --self-test` can exit
 /// non-zero. The window has to close on its own before the process may leave, and by then the
 /// results are gone with the app, so this one bit outlives it.
 pub static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -305,20 +305,20 @@ const BIDI_TXT: &str =
 const RTL_CSV: &str =
     "id,name,city\n1,مرحبا بالعالم,الرياض\n2,שלום עולם,תל אביב\n3,Tashkent 42,Toshkent\n";
 
-fn doc(app: &mut BigTextApp) -> &mut Document {
+fn doc(app: &mut VerilumeApp) -> &mut Document {
     app.active_doc().expect("active document")
 }
 
 /// One byte of the open document, as the hex view reads it off the buffer. A byte that is not there
 /// — past the end, or still loading — reads 0, which no step of the hex keys should mistake for a
 /// byte it wrote.
-fn hex_at(app: &mut BigTextApp, off: u64) -> u8 {
+fn hex_at(app: &mut VerilumeApp, off: u64) -> u8 {
     doc(app).buf.read(off..off + 1).map(|b| b[0]).unwrap_or(0)
 }
 
 /// The whole text of the open document, which is what the steps of a macro are judged on: a play
 /// that worked shows in the bytes, and a merged undo step shows when one Ctrl+Z takes them back.
-fn whole(app: &mut BigTextApp) -> String {
+fn whole(app: &mut VerilumeApp) -> String {
     let d = doc(app);
     let n = d.buf.len();
     let b = d.buf.read(0..n).map(|b| b.to_vec()).unwrap_or_default();
@@ -348,11 +348,11 @@ const WAL_SQLITE_WAL: &[u8] = include_bytes!("../tests/sqlite/wal.sqlite-wal");
 
 /// The tab titled `title`, once it has opened (or failed to).
 #[cfg(feature = "parquet")]
-fn tab_titled<'a>(app: &'a BigTextApp, title: &str) -> Option<&'a Document> {
+fn tab_titled<'a>(app: &'a VerilumeApp, title: &str) -> Option<&'a Document> {
     app.docs.iter().find(|d| d.title == title)
 }
 
-fn text(app: &mut BigTextApp) -> String {
+fn text(app: &mut VerilumeApp) -> String {
     let d = doc(app);
     let snap = d.buf.snapshot();
     let b = snap
@@ -362,7 +362,7 @@ fn text(app: &mut BigTextApp) -> String {
     d.buf.codec.decode_lossy(&b)
 }
 
-fn pos(app: &mut BigTextApp, row: usize, col: f32) -> Pos2 {
+fn pos(app: &mut VerilumeApp, row: usize, col: f32) -> Pos2 {
     let d = doc(app);
     let r = d.view.text_rect.unwrap_or(egui::Rect::from_min_size(
         Pos2::new(60.0, 80.0),
@@ -376,13 +376,13 @@ fn pos(app: &mut BigTextApp, row: usize, col: f32) -> Pos2 {
 }
 
 /// The middle of the line number of `row`.
-fn gutter_pos(app: &mut BigTextApp, row: usize) -> Pos2 {
+fn gutter_pos(app: &mut VerilumeApp, row: usize) -> Pos2 {
     let p = pos(app, row, 0.0);
     Pos2::new(p.x - 20.0, p.y)
 }
 
 /// The middle of a cell of the table view (`col` 0-based; `None`: the row number).
-fn table_pos(app: &mut BigTextApp, row: usize, col: Option<usize>) -> Pos2 {
+fn table_pos(app: &mut VerilumeApp, row: usize, col: Option<usize>) -> Pos2 {
     let d = doc(app);
     let body = d.view.text_rect.unwrap_or(egui::Rect::ZERO);
     let x = match col {
@@ -419,7 +419,7 @@ fn records_step() -> StepFn {
 }
 
 /// Clicks an entry of the text's right-click menu, which must be open with it enabled.
-fn menu_click(app: &BigTextApp, c: &mut Ctx, label: &str) -> Result<(), String> {
+fn menu_click(app: &VerilumeApp, c: &mut Ctx, label: &str) -> Result<(), String> {
     match app.context_entries.iter().find(|e| e.label == label) {
         Some(e) if e.enabled => {
             c.click(e.rect.center(), NONE);
@@ -430,12 +430,12 @@ fn menu_click(app: &BigTextApp, c: &mut Ctx, label: &str) -> Result<(), String> 
     }
 }
 
-fn menu_labels(app: &BigTextApp) -> Vec<&'static str> {
+fn menu_labels(app: &VerilumeApp) -> Vec<&'static str> {
     app.context_entries.iter().map(|e| e.label).collect()
 }
 
 /// Whether an entry of the open menu can be clicked.
-fn menu_enabled(app: &BigTextApp, label: &str) -> bool {
+fn menu_enabled(app: &VerilumeApp, label: &str) -> bool {
     app.context_entries
         .iter()
         .any(|e| e.label == label && e.enabled)
@@ -691,7 +691,7 @@ impl Ctx {
 
 const CODEC_TXT: &str = "data: aGVsbG8gd29ybGQ=\njwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMiLCJuYW1lIjoiQW5uIn0.c2lnbmF0dXJl end\nbin AAEC\n";
 
-fn wait_ready(app: &mut BigTextApp) -> bool {
+fn wait_ready(app: &mut VerilumeApp) -> bool {
     let d = doc(app);
     d.is_ready()
         && d.view.first_paint.is_some()
@@ -701,7 +701,7 @@ fn wait_ready(app: &mut BigTextApp) -> bool {
 
 /// Whether the Markdown reader has had its say about the document on screen, which a step about the
 /// rendered pane waits for before it looks at what the pane painted.
-fn md_ready(app: &mut BigTextApp) -> bool {
+fn md_ready(app: &mut VerilumeApp) -> bool {
     let Some(m) = doc(app).md.as_ref() else {
         return false;
     };
@@ -713,13 +713,13 @@ fn md_ready(app: &mut BigTextApp) -> bool {
 /// the kind of block they came from. A step asks for the read to be done *and* for this to be filled,
 /// because the pane paints its words a frame after the blocks reach it, and a step that looked at the
 /// reading alone would answer for a pane that had not drawn yet.
-fn md_words(app: &mut BigTextApp) -> Vec<(String, &'static str)> {
+fn md_words(app: &mut VerilumeApp) -> Vec<(String, &'static str)> {
     doc(app).view.md_painted.clone()
 }
 
 /// Whether the pane's place in the file is the start of a block, which is what a press on its own scroll
 /// bar is meant to leave it at rather than in the middle of a sentence.
-fn md_anchored(app: &mut BigTextApp) -> bool {
+fn md_anchored(app: &mut VerilumeApp) -> bool {
     let d = doc(app);
     let top = d.view.top;
     let Some(m) = d.md.as_ref() else {
@@ -739,7 +739,7 @@ fn md_section(n: usize) -> u64 {
 /// Puts the Markdown rendering away in every tab and stops the reader it left running. A step about the
 /// rendered pane that ends early must not leave a pane behind that takes the keys the steps after it mean
 /// for the text, nor a worker thread repainting for a document nobody is looking at.
-fn leave_md(app: &mut BigTextApp) {
+fn leave_md(app: &mut VerilumeApp) {
     for d in &mut app.docs {
         d.md_mode = crate::app::md_panel::MdMode::Off;
         if let Some(m) = d.md.take() {
@@ -767,7 +767,7 @@ fn released(step: StepFn) -> StepFn {
 /// the ones a user could still see or click through. Other platforms have no desktop that a
 /// `--self-test` disturbs, so the step says so instead of passing for nothing.
 #[cfg(target_os = "macos")]
-fn veil_state(app: &mut BigTextApp) -> Step {
+fn veil_state(app: &mut VerilumeApp) -> Step {
     if !app.unseen {
         return Step::Skip("this run is meant to be seen".into());
     }
@@ -785,7 +785,7 @@ fn veil_state(app: &mut BigTextApp) -> Step {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn veil_state(_app: &mut BigTextApp) -> Step {
+fn veil_state(_app: &mut VerilumeApp) -> Step {
     Step::Skip("only the macOS desktop is disturbed by a tool run".into())
 }
 
@@ -984,7 +984,7 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
     std::fs::write(dir.join("secrets.log"), SECRETS_LOG)?;
     std::fs::write(
         dir.join("data.json"),
-        "{\"name\": \"bigtext\", \"size\": 42, \"ok\": true}\n",
+        "{\"name\": \"verilume\", \"size\": 42, \"ok\": true}\n",
     )?;
     std::fs::write(dir.join("comment.sql"), COMMENT_SQL)?;
     std::fs::write(dir.join("Demo.java"), DEMO_JAVA)?;
@@ -1404,7 +1404,7 @@ fn open_step(name: &'static str) -> StepFn {
 
 /// The assistant set up with the fake model at `url` (a server on this computer, so steps that
 /// only read run without asking).
-fn fake_ai(app: &mut BigTextApp, url: &str) {
+fn fake_ai(app: &mut VerilumeApp, url: &str) {
     use crate::app::ai_settings::ProviderConf;
     app.ai.clear();
     app.ai.cfg.provider = "custom".into();
@@ -1423,7 +1423,7 @@ fn fake_ai(app: &mut BigTextApp, url: &str) {
 /// Saves the window to `file` in the screenshot directory once animations have settled.
 /// Shows the update offer for `method` (with a screenshot to `file` when screenshots are taken),
 /// then closes it.
-fn offer_step(method: bigtext::update::Method, file: &'static str) -> StepFn {
+fn offer_step(method: verilume::update::Method, file: &'static str) -> StepFn {
     Box::new(move |app, c| {
         if c.first() {
             app.update.test_offer(method.clone());
@@ -1446,7 +1446,7 @@ fn offer_step(method: bigtext::update::Method, file: &'static str) -> StepFn {
 /// The batch-rename fixture: three files and a folder holding one, with a rule over the folder and
 /// its contents together. That pair is the case a run only gets through by ordering the names, so
 /// the fixture is written once here and read by both the preview and the run itself.
-fn rename_batch(app: &mut BigTextApp, root: &Path) -> Result<(), String> {
+fn rename_batch(app: &mut VerilumeApp, root: &Path) -> Result<(), String> {
     let made = (|| -> std::io::Result<()> {
         let _ = std::fs::remove_dir_all(root);
         std::fs::create_dir_all(root.join("docs"))?;
@@ -1474,12 +1474,12 @@ fn rename_batch(app: &mut BigTextApp, root: &Path) -> Result<(), String> {
 /// worker now, so a step that reads the list waits for the answer rather than asserting on the rows
 /// the rule before made: a lagging list has the length of the new rule and the names of the one it
 /// was typed over.
-fn ren_ready(app: &BigTextApp) -> bool {
+fn ren_ready(app: &VerilumeApp) -> bool {
     !app.ren.stale()
 }
 
 /// Where the file a step opened stands, once it is ready: the tab a run had to carry along.
-fn rename_tab(app: &mut BigTextApp, name: &Path) -> bool {
+fn rename_tab(app: &mut VerilumeApp, name: &Path) -> bool {
     app.active_doc()
         .is_some_and(|d| d.is_ready() && d.path.as_deref().is_some_and(|p| p.ends_with(name)))
 }
@@ -1591,7 +1591,7 @@ fn box_in_window(vp: egui::Rect, r: egui::Rect, id: &str) -> Result<(), String> 
 
 /// Ends a step that reshaped the window: the size it stored comes back and both dialogs of notes are
 /// closed, so that one step going wrong does not decide the shape of every step measured after it.
-fn restored(app: &mut BigTextApp, c: &mut Ctx, ctx: &egui::Context, what: String) -> Step {
+fn restored(app: &mut VerilumeApp, c: &mut Ctx, ctx: &egui::Context, what: String) -> Step {
     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(c.mark_size));
     app.welcome.whats_new = None;
     app.update.test_close();
@@ -1964,7 +1964,7 @@ impl SelfTest {
         s(
             "after an update: what changed in every version since the one used before",
             Box::new(|app, _c| {
-                use bigtext::update::Version;
+                use verilume::update::Version;
                 let current = Version::current();
                 app.welcome.after_start(true, Some(&current.to_string()));
                 let none_when_same = app.welcome.whats_new.is_none();
@@ -2035,7 +2035,7 @@ impl SelfTest {
                 if c.mark_size.y == 0.0 {
                     c.mark_size = vp.size();
                 }
-                let room = |app: &mut BigTextApp, c: &mut Ctx, what: String| -> Step {
+                let room = |app: &mut VerilumeApp, c: &mut Ctx, what: String| -> Step {
                     if c.waited() > Duration::from_secs(10) {
                         restored(app, c, &ctx, format!("rung {}: {what}", c.mark))
                     } else {
@@ -2060,7 +2060,7 @@ impl SelfTest {
                 } else {
                     app.welcome.whats_new = None;
                     if !app.update.is_offering() {
-                        app.update.test_offer(bigtext::update::Method::Manual);
+                        app.update.test_offer(verilume::update::Method::Manual);
                     }
                 }
                 if (vp.height() - want).abs() > 1.0 {
@@ -2170,9 +2170,9 @@ impl SelfTest {
             }),
         );
         {
-            use bigtext::update::{Asset, Manager, Method};
+            use verilume::update::{Asset, Manager, Method};
             let image = Asset {
-                name: "bigtext-linux-x64.AppImage".into(),
+                name: "verilume-linux-x64.AppImage".into(),
                 url: String::new(),
                 size: 1,
                 sha256: None,
@@ -2194,7 +2194,7 @@ impl SelfTest {
                 offer_step(
                     Method::Replace {
                         asset: image,
-                        exe: "/home/me/bigtext-linux-x64.AppImage".into(),
+                        exe: "/home/me/verilume-linux-x64.AppImage".into(),
                     },
                     "selftest-update-appimage.png",
                 ),
@@ -2411,7 +2411,7 @@ impl SelfTest {
                     );
                     return Step::Wait;
                 }
-                let at = |app: &mut BigTextApp, cells: f32| {
+                let at = |app: &mut VerilumeApp, cells: f32| {
                     let d = doc(app);
                     let want = d.view.text_rect.map_or(0.0, |r| r.left()) + cells * d.view.cell.x
                         - d.view.scroll_x;
@@ -2875,7 +2875,7 @@ impl SelfTest {
             "right click: highlight, filter by and filter out the word; a submenu",
             parts(vec![
                 Box::new(|app, c| {
-                    app.search.query = bigtext::search::Query {
+                    app.search.query = verilume::search::Query {
                         pattern: "x+".into(),
                         regex: true,
                         ..Default::default()
@@ -3234,7 +3234,7 @@ impl SelfTest {
             "line numbers: a press selects the line, a drag whole lines, Shift adds; the gap is column 0",
             Box::new(|app, c| {
                 // ORIGINAL's lines start at 0, 17, 35, 51 and 67.
-                let gutter = |app: &mut BigTextApp, row: usize| {
+                let gutter = |app: &mut VerilumeApp, row: usize| {
                     let p = pos(app, row, 0.0);
                     let left = doc(app).view.text_rect.map_or(0.0, |r| r.left());
                     Pos2::new(left - 16.0, p.y)
@@ -3309,13 +3309,13 @@ impl SelfTest {
                         }
                     });
                     let picked = crate::app::native_dialog::file()
-                        .set_title("BigText self-test")
+                        .set_title("Verilume self-test")
                         .pick_file();
                     let owner = *found.lock().unwrap();
                     check(
                         picked.is_none() && owner == Some(true),
                         format!(
-                            "picked {picked:?}; owned by a window of BigText: {owner:?} (None: \
+                            "picked {picked:?}; owned by a window of Verilume: {owner:?} (None: \
                              no dialog found)"
                         ),
                     )
@@ -3424,7 +3424,7 @@ impl SelfTest {
         s(
             "filter: lines with a match, then inverted",
             Box::new(|app, c| {
-                let lines = |app: &mut BigTextApp| -> Option<Vec<u64>> {
+                let lines = |app: &mut VerilumeApp| -> Option<Vec<u64>> {
                     let r = doc(app).filter.as_ref()?;
                     let g = r.data.lock().unwrap();
                     g.done.then(|| g.lines.clone())
@@ -3548,7 +3548,7 @@ impl SelfTest {
         s(
             "highlights and occurrences of the selected word",
             Box::new(|app, _c| {
-                app.add_mark(bigtext::search::Query {
+                app.add_mark(verilume::search::Query {
                     pattern: "line".into(),
                     case_sensitive: true,
                     ..Default::default()
@@ -3612,7 +3612,7 @@ impl SelfTest {
                 let listed = "# spelling of the letter\nrecieve\treceive\nteh\tthe\n\nadress=>address\n(a)=>[b]\n";
                 let fixed = "receive the letter\nthe cat sat down\na wrong address twice: address\nkeep [b] and c++ as they are\n";
                 let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
-                let leave = |app: &mut BigTextApp| {
+                let leave = |app: &mut VerilumeApp| {
                     app.pairs_win = Default::default();
                     let open = (0..app.docs.len()).find(|i| {
                         app.docs[*i]
@@ -3783,7 +3783,7 @@ impl SelfTest {
                 let wrote = "one X\ntwo X\nthree X\n";
                 let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
                 let bar = (app.search.query.clone(), app.search.replace_with.clone());
-                let leave = |app: &mut BigTextApp| {
+                let leave = |app: &mut VerilumeApp| {
                     app.settings.undo_threshold = crate::app::ops::UNDO_THRESHOLD;
                     // The find bar belongs to the steps around this one, which read the pattern the
                     // step before them left standing in it, so both halves come back as found.
@@ -3936,7 +3936,7 @@ impl SelfTest {
                     app.search.show_filter,
                     app.search.fields,
                 );
-                let leave = |app: &mut BigTextApp| {
+                let leave = |app: &mut VerilumeApp| {
                     let open = (0..app.docs.len()).find(|i| {
                         app.docs[*i].path.as_deref().and_then(|p| p.file_name())
                             == Some(std::ffi::OsStr::new(name))
@@ -3990,7 +3990,7 @@ impl SelfTest {
                     .as_ref()
                     .is_some_and(|f| f.data.lock().unwrap().done);
                 if c.mark == 1 {
-                    app.search.query = bigtext::search::Query {
+                    app.search.query = verilume::search::Query {
                         pattern: "ab".into(),
                         ..Default::default()
                     };
@@ -4077,7 +4077,7 @@ impl SelfTest {
                     app.search.show_filter,
                     app.search.fields,
                 );
-                let leave = |app: &mut BigTextApp| {
+                let leave = |app: &mut VerilumeApp| {
                     let open = (0..app.docs.len()).find(|i| {
                         app.docs[*i].path.as_deref().and_then(|p| p.file_name())
                             == Some(std::ffi::OsStr::new(name))
@@ -4121,7 +4121,7 @@ impl SelfTest {
                     .as_ref()
                     .is_some_and(|r| r.data.lock().unwrap().done);
                 if c.mark == 1 {
-                    app.search.query = bigtext::search::Query {
+                    app.search.query = verilume::search::Query {
                         pattern: "needle".into(),
                         ..Default::default()
                     };
@@ -4233,7 +4233,7 @@ impl SelfTest {
                     app.search.replace_with.clone(),
                     app.search.in_selection,
                 );
-                let leave = |app: &mut BigTextApp| {
+                let leave = |app: &mut VerilumeApp| {
                     let open = (0..app.docs.len()).find(|i| {
                         app.docs[*i].path.as_deref().and_then(|p| p.file_name())
                             == Some(std::ffi::OsStr::new(name))
@@ -4265,7 +4265,7 @@ impl SelfTest {
                 }
                 let settled = doc(app).save_job.is_none();
                 app.search.in_selection = false;
-                app.search.query = bigtext::search::Query {
+                app.search.query = verilume::search::Query {
                     regex: true,
                     case_sensitive: true,
                     ..Default::default()
@@ -4356,7 +4356,7 @@ impl SelfTest {
                     app.search.in_selection,
                     app.search.keep_case,
                 );
-                let leave = |app: &mut BigTextApp| {
+                let leave = |app: &mut VerilumeApp| {
                     let open = (0..app.docs.len()).find(|i| {
                         app.docs[*i].path.as_deref().and_then(|p| p.file_name())
                             == Some(std::ffi::OsStr::new(name))
@@ -4387,7 +4387,7 @@ impl SelfTest {
                 }
                 let settled = doc(app).save_job.is_none();
                 app.search.in_selection = false;
-                app.search.query = bigtext::search::Query {
+                app.search.query = verilume::search::Query {
                     pattern: "the".into(),
                     case_sensitive: false,
                     ..Default::default()
@@ -4483,7 +4483,7 @@ impl SelfTest {
             Box::new(|app, c| {
                 if c.first() {
                     doc(app).select(0, 51);
-                    app.text_op(bigtext::textops::Op::SortAsc);
+                    app.text_op(verilume::textops::Op::SortAsc);
                     return Step::Wait;
                 }
                 if c.mark == 0 {
@@ -4623,7 +4623,7 @@ impl SelfTest {
                 }
                 // The wide file goes back the way it came, and the document the next steps want is the
                 // edited one: a step that ends in a failure leaves no tab behind for them to trip on.
-                fn leave_wide(app: &mut BigTextApp) {
+                fn leave_wide(app: &mut VerilumeApp) {
                     let Some(id) = app
                         .docs
                         .iter()
@@ -4764,7 +4764,7 @@ impl SelfTest {
                 let banner = doc(app).banner.clone();
                 let said = app.notice.as_ref().map(|n| n.text.clone());
                 // Without the time it took, unless a slow machine took a second or more.
-                let saved = format!("Saved {}", bigtext::jobs::human_bytes(disk.len() as u64));
+                let saved = format!("Saved {}", verilume::jobs::human_bytes(disk.len() as u64));
                 let told = said.as_deref().is_some_and(|t| {
                     t == format!("{saved}.") || (t.starts_with(&format!("{saved} in ")) && t.ends_with("s."))
                 });
@@ -5046,7 +5046,7 @@ impl SelfTest {
                 check(
                     crate::app::AUTHOR_LINKS
                         .iter()
-                        .any(|l| l.2.contains("Erkinbek/bigtext")),
+                        .any(|l| l.2.contains("guangzhuwu/Verilume")),
                     "missing repository link",
                 )
             }),
@@ -6161,7 +6161,7 @@ impl SelfTest {
                     0 => {
                         if c.first() {
                             let fixture = "# Contact\n\n\
-                              Write to <ops@bigtext.example> or press@bigtext.example.\n";
+                              Write to <ops@verilume.example> or press@verilume.example.\n";
                             if std::fs::write(c.file(name), fixture).is_err() {
                                 return Step::Fail("the fixture could not be written".into());
                             }
@@ -6186,11 +6186,12 @@ impl SelfTest {
                             }
                             return Step::Wait;
                         }
-                        let bracketed =
-                            links.iter().any(|(_, u)| u == "mailto:ops@bigtext.example");
+                        let bracketed = links
+                            .iter()
+                            .any(|(_, u)| u == "mailto:ops@verilume.example");
                         let bare = links
                             .iter()
-                            .any(|(_, u)| u == "mailto:press@bigtext.example");
+                            .any(|(_, u)| u == "mailto:press@verilume.example");
                         let mut left = Vec::new();
                         if !bracketed {
                             left.push("the email written in brackets");
@@ -6319,9 +6320,9 @@ impl SelfTest {
                 };
                 use crate::view::md_view::link_at;
                 let name = "mirror.md";
-                const FIX: &str = "# Mirror\n\nThe page is www.bigtext.example/dl and \
+                const FIX: &str = "# Mirror\n\nThe page is www.verilume.example/dl and \
                     <www.old.example> is a name, not a place.\n";
-                const WANT: &str = "https://www.bigtext.example/dl";
+                const WANT: &str = "https://www.verilume.example/dl";
                 match c.mark {
                     0 => {
                         if c.first() {
@@ -6681,7 +6682,7 @@ impl SelfTest {
                     app.search.show_filter,
                     app.search.fields,
                 );
-                let leave = |app: &mut BigTextApp| {
+                let leave = |app: &mut VerilumeApp| {
                     let open = (0..app.docs.len()).find(|i| {
                         app.docs[*i].path.as_deref().and_then(|p| p.file_name())
                             == Some(std::ffi::OsStr::new(name))
@@ -7472,7 +7473,7 @@ impl SelfTest {
                 // The panel takes the keys while it is open and the fixture is a tab the later
                 // steps did not ask for, so both go back before this step ends — on its failure
                 // branches too, which are the ones a successor otherwise trips over.
-                fn leave_symbols(app: &mut BigTextApp) {
+                fn leave_symbols(app: &mut VerilumeApp) {
                     if let Some(s) = app.symbols.as_mut() {
                         s.open = false;
                     }
@@ -7718,7 +7719,7 @@ impl SelfTest {
                     app.open_path(c.file("small.log.xz"));
                     return Step::Wait;
                 }
-                let text_of = |app: &BigTextApp, title: &str| {
+                let text_of = |app: &VerilumeApp, title: &str| {
                     app.docs
                         .iter()
                         .find(|d| d.title == title && d.is_ready())
@@ -7957,7 +7958,7 @@ impl SelfTest {
             }),
         );
         s(
-            "a journal a crashed BigText left is offered and puts the edits back",
+            "a journal a crashed Verilume left is offered and puts the edits back",
             Box::new(|app, c| {
                 use crate::app::recovery::{self, Journal};
                 let dir = c.dir.join("recovery");
@@ -7973,10 +7974,10 @@ impl SelfTest {
                             .modified()
                             .ok()
                             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()),
-                        codec: bigtext::encoding::Codec::utf8(),
+                        codec: verilume::encoding::Codec::utf8(),
                         pieces: vec![
-                            (bigtext::text::Buf::Add, 0, 4),
-                            (bigtext::text::Buf::Orig, 0, m.len()),
+                            (verilume::text::Buf::Add, 0, 4),
+                            (verilume::text::Buf::Orig, 0, m.len()),
                         ],
                         add_len: 4,
                         saved: None,
@@ -8039,7 +8040,7 @@ impl SelfTest {
                     return Step::Wait;
                 }
                 let waited = c.waited() > Duration::from_secs(8);
-                let filtered = |app: &mut BigTextApp| {
+                let filtered = |app: &mut VerilumeApp| {
                     doc(app)
                         .filter
                         .as_ref()
@@ -8050,7 +8051,7 @@ impl SelfTest {
                         if !wait_ready(app) {
                             return Step::Wait;
                         }
-                        app.search.query = bigtext::search::Query {
+                        app.search.query = verilume::search::Query {
                             pattern: "DEBUG".into(),
                             case_sensitive: true,
                             ..Default::default()
@@ -8120,7 +8121,7 @@ impl SelfTest {
                         }
                         c.key(Key::Z, CTRL);
                         app.search.show_filter = false;
-                        app.search.query = bigtext::search::Query::default();
+                        app.search.query = verilume::search::Query::default();
                         Step::Next
                     }
                 }
@@ -8139,7 +8140,7 @@ impl SelfTest {
                         if !wait_ready(app) {
                             return Step::Wait;
                         }
-                        app.text_op(bigtext::textops::Op::Upper);
+                        app.text_op(verilume::textops::Op::Upper);
                         c.mark = 1;
                         Step::Wait
                     }
@@ -8183,7 +8184,7 @@ impl SelfTest {
         s(
             "Base64 decode the word at the caret, then encode the result back",
             Box::new(|app, c| {
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 if c.first() {
                     app.open_path(c.file("codec.txt"));
                     return Step::Wait;
@@ -8230,7 +8231,7 @@ impl SelfTest {
         s(
             "a JWT and bytes that are not text are shown, not put in the document",
             Box::new(|app, c| {
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 if c.first() {
                     app.text_result = None;
                     let at = CODEC_TXT.find("eyJzdWI").unwrap_or(0) as u64;
@@ -8317,7 +8318,7 @@ impl SelfTest {
         s(
             "Column editor: numbers on the block's rows, then a column down to the end on disk",
             Box::new(|app, c| {
-                use bigtext::column_edit::ColumnGen;
+                use verilume::column_edit::ColumnGen;
                 let waited = c.waited() > Duration::from_secs(8);
                 match c.mark {
                     0 => {
@@ -8391,7 +8392,7 @@ impl SelfTest {
                     if !wait_ready(app) {
                         return Step::Wait;
                     }
-                    app.text_op(bigtext::textops::Op::CountDuplicates);
+                    app.text_op(verilume::textops::Op::CountDuplicates);
                     c.mark = 1;
                     return Step::Wait;
                 }
@@ -8417,7 +8418,7 @@ impl SelfTest {
         s(
             "Count words opens a table of word frequencies, most frequent first",
             Box::new(|app, c| {
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 let name = "wordfreq.txt";
                 if c.first() {
                     std::fs::write(c.file(name), "The cat, the dog\nthe CAT don't\n").ok();
@@ -8474,7 +8475,7 @@ impl SelfTest {
                         if !wait_ready(app) {
                             return Step::Wait;
                         }
-                        app.text_op(bigtext::textops::Op::Unique);
+                        app.text_op(verilume::textops::Op::Unique);
                         c.mark = 1;
                         Step::Wait
                     }
@@ -8528,7 +8529,9 @@ impl SelfTest {
                         {
                             Ok(ch) => child = Some(ch),
                             Err(e) => {
-                                return Step::Fail(format!("could not start a second BigText: {e}"))
+                                return Step::Fail(format!(
+                                    "could not start a second Verilume: {e}"
+                                ))
                             }
                         }
                         return Step::Wait;
@@ -8701,7 +8704,7 @@ impl SelfTest {
                     if !wait_ready(app) {
                         return Step::Wait;
                     }
-                    let t = |s: &str| bigtext::timestamp::parse(s);
+                    let t = |s: &str| verilume::timestamp::parse(s);
                     app.export_times(
                         t("2024-05-01 10:00:01"),
                         t("10:00:03"),
@@ -8975,8 +8978,8 @@ impl SelfTest {
                 };
                 let a = doc(app).buf.clone();
                 let red = egui::Color32::RED;
-                let marks = |own: &bigtext::text::TextBuf,
-                             other: &bigtext::text::TextBuf,
+                let marks = |own: &verilume::text::TextBuf,
+                             other: &verilume::text::TextBuf,
                              is_a: bool|
                  -> Vec<String> {
                     crate::app::extras::changed_parts(&hunks, own, other, 0..u64::MAX, is_a, red)
@@ -9028,7 +9031,7 @@ impl SelfTest {
                     return Step::Wait;
                 }
                 // A table's dialect is known once it has been shown.
-                let id = |app: &BigTextApp, name: &str| {
+                let id = |app: &VerilumeApp, name: &str| {
                     app.docs
                         .iter()
                         .find(|d| {
@@ -9091,7 +9094,7 @@ impl SelfTest {
                     app.open_path(c.file("only-b.log"));
                     return Step::Wait;
                 }
-                let id = |app: &BigTextApp, name: &str| {
+                let id = |app: &VerilumeApp, name: &str| {
                     app.docs
                         .iter()
                         .find(|d| d.title == name && d.is_ready())
@@ -9130,7 +9133,7 @@ impl SelfTest {
                     .unwrap_or_default();
                 app.only_in = None;
                 let ok = counts
-                    == Some(bigtext::setdiff::Counts {
+                    == Some(verilume::setdiff::Counts {
                         only: 1,
                         common: 50,
                     })
@@ -9305,7 +9308,7 @@ impl SelfTest {
                         app.open_path(c.file("cmp-saved.txt"));
                         return Step::Wait;
                     }
-                    let result = |app: &BigTextApp| {
+                    let result = |app: &VerilumeApp| {
                         let r = app.diff.as_ref()?;
                         let g = r.data.lock().unwrap();
                         g.done.then(|| {
@@ -9368,7 +9371,7 @@ impl SelfTest {
                                         .into(),
                                 );
                             }
-                            let bak = bigtext::save::backup_path_for(&c.file("cmp-saved.txt"));
+                            let bak = verilume::save::backup_path_for(&c.file("cmp-saved.txt"));
                             if !bak.exists() {
                                 return Step::Fail("no .bak after saving".into());
                             }
@@ -9398,7 +9401,7 @@ impl SelfTest {
                     app.open_path(c.file("times-a.log"));
                     return Step::Wait;
                 }
-                let hunks = |app: &BigTextApp| {
+                let hunks = |app: &VerilumeApp| {
                     let r = app.diff.as_ref()?;
                     let g = r.data.lock().unwrap();
                     g.done.then(|| g.hunks.len())
@@ -10290,7 +10293,7 @@ impl SelfTest {
                         &format!("{}:2", c.file("cli.log").display()),
                         |p| p.exists(),
                     );
-                    let find = bigtext::search::Query {
+                    let find = verilume::search::Query {
                         pattern: "10:0".into(),
                         case_sensitive: true,
                         ..Default::default()
@@ -10375,7 +10378,7 @@ impl SelfTest {
                 if c.first() {
                     let id = doc(app).id;
                     let spec = crate::app::ops::WriteSpec::Transcode {
-                        enc: bigtext::encoding::Encoding::Utf16Le,
+                        enc: verilume::encoding::Encoding::Utf16Le,
                         bom: true,
                         eol: None,
                     };
@@ -10400,7 +10403,7 @@ impl SelfTest {
                 let bytes = std::fs::read(&target).unwrap_or_default();
                 let t = text(app);
                 check(
-                    enc == bigtext::encoding::Encoding::Utf16Le
+                    enc == verilume::encoding::Encoding::Utf16Le
                         && bytes.starts_with(&[0xFF, 0xFE, b'2', 0])
                         && t.starts_with("\u{feff}2024-05-01 10:00:00 start\n"),
                     format!(
@@ -10429,7 +10432,7 @@ impl SelfTest {
                     c.mark = 1;
                     return Step::Wait;
                 }
-                let found = |app: &mut BigTextApp| {
+                let found = |app: &mut VerilumeApp| {
                     let g = doc(app).gaps.as_ref()?.data.lock().unwrap();
                     Some((
                         g.done,
@@ -10437,7 +10440,7 @@ impl SelfTest {
                         g.gaps.bursts.first().copied(),
                     ))
                 };
-                let drawn = |app: &mut BigTextApp| {
+                let drawn = |app: &mut VerilumeApp| {
                     let m = &doc(app).view.scroll_marks;
                     (m.kinds(), m.rows_with(MARK_QUIET), m.rows_with(MARK_BURST))
                 };
@@ -10517,6 +10520,9 @@ impl SelfTest {
                     app.start_gaps();
                     return Step::Wait;
                 }
+                if band.is_empty() && c.waited() < Duration::from_secs(3) {
+                    return Step::Wait;
+                }
                 app.gaps.min_secs = 30.0;
                 check(
                     gap.is_none() && seam.is_empty() && kinds & MARK_QUIET == 0 && band.len() > 1,
@@ -10531,7 +10537,7 @@ impl SelfTest {
                     app.open_path(c.file("storm.log"));
                     return Step::Wait;
                 }
-                let listed = |app: &mut BigTextApp| {
+                let listed = |app: &mut VerilumeApp| {
                     let g = doc(app).gaps.as_ref()?.data.lock().unwrap();
                     Some((g.done, g.gaps.bursts.len(), g.gaps.gaps.len()))
                 };
@@ -10585,7 +10591,7 @@ impl SelfTest {
         s(
             "log level bar: ERROR lines in the filter, F8 / Shift+F8",
             Box::new(|app, c| {
-                use bigtext::loglevel::{Level, Levels};
+                use verilume::loglevel::{Level, Levels};
                 let line = |n: usize| {
                     LEVELS_LOG
                         .split_inclusive('\n')
@@ -10655,7 +10661,7 @@ impl SelfTest {
         s(
             "filter with ±1 context line: hits and dimmed lines around them",
             Box::new(|app, c| {
-                use bigtext::loglevel::{Level, Levels};
+                use verilume::loglevel::{Level, Levels};
                 let line = |n: usize| {
                     LEVELS_LOG
                         .split_inclusive('\n')
@@ -10725,7 +10731,7 @@ impl SelfTest {
         s(
             "time range: the level bar only between 10:00:02 and 10:00:04",
             Box::new(|app, c| {
-                use bigtext::loglevel::{Level, Levels};
+                use verilume::loglevel::{Level, Levels};
                 let line = |n: usize| {
                     LEVELS_LOG
                         .split_inclusive('\n')
@@ -10765,10 +10771,10 @@ impl SelfTest {
         s(
             "AI: “find all errors” runs the level filter and answers with line links (fake model)",
             {
-                let mut server: Option<bigtext::ai::fake::FakeServer> = None;
+                let mut server: Option<verilume::ai::fake::FakeServer> = None;
                 Box::new(move |app, c| {
                     use crate::app::ai_panel::Entry;
-                    use bigtext::ai::fake::{FakeReply, FakeServer};
+                    use verilume::ai::fake::{FakeReply, FakeServer};
                     if c.first() {
                         let s = match FakeServer::start(vec![
                             FakeReply::openai_tool("levels", r#"{"levels":["error"]}"#),
@@ -10858,16 +10864,25 @@ impl SelfTest {
             },
         );
         s(
-            "AI: the search bar's AI button writes a pattern, BigText checks it, Find All uses it (fake model)",
+            "AI: the search bar's AI button writes a pattern, Verilume checks it, Find All uses \
+             it (fake model)",
             {
-                let mut server: Option<bigtext::ai::fake::FakeServer> = None;
+                let mut server: Option<verilume::ai::fake::FakeServer> = None;
                 Box::new(move |app, c| {
-                    use bigtext::ai::fake::{FakeReply, FakeServer};
+                    use verilume::ai::fake::{FakeReply, FakeServer};
                     if c.first() {
                         let s = match FakeServer::start(vec![
                             // Does not compile: goes back to the model with the error.
-                            FakeReply::openai_text(r#"{"pattern": "(ERROR|\\[error\\]", "regex": true, "ignore_case": false, "whole_word": false, "explanation": "x"}"#),
-                            FakeReply::openai_text(r#"{"pattern": "ERROR|\\[error\\]", "regex": true, "ignore_case": false, "whole_word": false, "explanation": "Error lines in both styles."}"#),
+                            FakeReply::openai_text(concat!(
+                                r#"{"pattern": "(ERROR|\\[error\\]", "regex": true, "#,
+                                r#""ignore_case": false, "whole_word": false, "#,
+                                r#""explanation": "x"}"#
+                            )),
+                            FakeReply::openai_text(concat!(
+                                r#"{"pattern": "ERROR|\\[error\\]", "regex": true, "#,
+                                r#""ignore_case": false, "whole_word": false, "#,
+                                r#""explanation": "Error lines in both styles."}"#
+                            )),
                         ]) {
                             Ok(s) => s,
                             Err(e) => return Step::Fail(e.to_string()),
@@ -10894,10 +10909,16 @@ impl SelfTest {
                         }
                         let fixed = server
                             .as_ref()
-                            .and_then(|s| s.requests().get(1).map(|r| r.body.contains("does not compile")))
+                            .and_then(|s| {
+                                s.requests()
+                                    .get(1)
+                                    .map(|r| r.body.contains("does not compile"))
+                            })
                             .unwrap_or(false);
                         if !fixed {
-                            return Step::Fail("the compile error did not go back to the model".into());
+                            return Step::Fail(
+                                "the compile error did not go back to the model".into(),
+                            );
                         }
                         app.ai_regex_use(true);
                         c.mark = 1;
@@ -10912,10 +10933,14 @@ impl SelfTest {
                     match found {
                         None if c.waited() < Duration::from_secs(5) => Step::Wait,
                         _ => {
-                            let ok = found == Some(2) && app.search.query.regex && !app.ai_regex.open;
+                            let ok =
+                                found == Some(2) && app.search.query.regex && !app.ai_regex.open;
                             app.search.open = false;
                             app.search.show_results = false;
-                            check(ok, format!("Find All {found:?}, query {:?}", app.search.query))
+                            check(
+                                ok,
+                                format!("Find All {found:?}, query {:?}", app.search.query),
+                            )
                         }
                     }
                 })
@@ -10924,11 +10949,11 @@ impl SelfTest {
         s(
             "AI: Explain the selection and the report from bookmarks read only what the user chose (fake model)",
             {
-                let mut server: Option<bigtext::ai::fake::FakeServer> = None;
+                let mut server: Option<verilume::ai::fake::FakeServer> = None;
                 Box::new(move |app, c| {
                     use crate::app::ai_panel::Entry;
-                    use bigtext::ai::fake::{FakeReply, FakeServer};
-                    let answers = |app: &BigTextApp| {
+                    use verilume::ai::fake::{FakeReply, FakeServer};
+                    let answers = |app: &VerilumeApp| {
                         app.ai
                             .entries
                             .iter()
@@ -11011,10 +11036,10 @@ impl SelfTest {
         s(
             "AI: a change waits for Apply, then Replace All makes it and Undo takes it back",
             {
-                let mut server: Option<bigtext::ai::fake::FakeServer> = None;
+                let mut server: Option<verilume::ai::fake::FakeServer> = None;
                 Box::new(move |app, c| {
                     use crate::app::ai_panel::{Entry, State};
-                    use bigtext::ai::fake::{FakeReply, FakeServer};
+                    use verilume::ai::fake::{FakeReply, FakeServer};
                     if c.first() {
                         let s = match FakeServer::start(vec![
                             FakeReply::openai_tool(
@@ -11097,7 +11122,7 @@ impl SelfTest {
                             app.ai.clear();
                             app.ai.cfg = crate::app::ai_settings::AiConfig::default();
                             app.ai.open = false;
-                            app.filter_levels(bigtext::loglevel::Levels::default());
+                            app.filter_levels(verilume::loglevel::Levels::default());
                             check(ok, format!("after Undo: {:?}", text(app)))
                         }
                     }
@@ -11107,7 +11132,7 @@ impl SelfTest {
         s(
             "AI forms: the settings window and the Ask panel open",
             Box::new(|app, c| {
-                use bigtext::ai::keys::{KeyStore, Kind};
+                use verilume::ai::keys::{KeyStore, Kind};
                 fake_ai(app, "http://127.0.0.1:9/v1");
                 // A file of this test's, not the keychain of the computer running it.
                 app.ai.store = KeyStore {
@@ -11139,7 +11164,7 @@ impl SelfTest {
                 app.ai.open = false;
                 app.ai.clear();
                 app.ai.cfg = crate::app::ai_settings::AiConfig::default();
-                app.ai.store = bigtext::ai::keys::KeyStore::for_this_copy();
+                app.ai.store = verilume::ai::keys::KeyStore::for_this_copy();
                 check(!app.ai.settings.open, "the settings window stayed open")
             }),
         );
@@ -11295,7 +11320,7 @@ impl SelfTest {
             "Find All → Top values of a capture group, as a table",
             Box::new(|app, c| {
                 if c.first() {
-                    app.search.query = bigtext::search::Query {
+                    app.search.query = verilume::search::Query {
                         pattern: "request_id=(?P<rid>r-[0-9])".into(),
                         regex: true,
                         case_sensitive: true,
@@ -11381,7 +11406,7 @@ r-2
                     }
                 };
                 // A temporary tab of lines or matches: its text, editable, then closed.
-                let check_tab = |app: &mut BigTextApp, c: &mut Ctx, title: &str, want: &str| {
+                let check_tab = |app: &mut VerilumeApp, c: &mut Ctx, title: &str, want: &str| {
                     let d = doc(app);
                     if !d.title.starts_with(title) || !wait_ready(app) {
                         return Some(late(c, format!("active tab {:?}", doc(app).title)));
@@ -11692,7 +11717,7 @@ r-2
                     app.files.dir = c.file("tree").to_string_lossy().into_owned();
                     app.files.names = "*.log".into();
                     app.files.recursive = true;
-                    app.search.query = bigtext::search::Query {
+                    app.search.query = verilume::search::Query {
                         pattern: "NEEDLE".into(),
                         case_sensitive: true,
                         ..Default::default()
@@ -11762,7 +11787,7 @@ r-2
             "find in files: a name kept out is a folder not entered, and a rule that fits nothing says so",
             Box::new(|app, c| {
                 let root = c.file("except");
-                let listed = |app: &mut BigTextApp| -> (Vec<String>, usize, Vec<String>) {
+                let listed = |app: &mut VerilumeApp| -> (Vec<String>, usize, Vec<String>) {
                     let Some(r) = app.files.results.as_ref() else {
                         return (Vec::new(), 0, Vec::new());
                     };
@@ -11797,7 +11822,7 @@ r-2
                         app.files.names = "*.log".into();
                         app.files.except = "vendor".into();
                         app.files.recursive = true;
-                        app.search.query = bigtext::search::Query {
+                        app.search.query = verilume::search::Query {
                             pattern: "NEEDLE".into(),
                             case_sensitive: true,
                             ..Default::default()
@@ -11854,7 +11879,7 @@ r-2
                     app.open_folder(tree.clone());
                     return Step::Wait;
                 }
-                let rect = |app: &mut BigTextApp, p: &Path| {
+                let rect = |app: &mut VerilumeApp, p: &Path| {
                     app.folder
                         .drawn
                         .iter()
@@ -11944,7 +11969,7 @@ r-2
                 let late = c.waited() > Duration::from_secs(5);
                 // The folder's own rows: its sub-folder's row stays above the files in every
                 // order, so only the two files move.
-                let top = |app: &BigTextApp| -> Vec<String> {
+                let top = |app: &VerilumeApp| -> Vec<String> {
                     app.folder
                         .drawn
                         .iter()
@@ -12047,10 +12072,10 @@ r-2
                 let root = c.file("project");
                 let (a, b) = (root.join("one.txt"), root.join("two.txt"));
                 let work = root.join(format!("work.{EXTENSION}"));
-                let open = |app: &BigTextApp, p: &Path| {
+                let open = |app: &VerilumeApp, p: &Path| {
                     app.docs.iter().any(|d| d.path.as_deref() == Some(p))
                 };
-                let ready = |app: &BigTextApp, p: &Path| {
+                let ready = |app: &VerilumeApp, p: &Path| {
                     app.docs
                         .iter()
                         .any(|d| d.path.as_deref() == Some(p) && d.is_ready())
@@ -12058,7 +12083,7 @@ r-2
                 // Back the way the step found the window: its files closed, no folder of the run in
                 // the side bar, no project named in its title. Steps after this one inherit an app
                 // they do not have to guess about.
-                let leave = |app: &mut BigTextApp| {
+                let leave = |app: &mut VerilumeApp| {
                     for p in [&a, &b] {
                         let ids: Vec<u64> = app
                             .docs
@@ -12181,12 +12206,12 @@ r-2
                 let root = c.file("argproj");
                 let a = root.join("a.txt");
                 let work = root.join(format!("work.{EXTENSION}"));
-                let open = |app: &BigTextApp, p: &Path| {
+                let open = |app: &VerilumeApp, p: &Path| {
                     app.docs.iter().any(|d| d.path.as_deref() == Some(p))
                 };
                 // Back the way the step found the window, so that no tab, folder or project name of
                 // the run is left for the steps that come after it.
-                let leave = |app: &mut BigTextApp| {
+                let leave = |app: &mut VerilumeApp| {
                     let ids: Vec<u64> = app
                         .docs
                         .iter()
@@ -12276,7 +12301,7 @@ r-2
                 let moved = dest.join("note.txt");
                 let copy = root.join("in 2");
                 let late = c.waited() > Duration::from_secs(20);
-                let rect = |app: &BigTextApp, p: &Path| {
+                let rect = |app: &VerilumeApp, p: &Path| {
                     app.folder
                         .drawn
                         .iter()
@@ -12405,7 +12430,7 @@ r-2
                 let cut = dest.join("a 2.txt");
                 let inb = dest.join("b.log");
                 let late = c.waited() > Duration::from_secs(20);
-                let rect = |app: &BigTextApp, p: &Path| {
+                let rect = |app: &VerilumeApp, p: &Path| {
                     app.folder
                         .drawn
                         .iter()
@@ -12559,7 +12584,7 @@ r-2
                 let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
                 let late = c.waited() > Duration::from_secs(25);
                 // The list is a table of rows, so a file is named by the row it landed on.
-                let row = |app: &BigTextApp, p: &Path| {
+                let row = |app: &VerilumeApp, p: &Path| {
                     app.repl
                         .plan
                         .as_ref()
@@ -12576,9 +12601,9 @@ r-2
                             return Step::Fail("could not write the fixture".into());
                         }
                         app.open_replace_in_files();
-                        app.repl.dir = bigtext::file::display_path(&root);
+                        app.repl.dir = verilume::file::display_path(&root);
                         app.repl.names = "*.log".into();
-                        app.search.query = bigtext::search::Query {
+                        app.search.query = verilume::search::Query {
                             pattern: "old".into(),
                             case_sensitive: true,
                             ..Default::default()
@@ -12658,7 +12683,7 @@ r-2
                             };
                         }
                         doc(app).insert_text(" and mine");
-                        app.search.query = bigtext::search::Query {
+                        app.search.query = verilume::search::Query {
                             pattern: "new".into(),
                             case_sensitive: true,
                             ..Default::default()
@@ -12734,7 +12759,7 @@ r-2
         s(
             "compare folders lists the names two folders disagree about and copies one across",
             Box::new(|app, c| {
-                use bigtext::folder_diff::Kind;
+                use verilume::folder_diff::Kind;
                 let root = c.file("fcmp");
                 let one = root.join("one");
                 let two = root.join("two");
@@ -12760,8 +12785,8 @@ r-2
                             return Step::Fail("could not write the fixture".into());
                         }
                         app.open_folder_compare();
-                        app.cmp.a = bigtext::file::display_path(&one);
-                        app.cmp.b = bigtext::file::display_path(&two);
+                        app.cmp.a = verilume::file::display_path(&one);
+                        app.cmp.b = verilume::file::display_path(&two);
                         app.start_folder_compare();
                         c.mark = 1;
                         Step::Wait
@@ -12848,7 +12873,7 @@ r-2
         s(
             "find duplicate files groups the names of one content and prices what the copies waste",
             Box::new(|app, c| {
-                use bigtext::duplicates::HEAD;
+                use verilume::duplicates::HEAD;
                 let root = c.file("dupes");
                 let late = c.waited() > Duration::from_secs(20);
                 // Two names of one file are a group whose bytes are already there once, which only
@@ -12890,7 +12915,7 @@ r-2
                         app.dupes.names.clear();
                         app.dupes.hidden = false;
                         app.dupes.open = true;
-                        app.dupes.dir = bigtext::file::display_path(&root);
+                        app.dupes.dir = verilume::file::display_path(&root);
                         app.start_duplicates();
                         c.mark = 1;
                         Step::Wait
@@ -13076,7 +13101,7 @@ r-2
                 let root = c.file("wide");
                 let name = |i: usize| format!("photo-{i:05}.jpg");
                 let late = c.waited() > Duration::from_secs(60);
-                let wipe = |app: &mut BigTextApp| {
+                let wipe = |app: &mut VerilumeApp| {
                     let _ = std::fs::remove_dir_all(&root);
                     app.close_folder();
                     app.ren = crate::app::rename_all::RenameUi::default();
@@ -13169,7 +13194,7 @@ r-2
                 let root = c.file("typed");
                 let name = |i: usize| format!("shot-{i:05}.jpg");
                 let late = c.waited() > Duration::from_secs(60);
-                let wipe = |app: &mut BigTextApp| {
+                let wipe = |app: &mut VerilumeApp| {
                     let _ = std::fs::remove_dir_all(&root);
                     app.ren = crate::app::rename_all::RenameUi::default();
                 };
@@ -13278,7 +13303,7 @@ r-2
                             .is_some_and(|r| r.from == root.join("photo 1-x.jpg"));
                         let said = app.test_error();
                         let busy = app.ren.busy;
-                        let wipe = |app: &mut BigTextApp| {
+                        let wipe = |app: &mut VerilumeApp| {
                             let _ = std::fs::remove_dir_all(&root);
                             if let Some(id) = app.active_doc().map(|d| d.id) {
                                 app.close_tab(id, true);
@@ -13364,7 +13389,7 @@ r-2
                             && app.ren.left_out(&root.join("docs-x").join("inner.md"));
                         let said = app.test_error();
                         let busy = app.ren.busy;
-                        let wipe = |app: &mut BigTextApp| {
+                        let wipe = |app: &mut VerilumeApp| {
                             let _ = std::fs::remove_dir_all(&root);
                             app.close_folder();
                             app.ren = crate::app::rename_all::RenameUi::default();
@@ -13400,7 +13425,7 @@ r-2
                 use crate::app::i18n::{tr, trf};
                 let root = c.file("many");
                 let late = c.waited() > Duration::from_secs(12);
-                let wipe = |app: &mut BigTextApp, root: &Path| {
+                let wipe = |app: &mut VerilumeApp, root: &Path| {
                     let _ = std::fs::remove_dir_all(root);
                     app.close_folder();
                     if let Some(id) = app.active_doc().map(|d| d.id) {
@@ -13548,7 +13573,7 @@ r-2
                         let said = app.test_error();
                         let want = trf(
                             "{name} is not where the batch left it, so nothing was put back.",
-                            &[("name", &bigtext::file::display_path(&out))],
+                            &[("name", &verilume::file::display_path(&out))],
                         );
                         let refused = said.as_deref() == Some(want.as_str());
                         let stood = root.join("notes-x.txt").is_file()
@@ -13572,10 +13597,10 @@ r-2
         s(
             "rename files: a name two files want, one the folder holds, one a folder cannot carry and one that cannot be read are refused without moving anything",
             Box::new(|app, c| {
-                use bigtext::rename::Why;
+                use verilume::rename::Why;
                 let root = c.file("refused");
                 let late = c.waited() > Duration::from_secs(8);
-                let clash = |spec: &mut bigtext::rename::Spec| {
+                let clash = |spec: &mut verilume::rename::Spec| {
                     spec.regex = true;
                     spec.find = "^[ab]".into();
                     spec.with = String::new();
@@ -13739,7 +13764,14 @@ r-2
             use crate::app::file_ops::NameKind;
             let tree = c.file("tree");
             let late = c.waited() > Duration::from_secs(5);
-            let tab_ends = |app: &mut BigTextApp, name: &str| app.active_doc().is_some_and(|d| d.is_ready() && d.path.as_deref().is_some_and(|p| p.ends_with(Path::new("tree").join(name))));
+            let tab_ends = |app: &mut VerilumeApp, name: &str| {
+                app.active_doc().is_some_and(|d| {
+                    d.is_ready()
+                        && d.path
+                            .as_deref()
+                            .is_some_and(|p| p.ends_with(Path::new("tree").join(name)))
+                })
+            };
             match c.mark {
                 0 => {
                     let _ = std::fs::remove_file(tree.join("new.txt"));
@@ -13840,12 +13872,12 @@ r-2
                     const LEN: u64 = 9 << 20;
                     const LINES: u64 = 400;
                     /// Leaves no tab, no folder and no setting behind for the cases that follow.
-                    fn abandon(app: &mut BigTextApp, name: &str, kept: &mut Option<PathBuf>) {
+                    fn abandon(app: &mut VerilumeApp, name: &str, kept: &mut Option<PathBuf>) {
                         if let Some(i) = app.docs.iter().position(|d| d.title == name) {
                             let id = app.docs[i].id;
                             app.close_tab(id, true);
                         }
-                        bigtext::index_cache::set_dir(None);
+                        verilume::index_cache::set_dir(None);
                         if let Some(f) = kept.take() {
                             let _ = std::fs::remove_dir_all(&f);
                         }
@@ -13866,10 +13898,10 @@ r-2
                     if c.first() {
                         kept = Some(
                             std::env::temp_dir()
-                                .join(format!("bigtext-counts-{}", std::process::id())),
+                                .join(format!("verilume-counts-{}", std::process::id())),
                         );
                         let _ = kept.as_ref().map(std::fs::remove_dir_all);
-                        bigtext::index_cache::set_dir(kept.clone());
+                        verilume::index_cache::set_dir(kept.clone());
                         let path = c.file(NAME);
                         let head: String =
                             (0..LINES).map(|i| format!("{i:>7}  value-{i}\n")).collect();
@@ -13974,7 +14006,7 @@ r-2
                             app.close_tab(id, true);
                             // Off again, as it was before the step: no other case runs pointed at a
                             // folder in the temp directory.
-                            bigtext::index_cache::set_dir(None);
+                            verilume::index_cache::set_dir(None);
                             c.mark = 3;
                             Step::Wait
                         }
@@ -14002,7 +14034,7 @@ r-2
                             }
                             w.flush().map_err(|e| e.to_string())?;
                         }
-                        bigtext::remote::serve_for_test(path, true).map_err(|e| e.to_string())
+                        verilume::remote::serve_for_test(path, true).map_err(|e| e.to_string())
                     })();
                     let _ = tx.send(r);
                 });
@@ -14043,7 +14075,14 @@ r-2
             let read = d.buf.source.bytes_read();
             let last = format!("{:<63}\n", format!("line {:07} of the remote file", TOTAL / 64 - 1));
             c.mark = 0;
-            check(end == last.as_bytes() && read <= (1 << 20) + 2 * bigtext::file::REMOTE_BLOCK, format!("{read} bytes read of {TOTAL}; end {:?}", String::from_utf8_lossy(&end)))
+            check(
+                end == last.as_bytes()
+                    && read <= (1 << 20) + 2 * verilume::file::REMOTE_BLOCK,
+                format!(
+                    "{read} bytes read of {TOTAL}; end {:?}",
+                    String::from_utf8_lossy(&end)
+                ),
+            )
             }
         }));
         s(
@@ -14124,7 +14163,7 @@ r-2
                     if std::fs::write(&path, "only whole\nfiles here\n").is_err() {
                         return Step::Fail("could not write the file".into());
                     }
-                    let url = match bigtext::remote::serve_for_test(path, false) {
+                    let url = match verilume::remote::serve_for_test(path, false) {
                         Ok(u) => u,
                         Err(e) => return Step::Skip(format!("no local server: {e}")),
                     };
@@ -14158,11 +14197,11 @@ r-2
             }),
         );
         s("private S3: an s3:// object opens in place, each request signed (a local S3 server checks the signatures)", Box::new({
-            let mut log: Option<bigtext::remote::S3Log> = None;
+            let mut log: Option<verilume::remote::S3Log> = None;
             move |app, c| {
             let body: String = (0..5000).map(|n| format!("line {n:05} of the private S3 object\n")).collect();
             let fail = |e: String| {
-                bigtext::s3::set_config_for_test(None);
+                verilume::s3::set_config_for_test(None);
                 Step::Fail(e)
             };
             if c.first() {
@@ -14175,13 +14214,22 @@ r-2
                     return Step::Fail(format!("could not write the objects: {e}"));
                 }
                 // Made-up keys: the self-test never reads the real ones.
-                let creds = bigtext::s3::Credentials::new("AKIDSELFTEST", "self/test+SECRET", None, "the self-test");
-                let (endpoint, seen) = match bigtext::remote::serve_s3_for_test(root, creds.clone(), "eu-central-1") {
+                let creds = verilume::s3::Credentials::new(
+                    "AKIDSELFTEST",
+                    "self/test+SECRET",
+                    None,
+                    "the self-test",
+                );
+                let (endpoint, seen) = match verilume::remote::serve_s3_for_test(
+                    root,
+                    creds.clone(),
+                    "eu-central-1",
+                ) {
                     Ok(x) => x,
                     Err(e) => return Step::Skip(format!("no local server: {e}")),
                 };
                 log = Some(seen);
-                bigtext::s3::set_config_for_test(Some(bigtext::s3::Config {
+                verilume::s3::set_config_for_test(Some(verilume::s3::Config {
                     creds: Some(creds),
                     endpoint: Some(endpoint),
                     ..Default::default()
@@ -14211,10 +14259,10 @@ r-2
             let signed = seen.contains("Credential=AKIDSELFTEST/")
                 && seen.contains("/us-east-1/s3/aws4_request")
                 && seen.contains("/eu-central-1/s3/aws4_request")
-                && seen.contains(&format!("x-amz-content-sha256: {}", bigtext::s3::EMPTY_SHA256))
+                && seen.contains(&format!("x-amz-content-sha256: {}", verilume::s3::EMPTY_SHA256))
                 && seen.contains("GET /logs/app/2026/app.log HTTP/1.1");
             let secret_shown = seen.contains("self/test+SECRET");
-            let note = crate::app::remote::s3_note(&bigtext::s3::config());
+            let note = crate::app::remote::s3_note(&verilume::s3::config());
             if t != body || !banner || !signed || secret_shown || !note.contains("the self-test") || !note.contains("127.0.0.1") {
                 return fail(format!("text {} of {} bytes, banner {banner}, signed {signed}, secret shown {secret_shown}, note {note:?}", t.len(), body.len()));
             }
@@ -14228,12 +14276,15 @@ r-2
         s("private S3: an object downloads whole in signed parts, and a wrong secret key is named", Box::new(|app, c| {
             use crate::app::remote::How;
             let fail = |e: String| {
-                bigtext::s3::set_config_for_test(None);
+                verilume::s3::set_config_for_test(None);
                 Step::Fail(e)
             };
             if c.first() {
                 // Never the real S3: only the server the step before started.
-                if !bigtext::s3::config().endpoint.is_some_and(|e| e.starts_with("http://127.0.0.1:")) {
+                if !verilume::s3::config()
+                    .endpoint
+                    .is_some_and(|e| e.starts_with("http://127.0.0.1:"))
+                {
                     return fail("the local S3 server is not set up (the step before failed)".into());
                 }
                 if let Some(id) = app.active_doc().filter(|d| d.title == "app.log").map(|d| d.id) {
@@ -14261,9 +14312,14 @@ r-2
                 let id = doc(app).id;
                 app.test_close(id);
                 // The same access key with another secret.
-                let mut cfg = bigtext::s3::config();
-                cfg.creds = Some(bigtext::s3::Credentials::new("AKIDSELFTEST", "not the secret", None, "the self-test's wrong key"));
-                bigtext::s3::set_config_for_test(Some(cfg));
+                let mut cfg = verilume::s3::config();
+                cfg.creds = Some(verilume::s3::Credentials::new(
+                    "AKIDSELFTEST",
+                    "not the secret",
+                    None,
+                    "the self-test's wrong key",
+                ));
+                verilume::s3::set_config_for_test(Some(cfg));
                 if let Err(e) = app.open_remote("s3://logs/app/2026/app.log", How::InPlace) {
                     return fail(e);
                 }
@@ -14278,7 +14334,7 @@ r-2
                 return Step::Wait;
             };
             app.test_dismiss();
-            bigtext::s3::set_config_for_test(None);
+            verilume::s3::set_config_for_test(None);
             c.mark = 0;
             let tab = app.active_doc().is_some_and(|d| d.title == "app.log");
             check(
@@ -14380,7 +14436,7 @@ r-2
                 }
                 #[cfg(feature = "parquet")]
                 {
-                    use bigtext::columnar::Output;
+                    use verilume::columnar::Output;
                     let waited = c.waited();
                     let wait = |what: String| {
                         if waited > Duration::from_secs(STEP_SECS) {
@@ -14507,7 +14563,7 @@ r-2
                         let (id, table, arrow) = (
                             d.id,
                             d.table,
-                            d.columnar == Some(bigtext::columnar::Kind::Arrow),
+                            d.columnar == Some(verilume::columnar::Kind::Arrow),
                         );
                         let t = text(app);
                         if !(table && arrow && t == "id,msg\n1,a\n2,\"b,c\"\n3,\n") {
@@ -14537,7 +14593,7 @@ r-2
         s(
             "right-to-left text: Hebrew and Arabic read in order; the caret and a click land where the letters show",
             Box::new(|app, c| {
-                use bigtext::text::rows;
+                use verilume::text::rows;
                 if c.first() {
                     if let Err(e) = std::fs::write(c.file("bidi.txt"), BIDI_TXT) {
                         return Step::Fail(e.to_string());
@@ -14626,11 +14682,11 @@ r-2
             "right-to-left text: View → Right-to-left text in reading order turns it off and on, and is remembered",
             Box::new(|app, _c| {
                 use crate::app::commands::Cmd;
-                use bigtext::text::{bidi, rows};
+                use verilume::text::{bidi, rows};
                 let Some(ctx) = app.test_ctx() else {
                     return Step::Fail("no context".into());
                 };
-                let probe = |app: &mut BigTextApp| {
+                let probe = |app: &mut VerilumeApp| {
                     let saved = app.test_state_round_trip().bidi;
                     let on = (app.settings.bidi, bidi::enabled(), saved);
                     let d = doc(app);
@@ -14680,7 +14736,7 @@ r-2
                     .and_then(|l| l.split(',').nth(1))
                     .unwrap_or_default()
                     .to_string();
-                let pieces = bigtext::text::bidi::display_pieces(&cell).map(|(p, rtl)| {
+                let pieces = verilume::text::bidi::display_pieces(&cell).map(|(p, rtl)| {
                     (
                         p.iter()
                             .map(|(r, _)| cell[r.clone()].to_string())
@@ -14731,7 +14787,7 @@ r-2
                     crate::app::notify::capture();
                 }
                 doc(app).follow = true;
-                let q = bigtext::search::Query {
+                let q = verilume::search::Query {
                     pattern: "ERROR".into(),
                     regex: false,
                     case_sensitive: true,
@@ -14768,7 +14824,13 @@ r-2
             let sent = crate::app::notify::captured();
             let real = std::env::var_os("BIGTEXT_SELFTEST_NOTIFY").is_some();
             check(
-                a.total == 1 && hits == ["ERROR boom"] && (real || (sent.len() == 1 && sent[0].0 == "BigText: alerts.log" && sent[0].1 == "ERROR boom" && sent[0].2)),
+                a.total == 1
+                    && hits == ["ERROR boom"]
+                    && (real
+                        || (sent.len() == 1
+                            && sent[0].0 == "Verilume: alerts.log"
+                            && sent[0].1 == "ERROR boom"
+                            && sent[0].2)),
                 format!("total {}, hits {hits:?}, sent {sent:?}", a.total),
             )
         }));
@@ -14825,7 +14887,7 @@ r-2
                 if c.first() {
                     use std::io::Write;
                     app.alerts.muted = Some(None);
-                    let rules = bigtext::smart_alerts::Rules {
+                    let rules = verilume::smart_alerts::Rules {
                         surge: Some((2, 1)),
                         new_patterns: Some(true),
                         slow: None,
@@ -14880,7 +14942,11 @@ r-2
             if std::env::var_os("BIGTEXT_SELFTEST_NOTIFY").is_none() {
                 return Step::Skip("BIGTEXT_SELFTEST_NOTIFY is not set".into());
             }
-            let shown = crate::app::notify::show("BigText: alerts.log", "ERROR boom\n(+1 more lines)", true);
+            let shown = crate::app::notify::show(
+                "Verilume: alerts.log",
+                "ERROR boom\n(+1 more lines)",
+                true,
+            );
             check(shown, "the system did not take the notification")
         }));
         s(
@@ -14890,7 +14956,7 @@ r-2
                 if doc(app).alerts.is_none() {
                     return Step::Fail("the smart alerts went with the pattern".into());
                 }
-                let _ = app.set_alert_rules(bigtext::smart_alerts::Rules::default());
+                let _ = app.set_alert_rules(verilume::smart_alerts::Rules::default());
                 app.alerts.muted = None;
                 app.alerts.open = false;
                 let gone = doc(app).alerts.is_none();
@@ -14926,7 +14992,7 @@ r-2
                     .map(|t| (t.name.clone(), t.rows, t.created))
                     .collect();
                 check(
-                    d.dialect == bigtext::sqldump::Dialect::MySql
+                    d.dialect == verilume::sqldump::Dialect::MySql
                         && tables
                             == [
                                 ("customers".to_string(), 3, true),
@@ -14961,7 +15027,7 @@ r-2
         s(
             "SQL dump rows: a table's INSERT values in a grid, named by its CREATE TABLE",
             Box::new(|app, c| {
-                use bigtext::sqldump::rows::Cell;
+                use verilume::sqldump::rows::Cell;
                 if c.first() {
                     app.preview_dump_rows("customers".into());
                     return Step::Wait;
@@ -15082,7 +15148,7 @@ r-2
                         snap,
                         dump,
                         1,
-                        bigtext::sqldump::rows::RowFormat::Jsonl,
+                        verilume::sqldump::rows::RowFormat::Jsonl,
                         path,
                     );
                     return Step::Wait;
@@ -15107,8 +15173,8 @@ r-2
         s(
             "SQLite browse: a database file read as it is stored, past its page limits",
             Box::new(|app, c| {
-                use bigtext::jobs::CancelToken;
-                use bigtext::sqlite::{Db, Format, Value};
+                use verilume::jobs::CancelToken;
+                use verilume::sqlite::{Db, Format, Value};
                 let _ = app;
                 if c.first() {
                     for (n, b) in [
@@ -15148,7 +15214,7 @@ r-2
                         return check(false, bad.join("; "));
                     };
                     let mut csv = Vec::new();
-                    match bigtext::sqlite::write(
+                    match verilume::sqlite::write(
                         &d,
                         t.root,
                         &t.columns,
@@ -15228,7 +15294,7 @@ r-2
                 // never ended, whose row the file does not have and the reader must not show.
                 if let Some(d) = open("wal.sqlite", &mut bad) {
                     let i = d.info();
-                    if !matches!(i.wal, bigtext::sqlite::WalState::Read { .. }) {
+                    if !matches!(i.wal, verilume::sqlite::WalState::Read { .. }) {
                         bad.push(format!("its log was not read: {:?}", i.wal));
                     }
                     let mut got: Vec<String> = Vec::new();
@@ -15376,7 +15442,7 @@ r-2
                         db,
                         o.root,
                         o.columns,
-                        bigtext::sqlite::Format::Jsonl,
+                        verilume::sqlite::Format::Jsonl,
                         path.clone(),
                     );
                     return Step::Wait;
@@ -15426,7 +15492,7 @@ r-2
                     cmd.stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::piped())
                         .stderr(std::process::Stdio::piped());
-                    bigtext::remote::hide_console(&mut cmd);
+                    verilume::remote::hide_console(&mut cmd);
                     let r = crate::app::remote::temp_copy("merged.log").and_then(|(path, file)| {
                         app.follow_process(cmd, "merged (docker)".into(), path, file, "cmd")
                     });
@@ -15457,7 +15523,7 @@ r-2
         s(
             "container and service logs: the picker with a cluster's pods",
             Box::new(|app, c| {
-                use bigtext::logsources::Pod;
+                use verilume::logsources::Pod;
                 if c.first() {
                     let pod = |ns: &str,
                                name: &str,
@@ -15644,7 +15710,7 @@ r-2
                         .sum::<usize>() as u64
                 };
                 if c.first() {
-                    app.search.query = bigtext::search::Query {
+                    app.search.query = verilume::search::Query {
                         pattern: "INFO".into(),
                         case_sensitive: true,
                         ..Default::default()
@@ -15854,7 +15920,7 @@ r-2
         s(
             "the bracket pair at the caret is highlighted; Ctrl+] jumps between them",
             Box::new(|app, c| {
-                use bigtext::brackets::Pair;
+                use verilume::brackets::Pair;
                 let close = BRACKETS_JSON.trim_end().len() as u64 - 1;
                 let inner = BRACKETS_JSON.find("{\"b").unwrap() as u64;
                 if c.first() {
@@ -15929,7 +15995,7 @@ r-2
                 let Some(ctx) = app.test_ctx() else {
                     return Step::Fail("no context".into());
                 };
-                let top = |app: &mut BigTextApp| doc(app).view.text_rect.map_or(0.0, |r| r.top());
+                let top = |app: &mut VerilumeApp| doc(app).view.text_rect.map_or(0.0, |r| r.top());
                 if c.mark == 0 {
                     before = (top(app), doc(app).view.rows_on_screen);
                     app.settings.show_ws = true;
@@ -16050,7 +16116,8 @@ r-2
             }),
         );
         s(
-            "JSON structure in Russian: the side panel keeps its width (a row wider than the panel made it grow every frame until the text had no room, and BigText closed)",
+            "JSON structure in Russian: the side panel keeps its width (a row wider than the \
+             panel made it grow every frame until the text had no room, and Verilume closed)",
             Box::new(|app, c| {
                 use crate::app::i18n::{set_lang, Lang};
                 if c.first() {
@@ -16406,7 +16473,7 @@ r-2
             "log fields: count a field's values into a table",
             Box::new(|app, c| {
                 if c.first() {
-                    app.count_field_values("user".into(), bigtext::fields::Syntax::Json);
+                    app.count_field_values("user".into(), verilume::fields::Syntax::Json);
                     return Step::Wait;
                 }
                 if c.mark == 1 {
@@ -16512,7 +16579,7 @@ r-2
                 match c.mark {
                     0 => {
                         app.save_log_format();
-                        let known: Vec<String> = bigtext::logformat::custom_formats()
+                        let known: Vec<String> = verilume::logformat::custom_formats()
                             .iter()
                             .map(|f| f.name.clone())
                             .collect();
@@ -16583,7 +16650,7 @@ r-2
                         app.log_formats = Default::default();
                         c.mark = 0;
                         check(
-                            n == 1 && bigtext::logformat::custom_formats().is_empty(),
+                            n == 1 && verilume::logformat::custom_formats().is_empty(),
                             format!("{n} lines ({})", app.search.status),
                         )
                     }
@@ -16678,7 +16745,7 @@ r-2
                 // The marks, the window and the tab are this step's doing, so all three go back on
                 // every exit, the failure branches included: a window left open takes the keys of
                 // every step after it, and marks left on a document change what they read.
-                fn leave_marks(app: &mut BigTextApp) {
+                fn leave_marks(app: &mut VerilumeApp) {
                     app.bookmarks.open = false;
                     if let Some(d) = app.docs.get_mut(app.active) {
                         d.clear_bookmarks();
@@ -16819,7 +16886,7 @@ r-2
                     app.start_compare_logs();
                     return Step::Wait;
                 }
-                use bigtext::log_compare::View;
+                use verilume::log_compare::View;
                 let Some(r) = app.compare_logs.result() else {
                     if let Some(e) = app.compare_logs.error() {
                         return Step::Fail(e.to_string());
@@ -16860,7 +16927,7 @@ r-2
         s(
             "compare logs: a new pattern's row shows its first line in the log after",
             Box::new(|app, _c| {
-                use bigtext::log_compare::View;
+                use verilume::log_compare::View;
                 let Some(row) = app
                     .compare_logs
                     .result()
@@ -16938,7 +17005,7 @@ r-2
                 if !app.save_case_to(&path) {
                     return Step::Fail(format!("{:?}", app.case.error));
                 }
-                let back = bigtext::case::Case::load(&path);
+                let back = verilume::case::Case::load(&path);
                 let ok = back.as_ref().is_ok_and(|k| {
                     k.evidence.len() == 2
                         && k.evidence[1].text
@@ -16985,7 +17052,7 @@ r-2
                     c.mark = 1;
                     return Step::Wait;
                 }
-                use bigtext::case::{EvidenceState, SourceState};
+                use verilume::case::{EvidenceState, SourceState};
                 let Some(r) = app.case.report.clone().filter(|_| !app.case.running()) else {
                     return if c.waited() > Duration::from_secs(10) {
                         Step::Fail(format!(
@@ -17135,7 +17202,7 @@ r-2
                 check(
                     t.traces.len() == 2
                         && t.spans.len() == 5
-                        && t.format == Some(bigtext::trace::Format::Otlp)
+                        && t.format == Some(verilume::trace::Format::Otlp)
                         && big.is_some()
                         && app.traces.selected == big
                         && rows
@@ -17309,9 +17376,19 @@ r-2
                     .collect();
                 let slow = r.slow.first().map(|s| (s.line, s.secs, s.url.clone()));
                 check(
-                f.kind == bigtext::logformat::Kind::Access && r.requests == 180 && r.server_errors == 26 && urls == [("/", 60), ("/api/items", 60), ("/login", 60)] && minutes.len() == 3 && minutes[0] == ("2024-05-01 10:00".into(), 60, 9) && slow == Some((100, 4.25, "/".into())),
-                format!("{:?} {} requests, {} 5xx, urls {urls:?}, minutes {minutes:?}, slowest {slow:?}", f.kind, r.requests, r.server_errors),
-            )
+                    f.kind == verilume::logformat::Kind::Access
+                        && r.requests == 180
+                        && r.server_errors == 26
+                        && urls == [("/", 60), ("/api/items", 60), ("/login", 60)]
+                        && minutes.len() == 3
+                        && minutes[0] == ("2024-05-01 10:00".into(), 60, 9)
+                        && slow == Some((100, 4.25, "/".into())),
+                    format!(
+                        "{:?} {} requests, {} 5xx, urls {urls:?}, minutes {minutes:?}, \
+                         slowest {slow:?}",
+                        f.kind, r.requests, r.server_errors
+                    ),
+                )
             }),
         );
         s(
@@ -17411,7 +17488,7 @@ r-2
         s(
             "check table rows: a short row and text in a number column",
             Box::new(|app, c| {
-                use bigtext::csv_check::Kind;
+                use verilume::csv_check::Kind;
                 if c.first() {
                     return Step::Wait;
                 }
@@ -17577,7 +17654,7 @@ r-2
         s(
             "pivot a table: cities as rows, quantities as columns",
             Box::new(|app, c| {
-                use bigtext::csv_pivot::{Agg, Bucket, PivotSpec};
+                use verilume::csv_pivot::{Agg, Bucket, PivotSpec};
                 if c.first() {
                     app.start_pivot(PivotSpec {
                         rows: 0,
@@ -17619,7 +17696,7 @@ r-2
         s(
             "chart a column: text values counted; a bar opens the conditions for it",
             Box::new(|app, c| {
-                use bigtext::csv_chart::ChartKind;
+                use verilume::csv_chart::ChartKind;
                 if c.first() {
                     app.start_column_chart(0);
                     return Step::Wait;
@@ -17665,7 +17742,7 @@ r-2
             Box::new(|app, c| {
                 const SALES: &str = "city,qty\nTashkent,3\nBukhara,5\nTashkent,7\n";
                 if c.first() {
-                    app.ask_rewrite(bigtext::csv::Rewrite::Derive {
+                    app.ask_rewrite(verilume::csv::Rewrite::Derive {
                         name: "double".into(),
                         expr: "{qty} * 2".into(),
                         names: vec!["city".into(), "qty".into()],
@@ -17706,7 +17783,7 @@ r-2
                     };
                     // The find bar's pattern is a starting point, not an answer, so the step sets its
                     // own query rather than trusting what an earlier step left there.
-                    d.query = bigtext::search::Query {
+                    d.query = verilume::search::Query {
                         pattern: "Tashkent".into(),
                         ..Default::default()
                     };
@@ -17714,8 +17791,9 @@ r-2
                     let (col, query, with) = (d.col, d.query.clone(), d.with.clone());
                     let header = doc(app).table_state.header;
                     let rows = app.preview_rows(header);
-                    let m = bigtext::search::Matcher::new(&query, bigtext::encoding::Codec::utf8())
-                        .expect("a literal pattern");
+                    let m =
+                        verilume::search::Matcher::new(&query, verilume::encoding::Codec::utf8())
+                            .expect("a literal pattern");
                     let cells = crate::app::replace_column::changed_cells(
                         &m,
                         &with,
@@ -17784,9 +17862,9 @@ r-2
                             };
                         }
                         // A column that holds no match says so instead of reporting a change.
-                        app.ask_rewrite(bigtext::csv::Rewrite::ReplaceColumn {
+                        app.ask_rewrite(verilume::csv::Rewrite::ReplaceColumn {
                             col: 0,
-                            query: bigtext::search::Query {
+                            query: verilume::search::Query {
                                 pattern: "Samarkand".into(),
                                 ..Default::default()
                             },
@@ -17813,7 +17891,7 @@ r-2
         s(
             "join two tables by a key into a new table",
             Box::new(|app, c| {
-                let id_of = |app: &BigTextApp, name: &str| {
+                let id_of = |app: &VerilumeApp, name: &str| {
                     app.docs.iter().find(|d| d.title == name).map(|d| d.id)
                 };
                 if c.first() {
@@ -17885,7 +17963,7 @@ r-2
         s(
             "CSV: export the table as Markdown and as an Excel workbook",
             Box::new(|app, c| {
-                use bigtext::table_export::Format;
+                use verilume::table_export::Format;
                 let (md, xlsx) = (c.file("sales.md"), c.file("sales.xlsx"));
                 if c.first() {
                     app.export_table_to(None, Format::Markdown, md.clone());
@@ -17919,7 +17997,7 @@ r-2
         s(
             "CSV: rows meeting several conditions open as a new table",
             Box::new(|app, c| {
-                use bigtext::csv::{Cond, CondOp};
+                use verilume::csv::{Cond, CondOp};
                 if c.first() {
                     app.start_conditions(vec![
                         Cond {
@@ -17986,7 +18064,7 @@ r-2
         s(
             "close tabs to the right, pin a tab, move a tab",
             Box::new(|app, _c| {
-                let title_at = |app: &BigTextApp, i: usize| {
+                let title_at = |app: &VerilumeApp, i: usize| {
                     app.docs.get(i).map(|d| d.title.clone()).unwrap_or_default()
                 };
                 let Some(t1) = app
@@ -18064,7 +18142,7 @@ r-2
             "a session brings back a closed file at its place, pinned, with its filter",
             Box::new(|app, c| {
                 use crate::app::sessions;
-                use bigtext::loglevel::{Level, Levels};
+                use verilume::loglevel::{Level, Levels};
                 let line = |n: usize| {
                     LEVELS_LOG
                         .split_inclusive('\n')
@@ -18127,7 +18205,7 @@ r-2
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
                 let file = c.file("my.settings");
-                let q = bigtext::search::Query {
+                let q = verilume::search::Query {
                     pattern: "TIMEOUT".into(),
                     case_sensitive: true,
                     ..Default::default()
@@ -18474,7 +18552,7 @@ r-2
                     let content_ok = match name {
                         "utf16.txt" => t.contains("Привет UTF-16"),
                         "cp1251.txt" => t.contains("французских"),
-                        "cr-only.txt" => doc(app).buf.codec.nl == bigtext::encoding::NlByte::Cr,
+                        "cr-only.txt" => doc(app).buf.codec.nl == verilume::encoding::NlByte::Cr,
                         _ => true,
                     };
                     check(
@@ -18587,7 +18665,7 @@ r-2
         s(
             "per file: a chosen encoding is remembered until Auto-detect (forget)",
             Box::new(|app, c| {
-                use bigtext::encoding::Encoding;
+                use verilume::encoding::Encoding;
                 if c.first() {
                     app.open_path(c.file("cp1251.txt"));
                     return Step::Wait;
@@ -18639,7 +18717,7 @@ r-2
             "status bar: fields are chosen and kept in the settings; a click sets the line ending",
             Box::new(|app, c| {
                 use crate::app::status_bar::{StatusAct, StatusFields};
-                use bigtext::encoding::LineEnding;
+                use verilume::encoding::LineEnding;
                 if c.first() {
                     app.open_path(c.file("ws.txt"));
                     return Step::Wait;
@@ -18940,7 +19018,7 @@ r-2
                     if !wait_ready(app) {
                         return Step::Wait;
                     }
-                    let widths = |app: &mut BigTextApp| {
+                    let widths = |app: &mut VerilumeApp| {
                         let d = doc(app);
                         layout_rows(&d.buf, 0, 6, wrap_cols(&d.view))
                             .map(|r| r.iter().map(|r| r.end - r.start).collect::<Vec<u64>>())
@@ -18994,7 +19072,7 @@ r-2
                     return Step::Wait;
                 }
                 let pos =
-                    |app: &BigTextApp, name: &str| app.docs.iter().position(|d| d.title == name);
+                    |app: &VerilumeApp, name: &str| app.docs.iter().position(|d| d.title == name);
                 let (Some(ia), Some(ib)) = (pos(app, "step-a.log"), pos(app, "step-b.log")) else {
                     return Step::Fail("logs not open".into());
                 };
@@ -19005,7 +19083,7 @@ r-2
                 {
                     return Step::Wait;
                 }
-                let start = |app: &BigTextApp, i: usize, line: u64| {
+                let start = |app: &VerilumeApp, i: usize, line: u64| {
                     app.docs[i]
                         .buf
                         .line_start(line)
@@ -19165,7 +19243,7 @@ r-2
                 if !wait_ready(app) {
                     return Step::Wait;
                 }
-                let path = |app: &mut BigTextApp| {
+                let path = |app: &mut VerilumeApp| {
                     let d = doc(app);
                     d.json_crumb
                         .as_ref()
@@ -19254,10 +19332,10 @@ r-2
                 if !wait_ready(app) {
                     return Step::Wait;
                 }
-                let line = |app: &mut BigTextApp, n: u64| {
+                let line = |app: &mut VerilumeApp, n: u64| {
                     doc(app).buf.line_start(n).map(|x| x.0).unwrap_or(u64::MAX)
                 };
-                let shown = |app: &mut BigTextApp| {
+                let shown = |app: &mut VerilumeApp| {
                     let d = doc(app);
                     crate::view::text_view::layout_rows_folded(&d.buf, 0, 8, None, &d.view.folds)
                         .map(|r| {
@@ -19352,7 +19430,7 @@ r-2
                 if !wait_ready(app) {
                     return Step::Wait;
                 }
-                let lines = |app: &mut BigTextApp| {
+                let lines = |app: &mut VerilumeApp| {
                     text(app)
                         .lines()
                         .map(|l| l.trim_end().to_string())
@@ -19446,7 +19524,7 @@ r-2
                     // all three go back on every exit, the failure branches included: a document
                     // left open is what the steps after it would then read and draw.
                     fn leave(
-                        app: &mut BigTextApp,
+                        app: &mut VerilumeApp,
                         back: usize,
                         input: RunInput,
                         output: RunOutput,
@@ -19798,7 +19876,7 @@ r-2
                 if !doc(app).is_ready() || !doc(app).hex {
                     return Step::Wait;
                 }
-                let said = |app: &BigTextApp, key: &'static str| {
+                let said = |app: &VerilumeApp, key: &'static str| {
                     app.announcement.as_deref() == Some(crate::app::i18n::tr(key))
                 };
                 if c.mark == 0 {
@@ -20082,8 +20160,8 @@ r-2
         s(
             "macros: F9 gathers the commands run on the text, F10 plays them, and one undo takes the whole run back",
             Box::new(|app, c| {
-                use bigtext::textops::Op;
-                let steps = |app: &mut BigTextApp| app.macro_ui.draft.clone();
+                use verilume::textops::Op;
+                let steps = |app: &mut VerilumeApp| app.macro_ui.draft.clone();
                 if c.first() {
                     std::fs::write(c.file("macro.txt"), "alpha\nbravo\ncharlie\ndelta\n").ok();
                     app.open_path(c.file("macro.txt"));
@@ -20230,7 +20308,7 @@ r-2
         s(
             "macros: a macro kept under a name plays from the list, is replaced by its name and goes when deleted",
             Box::new(|app, c| {
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 if c.first() {
                     std::fs::write(c.file("macro2.txt"), "one\ntwo\nthree\n").ok();
                     app.open_path(c.file("macro2.txt"));
@@ -20477,7 +20555,7 @@ r-2
                 if c.mark == 1 {
                     app.run(&ctx, Cmd::MacroRecord);
                     app.run(&ctx, Cmd::SelectAll);
-                    app.run(&ctx, Cmd::Text(bigtext::textops::Op::Reverse));
+                    app.run(&ctx, Cmd::Text(verilume::textops::Op::Reverse));
                     app.run(&ctx, Cmd::MacroRecord);
                     app.save_macro("Flip");
                     let kept = app.settings.macros.clone();
@@ -20620,13 +20698,13 @@ r-2
             "macros: playing on every tab runs the steps on each file that takes edits, as one undo step per file, and returns to the tab the person was on",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 let names = ["macro-all-a.txt", "macro-all-b.txt", "macro-all-c.txt"];
                 let fixture = "alpha\nbravo\ncharlie\ndelta\n";
                 // The whole document with its lines upside down, which is what the steps of this
                 // macro leave on a file that held the fixture, and what they take back again.
                 let rev = "delta\ncharlie\nbravo\nalpha\n";
-                let id_of = |app: &BigTextApp, name: &str| {
+                let id_of = |app: &VerilumeApp, name: &str| {
                     app.docs
                         .iter()
                         .find(|d| {
@@ -20635,14 +20713,14 @@ r-2
                         })
                         .map(|d| d.id)
                 };
-                let text_of = |app: &mut BigTextApp, name: &str| -> Option<String> {
+                let text_of = |app: &mut VerilumeApp, name: &str| -> Option<String> {
                     let id = id_of(app, name)?;
                     let d = app.docs.iter().find(|d| d.id == id)?;
                     let n = d.buf.len();
                     let b = d.buf.read(0..n).map(|b| b.to_vec()).unwrap_or_default();
                     Some(String::from_utf8_lossy(&b).to_string())
                 };
-                let groups_of = |app: &BigTextApp, name: &str| -> Option<usize> {
+                let groups_of = |app: &VerilumeApp, name: &str| -> Option<usize> {
                     let id = id_of(app, name)?;
                     Some(app.docs.iter().find(|d| d.id == id)?.undo.len())
                 };
@@ -20770,7 +20848,7 @@ r-2
                 let short = "subscriptionId\nsubscription\nsubscription";
                 let long = "subscriptionId\nsubscription\nsubscriptionId";
                 let over = |c: &mut Ctx, secs: u64| c.over(Duration::from_secs(secs));
-                let id_of = |app: &BigTextApp| {
+                let id_of = |app: &VerilumeApp| {
                     app.docs
                         .iter()
                         .find(|d| {
@@ -21713,7 +21791,7 @@ r-2
                     c.mark = 1;
                     return Step::Wait;
                 }
-                let ready = |app: &BigTextApp, name: &str| -> bool {
+                let ready = |app: &VerilumeApp, name: &str| -> bool {
                     app.docs.iter().any(|d| {
                         d.path.as_deref()
                             == Some(c.file(name).as_path())
@@ -21724,7 +21802,7 @@ r-2
                     return Step::Wait;
                 }
                 if c.mark == 1 {
-                    app.search.query = bigtext::search::Query {
+                    app.search.query = verilume::search::Query {
                         pattern: "zygote9".into(),
                         case_sensitive: true,
                         ..Default::default()
@@ -21847,15 +21925,15 @@ r-2
                 let (fa, fb, fc) = ("rc-a.txt", "rc-b.txt", "rc-c.txt");
                 let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
                 // Which tab names this path, if any is open.
-                let tab = |app: &BigTextApp, p: &std::path::Path| -> Option<usize> {
+                let tab = |app: &VerilumeApp, p: &std::path::Path| -> Option<usize> {
                     app.docs
                         .iter()
                         .position(|d| d.path.as_deref() == Some(p))
                 };
-                let open = |app: &BigTextApp, c: &Ctx, n: &str| -> bool {
+                let open = |app: &VerilumeApp, c: &Ctx, n: &str| -> bool {
                     tab(app, c.file(n).as_path()).is_some()
                 };
-                let ready = |app: &BigTextApp, c: &Ctx, n: &str| -> bool {
+                let ready = |app: &VerilumeApp, c: &Ctx, n: &str| -> bool {
                     tab(app, c.file(n).as_path())
                         .is_some_and(|i| app.docs[i].is_ready())
                 };
@@ -22026,7 +22104,7 @@ r-2
                 let fixture = "aaa\n  indented bbb\n  ccc";
                 // A failing mark must still hand the later steps back a screen without this tab,
                 // or they measure their own work on the wrong document.
-                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                let leave = |app: &mut VerilumeApp, p: &std::path::Path| {
                     if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
                         let id = app.docs[i].id;
                         app.close_tab(id, true);
@@ -22167,7 +22245,7 @@ r-2
                 let fixture = "abc\ndef\n";
                 // A failing mark must still hand the later steps back a screen without this tab,
                 // or they measure their own work on the wrong document.
-                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                let leave = |app: &mut VerilumeApp, p: &std::path::Path| {
                     if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
                         let id = app.docs[i].id;
                         app.close_tab(id, true);
@@ -22245,13 +22323,13 @@ r-2
             "text: capitalise words runs the title casing of Multi-Rename over the text",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 let name = "capwords.txt";
                 let fixture = "macOS hello-world\nstraße road";
                 let want = "Macos Hello-World\nStraße Road";
                 // A failing mark must still hand the later steps back a screen without this tab,
                 // or they measure their own work on the wrong document.
-                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                let leave = |app: &mut VerilumeApp, p: &std::path::Path| {
                     if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
                         let id = app.docs[i].id;
                         app.close_tab(id, true);
@@ -22311,13 +22389,13 @@ r-2
             "text: toggle case flips every letter both ways, undo back",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 let name = "togglecase.txt";
                 let fixture = "Hello World";
                 let want = "hELLO wORLD";
                 // A failing mark must still hand the later steps back a screen without this tab,
                 // or they measure their own work on the wrong document.
-                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                let leave = |app: &mut VerilumeApp, p: &std::path::Path| {
                     if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
                         let id = app.docs[i].id;
                         app.close_tab(id, true);
@@ -22377,13 +22455,13 @@ r-2
             "text: renumber lines fills a rising series from the first line's own, undo back",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 let name = "renumber.txt";
                 let fixture = "task 1: a\ntask 1: b\ntask 1: c";
                 let want = "task 1: a\ntask 2: b\ntask 3: c";
                 // A failing mark must still hand the later steps back a screen without this tab,
                 // or they measure their own work on the wrong document.
-                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                let leave = |app: &mut VerilumeApp, p: &std::path::Path| {
                     if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
                         let id = app.docs[i].id;
                         app.close_tab(id, true);
@@ -22443,13 +22521,13 @@ r-2
             "text: dropping blank lines takes empty and spaces-only lines out, undo back",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 let name = "noblanks.txt";
                 let fixture = "a\n\n  \nb";
                 let want = "a\nb";
                 // A failing mark must still hand the later steps back a screen without this tab,
                 // or they measure their own work on the wrong document.
-                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                let leave = |app: &mut VerilumeApp, p: &std::path::Path| {
                     if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
                         let id = app.docs[i].id;
                         app.close_tab(id, true);
@@ -22509,13 +22587,13 @@ r-2
             "text: merging lines puts one space where every break was, undo back",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 let name = "merge.txt";
                 let fixture = "one\n  two\n\nthree";
                 let want = "one   two  three";
                 // A failing mark must still hand the later steps back a screen without this tab,
                 // or they measure their own work on the wrong document.
-                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                let leave = |app: &mut VerilumeApp, p: &std::path::Path| {
                     if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
                         let id = app.docs[i].id;
                         app.close_tab(id, true);
@@ -22575,13 +22653,13 @@ r-2
             "text: sorting lines short to long puts the fewest characters first, undo back",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;
-                use bigtext::textops::Op;
+                use verilume::textops::Op;
                 let name = "sortlen.txt";
                 let fixture = "ccc\na\nbb";
                 let want = "a\nbb\nccc";
                 // A failing mark must still hand the later steps back a screen without this tab,
                 // or they measure their own work on the wrong document.
-                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                let leave = |app: &mut VerilumeApp, p: &std::path::Path| {
                     if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
                         let id = app.docs[i].id;
                         app.close_tab(id, true);
@@ -22729,14 +22807,14 @@ r-2
                 let name = "line-scope.txt";
                 let fixture = "one\ntwo\nthree\nfour\n";
                 let dressed = "one\n> two\n> three\nfour\n";
-                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                let leave = |app: &mut VerilumeApp, p: &std::path::Path| {
                     if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
                         let id = app.docs[i].id;
                         app.close_tab(id, true);
                     }
                     app.affix = Default::default();
                 };
-                let lines_of = |app: &BigTextApp| -> (Vec<String>, Vec<String>) {
+                let lines_of = |app: &VerilumeApp| -> (Vec<String>, Vec<String>) {
                     // The left column of each dialog: both read it through one seam, so a rule kept
                     // in only one of them would show up here as two answers instead of one.
                     (
@@ -22874,14 +22952,14 @@ r-2
                 let cut_back = "alpha\nbravo\ncharlie\n";
                 let swapped = "alpha\ndelta\ncharlie\n";
                 let pasted = "bravoalpha\nbravo\ncharlie\n";
-                let leave = |app: &mut BigTextApp, p: &std::path::Path| {
+                let leave = |app: &mut VerilumeApp, p: &std::path::Path| {
                     if let Some(i) = app.docs.iter().position(|d| d.path.as_deref() == Some(p)) {
                         let id = app.docs[i].id;
                         app.close_tab(id, true);
                     }
                     app.registers = Registers::default();
                 };
-                let cols = |app: &BigTextApp, i: usize| -> (Vec<String>, Vec<String>) {
+                let cols = |app: &VerilumeApp, i: usize| -> (Vec<String>, Vec<String>) {
                     let rows = app.reg_rows(i).unwrap_or_default();
                     (
                         rows.iter().map(|(b, _)| b.clone()).collect(),
@@ -23126,12 +23204,12 @@ r-2
                 let (fa, fb, fc) = ("foo bar foo\n", "one foo\ntwo foo three\n", "foo untouched\n");
                 let (ta, tb) = ("baz bar baz\n", "one baz\ntwo baz three\n");
                 let over = |c: &Ctx, secs: u64| c.over(Duration::from_secs(secs));
-                let at = |app: &BigTextApp, name: &str| -> Option<usize> {
+                let at = |app: &VerilumeApp, name: &str| -> Option<usize> {
                     app.docs.iter().position(|d| {
                         d.path.as_deref().and_then(|p| p.file_name()) == Some(OsStr::new(name))
                     })
                 };
-                let text = |app: &BigTextApp, name: &str| -> Option<String> {
+                let text = |app: &VerilumeApp, name: &str| -> Option<String> {
                     let i = at(app, name)?;
                     let d = &app.docs[i];
                     let n = d.buf.len();
@@ -23147,7 +23225,7 @@ r-2
                     c.mark = 1;
                     return Step::Wait;
                 }
-                let ready = |app: &BigTextApp, name: &str| -> bool {
+                let ready = |app: &VerilumeApp, name: &str| -> bool {
                     at(app, name).is_some_and(|i| app.docs[i].is_ready())
                 };
                 if !(ready(app, na) && ready(app, nb) && ready(app, nc)) {
@@ -23304,7 +23382,7 @@ r-2
                 let grew = 0..14;
                 let replaced = "xxafoo xxafoo\nfoo\n";
                 let over = |c: &mut Ctx, secs: u64| c.over(Duration::from_secs(secs));
-                fn held<'a>(app: &'a BigTextApp, name: &str) -> Option<&'a Document> {
+                fn held<'a>(app: &'a VerilumeApp, name: &str) -> Option<&'a Document> {
                     app.docs.iter().find(|d| {
                         d.path.as_deref().and_then(|p| p.file_name())
                             == Some(std::ffi::OsStr::new(name))
@@ -23312,7 +23390,7 @@ r-2
                 }
                 // The counter beside the find field, the match it numbered, and the block the search
                 // is confined to.
-                let step = |app: &BigTextApp,
+                let step = |app: &VerilumeApp,
                            want: &str,
                            at: (u64, u64),
                            scope: Option<std::ops::Range<u64>>| {
@@ -24683,7 +24761,7 @@ r-2
                     args.push(ledger.to_string_lossy().into_owned());
                     args.push("--in-place".into());
                     let (mut out, mut err) = (Vec::new(), Vec::new());
-                    match bigtext::headless::run(&args, &mut out, &mut err) {
+                    match verilume::headless::run(&args, &mut out, &mut err) {
                         0 => Ok(()),
                         code => Err(format!(
                             "the round of {} files exited {code}: {}",
@@ -24700,7 +24778,10 @@ r-2
 
                 /// Starts a walk and cancels it while the window is still waiting on it, which is the
                 /// one moment the status bar's Cancel has to work at. Answers with the task it cancelled.
-                fn walk_then_cancel(app: &mut BigTextApp, ledgers: Vec<PathBuf>) -> Result<u64, String> {
+                fn walk_then_cancel(
+                    app: &mut VerilumeApp,
+                    ledgers: Vec<PathBuf>,
+                ) -> Result<u64, String> {
                     app.open_reconcile(ledgers);
                     let Some(id) = app.recon.task else {
                         return Err("opening the campaign left no walk to cancel".into());
@@ -24729,7 +24810,7 @@ r-2
                 let (wl, wp) = (wide.join("l.jsonl"), wide.join("p.jsonl"));
                 /// The row of the file the campaign's drift is in, read by name because the rows
                 /// arrive in the order the rounds first named their files.
-                fn drifted(app: &BigTextApp) -> Option<&crate::app::reconcile::Row> {
+                fn drifted(app: &VerilumeApp) -> Option<&crate::app::reconcile::Row> {
                     app.recon
                         .rows
                         .iter()
@@ -25092,7 +25173,7 @@ r-2
                     args.push(ledger.to_string_lossy().into_owned());
                     args.push("--in-place".into());
                     let (mut out, mut err) = (Vec::new(), Vec::new());
-                    match bigtext::headless::run(&args, &mut out, &mut err) {
+                    match verilume::headless::run(&args, &mut out, &mut err) {
                         0 => Ok(()),
                         code => Err(format!(
                             "the round of {} files exited {code}: {}",
@@ -25119,7 +25200,7 @@ r-2
 
                 /// The active tab's text, once its read has landed. A tab that still shows the old bytes
                 /// is a tab the run did not reach, which is the whole of what the re-read binds.
-                fn shown(app: &mut BigTextApp) -> Option<String> {
+                fn shown(app: &mut VerilumeApp) -> Option<String> {
                     let d = doc(app);
                     (!d.reloading && d.is_ready()).then(|| text(app))
                 }
@@ -25135,7 +25216,7 @@ r-2
 
                 /// The words one file's refusal was reported in, which are the engine's rather than the
                 /// window's, and None when the run wrote the file instead of being turned away from it.
-                fn refusal(app: &BigTextApp, i: usize) -> Option<String> {
+                fn refusal(app: &VerilumeApp, i: usize) -> Option<String> {
                     let steps = app.recon.written.as_ref()?.result.as_ref().ok()?;
                     match &steps.get(i)?.did {
                         Did::Refused(why) => Some(why.clone()),
@@ -25151,7 +25232,10 @@ r-2
                 /// files in the order the campaign named them, each with how much of it they took. Fails
                 /// the mark that asked for the other direction, so a step cannot read a stale report as
                 /// its own answer.
-                fn report(app: &BigTextApp, want: Direction) -> Result<(String, Vec<Row>), String> {
+                fn report(
+                    app: &VerilumeApp,
+                    want: Direction,
+                ) -> Result<(String, Vec<Row>), String> {
                     let got = match app.recon.written.as_ref() {
                         Some(got) => got,
                         None => return Err("no campaign run answered".to_string()),
@@ -25324,7 +25408,7 @@ r-2
                             Ok(got) => got,
                             Err(e) => return Step::Fail(e),
                         };
-                        let want = bigtext::repair::CampaignCounts {
+                        let want = verilume::repair::CampaignCounts {
                             settled: 2,
                             nothing: 0,
                             missing: 0,
@@ -25505,7 +25589,7 @@ r-2
                         // The same folder, the same engine: the command line names the file the same way
                         // and counts it the same way, which is the point of keeping the decision there.
                         let (mut out, mut err) = (Vec::new(), Vec::new());
-                        let code = bigtext::headless::run(
+                        let code = verilume::headless::run(
                             &[
                                 "repair".to_string(),
                                 "--revert".to_string(),
@@ -25682,7 +25766,7 @@ r-2
                         if n == 0 || n >= WIDE {
                             return Step::Fail(format!("a run of {WIDE} files reached {n} of them"));
                         }
-                        let want = bigtext::repair::CampaignCounts {
+                        let want = verilume::repair::CampaignCounts {
                             settled: n,
                             nothing: 0,
                             missing: 0,
@@ -25920,13 +26004,13 @@ r-2
                         c.mark_now();
                         Step::Wait
                     };
-                    let row = |app: &BigTextApp, want: &str| -> Option<egui::Rect> {
+                    let row = |app: &VerilumeApp, want: &str| -> Option<egui::Rect> {
                         app.menu_groups
                             .iter()
                             .find(|e| e.label == want)
                             .map(|e| e.rect)
                     };
-                    let labels = |app: &BigTextApp| -> String {
+                    let labels = |app: &VerilumeApp| -> String {
                         app.menu_groups
                             .iter()
                             .map(|e| e.label)
@@ -26217,7 +26301,7 @@ r-2
         SelfTest::build(steps, report, dir, shot_dir)
     }
 
-    /// Screenshot tour for the README and website: `bigtext --screenshots DIR [BIG_FILE]`.
+    /// Screenshot tour for the README and website: `verilume --screenshots DIR [BIG_FILE]`.
     /// Opens a huge file and a few generated demo files, sets up each feature and saves PNGs.
     pub fn tour(shot_dir: PathBuf, big: PathBuf) -> SelfTest {
         use crate::view::highlight::Lang;
@@ -26267,7 +26351,7 @@ r-2
             Box::new(|app, c| {
                 if c.first() {
                     app.settings.show_perf = false;
-                    app.search.query = bigtext::search::Query {
+                    app.search.query = verilume::search::Query {
                         pattern: r"\[ERROR\] id=7777\d\b".into(),
                         regex: true,
                         case_sensitive: true,
@@ -26468,7 +26552,7 @@ r-2
                     return Step::Wait;
                 }
                 let pos =
-                    |app: &BigTextApp, name: &str| app.docs.iter().position(|d| d.title == name);
+                    |app: &VerilumeApp, name: &str| app.docs.iter().position(|d| d.title == name);
                 let (Some(ia), Some(ib)) = (pos(app, "server-a.log"), pos(app, "server-b.log"))
                 else {
                     return Step::Wait;
@@ -26518,7 +26602,7 @@ r-2
         SelfTest::build(steps, report, dir, Some(shot_dir))
     }
 
-    /// Demo recording for the README and the website: `bigtext --demo DIR [BIG_FILE]`. Opens a
+    /// Demo recording for the README and the website: `verilume --demo DIR [BIG_FILE]`. Opens a
     /// huge file, jumps through it, searches it and follows a growing log, with captions, and
     /// writes the frames to DIR/frames for `scripts/make-demo.py` (the GIF and the video).
     pub fn demo(out: PathBuf, big: PathBuf) -> SelfTest {
@@ -26559,7 +26643,7 @@ r-2
             Box::new(|_app, c| {
                 if c.first() {
                     c.recording = true;
-                    c.caption = Some("BigText: a free editor for huge text and log files".into());
+                    c.caption = Some("Verilume: a free editor for huge text and log files".into());
                     c.mark_now();
                 }
                 if held(c, 1800) {
@@ -26576,7 +26660,7 @@ r-2
                     let size = std::fs::metadata(&big).map(|m| m.len()).unwrap_or(0);
                     c.caption = Some(format!(
                         "Opening a {} log file…",
-                        bigtext::jobs::human_bytes(size)
+                        verilume::jobs::human_bytes(size)
                     ));
                     app.open_path(big.clone());
                     return Step::Wait;
@@ -26657,7 +26741,7 @@ r-2
             Box::new(|app, c| {
                 if c.first() {
                     c.caption = Some("Regex search through the whole file".into());
-                    app.search.query = bigtext::search::Query {
+                    app.search.query = verilume::search::Query {
                         pattern: String::new(),
                         regex: true,
                         case_sensitive: true,
@@ -26732,8 +26816,9 @@ r-2
                 if c.first() {
                     c.caption = None;
                     c.card = Some((
-                        "BigText".into(),
-                        "Free and open source · Windows, Linux, macOS\nerkinbek.github.io/bigtext"
+                        "Verilume".into(),
+                        "Free and open source · Windows, Linux, macOS\n\
+                         guangzhuwu.github.io/Verilume"
                             .into(),
                     ));
                     c.mark_now();
@@ -26821,18 +26906,18 @@ r-2
 
     /// Runs the step machinery and books its cost, so a frame can be told apart from the harness
     /// that drove it.
-    pub fn before_frame(&mut self, app: &mut BigTextApp, ctx: &egui::Context) {
+    pub fn before_frame(&mut self, app: &mut VerilumeApp, ctx: &egui::Context) {
         let t0 = Instant::now();
-        self.cpu0 = bigtext::sysinfo::thread_cpu_ms();
+        self.cpu0 = verilume::sysinfo::thread_cpu_ms();
         self.before_frame_inner(app, ctx);
         self.harness_ms = t0.elapsed().as_secs_f32() * 1000.0;
         self.harness_core_ms = self
             .cpu0
-            .and_then(|a| bigtext::sysinfo::thread_cpu_ms().map(|b| b - a))
+            .and_then(|a| verilume::sysinfo::thread_cpu_ms().map(|b| b - a))
             .unwrap_or(0.0);
     }
 
-    fn before_frame_inner(&mut self, app: &mut BigTextApp, ctx: &egui::Context) {
+    fn before_frame_inner(&mut self, app: &mut VerilumeApp, ctx: &egui::Context) {
         ctx.request_repaint();
         if self.finished {
             return;
@@ -26973,7 +27058,7 @@ r-2
         // whether the frame counts or not, so a skipped one cannot hide the next one's cost.
         let app_ms = (frame_ms - std::mem::take(&mut self.harness_ms)).max(0.0);
         let core_ms = std::mem::take(&mut self.cpu0).map(|a| {
-            let spent = bigtext::sysinfo::thread_cpu_ms().unwrap_or(a);
+            let spent = verilume::sysinfo::thread_cpu_ms().unwrap_or(a);
             let harness = std::mem::take(&mut self.harness_core_ms);
             ((spent - a - harness) as f32).max(0.0)
         });
@@ -27101,7 +27186,7 @@ r-2
             .fold(0.0f32, f32::max);
         let mut out = format!(
             concat!(
-                "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped{filtered} ",
+                "Verilume GUI self-test: {pass} passed, {fail} failed, {skip} skipped{filtered} ",
                 "in {secs:.1}s ({patient} steps over {budget} s of wall)\n",
                 "frames: max {max:.2} ms of wall; the app drew at most {app_max:.1} ms of core on ",
                 "{wall_max:.1} ms of wall\n\n"
@@ -27182,7 +27267,8 @@ r-2
         // script needs that without reading anything.
         FAILED.store(fail > 0, std::sync::atomic::Ordering::Relaxed);
         println!(
-            "BigText GUI self-test: {pass} passed, {fail} failed, {skip} skipped{filtered} in {:.1}s",
+            "Verilume GUI self-test: {pass} passed, {fail} failed, {skip} skipped{filtered} \
+             in {:.1}s",
             self.started.elapsed().as_secs_f64()
         );
         // Restore the read-only test file so the directory can be cleaned up.

@@ -4,16 +4,16 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use bigtext::decompress;
-use bigtext::jobs::{CancelToken, Progress};
-use bigtext::pdf::{self, Face};
-use bigtext::print::{self, Layout, Sheet, Vars};
-use bigtext::text::TextBuf;
+use verilume::decompress;
+use verilume::jobs::{CancelToken, Progress};
+use verilume::pdf::{self, Face};
+use verilume::print::{self, Layout, Sheet, Vars};
+use verilume::text::TextBuf;
 
 use super::i18n::{tr, trf};
 use super::shell::{self, ShellAction};
 use super::tasks::{self, TaskOutcome};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// What the sheet is written as: a page of its own, one a browser lays out, or the line stream
 /// `lpr` and `enscript` have always taken.
@@ -94,11 +94,11 @@ fn vars(source: &Path) -> Vars {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
-    let zone = bigtext::sysinfo::local_offset(now / 1000).unwrap_or(0);
+    let zone = verilume::sysinfo::local_offset(now / 1000).unwrap_or(0);
     Vars {
-        file: bigtext::file::display_path(source),
-        date: bigtext::timestamp::wall_text(now, zone, "%F"),
-        time: bigtext::timestamp::wall_text(now, zone, "%R"),
+        file: verilume::file::display_path(source),
+        date: verilume::timestamp::wall_text(now, zone, "%F"),
+        time: verilume::timestamp::wall_text(now, zone, "%R"),
     }
 }
 
@@ -200,7 +200,7 @@ impl PrintUi {
     fn setup(&self, source: &Path) -> Result<Setup, String> {
         let paper = print::paper(&self.paper).ok_or_else(|| {
             trf(
-                "{paper} is not a paper BigText knows.",
+                "{paper} is not a paper Verilume knows.",
                 &[("paper", &self.paper)],
             )
         })?;
@@ -235,7 +235,7 @@ fn failed(e: io::Error, cancel: &CancelToken, target: &Path) -> TaskOutcome {
     if e.kind() == io::ErrorKind::Interrupted || cancel.is_cancelled() {
         TaskOutcome::Cancelled
     } else {
-        TaskOutcome::Failed(bigtext::save::describe(&e, target))
+        TaskOutcome::Failed(verilume::save::describe(&e, target))
     }
 }
 
@@ -272,7 +272,10 @@ fn print_sheet(
             Some(p) => match Face::load(&p) {
                 Ok(f) => Some(f),
                 Err(e) => {
-                    return TaskOutcome::Failed(format!("{}: {e}", bigtext::file::display_path(&p)))
+                    return TaskOutcome::Failed(format!(
+                        "{}: {e}",
+                        verilume::file::display_path(&p)
+                    ))
                 }
             },
             None => {
@@ -390,7 +393,7 @@ fn print_sheet(
         if cancel.is_cancelled() {
             return Ok(None);
         }
-        let file = bigtext::file::display_path(&target);
+        let file = verilume::file::display_path(&target);
         let mut message = if printer {
             trf(
                 "Printed {pages} pages on the default printer.",
@@ -420,7 +423,7 @@ fn print_sheet(
         *message = trf(
             "{file} is there, but the printer refused it: {error}",
             &[
-                ("file", &bigtext::file::display_path(&target)),
+                ("file", &verilume::file::display_path(&target)),
                 ("error", &e.to_string()),
             ],
         );
@@ -428,7 +431,7 @@ fn print_sheet(
     out
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_print(&mut self) {
         if !self.docs.get(self.active).is_some_and(|d| d.is_ready()) {
             return;
@@ -484,7 +487,7 @@ impl BigTextApp {
     fn pick_font(&mut self) {
         let mut dlg = crate::app::native_dialog::file().set_title(tr("Font for the sheet"));
         if let Some(dir) = self.print.font.as_deref().and_then(|p| p.parent()) {
-            dlg = dlg.set_directory(bigtext::file::display_path(dir));
+            dlg = dlg.set_directory(verilume::file::display_path(dir));
         }
         if let Some(p) = dlg.pick_file() {
             self.print.font = Some(p);
@@ -573,7 +576,7 @@ impl BigTextApp {
                         let shown = ui
                             .font
                             .as_deref()
-                            .map(bigtext::file::display_path)
+                            .map(verilume::file::display_path)
                             .unwrap_or_else(|| tr("the system's own").to_string());
                         w.weak(shown);
                         if w.button(tr("Browse…")).clicked() {
@@ -635,10 +638,10 @@ impl BigTextApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bigtext::file::{OpenMode, Source};
-    use bigtext::jobs::{CancelToken, Progress};
     use std::io::Write;
     use std::sync::Arc;
+    use verilume::file::{OpenMode, Source};
+    use verilume::jobs::{CancelToken, Progress};
 
     /// A file as the editor opens one: no window, and reads that wait rather than answer `Pending`.
     fn buf_with(data: &[u8]) -> (tempfile::NamedTempFile, TextBuf) {
@@ -646,14 +649,15 @@ mod tests {
         f.write_all(data).unwrap();
         f.flush().unwrap();
         let src = Arc::new(Source::open(f.path(), OpenMode::Auto).unwrap());
-        let idx = bigtext::index::build_blocking(&src, bigtext::encoding::Codec::utf8());
-        let mut t = TextBuf::new(src, idx, bigtext::encoding::Codec::utf8());
+        let idx = verilume::index::build_blocking(&src, verilume::encoding::Codec::utf8());
+        let mut t = TextBuf::new(src, idx, verilume::encoding::Codec::utf8());
         t.blocking = true;
         (f, t)
     }
 
     fn work_dir(what: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("bigtext-print-{what}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("verilume-print-{what}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

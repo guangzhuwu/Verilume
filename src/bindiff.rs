@@ -1,5 +1,5 @@
 //! Two files compared byte by byte, at the same offsets, as `cmp` does (File → Compare binary
-//! files…, `bigtext-cli diff-bytes`). Streamed a megabyte at a time, so the files can be of any
+//! files…, `verilume-cli diff-bytes`). Streamed a megabyte at a time, so the files can be of any
 //! size; equal stretches are skipped with a block compare.
 //!
 //! The differences come as ranges of offsets. Differing bytes with fewer than [`GAP`] equal
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn files_on_disk_compare_through_their_sources() {
-        let dir = std::env::temp_dir().join(format!("bigtext-bindiff-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("verilume-bindiff-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (pa, pb) = (dir.join("a.bin"), dir.join("b.bin"));
         std::fs::write(&pa, b"\x7FELF\x02\x01\x01\0").unwrap();

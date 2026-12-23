@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=BigText
+Name=Verilume
 GenericName=Text Editor
 Comment=Text editor for huge files (1–50+ GB) that never loads them into memory
-Exec=bigtext %F
-Icon=bigtext
+Exec=verilume %F
+Icon=verilume
 Terminal=false
 Categories=Utility;TextEditor;Development;
 Keywords=log;csv;json;large;editor;viewer;
 MimeType=text/plain;text/csv;text/tab-separated-values;text/x-log;application/json;application/x-ndjson;application/xml;text/xml;text/html;application/sql;application/gzip;application/zstd;
 StartupNotify=true
-StartupWMClass=bigtext
+StartupWMClass=verilume

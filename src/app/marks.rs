@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use egui::{Color32, RichText};
 
-use bigtext::encoding::Codec;
-use bigtext::search::{Matcher, Query};
+use verilume::encoding::Codec;
+use verilume::search::{Matcher, Query};
 
 use super::i18n::tr;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
@@ -53,7 +53,7 @@ pub struct MarksUi {
     cache: Option<(Vec<Mark>, Codec, MarkMatchers)>,
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Adds the search box's pattern (with its options) as a new mark.
     pub(crate) fn add_mark_from_search(&mut self) {
         let q = self.search.query.clone();

@@ -4,12 +4,12 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{self, CancelToken, Progress, Throttle};
-use bigtext::json_check::{self, JsonChecked};
+use verilume::jobs::{self, CancelToken, Progress, Throttle};
+use verilume::json_check::{self, JsonChecked};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Default)]
 pub struct JsonCheckData {
@@ -60,7 +60,7 @@ fn looks_like_lines(d: &super::document::Document) -> bool {
             .all(|l| l.first() == Some(&b'{') && l.last() == Some(&b'}'))
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// Checks the active document (as JSON Lines when `lines`, otherwise as one value; `None`:
     /// as it looks).
     pub(crate) fn check_json(&mut self, lines: Option<bool>) {

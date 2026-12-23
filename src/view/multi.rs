@@ -7,7 +7,7 @@
 
 use egui::{Context, Event, Key};
 
-use bigtext::text::rows;
+use verilume::text::rows;
 
 use crate::app::document::Document;
 use crate::view::text_view::{move_horizontal_from, vertical_target};
@@ -297,7 +297,7 @@ fn move_all(doc: &mut Document, f: impl Fn(&Document, u64, u64) -> (u64, u64)) {
 
 /// The selected texts, top to bottom, one per line.
 fn selected_text(doc: &Document) -> String {
-    let eol = if doc.line_ending == bigtext::encoding::LineEnding::CrLf {
+    let eol = if doc.line_ending == verilume::encoding::LineEnding::CrLf {
         "\r\n"
     } else {
         "\n"
@@ -455,11 +455,11 @@ mod tests {
         let path = dir.path().join("t.txt");
         std::fs::write(&path, text).unwrap();
         let src = std::sync::Arc::new(
-            bigtext::file::Source::open(&path, bigtext::file::OpenMode::Auto).unwrap(),
+            verilume::file::Source::open(&path, verilume::file::OpenMode::Auto).unwrap(),
         );
-        let det = bigtext::encoding::detect(&src.read(0..src.len()).unwrap(), true);
+        let det = verilume::encoding::detect(&src.read(0..src.len()).unwrap(), true);
         let mut d = Document::loading(1, path);
-        d.install(src, det, None, bigtext::jobs::noop_waker());
+        d.install(src, det, None, verilume::jobs::noop_waker());
         (dir, d)
     }
 

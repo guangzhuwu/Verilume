@@ -2,7 +2,7 @@
 //! to a followed log (a growing file, a pipe, a remote `tail -F`, a container's log) that match
 //! one are listed, counted on the tab and in the status bar, and announced with a system
 //! notification and a sound — at most one every ten seconds, the rest counted into the next —
-//! and, when BigText is in the background, its taskbar button flashes. Lines already in the file
+//! and, when Verilume is in the background, its taskbar button flashes. Lines already in the file
 //! when the first pattern is set do not alert. Smart alerts add what no pattern says: a surge of
 //! error lines, a message pattern the log has not had, a slow request. Alerts can be muted for a
 //! while; the lines are still listed.
@@ -11,14 +11,14 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bigtext::jobs::{self, CancelToken};
-use bigtext::search::{Matcher, Query};
-use bigtext::smart_alerts::{Kind, Rules, Signal, Watcher};
-use bigtext::watch::{self, Hit, Scan};
+use verilume::jobs::{self, CancelToken};
+use verilume::search::{Matcher, Query};
+use verilume::smart_alerts::{Kind, Rules, Signal, Watcher};
+use verilume::watch::{self, Hit, Scan};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::{notify, BigTextApp, Msg};
+use super::{notify, Msg, VerilumeApp};
 
 /// Lines kept in a tab's list.
 pub const HITS_KEPT: usize = 500;
@@ -107,7 +107,7 @@ pub struct AlertsUi {
     pub draft: Query,
     pub notify: bool,
     pub sound: bool,
-    /// Notifications and sounds only while BigText is not the active window.
+    /// Notifications and sounds only while Verilume is not the active window.
     pub background_only: bool,
     pub recent: Vec<Query>,
     pub error: Option<String>,
@@ -274,7 +274,7 @@ fn shown(q: &Query) -> String {
     s
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// View → Alerts on new lines…
     pub(crate) fn open_alerts(&mut self) {
         self.alerts.open = true;
@@ -531,9 +531,9 @@ impl BigTextApp {
             body.push_str(&trf("(+{n} more lines)", &[("n", &fmt_count(more))]));
         }
         let title = if pending.len() == 1 {
-            format!("BigText: {}", p.title)
+            format!("Verilume: {}", p.title)
         } else {
-            trf("BigText: {n} tabs", &[("n", &pending.len().to_string())])
+            trf("Verilume: {n} tabs", &[("n", &pending.len().to_string())])
         };
         *ui.target.lock().unwrap() = Some((p.doc, p.offset));
         if ui.notify {
@@ -547,7 +547,7 @@ impl BigTextApp {
         ui.last_notice = Some(Instant::now());
     }
 
-    /// A click on a notification: its tab and line, and BigText to the front.
+    /// A click on a notification: its tab and line, and Verilume to the front.
     pub(super) fn on_alert_clicked(&mut self) {
         let Some((doc, off)) = *self.alerts.target.lock().unwrap() else {
             return;
@@ -634,7 +634,10 @@ impl BigTextApp {
             ui.horizontal(|ui| {
                 ui.checkbox(&mut ui_state.notify, tr("System notification"));
                 ui.checkbox(&mut ui_state.sound, tr("Sound"));
-                ui.checkbox(&mut ui_state.background_only, tr("Only when BigText is in the background"));
+                ui.checkbox(
+                    &mut ui_state.background_only,
+                    tr("Only when Verilume is in the background"),
+                );
             });
             ui.add_space(4.0);
             ui.strong(tr("Smart alerts"));

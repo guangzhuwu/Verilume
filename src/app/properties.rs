@@ -5,13 +5,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bigtext::jobs::{self, human_bytes, CancelToken, Progress};
-use bigtext::stats::{self, Stats};
-use bigtext::timestamp::{self, Stamp};
+use verilume::jobs::{self, human_bytes, CancelToken, Progress};
+use verilume::stats::{self, Stats};
+use verilume::timestamp::{self, Stamp};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 #[derive(Default)]
 pub struct PropsData {
@@ -42,7 +42,7 @@ impl Drop for PropertiesUi {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_properties(&mut self) {
         let Some(d) = self.docs.get(self.active) else {
             return;
@@ -117,7 +117,7 @@ impl BigTextApp {
             .map(|(_, pr)| pr.fraction());
         let mut open = true;
         let (mut goto_line, mut goto_off, mut want_sha, mut copy) = (None, None, false, None);
-        let path = d.path.as_deref().map(bigtext::file::display_path);
+        let path = d.path.as_deref().map(verilume::file::display_path);
         egui::Window::new(trf("Properties of {name}", &[("name", &d.title)]))
             .open(&mut open)
             .collapsible(false)
@@ -134,7 +134,7 @@ impl BigTextApp {
                             ui.end_row();
                         };
                         if let Some(from) = &d.unpacked_from {
-                            let mut v = bigtext::file::display_path(from);
+                            let mut v = verilume::file::display_path(from);
                             if let Some(m) = &d.member {
                                 v.push_str(" › ");
                                 v.push_str(m);
@@ -222,7 +222,7 @@ impl BigTextApp {
                                     }
                                 });
                                 ui.end_row();
-                                if d.buf.codec.enc == bigtext::encoding::Encoding::Utf8 {
+                                if d.buf.codec.enc == verilume::encoding::Encoding::Utf8 {
                                     ui.strong(tr("Not UTF-8"));
                                     ui.horizontal(|ui| {
                                         ui.label(trf(

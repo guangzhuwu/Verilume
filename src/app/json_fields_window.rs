@@ -6,13 +6,13 @@
 
 use std::path::PathBuf;
 
-use bigtext::jobs::{CancelToken, Progress};
-use bigtext::json_fields::{self, Drift, Fields, ShapeDiff};
+use verilume::jobs::{CancelToken, Progress};
+use verilume::json_fields::{self, Drift, Fields, ShapeDiff};
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
 use super::tasks::{self, TaskOutcome};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// One reading of one document, with the shape check answered over it.
 pub struct Reading {
@@ -50,7 +50,7 @@ fn show(x: f64) -> String {
     }
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn start_json_fields(&mut self) {
         let Some(d) = self.docs.get(self.active).filter(|d| d.is_ready()) else {
             return;
@@ -98,7 +98,7 @@ impl BigTextApp {
             .and_then(|d| d.path.as_ref())
             .and_then(|p| p.parent())
         {
-            dlg = dlg.set_directory(bigtext::file::display_path(dir));
+            dlg = dlg.set_directory(verilume::file::display_path(dir));
         }
         let Some(path) = dlg.pick_file() else {
             return;

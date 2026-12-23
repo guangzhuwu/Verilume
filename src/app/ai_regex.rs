@@ -1,5 +1,5 @@
 //! The search bar's AI button: a pattern from a description ("IPv4 addresses", "lines with a
-//! duration over 2 seconds") or from example lines (the selection). The model writes it, BigText
+//! duration over 2 seconds") or from example lines (the selection). The model writes it, Verilume
 //! compiles it (an error goes back to the model, at most twice) and tries it on the examples and
 //! the file's first lines; **Use** puts it in the find field.
 
@@ -8,18 +8,18 @@ use std::sync::{Arc, Mutex};
 use egui::RichText;
 use serde_json::json;
 
-use bigtext::ai::agent::json_object;
-use bigtext::ai::chat::{Message, Request};
-use bigtext::ai::privacy::Redact;
-use bigtext::ai::tools::{check_pattern, Pattern};
-use bigtext::ai::{preset, Provider};
-use bigtext::encoding::Codec;
-use bigtext::jobs::{self, CancelToken};
-use bigtext::search::{Matcher, Query};
+use verilume::ai::agent::json_object;
+use verilume::ai::chat::{Message, Request};
+use verilume::ai::privacy::Redact;
+use verilume::ai::tools::{check_pattern, Pattern};
+use verilume::ai::{preset, Provider};
+use verilume::encoding::Codec;
+use verilume::jobs::{self, CancelToken};
+use verilume::search::{Matcher, Query};
 
 use super::ai_settings::resolve_key;
 use super::i18n::{tr, trf};
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// A pattern the model wrote, checked.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,7 +47,7 @@ pub struct RegexUi {
     confirm: bool,
 }
 
-const SYSTEM: &str = "You write search patterns for BigText, an editor for huge text and log \
+const SYSTEM: &str = "You write search patterns for Verilume, an editor for huge text and log \
 files. Reply with one JSON object only: {\"pattern\": \"…\", \"regex\": true or false, \
 \"ignore_case\": true or false, \"whole_word\": true or false, \"explanation\": \"one short \
 sentence\"}. Prefer plain text (regex false) when it is enough. Regular expressions use Rust \
@@ -127,7 +127,7 @@ pub fn ask(
             tools: &[],
             max_tokens: 4096,
             json: Some(&schema),
-            effort: Some(bigtext::ai::chat::Effort::Low),
+            effort: Some(verilume::ai::chat::Effort::Low),
         };
         let reply = p
             .send(&req, cancel, &mut |_| {})
@@ -180,7 +180,7 @@ pub fn ask(
     Err(tr("The model did not manage a pattern that works.").into())
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn open_ai_regex(&mut self) {
         self.ai_regex.open = true;
         self.ai_regex.focus = true;
@@ -239,7 +239,7 @@ impl BigTextApp {
                         .lines()
                         .filter(|l| !l.trim().is_empty())
                         .take(n)
-                        .map(bigtext::ai::profile::clip)
+                        .map(verilume::ai::profile::clip)
                         .collect()
                 })
                 .unwrap_or_default()
@@ -304,7 +304,9 @@ impl BigTextApp {
                     ui.label(tr("Choose a provider in the AI settings first."));
                     return;
                 };
-                ui.label(tr("Describe what to find; the AI writes the pattern and BigText checks it."));
+                ui.label(tr(
+                    "Describe what to find; the AI writes the pattern and Verilume checks it.",
+                ));
                 let r = ui.add(
                     super::form::line(&mut self.ai_regex.text)
                         .desired_width(f32::INFINITY)
@@ -418,8 +420,8 @@ impl BigTextApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bigtext::ai::fake::{FakeReply, FakeServer};
-    use bigtext::ai::Protocol;
+    use verilume::ai::fake::{FakeReply, FakeServer};
+    use verilume::ai::Protocol;
 
     fn provider(url: &str) -> Provider {
         Provider {

@@ -5,13 +5,13 @@
 //! above / below (Ctrl+Alt+Up/Down) and Split the selection into lines (Alt+Shift+I) work on
 //! the text around the cursors.
 
-use bigtext::jobs::{self, CancelToken};
-use bigtext::search::{self, Matcher, Query};
+use verilume::jobs::{self, CancelToken};
+use verilume::search::{self, Matcher, Query};
 
 use super::document::Document;
 use super::i18n::{tr, trf};
 use super::search_panel::FindJob;
-use super::{BigTextApp, Msg};
+use super::{Msg, VerilumeApp};
 use crate::view::multi;
 
 pub struct CursorFound {
@@ -35,7 +35,7 @@ pub enum Found {
 /// Selections longer than this are not searched for.
 const MAX_SELECTION: u64 = 4096;
 
-impl BigTextApp {
+impl VerilumeApp {
     pub(crate) fn add_next_occurrence(&mut self) {
         let Some(d) = self.docs.get_mut(self.active) else {
             return;

@@ -1,4 +1,4 @@
-# BigText — bajarish ketma-ketligi va arxitektura rejasi
+# Verilume — bajarish ketma-ketligi va arxitektura rejasi
 
 Manba: [prompt.md](prompt.md). Bu hujjat kod yozishdan oldin tuzilgan reja; har bir
 bosqich alohida git commit(lar) bilan yakunlanadi.
@@ -33,7 +33,7 @@ src/
   save.rs             — temp faylga oqim, fsync, atomik almashtirish (Windows: ReplaceFileW), .bak
   watcher.rs          — tashqi o'zgarishlarni kuzatish (fon oqimi)
   main.rs             — CLI, eframe ishga tushirish, --bench-ui
-  app/                — BigTextApp: tablar, menyular, dialoglar, status bar, qidiruv paneli
+  app/                — VerilumeApp: tablar, menyular, dialoglar, status bar, qidiruv paneli
   view/               — maxsus virtual matn ko'rinishi va hex ko'rinish
   bin/gen_testfiles.rs— test fayllar generatori
   bin/bench.rs        — yadro benchmarklari (index, goto, search, replace, xotira)
@@ -74,7 +74,7 @@ src/
    tashqi o'zgarish, mavzu, zoom, wrap, tail rejimi.
 7. **M6 — Yetkazib berish**: GitHub Actions (Win/Linux/macOS), Inno Setup skripti, README (o'lchangan raqamlar bilan).
 
-Har bosqichdan keyin: `cargo test`, `bigtext-bench` test fayllarida, natijalar README'ga.
+Har bosqichdan keyin: `cargo test`, `verilume-bench` test fayllarida, natijalar README'ga.
 
 ## 6. Unumdorlik maqsadlari (o'lchanadi)
 
@@ -102,7 +102,7 @@ Har bosqichdan keyin: `cargo test`, `bigtext-bench` test fayllarida, natijalar R
 | M5/M6 | `fix(app): …`, `docs: …` | chekka holatlar, CI, installer, README |
 | Self-test | `test(gui): …` | 56 ta GUI tekshiruvi (sintetik sichqoncha/klaviatura), topilgan 4 ta xato tuzatildi, About oynasi |
 | Nice-to-have | `feat: bookmarks, split view, …` | xatcho'plar, split view, sintaksis rang berish, oqimli diff, so'nggi fayllar, sessiya |
-| Repo | — | https://github.com/Erkinbek/bigtext (public), CI: Windows/Linux/macOS |
+| Repo | — | https://github.com/guangzhuwu/Verilume (public), CI: Windows/Linux/macOS |
 
 ### Rejadan og'ishlar (o'lchovlar asosida)
 

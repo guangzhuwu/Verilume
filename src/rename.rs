@@ -16,7 +16,7 @@
 //! the earlier rename left rather than the one `plan` was asked about.
 //!
 //! Nothing here asks the user, and only [`plan_on_disk`] and [`settled_on_disk`] look in a folder.
-//! The side bar's Rename files… window and `bigtext-cli rename` both draw what one such asking
+//! The side bar's Rename files… window and `verilume-cli rename` both draw what one such asking
 //! found: the rows with the [`order`] settled beside them, so a name cannot mean one thing in the
 //! preview and another in the script.
 

@@ -3,20 +3,20 @@
 //! such as "Incident 2026-10-28" and opened again later. A session can be kept in a file beside the
 //! folder it works on instead, which is what makes a project a person can carry, version and hand
 //! to someone else: one file says which folder, which files, and how each was being read.
-//! And Edit → Copy file:line, a `path:line` reference that `bigtext path:line` opens at that line.
+//! And Edit → Copy file:line, a `path:line` reference that `verilume path:line` opens at that line.
 
 use std::path::{Path, PathBuf};
 
-use bigtext::file;
-use bigtext::loglevel::Levels;
-use bigtext::search::Query;
+use verilume::file;
+use verilume::loglevel::Levels;
+use verilume::search::Query;
 
 use super::document::Restore;
 use super::extras::{self, TabState};
 use super::folder_tree::{Order, Sort, EXPANDED_MAX};
 use super::i18n::{tr, trf};
 use super::marks::Mark;
-use super::BigTextApp;
+use super::VerilumeApp;
 
 /// A tab's filter, to run again when the session opens.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,7 +84,7 @@ fn safe_name(name: &str) -> String {
         .to_string()
 }
 
-/// A file for a session name, in BigText's own folder.
+/// A file for a session name, in Verilume's own folder.
 fn file_for(name: &str) -> Option<PathBuf> {
     let safe = safe_name(name);
     (!safe.is_empty())
@@ -318,7 +318,7 @@ pub fn parse(text: &str) -> Session {
     s
 }
 
-impl BigTextApp {
+impl VerilumeApp {
     /// The open files (not temporary ones), their state, and the highlights.
     pub(crate) fn current_session(&self) -> Session {
         let mut s = Session {
@@ -466,7 +466,7 @@ impl BigTextApp {
             .terms
             .iter()
             .filter_map(|(q, negated)| {
-                bigtext::search::Matcher::new(q, codec).ok().map(|m| {
+                verilume::search::Matcher::new(q, codec).ok().map(|m| {
                     super::filter_panel::FilterTerm {
                         query: q.clone(),
                         negated: *negated,
@@ -476,12 +476,12 @@ impl BigTextApp {
             })
             .collect();
         let query = match f.levels {
-            Some(lv) => bigtext::loglevel::query(lv),
+            Some(lv) => verilume::loglevel::query(lv),
             None => Some(f.query),
         };
         if let Some(query) = query {
-            if let Ok(m) = bigtext::search::Matcher::new(&query, codec) {
-                let spec = self.with_context(bigtext::filter::FilterSpec {
+            if let Ok(m) = verilume::search::Matcher::new(&query, codec) {
+                let spec = self.with_context(verilume::filter::FilterSpec {
                     invert: f.invert && f.levels.is_none(),
                     ..Default::default()
                 });
@@ -551,7 +551,7 @@ impl BigTextApp {
         // [`is_project_file`]). Without it a file of another program that happens to be named like a
         // session would be read as a list of files to open, and what it holds is nobody's guess.
         if !is_session_text(&text) {
-            self.error = Some(tr("That file is not a BigText session file.").into());
+            self.error = Some(tr("That file is not a Verilume session file.").into());
             return;
         }
         self.apply_session(parse(&text));
@@ -578,7 +578,7 @@ impl BigTextApp {
     fn pick_project_file(&self) -> Option<PathBuf> {
         let mut dlg = super::native_dialog::file()
             .set_title(tr("Open a project"))
-            .add_filter(tr("BigText project"), &[EXTENSION]);
+            .add_filter(tr("Verilume project"), &[EXTENSION]);
         if let Some(dir) = self.folder.root.clone() {
             dlg = dlg.set_directory(dir);
         }
@@ -597,7 +597,7 @@ impl BigTextApp {
         let mut dlg = super::native_dialog::file()
             .set_title(tr("Keep this session in a file"))
             .set_file_name(format!("{}.{EXTENSION}", safe_name(&name)))
-            .add_filter(tr("BigText project"), &[EXTENSION]);
+            .add_filter(tr("Verilume project"), &[EXTENSION]);
         let dir = self.workspace.clone().or_else(|| self.folder.root.clone());
         if let Some(dir) = dir {
             dlg = dlg.set_directory(dir);
@@ -634,7 +634,7 @@ impl BigTextApp {
                 }
             });
         }
-        // A session of the window's own, kept where the work is rather than in BigText's folder.
+        // A session of the window's own, kept where the work is rather than in Verilume's folder.
         ui.separator();
         let (mut opened, mut kept) = (None, None);
         ui.horizontal(|ui| {
@@ -769,7 +769,7 @@ fn in_sessions_dir(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bigtext::loglevel::Level;
+    use verilume::loglevel::Level;
 
     #[test]
     fn round_trip() {
@@ -839,7 +839,7 @@ mod tests {
             active: 1,
             opts: vec![extras::FileOpts {
                 path: PathBuf::from(r"C:\logs\a|b.log"),
-                enc: Some(bigtext::encoding::Encoding::Utf16Be),
+                enc: Some(verilume::encoding::Encoding::Utf16Be),
                 wrap: true,
                 ..Default::default()
             }],
@@ -961,7 +961,7 @@ mod tests {
             // as when it is checked out on that system.
             (&*made.replace('\n', "\r\n"), true),
             ("", false),
-            ("# BigText sessio", false),
+            ("# Verilume sessio", false),
             ("nothing at all\n", false),
             // A name that begins with the header is still one of these; the lines after it may be none.
             ("# BigText session", true),

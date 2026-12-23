@@ -1,5 +1,5 @@
 //! Ends the desktop's launch feedback (the busy cursor) on X11 for a launch that handed its
-//! files to the BigText already running: it maps no window, so without the "remove" message of
+//! files to the Verilume already running: it maps no window, so without the "remove" message of
 //! the startup-notification specification the launcher keeps it going until a timeout (GTK's
 //! is 30 s).
 
