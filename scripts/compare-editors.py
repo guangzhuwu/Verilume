@@ -2,7 +2,7 @@
 all of them, how long each works on the file and how much memory it keeps (Windows only).
 
     python scripts/compare-editors.py [--runs 3] [--sizes 1g,10g] [--out bench/DATE-compare]
-                                      [--only BigText,klogg] [--save-frames DIR]
+                                      [--only Verilume,klogg] [--save-frames DIR]
 
 How it measures (BENCHMARKS.md, "Comparing with other editors"):
 - The test files are testdata/random-lines-1g.txt and -10g.txt with 120 lines of full blocks
@@ -15,11 +15,11 @@ How it measures (BENCHMARKS.md, "Comparing with other editors"):
   windows are kept (a "file too big" message is one).
 - What each editor showed is checked by eye: with --save-frames DIR, its window is captured
   once at that moment with PrintWindow (only that window; it does not work for OpenGL windows
-  such as BigText's, which come out blank).
+  such as Verilume's, which come out blank).
 - This does not time the first screen: that needs a screen recording of each editor, and the
   window captures tried for it were not reliable (blank OpenGL windows, half-painted windows).
 - Editors run with settings of their own (VS Code: a new profile folder; Notepad++: its
-  portable folder; BigText: BIGTEXT_NO_STATE; klogg's settings files are put back after), and
+  portable folder; Verilume: BIGTEXT_NO_STATE; klogg's settings files are put back after), and
   every process is ended after each run.
 """
 
@@ -176,10 +176,10 @@ def editors(work):
     npp = ROOT / "target" / "compare" / "npp" / "notepad++.exe"
     code = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft VS Code" / "Code.exe"
     klogg = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "klogg" / "klogg.exe"
-    big = ROOT / "target" / "release" / "bigtext.exe"
+    verilume = ROOT / "target" / "release" / "verilume.exe"
     vs_data, vs_ext = work / "vscode-data", work / "vscode-ext"
     return {
-        "BigText": (big, lambda f: [str(big), "--new-window", str(f)], {"BIGTEXT_NO_STATE": "1", "BIGTEXT_RECOVERY_DIR": str(work / "bt-recovery")}, None),
+        "Verilume": (verilume, lambda f: [str(verilume), "--new-window", str(f)], {"BIGTEXT_NO_STATE": "1", "BIGTEXT_RECOVERY_DIR": str(work / "vl-recovery")}, None),
         "Notepad++": (npp, lambda f: [str(npp), "-multiInst", "-nosession", "-notabbar", str(f)], {}, None),
         "VS Code": (code, lambda f: [str(code), "--new-window", "--user-data-dir", str(vs_data), "--extensions-dir", str(vs_ext), "--disable-extensions", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", str(f)], {}, str(vs_data)),
         "klogg": (klogg, lambda f: [str(klogg), "-m", str(f)], {}, None),
@@ -190,7 +190,7 @@ def version_of(name, exe):
     try:
         if name == "VS Code":
             return subprocess.run([str(exe.parent / "bin" / "code.cmd"), "--version"], capture_output=True, text=True, timeout=30).stdout.split()[0]
-        if name == "BigText":
+        if name == "Verilume":
             sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
             return f"main {sha}"
         info = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Item '{exe}').VersionInfo.ProductVersion"], capture_output=True, text=True, timeout=30)
@@ -275,7 +275,7 @@ def main():
     SAVE_FRAMES = opt("--save-frames", None)
     out.mkdir(parents=True, exist_ok=True)
     files = make_files(sizes)
-    work = Path(tempfile.mkdtemp(prefix="bigtext-compare-"))
+    work = Path(tempfile.mkdtemp(prefix="verilume-compare-"))
     eds = {k: v for k, v in editors(work).items() if v[0].exists() and (not only or k in only.split(","))}
     klogg_dir = Path(os.environ["APPDATA"]) / "klogg"
     saved = {f: f.read_bytes() for f in klogg_dir.glob("*.ini")} if klogg_dir.exists() else {}

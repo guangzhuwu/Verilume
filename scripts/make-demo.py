@@ -1,14 +1,14 @@
-"""Turns the frames of `bigtext --demo` into the demo animation: docs/img/demo.mp4 for the
+"""Turns the frames of `verilume --demo` into the demo animation: docs/img/demo.mp4 for the
 website and docs/img/demo.gif for the README. Needs ffmpeg on the PATH.
 
     target/release/gen-testfiles --only random-lines-10g.txt
     copy /b testdata\\random-lines-10g.txt+...(five times) testdata\\random-lines-50g.txt
-    target/release/bigtext --demo target/demo testdata/random-lines-50g.txt
+    target/release/verilume --demo target/demo testdata/random-lines-50g.txt
     python scripts/make-demo.py [FRAMES_DIR] [--name NAME] [--out DIR]
 
 The audience demos (DevOps, data, DBA, security; each makes its own sample file):
 
-    target/release/bigtext --demo target/demo --demo-for devops
+    target/release/verilume --demo target/demo --demo-for devops
     python scripts/make-demo.py target/demo/frames-devops --name demo-devops --out target/demo
 
 The frames keep the times they were taken at (frames.ffconcat), so the animation runs at the
@@ -44,7 +44,7 @@ def main() -> None:
         del args[i : i + 2]
     frames = Path(args[0]) if args else ROOT / "target" / "demo" / "frames"
     if not (frames / "frames.ffconcat").exists():
-        sys.exit(f"{frames} has no frames.ffconcat; record them with bigtext --demo first")
+        sys.exit(f"{frames} has no frames.ffconcat; record them with verilume --demo first")
     out.mkdir(parents=True, exist_ok=True)
     mp4, gif = out / f"{name}.mp4", out / f"{name}.gif"
     # Constant 30 fps for players; the text stays sharp at the recorded 1280 px.
