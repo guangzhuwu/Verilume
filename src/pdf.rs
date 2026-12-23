@@ -1997,7 +1997,7 @@ mod tests {
             row
         );
         assert!(face.has('A'), "{}: no Latin at all", name.display());
-        if face.monospaced() {
+        if face.monospaced() && (cell / em - 0.6).abs() < 0.05 {
             // A face that is what `print::fit` assumes gives the page it would have given anyway.
             assert!(
                 (cols as i64 - want_cols as i64).abs() <= 3,

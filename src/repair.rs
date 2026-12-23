@@ -3235,6 +3235,7 @@ pub fn in_place(
                 .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
         file.flush()
             .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+        drop(file);
         if outcome.applied.is_empty() {
             return Ok(outcome);
         }
@@ -4739,8 +4740,8 @@ mod tests {
         }
         let entry = |at: u64, file: &Path, before: &str| {
             format!(
-                "{{\"at\":{at},\"file\":\"{}\",\"line\":1,\"key\":{{\"id\":1}},\"changes\":[{{\"field\":\"q\",\"before\":\"{before}\",\"after\":\"now\",\"added\":false}}]}}\n",
-                file.display()
+                "{{\"at\":{at},\"file\":{},\"line\":1,\"key\":{{\"id\":1}},\"changes\":[{{\"field\":\"q\",\"before\":\"{before}\",\"after\":\"now\",\"added\":false}}]}}\n",
+                name(&file.display().to_string())
             )
         };
         let camp = d.path().join("camp.jsonl");
@@ -4828,8 +4829,8 @@ mod tests {
         let lost = d.path().join("gone").join("z.jsonl");
         let entry = |at: u64, file: &Path, key: u64| {
             format!(
-                "{{\"at\":{at},\"file\":\"{}\",\"line\":1,\"key\":{{\"id\":{key}}},\"changes\":[{{\"field\":\"q\",\"before\":\"was\",\"after\":\"now\",\"added\":false}}]}}\n",
-                file.display()
+                "{{\"at\":{at},\"file\":{},\"line\":1,\"key\":{{\"id\":{key}}},\"changes\":[{{\"field\":\"q\",\"before\":\"was\",\"after\":\"now\",\"added\":false}}]}}\n",
+                name(&file.display().to_string())
             )
         };
         // Read oldest round first, which is the order a person watching the campaign worked in — and the

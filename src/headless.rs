@@ -10116,7 +10116,10 @@ mod tests {
         let (code, out, err) = run_args(&["dupes", &dir]);
         assert_eq!((code, err.as_str()), (0, ""), "{err}");
         assert!(out.contains("1 copy in 1 group, 90 B reclaimable"), "{out}");
-        assert!(out.contains("sub/a2.bin"), "{out}");
+        assert!(
+            out.contains(&format!("sub{}a2.bin", std::path::MAIN_SEPARATOR)),
+            "{out}"
+        );
         // A dot folder is a tree of copies by design, so it is not in the answer until asked for.
         assert!(!out.contains("a3.bin"), "{out}");
         assert_eq!(out.matches("keep").count(), 1, "{out}");
@@ -10227,7 +10230,10 @@ mod tests {
             out.lines()
                 .find(|l| l.starts_with("clash"))
                 .unwrap_or_default(),
-            "clash    src/clash\tfolder → 2 B"
+            format!(
+                "clash    {}\tfolder → 2 B",
+                Path::new("src").join("clash").display()
+            )
         );
         assert!(out.contains("only-a   onlyA.txt\t4 B"), "{out}");
         // A folder one side has is one row for everything under it, not a row per file.
@@ -15366,9 +15372,9 @@ mod tests {
         let (code, out, err) = run_args(&["repair", &m, "--patch-dir", &pd, "--dry-run"]);
         assert_eq!(code, 2, "{out} {err}");
         assert!(
-            err.contains(&format!(
+            err.replace('\\', "/").contains(&format!(
                 "no file of this run answers: {}",
-                here("twop/other.patch.jsonl")
+                here("twop/other.patch.jsonl").replace('\\', "/")
             )),
             "{err}"
         );
@@ -16165,8 +16171,9 @@ mod tests {
         ]);
         assert_eq!(code, 0, "{err}");
         assert_eq!(report.matches(": would repair").count(), 2, "{report}");
-        assert!(report.contains("data/rec.jsonl"), "{report}");
-        assert!(report.contains("data/sub/rec.jsonl"), "{report}");
+        let report_posix = report.replace('\\', "/");
+        assert!(report_posix.contains("data/rec.jsonl"), "{report}");
+        assert!(report_posix.contains("data/sub/rec.jsonl"), "{report}");
         // The hidden folder is not part of `**`, which is the rule a folder listing already keeps, and
         // naming it outright is how a person reaches it anyway.
         assert!(!report.contains(".private"), "{report}");

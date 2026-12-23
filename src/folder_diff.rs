@@ -638,7 +638,7 @@ mod tests {
     fn kinds(r: &Report) -> Vec<(String, Kind)> {
         r.rows
             .iter()
-            .map(|x| (x.rel.to_string_lossy().into_owned(), x.kind))
+            .map(|x| (x.rel.to_string_lossy().replace('\\', "/"), x.kind))
             .collect()
     }
 

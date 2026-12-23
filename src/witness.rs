@@ -466,6 +466,8 @@ mod tests {
     /// Three windows whatever the length, so a fifty gigabyte log is witnessed for the same few
     /// kilobytes as a small one — which is what makes the check affordable before every write.
     #[test]
+    #[cfg(not(windows))]
+    // Windows reserves the 50 GB this extends to, and the runner does not have it to give.
     fn a_giant_file_costs_three_windows() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("huge.log");

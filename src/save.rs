@@ -719,6 +719,25 @@ fn finalize_impl(temp: &Path, target: &Path, backup: bool) -> Result<(), String>
     if backup && bak.exists() {
         let _ = fs::remove_file(&bak);
     }
+    // ReplaceFileW refuses a read-only target, but a forced save is allowed to replace it.
+    // Clear the mark for the swap and put it back on whatever the target becomes.
+    let was_readonly = fs::metadata(target).is_ok_and(|m| m.permissions().readonly());
+    if was_readonly {
+        if let Ok(meta) = fs::metadata(target) {
+            let mut perm = meta.permissions();
+            perm.set_readonly(false);
+            let _ = fs::set_permissions(target, perm);
+        }
+    }
+    let restore_readonly = |p: &Path| {
+        if was_readonly {
+            if let Ok(meta) = fs::metadata(p) {
+                let mut perm = meta.permissions();
+                perm.set_readonly(true);
+                let _ = fs::set_permissions(p, perm);
+            }
+        }
+    };
     let (wt, wr, wb) = (wide(target), wide(temp), wide(&bak));
     let mut last = 0u32;
     for attempt in 0..40 {
@@ -737,6 +756,10 @@ fn finalize_impl(temp: &Path, target: &Path, backup: bool) -> Result<(), String>
             if !backup {
                 let _ = fs::remove_file(&internal_bak);
             }
+            restore_readonly(target);
+            if backup {
+                restore_readonly(&user_bak);
+            }
             return Ok(());
         }
         last = unsafe { GetLastError() };
@@ -753,6 +776,7 @@ fn finalize_impl(temp: &Path, target: &Path, backup: bool) -> Result<(), String>
             _ => break,
         }
     }
+    restore_readonly(target);
     Err(describe(&io::Error::from_raw_os_error(last as i32), target))
 }
 
