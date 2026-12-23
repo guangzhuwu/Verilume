@@ -634,6 +634,7 @@ Network and removable drives (and, on Linux, spinning disks) always use one thre
 | Double / triple click | Select word / line |
 | Click a word (Markdown preview) | Puts the caret on its byte, in a table's cell as in prose |
 | Click an address (Markdown preview) | Opens http, https or mailto; other schemes place the caret |
+| Email address (Markdown preview) | In brackets or on its own it is a link that opens a letter under mailto: |
 | Picture in the file (Markdown preview) | Leaves the words written for it, which stand for the picture and open its address |
 | Find (Markdown preview) | Lights its match on the rendered words; the markup about them stays dark |
 | Find all (Markdown preview) | Lights every hit on the pane's bar, as the source's bar does |

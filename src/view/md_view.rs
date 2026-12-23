@@ -1510,6 +1510,20 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_email_address_is_clickable_where_it_stands_in_the_line() {
+        let links = set("Write to ops@bigtext.example today.", 400.0);
+        assert_eq!(links.len(), 1, "{links:?}");
+        let (rect, url) = &links[0];
+        assert_eq!(url, "mailto:ops@bigtext.example");
+        assert_eq!(
+            link_at(&links, rect.center()).map(|(_, u)| u.as_str()),
+            Some("mailto:ops@bigtext.example")
+        );
+        // The word before the address is not part of its rectangle.
+        assert!(link_at(&links, pos2(rect.min.x - 2.0, rect.center().y)).is_none());
+    }
+
+    #[test]
     fn a_link_broken_over_two_lines_is_clickable_on_both_and_not_in_the_blank_end() {
         let links = set(
             "lead in [a long label that will not fit a narrow pane](https://x.example/a) tail",

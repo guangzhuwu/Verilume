@@ -15,6 +15,13 @@ All notable changes to BigText. Each release on
   read out by its own address instead, which is the only name the file gave it. The release notes
   over the empty document render badges the same way, so a build status there is a name a pointer
   can rest on rather than a gap in the paragraph.
+- **An email address in a Markdown rendering is a link to its mailbox**: a bare web address was
+  already a link, but an address written in brackets as `<ops@example.com>` or simply standing in
+  its sentence stayed plain text, and a reader had to copy it by hand. An email address, and one
+  written with `mailto:`, now takes the link colour on the preview and on the release notes, and a
+  click opens a letter to it with the word beside it left as ordinary text. What is not an address
+  — a name with no host dot, an underscore in the host, a last label that names nothing — stays as
+  it was written.
 - **Escape closes the find from a Markdown rendering, and the rendering keeps the keyboard after
   its bar is pressed**: the source pane answers Escape by taking the find's field away, while the
   rendering asked for nothing, so the key did nothing there at all. A press out on the strip made

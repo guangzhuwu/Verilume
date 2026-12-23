@@ -794,7 +794,8 @@ pub fn parse_notes(md: &str) -> Vec<Block> {
         .collect()
 }
 
-/// Inline Markdown: `**bold**`, `` `code` ``, `[label](url)`, `<url>` and bare URLs.
+/// Inline Markdown: `**bold**`, `` `code` ``, `[label](url)`, `<url>`, bare URLs and the email
+/// addresses written on their own.
 fn inline(s: &str) -> Vec<Span> {
     let mut out = Vec::new();
     let mut text = String::new();
@@ -845,15 +846,12 @@ fn inline(s: &str) -> Vec<Span> {
                 url.to_string(),
             ));
             i += len;
-        } else if let Some(end) = rest
-            .strip_prefix('<')
-            .filter(|r| r.starts_with("https://") || r.starts_with("http://"))
-            .and_then(|r| r.find('>'))
+        } else if let Some((shown, url, len)) =
+            rest.strip_prefix('<').and_then(crate::markdown::angle_link)
         {
             flush(&mut text, &mut out, strong);
-            let url = &rest[1..1 + end];
-            out.push(Span::Link(url.to_string(), url.to_string()));
-            i += end + 2;
+            out.push(Span::Link(shown, url));
+            i += len + 2;
         } else if rest.starts_with("https://") || rest.starts_with("http://") {
             let end = rest
                 .find(|c: char| c.is_whitespace() || matches!(c, ')' | '>' | '<'))
@@ -862,6 +860,18 @@ fn inline(s: &str) -> Vec<Span> {
             flush(&mut text, &mut out, strong);
             out.push(Span::Link(url.to_string(), url.to_string()));
             i += url.len();
+        } else if let Some((mail, len)) = rest
+            .strip_prefix("mailto:")
+            .and_then(crate::markdown::email_at)
+        {
+            flush(&mut text, &mut out, strong);
+            let url = format!("mailto:{mail}");
+            out.push(Span::Link(url.clone(), url));
+            i += 7 + len;
+        } else if let Some((mail, len)) = crate::markdown::email_at(rest) {
+            flush(&mut text, &mut out, strong);
+            out.push(Span::Link(mail.to_string(), format!("mailto:{mail}")));
+            i += len;
         } else {
             let c = rest.chars().next().unwrap_or(' ');
             text.push(c);
@@ -1198,9 +1208,14 @@ mod tests {
 
     #[test]
     fn notes_markdown() {
-        let md = "## Fixes\n\n- **Icon** in `bigtext.exe`, see [the docs](https://x/d \"t\").\n  continued\n  - nested\n\
-                  1. first\n\nSome text\nmore text <https://a/b>.\n\n![shot](https://x/i.png)\n\n\
-                  | Platform | File |\n| --- | :---: |\n| Linux | [`a.tar.gz`](https://x/a) |\n\n```\ncode\n```\nhttps://x/y.";
+        let md = concat!(
+            "## Fixes\n\n- **Icon** in `bigtext.exe`, see [the docs](https://x/d \"t\").\n",
+            "  continued\n  - nested\n1. first\n\nSome text\nmore text <https://a/b>.\n\n",
+            "![shot](https://x/i.png)\n\n",
+            "| Platform | File |\n| --- | :---: |\n| Linux | [`a.tar.gz`](https://x/a) |\n\n",
+            "```\ncode\n```\nhttps://x/y.\n\n",
+            "Write to <ops@x.example> or press@x.example."
+        );
         let t = |s: &str| Span::Text(s.into());
         assert_eq!(
             parse_notes(md),
@@ -1236,6 +1251,14 @@ mod tests {
                 Block::Code("code\n".into()),
                 Block::Paragraph(vec![
                     Span::Link("https://x/y".into(), "https://x/y".into()),
+                    t(".")
+                ]),
+                // An email in the notes opens a letter under `mailto:`, bracketed or written bare.
+                Block::Paragraph(vec![
+                    t("Write to "),
+                    Span::Link("ops@x.example".into(), "mailto:ops@x.example".into()),
+                    t(" or "),
+                    Span::Link("press@x.example".into(), "mailto:press@x.example".into()),
                     t(".")
                 ]),
             ]

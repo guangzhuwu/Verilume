@@ -6139,6 +6139,71 @@ impl SelfTest {
             }),
         );
         s(
+            "Markdown preview: an email written as an address is a link to its mailbox",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                let name = "contact.md";
+                match c.mark {
+                    0 => {
+                        if c.first() {
+                            let fixture = "# Contact\n\n\
+                              Write to <ops@bigtext.example> or press@bigtext.example.\n";
+                            if std::fs::write(c.file(name), fixture).is_err() {
+                                return Step::Fail("the fixture could not be written".into());
+                            }
+                            app.open_path(c.file(name));
+                        }
+                        if !wait_ready(app) {
+                            return Step::Wait;
+                        }
+                        app.run(&ctx, Cmd::MarkdownPreview);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let d = doc(app);
+                        let mode = d.md_mode;
+                        let links = d.view.md_links.clone();
+                        if mode != MdMode::Rendered || links.is_empty() {
+                            if c.waited() > Duration::from_secs(8) {
+                                let l = links.len();
+                                leave_md(app);
+                                return Step::Fail(format!("mode {mode:?} with {l} links"));
+                            }
+                            return Step::Wait;
+                        }
+                        let bracketed =
+                            links.iter().any(|(_, u)| u == "mailto:ops@bigtext.example");
+                        let bare = links
+                            .iter()
+                            .any(|(_, u)| u == "mailto:press@bigtext.example");
+                        let mut left = Vec::new();
+                        if !bracketed {
+                            left.push("the email written in brackets");
+                        }
+                        if !bare {
+                            left.push("the email written on its own");
+                        }
+                        leave_md(app);
+                        check(
+                            left.is_empty(),
+                            format!("the rendering left out {}", left.join(", ")),
+                        )
+                    }
+                    _ if c.waited() > Duration::from_secs(12) => {
+                        let step = c.mark;
+                        leave_md(app);
+                        Step::Fail(format!("step {step} of the email address"))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "Markdown preview: a click in a table's column lands on the words it shows",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

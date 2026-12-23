@@ -363,7 +363,8 @@ impl Run {
 }
 
 /// A line of text into its spans, which is what the reader paints with: `**bold**`, `*italic*`,
-/// `` `code` ``, `[label](url)`, `<url>`, bare URLs, and `\*` for a file's own punctuation.
+/// `` `code` ``, `[label](url)`, `<url>`, bare URLs and the email addresses written on their own,
+/// and `\*` for a file's own punctuation.
 pub fn inline(s: &str) -> Vec<Span> {
     inline_runs(s).into_iter().map(|r| r.span).collect()
 }
@@ -456,17 +457,12 @@ pub fn inline_runs(s: &str) -> Vec<Run> {
                 span: Span::Link(label.replace("**", "").replace('`', ""), url.to_string()),
             });
             i += len;
-        } else if let Some(end) = rest
-            .strip_prefix('<')
-            .filter(|r| r.starts_with("https://") || r.starts_with("http://"))
-            .and_then(|r| r.find('>'))
-        {
+        } else if let Some((shown, url, end)) = rest.strip_prefix('<').and_then(angle_link) {
             flush(&mut text, &mut out, &mut from, i, strong, em);
-            let url = &rest[1..1 + end];
             out.push(Run {
                 at: i + 1,
                 end: i + 1 + end,
-                span: Span::Link(url.to_string(), url.to_string()),
+                span: Span::Link(shown, url),
             });
             i += end + 2;
         } else if rest.starts_with("https://") || rest.starts_with("http://") {
@@ -481,6 +477,23 @@ pub fn inline_runs(s: &str) -> Vec<Run> {
                 span: Span::Link(url.to_string(), url.to_string()),
             });
             i += url.len();
+        } else if let Some((mail, len)) = rest.strip_prefix("mailto:").and_then(email_at) {
+            flush(&mut text, &mut out, &mut from, i, strong, em);
+            let url = format!("mailto:{mail}");
+            out.push(Run {
+                at: i,
+                end: i + 7 + len,
+                span: Span::Link(url.clone(), url),
+            });
+            i += 7 + len;
+        } else if let Some((mail, len)) = email_at(rest) {
+            flush(&mut text, &mut out, &mut from, i, strong, em);
+            out.push(Run {
+                at: i,
+                end: i + len,
+                span: Span::Link(mail.to_string(), format!("mailto:{mail}")),
+            });
+            i += len;
         } else if emphasis(rest, before, !em) {
             flush(&mut text, &mut out, &mut from, i, strong, em);
             em = !em;
@@ -598,6 +611,69 @@ fn link_at(s: &str) -> Option<(&str, &str, usize)> {
         .split_whitespace()
         .next()?;
     Some((&s[1..close], url, close + 2 + url_len + 1))
+}
+
+/// A link written inside a pair of angle brackets, the `<` already taken off: the words it shows,
+/// the address a click hands over, and how many bytes stand before the closing bracket. An email
+/// in brackets shows its own words and opens a letter to them under `mailto:`.
+pub(crate) fn angle_link(s: &str) -> Option<(String, String, usize)> {
+    let end = s.find('>')?;
+    let inner = &s[..end];
+    if inner.contains(char::is_whitespace) {
+        return None;
+    }
+    if inner.starts_with("http://") || inner.starts_with("https://") {
+        return Some((inner.to_string(), inner.to_string(), end));
+    }
+    if let Some((_, len)) = inner.strip_prefix("mailto:").and_then(email_at) {
+        if 7 + len == inner.len() {
+            return Some((inner.to_string(), inner.to_string(), end));
+        }
+    }
+    let (mail, len) = email_at(inner)?;
+    if len != inner.len() {
+        return None;
+    }
+    Some((mail.to_string(), format!("mailto:{mail}"), end))
+}
+
+/// An email address at the start of `s`: the name before `@`, then a host of labels written in
+/// letters, digits and inner hyphens, with at least one dot and a last label that reads as a name
+/// of two or more characters. The name starts on a letter or digit, so a word that merely brushes
+/// past an address stays as it was written. Both scans are capped at what an address may hold, so
+/// a long run of letters with no `@` in it is read in one pass rather than restarted at every byte.
+pub(crate) fn email_at(s: &str) -> Option<(&str, usize)> {
+    if !s.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let local = s
+        .bytes()
+        .take(64)
+        .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
+        .count();
+    if s[..local].ends_with('.') || !s[local..].starts_with('@') {
+        return None;
+    }
+    let mut host = local
+        + 1
+        + s[local + 1..]
+            .bytes()
+            .take(253)
+            .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+            .count();
+    // A full stop that ends the sentence stands after the address rather than in its host.
+    while s[local + 1..host].ends_with('.') {
+        host -= 1;
+    }
+    let domain = &s[local + 1..host];
+    let labels = domain.contains('.')
+        && domain
+            .split('.')
+            .all(|l| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-'));
+    let named = domain.rsplit('.').next().is_some_and(|t| {
+        t.len() >= 2 && (t.bytes().all(|b| b.is_ascii_alphabetic()) || t.starts_with("xn--"))
+    });
+    (labels && named).then_some((&s[..host], host))
 }
 
 #[cfg(test)]
@@ -826,6 +902,67 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_email_address_is_a_link_to_its_own_mailbox() {
+        assert_eq!(
+            inline("write to <ops@bigtext.example> now"),
+            [
+                Span::Text("write to ".into()),
+                Span::Link(
+                    "ops@bigtext.example".into(),
+                    "mailto:ops@bigtext.example".into()
+                ),
+                Span::Text(" now".into()),
+            ]
+        );
+        assert_eq!(
+            inline("reach press@bigtext.example, or mailto:desk@bigtext.example."),
+            [
+                Span::Text("reach ".into()),
+                Span::Link(
+                    "press@bigtext.example".into(),
+                    "mailto:press@bigtext.example".into()
+                ),
+                Span::Text(", or ".into()),
+                Span::Link(
+                    "mailto:desk@bigtext.example".into(),
+                    "mailto:desk@bigtext.example".into()
+                ),
+                Span::Text(".".into()),
+            ]
+        );
+        assert_eq!(
+            inline("<mailto:desk@bigtext.example> and <https://x.example/a>"),
+            [
+                Span::Link(
+                    "mailto:desk@bigtext.example".into(),
+                    "mailto:desk@bigtext.example".into()
+                ),
+                Span::Text(" and ".into()),
+                Span::Link("https://x.example/a".into(), "https://x.example/a".into()),
+            ]
+        );
+        // An address written inside a URL is the URL's own, not a mailbox of its own.
+        assert_eq!(
+            inline("https://user@host.example/x"),
+            [Span::Link(
+                "https://user@host.example/x".into(),
+                "https://user@host.example/x".into()
+            )]
+        );
+        // What is not an address stays words: no host dot, an empty name, an underscore in the
+        // host, a host label opening on a hyphen, and a last label that names nothing.
+        for plain in [
+            "foo@bar",
+            "<@bigtext.example>",
+            "foo@big_text.example",
+            "foo@-bigtext.example",
+            "foo@bigtext.e1",
+        ] {
+            assert_eq!(inline(plain), [Span::Text(plain.into())], "{plain}");
+        }
+    }
+
     /// The bytes a run was read from hold its words and, between them, only the markup the run
     /// says it left out, so walking its own characters over them lands each one on the character
     /// it shows.
@@ -840,6 +977,7 @@ mod tests {
             r#"a ![](/x.png "the title") and ![alt](/y.png "another") b"#,
             "2 * 3 * 4 and snake_case_name and _em_",
             "a lone \\ backslash and `a\\b` stay put",
+            "write <ops@bigtext.example> or press@bigtext.example, or mailto:desk@bigtext.example.",
         ];
         for s in lines {
             let runs = inline_runs(s);
