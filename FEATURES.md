@@ -1675,7 +1675,9 @@ keyboard shortcuts.
   of up to 16 MB; a longer line is handled as 16 MB pieces. The cut falls on a character boundary
   rather than through a letter, and the pieces are the line byte for byte, with each one's offset
   where the previous one stopped.
-- Column numbers inside soft-broken lines (> 64 KB) are byte-based estimates (`Col ~N`).
+- Column numbers inside soft-broken lines (> 64 KB) are byte-based estimates (`Col ~N`), as is any
+  caret more than 128 KB along a line, where counting the cells would cost more than a readout is
+  worth.
 - A CR-only line break is recognised only in files without LF line breaks (mixed CR is shown
   as a `←` placeholder; **Line endings on save** can turn such CRs into line breaks).
 - Right-to-left text is laid out row by row on the cell grid, left-aligned in the text view
