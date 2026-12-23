@@ -20,7 +20,8 @@
 //!   not offered at all ([`HIDDEN`]), and neither is `mcp`, which would only open another server.
 //!   Of the rest, only `-o OUT`-style output would have written
 //!   anything, and that is refused unless the server was started with `--allow-write` — and then
-//!   only to a file that is not there yet, under a root.
+//!   only to a file that is not there yet, under a root, and not through a link, which would put
+//!   the answer wherever the link points.
 //! * **One request at a time.** A run over a folder can take minutes. Answering it while a second
 //!   is open would mean the engine being reentrant, which it is not and the protocol does not ask.
 //!   `notifications/cancelled` is accepted, and a result says when the work it describes had
@@ -114,6 +115,10 @@ const PATHS: [&str; 18] = [
 
 /// How much of a command's own error text is passed back beside the result.
 const ERR_TAIL: usize = 2048;
+
+/// The longest line this server will hold. One message is one line, and a client that sends
+/// something else — a log dump, a binary — gets an answer rather than a server that grows with it.
+const MAX_LINE: usize = 1 << 20;
 
 /// Which shape of the protocol a message is being answered in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -543,6 +548,36 @@ fn server_info() -> Value {
     json!({ "name": "verilume", "version": env!("CARGO_PKG_VERSION"), "title": "Verilume" })
 }
 
+/// The next message line: its bytes, and whether it ran past `cap` on the way. `None` is the
+/// client closing its side. Bytes past `cap` are looked at until the newline and then dropped, so
+/// a client that writes a body rather than a message cannot make the server hold all of it.
+fn next_line(inp: &mut dyn BufRead, cap: usize) -> std::io::Result<Option<(Vec<u8>, bool)>> {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut over = false;
+    loop {
+        let filled = inp.fill_buf()?;
+        if filled.is_empty() {
+            return Ok(if buf.is_empty() {
+                None
+            } else {
+                Some((buf, over))
+            });
+        }
+        let end = filled
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(filled.len(), |p| p + 1);
+        let whole = filled[..end].contains(&b'\n');
+        over |= buf.len() + end > cap;
+        let keep = end.min(cap.saturating_sub(buf.len()));
+        buf.extend_from_slice(&filled[..keep]);
+        inp.consume(end);
+        if whole {
+            return Ok(Some((buf, over)));
+        }
+    }
+}
+
 fn error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value {
     let mut e = Map::new();
     e.insert("code".into(), json!(code));
@@ -675,6 +710,14 @@ impl Server {
             ));
         }
         let id = req.get("id").cloned().filter(|i| !i.is_null());
+        // A message claiming another JSON-RPC is not this protocol, and answering it in this one
+        // would be a guess. Claiming none is the older era, which is served all the same.
+        if req
+            .get("jsonrpc")
+            .is_some_and(|v| v.as_str() != Some("2.0"))
+        {
+            return id.map(|i| error(i, INVALID_REQUEST, "A message speaks JSON-RPC 2.0", None));
+        }
         let Some(method) = req.get("method").and_then(Value::as_str) else {
             return id.map(|i| error(i, INVALID_REQUEST, "A message must name a method", None));
         };
@@ -736,7 +779,9 @@ impl Server {
     }
 
     /// Reads every line until the client closes its side, which is how a stdio server is shut
-    /// down, and answers each one that asked to be answered.
+    /// down, and answers each one that asked to be answered — holding no line longer than
+    /// [`MAX_LINE`], so a client that writes a body instead of a message gets a refusal rather than
+    /// a server that grows with it.
     pub fn serve(
         &mut self,
         inp: &mut dyn BufRead,
@@ -754,18 +799,27 @@ impl Server {
                 "nothing"
             }
         );
-        let mut line = String::new();
-        loop {
-            line.clear();
-            match inp.read_line(&mut line) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
-            let Some(answer) = self.message(line.trim()) else {
-                continue;
+        // A stream that failed or closed is a client that is gone: there is nobody left to answer.
+        while let Ok(Some((bytes, over))) = next_line(inp, MAX_LINE) {
+            let answer = match (over, String::from_utf8(bytes)) {
+                (true, _) => Some(error(
+                    Value::Null,
+                    PARSE_ERROR,
+                    &format!("a line of more than {MAX_LINE} bytes is not a message"),
+                    None,
+                )),
+                (false, Ok(text)) => self.message(text.trim()),
+                (false, Err(_)) => Some(error(
+                    Value::Null,
+                    PARSE_ERROR,
+                    "a line that is not UTF-8 text is not a message",
+                    None,
+                )),
             };
-            if writeln!(out, "{answer}").is_err() || out.flush().is_err() {
-                break;
+            if let Some(answer) = answer {
+                if writeln!(out, "{answer}").is_err() || out.flush().is_err() {
+                    break;
+                }
             }
         }
         0
@@ -954,7 +1008,7 @@ impl Server {
                 let Some(s) = x.as_str() else {
                     return Err("args is a list of text, one argument each".to_string());
                 };
-                argv.push(s.to_string());
+                argv.push(self.spotted(s)?);
             }
         } else if let Some(x) = args.get("args") {
             return Err(format!("args should be a list of text, not {x}"));
@@ -1047,6 +1101,15 @@ impl Server {
                     return Err(format!("{t} needs a path"));
                 };
                 let here = self.inside(&v)?;
+                // A link is not a new file. Writing to one writes where it points, and a name inside
+                // a root can point at a folder this server was never given — which is the one thing
+                // the roots are for, so a link is refused rather than followed.
+                if std::fs::symlink_metadata(&here).is_ok_and(|m| m.file_type().is_symlink()) {
+                    return Err(format!(
+                        "{v} is a link, and this server writes a file rather than what a link points \
+                         at; name the file itself"
+                    ));
+                }
                 if here.exists() {
                     return Err(format!(
                         "{v} is already there, and this server does not overwrite"
@@ -1057,6 +1120,42 @@ impl Server {
             i += 1;
         }
         Ok(())
+    }
+
+    /// A token the command is free to read as a file, said where the file actually stands. The
+    /// free-form `args` list is the one way a call names a file without going through a path
+    /// parameter, so it is checked here rather than trusted: a token that is not on disk is a
+    /// pattern or a number and has nothing to confine, and a token that is there is handed back as
+    /// the whole path the roots mean, so the command cannot read a different file of that name.
+    fn spotted(&self, raw: &str) -> Result<String, String> {
+        let p = Path::new(raw);
+        let here = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            match std::env::current_dir() {
+                Ok(cwd) => cwd.join(p),
+                Err(_) => return Ok(raw.to_string()),
+            }
+        };
+        if !here.exists() {
+            return Ok(raw.to_string());
+        }
+        let real = std::fs::canonicalize(&here).map_err(|e| {
+            format!("{raw} is there, but this server cannot see where it leads ({e}), so it was not run")
+        })?;
+        let roots: Vec<PathBuf> = self
+            .roots
+            .iter()
+            .filter_map(|r| std::fs::canonicalize(r).ok())
+            .collect();
+        if !roots.iter().any(|r| real.starts_with(r)) {
+            return Err(format!(
+                "{raw} is a file outside the folders this server reads ({}), so it was not run; \
+                 name files in the file parameter, where a path inside a root is read",
+                self.names()
+            ));
+        }
+        Ok(real.display().to_string())
     }
 
     fn names(&self) -> String {
@@ -1560,6 +1659,39 @@ mod tests {
         }
     }
 
+    /// A path is a path however the caller spelled it: in `file`, in `args`, or behind the mark
+    /// that ends the switches. Anything reaching past the roots is refused before it runs.
+    #[test]
+    fn a_file_named_in_args_is_still_only_a_file_under_a_root() {
+        let d = tempfile::tempdir().unwrap();
+        let _a = file(&d, "a.txt", "one\ntwo\n");
+        let outside = tempfile::tempdir().unwrap();
+        let secret = file(&outside, "secret.txt", "needle in a folder never given\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        let lines = [
+            json!([secret]),
+            json!(["--", secret]),
+            json!(["-", secret]),
+            json!([format!("{}/../../etc/passwd", d.path().display())]),
+        ];
+        for (i, args) in lines.iter().enumerate() {
+            let r = results(
+                &mut s,
+                &req(
+                    json!(i),
+                    "tools/call",
+                    json!({"name": "verilume_stats", "arguments": { "args": args }}),
+                ),
+            );
+            let text = r["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            assert_eq!(r["isError"], json!(true), "{args} ran: {text}");
+            assert!(!text.contains("needle"), "{args} was read: {text}");
+        }
+    }
+
     #[test]
     fn a_write_that_is_allowed_is_still_new_and_still_here() {
         let d = tempfile::tempdir().unwrap();
@@ -1792,5 +1924,285 @@ mod tests {
             .all(|p| p.key != "columns" || !p.path));
         // The word naming the command is not one of its parameters.
         assert!(params("filter").iter().all(|p| p.key != "op"));
+    }
+
+    /// Bytes the server is fed, and the answers it wrote, one per line.
+    fn exchange(bytes: &[u8]) -> (i32, Vec<String>) {
+        let mut s = Server::default();
+        let mut out: Vec<u8> = Vec::new();
+        let mut err: Vec<u8> = Vec::new();
+        let code = s.serve(
+            &mut std::io::Cursor::new(bytes.to_vec()),
+            &mut out,
+            &mut err,
+        );
+        let text = String::from_utf8_lossy(&out)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        (code, text)
+    }
+
+    #[test]
+    fn a_line_that_is_not_utf8_is_said_so_and_the_server_keeps_reading() {
+        // A client that writes a tool's binary output by mistake must get an answer it can read,
+        // not a server that quits without one and leaves the caller waiting.
+        let mut bytes = vec![b'{', 0xff, 0xfe, b'}', b'\n'];
+        bytes.extend_from_slice(&req(json!(1), "ping", json!({})).to_string().into_bytes());
+        bytes.push(b'\n');
+        let (code, lines) = &exchange(&bytes);
+        assert_eq!(*code, 0);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        let bad: Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(bad["error"]["code"], PARSE_ERROR);
+        assert!(bad["id"].is_null());
+        let good: Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(good["id"], json!(1));
+        assert!(good.get("result").is_some(), "{good}");
+    }
+
+    #[test]
+    fn a_line_longer_than_a_message_is_refused_and_the_stream_survives() {
+        let mut bytes = vec![b'x'; MAX_LINE + 4096];
+        bytes.push(b'\n');
+        bytes.extend_from_slice(&req(json!(2), "ping", json!({})).to_string().into_bytes());
+        bytes.push(b'\n');
+        let (_, lines) = &exchange(&bytes);
+        assert_eq!(lines.len(), 2, "{:?}", lines.len());
+        let bad: Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(bad["error"]["code"], PARSE_ERROR);
+        assert!(
+            bad["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(&MAX_LINE.to_string()),
+            "{}",
+            bad["error"]["message"]
+        );
+        let good: Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(good["id"], json!(2));
+        // A line of its own is what a message is; a body that runs past the limit is not one, and
+        // the server holds no more of it than the limit.
+        assert!(bad["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("is not a message"));
+    }
+
+    #[test]
+    fn a_folder_beside_a_root_is_not_the_root_it_was_named_after() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("box");
+        let twin = base.path().join("box-evil");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&twin).unwrap();
+        std::fs::write(twin.join("secret.txt"), "needle beside the root\n").unwrap();
+        let mut s = Server::new(vec![root], None, false);
+        let r = results(
+            &mut s,
+            &req(
+                json!(1),
+                "tools/call",
+                json!({"name": "verilume_stats", "arguments": {
+                    "file": twin.join("secret.txt").display().to_string()}}),
+            ),
+        );
+        let text = r["content"][0]["text"].as_str().unwrap_or_default();
+        assert_eq!(r["isError"], json!(true), "{text}");
+        assert!(!text.contains("needle"), "read it anyway: {text}");
+    }
+
+    #[test]
+    fn a_link_out_and_a_way_back_in_is_still_a_link_out() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("box");
+        let out = base.path().join("out");
+        std::fs::create_dir_all(root.join("here")).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("secret.txt"), "needle through the link\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&out, root.join("there")).unwrap();
+        #[cfg(not(unix))]
+        return;
+        let mut s = Server::new(vec![root], None, false);
+        for raw in [
+            "there/secret.txt",
+            "there/../there/secret.txt",
+            "here/../there/x.txt",
+        ] {
+            let r = results(
+                &mut s,
+                &req(
+                    json!(1),
+                    "tools/call",
+                    json!({"name": "verilume_stats", "arguments": {"file": raw}}),
+                ),
+            );
+            let text = r["content"][0]["text"].as_str().unwrap_or_default();
+            assert_eq!(r["isError"], json!(true), "{raw} ran: {text}");
+            assert!(!text.contains("needle"), "{raw} was read: {text}");
+        }
+    }
+
+    #[test]
+    fn an_encoded_separator_names_a_file_that_is_not_there() {
+        let d = tempfile::tempdir().unwrap();
+        let _a = file(&d, "a.txt", "one\ntwo\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        for raw in [
+            "..%2f..%2fetc%2fpasswd",
+            "..／..／etc／passwd",
+            "./..%00/etc/passwd",
+            "….txt",
+        ] {
+            let r = results(
+                &mut s,
+                &req(
+                    json!(1),
+                    "tools/call",
+                    json!({"name": "verilume_stats", "arguments": {"file": raw}}),
+                ),
+            );
+            let text = r["content"][0]["text"].as_str().unwrap_or_default();
+            assert_eq!(r["isError"], json!(true), "{raw} ran: {text}");
+            assert!(
+                !text.contains("root:"),
+                "{raw} read the password file: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_with_a_null_byte_is_said_and_not_run() {
+        let d = tempfile::tempdir().unwrap();
+        let _a = file(&d, "a.txt", "one\ntwo\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, true);
+        let r = results(
+            &mut s,
+            &req(
+                json!(1),
+                "tools/call",
+                json!({"name": "verilume_stats", "arguments": {"file": "a.txt\0/etc/passwd"}}),
+            ),
+        );
+        assert_eq!(r["isError"], json!(true), "{:?}", r["content"]);
+        let w = results(
+            &mut s,
+            &req(
+                json!(2),
+                "tools/call",
+                json!({"name": "verilume_filter", "arguments": {
+                    "pattern": "one", "file": "a.txt", "o": "x.txt\0y"}}),
+            ),
+        );
+        assert_eq!(w["isError"], json!(true), "{:?}", w["content"]);
+    }
+
+    #[test]
+    fn a_write_onto_a_link_writes_nothing_where_the_link_points() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("box");
+        let out = base.path().join("out");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(root.join("a.txt"), "one\ntwo\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(out.join("written.txt"), root.join("link.txt")).unwrap();
+        #[cfg(not(unix))]
+        return;
+        let mut s = Server::new(vec![root], None, true);
+        let r = results(
+            &mut s,
+            &req(
+                json!(1),
+                "tools/call",
+                json!({"name": "verilume_filter", "arguments": {
+                    "pattern": "one", "file": "a.txt", "o": "link.txt"}}),
+            ),
+        );
+        let text = r["content"][0]["text"].as_str().unwrap_or_default();
+        assert_eq!(r["isError"], json!(true), "{text}");
+        assert!(
+            !out.join("written.txt").exists(),
+            "the answer was written outside the root"
+        );
+    }
+
+    #[test]
+    fn a_message_claiming_another_json_rpc_version_is_refused() {
+        let mut s = Server::default();
+        let mut msg = req(json!(1), "ping", json!({}));
+        msg["jsonrpc"] = json!("1.0");
+        let r = ask(&mut s, &msg);
+        assert_eq!(r["error"]["code"], INVALID_REQUEST, "{r}");
+        assert_eq!(r["id"], json!(1));
+        // A client that says nothing about JSON-RPC is served all the same, which is what letting
+        // the older era through means.
+        let r = ask(&mut s, &json!({"id": 2, "method": "ping", "params": {}}));
+        assert!(r.get("result").is_some(), "{r}");
+    }
+
+    #[test]
+    fn a_switch_glued_to_its_value_writes_no_file() {
+        let d = tempfile::tempdir().unwrap();
+        let _a = file(&d, "a.txt", "one\ntwo\n");
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, true);
+        for glued in ["-ofound.txt", "--out=found.txt", "--output=found.txt"] {
+            let r = results(
+                &mut s,
+                &req(
+                    json!(1),
+                    "tools/call",
+                    json!({"name": "verilume_filter", "arguments": {
+                        "pattern": "one", "file": "a.txt", "args": [glued]}}),
+                ),
+            );
+            assert_eq!(r["isError"], json!(true), "{glued} ran: {:?}", r["content"]);
+            assert!(!d.path().join("found.txt").exists(), "{glued} wrote it");
+        }
+    }
+
+    #[test]
+    fn a_capped_answer_and_a_failure_say_nothing_the_settings_hid() {
+        let d = tempfile::tempdir().unwrap();
+        let many: String = (0..400)
+            .map(|_| "token=supersecretvalue1234567890ab\n".to_string())
+            .collect();
+        let _a = file(&d, "secrets.txt", &many);
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        s.privacy.redact = true;
+        s.privacy.limit = 400;
+        let r = results(
+            &mut s,
+            &req(
+                json!(1),
+                "tools/call",
+                json!({"name": "verilume_filter", "arguments": {
+                    "pattern": "token", "file": "secrets.txt"}}),
+            ),
+        );
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(!text.contains("supersecretvalue"), "leaked: {text}");
+        assert!(text.contains("bytes not shown"), "no cap notice: {text}");
+        assert!(text.contains("hid a secret"), "no redaction notice: {text}");
+        // What a failed command says on its error stream goes through the same filter.
+        let bad = results(
+            &mut s,
+            &req(
+                json!(2),
+                "tools/call",
+                json!({"name": "verilume_head", "arguments": {
+                    "file": "secrets.txt", "n": "400", "args": ["--no-such-switch"]}}),
+            ),
+        );
+        assert_eq!(bad["isError"], json!(true), "{:?}", bad["content"]);
+        assert!(
+            !bad["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("supersecretvalue"),
+            "{:?}",
+            bad["content"]
+        );
     }
 }
