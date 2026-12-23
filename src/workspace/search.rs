@@ -1,441 +1,22 @@
-//! Workspace / corpus mode: a persistent metadata manifest for a folder of many small files,
-//! incremental reads of that manifest, bounded parallel search over its entries, and corpus stats.
-//!
-//! The manifest is JSON Lines so a corpus of a million files can be written and read without
-//! loading it into memory. The first line is a header naming the root; every later line is one
-//! file's relative path, size and modification time. Search checks each entry against the file
-//! on disk and reports changed, missing, binary and unreadable files rather than hiding them.
+//! Bounded parallel search over the files a manifest names, in manifest order.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::fs;
+use std::io;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::encoding::Codec;
 use crate::find_files::{open_text, search_text, wildcard};
 use crate::jobs::CancelToken;
 use crate::search::{Matcher, Query};
 
-const FORMAT: &str = "verilume-workspace";
-const VERSION: u32 = 1;
-pub const DEFAULT_MAX_FILES: u64 = 1_000_000;
-pub const DEFAULT_LIMIT: usize = 1000;
-pub const MAX_JOBS: usize = 64;
-
-/// The manifest's first line.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Header {
-    pub format: String,
-    pub version: u32,
-    pub root: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub created: Option<u64>,
-}
-
-/// One indexed file, with a path relative to the manifest root and `/` separators.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Entry {
-    pub path: String,
-    pub size: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mtime: Option<u64>,
-}
-
-/// Options for building a manifest.
-pub struct IndexOpts<'a> {
-    pub names: &'a [String],
-    pub except: &'a [String],
-    pub hidden: bool,
-    pub max_files: Option<u64>,
-    pub cancel: &'a CancelToken,
-}
-
-/// What building a manifest did.
-#[derive(Clone, Debug, Default)]
-pub struct IndexSummary {
-    pub root: PathBuf,
-    pub files: u64,
-    pub bytes: u64,
-    pub excluded: Vec<usize>,
-    pub unreadable: u64,
-    pub capped: bool,
-    pub cancelled: bool,
-}
-
-impl IndexSummary {
-    pub fn left_out(&self) -> usize {
-        self.excluded.iter().sum()
-    }
-
-    /// The `--except` rules that took nothing away.
-    pub fn unused_except<'a>(&self, except: &'a [String]) -> Vec<&'a str> {
-        except
-            .iter()
-            .zip(&self.excluded)
-            .filter(|(_, n)| **n == 0)
-            .map(|(p, _)| p.as_str())
-            .collect()
-    }
-}
-
-fn bad(path: &Path, msg: impl Into<String>) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        format!("{}: {}", path.display(), msg.into()),
-    )
-}
-
-fn rel_string(p: &Path) -> String {
-    p.components()
-        .map(|c| c.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-fn mtime_secs(md: &fs::Metadata) -> Option<u64> {
-    md.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-}
-
-fn ours(name: &str) -> bool {
-    name.ends_with(".verilume.tmp") || name.ends_with(".bigtext.tmp") || name.ends_with(".bak.tmp")
-}
-
-/// Writes a manifest for `dir` to `dest` atomically. The walk skips hidden folders unless asked
-/// for them, applies the same `--names`/`--except` masks as the other folder tools, and orders
-/// names within each folder so the manifest is stable across runs.
-pub fn write_index(dir: &Path, dest: &Path, opts: &IndexOpts) -> io::Result<IndexSummary> {
-    if dest.is_dir() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{} is a folder, not a manifest file", dest.display()),
-        ));
-    }
-    let root = fs::canonicalize(dir)?;
-    // Canonicalize the destination's folder too: without it, a manifest written through a
-    // symlinked root (on macOS /var -> /private/var) would index its own previous version.
-    let dest_abs = match (dest.parent(), dest.file_name()) {
-        (Some(parent), Some(name)) => {
-            let parent = if parent.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                parent
-            };
-            fs::canonicalize(parent)
-                .map(|p| p.join(name))
-                .unwrap_or_else(|_| {
-                    std::path::absolute(dest).unwrap_or_else(|_| dest.to_path_buf())
-                })
-        }
-        _ => std::path::absolute(dest).unwrap_or_else(|_| dest.to_path_buf()),
-    };
-    let skip_rel = dest_abs.strip_prefix(&root).ok().map(Path::to_path_buf);
-    let temp = crate::save::temp_path_for(dest);
-    let file = crate::save::create_temp(&temp, dest)?;
-    let mut w = BufWriter::new(file);
-    let summary = match write_index_to_root(&root, &mut w, opts, skip_rel.as_deref()) {
-        Ok(s) => s,
-        Err(e) => {
-            drop(w);
-            let _ = fs::remove_file(&temp);
-            return Err(e);
-        }
-    };
-    if let Err(e) = w.flush() {
-        drop(w);
-        let _ = fs::remove_file(&temp);
-        return Err(e);
-    }
-    let file = match w.into_inner() {
-        Ok(f) => f,
-        Err(e) => {
-            let _ = fs::remove_file(&temp);
-            return Err(e.into_error());
-        }
-    };
-    if let Err(e) = file.sync_all() {
-        drop(file);
-        let _ = fs::remove_file(&temp);
-        return Err(e);
-    }
-    drop(file);
-    crate::save::finalize(&temp, dest, false).map_err(io::Error::other)?;
-    Ok(summary)
-}
-
-fn write_index_to_root<W: Write>(
-    root: &Path,
-    w: &mut W,
-    opts: &IndexOpts,
-    skip_rel: Option<&Path>,
-) -> io::Result<IndexSummary> {
-    let header = Header {
-        format: FORMAT.into(),
-        version: VERSION,
-        root: root.to_string_lossy().into_owned(),
-        created: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .ok()
-            .map(|d| d.as_secs()),
-    };
-    serde_json::to_writer(&mut *w, &header).map_err(io::Error::other)?;
-    w.write_all(b"\n")?;
-    let mut summary = IndexSummary {
-        root: root.to_path_buf(),
-        excluded: vec![0; opts.except.len()],
-        ..Default::default()
-    };
-    let mut dirs = vec![root.to_path_buf()];
-    while let Some(d) = dirs.pop() {
-        if opts.cancel.is_cancelled() {
-            summary.cancelled = true;
-            break;
-        }
-        let rd = match fs::read_dir(&d) {
-            Ok(rd) => rd,
-            Err(e) if d == root => return Err(e),
-            Err(_) => {
-                summary.unreadable += 1;
-                continue;
-            }
-        };
-        let mut entries = Vec::new();
-        for e in rd {
-            match e {
-                Ok(e) => entries.push(e),
-                Err(_) => summary.unreadable += 1,
-            }
-        }
-        entries.sort_by_key(|e| e.file_name());
-        let mut subdirs = Vec::new();
-        let mut stopped = false;
-        for e in entries {
-            if opts.cancel.is_cancelled() {
-                summary.cancelled = true;
-                stopped = true;
-                break;
-            }
-            if let Some(max) = opts.max_files {
-                if summary.files >= max {
-                    summary.capped = true;
-                    stopped = true;
-                    break;
-                }
-            }
-            let name = e.file_name().to_string_lossy().into_owned();
-            let Ok(t) = e.file_type() else {
-                summary.unreadable += 1;
-                continue;
-            };
-            let asked = || opts.names.is_empty() || opts.names.iter().any(|p| wildcard(p, &name));
-            let walked = opts.hidden || !name.starts_with('.');
-            let fits = opts.except.iter().position(|p| wildcard(p, &name));
-            if let Some(k) = fits.filter(|_| if t.is_dir() { walked } else { asked() }) {
-                summary.excluded[k] += 1;
-                continue;
-            }
-            if t.is_dir() {
-                if walked {
-                    subdirs.push(e.path());
-                }
-            } else if t.is_file() && asked() {
-                if ours(&name) {
-                    continue;
-                }
-                let path = e.path();
-                let rel = match path.strip_prefix(root) {
-                    Ok(rel) => rel,
-                    Err(_) => continue,
-                };
-                if skip_rel.is_some_and(|skip| skip == rel) {
-                    continue;
-                }
-                let md = match e.metadata() {
-                    Ok(md) => md,
-                    Err(_) => {
-                        summary.unreadable += 1;
-                        continue;
-                    }
-                };
-                let size = md.len();
-                let entry = Entry {
-                    path: rel_string(rel),
-                    size,
-                    mtime: mtime_secs(&md),
-                };
-                serde_json::to_writer(&mut *w, &entry).map_err(io::Error::other)?;
-                w.write_all(b"\n")?;
-                summary.files += 1;
-                summary.bytes += size;
-                if let Some(max) = opts.max_files {
-                    if summary.files >= max {
-                        summary.capped = true;
-                        stopped = true;
-                        break;
-                    }
-                }
-            }
-        }
-        if stopped {
-            break;
-        }
-        for d in subdirs.into_iter().rev() {
-            dirs.push(d);
-        }
-    }
-    Ok(summary)
-}
-
-/// Streaming reader for a manifest.
-pub struct Manifest {
-    path: PathBuf,
-    reader: BufReader<File>,
-    header: Header,
-    line_no: usize,
-}
-
-impl Manifest {
-    pub fn open(path: &Path) -> io::Result<Manifest> {
-        let file = File::open(path).map_err(|e| bad(path, format!("{e}")))?;
-        let mut reader = BufReader::new(file);
-        let mut line = String::new();
-        let header = loop {
-            line.clear();
-            let n = reader.read_line(&mut line)?;
-            if n == 0 {
-                return Err(bad(path, "empty workspace manifest"));
-            }
-            if line.trim().is_empty() {
-                continue;
-            }
-            let h: Header = serde_json::from_str(line.trim())
-                .map_err(|e| bad(path, format!("not a workspace manifest: {e}")))?;
-            if h.format != FORMAT {
-                return Err(bad(
-                    path,
-                    format!(
-                        "not a workspace manifest (format is {:?}, expected {:?})",
-                        h.format, FORMAT
-                    ),
-                ));
-            }
-            if h.version != VERSION {
-                return Err(bad(
-                    path,
-                    format!(
-                        "workspace manifest version {} is not supported (this build reads {})",
-                        h.version, VERSION
-                    ),
-                ));
-            }
-            break h;
-        };
-        Ok(Manifest {
-            path: path.to_path_buf(),
-            reader,
-            header,
-            line_no: 1,
-        })
-    }
-
-    pub fn header(&self) -> &Header {
-        &self.header
-    }
-
-    pub fn root(&self) -> PathBuf {
-        PathBuf::from(&self.header.root)
-    }
-
-    /// The next entry, or `None` at the end. A damaged line stops the read with the line number.
-    pub fn next_entry(&mut self) -> io::Result<Option<Entry>> {
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let n = self.reader.read_line(&mut line)?;
-            if n == 0 {
-                return Ok(None);
-            }
-            self.line_no += 1;
-            if line.trim().is_empty() {
-                continue;
-            }
-            let entry: Entry = serde_json::from_str(line.trim()).map_err(|e| {
-                bad(
-                    &self.path,
-                    format!("line {}: not a workspace entry: {e}", self.line_no),
-                )
-            })?;
-            return Ok(Some(entry));
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ExtStat {
-    pub extension: String,
-    pub files: u64,
-    pub bytes: u64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Stats {
-    pub root: PathBuf,
-    pub files: u64,
-    pub bytes: u64,
-    pub extensions: Vec<ExtStat>,
-}
-
-/// Files, bytes and extension breakdown of a manifest, streamed one entry at a time.
-pub fn stats(index: &Path, cancel: &CancelToken) -> io::Result<Stats> {
-    let mut m = Manifest::open(index)?;
-    let root = m.root();
-    let mut by_ext: BTreeMap<String, (u64, u64)> = BTreeMap::new();
-    let mut files = 0u64;
-    let mut bytes = 0u64;
-    while let Some(entry) = m.next_entry()? {
-        if cancel.is_cancelled() {
-            break;
-        }
-        files += 1;
-        bytes += entry.size;
-        let name = entry.path.rsplit('/').next().unwrap_or(&entry.path);
-        let ext = match name.rfind('.') {
-            Some(i) if i > 0 && i + 1 < name.len() => name[i + 1..].to_ascii_lowercase(),
-            _ => "(none)".to_string(),
-        };
-        let slot = by_ext.entry(ext).or_default();
-        slot.0 += 1;
-        slot.1 += entry.size;
-    }
-    let mut extensions: Vec<ExtStat> = by_ext
-        .into_iter()
-        .map(|(extension, (files, bytes))| ExtStat {
-            extension,
-            files,
-            bytes,
-        })
-        .collect();
-    extensions.sort_by(|a, b| {
-        b.bytes
-            .cmp(&a.bytes)
-            .then(b.files.cmp(&a.files))
-            .then(a.extension.cmp(&b.extension))
-    });
-    Ok(Stats {
-        root,
-        files,
-        bytes,
-        extensions,
-    })
-}
+use super::manifest::{Entry, Manifest, Stamp};
+use super::{DEFAULT_LIMIT, MAX_JOBS};
 
 /// Options for searching a manifest.
 #[derive(Clone, Debug)]
@@ -742,11 +323,7 @@ fn search_entry(
     if !md.is_file() {
         return skip(Problem::Missing);
     }
-    let changed = md.len() != entry.size
-        || match (entry.mtime, mtime_secs(&md)) {
-            (Some(a), Some(b)) => a != b,
-            _ => false,
-        };
+    let changed = entry.stamp().differs(&Stamp::of(&md));
     if opts.max_file.is_some_and(|max| md.len() > max) {
         return FileOutcome {
             matches: Vec::new(),
@@ -810,7 +387,7 @@ fn search_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
-
+    use crate::workspace::{stats, write_index, IndexOpts};
     fn put(root: &Path, rel: &str, bytes: &[u8]) {
         let p = root.join(rel);
         if let Some(dir) = p.parent() {
@@ -825,86 +402,6 @@ mod tests {
             case_sensitive: true,
             ..Default::default()
         }
-    }
-
-    #[test]
-    fn writes_and_reads_a_manifest() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        put(root, "a.jsonl", b"{}\n");
-        put(root, "sub/b.md", b"hello\n");
-        put(root, ".git/config", b"secret\n");
-        put(root, ".hidden", b"dotfile\n");
-        put(root, "vendor/c.jsonl", b"{}\n");
-        let index = root.join("corpus.jsonl");
-        let opts = IndexOpts {
-            names: &[],
-            except: &["vendor".to_string()],
-            hidden: false,
-            max_files: None,
-            cancel: &CancelToken::new(),
-        };
-        let s = write_index(root, &index, &opts).unwrap();
-        assert_eq!(s.files, 3);
-        assert_eq!(s.left_out(), 1);
-        assert_eq!(s.unused_except(opts.except).len(), 0);
-        let mut m = Manifest::open(&index).unwrap();
-        assert_eq!(m.header().format, FORMAT);
-        assert_eq!(m.root(), fs::canonicalize(root).unwrap());
-        let mut paths = Vec::new();
-        while let Some(e) = m.next_entry().unwrap() {
-            paths.push(e.path);
-        }
-        assert_eq!(paths, vec![".hidden", "a.jsonl", "sub/b.md"]);
-        // The manifest itself is not in the manifest.
-        assert!(!paths.contains(&"corpus.jsonl".to_string()));
-
-        // A second run overwrites atomically without leaving a temp file behind.
-        let s2 = write_index(root, &index, &opts).unwrap();
-        assert_eq!(s2.files, 3);
-        assert!(fs::read_dir(root).unwrap().all(|e| {
-            let n = e.unwrap().file_name().to_string_lossy().into_owned();
-            !n.ends_with(".verilume.tmp")
-        }));
-
-        // Hidden folders are included when asked for.
-        let hid = IndexOpts {
-            hidden: true,
-            ..opts
-        };
-        let s3 = write_index(root, &index, &hid).unwrap();
-        assert_eq!(s3.files, 4);
-        let mut m = Manifest::open(&index).unwrap();
-        let mut seen = Vec::new();
-        while let Some(e) = m.next_entry().unwrap() {
-            seen.push(e.path);
-        }
-        assert!(seen.contains(&".git/config".to_string()), "{seen:?}");
-    }
-
-    #[test]
-    fn caps_and_rejects_bad_manifests() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        for i in 0..5 {
-            put(root, &format!("f{i}.txt"), b"x\n");
-        }
-        let index = dir.path().join("index.jsonl");
-        let opts = IndexOpts {
-            names: &[],
-            except: &[],
-            hidden: false,
-            max_files: Some(2),
-            cancel: &CancelToken::new(),
-        };
-        let s = write_index(root, &index, &opts).unwrap();
-        assert_eq!(s.files, 2);
-        assert!(s.capped);
-
-        fs::write(dir.path().join("bad.jsonl"), b"not json\n").unwrap();
-        let err = Manifest::open(&dir.path().join("bad.jsonl")).err().unwrap();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-        assert!(err.to_string().contains("not a workspace manifest"));
     }
 
     #[test]
@@ -1013,6 +510,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(re.hits.len(), 19);
+    }
+
+    #[test]
+    fn search_counts_a_change_within_the_same_second() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        put(root, "a.txt", b"needle one\n");
+        let index = dir.path().join("index.jsonl");
+        let opts = IndexOpts {
+            names: &[],
+            except: &[],
+            hidden: false,
+            max_files: None,
+            cancel: &CancelToken::new(),
+        };
+        write_index(root, &index, &opts).unwrap();
+        // The same length: only the nanosecond the index kept tells these two writes apart.
+        put(root, "a.txt", b"needle two\n");
+        let o = search(
+            &index,
+            &query("needle"),
+            &SearchOpts {
+                jobs: 1,
+                ..Default::default()
+            },
+            &CancelToken::new(),
+        )
+        .unwrap();
+        assert_eq!(o.summary.changed, 1);
+        assert_eq!(o.hits.len(), 1);
     }
 
     #[test]
