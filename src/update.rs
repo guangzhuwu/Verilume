@@ -491,7 +491,15 @@ pub fn update_exe(
     progress: &Progress,
     cancel: &CancelToken,
 ) -> Result<(), String> {
-    let staged = sibling(exe, ".new");
+    #[cfg(target_os = "macos")]
+    let app = macos_app_bundle(exe);
+    // An app bundle is signed as a whole, so nothing temporary may live inside it while it is
+    // re-signed: stage next to the bundle, not beside the executable inside Contents/MacOS.
+    #[cfg(target_os = "macos")]
+    let stage_base = app.as_deref().unwrap_or(exe);
+    #[cfg(not(target_os = "macos"))]
+    let stage_base = exe;
+    let staged = sibling(stage_base, ".new");
     if asset.name.ends_with(".AppImage") {
         download(asset, &staged, progress, cancel)?;
         let result = install_exe(&staged, exe);
@@ -501,7 +509,7 @@ pub fn update_exe(
         return result;
     }
     let archive = sibling(
-        exe,
+        stage_base,
         if asset.name.ends_with(".zip") {
             ".update.zip"
         } else {
@@ -511,8 +519,9 @@ pub fn update_exe(
     download(asset, &archive, progress, cancel)?;
     let result = extract_exe(&archive, &staged).and_then(|()| {
         #[cfg(target_os = "macos")]
-        if let Some(app) = macos_app_bundle(exe) {
-            return install_signed_app_exe(&staged, exe, &app);
+        if let Some(app) = &app {
+            let _ = fs::remove_file(&archive);
+            return install_signed_app_exe(&staged, exe, app);
         }
         install_exe(&staged, exe)
     });
@@ -535,7 +544,7 @@ fn macos_app_bundle(exe: &Path) -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn install_signed_app_exe(staged: &Path, exe: &Path, app: &Path) -> Result<(), String> {
-    let backup = sibling(exe, ".old");
+    let backup = sibling(app, ".old");
     let _ = fs::remove_file(&backup);
     fs::copy(exe, &backup).map_err(|e| format!("Could not back up {}: {e}", exe.display()))?;
     if let Err(e) = install_exe(staged, exe) {
@@ -544,6 +553,7 @@ fn install_signed_app_exe(staged: &Path, exe: &Path, app: &Path) -> Result<(), S
     }
     if let Err(e) = resign_macos_app(app) {
         let _ = fs::rename(&backup, exe);
+        let _ = resign_macos_app(app);
         return Err(e);
     }
     let _ = fs::remove_file(&backup);
@@ -648,7 +658,7 @@ fn install_exe(staged: &Path, exe: &Path) -> Result<(), String> {
 /// Removes what an earlier update left behind: the previous executable (Windows keeps it until
 /// that process has exited), half-done downloads and the downloaded installer.
 pub fn cleanup(exe: &Path) {
-    for suffix in [
+    let leftovers = [
         ".old",
         ".new",
         ".new.part",
@@ -656,8 +666,15 @@ pub fn cleanup(exe: &Path) {
         ".update.zip.part",
         ".update.tar.gz",
         ".update.tar.gz.part",
-    ] {
+    ];
+    for suffix in leftovers {
         let _ = fs::remove_file(sibling(exe, suffix));
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(app) = macos_app_bundle(exe) {
+        for suffix in leftovers {
+            let _ = fs::remove_file(sibling(&app, suffix));
+        }
     }
     if cfg!(windows) {
         let _ = fs::remove_dir_all(download_dir());
@@ -1290,6 +1307,67 @@ mod tests {
             Some(PathBuf::from("/Applications/Verilume.app"))
         );
         assert_eq!(macos_app_bundle(Path::new("/usr/local/bin/verilume")), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn updates_a_macos_app_bundle_and_keeps_it_signed() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Verilume.app");
+        let macos = app.join("Contents/MacOS");
+        let exe = macos.join(EXE_NAME);
+        fs::create_dir_all(&macos).unwrap();
+        fs::write(
+            app.join("Contents/Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Verilume</string>
+<key>CFBundleExecutable</key><string>verilume</string>
+<key>CFBundleIdentifier</key><string>io.github.guangzhuwu.verilume.test</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+</dict></plist>"#,
+        )
+        .unwrap();
+        let put = |src: &str, dst: &Path| {
+            fs::copy(src, dst).unwrap();
+            fs::set_permissions(dst, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        put("/usr/bin/true", &exe);
+        let sign = Command::new("/usr/bin/codesign")
+            .args(["--force", "--sign", "-", "--timestamp=none"])
+            .arg(&app)
+            .output()
+            .unwrap();
+        assert!(
+            sign.status.success(),
+            "{}",
+            String::from_utf8_lossy(&sign.stderr)
+        );
+
+        let staged = sibling(&app, ".new");
+        put("/bin/echo", &staged);
+        install_signed_app_exe(&staged, &exe, &app).unwrap();
+        let out = Command::new(&exe).arg("updated").output().unwrap();
+        assert_eq!(out.stdout, b"updated\n");
+        assert!(!staged.exists());
+        assert!(!sibling(&app, ".old").exists());
+        // Nothing temporary inside the bundle or next to it may remain sealed or unsealed.
+        assert_eq!(fs::read_dir(&macos).unwrap().count(), 1);
+        let verify = Command::new("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(&app)
+            .output()
+            .unwrap();
+        assert!(
+            verify.status.success(),
+            "{}",
+            String::from_utf8_lossy(&verify.stderr)
+        );
     }
 
     #[test]
