@@ -1781,6 +1781,47 @@ mod tests {
         assert_eq!(all(&t, &m)[0], (0, data.len() as u64));
     }
 
+    /// The limitation as written, made concrete: a match that needs text past the searched span
+    /// before it can close at all. A value that opens a byte before a window edge and runs 2 MB
+    /// past it is not found — `"[^"]*"` cannot even start without its closing quote, so there is
+    /// no truncated match for the growing window to chase — while the same value inside the
+    /// overlap is found once with its exact span, and the 2 MB one is found whole when the
+    /// searched span holds it, which is what a block selection around the field gives.
+    #[test]
+    fn a_match_needs_the_far_side_of_a_window_to_close() {
+        let value = |n: usize| {
+            let mut data = vec![b'x'; WINDOW as usize - 1];
+            data.push(b'"');
+            data.extend(vec![b'y'; n]);
+            data.push(b'"');
+            data
+        };
+        let mut rq = q("\"[^\"]*\"");
+        rq.regex = true;
+        let m = Matcher::new(&rq, Codec::utf8()).unwrap();
+        let long = value(2 * 1024 * 1024);
+        let (_f, big) = buf_with(&long, Codec::utf8());
+        assert_eq!(all(&big, &m), vec![]);
+        let (_g, t) = buf_with(&value(REGEX_OVERLAP as usize / 2), Codec::utf8());
+        let start = WINDOW - 1;
+        assert_eq!(all(&t, &m), vec![(start, start + REGEX_OVERLAP / 2 + 2)]);
+        // The way out of the miss, and the reason it works: a span that fits one window needs no
+        // far side at all, which is what searching a block around the value gives the user.
+        let (mut got, end) = (Vec::new(), long.len() as u64);
+        let r = search_forward(
+            &big,
+            &m,
+            (start - 8)..end,
+            &CancelToken::new(),
+            None,
+            |s, e| {
+                got.push((s, e));
+                true
+            },
+        );
+        assert_eq!((r, got), (SearchEnd::Completed, vec![(start, end)]));
+    }
+
     #[test]
     fn utf16_literal_alignment_and_regex() {
         let text = "a\u{0A61}a and ab"; // U+0A61 encodes as 61 0A: misaligned "a" hits must be rejected

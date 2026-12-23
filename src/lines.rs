@@ -201,4 +201,42 @@ mod tests {
         let off = got[123_456].0 as usize;
         assert!(text[off..].starts_with(b"line 123456\n"));
     }
+
+    /// What the documentation promises for a line past `MAX_LINE`: it is read in pieces, and a
+    /// piece is a piece of the line rather than a place where bytes went missing — the offsets
+    /// step by the piece's own length, and the pieces together are the line.
+    #[test]
+    fn a_long_line_is_cut_into_pieces_that_keep_every_byte() {
+        let mut data = b"short\n".to_vec();
+        data.extend(std::iter::repeat_n(b'x', MAX_LINE + 10));
+        data.push(b'\n');
+        let got = lines(&data);
+        let pieces: Vec<(u64, usize)> = got.iter().map(|(o, l)| (*o, l.len())).collect();
+        assert_eq!(
+            pieces,
+            vec![(0, 5), (6, MAX_LINE), (6 + MAX_LINE as u64, 10)]
+        );
+        assert_eq!(got[1].1.len() + got[2].1.len(), MAX_LINE + 10);
+        assert!(got[1].1.bytes().all(|b| b == b'x') && got[2].1.bytes().all(|b| b == b'x'));
+    }
+
+    /// The cut may not fall inside a character: `MAX_LINE` is not a multiple of three, and a line
+    /// of three-byte letters still comes back as text with no replacement character in it, which is
+    /// what lets a piece feed a word or a number parser as if it were the whole line.
+    #[test]
+    fn a_piece_never_cuts_a_multibyte_character() {
+        let mut data = Vec::new();
+        for _ in 0..(MAX_LINE / 3 + 40) {
+            data.extend_from_slice("数".as_bytes());
+        }
+        data.push(b'\n');
+        let got = lines(&data);
+        assert_eq!(got.len(), 2, "{} pieces", got.len());
+        for (off, piece) in &got {
+            assert_eq!(piece.chars().count() * 3, piece.len(), "offset {off}");
+            assert!(!piece.contains('\u{FFFD}'), "offset {off}");
+        }
+        assert_eq!(got[0].1.len() + got[1].1.len(), data.len() - 1);
+        assert_eq!(got[1].0 as usize, got[0].1.len());
+    }
 }

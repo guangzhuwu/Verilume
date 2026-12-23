@@ -1651,7 +1651,11 @@ keyboard shortcuts.
   truncated). A match longer than 1 MB that only ends past the overlap may be reported from a
   later start than strict leftmost-first semantics would give, and one that needs text after
   it to match at all (like `"[^"]*"` around a 2 MB value) can be missed where it crosses one of
-  the 16 MB windows the file is searched in.
+  the 16 MB windows the file is searched in. The miss has a shape worth knowing: a pattern that
+  cannot even start without that far-side text leaves nothing for the growing window to chase, so
+  no part of the match is reported. A search whose span holds the whole value is exact — select the
+  field and turn the find bar's **Sel** on, or search a file under one window — which is how to read
+  such a value. Both sides of that boundary are pinned by tests.
 - The regex engine here has no look-around and no backreferences, so `(?<=\$)100` and `(a)\1`
   are refused instead of being approximated. The error names the construct and points at the
   rewrite: match the wider text, capture the part that matters, and reuse it in **Replace**
@@ -1665,7 +1669,9 @@ keyboard shortcuts.
   engine knows instead, so a whole-word `数据` matches on its own but not inside `数据库`. The
   rule is on the tooltip of every **Whole word** switch.
 - Sorting lines, removing duplicate lines and the column editor's "down to the end" read lines
-  of up to 16 MB; a longer line is handled as 16 MB pieces.
+  of up to 16 MB; a longer line is handled as 16 MB pieces. The cut falls on a character boundary
+  rather than through a letter, and the pieces are the line byte for byte, with each one's offset
+  where the previous one stopped.
 - Column numbers inside soft-broken lines (> 64 KB) are byte-based estimates (`Col ~N`).
 - A CR-only line break is recognised only in files without LF line breaks (mixed CR is shown
   as a `←` placeholder; **Line endings on save** can turn such CRs into line breaks).

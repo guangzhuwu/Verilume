@@ -63,10 +63,10 @@ Current release notes and downloads live in
   decode it, so the answer is the same as for a file on disk.
 - **Menus inside menus** (upstream #47, by @workpro): a group opened from a menu, and a right-click
   menu, scrolls by itself, so the rows past the bottom of a long list — recent files, saved
-  patterns, a folder's actions — are a wheel away instead of outside the window, and the row Tab
-  stops on is kept in view. Each one remembers its own place, so scrolling a group does not move
-  the menu that holds it. Verilume keeps its own measure of the room a top-level menu has under
-  the bar.
+  patterns, a folder's actions — are a wheel away instead of outside the window. The row Tab stops
+  on is kept in view, and the wheel or a click on that menu's own scrollbar does not close it. Each
+  one remembers its own place, so scrolling a group does not move the menu that holds it. Verilume
+  keeps its own measure of the room a top-level menu has under the bar.
 
 Verilume renders Markdown with its own engine, and this sync did not replace it: upstream's preview
 subsystem was measured against ours and set aside for a separate port, so the commands, the shortcuts and
@@ -145,13 +145,17 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   `View → View mode → Table view`, `View → Toolbars → Log level bar` and
   `File → Convert data → Open log as table`, in every language the interface speaks.
 
-## Unreleased
+### Documentation
 
-### Fixed
-
-- Long submenus and right-click menus scroll independently in small windows. Clicking a
-  scrollbar keeps the menu open, and Tab brings the focused command into view. The Markdown
-  toolbar menus, including the heading outline, also fit the window.
+- **Two limits say how far they reach**: a regex match that needs text past a 16 MB window to close
+  at all — `"[^"]*"` around a 2 MB field — is missed rather than reported short, because a match that
+  cannot start leaves the growing window nothing to chase, and a line past 16 MB is read in pieces.
+  Neither moved in the engine, so what was added is the proof and the way around: one test finds the
+  value at 512 KB inside the overlap, finds nothing at 2 MB, and finds it again whole when the
+  searched span holds the value, which is what selecting a block around the field does. The line
+  tests pin the piece count, the offsets that step by each piece's own length, and that a cut backs
+  off rather than falling through a three-byte character. A duplicated **Unreleased** heading left
+  from the upstream sync is gone, so the next release cuts from one list.
 
 ## 0.27.0 — 2026-12-23
 
