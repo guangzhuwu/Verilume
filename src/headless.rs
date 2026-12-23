@@ -16363,10 +16363,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let rec = file(&d, "rec.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
         let patch = file(&d, "p.jsonl", b"{\"id\":1,\"q\":\"b\"}\n");
-        let led = file(&d, "led.jsonl", b"");
-        let mut p = std::fs::metadata(&led).unwrap().permissions();
-        p.set_readonly(true);
-        std::fs::set_permissions(&led, p).unwrap();
+        let led = d.path().join("led.jsonl");
+        // A directory cannot be appended to even by root, which is how CI's container runs.
+        std::fs::create_dir(&led).unwrap();
+        let led = led.to_str().unwrap();
         let (code, _, err) = run_args(&[
             "repair",
             &rec,
@@ -16374,7 +16374,7 @@ mod tests {
             &patch,
             "--in-place",
             "--ledger",
-            &led,
+            led,
         ]);
         assert!(code == 2 && err.contains("led.jsonl"), "{code} {err}");
         assert_eq!(
@@ -16402,7 +16402,7 @@ mod tests {
             "-o",
             &out.display().to_string(),
             "--ledger",
-            &led,
+            led,
         ]);
         assert!(
             code == 2 && err.contains("holds the corrections"),

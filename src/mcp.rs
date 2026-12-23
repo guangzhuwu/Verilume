@@ -1544,9 +1544,8 @@ mod tests {
             .unwrap()["result"]
             .clone();
         assert_eq!(r["isError"], true);
-        let link = d.path().join("link.txt");
         #[cfg(unix)]
-        if std::os::unix::fs::symlink(&elsewhere, &link).is_ok() {
+        if std::os::unix::fs::symlink(&elsewhere, d.path().join("link.txt")).is_ok() {
             let r = s2
                 .message(
                     &req(
