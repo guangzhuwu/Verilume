@@ -15,6 +15,12 @@ All notable changes to BigText. Each release on
   read out by its own address instead, which is the only name the file gave it. The release notes
   over the empty document render badges the same way, so a build status there is a name a pointer
   can rest on rather than a gap in the paragraph.
+- **A line of marks divides the document however long its marks are**: only a line of exactly three
+  dashes, stars or underscores was read as a division, so the forty-dash rule a plain-text file
+  leans on, and the `- - -` a hand left room between, both stayed words in the rendering. Any line
+  of three or more of one of the three marks is the division now, in the release notes as in the
+  pane, and a shorter run, a run of two marks mixed together, or a line with a word in it is still
+  the file's own text.
 - **A bare `www.` address in a Markdown rendering is a link**: a download page listed as
   `www.example.com/get` showed its four letters and dots as ordinary text, so a reader copied it
   into a browser instead of clicking it. It now takes the link colour with the `www.` left in the

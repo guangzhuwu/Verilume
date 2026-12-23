@@ -732,7 +732,7 @@ pub fn parse_notes(md: &str) -> Vec<Block> {
         let t = line.trim();
         let depth = (line.len() - line.trim_start().len()) / 2;
         let was_table_row = std::mem::replace(&mut table_row, false);
-        if t.is_empty() || matches!(t, "---" | "***" | "___") {
+        if t.is_empty() || crate::markdown::rule(t) {
             open = false;
         } else if t.starts_with("```") {
             code = Some(String::new());
@@ -1243,7 +1243,8 @@ mod tests {
             "```\ncode\n```\nhttps://x/y.\n\n",
             "Write to <ops@x.example> or press@x.example.\n\n",
             "The mirror at www.x.example/dl serves it and <www.y.example> stays.\n\n",
-            "The ~~old~~ and ~~**gone**~~ and ~single~ names are struck."
+            "The ~~old~~ and ~~**gone**~~ and ~single~ names are struck.\n",
+            "----\nDivided by a long run stays its own block."
         );
         let t = |s: &str| Span::Text(s.into());
         assert_eq!(
@@ -1306,6 +1307,9 @@ mod tests {
                     Span::Strike("gone".into()),
                     t(" and ~single~ names are struck."),
                 ]),
+                // A line of marks divides the notes instead of joining the words written around it,
+                // which is the reading the pane gives the same line.
+                Block::Paragraph(vec![t("Divided by a long run stays its own block.")]),
             ]
         );
     }

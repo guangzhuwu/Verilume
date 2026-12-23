@@ -510,8 +510,9 @@ keyboard shortcuts.
   `**strong**` and `*emphasis*` are painted as they mean and `~~struck~~` is drawn with a line
   through its words, `` `code` `` and fenced blocks take the monospaced face on their own
   background, `[label](url)` shows its label in the link colour, lists hang a real bullet or keep
-  their own number, `- [x]` becomes a checked box, quotations are dimmed
-  behind a rule, `---` is drawn as one, and a table's columns fit its words with its header underlined.
+  their own number, `- [x]` becomes a checked box, quotations are dimmed behind a rule and a line of
+  `---`, `***` or `___` is drawn as one however long its marks are, and a table's columns fit its
+  words with its header underlined.
   What a block is made of is hung in its indent instead of standing in its words, so a click on a
   word puts the caret at the byte that word was written at, in a column as in prose. The pane's own
   scroll bar lands on a block rather than in the middle of a sentence. An address is the exception a

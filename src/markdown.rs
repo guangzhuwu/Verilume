@@ -130,7 +130,7 @@ impl Stitch {
         } else if let Some((level, _)) = heading(t) {
             self.close();
             self.seam(start, end, Kind::Heading(level));
-        } else if matches!(t, "---" | "***" | "___") {
+        } else if rule(t) {
             self.close();
             self.seam(start, end, Kind::Rule);
         } else if t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ") {
@@ -229,6 +229,25 @@ pub fn heading(line: &str) -> Option<(u8, &str)> {
     (1..=6)
         .contains(&level)
         .then(|| (level as u8, title.trim().trim_end_matches('#').trim()))
+}
+
+/// A line that is nothing but three or more of one of the marks a rule is written with, spaces left
+/// between them, which is how a file divides one part of itself from the next. A longer run is the
+/// same thing as three, so a plain-text file's line of forty dashes is the division it meant.
+pub(crate) fn rule(t: &str) -> bool {
+    let mut mark: Option<u8> = None;
+    let mut marks = 0;
+    for b in t.bytes() {
+        if b == b' ' || b == b'\t' {
+            continue;
+        }
+        if !matches!(b, b'-' | b'*' | b'_') || mark.is_some_and(|m| m != b) {
+            return false;
+        }
+        mark = Some(b);
+        marks += 1;
+    }
+    marks >= 3
 }
 
 /// A table's line of dashes: cells of `-`, `:` and spaces, which is what tells a header row from the
@@ -911,6 +930,19 @@ mod tests {
                 ("rule", "---".to_string()),
                 ("para", "plain".to_string()),
             ]
+        );
+    }
+
+    /// Three of a mark make the division and so do forty, with or without the spaces between them,
+    /// which is what a plain-text file's line of dashes is written for. A shorter run, a line that
+    /// holds a word, and a run of two marks mixed together stay words of the file's own.
+    #[test]
+    fn a_line_of_marks_divides_the_document_whatever_its_length() {
+        let md = "a\n\n----\n\n*  *  *\n\n___\n\n- - -\n\n--\n\n-+-\n\n--- a\n\n== =\n";
+        let got: Vec<&str> = kinds(md).iter().map(|(k, _)| *k).collect();
+        assert_eq!(
+            got,
+            ["para", "rule", "rule", "rule", "rule", "para", "para", "para", "para",]
         );
     }
 

@@ -288,6 +288,10 @@ const MD_DOC: &str = concat!(
     "| beta | 3 |\n",
     "\n",
     "---\n",
+    "\n",
+    "----\n",
+    "\n",
+    "* * *\n",
 );
 const DEPLOY_SH: &str ="#!/bin/bash\nset -e\ncat > /etc/app.conf <<'EOF'\nport=8080 # not a comment here\nEOF\necho \"deployed\"\n";
 const SETTINGS_PY: &str = "\"\"\"Settings, read once from the environment.\"\"\"\nimport os\nfrom dataclasses import dataclass\n\nROOT = os.path.dirname(__file__)\n\n\ndef _bool(name: str, default: bool = False) -> bool:\n    v = os.getenv(name)\n    if v is None:\n        return default\n    return v.strip().lower() in (\"1\", \"true\", \"yes\")\n\n\n@dataclass(frozen=True)\nclass Settings:\n    # Network\n    host: str\n    port: int\n\n    @classmethod\n    def load(cls) -> \"Settings\":\n        port = os.getenv(\"PORT\", \"8080\")\n        if not port.isdigit():\n            raise SystemExit(\"PORT must be a number\")\n        return cls(host=os.getenv(\"HOST\", \"127.0.0.1\"), port=int(port))\n";
@@ -5628,6 +5632,9 @@ impl SelfTest {
                             got.iter()
                                 .all(|(w, k)| *k == "code" || !w.starts_with(mark))
                         };
+                        // Three lines of marks are divisions: the three dashes, the longer run of
+                        // them, and the stars a hand left room between.
+                        let rules = got.iter().filter(|(_, k)| *k == "rule").count();
                         let d = doc(app);
                         let ok = d.md_mode == MdMode::Rendered
                             && d.view.md_rect.is_some()
@@ -5639,7 +5646,7 @@ impl SelfTest {
                             && has("quoted **words**", "quote")
                             && has("# not a heading", "code")
                             && got.iter().any(|(_, k)| *k == "head")
-                            && got.iter().any(|(_, k)| *k == "rule")
+                            && rules == 3
                             && !got.iter().any(|(w, _)| w.contains("[x]"))
                             && bare('#')
                             && bare('>');
