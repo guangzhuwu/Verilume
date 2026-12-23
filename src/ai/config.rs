@@ -322,4 +322,30 @@ mod tests {
         assert_eq!(odd.privacy.limit, privacy::LIMIT_MIN);
         assert!(!AiConfig::default().enabled());
     }
+
+    #[test]
+    fn an_address_kept_is_not_a_provider_chosen() {
+        // The provider line is the assistant's switch. Address and model survive being switched
+        // off so that switching back is one click, which only holds if keeping them never leaves a
+        // setup that can send a question on its own.
+        let off = AiConfig::from_lines(&[
+            "ai_conf=custom|1|fake|http://127.0.0.1:9/v1".into(),
+            "ai_opts=journal:1;limit:8192;redact:0".into(),
+        ]);
+        assert!(!off.enabled());
+        assert!(off.provider().is_none());
+        assert!(off
+            .to_lines()
+            .iter()
+            .all(|l| !l.starts_with("ai_provider=")));
+        assert_eq!(AiConfig::from_lines(&off.to_lines()), off);
+        let mut on = off.clone();
+        on.provider = "custom".into();
+        assert!(on.enabled());
+        let p = on.provider().unwrap();
+        assert_eq!(p.id, "custom");
+        assert_eq!(p.model, "fake");
+        assert_eq!(p.url, "http://127.0.0.1:9/v1");
+        assert!(p.key.is_none());
+    }
 }

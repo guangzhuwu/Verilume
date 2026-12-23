@@ -1699,4 +1699,42 @@ mod tests {
         assert_eq!(cost("gpt-x", &u), None);
         assert_eq!(short_count(12_345), "12.3k");
     }
+
+    #[test]
+    fn switching_the_provider_off_leaves_nothing_to_send() {
+        // A conversation holds the provider it used, with its key read already. Every entry point
+        // that prefers it over the settings has to stop when the switch does, or switching the
+        // assistant off would still leave one route to a server.
+        let mut ai = AiUi::default();
+        ai.cfg.provider = "ollama".into();
+        ai.provider = ai.cfg.provider();
+        assert!(ai.cfg.enabled() && ai.provider.is_some());
+        ai.cfg.provider.clear();
+        ai.on_config_changed();
+        assert!(!ai.cfg.enabled());
+        assert!(ai.cfg.provider().is_none());
+        assert!(ai.provider.is_none());
+    }
+
+    #[test]
+    fn a_local_provider_hides_nothing_unless_asked() {
+        // A server on this computer sees the text as it is unless the user asks for the hiding
+        // anyway; a cloud one gets it by default, and switching providers changes neither choice.
+        let mut ai = AiUi::default();
+        ai.cfg.provider = "ollama".into();
+        assert!(!ai.privacy().redact);
+        ai.cfg.redact_local = true;
+        assert!(ai.privacy().redact);
+        ai.cfg.provider = "anthropic".into();
+        assert!(ai.privacy().redact);
+        ai.cfg.privacy.redact = false;
+        assert!(!ai.privacy().redact);
+        ai.cfg.privacy.redact = true;
+        assert!(
+            ai.privacy().redact,
+            "a cloud provider follows the switch it has"
+        );
+        assert_eq!(ai.privacy().limit, ai.cfg.privacy.limit);
+        assert!(!ai.privacy().journal);
+    }
 }

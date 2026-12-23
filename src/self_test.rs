@@ -11130,6 +11130,54 @@ impl SelfTest {
             },
         );
         s(
+            "AI: a refused request says why once and leaves the panel free",
+            {
+                let mut server: Option<verilume::ai::fake::FakeServer> = None;
+                Box::new(move |app, c| {
+                    use crate::app::ai_panel::Entry;
+                    use verilume::ai::fake::{FakeReply, FakeServer};
+                    if c.first() {
+                        let s = match FakeServer::start(vec![FakeReply::error(
+                            401,
+                            r#"{"error":{"message":"incorrect API key provided"}}"#,
+                        )]) {
+                            Ok(s) => s,
+                            Err(e) => return Step::Fail(e.to_string()),
+                        };
+                        fake_ai(app, &s.url);
+                        app.ai_ask("how many errors are there".into());
+                        server = Some(s);
+                        return Step::Wait;
+                    }
+                    let line = app.ai.entries.iter().find_map(|e| match e {
+                        Entry::Error(t) => Some(t.clone()),
+                        _ => None,
+                    });
+                    let Some(t) = line else {
+                        return if c.waited() > Duration::from_secs(12) {
+                            Step::Fail(format!("no error line; {} entries", app.ai.entries.len()))
+                        } else {
+                            Step::Wait
+                        };
+                    };
+                    // A request that cannot be paid for is tried once, and the panel goes back to
+                    // waiting for the user rather than to a request that already failed.
+                    let reqs = server.as_ref().map(|s| s.requests()).unwrap_or_default();
+                    let ok = reqs.len() == 1
+                        && t.contains("did not accept the key")
+                        && t.contains("401")
+                        && !t.contains('{')
+                        && !app.ai.busy()
+                        && app.ai.confirm.is_none();
+                    app.ai.clear();
+                    app.ai.open = false;
+                    app.ai.cfg = crate::app::ai_settings::AiConfig::default();
+                    app.filter_levels(verilume::loglevel::Levels::default());
+                    check(ok, format!("{t:?} after {} requests", reqs.len()))
+                })
+            },
+        );
+        s(
             "AI forms: the settings window and the Ask panel open",
             Box::new(|app, c| {
                 use verilume::ai::keys::{KeyStore, Kind};
@@ -11256,6 +11304,67 @@ impl SelfTest {
                 check(!app.ai.settings.open, "the settings window stayed open")
             }),
         );
+        s("AI: nothing is sent while no provider is set up", {
+            let mut server: Option<verilume::ai::fake::FakeServer> = None;
+            Box::new(move |app, c| {
+                use crate::app::ai_panel::Entry;
+                use verilume::ai::fake::FakeServer;
+                use verilume::ai::{Protocol, Provider};
+                if c.first() {
+                    let s = match FakeServer::start(vec![]) {
+                        Ok(s) => s,
+                        Err(e) => return Step::Fail(e.to_string()),
+                    };
+                    let url = s.url.clone();
+                    server = Some(s);
+                    // Off at the switch, with a provider still in hand from the conversation
+                    // above. Which of the two an entry point reads is the whole question here.
+                    app.ai.cfg = crate::app::ai_settings::AiConfig::default();
+                    app.ai.provider = Some(Provider {
+                        id: "custom".into(),
+                        protocol: Protocol::OpenAi,
+                        url,
+                        model: "fake".into(),
+                        key: None,
+                        workspace: String::new(),
+                    });
+                    let d = doc(app);
+                    d.select(0, 40);
+                    d.bookmarks = vec![8];
+                    app.ai_ask("how many errors are there".into());
+                    app.ai_explain();
+                    app.ai_report();
+                    app.open_ai_regex();
+                    app.ai_regex.text = "IPv4 addresses".into();
+                    app.ai_regex_start();
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.waited() < Duration::from_millis(1200) {
+                    return Step::Wait;
+                }
+                let reqs = server.as_ref().map(|s| s.requests()).unwrap_or_default();
+                let want = crate::app::i18n::tr("Choose a provider in the AI settings first.");
+                let told = app
+                    .ai
+                    .entries
+                    .iter()
+                    .any(|e| matches!(e, Entry::Note(t) if t == want));
+                let settings = app.ai.settings.open;
+                app.ai.provider = None;
+                app.ai_regex.open = false;
+                app.ai_regex.result = None;
+                app.ai.open = false;
+                app.ai.settings.open = false;
+                let d = doc(app);
+                d.bookmarks.clear();
+                d.set_caret(0, false);
+                check(
+                    reqs.is_empty() && told && settings,
+                    format!("{reqs:?} reached the server; told {told}, settings {settings}"),
+                )
+            })
+        });
         s("open requests.log", open_step("requests.log"));
         s(
             "follow an id: chips for the caret line, Ctrl+Shift+I filters to its entries",

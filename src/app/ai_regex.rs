@@ -212,6 +212,13 @@ impl VerilumeApp {
     }
 
     pub(crate) fn ai_regex_start(&mut self) {
+        // The window says "choose a provider" while none is set up, so this has to agree with it:
+        // a conversation can still be holding the provider the last question used, and reading
+        // that instead of the switch would send file text the user has switched off sending.
+        if !self.ai.cfg.enabled() {
+            self.open_ai_settings();
+            return;
+        }
         let Some(mut p) = self.ai.provider.clone().or_else(|| self.ai.cfg.provider()) else {
             self.open_ai_settings();
             return;

@@ -68,6 +68,15 @@ the appearance of the Markdown pane are the ones described under 0.27.0 below.
 
 ### Fixed
 
+- **The pattern window kept a promise the switch had broken**: the find bar's **AI** button wrote a
+  pattern with whichever provider the last question had used, so a setup switched off still sent
+  the description, the selected lines and the file's first eight lines to a cloud model. It reads
+  the switch now: off opens the AI settings and sends nothing, which is what the window itself says
+  when no provider is chosen.
+- **`verilume-cli ask` stopped previewing an edit it cannot finish**: a step that would change the
+  file came back as waiting for a confirmation that this command has no button for, so the model
+  went on to report an edit that never happened. The step is refused with the reason, and the
+  answer stays a reading of the file.
 - **The roots now hold whichever token named the file**: the MCP server confined the path in each
   tool's own parameter but passed the free-form `args` list to the command untouched, so
   `{"args": ["/any/file"]}` read a file outside every `--root`, and `-o` through a link whose target

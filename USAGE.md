@@ -210,9 +210,12 @@ rows printed (1,000) while the counts still cover the comparison, and `truncated
 `workspace stats INDEX` reports files, bytes and the extension breakdown.
 `ask` uses the provider set up in the app (or `--provider ID --model M --url URL`, the key from
 the provider's environment variable such as `ANTHROPIC_API_KEY`, or the keychain; `--workspace ID`
-or `ANTHROPIC_WORKSPACE_ID` for an Anthropic organization key not scoped to a workspace): the model plans
+or `ANTHROPIC_WORKSPACE_ID` for an Anthropic organization key not scoped to a workspace). The
+provider chosen in **AI → AI settings** is the switch: switched off, `ask` names that and connects
+to nothing, even with `--url` given. The model plans
 Verilume's steps, which run on your computer, and gets only the file's profile and the steps'
-short results. It prints each step on stderr and the answer on stdout, never changes the file,
+short results. It prints each step on stderr and the answer on stdout, never changes the file
+(a step that would is refused and the model told why, since there is no **Apply** here),
 and `--plan` prints the first step planned without running it.
 `print` cuts the file into the pages a sheet would hold: `--paper
 A4|A3|A5|LETTER|LEGAL|TABLOID` (A4 by default), `--landscape`, `--margins MM` (20) and

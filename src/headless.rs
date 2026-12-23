@@ -3035,6 +3035,16 @@ fn cmd_ask(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32
     let mut red = Redact::new(&privacy);
     let mut redact = |s: &str| red.text(s);
     let mut run = |c: &tools::Call| {
+        // The window previews a change and applies it on a click; this command has no such thing,
+        // so a step that would write is refused instead of left waiting for a user who is not
+        // there — otherwise the model reports an edit that never happened.
+        if c.kind() == tools::Kind::Write {
+            return Err(
+                "this command never changes a file: ask about it, or make the change in \
+                        Verilume's window, where a change waits for Apply"
+                    .into(),
+            );
+        }
         tools::run(
             &mut tools::Run {
                 buf: &buf,
@@ -9502,6 +9512,94 @@ mod tests {
             run_args(&["ask", &log, "x", "--provider", "nope", "--settings", &none]);
         assert_eq!(code, 2);
         assert!(err.contains("the providers are: anthropic"), "{err}");
+    }
+
+    #[test]
+    fn an_address_on_its_own_never_connects() {
+        // Being set up means a chosen provider. A settings file that remembers an address, or a
+        // `--url` on the command line, is not one: the provider line is the switch, and the
+        // question here is whether anything reaches the network with the switch off.
+        use crate::ai::fake::FakeServer;
+        let dir = tempfile::tempdir().unwrap();
+        let log = file(
+            &dir,
+            "app.log",
+            b"10:00:00 ERROR db timeout\n10:00:01 INFO up\n",
+        );
+        let off = file(
+            &dir,
+            "state.txt",
+            b"ai_conf=custom|1|fake|http://127.0.0.1:9/v1\nai_opts=limit:8192\n",
+        );
+        let server = FakeServer::start(vec![]).unwrap();
+        let (code, out, err) = run_args(&[
+            "ask",
+            &log,
+            "how many errors",
+            "--settings",
+            &off,
+            "--url",
+            &server.url,
+            "--model",
+            "fake",
+        ]);
+        assert_eq!(code, 2, "{out}{err}");
+        assert!(err.contains("no AI provider is set up"), "{err}");
+        assert!(out.is_empty(), "it answered anyway: {out}");
+        assert!(
+            server.requests().is_empty(),
+            "it connected anyway: {:?}",
+            server.requests()
+        );
+    }
+
+    #[test]
+    fn asking_from_the_command_line_never_changes_a_file() {
+        // The window has an Apply button and the command line does not, so a step that would
+        // change the file has to be refused here rather than previewed: a preview the user can
+        // neither accept nor reject only lets the model report an edit that never happened.
+        use crate::ai::fake::{FakeReply, FakeServer};
+        let dir = tempfile::tempdir().unwrap();
+        let log = file(
+            &dir,
+            "app.log",
+            b"10:00:00 ERROR db timeout\n10:00:01 INFO up\n",
+        );
+        let before = std::fs::read(&log).unwrap();
+        let server = FakeServer::start(vec![
+            FakeReply::openai_tool(
+                "replace_all",
+                r#"{"pattern":"db timeout","replacement":"database timeout"}"#,
+            ),
+            FakeReply::openai_text("1 error line, and nothing was changed."),
+        ])
+        .unwrap();
+        let settings = file(
+            &dir,
+            "state.txt",
+            format!("ai_provider=custom\nai_conf=custom|1|fake|{}\n", server.url).as_bytes(),
+        );
+        let (code, out, err) =
+            run_args(&["ask", &log, "rename db timeout", "--settings", &settings]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out.trim(),
+            "1 error line, and nothing was changed.",
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&log).unwrap(), before, "the file changed");
+        let body = server.requests()[1].json();
+        let told: Vec<&str> = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["role"] == "tool")
+            .filter_map(|m| m["content"].as_str())
+            .collect();
+        assert!(
+            told.iter().any(|t| t.contains("never changes a file")),
+            "the model was told {told:?}"
+        );
     }
 
     #[test]

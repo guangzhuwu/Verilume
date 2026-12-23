@@ -1538,7 +1538,8 @@ keyboard shortcuts.
   evidence with line numbers, the likely cause, what to check next); **Copy** and **Open in a
   new tab** under an answer keep it. For scripts, `verilume-cli ask FILE QUESTION` asks the
   provider set up in the app (or one given with `--provider`, `--model`, `--url`, `--workspace`), runs the steps
-  (never one that changes the file), prints each on stderr and the answer on stdout, or with
+  (never one that changes the file: a step that would is refused, there being no **Apply** here),
+  prints each on stderr and the answer on stdout, or with
   `--json` the answer, the steps with their counts and lines and the tokens; `--plan` prints the
   first step planned without running it. A question may take up to 8 steps (an
   investigation: histogram, patterns over a time range, the context of a line) or 1; the panel
@@ -1634,7 +1635,9 @@ keyboard shortcuts.
   expression (and its case and whole-word switches), Verilume compiles it and tries it on the
   examples, asking the model again with the problem when it does not compile or misses an
   example (twice at most), and shows how many of the file's first lines it matches. **Use** puts
-  it in the find field; **Find All** runs it.
+  it in the find field; **Find All** runs it. While the assistant is switched off in
+  **AI → AI settings** the button opens those settings and sends nothing, however the last question
+  was asked.
 
 ## Known limitations
 

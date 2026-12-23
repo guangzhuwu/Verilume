@@ -375,4 +375,40 @@ mod tests {
         assert!(matches!(o.check(), Err(AiError::Setup(_))));
         assert!(!format!("{p:?}").contains("sk-test"));
     }
+
+    #[test]
+    fn an_unanswered_question_about_the_setup_reaches_no_server() {
+        // The half-set-up provider is the one a user leaves behind by typing an address and never
+        // choosing a model, so the gate has to hold at the socket and not only in the window.
+        // Listing models is how a model gets chosen, so an address alone is enough for that; a
+        // question is not.
+        let server = crate::ai::fake::FakeServer::start(vec![]).unwrap();
+        let session = crate::ai::agent::Session::new(crate::ai::agent::Config::default());
+        let req = session.request();
+        let cancel = crate::jobs::CancelToken::new();
+        let mut p = Provider::from_preset(preset("custom").unwrap());
+        p.url = server.url.clone();
+        assert!(matches!(
+            p.send(&req, &cancel, &mut |_| {}),
+            Err(AiError::Setup(_))
+        ));
+        // No address, and an address without a scheme: neither opens a connection.
+        p.url = String::new();
+        assert!(matches!(
+            p.send(&req, &cancel, &mut |_| {}),
+            Err(AiError::Setup(_))
+        ));
+        assert!(matches!(p.models(), Err(AiError::Setup(_))));
+        p.url = "127.0.0.1:9/v1".into();
+        p.model = "fake".into();
+        assert!(matches!(
+            p.send(&req, &cancel, &mut |_| {}),
+            Err(AiError::Setup(_))
+        ));
+        assert!(
+            server.requests().is_empty(),
+            "a request went out: {:?}",
+            server.requests()
+        );
+    }
 }
