@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Verilume. Verilume Community Edition is an independent project building on the
+All notable changes to Verilume. Verilume is an independent project building on the
 open-source BigText foundation by Erkin Pardayev and contributors; earlier entries describe inherited
 editor work and are kept for history, with product and command names updated to current Verilume naming.
 Current release notes and downloads live in

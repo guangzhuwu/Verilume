@@ -11,7 +11,7 @@ T = {
     "lead": "Verilume 是一个面向本地文件的完整编辑器与可审计数据工作台：10–50 GB 大文件流畅打开，小文件即时响应，并提供持久工作区清单、受控并行语料搜索、递归查找/替换、文件夹比较、重复文件查找与批量重命名。内置按记录键可审计修复、追加式审计台账、结构漂移检查、日志调查案例，以及带脱敏的只读 MCP 网关。除非你主动发起，文件始终留在本机。",
     "cta": "开始使用",
     "cta2": "GitHub 上的源代码",
-    "note": "社区版 · MIT · Windows · Linux · macOS · Rust · 基于开源 BigText 基座并致谢",
+    "note": "MIT · Windows · Linux · macOS · Rust · 基于开源 BigText 基座并致谢",
     "demo_alt": "Verilume 立即打开 50 GB 日志，跳转到末尾和中间，用正则表达式搜索并跟随持续增长的日志。",
     "stats": [
         ("50 GB", "无需载入内存即可打开文件"),
@@ -88,10 +88,6 @@ T = {
         [
             "分享前先脱敏",
             "安全分享与 verilume-cli redact 隐藏令牌、密码、Cookie、API 密钥和电子邮件地址，并预览实际会离开本机的内容。"
-        ],
-        [
-            "社区版与 Pro 版",
-            "本仓库中的社区版免费且采用 MIT 许可证。Pro 是私有 Quality & Repair Studio，提供仪表板、战役对账、CI 校验和 MCP 审批。"
         ]
     ],
     "gallery_h2": "工作台一览",
@@ -124,7 +120,7 @@ T = {
         ("打开 50 GB 文件时的内存", "108 MB"),
     ],
     "dl_h2": "获取 Verilume",
-    "dl_intro": "社区版采用 MIT 许可证，免费开源。无需账号，没有遥测。目前尚未发布 Verilume 二进制版本，请在"
+    "dl_intro": "Verilume 采用 MIT 许可证，免费开源。无需账号，没有遥测。目前尚未发布 Verilume 二进制版本，请在"
     "下方从源码构建。",
     "dl_pending": "下方列出计划中的 Verilume 发布文件；安装包与包管理器链接将随首个 Verilume 版本启用。在此之前，继承自 BigText 基座的版本仍可在 Erkinbek/bigtext 项目获取。",
     "dl": [
@@ -160,9 +156,6 @@ T = {
          "默认不会。在你选择提供商之前 AI 保持关闭。请求会转换为本地 Verilume 步骤，只有精简文件概况与少量"
          "步骤结果会在经过安全分享脱敏后发往该提供商。本地模型让一切留在本机。MCP 服务器使用本地 stdio，"
          "默认只读并限制在选定根目录内。"),
-        ("哪些免费，哪些属于 Pro？",
-         "本仓库的社区版是 MIT 开源。Pro 是独立私有产品，提供仪表板、战役对账、CI 校验和 MCP 审批流程；它"
-         "不会关闭或移除社区版代码。"),
         ("现在有二进制版本了吗？",
          "还没有。目前请使用 cargo 从源码构建。安装程序、包管理器渠道和首个 Verilume 版本将在下一步打包中"
          "发布；官方 BigText 二进制仍可从上游项目获取。"),
@@ -183,5 +176,5 @@ T = {
     "nf_title": "页面未找到",
     "nf_text": "此页面不存在。",
     "nf_home": "前往 Verilume 首页",
-    "credit": "Verilume 社区版是 Erkin Pardayev 创建的 BigText 的独立分叉；感谢 BigText 贡献者。MIT 许可证。",
+    "credit": "Verilume 是 Erkin Pardayev 创建的 BigText 的独立分叉；感谢 BigText 贡献者。MIT 许可证。",
 }

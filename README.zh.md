@@ -20,8 +20,8 @@ Verilume 是一款用 Rust 编写的原生桌面应用与可脚本化 CLI，面�
 > **一套完整的大文件与海量小文件编辑器，加上有证据的数据工作台。**
 
 Verilume 是一个独立分叉，基座来自 Erkin Pardayev 及其贡献者创建的
-[BigText](https://github.com/Erkinbek/bigtext)。本仓库中的**社区版（Community Edition）**采用 MIT
-许可证开源。关于继承基座与 Verilume 自身方向的精确边界，见[基座、致谢与许可](#基座致谢与许可)。
+[BigText](https://github.com/Erkinbek/bigtext)。本项目采用 MIT 许可证开源。关于继承基座与
+Verilume 自身方向的精确边界，见[基座、致谢与许可](#基座致谢与许可)。
 
 **[官网](https://guangzhuwu.github.io/Verilume/zh/) · [全部功能](FEATURES.md) · [用法](USAGE.md) ·
 [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) ·
@@ -40,7 +40,7 @@ Verilume 是一个独立分叉，基座来自 Erkin Pardayev 及其贡献者创�
 - [海量小文件（Workspace / Corpus）](#海量小文件workspace--corpus)
 - [Verilume 工作台](#verilume-工作台)
 - [五步完成可审计修复](#五步完成可审计修复)
-- [产品规划、版本划分与发布状态](#产品规划版本划分与发布状态)
+- [发布状态](#发布状态)
 - [从源码构建并运行](#从源码构建并运行)
 - [性能背景](#性能背景)
 - [界面一览](#界面一览)
@@ -173,7 +173,7 @@ Workspace / Corpus 模式以 CLI 为先落地，并延续编辑器的本地、�
 - **跨多文件批量操作：** 现有多个文件工具作用于同一批文件夹：`grep -r`、`replace -r`、`diff-dir`、
   `dupes`、`rename -r`，以及 MCP 中受根目录限制的文件夹工具。
 - **当前边界：** 清单、并行搜索和统计命令是 Workspace / Corpus 模式已落地的 CLI MVP。统一的 GUI
-  工作区视图以及基于同一清单的批量审计工作流属于路线图；GUI 目前仍按原样编辑单文件与文件夹侧栏。
+  工作区视图以及基于同一清单的批量审计工作流尚未实现；GUI 目前仍按原样编辑单文件与文件夹侧栏。
 
 ## Verilume 工作台
 
@@ -246,35 +246,9 @@ verilume-cli repair train.jsonl --revert repair.ledger.jsonl --in-place
 战役中传入多个 `--patches`，以及用 `--all-files` 或多台账回滚做战役级撤销，并返回可供 CI 门禁使用
 的退出码。GUI 中的修复窗口与战役对账视图使用同一套引擎。
 
-## 产品规划、版本划分与发布状态
+## 发布状态
 
-### 版本划分
-
-| 版本 | 位置 | 定位 |
-| --- | --- | --- |
-| **社区版** | 本仓库，MIT | 开放核心：超大文件引擎、查看器/编辑器、CLI、数据集检查、修复与台账流程、脱敏、只读 MCP 服务器、日志取证与 Markdown 预览 |
-| **Pro** | 私有 `guangzhuwu/verilume-pro` | Quality & Repair Studio：仪表板、补丁预览与重放、战役对账、报告导出、CI 校验、MCP 审计与审批流程 |
-| **Team / Enterprise** | 规划中 | 共享规则包、SSO 与权限、审批策略、审计导出、私有部署、远程 MCP 网关、支持与自定义连接器 |
-
-Pro 仓库已用继承的 MIT 基座和针对新增 Pro 代码的独立专有条款初始化；目前尚未实现 Pro 工作台模块。
-社区版新增功能仍保持 MIT；Pro 功能独立开发，而不是把现有社区代码从开源仓库中移走。
-
-### 路线图
-
-| 阶段 | 重点 |
-| --- | --- |
-| **Phase 0 — 验证与打包** | 将 `schema` / `validate` / `shape` / `keydiff` / `repair` / `ledger` / `redact` / MCP 流程打包为「AI Dataset Repair Kit」，连同 Workspace / Corpus CLI 一起发布演示并寻找设计合作伙伴 |
-| **Phase 1 — Pro Workbench MVP** | Quality & Repair Studio 仪表板、异常与漂移列表、补丁预览、应用/撤销/重放、战役对账、报告导出、CI `--verify`、受审计的 MCP 审批，以及基于 Workspace / Corpus 清单的统一 GUI 工作区视图与批量审计 |
-| **Phase 2 — 代理层与团队** | 以只读为先的 MCP 网关，支持补丁提案与人工审批、共享规则包、私有/远程网关、SSO 与审计导出 |
-| **Phase 3 — 垂直行业与企业** | 日志/事故取证版本、AI 生成 Markdown 与报告的工件审阅、私有部署与企业治理 |
-
-长期方向是**本地优先、面向 AI 时代产物的数据质量与可审计修复工作台**：编辑器是日常入口，Workspace /
-Corpus 面向海量小文件集合，MCP 是代理信任层。日志取证是第二垂直方向；Markdown 审阅与报告保留在完整
-工作流中，而不是作为单独的写作工具赌注。
-
-### 发布状态
-
-Verilume 社区版源码为 **0.26.0**，基于 BigText 0.26.0 基座。**尚未发布 Verilume 二进制版本。**
+Verilume 源码为 **0.26.0**，基于 BigText 0.26.0 基座。**尚未发布 Verilume 二进制版本。**
 在此之前，继承自 BigText 基座的版本仍可在
 [Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest) 获取。未来 Verilume
 文件将使用以下名称；软件包渠道（Scoop、Homebrew、AUR、crates.io、winget）与 VS Code 扩展尚未发布：
@@ -376,10 +350,7 @@ Notepad++、VS Code 等工具的对比见 [BENCHMARKS.md](BENCHMARKS.md)。
 **Verilume 如何处理包含大量小文件的文件夹？** Workspace / Corpus 模式可用 `workspace index` 建立
 持久化 JSON Lines 清单，用 `workspace search` 并行搜索清单中的文件，用 `workspace stats` 报告文件数、
 字节数和扩展名分布；现有批量工具覆盖文件夹比较、重复文件检测、批量替换和批量重命名。清单、搜索和
-统计命令目前已在 CLI 中可用；统一的 GUI 工作区视图在路线图中。
-
-**哪些免费，哪些属于 Pro？** 本仓库的社区版在 MIT 许可证下免费开源。Pro 是面向工作室流程、团队与
-治理的独立私有产品，不会关闭或移除社区版代码。
+统计命令目前已在 CLI 中可用；统一的 GUI 工作区视图尚未实现。
 
 **修复为什么可审计？** 补丁按记录键定位，并保持无关字节不变。台账在每次写入前记录旧值；你可以校验
 修复是否存在、回滚、重放、合并多轮战役台账，并检测后续文件漂移。完整流程见
@@ -418,7 +389,7 @@ Verilume。BigText 始终是独立项目，欢迎访问、使用并支持
 | **继承自 BigText 的基座** | 流式超大文件引擎、内存映射 I/O、高速字面量与正则搜索、GUI 框架、命令框架、基础超大文件编辑器与查看器，以及大部分既有编辑功能 |
 | **Verilume 发展的方向** | 好用的大文件与海量小文件编辑器（Workspace / Corpus 清单、并行搜索与统计）、数据质量检查与记录级修复（`validate`、`schema`、`shapediff`、`keydiff`、`repair`、`ledger`）、基于台账的可回滚可验证修改、漂移检测、面向 AI 代理的只读本地 MCP 网关、日志取证与调查案例、Markdown 审阅与报告、可选 AI 助手，以及持续改进的编辑器与日志查看体验 |
 
-Verilume 社区版由 Verilume contributors 维护：
+Verilume 由 Verilume contributors 维护：
 
 - BigText 上游：[github.com/Erkinbek/bigtext](https://github.com/Erkinbek/bigtext)，作者
   Erkin Pardayev

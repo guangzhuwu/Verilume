@@ -707,8 +707,8 @@ keyboard shortcuts.
   exit code 0 means a match, 1 no match, 2 an error. `verilume-cli workspace stats INDEX [--json]`
   reports file count, bytes and the extension breakdown. The existing `replace -r`, `diff-dir`, `dupes`
   and `rename -r` tools cover batch operations over the same folders. **Status:** this is the shipped
-  CLI MVP of Workspace / Corpus mode; a unified GUI workspace view and batch audit workflow are roadmap
-  work.
+  CLI MVP of Workspace / Corpus mode; a unified GUI workspace view and batch audit workflow are not
+  implemented yet.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other

@@ -11,7 +11,7 @@ T = {
     "lead": "Verilume ist ein vollständiger Editor und eine Werkbank für nachvollziehbare Datenreparatur lokaler Dateien: Dateien von 10–50 GB bleiben flüssig, kleine Dateien öffnen sofort, und die Workspace-/Corpus-Werkzeuge indexieren große Ordner mit kleinen Dateien, durchsuchen sie parallel, vergleichen Ordner, finden Duplikate und benennen stapelweise um. Enthalten sind nachvollziehbare Reparatur nach Datensatzschlüssel, ein nur anhängendes Audit-Journal, Schema-Drift-Prüfungen, Log-Untersuchungsfälle und ein redigiertes, schreibgeschütztes MCP-Gateway für Agenten. Ihre Dateien bleiben auf Ihrem Rechner, solange Sie nichts anderes veranlassen.",
     "cta": "Erste Schritte",
     "cta2": "Quellcode auf GitHub",
-    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Auf der offenen BigText-Basis aufgebaut, mit Dank",
+    "note": "MIT · Windows · Linux · macOS · Rust · Auf der offenen BigText-Basis aufgebaut, mit Dank",
     "demo_alt": "Verilume öffnet sofort eine 50-GB-Logdatei, springt ans Ende und in die Mitte, sucht mit einem "
     "regulären Ausdruck und folgt einem wachsenden Log.",
     "stats": [
@@ -89,10 +89,6 @@ T = {
         [
             "Vor dem Teilen redigieren",
             "Share safely und verilume-cli redact verbergen Tokens, Passwörter, Cookies, API-Schlüssel und E-Mail-Adressen, mit einer Vorschau dessen, was den Rechner tatsächlich verlässt."
-        ],
-        [
-            "Community- und Pro-Editionen",
-            "Die Community Edition in diesem Repository ist kostenlos und MIT-lizenziert. Pro ist ein privates Quality & Repair Studio für Dashboards, Kampagnen-Abgleich, CI-Prüfung und MCP-Freigaben."
         ]
     ],
     "gallery_h2": "Ein Blick in die Werkbank",
@@ -131,7 +127,7 @@ T = {
         ("Speicher bei geöffneter 50-GB-Datei", "108 MB"),
     ],
     "dl_h2": "Verilume erhalten",
-    "dl_intro": "Die Community Edition ist kostenlos und quelloffen unter MIT. Kein Konto, keine Telemetrie. Es gibt "
+    "dl_intro": "Verilume ist kostenlos und quelloffen unter MIT. Kein Konto, keine Telemetrie. Es gibt "
     "noch keine binäre Verilume-Version; bauen Sie unten aus dem Quellcode.",
     "dl_pending": "Unten sind geplante Verilume-Release-Dateien aufgeführt; Installer und Paketmanager-Links werden mit dem ersten Verilume-Release freigeschaltet. Bis dahin bleiben Versionen der offenen BigText-Grundlage im Projekt Erkinbek/bigtext verfügbar.",
     "dl": [
@@ -170,10 +166,6 @@ T = {
          "Verilume-Schritten; nur ein kompaktes Dateiprofil und kurze Schrittergebnisse gehen nach der "
          "Share-safely-Redaktion an den Anbieter. Lokale Modelle behalten alles auf Ihrem Rechner. Der MCP-Server "
          "nutzt lokales stdio, ist standardmäßig schreibgeschützt und auf das gewählte Wurzelverzeichnis beschränkt."),
-        ("Was ist kostenlos und was ist Pro?",
-         "Die Community Edition in diesem Repository ist MIT-Quelloffen. Pro ist ein separates privates Produkt für "
-         "Dashboards, Kampagnen-Abgleich, CI-Prüfung und MCP-Freigabeprozesse; es schließt Community-Code nicht und "
-         "entfernt ihn nicht."),
         ("Gibt es schon Binärdateien?",
          "Noch nicht. Bauen Sie vorerst mit cargo aus dem Quellcode. Installer, Paketmanager-Kanäle und die erste "
          "Verilume-Version erscheinen im nächsten Paketierungsschritt; offizielle BigText-Binärdateien bleiben im "
@@ -198,6 +190,6 @@ T = {
     "nf_title": "Seite nicht gefunden",
     "nf_text": "Diese Seite existiert nicht.",
     "nf_home": "Zur Verilume-Startseite",
-    "credit": "Die Verilume Community Edition ist ein unabhängiger Fork von BigText von Erkin Pardayev; danke an "
+    "credit": "Verilume ist ein unabhängiger Fork von BigText von Erkin Pardayev; danke an "
     "die BigText-Mitwirkenden. MIT-lizenziert.",
 }

@@ -11,7 +11,7 @@ T = {
     "lead": "Verilume mahalliy fayllar uchun to'liq muharrir va isbotlanadigan ma'lumot tuzatish ish stolidir: 10–50 GB fayllar silliq qoladi, kichik fayllar darhol ochiladi, Workspace / Corpus vositalari esa kichik fayllar solingan katta papkalarni indekslaydi, parallel qidiradi, papkalarni solishtiradi, dublikatlarni topadi va to'plamda nomlaydi. Ichida kalit bo'yicha isbotlanadigan tuzatish, faqat qo'shiladigan audit jurnali, sxema siljishi tekshiruvlari, log tekshiruv ishlari va agentlar uchun tozalangan faqat o'qish MCP shlyuzi bor. Siz aytmasangiz, fayllar kompyuteringizda qoladi.",
     "cta": "Boshlash",
     "cta2": "GitHub'da manba kodi",
-    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · ochiq BigText asosida, minnatdorchilik bilan",
+    "note": "MIT · Windows · Linux · macOS · Rust · ochiq BigText asosida, minnatdorchilik bilan",
     "demo_alt": "Verilume 50 GB log faylini darhol ochadi, oxiri va o'rtasiga sakraydi, muntazam ifoda bilan "
     "qidiradi va o'sib borayotgan logni kuzatib boradi.",
     "stats": [
@@ -89,10 +89,6 @@ T = {
         [
             "Ulashishdan oldin tozalash",
             "Share safely va verilume-cli redact tokenlar, parollar, cookie, API kalitlari va elektron pochta manzillarini yashiradi va kompyuterdan chiqadigan aniq narsani ko'rsatadi."
-        ],
-        [
-            "Community va Pro nashrlari",
-            "Ushbu repozitoriydagi Community Edition bepul va MIT litsenziyali. Pro — boshqaruv panellari, kampaniya solishtiruvi, CI tekshiruvi va MCP tasdig'i uchun xususiy Quality & Repair Studio."
         ]
     ],
     "gallery_h2": "Ish stoliga bir nazar",
@@ -129,7 +125,7 @@ T = {
         ("50 GB fayl ochiq turganda xotira", "108 MB"),
     ],
     "dl_h2": "Verilume'ni olish",
-    "dl_intro": "Community Edition bepul va MIT ochiq kodli. Akkaunt yo'q, telemetriya yo'q. Hozircha Verilume "
+    "dl_intro": "Verilume bepul va MIT ochiq kodli. Akkaunt yo'q, telemetriya yo'q. Hozircha Verilume "
     "binar relizi yo'q; quyida manba koddan yig'ing.",
     "dl_pending": "Quyida rejalashtirilgan Verilume reliz fayllari keltirilgan; o'rnatuvchilar va paket menejeri havolalari birinchi Verilume relizi bilan ochiladi. Ungacha ochiq BigText asosining relizlari Erkinbek/bigtext loyihasida mavjud.",
     "dl": [
@@ -170,10 +166,6 @@ T = {
          "aylanadi; provayderga Share safely tozalashidan keyin faqat qisqa fayl profili va qadamlar natijalari "
          "ketadi. Mahalliy modellar hamma narsani kompyuterda qoldiradi. MCP serveri mahalliy stdio, standart "
          "holatda faqat o'qish va tanlangan ildiz papkasi bilan chegaralangan."),
-        ("Nima bepul, nima Pro?",
-         "Ushbu repozitoriydagi Community Edition MIT ochiq kodli. Pro — boshqaruv panellari, kampaniya "
-         "solishtiruvi, CI tekshiruvi va MCP tasdiq jarayonlari uchun alohida xususiy mahsulot; u Community kodini "
-         "yopmaydi yoki olib tashlamaydi."),
         ("Binar buildlar chiqarilganmi?",
          "Hozircha yo'q. Hozir cargo bilan manba koddan yig'ing. O'rnatuvchilar, paket menejeri kanallari va "
          "birinchi Verilume relizi keyingi paketlash bosqichida chiqariladi; BigText'ning rasmiy binarlari yuqori "
@@ -198,6 +190,6 @@ T = {
     "nf_title": "Sahifa topilmadi",
     "nf_text": "Bu sahifa mavjud emas.",
     "nf_home": "Verilume bosh sahifasiga o'tish",
-    "credit": "Verilume Community Edition — Erkin Pardayev yaratgan BigText'ning mustaqil forki; BigText "
+    "credit": "Verilume — Erkin Pardayev yaratgan BigText'ning mustaqil forki; BigText "
     "hissadorlariga rahmat. MIT litsenziyasi.",
 }

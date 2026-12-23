@@ -11,7 +11,7 @@ T = {
     "lead": "O Verilume é um editor completo e uma bancada de reparo auditável para arquivos locais: arquivos de 10–50 GB continuam responsivos, arquivos pequenos abrem na hora e as ferramentas Workspace / Corpus indexam grandes pastas de arquivos pequenos, pesquisam em paralelo, comparam pastas, encontram duplicados e renomeiam em lote. Traz reparo auditável por chave de registro, um livro de auditoria somente adição, verificações de desvio de esquema, casos de investigação de logs e um gateway MCP somente leitura e redigido para agentes. Seus arquivos permanecem na sua máquina, a menos que você peça o contrário.",
     "cta": "Começar",
     "cta2": "Código-fonte no GitHub",
-    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Construído sobre a base aberta do BigText, com agradecimento",
+    "note": "MIT · Windows · Linux · macOS · Rust · Construído sobre a base aberta do BigText, com agradecimento",
     "demo_alt": "O Verilume abre imediatamente um log de 50 GB, salta para o final e o meio, pesquisa com expressão "
     "regular e acompanha um log em crescimento.",
     "stats": [
@@ -89,10 +89,6 @@ T = {
         [
             "Redija antes de compartilhar",
             "Share safely e verilume-cli redact ocultam tokens, senhas, cookies, chaves de API e endereços de e-mail, com uma prévia exata do que sai da máquina."
-        ],
-        [
-            "Edições Community e Pro",
-            "A Community Edition deste repositório é gratuita e licenciada em MIT. Pro é um Quality & Repair Studio privado para painéis, reconciliação de campanhas, verificação em CI e aprovações MCP."
         ]
     ],
     "gallery_h2": "Um olhar sobre a bancada",
@@ -130,7 +126,7 @@ T = {
         ("Memória com um arquivo de 50 GB aberto", "108 MB"),
     ],
     "dl_h2": "Obter o Verilume",
-    "dl_intro": "A Community Edition é gratuita e de código aberto sob MIT. Sem conta, sem telemetria. Ainda não há "
+    "dl_intro": "O Verilume é gratuito e de código aberto sob MIT. Sem conta, sem telemetria. Ainda não há "
     "uma versão binária do Verilume; compile do código-fonte abaixo.",
     "dl_pending": "Abaixo estão os arquivos de versão previstos do Verilume; instaladores e links de gerenciadores de pacotes serão liberados com o primeiro lançamento do Verilume. Até então, as versões da base aberta BigText continuam disponíveis no projeto Erkinbek/bigtext.",
     "dl": [
@@ -171,10 +167,6 @@ T = {
          "Verilume; apenas um perfil compacto do arquivo e resultados curtos dos passos vão ao provedor após a "
          "redação do Share safely. Modelos locais mantêm tudo na sua máquina. O servidor MCP usa stdio local, é "
          "somente leitura por padrão e confinado ao diretório raiz escolhido."),
-        ("O que é gratuito e o que é Pro?",
-         "A Community Edition deste repositório é código aberto MIT. Pro é um produto privado separado para painéis, "
-         "reconciliação de campanhas, verificação em CI e fluxos de aprovação MCP; não fecha nem remove código da "
-         "Community."),
         ("Já existem binários disponíveis?",
          "Ainda não. Por enquanto, compile do código-fonte com cargo. Instaladores, canais de gerenciadores de "
          "pacotes e a primeira versão do Verilume serão publicados na próxima etapa de empacotamento; os binários "
@@ -199,6 +191,6 @@ T = {
     "nf_title": "Página não encontrada",
     "nf_text": "Esta página não existe.",
     "nf_home": "Ir para a página inicial do Verilume",
-    "credit": "O Verilume Community Edition é um fork independente do BigText de Erkin Pardayev; obrigado aos "
+    "credit": "O Verilume é um fork independente do BigText de Erkin Pardayev; obrigado aos "
     "colaboradores do BigText. Licenciado em MIT.",
 }

@@ -88,8 +88,7 @@
     "结构化表格与 SQL 转储",
     "Markdown 审阅与报告",
     "可选 AI，默认关闭",
-    "分享前先脱敏",
-    "社区版与 Pro 版"
+    "分享前先脱敏"
    ],
    "codeRepository": "https://github.com/guangzhuwu/Verilume",
    "programmingLanguage": "Rust",
@@ -172,14 +171,6 @@
     },
     {
      "@type": "Question",
-     "name": "哪些免费，哪些属于 Pro？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "本仓库的社区版是 MIT 开源。Pro 是独立私有产品，提供仪表板、战役对账、CI 校验和 MCP 审批流程；它不会关闭或移除社区版代码。"
-     }
-    },
-    {
-     "@type": "Question",
      "name": "现在有二进制版本了吗？",
      "acceptedAnswer": {
       "@type": "Answer",
@@ -219,7 +210,7 @@
       <a class="btn primary" href="#download">开始使用</a>
       <a class="btn" href="https://github.com/guangzhuwu/Verilume">GitHub 上的源代码</a>
     </div>
-    <p class="note">社区版 · MIT · Windows · Linux · macOS · Rust · 基于开源 BigText 基座并致谢</p>
+    <p class="note">MIT · Windows · Linux · macOS · Rust · 基于开源 BigText 基座并致谢</p>
     <figure class="shot hero-shot"><video src="../img/demo.mp4" poster="../img/demo-poster.webp" width="1280" height="720" autoplay muted loop playsinline preload="metadata" aria-label="Verilume 立即打开 50 GB 日志，跳转到末尾和中间，用正则表达式搜索并跟随持续增长的日志。"></video><script>if(matchMedia('(prefers-reduced-motion: reduce)').matches)document.querySelectorAll('video[autoplay]').forEach(v=>{v.removeAttribute('autoplay');v.pause();v.controls=true})</script></figure>
     <ul class="stats"><li><strong>50 GB</strong><span>无需载入内存即可打开文件</span></li><li><strong>~4 GB/s</strong><span>缓存文件上的字面量与正则搜索</span></li><li><strong>~110 MB</strong><span>打开 50 GB 文件时的内存</span></li><li><strong>100% 本地</strong><span>无遥测；脱敏、只读的代理访问</span></li></ul>
   </div>
@@ -234,7 +225,7 @@
   <div class="wrap">
     <h2>Verilume 为工作台带来什么</h2>
     <p class="intro">面向 1–50 GB 超大文件、海量小文件工作区与可审计数据修复的完整桌面编辑器与本地工作台——不只是改名的文本编辑器。</p>
-    <div class="grid cards"><article class="card"><h3>超大文件与海量小文件的完整编辑器</h3><p>小文件即时打开，10–50 GB 大文件依然流畅：piece table 编辑、4 GB/s 搜索、正则全部替换、多光标、列模式、排序、语法高亮、差异比较、十六进制视图与宏；同时用 workspace index / search / stats 为海量小文件建立持久清单、执行并行语料搜索并汇总统计，配合批量替换、文件夹比较、重复查找与重命名。</p></article><article class="card"><h3>按记录键可审计修复</h3><p>validate、schema、shapediff 与 keydiff 找出坏记录、字段漂移和语料变化；repair 只修改目标记录，保持无关字节、空白、转义和键顺序原样。</p></article><article class="card"><h3>台账校验、回滚与重放</h3><p>每次写入都把旧值记录到追加式台账。可校验修复是否落地、回滚或重放，用 ledger --merge 合并多轮战役，用 ledger --files 检测漂移或缺失文件。</p></article><article class="card"><h3>面向 AI 时代的数据集检查</h3><p>直接处理 JSONL、CSV/TSV、Parquet、Arrow、SQLite、SQL 转储与日志：校验结构、查询字段、透视、连接、筛选并查看元数据，无需上传文件。</p></article><article class="card"><h3>日志取证与调查案例</h3><p>跟随增长日志、按时间跳转、比较两个时间段、归组消息模式、解析追踪，并把证据收集到 .verilume-case，导出 Markdown 事故报告。</p></article><article class="card"><h3>有边界的 AI 代理网关</h3><p>verilume-cli mcp 通过本地 stdio 提供只读工具，支持根目录限制、脱敏、结果上限；默认不暴露写工具，除非显式允许写入新文件。</p></article><article class="card"><h3>安全保存与崩溃恢复</h3><p>保存时流式写入临时文件，执行 fsync 并原子替换原文件；可选 .bak 备份与恢复日志保护崩溃或断电前未保存的编辑。</p></article><article class="card"><h3>结构化表格与 SQL 转储</h3><p>以表格打开 CSV/TSV，支持原地编辑、统计、透视与连接；无需恢复数据库即可从 mysqldump、pg_dump 或 SQLite 转储中提取表。</p></article><article class="card"><h3>Markdown 审阅与报告</h3><p>在源码旁预览 Markdown、语法高亮，并把搜索结果、日志比较、表格和调查案例转为可审阅、可交接的 Markdown。</p></article><article class="card"><h3>可选 AI，默认关闭</h3><p>Ctrl+K 把请求转换为本地 Verilume 步骤。模型只收到精简文件概况与少量步骤结果，绝不会获得整个文件。可用云端 API 或本地 Ollama、LM Studio、llama.cpp。</p></article><article class="card"><h3>分享前先脱敏</h3><p>安全分享与 verilume-cli redact 隐藏令牌、密码、Cookie、API 密钥和电子邮件地址，并预览实际会离开本机的内容。</p></article><article class="card"><h3>社区版与 Pro 版</h3><p>本仓库中的社区版免费且采用 MIT 许可证。Pro 是私有 Quality &amp; Repair Studio，提供仪表板、战役对账、CI 校验和 MCP 审批。</p></article></div>
+    <div class="grid cards"><article class="card"><h3>超大文件与海量小文件的完整编辑器</h3><p>小文件即时打开，10–50 GB 大文件依然流畅：piece table 编辑、4 GB/s 搜索、正则全部替换、多光标、列模式、排序、语法高亮、差异比较、十六进制视图与宏；同时用 workspace index / search / stats 为海量小文件建立持久清单、执行并行语料搜索并汇总统计，配合批量替换、文件夹比较、重复查找与重命名。</p></article><article class="card"><h3>按记录键可审计修复</h3><p>validate、schema、shapediff 与 keydiff 找出坏记录、字段漂移和语料变化；repair 只修改目标记录，保持无关字节、空白、转义和键顺序原样。</p></article><article class="card"><h3>台账校验、回滚与重放</h3><p>每次写入都把旧值记录到追加式台账。可校验修复是否落地、回滚或重放，用 ledger --merge 合并多轮战役，用 ledger --files 检测漂移或缺失文件。</p></article><article class="card"><h3>面向 AI 时代的数据集检查</h3><p>直接处理 JSONL、CSV/TSV、Parquet、Arrow、SQLite、SQL 转储与日志：校验结构、查询字段、透视、连接、筛选并查看元数据，无需上传文件。</p></article><article class="card"><h3>日志取证与调查案例</h3><p>跟随增长日志、按时间跳转、比较两个时间段、归组消息模式、解析追踪，并把证据收集到 .verilume-case，导出 Markdown 事故报告。</p></article><article class="card"><h3>有边界的 AI 代理网关</h3><p>verilume-cli mcp 通过本地 stdio 提供只读工具，支持根目录限制、脱敏、结果上限；默认不暴露写工具，除非显式允许写入新文件。</p></article><article class="card"><h3>安全保存与崩溃恢复</h3><p>保存时流式写入临时文件，执行 fsync 并原子替换原文件；可选 .bak 备份与恢复日志保护崩溃或断电前未保存的编辑。</p></article><article class="card"><h3>结构化表格与 SQL 转储</h3><p>以表格打开 CSV/TSV，支持原地编辑、统计、透视与连接；无需恢复数据库即可从 mysqldump、pg_dump 或 SQLite 转储中提取表。</p></article><article class="card"><h3>Markdown 审阅与报告</h3><p>在源码旁预览 Markdown、语法高亮，并把搜索结果、日志比较、表格和调查案例转为可审阅、可交接的 Markdown。</p></article><article class="card"><h3>可选 AI，默认关闭</h3><p>Ctrl+K 把请求转换为本地 Verilume 步骤。模型只收到精简文件概况与少量步骤结果，绝不会获得整个文件。可用云端 API 或本地 Ollama、LM Studio、llama.cpp。</p></article><article class="card"><h3>分享前先脱敏</h3><p>安全分享与 verilume-cli redact 隐藏令牌、密码、Cookie、API 密钥和电子邮件地址，并预览实际会离开本机的内容。</p></article></div>
   </div>
 </section>
 <section id="screenshots" class="section alt">
@@ -263,7 +254,7 @@
 <section id="download" class="section">
   <div class="wrap">
     <h2>获取 Verilume</h2>
-    <p class="intro">社区版采用 MIT 许可证，免费开源。无需账号，没有遥测。目前尚未发布 Verilume 二进制版本，请在下方从源码构建。</p>
+    <p class="intro">Verilume 采用 MIT 许可证，免费开源。无需账号，没有遥测。目前尚未发布 Verilume 二进制版本，请在下方从源码构建。</p>
     <p class="note">下方列出计划中的 Verilume 发布文件；安装包与包管理器链接将随首个 Verilume 版本启用。在此之前，继承自 BigText 基座的版本仍可在 Erkinbek/bigtext 项目获取。</p>
     <div class="grid downloads"><article class="card dl"><h3>Windows 10 / 11</h3><p>计划中的安装程序带资源管理器集成，另有便携 ZIP。未来 build 未签名，SmartScreen 可能提示选择“更多信息 → 仍要运行”。</p><div class="btns"><span class="btn primary">安装程序 (.exe): <code>verilume-setup-windows-x64.exe</code></span><span class="btn">便携版 (.zip): <code>verilume-windows-x64.zip</code></span></div></article><article class="card dl"><h3>Linux x64</h3><p>计划提供 AppImage 与 Debian/Ubuntu .deb 包，后续增加更多格式与包管理器渠道。</p><div class="btns"><span class="btn primary">AppImage: <code>verilume-linux-x64.AppImage</code></span><span class="btn">.deb: <code>verilume-linux-x64.deb</code></span></div></article><article class="card dl"><h3>macOS</h3><p>计划提供 Apple Silicon 与 Intel 应用包。尚未公证；未来首次打开时需要按惯例在“隐私与安全性”中确认。</p><div class="btns"><span class="btn primary">Apple Silicon: <code>verilume-macos-arm64.app.zip</code></span><span class="btn">Intel: <code>verilume-macos-x64.app.zip</code></span></div></article></div>
     <p class="all"><a href="https://github.com/guangzhuwu/Verilume/releases">所有版本及发行说明</a> · <a href="#privacy">隐私与本地边界</a></p>
@@ -284,7 +275,7 @@ cargo build --release</code></pre>
 <section id="faq" class="section alt">
   <div class="wrap narrow">
     <h2>常见问题</h2>
-    <div class="faq"><details><summary>Verilume 面向谁？</summary><p>AI 数据与评测团队、数据服务与标注团队、SRE 与事故响应人员、数据工程师、需要管理大量小文件语料的团队，以及任何需要完整、高速、可处理 10–50 GB 文件编辑器的人。</p></details><details><summary>可审计修复如何工作？</summary><p>validate、schema、shapediff 与 keydiff 找出问题并生成补丁；repair 只把补丁应用到目标记录，不重写无关字节；台账记录旧值，因此可以校验、回滚或重放修改，并检测后续漂移。</p></details><details><summary>Verilume 能替代 UltraEdit 或 EmEditor 吗？</summary><p>就超大文件编辑而言可以：4 GB/s 搜索、正则全部替换、多光标、列模式、排序、语法高亮、差异比较、十六进制视图、宏与安全保存，而且免费开源。它不提供插件市场，重点是超大文件、数据修复与本地调查。</p></details><details><summary>Verilume 会把我的数据发送给 AI 服务吗？</summary><p>默认不会。在你选择提供商之前 AI 保持关闭。请求会转换为本地 Verilume 步骤，只有精简文件概况与少量步骤结果会在经过安全分享脱敏后发往该提供商。本地模型让一切留在本机。MCP 服务器使用本地 stdio，默认只读并限制在选定根目录内。</p></details><details><summary>哪些免费，哪些属于 Pro？</summary><p>本仓库的社区版是 MIT 开源。Pro 是独立私有产品，提供仪表板、战役对账、CI 校验和 MCP 审批流程；它不会关闭或移除社区版代码。</p></details><details><summary>现在有二进制版本了吗？</summary><p>还没有。目前请使用 cargo 从源码构建。安装程序、包管理器渠道和首个 Verilume 版本将在下一步打包中发布；官方 BigText 二进制仍可从上游项目获取。</p></details><details><summary>Verilume 与 BigText 是什么关系？</summary><p>Verilume 是拥有自身方向的独立产品：一套好用的大文件与海量小文件编辑器，加上面向 AI 时代产物的可审计数据修复与本地质量工作。它建立在 Erkin Pardayev 及其贡献者创建的开源 BigText 基座之上，我们真诚致谢。BigText 仍是 github.com/Erkinbek/bigtext 上的独立项目；Verilume 与其没有隶属或官方背书关系。</p></details></div>
+    <div class="faq"><details><summary>Verilume 面向谁？</summary><p>AI 数据与评测团队、数据服务与标注团队、SRE 与事故响应人员、数据工程师、需要管理大量小文件语料的团队，以及任何需要完整、高速、可处理 10–50 GB 文件编辑器的人。</p></details><details><summary>可审计修复如何工作？</summary><p>validate、schema、shapediff 与 keydiff 找出问题并生成补丁；repair 只把补丁应用到目标记录，不重写无关字节；台账记录旧值，因此可以校验、回滚或重放修改，并检测后续漂移。</p></details><details><summary>Verilume 能替代 UltraEdit 或 EmEditor 吗？</summary><p>就超大文件编辑而言可以：4 GB/s 搜索、正则全部替换、多光标、列模式、排序、语法高亮、差异比较、十六进制视图、宏与安全保存，而且免费开源。它不提供插件市场，重点是超大文件、数据修复与本地调查。</p></details><details><summary>Verilume 会把我的数据发送给 AI 服务吗？</summary><p>默认不会。在你选择提供商之前 AI 保持关闭。请求会转换为本地 Verilume 步骤，只有精简文件概况与少量步骤结果会在经过安全分享脱敏后发往该提供商。本地模型让一切留在本机。MCP 服务器使用本地 stdio，默认只读并限制在选定根目录内。</p></details><details><summary>现在有二进制版本了吗？</summary><p>还没有。目前请使用 cargo 从源码构建。安装程序、包管理器渠道和首个 Verilume 版本将在下一步打包中发布；官方 BigText 二进制仍可从上游项目获取。</p></details><details><summary>Verilume 与 BigText 是什么关系？</summary><p>Verilume 是拥有自身方向的独立产品：一套好用的大文件与海量小文件编辑器，加上面向 AI 时代产物的可审计数据修复与本地质量工作。它建立在 Erkin Pardayev 及其贡献者创建的开源 BigText 基座之上，我们真诚致谢。BigText 仍是 github.com/Erkinbek/bigtext 上的独立项目；Verilume 与其没有隶属或官方背书关系。</p></details></div>
   </div>
 </section>
 <section id="privacy" class="section">
@@ -298,7 +289,7 @@ cargo build --release</code></pre>
   <div class="wrap">
     <p>作者 <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
     <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">MIT 许可证</a> · <a href="#privacy">隐私与本地边界</a> · v0.26.0</p>
-    <p>Verilume 社区版是 Erkin Pardayev 创建的 BigText 的独立分叉；感谢 BigText 贡献者。MIT 许可证。</p>
+    <p>Verilume 是 Erkin Pardayev 创建的 BigText 的独立分叉；感谢 BigText 贡献者。MIT 许可证。</p>
     <p class="langs-foot"><a href="../" hreflang="en" lang="en">English</a> · <a href="../ru/" hreflang="ru" lang="ru">Русский</a> · <a href="../uz/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../zh/" hreflang="zh" lang="zh">简体中文</a> · <a href="../es/" hreflang="es" lang="es">Español</a> · <a href="../pt/" hreflang="pt" lang="pt">Português</a> · <a href="../de/" hreflang="de" lang="de">Deutsch</a> · <a href="../tr/" hreflang="tr" lang="tr">Türkçe</a></p>
   </div>
 </footer>

@@ -22,8 +22,8 @@ Everything runs on your machine; no upload is required.
 > workbench.**
 
 Verilume is an independent fork built on the large-file foundation of
-[BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev and contributors. The **Community
-Edition** in this repository is MIT-licensed open source. See
+[BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev and contributors. The project is
+MIT-licensed open source. See
 [Heritage and thanks](#heritage-and-thanks) for the exact boundary between the inherited foundation and
 Verilume's own direction.
 
@@ -45,7 +45,7 @@ expression while the matches come in, and follows a growing log](docs/img/demo.g
 - [Massive small-file collections (Workspace / Corpus)](#massive-small-file-collections-workspace--corpus)
 - [The Verilume workbench](#the-verilume-workbench)
 - [Auditable repair in five steps](#auditable-repair-in-five-steps)
-- [Product plan, editions and release status](#product-plan-editions-and-release-status)
+- [Release status](#release-status)
 - [Build and run from source](#build-and-run-from-source)
 - [Performance context](#performance-context)
 - [Inside the app](#inside-the-app)
@@ -193,7 +193,7 @@ scriptable principles.
   `grep -r`, `replace -r`, `diff-dir`, `dupes`, `rename -r`, plus root-confined folder tools over MCP.
 - **Current boundary:** The manifest, parallel search and stats commands are the shipped CLI MVP of
   Workspace / Corpus mode. A unified GUI workspace view and a batch audit workflow over the same manifest
-  are roadmap work; the GUI continues to edit single files and the folder sidebar as before.
+  are not implemented yet; the GUI continues to edit single files and the folder sidebar as before.
 
 ## The Verilume workbench
 
@@ -275,37 +275,9 @@ JSONL files, supports multiple `--patches` in one campaign and `--all-files` / m
 campaign-wide undo, and returns exit codes that CI can gate on. For GUI work, the repair window and
 campaign reconciliation view use the same engine.
 
-## Product plan, editions and release status
+## Release status
 
-### Editions
-
-| Edition | Where | Role |
-| --- | --- | --- |
-| **Community** | This repository, MIT | Open core: huge-file engine, editor/viewer, CLI, dataset checks, repair and ledger workflow, redaction, read-only MCP server, log forensics and Markdown preview |
-| **Pro** | Private `guangzhuwu/verilume-pro` | Quality & Repair Studio: dashboards, patch preview and replay, campaign reconciliation, report export, CI verification, MCP audit and approval workflows |
-| **Team / Enterprise** | Planned | Shared rule packs, SSO and permissions, approval policies, audit export, private deployment, remote MCP gateway, support and custom connectors |
-
-The Pro repository is initialized with the inherited MIT base and separate proprietary terms for new Pro
-code; no Pro workbench modules are implemented yet. Community additions remain MIT, and Pro work is
-developed separately rather than removing existing Community code from the open repository.
-
-### Roadmap
-
-| Phase | Focus |
-| --- | --- |
-| **Phase 0 — Validation and packaging** | Package the `schema` / `validate` / `shape` / `keydiff` / `repair` / `ledger` / `redact` / MCP workflow as an "AI Dataset Repair Kit", along with the Workspace / Corpus CLI, publish demos and gather design partners |
-| **Phase 1 — Pro Workbench MVP** | Quality & Repair Studio dashboard, anomaly and drift lists, patch preview, apply/undo/replay, campaign reconciliation, report export, CI `--verify`, audited MCP approvals, and a unified GUI workspace view with batch audit over the Workspace / Corpus manifest |
-| **Phase 2 — Agent layer and teams** | Read-only-first MCP gateway with patch proposals and human approval, shared rule packs, private/remote gateways, SSO and audit export |
-| **Phase 3 — Vertical and enterprise** | Log/incident forensics edition, artifact review for AI-generated Markdown and reports, private deployment and enterprise governance |
-
-The long-term product direction is a **local-first data quality and auditable repair workbench for AI-era
-artifacts**, with the editor as the daily driver, Workspace / Corpus for massive small-file collections,
-and MCP as the agent trust layer. Log forensics is the second vertical; Markdown review and reporting
-remain part of the workflow rather than a separate writing-tool bet.
-
-### Release status
-
-Verilume Community Edition is at **0.26.0** source level, building on the BigText 0.26.0 foundation.
+Verilume is at **0.26.0** source level, building on the BigText 0.26.0 foundation.
 **No Verilume binary release has been published yet.** Until then, inherited BigText releases remain
 available at [Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest). Future
 Verilume files use these names; package-manager channels (Scoop, Homebrew, AUR, crates.io, winget) and
@@ -415,11 +387,7 @@ Verilume does not transfer information to other networked systems unless you req
 JSON Lines manifest with `workspace index`, searches the manifest's files in parallel with `workspace
 search`, and reports file count, bytes and extension breakdown with `workspace stats`; existing batch tools
 cover folder diff, duplicate detection, batch replace and batch rename. The manifest, search and stats
-commands are available in the CLI today; a unified GUI workspace view is on the roadmap.
-
-**What is free, and what is Pro?** The Community Edition in this repository is free and open source
-under the MIT License. Pro is a separate private product for studio workflows, teams and governance; it
-does not close or remove Community code.
+commands are available in the CLI today; a unified GUI workspace view is not implemented yet.
 
 **How is a repair auditable?** A patch targets records by key and leaves unrelated bytes alone. The
 ledger records previous values before each write; you can verify that corrections are present, revert
@@ -464,7 +432,7 @@ are retained in [LICENSE](LICENSE) and [NOTICE](NOTICE).
 | **Foundation inherited from BigText** | streaming large-file engine, memory-mapped I/O, fast literal and regex search, GUI shell, command framework, base large-file editor and viewer, and much of the existing editor feature set |
 | **Direction developed for Verilume** | an easy-to-use editor for huge files and massive small-file collections (Workspace / Corpus manifest, parallel search and stats), data-quality checks and record-level repair (`validate`, `schema`, `shapediff`, `keydiff`, `repair`, `ledger`), ledger-backed reversible and verifiable changes, drift detection, a read-only local MCP gateway for AI agents, log forensics and investigation cases, Markdown review and reporting, an optional AI assistant, and ongoing editor and log-viewer improvements |
 
-Verilume Community Edition is maintained by the Verilume contributors:
+Verilume is maintained by the Verilume contributors:
 
 - BigText upstream: [github.com/Erkinbek/bigtext](https://github.com/Erkinbek/bigtext), by Erkin
   Pardayev

@@ -11,7 +11,7 @@ T = {
     "lead": "Verilume yerel dosyalar için eksiksiz bir düzenleyici ve denetlenebilir veri onarımı tezgâhıdır: 10–50 GB dosyalar akıcı kalır, küçük dosyalar anında açılır ve Workspace / Corpus araçları çok sayıda küçük dosya içeren büyük klasörleri dizinler, paralel arar, klasörleri karşılaştırır, yinelenenleri bulur ve toplu adlandırır. Kayıt anahtarıyla denetlenebilir onarım, yalnızca ekleme yapan denetim defteri, şema kayması kontrolleri, günlük inceleme vakaları ve aracılar için redakte edilmiş salt okunur MCP geçidi içerir. Siz istemedikçe dosyalarınız makinenizde kalır.",
     "cta": "Başlayın",
     "cta2": "GitHub'da kaynak kodu",
-    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Açık BigText temeli üzerine teşekkürle kuruldu",
+    "note": "MIT · Windows · Linux · macOS · Rust · Açık BigText temeli üzerine teşekkürle kuruldu",
     "demo_alt": "Verilume 50 GB'lık bir günlük dosyasını anında açar, sonuna ve ortasına atlar, düzenli ifadeyle "
     "arar ve büyüyen bir günlüğü izler.",
     "stats": [
@@ -89,10 +89,6 @@ T = {
         [
             "Paylaşmadan önce redakte edin",
             "Share safely ve verilume-cli redact belirteçleri, parolaları, çerezleri, API anahtarlarını ve e-posta adreslerini gizler; makineden çıkanı tam olarak önizler."
-        ],
-        [
-            "Community ve Pro sürümleri",
-            "Bu depodaki Community Edition ücretsizdir ve MIT lisanslıdır. Pro; panolar, kampanya mutabakatı, CI doğrulaması ve MCP onayları için özel bir Quality & Repair Studio'dur."
         ]
     ],
     "gallery_h2": "Tezgâha bir bakış",
@@ -128,7 +124,7 @@ T = {
         ("50 GB dosya açıkken bellek", "108 MB"),
     ],
     "dl_h2": "Verilume'u edinin",
-    "dl_intro": "Community Edition ücretsizdir ve MIT açık kaynaklıdır. Hesap yok, telemetri yok. Henüz bir Verilume "
+    "dl_intro": "Verilume ücretsizdir ve MIT açık kaynaklıdır. Hesap yok, telemetri yok. Henüz bir Verilume "
     "ikili sürümü yok; aşağıdan kaynak koddan derleyin.",
     "dl_pending": "Aşağıda planlanan Verilume sürüm dosyaları listelenmiştir; yükleyiciler ve paket yöneticisi bağlantıları ilk Verilume sürümüyle açılacaktır. O zamana kadar açık BigText temelinin sürümleri Erkinbek/bigtext projesinde erişilebilir durumdadır.",
     "dl": [
@@ -169,9 +165,6 @@ T = {
          "sağlayıcıya Share safely redaksiyonundan sonra yalnızca kısa bir dosya profili ve kısa adım sonuçları gider. "
          "Yerel modeller her şeyi makinenizde tutar. MCP sunucusu yerel stdio kullanır, varsayılan olarak salt "
          "okunurdur ve seçilen kök dizinle sınırlıdır."),
-        ("Neyi ücretsiz, neyi Pro?",
-         "Bu depodaki Community Edition MIT açık kaynaklıdır. Pro; panolar, kampanya mutabakatı, CI doğrulaması ve "
-         "MCP onay iş akışları için ayrı özel bir üründür; Community kodunu kapatmaz veya kaldırmaz."),
         ("İkili dosyalar çıktı mı?",
          "Henüz değil. Şimdilik cargo ile kaynak koddan derleyin. Kurulum dosyaları, paket yöneticisi kanalları ve ilk "
          "Verilume sürümü sonraki paketleme adımında yayımlanacak; BigText'in resmî ikili dosyaları üst projede "
@@ -196,6 +189,6 @@ T = {
     "nf_title": "Sayfa bulunamadı",
     "nf_text": "Bu sayfa mevcut değil.",
     "nf_home": "Verilume ana sayfasına git",
-    "credit": "Verilume Community Edition, Erkin Pardayev'in BigText'inin bağımsız bir çatalıdır; BigText "
+    "credit": "Verilume, Erkin Pardayev'in BigText'inin bağımsız bir çatalıdır; BigText "
     "katkıcılarına teşekkürler. MIT lisanslıdır.",
 }

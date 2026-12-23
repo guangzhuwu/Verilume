@@ -2,7 +2,7 @@
 name = "verilume"
 version = "0.26.0"
 edition = "2021"
-description = "Verilume Community Edition: free editor for huge text and log files (1-50+ GB): opens them without loading them into memory, 4 GB/s search, atomic save"
+description = "Verilume: free editor for huge text and log files (1-50+ GB): opens them without loading them into memory, 4 GB/s search, atomic save"
 authors = ["Verilume contributors"]
 repository = "https://github.com/guangzhuwu/Verilume"
 homepage = "https://guangzhuwu.github.io/Verilume/"

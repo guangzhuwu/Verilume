@@ -11,7 +11,7 @@ T = {
     "lead": "Verilume is a complete editor and auditable data workbench for local files: 10–50 GB files stay responsive, small files open instantly, and Workspace / Corpus tools index large folders of small files, search them in parallel, compare folders, find duplicates and rename in batches. Built in are record-keyed auditable repair, an append-only audit ledger, schema drift checks, log investigation cases, and a redacted read-only MCP gateway for agents. Your files stay on your machine unless you ask otherwise.",
     "cta": "Get started",
     "cta2": "Source on GitHub",
-    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Built on the open-source BigText foundation, with thanks",
+    "note": "MIT · Windows · Linux · macOS · Rust · Built on the open-source BigText foundation, with thanks",
     "demo_alt": "Verilume opens a 50 GB log file at once, jumps to its end and middle, searches it with a "
     "regular expression and follows a growing log.",
     "stats": [
@@ -89,10 +89,6 @@ T = {
         [
             "Redact before you share",
             "Share safely and verilume-cli redact hide tokens, passwords, cookies, API keys and e-mail addresses, with a preview of exactly what leaves the machine."
-        ],
-        [
-            "Community and Pro editions",
-            "The Community Edition in this repository is free and MIT licensed. Pro is a private Quality & Repair Studio for dashboards, campaign reconciliation, CI verification and MCP approvals."
         ]
     ],
     "gallery_h2": "A look at the workbench",
@@ -128,7 +124,7 @@ T = {
         ("Memory with a 50 GB file open", "108 MB"),
     ],
     "dl_h2": "Get Verilume",
-    "dl_intro": "The Community Edition is free and open source under MIT. No account, no telemetry. There "
+    "dl_intro": "Verilume is free and open source under MIT. No account, no telemetry. There "
     "is no Verilume binary release yet; build from source below.",
     "dl_pending": "Planned Verilume release files are listed below; installers and package-manager links will unlock with the first Verilume release. Until then, releases of the inherited BigText foundation remain available at the Erkinbek/bigtext project.",
     "dl": [
@@ -169,10 +165,6 @@ T = {
          "steps; only a compact file profile and short step results go to that provider after Share "
          "safely redaction. Local models keep everything on your machine. The MCP server is local stdio, "
          "read-only by default and confined to the chosen root directory."),
-        ("What is free, and what is Pro?",
-         "The Community Edition in this repository is MIT open source. Pro is a separate private product "
-         "for dashboards, campaign reconciliation, CI verification and MCP approval workflows; it does "
-         "not close or remove Community code."),
         ("Are binaries available yet?",
          "Not yet. Build from source with cargo for now. Installers, package-manager channels and the "
          "first Verilume release will be published as the next packaging step; official BigText binaries "
@@ -197,6 +189,6 @@ T = {
     "nf_title": "Page not found",
     "nf_text": "This page does not exist.",
     "nf_home": "Go to the Verilume home page",
-    "credit": "Verilume Community Edition is an independent fork of BigText by Erkin Pardayev; thank "
+    "credit": "Verilume is an independent fork of BigText by Erkin Pardayev; thank "
     "you to the BigText contributors. MIT licensed.",
 }
