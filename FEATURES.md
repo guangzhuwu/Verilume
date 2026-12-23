@@ -1581,8 +1581,13 @@ keyboard shortcuts.
   that would spend the provider's credits, and the one that would start another server are not
   offered and say why when named. What comes back has the secrets in it hidden as **AI → AI
   settings** say, at most 16K bytes of it by default, and only from the folders `--root` named: a
-  path reaching outside one, or a link leading out of it, is refused rather than run. Writing needs
-  `--allow-write` and a name that is not there yet.
+  path reaching outside one, or a link leading out of it, is refused rather than run — including a
+  file named in the free-form argument list, which is held to the same folders as one named in a
+  parameter. Writing needs
+  `--allow-write` and a name that is not there yet and is not a link. `verilume-cli mcp
+  --print-config` prints the setup a client asks for — the program to run, the folders it may read,
+  and what it is allowed to do — so connecting Verilume to an agent is a paste rather than a search
+  through the manual.
 - **AI providers** (**AI → AI settings…**): Anthropic's Messages API (Claude; Claude Opus 5.5 by
   default, with prompt caching and a thinking effort to choose) and the OpenAI-compatible API
   for OpenAI, Google Gemini, Mistral, DeepSeek, xAI, Groq, OpenRouter, Qwen (DashScope), Kimi

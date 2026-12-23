@@ -247,10 +247,20 @@ that would change a file (`replace`, `print`, `rename`, `repair`, `ledger`, `cas
 `sqldump`) are not offered, nor `ask`, which would spend the provider's credits, nor `mcp`, which
 would only start another server; naming one says why. `-o` and
 its like write nothing unless `--allow-write` was given, and then only to a name that is not there
-yet. `--root DIR` says what the caller may read (repeatable; else the working directory), and a
-path reaching outside every root — or a link that leads out of one — is refused rather than run.
+yet and is not a link. `--root DIR` says what the caller may read (repeatable; else the working directory), and a
+path reaching outside every root — or a link that leads out of one — is refused rather than run,
+including a file named in `args`, which is held to the same rule as one named in a parameter.
 `--settings FILE` takes the privacy of another settings file, and `--no-redact` passes the text
-through as it is. The server reads until its input closes and keeps its own lines on stderr, which
+through as it is. `--print-config` starts no server: it prints the setup a client needs as JSON —
+`mcpServers` with the program to run and the switches that reproduce this server's roots,
+read-only state and privacy, beside a `verilume` key that says the same in words — so connecting
+Verilume to an agent is a paste rather than a read of this manual. The whole thing, from the folder
+whose files the agent may read:
+
+```
+verilume-cli mcp --print-config --root ~/work/data
+```
+The server reads until its input closes and keeps its own lines on stderr, which
 is what leaves the protocol's channel clean.
 `filter` and `count` take more patterns: `-e PAT` (each must match, or one of them with `--any`)
 and `--not PAT`. `filter` and `levels` take `-A N` / `-B N` / `-C N` (lines after / before / around each match),

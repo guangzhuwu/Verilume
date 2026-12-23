@@ -31,6 +31,14 @@ Current release notes and downloads live in
   are read as they are, and a manifest from a newer build is refused by name instead of being
   quietly rewritten.
 
+- **A server that says how to be reached**: `verilume-cli mcp --print-config` prints the setup an MCP
+  client asks for as JSON — the program to run and the switches that name the folders it may read —
+  beside a `verilume` key that says the same in words: which roots, whether it may write, whether
+  secrets are hidden, how much comes back, and which commands it refuses and why. It starts no
+  server and reads no input, so a script can run it and paste the answer before anything is
+  launched, without reading the manual to find the switches. `verilume --mcp --print-config` says the
+  same from the windowed program.
+
 ### Inherited from BigText 0.27.0
 
 - **Chinese encodings** (upstream #46, by @FreshFeel1ng): GBK (which also reads GB2312), GB18030 and Big5
@@ -49,6 +57,20 @@ the appearance of the Markdown pane are the ones described under 0.27.0 below.
 
 ### Fixed
 
+- **The roots now hold whichever token named the file**: the MCP server confined the path in each
+  tool's own parameter but passed the free-form `args` list to the command untouched, so
+  `{"args": ["/any/file"]}` read a file outside every `--root`, and `-o` through a link whose target
+  did not exist yet wrote outside one, because a link that goes nowhere is not "already there".
+  A name that is on disk is now held to the roots wherever it was spelled, given back to the
+  command as the whole path so a relative name cannot mean one file to the check and another to the
+  run, and a write onto a link is refused. The tests around the roots say what the answer is for the
+  sibling folder named after a root, the percent and full-width separators, the NUL in a name, the
+  switch glued to its value and a link out with a way back in.
+- **A line that was not a message ended the session in silence**: a client that wrote bytes no UTF-8
+  decoder accepts got no answer and a server that stopped reading, and a line of any length at all
+  was buffered whole. Each line is now held to one megabyte and both cases are answered with a parse
+  error that names the limit, after which the stream keeps going — which is what a caller waiting on
+  the line back needs.
 - **Hints name the submenu the command is in**: after the menus were grouped, the tooltips that send the
   reader to a command still wrote `File → Compare with…`, `View → Table view`, `View → Log level bar` and
   `File → Open log as table`. They now say `File → Comparison → Compare with…`,

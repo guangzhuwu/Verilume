@@ -732,7 +732,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Exit code 2 when the provider fails.
 
   mcp [--root DIR]... [--settings FILE] [--limit N] [--no-redact]
-          [--allow-write]
+          [--allow-write] [--print-config]
         Serves the commands above to another program as an MCP server, over
         this process's own standard input and output: one JSON-RPC message per
         line, the answer on the line back, revision 2026-07-28 with the
@@ -747,12 +747,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         case, split, sqldump and ask are not offered, because they would
         change the user's files or spend their credits, and naming one says
         why. -o and its like write nothing unless --allow-write was given, and
-        then only to a file that is not there yet. --root DIR is a folder the
+        then only to a file that is not there yet, and not through a link.
+        --root DIR is a folder the
         caller may read, repeatable, and the working directory without it: a
         path a tool spells that reaches outside every --root is refused, as is
-        a link that leads out of one. --settings FILE takes the privacy of
-        another settings file than the app's, and --no-redact passes the text
-        through as it is. The server reads until its input closes, and its own
+        a link that leads out of one, and a file named in args is held to the
+        same rule as one named in a parameter. --settings FILE takes the
+        privacy of another settings file than the app's, and --no-redact passes
+        the text through as it is. --print-config prints the setup a client
+        needs — the program to run, the folders it may read, and what it may
+        do — as JSON, and starts no server. The server reads until its input
+        closes, and its own
         lines go to stderr, which keeps the protocol's channel clean.
         Exit code 2 for an option that does not make sense.
 

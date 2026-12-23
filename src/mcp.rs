@@ -1151,7 +1151,7 @@ impl Server {
         if !roots.iter().any(|r| real.starts_with(r)) {
             return Err(format!(
                 "{raw} is a file outside the folders this server reads ({}), so it was not run; \
-                 name files in the file parameter, where a path inside a root is read",
+                 name it in a path parameter, where a path inside a root is read",
                 self.names()
             ));
         }
@@ -1241,6 +1241,57 @@ fn tools_result() -> Map<String, Value> {
     map(vec![("tools", json!(tools()))])
 }
 
+/// The client's side of a setup: which program to run, which folders it may read, and what it is
+/// allowed to do. `mcpServers` is the shape the desktop clients read, so the answer to "how do I
+/// connect Verilume" is a file to paste rather than this source to read; the `verilume` key beside
+/// it is the same facts in words, for the person doing the pasting.
+fn config(s: &Server, out: &mut dyn Write) -> i32 {
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("verilume"));
+    let mut args: Vec<String> = vec!["mcp".to_string()];
+    for r in &s.roots {
+        args.push("--root".into());
+        args.push(r.display().to_string());
+    }
+    if s.allow_write {
+        args.push("--allow-write".into());
+    }
+    if !s.privacy.redact {
+        args.push("--no-redact".into());
+    }
+    args.push("--limit".into());
+    args.push(s.privacy.limit.to_string());
+    let not: Vec<&str> = headless::commands()
+        .iter()
+        .filter(|c| hidden(c).is_some())
+        .copied()
+        .collect();
+    let v = json!({
+        "mcpServers": { "verilume": {
+            "command": exe.display().to_string(),
+            "args": args,
+        } },
+        "verilume": {
+            "roots": s.roots.iter().map(|r| r.display().to_string()).collect::<Vec<String>>(),
+            "write": if s.allow_write { "new files only" } else { "refused" },
+            "redact": if s.privacy.redact { "on" } else { "off" },
+            "limit": s.privacy.limit,
+            "tools": tools().iter().filter_map(|t| t["name"].as_str()).collect::<Vec<&str>>(),
+            "notOffered": not,
+            "note": "A client that reads only mcpServers takes that key on its own.",
+        }
+    });
+    match serde_json::to_string_pretty(&v) {
+        Ok(text) => {
+            let _ = writeln!(out, "{text}");
+            0
+        }
+        Err(e) => {
+            let _ = writeln!(out, "verilume mcp: the config could not be written ({e})");
+            2
+        }
+    }
+}
+
 /// `mcp [OPTIONS]`: the server itself, which is only ever run by the program that launched it.
 pub fn command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let mut roots: Vec<PathBuf> = Vec::new();
@@ -1248,6 +1299,7 @@ pub fn command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
     let mut limit: Option<usize> = None;
     let mut no_redact = false;
     let mut allow_write = false;
+    let mut print = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -1269,6 +1321,7 @@ pub fn command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             },
             "--no-redact" => no_redact = true,
             "--allow-write" => allow_write = true,
+            "--print-config" => print = true,
             other => {
                 let _ = writeln!(err, "verilume mcp: unknown option {other}");
                 return 2;
@@ -1281,6 +1334,11 @@ pub fn command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
     }
     if let Some(n) = limit {
         s.privacy.limit = n;
+    }
+    // Asking what the setup would be is not asking for a server: nothing is read from stdin, and
+    // the program that asked gets its answer and stops.
+    if print {
+        return config(&s, out);
     }
     let stdin = std::io::stdin();
     let mut lock = stdin.lock();
@@ -2204,5 +2262,183 @@ mod tests {
             "{:?}",
             bad["content"]
         );
+    }
+
+    #[test]
+    fn print_config_hands_a_client_what_launching_the_server_needs() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().display().to_string();
+        let mut out: Vec<u8> = Vec::new();
+        let mut err: Vec<u8> = Vec::new();
+        let code = command(
+            &[
+                "--root".to_string(),
+                root.clone(),
+                "--print-config".to_string(),
+            ],
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+        let text = String::from_utf8(out).unwrap();
+        let v: Value = serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("{e}: {text}"));
+        let c = &v["mcpServers"]["verilume"];
+        let exe = c["command"].as_str().unwrap_or_default();
+        assert!(
+            Path::new(exe).is_absolute(),
+            "{exe} is not a path to a program"
+        );
+        let args: Vec<&str> = c["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(args[0], "mcp", "{args:?}");
+        assert!(
+            args.windows(2).any(|w| w == ["--root", root.as_str()]),
+            "{args:?}"
+        );
+        // What it will do, said where a user will read it rather than in this file.
+        assert!(!args.contains(&"--allow-write"), "{args:?}");
+        assert_eq!(v["verilume"]["write"], json!("refused"));
+        assert_eq!(v["verilume"]["redact"], json!("on"));
+        assert_eq!(v["verilume"]["roots"][0], json!(root));
+        assert!(
+            v["verilume"]["notOffered"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("replace")),
+            "{}",
+            v["verilume"]["notOffered"]
+        );
+    }
+
+    #[test]
+    fn a_config_printed_from_a_server_that_writes_says_so() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Server::new(vec![d.path().to_path_buf()], None, true);
+        let mut out: Vec<u8> = Vec::new();
+        assert_eq!(config(&s, &mut out), 0);
+        let v: Value = serde_json::from_str(&String::from_utf8_lossy(&out)).unwrap();
+        assert_eq!(v["verilume"]["write"], json!("new files only"));
+        let args = v["mcpServers"]["verilume"]["args"].as_array().unwrap();
+        assert!(args.contains(&json!("--allow-write")), "{args:?}");
+        // Turning the hiding off is an option a client has to be able to copy back.
+        let mut s2 = Server::new(Vec::new(), None, false);
+        s2.privacy.redact = false;
+        let mut out2: Vec<u8> = Vec::new();
+        assert_eq!(config(&s2, &mut out2), 0);
+        let v: Value = serde_json::from_str(&String::from_utf8_lossy(&out2)).unwrap();
+        assert_eq!(v["verilume"]["redact"], json!("off"));
+        assert!(v["mcpServers"]["verilume"]["args"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("--no-redact")));
+    }
+
+    /// What a caller may rely on across a release: a tool keeps the parameters it had, and both eras
+    /// are offered the same list. Adding is allowed and is what the help text drives; removing or
+    /// renaming is the breaking change this file is here to notice.
+    #[test]
+    fn a_tool_keeps_the_parameters_a_client_already_wrote_against() {
+        let pinned: [(&str, &[&str]); 5] = [
+            (
+                "verilume_filter",
+                &["args", "e", "file", "i", "o", "pattern", "v", "w"],
+            ),
+            ("verilume_stats", &["args", "fields", "file"]),
+            ("verilume_head", &["args", "file", "n", "o"]),
+            (
+                "verilume_workspace",
+                &[
+                    "args", "dir", "except", "hidden", "max", "names", "op", "out",
+                ],
+            ),
+            (
+                "verilume_csv",
+                &[
+                    "args", "by", "col", "cols", "cond", "file", "o", "op", "pattern",
+                ],
+            ),
+        ];
+        let ts = tools();
+        for (name, keys) in pinned {
+            let t = ts
+                .iter()
+                .find(|t| t["name"] == name)
+                .unwrap_or_else(|| panic!("{name} is gone from the list"));
+            let props = t["inputSchema"]["properties"].as_object().unwrap();
+            for k in keys {
+                assert!(props.contains_key(*k), "{name} lost the parameter {k}");
+            }
+        }
+        // The list does not depend on who asks, so a client that spoke the older era still finds
+        // what it found before.
+        let mut modern = Server::default();
+        let m = results(&mut modern, &req(json!(1), "tools/list", json!({})));
+        let legacy = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}});
+        let l = results(&mut modern, &legacy);
+        let names = |v: &Value| -> Vec<String> {
+            v["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(names(&m), names(&l));
+    }
+
+    /// The shape of a "no", which is what a client reads rather than this file: a call that did not
+    /// run is a result that says so in one text item, and a message that could not be read is an
+    /// error with a code from the table, a message to show and the caller's own id back.
+    #[test]
+    fn a_refusal_and_an_error_keep_the_shape_a_client_reads() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        let r = results(
+            &mut s,
+            &req(
+                json!(1),
+                "tools/call",
+                json!({"name": "verilume_nonesuch", "arguments": {}}),
+            ),
+        );
+        assert_eq!(r["isError"], json!(true));
+        let c = r["content"].as_array().unwrap();
+        assert_eq!(c.len(), 1, "{r}");
+        assert_eq!(c[0]["type"], json!("text"));
+        assert!(!c[0]["text"].as_str().unwrap().is_empty());
+        assert!(r.get("structuredContent").is_none(), "{r}");
+        for (id, msg, code) in [
+            (
+                json!(2),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "no/such", "params": {}}),
+                METHOD_NOT_FOUND,
+            ),
+            (
+                json!(3),
+                json!({"jsonrpc": "2.0", "id": 3, "method": "ping", "params": {
+                    "_meta": { K_VERSION: "1999-01-01", K_CAPS: {} }}}),
+                UNSUPPORTED_VERSION,
+            ),
+        ] {
+            let r = ask(&mut s, &msg);
+            assert_eq!(r["jsonrpc"], json!("2.0"), "{r}");
+            assert_eq!(r["id"], id, "{r}");
+            assert!(r.get("result").is_none(), "{r}");
+            assert_eq!(r["error"]["code"], code, "{r}");
+            assert!(
+                !r["error"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .is_empty(),
+                "{r}"
+            );
+        }
+        // A batch is not a message on a channel that answers one line at a time.
+        let r = ask(&mut s, &json!([req(json!(4), "ping", json!({}))]));
+        assert_eq!(r["error"]["code"], INVALID_PARAMS, "{r}");
     }
 }
