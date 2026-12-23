@@ -1,14 +1,14 @@
 """Verilume homepage texts in English (see build-site.py)."""
 
 T = {
-    "title": "Verilume — 50 GB file editor with auditable data repair and log investigation",
-    "description": "Verilume is a local-first desktop editor for 1–50 GB text and log files, with auditable record-keyed data repair, an append-only audit ledger, log forensics and a read-only MCP gateway for AI agents. Built on BigText with thanks.",
-    "og_title": "Verilume — huge-file editor with auditable repair and log investigation",
+    "title": "Verilume — a better huge-file and everyday editor, with auditable data repair",
+    "description": "Verilume is a better editor for 1–50 GB files and everyday text, Markdown, JSON, CSV and code, built on BigText — with auditable record-keyed data repair, an audit ledger, log forensics and a read-only MCP gateway for AI agents.",
+    "og_title": "Verilume — a better huge-file and everyday editor with auditable data repair",
     "skip": "Skip to content",
     "nav": ["Workflows", "Engine", "Get started", "FAQ"],
-    "h1": "Edit files up to 50 GB — and repair big data with proof.",
-    "sub": "A full local-first desktop editor for 1–50 GB text and log files, plus auditable data repair, log forensics and a bounded MCP gateway for AI agents. Free and open source, for Windows, Linux and macOS.",
-    "lead": "Verilume is first a fast, complete editor for files from megabytes to 50 GB, built on BigText's large-file foundation. On top of the editor it adds record-keyed repair, an append-only audit ledger, schema drift checks, log investigation cases and a redacted read-only MCP gateway for agents. Your files stay on your machine unless you ask otherwise.",
+    "h1": "A better editor for huge files and everyday ones — then auditable data repair.",
+    "sub": "Verilume starts from the BigText editor foundation and makes it better for 1–50 GB files and everyday text, Markdown, JSON, CSV and code. On top of that editor it adds record-keyed repair, audit ledgers, log forensics and a bounded MCP gateway for AI agents. Free and open source, for Windows, Linux and macOS.",
+    "lead": "Verilume is first a better editor built on BigText: fast on 10–50 GB files, instant on small ones, and complete with multi-cursor, regex replace, Markdown preview, tables, diff, hex view and macros. Then it adds Verilume's own work — auditable record-keyed repair, an append-only audit ledger, schema drift checks, log investigation cases and a redacted read-only MCP gateway for agents. Your files stay on your machine unless you ask otherwise.",
     "cta": "Get started",
     "cta2": "Source on GitHub",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Built on BigText with thanks",

@@ -1,14 +1,14 @@
 """Verilume homepage texts in Turkish (see build-site.py)."""
 
 T = {
-    "title": "Verilume — 50 GB dosya düzenleyici, denetlenebilir veri onarımı ve günlük incelemesi",
-    "description": "Verilume; 1–50 GB metin ve günlük dosyaları için yerel bir masaüstü düzenleyicisidir: kayıt anahtarıyla denetlenebilir onarım, yalnızca ekleme yapan denetim defteri, günlük adli incelemesi ve yapay zekâ aracıları için salt okunur MCP geçidi. BigText üzerine teşekkürle kurulmuştur.",
-    "og_title": "Verilume — dev dosya düzenleyici, denetlenebilir onarım ve günlük incelemesi",
+    "title": "Verilume — dev ve günlük dosyalar için daha iyi bir düzenleyici, denetlenebilir veri onarımıyla",
+    "description": "Verilume, BigText üzerine kurulmuş; 1–50 GB dosyalar ile günlük metin, Markdown, JSON, CSV ve kod dosyaları için daha iyi bir düzenleyicidir: kayıt anahtarıyla denetlenebilir onarım, denetim defteri, günlük adli incelemesi ve yapay zekâ aracıları için salt okunur MCP geçidi eklidir.",
+    "og_title": "Verilume — dev ve günlük dosyalar için daha iyi bir düzenleyici ve denetlenebilir onarım",
     "skip": "İçeriğe geç",
     "nav": ["İş akışları", "Motor", "Başlangıç", "Sorular"],
-    "h1": "50 GB'a kadar dosyaları açın, arayın ve düzenleyin — büyük veriyi kanıtla onarın.",
-    "sub": "1–50 GB metin ve günlük dosyaları için eksiksiz, yerel bir masaüstü düzenleyici; denetlenebilir veri onarımı, günlük adli incelemesi ve yapay zekâ aracıları için sınırlı MCP geçidiyle. Windows, Linux ve macOS için ücretsiz ve açık kaynak.",
-    "lead": "Verilume öncelikle birkaç megabayttan 50 GB'a kadar dosyaları hızla açan, arayan ve düzenleyen eksiksiz bir düzenleyicidir; BigText'in dev dosya temeli üzerine kurulmuştur. Düzenleyicinin üzerine kayıt anahtarıyla onarım, yalnızca ekleme yapan denetim defteri, şema kayması kontrolleri, günlük inceleme vakaları ve aracılar için redakte edilmiş salt okunur MCP geçidi ekler. Siz istemedikçe dosyalarınız makinenizde kalır.",
+    "h1": "Önce dev ve günlük dosyalar için daha iyi bir düzenleyici — sonra denetlenebilir veri onarımı.",
+    "sub": "Verilume, BigText düzenleyici temelinden başlar ve onu 1–50 GB dosyalar ile günlük metin, Markdown, JSON, CSV ve kod dosyaları için daha iyi hale getirir. Düzenleyicinin üzerine kayıt anahtarıyla onarım, denetim defterleri, günlük adli incelemesi ve yapay zekâ aracıları için sınırlı MCP geçidi ekler. Windows, Linux ve macOS için ücretsiz ve açık kaynak.",
+    "lead": "Verilume öncelikle BigText üzerine kurulmuş daha iyi bir masaüstü düzenleyicidir: 10–50 GB dosyalarda hızlı, küçük dosyalarda anında açılır ve çoklu imleç, düzenli ifadeyle Tümünü Değiştir, Markdown önizlemesi, tablolar, diff, hex görünümü ve makrolarla eksiksizdir. Ardından Verilume'un kendi işi gelir: kayıt anahtarıyla denetlenebilir onarım, yalnızca ekleme yapan denetim defteri, şema kayması kontrolleri, günlük inceleme vakaları ve aracılar için redakte edilmiş salt okunur MCP geçidi. Siz istemedikçe dosyalarınız makinenizde kalır.",
     "cta": "Başlayın",
     "cta2": "GitHub'da kaynak kodu",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · BigText üzerine teşekkürle kuruldu",

@@ -1,6 +1,6 @@
-# Verilume — 50 GB 超大文件编辑器与可审计数据工作台
+# Verilume — 更好用的超大文件与日常文件编辑器，兼具可审计数据修复
 
-**本地优先的 1–50 GB 完整桌面编辑器——兼具可审计数据修复、日志取证与有边界的本地 MCP 网关。**
+**首先是从 BigText 基座继续改进的超大文件与日常文件编辑器，然后才是可审计数据修复、日志取证与本地 MCP 工作台。**
 
 [![build](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml/badge.svg)](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/guangzhuwu/Verilume?sort=semver)](https://github.com/guangzhuwu/Verilume/releases/latest)
@@ -9,10 +9,9 @@
 
 **语言：** [English](README.md) · 简体中文
 
-Verilume 是一个本地优先的桌面与命令行**超大文件编辑器**，面向从数 MB 到 50 GB 的文本与日志文件。
-它把完整的编辑器能力——piece table 编辑、4 GB/s 搜索、原子保存与完整桌面工作区——和按记录键修复、
-追加式审计台账、日志调查工具及面向 AI 代理的只读 MCP 网关结合在一起。一切都在你的机器上运行，
-无需上传数据。
+Verilume 首先是一款在 BigText 超大文件基座上继续改进的桌面与命令行编辑器，面向从数 MB 到 50 GB 的
+文件，也让日常文本、Markdown、JSON、CSV 和代码文件更好用。在编辑器之上，它叠加按记录键修复、追加式
+审计台账、日志调查工具和面向 AI 代理的只读 MCP 网关。一切都在你的机器上运行，无需上传数据。
 
 本仓库中的**社区版（Community Edition）**基于 Erkin Pardayev 创建的
 [BigText](https://github.com/Erkinbek/bigtext) 构建，采用 MIT 许可证开源。关于继承基座与 Verilume
@@ -26,7 +25,7 @@ Verilume 是一个本地优先的桌面与命令行**超大文件编辑器**，�
 
 | | |
 |---|---|
-| **它是什么** | 面向 1–50 GB 超大文件的完整本地编辑器，同时用于检查、修复并审计超大结构化数据、日志与报告 |
+| **它是什么** | 在 BigText 基座上继续改进的本地桌面编辑器，覆盖 1–50 GB 超大文件与日常文件，同时用于检查、修复并审计超大结构化数据、日志与报告 |
 | **核心闭环** | 打开与编辑 → 检查 → 对比 → 按键修复 → 写入台账审计 → 校验、回滚或重放 → 分享或安全提供给代理 |
 | **基座** | 由 Erkin Pardayev 及贡献者创建的 [BigText](https://github.com/Erkinbek/bigtext)（MIT） |
 | **版本划分** | 社区版（本仓库，MIT）、Pro（私有 `guangzhuwu/verilume-pro`）、Team / Enterprise（规划中） |

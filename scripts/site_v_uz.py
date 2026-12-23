@@ -1,14 +1,14 @@
 """Verilume homepage texts in Uzbek (see build-site.py)."""
 
 T = {
-    "title": "Verilume — 50 GB fayl muharriri, isbotlanadigan ma'lumot tuzatish va log tekshiruvi",
-    "description": "Verilume — 1–50 GB matn va log fayllar uchun mahalliy ish stoli muharriri: kalit bo'yicha isbotlanadigan tuzatish, faqat qo'shiladigan audit jurnali, log forensikasi va AI agentlari uchun faqat o'qish rejimidagi MCP shlyuzi. BigText asosida minnatdorchilik bilan yaratilgan.",
-    "og_title": "Verilume — ulkan fayllar muharriri, isbotlanadigan tuzatish va log tekshiruvi",
+    "title": "Verilume — ulkan va kundalik fayllar uchun yaxshiroq muharrir, isbotlanadigan ma'lumot tuzatish bilan",
+    "description": "Verilume — BigText asosida qurilgan, 1–50 GB fayllar va kundalik matn, Markdown, JSON, CSV va kod fayllari uchun yaxshiroq muharrir; ustiga kalit bo'yicha isbotlanadigan tuzatish, audit jurnali, log forensikasi va AI agentlari uchun faqat o'qish MCP shlyuzi qo'shilgan.",
+    "og_title": "Verilume — ulkan va kundalik fayllar uchun yaxshiroq muharrir va isbotlanadigan tuzatish",
     "skip": "Asosiy mazmunga o'tish",
     "nav": ["Ish jarayonlari", "Dvigatel", "Boshlash", "Savollar"],
-    "h1": "50 GB gacha fayllarni oching, qidiring va tahrirlang — katta ma'lumotlarni dalillar bilan tuzating.",
-    "sub": "1–50 GB matn va log fayllar uchun to'liq mahalliy ish stoli muharriri, isbotlanadigan ma'lumot tuzatish, log forensikasi va AI agentlari uchun chegaralangan MCP shlyuzi bilan. Bepul va ochiq kodli, Windows, Linux va macOS uchun.",
-    "lead": "Verilume avvalo bir necha MB dan 50 GB gacha fayllarni tez ochish, qidirish va tahrirlash uchun to'liq muharrir bo'lib, BigText'ning ulkan fayllar asosida qurilgan. Muharrir ustiga u kalit bo'yicha tuzatish, faqat qo'shiladigan audit jurnali, sxema siljishini tekshirish, log tekshiruv ishlari va agentlar uchun tozalangan faqat o'qish MCP shlyuzini qo'shadi. Siz aytmasangiz, fayllar kompyuteringizda qoladi.",
+    "h1": "Avval ulkan va kundalik fayllar uchun yaxshiroq muharrir — keyin isbotlanadigan ma'lumot tuzatish.",
+    "sub": "Verilume BigText muharrir asosidan boshlanadi va uni 1–50 GB fayllar hamda kundalik matn, Markdown, JSON, CSV va kod fayllari uchun yaxshilaydi. Muharrir ustiga kalit bo'yicha tuzatish, audit jurnali, log forensikasi va AI agentlari uchun chegaralangan MCP shlyuzi qo'shiladi. Bepul va ochiq kodli, Windows, Linux va macOS uchun.",
+    "lead": "Verilume avvalo BigText asosida yaxshilangan ish stoli muharriri: 10–50 GB fayllarda tez, kichik fayllarda darhol ochiladi va ko'p kursor, regex almashtirish, Markdown ko'rinishi, jadvallar, diff, hex ko'rinish va makrolar bilan to'liq. Keyin Verilume'ning o'z ishi keladi — kalit bo'yicha isbotlanadigan tuzatish, faqat qo'shiladigan audit jurnali, sxema siljishini tekshirish, log tekshiruv ishlari va agentlar uchun tozalangan faqat o'qish MCP shlyuzi. Siz aytmasangiz, fayllar kompyuteringizda qoladi.",
     "cta": "Boshlash",
     "cta2": "GitHub'da manba kodi",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · BigText asosida, minnatdorchilik bilan",

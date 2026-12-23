@@ -1,14 +1,14 @@
 """Verilume homepage texts in Spanish (see build-site.py)."""
 
 T = {
-    "title": "Verilume — editor de archivos de 50 GB con reparación auditable de datos e investigación de registros",
-    "description": "Verilume es un editor de escritorio local para archivos de texto y registros de 1–50 GB, con reparación auditable por clave de registro, un libro de auditoría solo de adición, forense de registros y una pasarela MCP de solo lectura para agentes de IA. Creado sobre BigText con agradecimiento.",
-    "og_title": "Verilume — editor de archivos gigantes con reparación auditable e investigación de registros",
+    "title": "Verilume — un mejor editor de archivos gigantes y cotidianos, con reparación auditable de datos",
+    "description": "Verilume es un mejor editor para archivos de 1–50 GB y archivos cotidianos de texto, Markdown, JSON, CSV y código, construido sobre BigText, con reparación auditable por clave de registro, libro de auditoría, forense de registros y una pasarela MCP de solo lectura para agentes de IA.",
+    "og_title": "Verilume — un mejor editor de archivos gigantes y cotidianos con reparación auditable",
     "skip": "Ir al contenido",
     "nav": ["Flujos de trabajo", "Motor", "Empezar", "Preguntas"],
-    "h1": "Edita archivos de hasta 50 GB — y repara grandes datos con pruebas.",
-    "sub": "Un editor de escritorio local completo para archivos de texto y registros de 1–50 GB, con reparación auditable de datos, forense de registros y una pasarela MCP acotada para agentes de IA. Gratis y de código abierto, para Windows, Linux y macOS.",
-    "lead": "Verilume es ante todo un editor rápido y completo para archivos desde megabytes hasta 50 GB, construido sobre la base de archivos gigantes de BigText. Sobre el editor añade reparación por clave de registro, un libro de auditoría solo de adición, comprobaciones de deriva de esquema, casos de investigación de registros y una pasarela MCP de solo lectura redactada para agentes. Tus archivos permanecen en tu equipo salvo que indiques lo contrario.",
+    "h1": "Primero un mejor editor para archivos gigantes y cotidianos; después, reparación auditable de datos.",
+    "sub": "Verilume parte de la base del editor BigText y la mejora para archivos de 1–50 GB y para texto, Markdown, JSON, CSV y código del día a día. Sobre ese editor añade reparación por clave de registro, libros de auditoría, forense de registros y una pasarela MCP acotada para agentes de IA. Gratis y de código abierto, para Windows, Linux y macOS.",
+    "lead": "Verilume es ante todo un mejor editor de escritorio construido sobre BigText: rápido en archivos de 10–50 GB, instantáneo en los pequeños y completo con multicursor, Reemplazar todo con regex, vista previa de Markdown, tablas, diff, vista hexadecimal y macros. Después llega el trabajo propio de Verilume: reparación auditable por clave de registro, un libro de auditoría solo de adición, comprobaciones de deriva de esquema, casos de investigación de registros y una pasarela MCP de solo lectura redactada para agentes. Tus archivos permanecen en tu equipo salvo que indiques lo contrario.",
     "cta": "Empezar",
     "cta2": "Código fuente en GitHub",
     "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Creado sobre BigText con agradecimiento",

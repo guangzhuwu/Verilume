@@ -1,6 +1,6 @@
-# Verilume — 50 GB huge-file editor and auditable data workbench
+# Verilume — a better huge-file and everyday editor, with auditable data repair
 
-**A local-first, full desktop editor for files up to 50 GB — with auditable data repair, log forensics and a bounded local MCP gateway.**
+**First a better editor for huge and everyday files, built on BigText — then an auditable data repair, log forensics and local MCP workbench.**
 
 [![build](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml/badge.svg)](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/guangzhuwu/Verilume?sort=semver)](https://github.com/guangzhuwu/Verilume/releases/latest)
@@ -9,11 +9,11 @@
 
 **Language:** English · [简体中文](README.zh.md)
 
-Verilume is a local-first desktop and command-line **huge-file editor** for text and log files
-from megabytes to 50 GB. It combines a serious editor — piece-table editing, 4 GB/s search,
-atomic saves and a full desktop workspace — with a record-level repair workflow, an append-only
-audit ledger, log investigation tools and a read-only MCP gateway for AI agents. Everything runs
-on your machine; no upload is required.
+Verilume is first a better desktop and command-line editor for files from megabytes to 50 GB,
+built on BigText's large-file foundation and improved for everyday text, Markdown, JSON, CSV and
+code files. On top of that editor it adds a record-level repair workflow, an append-only audit
+ledger, log investigation tools and a read-only MCP gateway for AI agents. Everything runs on
+your machine; no upload is required.
 
 The **Community Edition** in this repository is MIT-licensed open source, built on
 [BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev. For the exact boundary between
@@ -28,7 +28,7 @@ the inherited foundation and Verilume's own direction, see
 
 | | |
 |---|---|
-| **What it is** | A full local-first editor for giant files (1–50 GB) that also inspects, repairs and audits huge structured data, logs and reports |
+| **What it is** | A better local-first editor for 1–50 GB files and everyday text, built on BigText — and a workbench that inspects, repairs and audits huge structured data, logs and reports |
 | **Core loop** | Open and edit → check → compare → repair by key → audit in a ledger → verify, revert or replay → share or serve to an agent |
 | **Foundation** | [BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev and contributors (MIT) |
 | **Editions** | Community (this repository, MIT), Pro (private `guangzhuwu/verilume-pro`), Team / Enterprise (planned) |
