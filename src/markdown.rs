@@ -78,6 +78,16 @@ impl Blocks {
     }
 }
 
+/// The fence a pass stands inside of: the mark it was opened with, how many of them, and where its
+/// lines begin. A start of `u64::MAX` is the fence's own line, which is the frame rather than the
+/// picture, so the content begins at the line after it.
+#[derive(Clone, Copy, Debug)]
+struct Opened {
+    mark: u8,
+    marks: usize,
+    from: u64,
+}
+
 /// The pass caught up to one line at a time, which is the same work whether the caller holds a
 /// release note in a string or a file of a hundred gigabytes read a line at a time.
 #[derive(Clone, Debug, Default)]
@@ -86,9 +96,8 @@ pub struct Stitch {
     /// The end of the line read before this one, which is where a fence whose closer just arrived
     /// stops: its closing marks are the frame rather than the picture.
     prev: u64,
-    /// Where the content of a fence runs from, until the line that shuts it arrives. `u64::MAX` marks
-    /// the opening line itself, whose content starts at the line after it.
-    fence: Option<u64>,
+    /// The fence the pass is standing inside of, until the line that shuts it arrives.
+    fence: Option<Opened>,
     /// The block the last line belonged to, when another line of it would be the same block: text
     /// that wraps is one paragraph rather than two.
     open: Option<Seam>,
@@ -103,20 +112,22 @@ impl Stitch {
     /// classify and without its newline, and `content` how many bytes of the file that text is.
     pub fn line_at(&mut self, start: u64, text: &str, content: u64) {
         let end = start + content;
-        if self.fence == Some(u64::MAX) {
-            self.fence = Some(start);
-        }
-        // Inside a fence nothing is markup until the line that shuts it arrives.
-        if let Some(from) = self.fence.filter(|f| *f != u64::MAX) {
-            if text.trim_start().starts_with("```") {
-                self.fence = None;
-                if self.prev > from {
+        // Inside a fence nothing is markup until the line that shuts it arrives, which is the same
+        // marks the fence was opened with and at least as many of them, alone on its line.
+        if let Some(mut opened) = self.fence.take() {
+            if opened.from == u64::MAX {
+                opened.from = start;
+            }
+            if fence_shut(opened.mark, opened.marks, text) {
+                if self.prev > opened.from {
                     self.push(Seam {
-                        start: from,
+                        start: opened.from,
                         end: self.prev,
                         kind: Kind::Code,
                     });
                 }
+            } else {
+                self.fence = Some(opened);
             }
             self.prev = end;
             return;
@@ -124,9 +135,13 @@ impl Stitch {
         let t = text.trim();
         if t.is_empty() {
             self.close();
-        } else if t.starts_with("```") {
+        } else if let Some((mark, marks)) = fence_open(t) {
             self.close();
-            self.fence = Some(u64::MAX);
+            self.fence = Some(Opened {
+                mark,
+                marks,
+                from: u64::MAX,
+            });
         } else if let Some((level, _)) = heading(t) {
             self.close();
             self.seam(start, end, Kind::Heading(level));
@@ -163,14 +178,20 @@ impl Stitch {
     /// Ends the pass, which shuts a fence the file never did.
     pub fn finish(mut self) -> Blocks {
         self.close();
-        if let Some(from) = self.fence.take().filter(|f| *f != u64::MAX) {
-            if self.prev > from {
-                self.push(Seam {
-                    start: from,
-                    end: self.prev,
-                    kind: Kind::Code,
-                });
-            }
+        // A fence the file never shut holds the rest of it, and one whose line was the last is a
+        // frame around nothing, which is no block at all.
+        let from = self
+            .fence
+            .take()
+            .filter(|o| o.from != u64::MAX)
+            .map(|o| o.from)
+            .filter(|from| self.prev > *from);
+        if let Some(from) = from {
+            self.push(Seam {
+                start: from,
+                end: self.prev,
+                kind: Kind::Code,
+            });
         }
         self.out
     }
@@ -229,6 +250,27 @@ pub fn heading(line: &str) -> Option<(u8, &str)> {
     (1..=6)
         .contains(&level)
         .then(|| (level as u8, title.trim().trim_end_matches('#').trim()))
+}
+
+/// The mark a line of fence marks opens a block with, and how many of them, which is what the
+/// line that shuts it answers to. Tildes open a fence as backticks do, since a file written without
+/// a Markdown editor uses whichever of the two its words already need. The words after the marks
+/// name a language for the file's own reader and are no part of the block.
+pub(crate) fn fence_open(t: &str) -> Option<(u8, usize)> {
+    let mark = *t
+        .as_bytes()
+        .first()
+        .filter(|b| **b == b'`' || **b == b'~')?;
+    let marks = t.bytes().take_while(|b| *b == mark).count();
+    (marks >= 3).then_some((mark, marks))
+}
+
+/// Whether a line shuts a fence opened with that mark: at least as many of it, alone on the line.
+/// Backticks cannot shut a fence of tildes, and a shorter run cannot shut a longer one, since the
+/// marks are the frame and a frame of another make is a different frame.
+pub(crate) fn fence_shut(mark: u8, marks: usize, t: &str) -> bool {
+    let line = t.trim();
+    line.len() >= marks && line.bytes().all(|b| b == mark)
 }
 
 /// A line that is nothing but three or more of one of the marks a rule is written with, spaces left
@@ -918,6 +960,31 @@ mod tests {
             kinds(md).last().cloned().unwrap(),
             ("code", "never shut".to_string())
         );
+    }
+
+    /// Tildes open a fence as backticks do and shut on their own marks: the same mark, at least as
+    /// many of it, alone on the line. A fence of one mark runs through the other, and two marks are
+    /// a line of the file's own text rather than the frame of a block.
+    #[test]
+    fn a_fence_of_tildes_shuts_on_its_own_marks() {
+        let md = "~~~sh\nlet a = 1\n```\n~~~\nafter\n";
+        assert_eq!(
+            kinds(md),
+            [
+                ("code", "let a = 1\n```".to_string()),
+                ("para", "after".to_string()),
+            ]
+        );
+        let md = "````\n~~~\n```` shut\n````\ndone\n";
+        assert_eq!(
+            kinds(md),
+            [
+                ("code", "~~~\n```` shut".to_string()),
+                ("para", "done".to_string()),
+            ]
+        );
+        let md = "~~\nplain\n";
+        assert_eq!(kinds(md), [("para", "~~\nplain".to_string())]);
     }
 
     #[test]

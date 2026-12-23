@@ -714,13 +714,15 @@ pub fn parse_notes(md: &str) -> Vec<Block> {
         Code(String),
     }
     let mut raw: Vec<Raw> = Vec::new();
-    let mut code: Option<String> = None;
+    // A fence the notes stand inside of: the marks that opened it, which decide what shuts it, and
+    // the lines it holds. A note written without an editor opens its fence with tildes.
+    let mut code: Option<(u8, usize, String)> = None;
     // A line right after a list item or paragraph line continues it.
     let mut open = false;
     let mut table_row = false;
     for line in md.lines() {
-        if let Some(c) = &mut code {
-            if line.trim_start().starts_with("```") {
+        if let Some((mark, marks, c)) = &mut code {
+            if crate::markdown::fence_shut(*mark, *marks, line) {
                 raw.push(Raw::Code(std::mem::take(c)));
                 code = None;
             } else {
@@ -734,8 +736,8 @@ pub fn parse_notes(md: &str) -> Vec<Block> {
         let was_table_row = std::mem::replace(&mut table_row, false);
         if t.is_empty() || crate::markdown::rule(t) {
             open = false;
-        } else if t.starts_with("```") {
-            code = Some(String::new());
+        } else if let Some((mark, marks)) = crate::markdown::fence_open(t) {
+            code = Some((mark, marks, String::new()));
             open = false;
         } else if let Some((_, title)) = heading(t) {
             raw.push(Raw::Heading(title.to_string()));
@@ -780,7 +782,7 @@ pub fn parse_notes(md: &str) -> Vec<Block> {
             open = true;
         }
     }
-    if let Some(c) = code {
+    if let Some((_, _, c)) = code {
         raw.push(Raw::Code(c));
     }
     raw.into_iter()
@@ -1244,7 +1246,8 @@ mod tests {
             "Write to <ops@x.example> or press@x.example.\n\n",
             "The mirror at www.x.example/dl serves it and <www.y.example> stays.\n\n",
             "The ~~old~~ and ~~**gone**~~ and ~single~ names are struck.\n",
-            "----\nDivided by a long run stays its own block."
+            "----\nDivided by a long run stays its own block.\n\n",
+            "~~~sh\nlet a = 1\n```\n~~~\n\nTilde fence done."
         );
         let t = |s: &str| Span::Text(s.into());
         assert_eq!(
@@ -1310,6 +1313,10 @@ mod tests {
                 // A line of marks divides the notes instead of joining the words written around it,
                 // which is the reading the pane gives the same line.
                 Block::Paragraph(vec![t("Divided by a long run stays its own block.")]),
+                // A note whose fence opens with tildes shuts on tildes, so the backticks it holds
+                // are its own text rather than its frame.
+                Block::Code("let a = 1\n```\n".into()),
+                Block::Paragraph(vec![t("Tilde fence done.")]),
             ]
         );
     }

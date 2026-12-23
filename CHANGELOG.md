@@ -15,6 +15,12 @@ All notable changes to BigText. Each release on
   read out by its own address instead, which is the only name the file gave it. The release notes
   over the empty document render badges the same way, so a build status there is a name a pointer
   can rest on rather than a gap in the paragraph.
+- **A fenced block opens on tildes as well as on backticks**: a file that set its code apart with
+  `~~~` showed the marks as an ordinary paragraph and every line under them as markup, because only
+  three backticks opened a block. Either mark opens one now, and the line that shuts it is that same
+  mark again, at least as many of it and nothing else on the line, so the backticks a tilde fence
+  holds are the block's own text. A run of two marks is still the file's punctuation, and the
+  release notes read a fence the way the pane does.
 - **A line of marks divides the document however long its marks are**: only a line of exactly three
   dashes, stars or underscores was read as a division, so the forty-dash rule a plain-text file
   leans on, and the `- - -` a hand left room between, both stayed words in the rendering. Any line

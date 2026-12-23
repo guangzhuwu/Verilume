@@ -508,7 +508,8 @@ keyboard shortcuts.
   for the pane alone, **View → Markdown preview beside the text** (`Ctrl+Alt+M`) for the source and its
   rendering side by side at one place in the file. Headings are set larger and bolder by their level,
   `**strong**` and `*emphasis*` are painted as they mean and `~~struck~~` is drawn with a line
-  through its words, `` `code` `` and fenced blocks take the monospaced face on their own
+  through its words, `` `code` `` and fenced blocks, opened with backticks or with tildes, take the
+  monospaced face on their own
   background, `[label](url)` shows its label in the link colour, lists hang a real bullet or keep
   their own number, `- [x]` becomes a checked box, quotations are dimmed behind a rule and a line of
   `---`, `***` or `___` is drawn as one however long its marks are, and a table's columns fit its

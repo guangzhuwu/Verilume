@@ -287,6 +287,8 @@ const MD_DOC: &str = concat!(
     "| 文件 | 12 |\n",
     "| beta | 3 |\n",
     "\n",
+    "~~~sh\n# tilde held\n~~~\n",
+    "\n",
     "---\n",
     "\n",
     "----\n",
@@ -5645,6 +5647,7 @@ impl SelfTest {
                             && has("first", "item")
                             && has("quoted **words**", "quote")
                             && has("# not a heading", "code")
+                            && has("# tilde held", "code")
                             && got.iter().any(|(_, k)| *k == "head")
                             && rules == 3
                             && !got.iter().any(|(w, _)| w.contains("[x]"))
