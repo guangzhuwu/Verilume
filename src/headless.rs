@@ -10277,9 +10277,11 @@ mod tests {
             ["only-a", "onlyA.txt", "4", "", "0", "0"]
         );
         assert_eq!(at("only-b", "sub"), ["only-b", "sub", "", "", "1", "5"]);
+        let clash = Path::new("src").join("clash");
+        let clash = clash.to_string_lossy().into_owned();
         assert_eq!(
-            at("clash", "src/clash"),
-            ["clash", "src/clash", "", "2", "0", "0"]
+            at("clash", &clash),
+            ["clash", clash.as_str(), "", "2", "0", "0"]
         );
         assert!(!csv.contains("a.c"), "{csv}");
 
@@ -11810,7 +11812,8 @@ mod tests {
         );
         let held = read("camp.jsonl");
         for named in [&one, &two, &three] {
-            assert!(held.contains(&format!("\"file\":\"{named}\"")), "{held}");
+            let at = serde_json::to_string(named).unwrap();
+            assert!(held.contains(&format!("\"file\":{at}")), "{held}");
         }
         // Checking a folder asks whether each file contradicts the corrections it holds, which is the
         // question a patch written across a folder can be answered by; one file named keeps being asked
@@ -14513,7 +14516,10 @@ mod tests {
         let (code, out, _) = run_args(&["ledger", &l, "--files", "--patch-dir", &pd]);
         assert_eq!(code, 1, "{out}");
         let head = format!("  put 2 records back with: verilume-cli repair {a} --patches");
-        let tail = format!("{pd}/a.patch.jsonl --in-place");
+        let tail = format!(
+            "{} --in-place",
+            Path::new(&pd).join("a.patch.jsonl").display()
+        );
         assert!(out.contains(&head) && out.contains(&tail), "{out}");
         // The folder is made by the patch that needs it, and the patch holds what the round left, byte
         // for byte: a patch rebuilt from parsed values would say `2` where the round said `2.0`, which
@@ -14653,9 +14659,11 @@ mod tests {
         let pd = here("patches");
         let (code, out, _) = run_args(&["ledger", &l, "--files", "--patch-dir", &pd]);
         assert_eq!(code, 1, "{out}");
+        let patch = Path::new(&pd).join("a.patch.jsonl");
         assert!(
             out.contains(&format!(
-                "--patches {pd}/a.patch.jsonl --key id,src --in-place"
+                "--patches {} --key id,src --in-place",
+                patch.display()
             )),
             "the copied command names the key: {out}"
         );
@@ -14724,7 +14732,10 @@ mod tests {
         let (code, out, _) = run_args(&["ledger", &l1, &l2, "--files", "--patch-dir", &pd]);
         assert_eq!(code, 1, "{out}");
         let head = format!("  put 1 record back with: verilume-cli repair {a} --patches");
-        let tail = format!("{pd}/a.patch.jsonl --in-place");
+        let tail = format!(
+            "{} --in-place",
+            Path::new(&pd).join("a.patch.jsonl").display()
+        );
         assert!(out.contains(&head) && out.contains(&tail), "{out}");
         assert!(
             out.contains("  1 field, which only an undo takes out again"),
@@ -14933,9 +14944,11 @@ mod tests {
             "{\"id\":1,\"q\":\"A\",\"tag\":null}\n",
             "the patch carries the value and the removal of one record"
         );
+        let patch = Path::new(&pd).join("a.patch.jsonl");
         assert!(
             out.contains(&format!(
-                "--patches {pd}/a.patch.jsonl --merge-patch --in-place"
+                "--patches {} --merge-patch --in-place",
+                patch.display()
             )),
             "the command a null needs says so: {out}"
         );
@@ -15387,9 +15400,9 @@ mod tests {
         let (code, out, err) = run_args(&["repair", &m, "--patch-dir", &cased, "--in-place"]);
         assert_eq!(code, 1, "{out} {err}");
         assert!(
-            err.contains(&format!(
+            err.replace('\\', "/").contains(&format!(
                 "no file of this run answers: {}",
-                here("cased/M.patch.jsonl")
+                here("cased/M.patch.jsonl").replace('\\', "/")
             )),
             "{err}"
         );
@@ -15977,8 +15990,9 @@ mod tests {
         assert!(!out.contains("records files"), "{out}");
         assert!(err.contains("skipped:") && err.contains("f.jsonl"), "{err}");
         assert_eq!(out.matches("\"file\":").count(), 1, "{out}");
+        let expected = format!("\"file\":{}", serde_json::to_string(&e).unwrap());
         assert!(
-            out.contains(&format!("\"file\":\"{e}\"")),
+            out.contains(&expected),
             "the record says which file it counts: {out}"
         );
         assert_eq!(
@@ -16283,9 +16297,11 @@ mod tests {
                 named("*.jsonl"),
                 "one file by two spellings is one file"
             );
+            let nested = format!("waves{}round2.jsonl", std::path::MAIN_SEPARATOR);
             assert_eq!(
                 named("**/round*.jsonl"),
-                ["round1.jsonl", "waves/round2.jsonl"]
+                ["round1.jsonl", nested.as_str()],
+                "nested names carry the platform's separator"
             );
             // The reconciliation a drift reports names the rounds the way the command asked for them,
             // and the run it prints for someone to paste is one that works as printed.
