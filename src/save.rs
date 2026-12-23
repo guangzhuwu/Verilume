@@ -725,6 +725,7 @@ fn finalize_impl(temp: &Path, target: &Path, backup: bool) -> Result<(), String>
     if was_readonly {
         if let Ok(meta) = fs::metadata(target) {
             let mut perm = meta.permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
             perm.set_readonly(false);
             let _ = fs::set_permissions(target, perm);
         }
