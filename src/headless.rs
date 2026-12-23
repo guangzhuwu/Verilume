@@ -13685,7 +13685,12 @@ mod tests {
         );
         let l1 = file(&d, "l1.jsonl", b"");
         let l2 = file(&d, "l2.jsonl", b"");
-        for (p, l) in [(&p1, &l1), (&p2, &l2)] {
+        for (n, (p, l)) in [(&p1, &l1), (&p2, &l2)].into_iter().enumerate() {
+            if n > 0 {
+                // Keep the two rounds in different milliseconds so their order does not depend on
+                // how fast the machine runs the first repair.
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
             let (code, _, err) =
                 run_args(&["repair", &rec, "--patches", p, "--ledger", l, "--in-place"]);
             assert_eq!(code, 0, "{err}");
