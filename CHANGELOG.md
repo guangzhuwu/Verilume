@@ -1,7 +1,10 @@
 # Changelog
 
-All notable changes to BigText. Each release on
-[GitHub](https://github.com/Erkinbek/bigtext/releases) has the full notes and the downloads.
+All notable changes to Verilume. Verilume Community Edition is an independent project building on the
+open-source BigText foundation by Erkin Pardayev and contributors; earlier entries describe inherited
+editor work and are kept for history, with product and command names updated to current Verilume naming.
+Current release notes and downloads live in
+[this repository](https://github.com/guangzhuwu/Verilume/releases).
 
 ## Unreleased
 
@@ -77,7 +80,7 @@ All notable changes to BigText. Each release on
   a find of `bold` inside `**bold**` lights the word and passes over the stars, and one of a
   backslash that only hides its mark lights nothing, which is what makes the tint land where a
   click on the same characters puts the caret.
-- **`bigtext-cli gaps --bursts` lists the storms the same sweep already found**: ten or more
+- **`verilume-cli gaps --bursts` lists the storms the same sweep already found**: ten or more
   timestamps within a second of one another is one flood of events rather than a hundred lines, and
   the scan had been painting them on the scroll bar while the command printed only the silences
   between lines. Each row is the lines a storm covers, how many of them wore a timestamp, how long
@@ -86,7 +89,7 @@ All notable changes to BigText. Each release on
   lists the same two halves now: **Quiet** and **Burst** switch it between the silences and the
   storms without a second pass over the file, and a storm row is read for how many lines came, the
   time it opened with, and how long it took.
-- **A log splits by the clock it prints** (`bigtext-cli split --time 1h FILE`, and `--time 30s`,
+- **A log splits by the clock it prints** (`verilume-cli split --time 1h FILE`, and `--time 30s`,
   `5m`, `2d`): every part holds the lines of one window of the timestamps, and the windows lie on
   the multiples of the span — an hour each cut on the whole hour, not wherever the part before it
   happened to end, so the hours a reader wants are the hours the files are. A line with no
@@ -107,8 +110,8 @@ All notable changes to BigText. Each release on
   because a rendered file is words somebody wrote rather than a program. A label that wraps is
   clickable on every line it broke over, the blank end of a line still belongs to the paragraph, and
   a link inside a table's cell is a link too instead of markup shown as words.
-- **A file of any size prints as the pages it would occupy on paper** (`bigtext-cli print FILE`,
-  `bigtext --print`): a sheet named by `--paper A4|A3|A5|LETTER|LEGAL|TABLOID`, turned by
+- **A file of any size prints as the pages it would occupy on paper** (`verilume-cli print FILE`,
+  `verilume --print`): a sheet named by `--paper A4|A3|A5|LETTER|LEGAL|TABLOID`, turned by
   `--landscape`, measured with `--margins MM` and `--font-size PT` — or with `--cols N` and
   `--rows N` said outright. What comes out is text with a form feed between the pages, which is
   the shape `lpr` and `enscript` have always been cut on and so goes straight into a queue, or
@@ -140,12 +143,12 @@ All notable changes to BigText. Each release on
   because a queue can refuse a job the notice then names the file that was written rather than
   leaving a person to guess where the page went. Everything goes through a worker with the status
   bar's progress and Cancel, and a run that is cancelled leaves no file behind.
-- **BigText's own commands are tools another program can call** (`bigtext-cli mcp`, `bigtext
+- **Verilume's own commands are tools another program can call** (`verilume-cli mcp`, `verilume
   --mcp`): the server side of the Model Context Protocol, revision `2026-07-28` with the older
   `initialize` handshake understood, over the process's standard input and output. The reason an
   editor of huge files wants this is specific — the file does not leave. An agent asked to say what
   is in a 4 GB log would otherwise have to be shown the log; here it asks `stats`, `gaps`, `filter`
-  or `csv` and gets the few hundred bytes of what BigText found, with the secrets in those bytes
+  or `csv` and gets the few hundred bytes of what Verilume found, with the secrets in those bytes
   hidden the way the user's own **AI → AI settings** say, capped at 16K unless `--limit` says
   otherwise. The commands were already written, already named and already documented in one place,
   so this is a translation layer and it stays one: every tool, its parameters and their descriptions
@@ -234,7 +237,7 @@ All notable changes to BigText. Each release on
   chosen slot the window shows the two halves of the exchange its **Swap** button offers, drawn by
   the same preview the line dialogs were given last round, so what it lists is what it changes. The
   slots are written into the settings file as `reg=<slot>=<text>` when **Keep across restarts** is
-  ticked — a key an older BigText reads as nothing at all, and a row for a slot this one has not is
+  ticked — a key an older Verilume reads as nothing at all, and a row for a slot this one has not is
   left out. The new text is in all 9 languages. Four unit tests hold the slot itself — one text per
   slot, the gather, the ceiling at each of its sides, a file's rows read back — and a self-test step
   of nine marks holds the live panel to it: the copy that costs no edit, the append across the file,
@@ -258,7 +261,7 @@ All notable changes to BigText. Each release on
   wants the word that moved. A line whose changes nothing parts keeps the band, since word by word
   it says no more than the band already said, and a line whose middle costs more than a frame is
   paid to line up keeps it too, so the square of a long line's words is never spent on a screen.
-  The runs come from the engine behind `bigtext-cli diff --words`, which answers a caller that must
+  The runs come from the engine behind `verilume-cli diff --words`, which answers a caller that must
   finish within a frame under a budget of 128 words either side of a pair's middle: prose, not a
   whole line of JSON. 1 engine test, 5 pane tests and a self-test step cover the budget as a
   product and not a length, the agreed word and the blank that is not one, the line ending no mark
@@ -280,7 +283,7 @@ All notable changes to BigText. Each release on
   on a needle 120,001 lines into a file.
 
 - **Replace keeps the case of the text it found** (the **Keep case** row beside the replacement box,
-  the same ask in Replace in files and the pair list window, and `bigtext-cli replace -k`): a
+  the same ask in Replace in files and the pair list window, and `verilume-cli replace -k`): a
   replacement can wear the case of the match it answers instead of the case it was typed in, which
   is what a sweep that ignores case over `THE`, `The` and `the` needs to end with three shapes
   rather than one. The shape is read off the match — every letter up, every letter down, or the
@@ -295,7 +298,7 @@ All notable changes to BigText. Each release on
   markers, the pair list, both write paths, and the option's absence.
 
 - **Replace with a list of pairs** (Search → Replace with a list of pairs…): the list
-  `bigtext-cli replace --pairs` takes, typed into a window instead of into a file — a pair a line,
+  `verilume-cli replace --pairs` takes, typed into a window instead of into a file — a pair a line,
   what to find and what to write apart by a tab (which is how two columns come out of a
   spreadsheet) or by `=>`, with `#` notes and empty lines left out so a list can be headed. All of
   the lines are searched in one pass over the document rather than a pass each, two lines reaching
@@ -332,7 +335,7 @@ All notable changes to BigText. Each release on
   (F12) left View for Help, the menu a diagnostic belongs to. A step of the self-test walks both
   menus to a door and the door behind it, and fails on a row drawn over the bar, past the bottom or
   past the edge.
-- **The words that moved** (`bigtext-cli diff A B --words`, or `--word-diff`): a changed line is
+- **The words that moved** (`verilume-cli diff A B --words`, or `--word-diff`): a changed line is
   written as one line with the words that came and went inside it marked, `The [-quick-]{+slow+}
   brown fox`, because a line diff of a file whose lines are paragraphs can say only that a line
   changed, and a 4,000-word line all of it did. A word is a run of letters, digits and underscores,
@@ -377,7 +380,7 @@ All notable changes to BigText. Each release on
   markers hold no reference still costs one encoding for the whole run. Only a regex search reads
   them: asked of a plain-text search, `\u` and its kin stand for the text they were typed as, so a
   replacement of `C:\Users` writes the folder and not `C:SERS`.
-- **A list of pairs at once** (`bigtext-cli replace --pairs LIST FILE`, and the same list over a
+- **A list of pairs at once** (`verilume-cli replace --pairs LIST FILE`, and the same list over a
   folder with `-r DIR --in-place`): each line of `LIST` is a pair — the text to find and the text to
   write, apart by a tab or by `=>`, with `#` for a note and an empty line for a gap — and all of
   them are searched in one pass, so a file of a million lines is read and written once rather than
@@ -422,7 +425,7 @@ All notable changes to BigText. Each release on
   the way a word processor counts — are written out one to a line and handed to the very
   engine that counts duplicate lines, which answers a table of each word with its count, most
   frequent first, for a document of any size. Case is folded: `And` and `and` are one word.
-  `bigtext-cli words FILE` gives the same listing in the shell, `count` tab `word` per line.
+  `verilume-cli words FILE` gives the same listing in the shell, `count` tab `word` per line.
 - **Sort lines short → long and long → short** (**Edit → Text → Sort lines**, the right-click
   menu's same group): the fewest characters first, or the most — the length key of EmEditor's
   sort dialog and the most installed of VS Code's sort extensions, for the text whose
@@ -433,7 +436,7 @@ All notable changes to BigText. Each release on
   memory, ordered through temporary runs on disk, give the very same lines the very same
   order.
 - **Toggle case** (**Edit → Text → Convert the selection → Toggle case**, the right-click
-  menu's same row, and `bigtext-cli transform --op toggle` on a file): upper letters fall and
+  menu's same row, and `verilume-cli transform --op toggle` on a file): upper letters fall and
   lower ones climb, letter by letter — UltraEdit's Convert inverse, for the shouty line and
   the heading that lost its caps, with the whole document taken when nothing is selected the
   way UPPERCASE takes it. For ordinary text the swap is its own inverse, so the row is safe
@@ -441,7 +444,7 @@ All notable changes to BigText. Each release on
   down. The op streams window by window like the other case changes, and a self-test step
   runs it over a file and takes it back with one undo.
 - **Remove blank lines** (**Edit → Text → Sort lines → Remove blank lines**, the right-click
-  menu's same group, and `bigtext-cli transform --op noblanks` on a file): the lines that
+  menu's same group, and `verilume-cli transform --op noblanks` on a file): the lines that
   carry nothing — or only spaces and tabs — go out in one pass, which is UltraEdit's Delete
   Blank Lines and the sweep EmEditor offers for what a pasted diff leaves behind. The file's
   own break survives and a real line's indentation is never touched; above 64 MB the sweep
@@ -450,7 +453,7 @@ All notable changes to BigText. Each release on
   window test proves the piecewise answer matches the in-memory one byte for byte, and a
   self-test step runs the op over a file and takes it back with one undo.
 - **Renumber lines 1, 2, 3…** (**Edit → Text → Sort lines → Renumber lines 1, 2, 3…**, the
-  right-click menu's same group, and `bigtext-cli transform --op numbers` on a file): the
+  right-click menu's same group, and `verilume-cli transform --op numbers` on a file): the
   increment the column editors of EmEditor and UltraEdit offer, as a text op — each line's
   first number is written as a series rising from the first line's own, so the list whose
   lines all still read `task 1` comes out `task 1`, `task 2`, `task 3` with the rest of each
@@ -462,7 +465,7 @@ All notable changes to BigText. Each release on
   byte-identical to the in-memory one, and a self-test step runs the op over a file and
   takes it back with one undo.
 - **Capitalise words** (**Edit → Text → Capitalise words**, *Convert the selection* on the
-  right-click menu, and `bigtext-cli transform --op title` on a file): the title casing
+  right-click menu, and `verilume-cli transform --op title` on a file): the title casing
   Multi-Rename already applies to names — each word's first letter upper, the rest lower —
   run over the selection or the whole document through the same streaming worker as
   UPPERCASE and lowercase, which is where UltraEdit and EmEditor keep theirs beside the two
@@ -481,7 +484,7 @@ All notable changes to BigText. Each release on
   integrity proof makes that mistake easy. A self-test step hashes the FIPS 180-4 message
   `abc`, checks all four digests against values computed apart from the panel, refuses an
   empty selection with the banner, and shows that closing forgets the numbers. Whole files
-  go headless as `bigtext-cli hash FILE... [--algo sha256|all]`, printing what shasum
+  go headless as `verilume-cli hash FILE... [--algo sha256|all]`, printing what shasum
   prints, streamed so no file size asks more than a megabyte of memory.
 - **Insert line above / below** (**Edit → Insert line above / Insert line below**,
   **Ctrl+Shift+Enter / Ctrl+Enter**): an empty line opened beside the one the caret stands on,
@@ -544,7 +547,7 @@ All notable changes to BigText. Each release on
   every tab that was on screen, then unticks and shows the closed file rejoining the results — and
   the mutants confirm the seam both ways: an always-open sweep loses the closed file, a sweep that
   ignores the scope lists the folder instead.
-- **Smart order for the digits inside the text** (`bigtext-cli sort --natural`, and the **Smart
+- **Smart order for the digits inside the text** (`verilume-cli sort --natural`, and the **Smart
   order, 1.2.9 before 1.2.10** tick in Sort by column…): a byte order puts `v1.10.0` among the
   `v1.2.` lines because `1` is the smaller first digit, which is the one ordering nobody reads a
   version listing by — folders, EmEditor's smart sort and every release page order names with their
@@ -627,7 +630,7 @@ All notable changes to BigText. Each release on
   with one Ctrl+Z, reverses and applies again, undoes, and shows that typing a separator sets the
   column separator without the text moving. It has no key of its own: it is a dialog, and dialogs are
   outside the recorded macros for the same reason the rename dialogs are.
-- **A sort that reads one column** (`bigtext-cli sort -k FIELD [-t SEP]`): the lines of a log, a
+- **A sort that reads one column** (`verilume-cli sort -k FIELD [-t SEP]`): the lines of a log, a
   `df`-style listing or a comma file are ordered by the field that matters rather than by their first
   byte, which is what `sort -k` has always meant and what the whole-line sort cannot answer — a column
   of sizes comes out 10, 2, 33 because the names lead. Fields count from 1 and are cut at `-t SEP` (one
@@ -775,7 +778,7 @@ All notable changes to BigText. Each release on
   behind on a path that is gone. A large copy is a task with its own count, bytes and Cancel:
   cancelling stops between the items, what already moved stays moved, a cut that did not finish keeps
   its clipboard so it can be pasted again, and the notice says how much was done. The clipboard is
-  BigText's own, because a list of files cannot ride in the system's text clipboard.
+  Verilume's own, because a list of files cannot ride in the system's text clipboard.
 - **Replace in files** (`Ctrl+Alt+H`, or **Replace in files here** on a folder in the side bar):
   the pattern, what to put in its place, a folder and its file-name masks, and the list of every
   file that holds a match with how many it holds in it. The list is asked for before anything is
@@ -787,7 +790,7 @@ All notable changes to BigText. Each release on
   count and Cancel: cancelling stops between the files and leaves one it was partway through as it
   was, and the files it finished stay finished. Each file keeps the permissions it had, so a sweep of
   a folder of private exports does not come back a folder anyone on the machine can read.
-- **Replace in files from a script** (`bigtext-cli replace PATTERN REPLACEMENT -r DIR --in-place
+- **Replace in files from a script** (`verilume-cli replace PATTERN REPLACEMENT -r DIR --in-place
   [--names '*.log;*.gz'] [--bak] [--force]`): one search, every file of a folder that holds a
   match, and one atomic swap each. A file is read in its own encoding and its new text is streamed
   to a temp beside it, so a folder of UTF-8 logs and UTF-16 exports is done in one run and no file
@@ -834,7 +837,7 @@ All notable changes to BigText. Each release on
   underlined and struck through and italic are drawn as asked. A row begins in no colour at all, so
   a line that forgot to switch itself back off does not paint the rest of the file, and a row scrolled
   sideways still carries the colour its own line began with. **Strip ANSI escapes** (**Edit →
-  Convert the selection → Strip ANSI escapes**, or `bigtext-cli transform --op ansi FILE`) is the other
+  Convert the selection → Strip ANSI escapes**, or `verilume-cli transform --op ansi FILE`) is the other
   answer: the codes go, the words and the line breaks stay, and an undo brings the colours back.
 - **Rename files** (`Ctrl+Alt+R`, **File → File in the system → Rename files…**, or **Rename these…** on a choice of rows
   in the side bar): the names a folder holds, the names a rule would give them, and the reasons a
@@ -874,10 +877,10 @@ All notable changes to BigText. Each release on
   The question says which hazard it is: *replaced* (another file behind the same name), *rewritten*
   (bytes moved under the text), *appended* (a log grew at the end — Reload keeps what was written)
   or *truncated*. Refusing writes nothing.
-- **`bigtext-cli replace --in-place` refuses a file it no longer owns**, for the same reason: the
+- **`verilume-cli replace --in-place` refuses a file it no longer owns**, for the same reason: the
   output was built from the bytes read at the start, so anything written meanwhile would be swapped
   out without a word. The message says so and names `-o OUT`; `--force` is how a script answers.
-- **`bigtext-cli repair` corrects records in bulk and can be undone**: a patch file of corrected
+- **`verilume-cli repair` corrects records in bulk and can be undone**: a patch file of corrected
   records is merged into a JSON Lines file by key (a single field or a composite one), byte for
   byte — only the value ranges a patch names are written, so key order, escapes, numbers, the
   fields nobody mentioned, the lines that are not records and the file's own line breaks (CRLF, a
@@ -1005,7 +1008,7 @@ All notable changes to BigText. Each release on
   be named one folder at a time. Every command that takes a list of files reads them this way: the
   records files, patch files and ledgers of `repair`, the rounds of `ledger`, and the inputs of
   `filter`, `count`, `levels` and the rest.
-- **`bigtext-cli schema FILE...` says where the records disagree about their shape**: the fields not
+- **`verilume-cli schema FILE...` says where the records disagree about their shape**: the fields not
   every record has, listed rarest first with how many records held them; the fields seen as more than
   one kind of value; and the fields of one record whose names read as each other misspelled, which is
   what a hand-written patch leaves behind and what the next round is meant to fix. The items of an
@@ -1018,7 +1021,7 @@ All notable changes to BigText. Each release on
   how many fields the records do not agree on and shows the few fields held by the fewest records,
   **Show only those** narrows the list to exactly the paths it named, and the new **Records** column
   tells a field some records omit from one a record holds twice.
-- **`bigtext-cli shapediff BEFORE AFTER`** compares two corpora of records rather than two
+- **`verilume-cli shapediff BEFORE AFTER`** compares two corpora of records rather than two
   documents, which is the question a round leaves: did the repaired file lose a field, grow one,
   change a kind, or turn a field every record held into one only some hold? Each finding carries the
   records that held the path, so a field lost from all of them reads apart from one that was already
@@ -1029,10 +1032,10 @@ All notable changes to BigText. Each release on
   file picked:
   the differences are listed under the fields, with the records that held each one, so a round's
   output is read where its fields were already being read.
-- **`bigtext-cli gaps --top N`** lists the first N gaps of a log instead of every one: a service
+- **`verilume-cli gaps --top N`** lists the first N gaps of a log instead of every one: a service
   whose clock drifted has thousands of quiet stretches, and the report is read on a terminal. The
   count of the ones left out goes to stderr, so a sample never reads as a census.
-- **`bigtext-cli ledger` reads a campaign's undo records back** without opening the records file:
+- **`verilume-cli ledger` reads a campaign's undo records back** without opening the records file:
   for each ledger it names the file the round repaired and says whether that file is still there,
   the other files the same ledger holds rounds of,
   the key its records were found by, how many records and which fields an undo can put back, when
@@ -1201,10 +1204,10 @@ All notable changes to BigText. Each release on
   used to the repair window above, so the run the command line prints for copying is a click here; **Show
   patch** opens the folder where the patch lies. The walk runs on a worker with the progress and the Cancel
   of the status bar, and a cancel caught in its middle says how many files were asked and leaves the window
-  free to be asked again. One implementation stands behind both the window and `bigtext-cli repair`, which
+  free to be asked again. One implementation stands behind both the window and `verilume-cli repair`, which
   is what keeps a campaign from reading one way on screen and another in a script.
 - **The same window writes a campaign as well as reading it**: **Put the whole campaign back** and
-  **Replay the campaign forward** are `bigtext-cli repair LEDGER… --revert --all-files --in-place` and its
+  **Replay the campaign forward** are `verilume-cli repair LEDGER… --revert --all-files --in-place` and its
   `--replay` twin behind two buttons, so the forty files one campaign reached go back or forward without a
   command per file. The list of files comes out of the rounds themselves, in the order the rounds first
   named them, and every file is reported on its own row: the records it changed, the ones its round had
@@ -1227,7 +1230,7 @@ All notable changes to BigText. Each release on
   was cut to the head and tail of it, so the fields still to settle were in the part nobody could
   read. The status bar still keeps only the sentence that counts them, and the dialog is what the
   whole report is read in.
-- **`bigtext-cli keydiff BEFORE AFTER`** answers what a repair round actually changed, record by
+- **`verilume-cli keydiff BEFORE AFTER`** answers what a repair round actually changed, record by
   record, the way `diff-table` does it to a CSV table. Both files are bucketed on the field their
   records are keyed on, so a corrected file that came out in another order, or with the fields of a
   record in another order, still diffs to nothing; `--key a,b` keys on several fields at once. Each
@@ -1260,7 +1263,7 @@ All notable changes to BigText. Each release on
 - **A project: the session kept in a file of the folder it works on** (**File → Sessions → Keep in a
   file…**): the open files with their positions, bookmarks, pins and filters, the highlights, and the
   side bar's folder with what was open inside it and how its rows were ordered are written to one
-  `.session` file where the work is, rather than to a name in BigText's own folder. The file is plain
+  `.session` file where the work is, rather than to a name in Verilume's own folder. The file is plain
   text in the same keys the program's own state uses, one line each, so it reads, corrects and versions
   beside the data it describes, and **Open a project file…** gives the whole of it back at once — the
   folder starts listing while its files are still opening, and a file that is not one of these says so
@@ -1269,7 +1272,7 @@ All notable changes to BigText. Each release on
   projects whose files are still where they were are offered in the menu to get back to. The same file
   named on the command line, or dropped onto the window, opens that work rather than the text of the
   file, which **File → Open** still reads as any other.
-- **Replacing in one column from a script** (`bigtext-cli csv FILE replace COL PATTERN REPLACEMENT
+- **Replacing in one column from a script** (`verilume-cli csv FILE replace COL PATTERN REPLACEMENT
   [-i] [-w] [-E] [-o OUT]`): the same rewrite the header's menu does, on a file of any size and
   without a window. The pattern is asked of a cell's value rather than of the line around it, so
   `^` and `$` reach the value's own ends and `-w` will not reach into a longer word beside it, and a
@@ -1277,7 +1280,7 @@ All notable changes to BigText. Each release on
   rather than returning a table that looks like a run that did something. The other columns keep
   their bytes; a cell that changed is quoted again from its value, so a comma or a quote in the
   replacement cannot split the record.
-- **Duplicate files from a script** (`bigtext-cli dupes DIR [--min SIZE] [--hidden]
+- **Duplicate files from a script** (`verilume-cli dupes DIR [--min SIZE] [--hidden]
   [--names '*.jpg;*.png'] [--top N] [--csv] [-o OUT]`): the window's walk over a folder, answering
   which names hold the same bytes — sized, then their front page, then a full SHA-256 only of what
   still agreed — with the groups that waste most first and the totals the run cost. `--csv` is the
@@ -1285,7 +1288,7 @@ All notable changes to BigText. Each release on
   `keep=true` on the one the window's sweep would leave in place. A folder that stopped at the
   group or depth limit, or that would not open a name, says so on stderr rather than returning a
   shorter answer that reads as a clean folder, and a folder with no copies at all is the exit code 1.
-- **Two folders compared from a script** (`bigtext-cli diff-dir A B [--by content|size]
+- **Two folders compared from a script** (`verilume-cli diff-dir A B [--by content|size]
   [--names '*.c;*.h'] [-i] [--hidden] [-q] [--csv] [-o OUT]`): the window's Compare folders walk with
   its own rules — a name is answered by its length first and read only where lengths repeated, so
   `--by size` settles two huge trees having read nothing — and the answer a build step wants is the
@@ -1294,7 +1297,7 @@ All notable changes to BigText. Each release on
   leaves its size cells empty because the subtree columns are what count it. What the walk could not
   see — a name it could not open, a depth it would not climb, the row limit it stopped at — goes to
   stderr, so a shortened answer is never read as an agreement.
-- **Renaming a batch from a script** (`bigtext-cli rename [FILES...] [-r DIR]
+- **Renaming a batch from a script** (`verilume-cli rename [FILES...] [-r DIR]
   [--names '*.jpg;*.png'] [--except 'vendor; *.bak'] [--take-out X --put-in Y] [-E] [--prefix P]
   [--suffix S] [--case lower|upper|title] [--number START[,STEP[,WIDTH]]] [--whole] [--csv] | --apply`):
   the side bar's Rename files… rule without the window. The answer is the plan — the name each file
@@ -1322,7 +1325,7 @@ All notable changes to BigText. Each release on
   read-only file and one still loading, each with its own sentence about which of the three is being
   refused.
 
-- **A SQLite database opens to be read without SQLite** (`bigtext-cli sqlite FILE [info | tables |
+- **A SQLite database opens to be read without SQLite** (`verilume-cli sqlite FILE [info | tables |
   rows TABLE]`): the file's own bytes walked through its b-tree, no SQL run and no library linked.
   The reason is the file a person is handed rather than the file they made: a database from a
   phone, a browser profile, an app's cache, a copy of a production file, none of which arrives with
@@ -1346,7 +1349,7 @@ All notable changes to BigText. Each release on
   size, which is exactly what a log leaves behind it, is read out of the log rather than refused.
   Exit code 1 when a table holds no rows.
 - **The database window reads the file a tab stands on** (File → SQLite database…): the same walk
-  `bigtext-cli sqlite` does, in the interface. A database opened as text is a tab whose bytes are a
+  `verilume-cli sqlite` does, in the interface. A database opened as text is a tab whose bytes are a
   file format, so the window says what the header says — pages, reserved space, encoding,
   auto-vacuum, and a `-wal` read beside it — and lists each table, index, view and trigger with the
   columns its CREATE TABLE declares and where its b-tree starts. Clicking one shows its statement;
@@ -1362,7 +1365,7 @@ All notable changes to BigText. Each release on
   fields one under another, every option a named checkbox (Case sensitive, Whole word, Regular
   expression, Dot matches newline, In selection; for the filter, Lines without a match, By
   fields, Time range), and the buttons in a column on the right, with Find next as the default.
-  It is a window of its own, so it can be moved past BigText's edges or to another screen,
+  It is a window of its own, so it can be moved past Verilume's edges or to another screen,
   and it doesn't push the text down; F3, Ctrl+F, Ctrl+H and Ctrl+Shift+F work in it too.
   Ctrl+F opens it without the replace field, Ctrl+H with it. **View → Compact find bar**
   brings back the row over the text; every feature and shortcut works the same in both.
@@ -1505,7 +1508,7 @@ All notable changes to BigText. Each release on
   answer that lets `a.txt` move to `b.txt` while `b.txt` is on its way to `c.txt`. That sequence was
   thrown away at the end, and both callers read it back out of the rows they were handed: the
   *Rename files…* window on every frame it drew the list, not only the frame a letter was typed
-  in, and `bigtext-cli rename` right after the plan. A plan is a `rename::Plan` now, the rows
+  in, and `verilume-cli rename` right after the plan. A plan is a `rename::Plan` now, the rows
   with the order settled beside them, so the asking answers both halves once and hands both
   over. Keeping them as one value is also the reason the window can be trusted: the two fields this
   began as let a test write new rows over an order read from the old list, where the read of that
@@ -1541,7 +1544,7 @@ All notable changes to BigText. Each release on
   part of the deal and is written where the function is: a folder whose names can be read is taken
   to be a folder whose files can be looked at, which is what any caller that got these paths out of
   it has already found — a folder that would not answer at all is asked name by name, as before.
-  `bigtext-cli rename` reads through the same form after it has checked that each input is there.
+  `verilume-cli rename` reads through the same form after it has checked that each input is there.
   What is left is the plan itself, since 19.8 ms of those 30.3 is the writing of the names and the
   bookkeeping of who claims what, so a batch that size still cannot be rebuilt in a frame and the
   rebuild is the next thing to move off it. The six gates ran clean: rustfmt and clippy without a
@@ -1623,9 +1626,9 @@ All notable changes to BigText. Each release on
   better than a number that does not hold. The self-test proves both halves, each on its own:
   with the cap away it fails on a row lying over the bar, and with that check silenced in turn it
   fails on the last row still past the window after a wheel to its end.
-- **Windows did not offer BigText for the project files it opens**: the installer registered `.txt`,
+- **Windows did not offer Verilume for the project files it opens**: the installer registered `.txt`,
   `.log`, `.csv`, `.sql` and `.json` under "Open with", but not `.session` — the one extension whose
-  double-click BigText answers differently from every other file, opening the folder, the tabs, the
+  double-click Verilume answers differently from every other file, opening the folder, the tabs, the
   positions and the filters the project kept instead of showing the file as text. Explorer therefore
   hid the program that wrote the file from exactly the files a person most wants to reopen, reachable
   only through the optional all-files context menu entry. `.session` is registered beside the other
@@ -1668,7 +1671,7 @@ All notable changes to BigText. Each release on
   168 points of itself around its notes, the post-update note 63, which is why the two take different
   allowances from the same window. The self-test reads both dialogs from the area's own rect at three
   heights, so neither dialog carries anything for the test to check.
-- **The GUI self-test leaves the desktop alone**: `bigtext --self-test` opened a real window in front
+- **The GUI self-test leaves the desktop alone**: `verilume --self-test` opened a real window in front
   of whatever the developer was working in, took the menu bar to itself, and kept the keyboard until
   it finished, so a run nobody asked to watch could not be run while anything else was open. The
   process now says before its event loop starts that the window server may never activate it, which
@@ -1676,14 +1679,14 @@ All notable changes to BigText. Each release on
   opacity and passes the mouse through to what is behind it. The window is still an ordinary live one
   of its usual size and it is placed where no display reaches: a window the toolkit considers hidden
   is painted on a slow timer instead, and half the suite waits on frames and resizes.
-  `BIGTEXT_WINDOW=1` gives the plain visible window back for the run someone wants to watch, and a
+  `VERILUME_WINDOW=1` gives the plain visible window back for the run someone wants to watch, and a
   run that takes pictures was meant to be seen and stays as it was. One of the first steps proves the
   isolation on every run, reading the process's activation policy and every window AppKit knows for
   it. Measured over a full 406-step run with the window server watched the whole time: 2725 samples,
   the run never active, never frontmost, never with one window a display could show, and the
   application front at the start still front at the end.
 - **A busy machine no longer spends a step's time in the GUI self-test**: every step of
-  `bigtext --self-test` has a 20 s budget, and it was counted on the wall clock, so a box running a
+  `verilume --self-test` has a 20 s budget, and it was counted on the wall clock, so a box running a
   compile, a backup or anything else failed steps that had used nothing. The sort of the 69 MB test
   file lost its step to `timed out` while its own job was still running, and the report blamed the
   app for what the machine was doing. The budget is now counted on the time the app spent with no
@@ -1773,7 +1776,7 @@ All notable changes to BigText. Each release on
   already used, and the line that totals the run now says how many fields were refused — a round
   kept to `--no-add` that wrote nothing has to read as one that was refused, not as one that ended.
 
-- **`bigtext-cli gaps` hid that its list can stop early**: the scan records a million gaps at most
+- **`verilume-cli gaps` hid that its list can stop early**: the scan records a million gaps at most
   and marks the result, but no reader of the text report saw the mark, so a log with ten million
   gaps and a log with exactly a million printed the same thing. Where the list stopped is now said
   on stderr.
@@ -1806,10 +1809,10 @@ All notable changes to BigText. Each release on
   for now — the tabs, the path, the recent list — and the long listings (the folder tree, quick
   open, search results, the members of an archive) a screenful at a time as they are drawn. With
   a Chinese interface nothing changed: it already loaded a font with its characters.
-- **macOS: "Open With" BigText said it cannot open the file**: a double-click in Finder, "Open
-  With" and a drag onto the Dock icon answered that BigText cannot open files of the Text format.
+- **macOS: "Open With" Verilume said it cannot open the file**: a double-click in Finder, "Open
+  With" and a drag onto the Dock icon answered that Verilume cannot open files of the Text format.
   macOS does not pass such a file in the command line: it sends an event that the application's
-  delegate answers, and the window library BigText builds with (winit 0.30) has no answer for it,
+  delegate answers, and the window library Verilume builds with (winit 0.30) has no answer for it,
   so the file reached nothing and the launch looked like a refusal. The vendored winit takes the
   files from that event now, and they open in the window — including the file of a cold launch,
   which arrives before the window exists (`vendor/README.md`).
@@ -1860,14 +1863,14 @@ All notable changes to BigText. Each release on
 
 - **macOS: Chinese punctuation from Sogou, WeChat and other input methods** (#37): `。`, `，`,
   `！` and the rest came out as `.`, `,`, `!`. These input methods insert punctuation without
-  composing it first, and the window library BigText uses (winit 0.30) passed on only the key
-  that was pressed. BigText now builds with a copy of winit 0.30.13 that takes such text from
+  composing it first, and the window library Verilume uses (winit 0.30) passed on only the key
+  that was pressed. Verilume now builds with a copy of winit 0.30.13 that takes such text from
   the input method (`vendor/README.md`). Plain typing and keyboard layouts such as Russian
   still arrive as keys.
 - **Zip files from Chinese, Japanese, Korean and Russian Windows** (#38): their file names
   were garbled in the list of files (`╨┬╜¿╬─╝■╝╨` for `新建文件夹`). Zip tools there write
   names in the system's code page (GBK, Big5, Shift_JIS, EUC-KR, CP866) without marking it.
-  BigText now tells which one from all the names in the archive, with the system's language
+  Verilume now tells which one from all the names in the archive, with the system's language
   as a hint, and the unpacked file's tab gets the real name too. Names in UTF-8 and Western
   names (code page 437) read as before.
 
@@ -1882,7 +1885,7 @@ All notable changes to BigText. Each release on
   places and bytes differ, and whether the sizes do. Archives and compressed files are compared
   as they are on disk. The Compare two texts window switches to it when a file opened on a side
   looks binary, and File → Compare with… does it for a file in the hex view or a binary one;
-  before, that compared their "lines". In scripts: `bigtext-cli diff-bytes A B` (`-l` lists the
+  before, that compared their "lines". In scripts: `verilume-cli diff-bytes A B` (`-l` lists the
   places as CSV).
 
 ## 0.24.0 — 2026-12-12
@@ -1908,12 +1911,12 @@ All notable changes to BigText. Each release on
 
 ### Fixed (contributed by Bountyacaunt)
 
-- On Wayland, a file opened from the file manager or another program brings the BigText already
+- On Wayland, a file opened from the file manager or another program brings the Verilume already
   running to the front, also when it is minimized. The file used to open in a window that stayed
   where it was.
-- A file opened while an older BigText is still running (after an update) goes to that window
+- A file opened while an older Verilume is still running (after an update) goes to that window
   instead of a second one.
-- On X11, a file handed to the running BigText ends the launch feedback at once: a GTK desktop
+- On X11, a file handed to the running Verilume ends the launch feedback at once: a GTK desktop
   or program (Telegram, for example) kept the busy cursor for 30 seconds.
 
 ## 0.23.0 — 2026-12-09
@@ -1921,21 +1924,21 @@ All notable changes to BigText. Each release on
 ### Added
 
 - **Investigation cases** (File → Investigation case…): the lines of an incident from several
-  files, local or remote, in a `.bigtext-case` file to keep or hand on. **Edit → Add line to
+  files, local or remote, in a `.verilume-case` file to keep or hand on. **Edit → Add line to
   case** (Ctrl+Alt+F2) adds the caret's line or the selected lines with a note, and the Bookmarks
   window adds a file's bookmarks. The case keeps where each line is, its timestamp and zone, a
   hash and a short excerpt, never the files. **Check** tells which files grew, changed or were
   replaced and which lines are still in place, **Find moved lines** finds them again after lines
   were written above them, a click opens the file at the lines, and the case is sorted by time
-  and saved as a Markdown report. `bigtext-cli case CASE add FILE:LINE`, `show`, `check
+  and saved as a Markdown report. `verilume-cli case CASE add FILE:LINE`, `show`, `check
   [--relocate]` (exit code 1 when a line is not in place) and `report`.
 - **Search → Trace waterfall…**: the distributed traces of an OpenTelemetry (OTLP JSON), Jaeger
   or Zipkin JSON export, or of JSON log lines with trace and span ids and durations, listed
   slowest first, and the chosen one as a waterfall: each span under its parent with a bar for
   when it ran, errors in red, spans whose parent is not in the file marked. A click goes to the
   span's record, ▸ folds its children, and the log can be filtered to the trace. The caret's
-  trace is chosen when the window opens. `bigtext-cli traces FILE` lists the traces as CSV and
-  `bigtext-cli traces FILE TRACE_ID` prints one as text.
+  trace is chosen when the window opens. `verilume-cli traces FILE` lists the traces as CSV and
+  `verilume-cli traces FILE TRACE_ID` prints one as text.
 - **Private S3 objects**: `s3://bucket/key` (File → Open remote file or URL…, or on the command
   line) is read with the AWS keys of the environment or of `~/.aws/credentials` and
   `~/.aws/config` (`AWS_PROFILE`, session tokens too), each request signed with Signature
@@ -1952,7 +1955,7 @@ All notable changes to BigText. Each release on
   compression, sizes), its row groups (an Arrow file's record batches), its key-value metadata
   and schema; the columns checked open in a new tab as a table, or the file as JSON Lines with
   the nesting kept. Only the columns asked for are read, a row group at a time, so memory stays
-  small. `bigtext-cli parquet FILE` prints the same information (`--json`), and `--rows`,
+  small. `verilume-cli parquet FILE` prints the same information (`--json`), and `--rows`,
   `--jsonl`, `--columns A,B` and `--head N` write the rows. A damaged file is an error that
   says so, never a crash. Parquet and Arrow support is the `parquet` Cargo feature, on by
   default.
@@ -1993,7 +1996,7 @@ All notable changes to BigText. Each release on
   window tries the pattern on the open log as you type it: what is wrong with it, the columns,
   how many of the first lines match, and the first rows split into the columns. A log whose
   first lines mostly match a saved format opens with **File → Open log as table**, field
-  queries use its columns (`.level = ERROR and .logger = com.shop.Pay`), and `bigtext-cli
+  queries use its columns (`.level = ERROR and .logger = com.shop.Pay`), and `verilume-cli
   convert` and `query` read it too. The known formats come first. The formats are kept with the
   settings and go along with Help → Export settings.
 - **Notes on bookmarks**: Edit → Note on this line… (Ctrl+Shift+F2) bookmarks the line and puts
@@ -2007,7 +2010,7 @@ All notable changes to BigText. Each release on
   pattern's lines and share on both sides with the change in percentage points, biggest first,
   or only the patterns new in B or gone from A. N/A where a side has no data. A click on a
   pattern shows its first line, and the report copies or saves as Markdown.
-  `bigtext-cli compare-logs BEFORE AFTER` (or one log with `--a-to` and `--b-from`) prints it.
+  `verilume-cli compare-logs BEFORE AFTER` (or one log with `--a-to` and `--b-from`) prints it.
 - **Smart alerts** in View → Alerts on new lines…: **more than N error lines in M minutes**
   (ERROR / FATAL / CRITICAL lines and a web log's 5xx responses, by the lines' times; once, and
   again only after they fell to half), **a message pattern the log has not had before** (against
@@ -2021,17 +2024,17 @@ All notable changes to BigText. Each release on
   statement, MySQL's backslash escapes, `_binary '…'`, `X'…'`, function calls) and COPY lines
   are split into columns named by the CREATE TABLE or the column list; NULL stays NULL, and
   numbers of number columns (and PostgreSQL's `t` / `f` of boolean ones) are numbers and
-  booleans in JSON. `bigtext-cli sqldump FILE rows TABLE [--format jsonl] [--limit N]`.
-- **File → Open in hex view…** opens files straight in the hex view, and `bigtext --hex FILE`
-  does it from the command line (also into the BigText already running). The hex view selects:
+  booleans in JSON. `verilume-cli sqldump FILE rows TABLE [--format jsonl] [--limit N]`.
+- **File → Open in hex view…** opens files straight in the hex view, and `verilume --hex FILE`
+  does it from the command line (also into the Verilume already running). The hex view selects:
   Shift+arrows, Shift+click, dragging (past the edge it scrolls) and Ctrl+A; Home and End go to
   the start and end of the row. **Ctrl+C** copies the selected bytes as hex pairs, 16 to a line
   (up to 1 MB of bytes), and the right-click menu has Copy as hex, Copy the offset and Select
   all. The status bar counts the selected bytes.
 - **A .rpm package** for Fedora, RHEL 10 and its rebuilds (AlmaLinux, Rocky) and openSUSE
   Tumbleweed, next to the .deb and from the same binaries: `sudo dnf install
-  ./bigtext-linux-x64.rpm`, on openSUSE `sudo zypper install --allow-unsigned-rpm
-  ./bigtext-linux-x64.rpm`. It requires the window libraries by name, so dnf and zypper bring
+  ./verilume-linux-x64.rpm`, on openSUSE `sudo zypper install --allow-unsigned-rpm
+  ./verilume-linux-x64.rpm`. It requires the window libraries by name, so dnf and zypper bring
   them along, and the glibc version the binaries need, so RHEL 9 and Leap 15 refuse it instead
   of installing a program that does not start. The update window tells a copy installed from
   it the command and offers the download page. Contributed by Bountyacaunt (#28, after #27).
@@ -2041,7 +2044,7 @@ All notable changes to BigText. Each release on
 - **The AI windows have room**: AI → AI settings… opens in the middle of the window instead of
   its corner, wider, with its fields in three framed groups (Connection, How it works, Privacy),
   wider fields with space between the text and their border, and rows and buttons apart. The
-  find bar's Pattern from a description window and the Ask BigText panel got the same padding;
+  find bar's Pattern from a description window and the Ask Verilume panel got the same padding;
   the panel's question field is three lines tall with a larger Ask button on the right, and the
   buttons under an answer are no longer squeezed.
 - **Threads read a large file on Windows through handles of their own**, so the background line
@@ -2055,7 +2058,7 @@ All notable changes to BigText. Each release on
 - **Undo and redo move bookmarks back** with the text: after undoing a typed line above a
   bookmark, the bookmark used to stay at its new offset, in the middle of another line, and
   disappear from the line numbers.
-- **`bigtext-cli` reads a time without seconds** in `--from` and `--to` (`filter`, `count`,
+- **`verilume-cli` reads a time without seconds** in `--from` and `--to` (`filter`, `count`,
   `levels`, `slice`), as the help shows it: `--from 14:30` used to stop with "not a time".
 - **serde_json 1.0.157** for two advisories (RUSTSEC-2026-0649 and -0650): a reply from an AI
   provider nested deeply enough could overflow the stack.
@@ -2121,7 +2124,7 @@ All notable changes to BigText. Each release on
 - **An Anthropic API key of the organization** (not scoped to a workspace) no longer fails with
   HTTP 400 asking for the `anthropic-workspace-id` header: **AI → AI settings…** has a
   **Workspace ID** field for Anthropic, sent with every request and with the model list (empty:
-  `ANTHROPIC_WORKSPACE_ID`, if it is set), and `bigtext-cli ask` takes `--workspace ID`. The
+  `ANTHROPIC_WORKSPACE_ID`, if it is set), and `verilume-cli ask` takes `--workspace ID`. The
   error now says where to enter it.
 - **Esc in the table view closes the find bar**, as in the text view. The first Esc drops the
   selected columns and the next one closes the bar. The Esc that cancels a cell edit only
@@ -2131,9 +2134,9 @@ All notable changes to BigText. Each release on
 
 ### Added
 
-- **Ask BigText** (**AI → Ask BigText…**, Ctrl+K): an optional AI assistant for reading,
+- **Ask Verilume** (**AI → Ask Verilume…**, Ctrl+K): an optional AI assistant for reading,
   searching and editing the open file in your own words. It never reads the file: a request such
-  as "find all errors" becomes BigText's own steps (the level filter, Find All with a regular
+  as "find all errors" becomes Verilume's own steps (the level filter, Find All with a regular
   expression it writes, a field query, the time histogram, message patterns, the lines around a
   line, the values a pattern matches counted like `grep -o | sort | uniq -c`, and for CSV
   tables the rows that meet conditions, a column's statistics and rows per value), which run on
@@ -2150,7 +2153,7 @@ All notable changes to BigText. Each release on
   what to check next); **AI → Incident report from bookmarks** writes a Markdown report from the
   bookmarked lines and their context, and **Open in a new tab** puts an answer in a new document
   to edit and save.
-- **`bigtext-cli ask FILE QUESTION`**: the assistant for scripts, with the provider set up in the
+- **`verilume-cli ask FILE QUESTION`**: the assistant for scripts, with the provider set up in the
   app (or `--provider`, `--model`, `--url`): the steps run on your computer, each is printed on
   stderr and the answer on stdout (`--json`: the answer, the steps with their counts and lines,
   and the tokens). `--plan` prints the first step planned without running it. It never changes
@@ -2164,10 +2167,10 @@ All notable changes to BigText. Each release on
   the Secret Service) or, in portable mode, in an encrypted file that moves with the copy,
   optionally locked with a passphrase; a key in the provider's environment variable works too.
   Lines sent to a cloud provider pass through Share safely's redaction first, one question sends
-  at most 16 KB of file text (adjustable), BigText shows what it will send before the first
+  at most 16 KB of file text (adjustable), Verilume shows what it will send before the first
   request to each provider, and a journal of what was sent is kept only if you turn it on.
 - **AI** button in the find bar: describe what to find ("IPv4 addresses", "durations over 2
-  seconds") or select example lines, and the AI writes the pattern. BigText compiles it (an
+  seconds") or select example lines, and the AI writes the pattern. Verilume compiles it (an
   error goes back to the model to fix), checks that it matches every example line and says how
   many of the file's first lines it matches; **Use** puts it in the find field, **Find All**
   runs it.
@@ -2207,8 +2210,8 @@ All notable changes to BigText. Each release on
   grabbed, and a drag moves it as far as the pointer moves. Before, the view jumped to put the
   thumb's middle under the pointer. A click on the track elsewhere still goes there. This holds
   for the text, table and hex views (discussion #20).
-- File dialogs (Open, Open folder, Save as, Compare with and the others) belong to BigText's
-  window. Before, a click on BigText while one was open put the dialog behind it, and BigText,
+- File dialogs (Open, Open folder, Save as, Compare with and the others) belong to Verilume's
+  window. Before, a click on Verilume while one was open put the dialog behind it, and Verilume,
   waiting for the dialog, looked hung (discussion #20).
 
 ## 0.17.0 — 2026-12-03
@@ -2246,13 +2249,13 @@ All notable changes to BigText. Each release on
 
 - A table whose header has one field more or less than its rows shows that header. Rows that end
   with a delimiter (`"a","b",`), or a header that names a column more or less than the rows hold,
-  made BigText take the header for a title before the table: it was hidden and the first data
-  row became the header. This holds for the table view and for `bigtext-cli csv`, `convert` and
+  made Verilume take the header for a title before the table: it was hidden and the first data
+  row became the header. This holds for the table view and for `verilume-cli csv`, `convert` and
   `validate` (which now reports the rows' other field count).
 - **Update now**, the update check and files opened from `https://` or `s3://` go through the
   system's proxy: on Windows the one in Settings → Network & internet → Proxy, on macOS the one
   in the network settings. VPN and proxy programs (Clash, v2rayN and the like) set it, and
-  BigText connected directly, so where GitHub's download server is slow or blocked without the
+  Verilume connected directly, so where GitHub's download server is slow or blocked without the
   proxy, the update failed (an update failing behind a VPN was reported in discussion #19).
   `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY` still come first, and SOCKS5 proxies work now too.
 
@@ -2284,12 +2287,12 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
-- **BigText.app** downloaded with a browser no longer opens as “damaged” on Apple Silicon Macs,
+- **Verilume.app** downloaded with a browser no longer opens as “damaged” on Apple Silicon Macs,
   with only **Move to Trash** offered. The app is now signed as a whole (ad hoc: it is still not
   notarized by Apple), so the first launch can be allowed under **System Settings → Privacy &
   Security → Open Anyway**. If macOS still calls it damaged,
-  `xattr -dr com.apple.quarantine /Applications/BigText.app` opens it.
-- A file opened while BigText was minimized (a double-click in Explorer, `bigtext FILE`) now
+  `xattr -dr com.apple.quarantine /Applications/Verilume.app` opens it.
+- A file opened while Verilume was minimized (a double-click in Explorer, `verilume FILE`) now
   brings the window back and opens in a tab. Before, nothing happened until the window was
   restored by hand.
 - With more tabs than the window holds, the tab bar's scroll bar no longer covers the tab
@@ -2299,7 +2302,7 @@ All notable changes to BigText. Each release on
 
 ### Fixed
 
-- BigText closed soon after **View → Structure (JSON / XML)** was opened when the interface was
+- Verilume closed soon after **View → Structure (JSON / XML)** was opened when the interface was
   in Russian or Uzbek: the panel's path row was wider than the panel (“Перейти” and “O'tish” are
   wider than “Go”), so the panel grew a little every frame until the text beside it had no room
   left, and the text view then stopped on an impossible position. The row now fits the panel,
@@ -2314,13 +2317,13 @@ All notable changes to BigText. Each release on
   `/mnt/c`) is read in chunks by a loader thread, as Windows reads network drives, so a slow
   server cannot stall the window. It was read like a local disk, with missing blocks read on
   the UI thread. The status bar's **File access** shows `chunked` for such a file.
-- `bigtext --version` and `bigtext-cli --version` (or `-V`) print the version and exit with 0,
+- `verilume --version` and `verilume-cli --version` (or `-V`) print the version and exit with 0,
   for package managers, bug reports and scripts.
-- `bigtext-cli COMMAND --help` (or `-h`, also `bigtext --COMMAND --help`) prints only that
+- `verilume-cli COMMAND --help` (or `-h`, also `verilume --COMMAND --help`) prints only that
   command's part of the help: its entry, the notes that apply to it (the `CONTEXT` options of
   `filter` and `levels`, `--json`, several files) and the exit codes. After `--`, or as an
   option's value (`filter -e --help`), `--help` is still text to find.
-- **Share safely** and `bigtext-cli redact` hide tokens that their prefix gives away, also alone
+- **Share safely** and `verilume-cli redact` hide tokens that their prefix gives away, also alone
   in a line with no name in front: GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_` including the
   longer JWT kind GitHub has issued since 2026, `ghr_`, `github_pat_`), AWS access key ids
   (`AKIA…`, `ASIA…`), Slack tokens (`xoxb-`, `xoxp-`, `xapp-`, `xwfp-`, rotating `xoxe.`),
@@ -2334,7 +2337,7 @@ All notable changes to BigText. Each release on
 
 ## 0.15.0 — 2026-11-26
 
-### `bigtext-cli` made consistent before 1.0
+### `verilume-cli` made consistent before 1.0
 
 From 1.0 on, the commands, options, exit codes and machine-readable output will not change
 before 2.0. The renamed options below keep their old names until 2.0, hidden from the help.
@@ -2342,7 +2345,7 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
 - `--json` always means one JSON record per line now. `format` takes `--style pretty|minify`
   (was `--json pretty|minify`) and `validate` takes `--as csv|json|jsonl` (was `--json` and
   `--lines`).
-- Options BigText invented have one name and meaning each: `convert --kind` (was `--from`, which
+- Options Verilume invented have one name and meaning each: `convert --kind` (was `--from`, which
   elsewhere is a time), `slice --with-header` (was `--header`, which elsewhere says a table has
   one) and `diff-table --on COL` / `--left-on COL --right-on COL` as in `join` (was `--key` and
   `--key-b`). Options known from grep, diff and sort (`-n`, `-w`, `-v`, `-i`, `-q`, `-U`, `-r`,
@@ -2363,9 +2366,9 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
 - USAGE.md says what scripts can rely on from 1.0 until 2.0 (commands, options, exit codes, CSV
   headers and columns, JSON fields, the encoding and line breaks of `-o` files) and what can
   change in any release (text written for people, help and error messages, speed).
-- The windowed `bigtext` runs a script command only with two dashes (`bigtext --sort FILE`), so
-  `bigtext sort` opens a file named `sort`. `bigtext-cli` takes both forms, and `bigtext --help`
-  points to `bigtext-cli --help` for all commands instead of listing eight.
+- The windowed `verilume` runs a script command only with two dashes (`verilume --sort FILE`), so
+  `verilume sort` opens a file named `sort`. `verilume-cli` takes both forms, and `verilume --help`
+  points to `verilume-cli --help` for all commands instead of listing eight.
 - `split --size` takes `MiB`, `GiB` and the like too; the help says that sizes are binary
   (`100MB` is 100 × 1,048,576 bytes). `gaps --min 1M` is an error rather than a minute, since `M`
   could be a month: minutes are `m` or `min`.
@@ -2389,21 +2392,21 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
   in the system's cache. On Windows, where the reads of one file queue up, it adds little to the
   faster counting above. Network drives, rotating disks (recognised on Linux, as are most USB
   hard disks), removable drives on Windows and remote files keep one reader, and
-  `BIGTEXT_INDEX_THREADS=1` turns the threads off.
+  `VERILUME_INDEX_THREADS=1` turns the threads off.
 - Typing stays fast in a document with many pieces (after a large Replace All or paste) and
   while a search runs in the background: from milliseconds to microseconds per key, and from
   about 50 ms to about 1 µs after a 100 MB paste. A Replace All with many matches is prepared
   in a fraction of the time and no longer stalls the window when it is applied.
 - Replace All with `$1` style replacements is about a third faster.
-- Find All, filters and `bigtext-cli` filter, grep, count and extract search a local file over
+- Find All, filters and `verilume-cli` filter, grep, count and extract search a local file over
   64 MB on up to 4 threads, with the same matches in the same order: about 1.5 times as fast
   for case-insensitive text, up to 1.3 times for regular expressions with a literal part, and
-  2.5 to 3 times in UTF-16 and Windows-1251 files. `BIGTEXT_SEARCH_THREADS` sets the number of
+  2.5 to 3 times in UTF-16 and Windows-1251 files. `VERILUME_SEARCH_THREADS` sets the number of
   threads (1 to turn it off).
 
 ### Faster column statistics
 
-- A CSV column's statistics (the table view's column menu, `bigtext-cli csv FILE stats COL`)
+- A CSV column's statistics (the table view's column menu, `verilume-cli csv FILE stats COL`)
   take less than half the time: on a 2 GB file 6.3 s instead of 14 s for a numeric column and
   3.8 s instead of 9.7 s for a text column, with the same results.
 
@@ -2427,9 +2430,9 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
   line break to the next error line.
 - A screen of a remote (SSH) file that spans several blocks is fetched with one request, not
   two, however the threads are scheduled.
-- `bigtext-cli convert --to csv` converts a JSON array written on one line, or with items spread
+- `verilume-cli convert --to csv` converts a JSON array written on one line, or with items spread
   over several lines, at any size; before, it wrote only an empty header.
-- `bigtext-cli saved --settings FILE` says when FILE is not a BigText settings file (exit code 2)
+- `verilume-cli saved --settings FILE` says when FILE is not a Verilume settings file (exit code 2)
   instead of printing nothing.
 
 - In a UTF-16 file, a regex match longer than 1 MB that ran past the end of a 16 MB search
@@ -2443,7 +2446,7 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
 
 ### Fixed: an idle window used a third of a CPU core
 
-- With nothing happening, BigText repainted its window as fast as it could (about 725 frames a
+- With nothing happening, Verilume repainted its window as fast as it could (about 725 frames a
   second, 33–53 % of one core), because it sent the window title to the system on every frame.
   An idle window now uses no CPU, which matters most on a laptop's battery.
 
@@ -2479,7 +2482,7 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
 
 ### Demos
 
-- `bigtext --demo DIR --demo-for devops|data|dba|soc` records a short demo for each kind of
+- `verilume --demo DIR --demo-for devops|data|dba|soc` records a short demo for each kind of
   user on a sample file it makes itself.
 
 ### Command line
@@ -2501,7 +2504,7 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
   log. Conditions now join with `or`, `not` and parentheses as well as `and`; `in (a, b)` checks
   a list; a time value compares as a time, and one without a date with the time of day
   (`.time >= 10:00 and .time < 11:00`). A mistake is reported with the character it is at.
-  `bigtext-cli query FILE -q …` (also `jsonl`) does the same.
+  `verilume-cli query FILE -q …` (also `jsonl`) does the same.
 
 ### Fixed
 
@@ -2518,7 +2521,7 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
   patterns. Each value becomes a label like `<email-3f9a2c>`, the same for the same value in one
   export and not reversible. A preview shows the first lines exactly as they will be written,
   with counts; then **Copy** (up to 4 MB) or **Save as…** (any size, streamed). The rules find
-  common secrets, not every one, so look before you share. `bigtext-cli redact FILE` does the
+  common secrets, not every one, so look before you share. `verilume-cli redact FILE` does the
   same in scripts.
 
 ## 0.11.0 — 2026-11-14
@@ -2534,7 +2537,7 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
 - **Split file…** cuts a CSV shown as a table only between records, so no part ends inside a
   quoted field, and a number of lines counts records; **Repeat the header row in every part**
   (on by default for a table with a header) starts each part with the column names, as Excel
-  needs. `bigtext-cli split` does this for `.csv` and `.tsv` files (or with `--csv`;
+  needs. `verilume-cli split` does this for `.csv` and `.tsv` files (or with `--csv`;
   `--repeat-header` for the header). Column names, the Add column preview and the
   header that Row checks writes with the problem rows read the first record, not the first
   line.
@@ -2545,7 +2548,7 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
 
 - A local file is read in 64 KB blocks on demand instead of being mapped into memory, so
   another program truncating it while it is open (logrotate's `copytruncate`, a script
-  rewriting it) can no longer crash BigText with SIGBUS: reads past the new end fail and the
+  rewriting it) can no longer crash Verilume with SIGBUS: reads past the new end fail and the
   file is offered for reloading. Background work already read this way. Measured on a 1 GB
   file: the first screen takes the same time, frames 0.2–0.8 ms more (well under the 16 ms of a
   frame), and the block cache holds up to 64 MB. Windows keeps the mapping, since it does not
@@ -2562,8 +2565,8 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
 ### Release files you can check
 
 - Every release file has a signed build provenance (SLSA): `gh attestation verify FILE --repo
-  Erkinbek/bigtext` checks that it was built by this repository's workflow from the tagged
-  source. `bigtext-sbom.cdx.json` lists the Rust libraries inside BigText (CycloneDX).
+  guangzhuwu/Verilume` checks that it was built by this repository's workflow from the tagged
+  source. `verilume-sbom.cdx.json` lists the Rust libraries inside Verilume (CycloneDX).
 
 ### Lone CRs
 
@@ -2589,7 +2592,7 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
 - **View → Alerts on new lines…**: patterns for a followed log (text or regex). Each line added
   from then on that matches one is listed, counted on the tab and in the status bar, and
   announced with a system notification and a sound — at most one every ten seconds, the lines in
-  between counted in — and the taskbar button flashes when BigText is in the background. On
+  between counted in — and the taskbar button flashes when Verilume is in the background. On
   Windows a click on the notification goes to the line. Growing files, pipes, `tail -F` over
   SSH and container logs all alert.
 
@@ -2600,7 +2603,7 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
   about a second); a click goes to a table's CREATE TABLE. One table or several are saved as a
   file that restores on its own (with the dump's settings, and for PostgreSQL the sequences and
   the functions they need), or opened in a tab; **Split into a file per table…** writes files
-  that restore the whole dump in the order of their names. `bigtext-cli sqldump FILE tables`,
+  that restore the whole dump in the order of their names. `verilume-cli sqldump FILE tables`,
   `extract TABLE` and `split` do the same in scripts. Checked against real MySQL 8.4 and
   PostgreSQL 16 dumps: every table restores on its own, and the split files restore the same
   database.
@@ -2617,8 +2620,8 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
   minute with a chart, and the slowest requests, from one pass over the log (a 1 GB log in under
   2 seconds). A URL filters the file to its requests, a minute or a slow request goes to its
   line, and each report opens as a table or is saved as CSV.
-- **`bigtext-cli report FILE`** prints the reports (`--urls`, `--minutes` or `--slow` gives one
-  of them as CSV), and `bigtext-cli convert FILE --to csv` converts these logs.
+- **`verilume-cli report FILE`** prints the reports (`--urls`, `--minutes` or `--slow` gives one
+  of them as CSV), and `verilume-cli convert FILE --to csv` converts these logs.
 
 ### Remote files without downloading them
 
@@ -2637,11 +2640,11 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
 ### At home on your system
 
 - **Light or dark like the system**: **View → Theme → Same as the system** is the default for a
-  new installation: BigText is light or dark as Windows, macOS or the Linux desktop is set, and
+  new installation: Verilume is light or dark as Windows, macOS or the Linux desktop is set, and
   switches with Windows and macOS. A theme you chose before is kept.
 - **Updates the way it was installed**: a copy installed with Scoop, Homebrew, the AUR or the
-  `.deb` package is told the command that updates it (`scoop update bigtext`,
-  `brew upgrade bigtext`, …), so the package manager keeps knowing the version; before, BigText
+  `.deb` package is told the command that updates it (`scoop update verilume`,
+  `brew upgrade verilume`, …), so the package manager keeps knowing the version; before, Verilume
   replaced its own file behind the manager's back.
 - **"What's new" covers every version you skipped**: after an update from 0.7.x, the note also
   shows what 0.8.0 brought.
@@ -2662,18 +2665,18 @@ before 2.0. The renamed options below keep their old names until 2.0, hidden fro
 - **A page over the empty document**: a fresh start no longer opens on a blank editor. The page
   offers Open, Open folder and Open remote file, lists the recent files and the main keys as
   you have bound them, and goes away as soon as you type or open a file.
-- **Create a 1 GB sample log**: no big file at hand? BigText writes a web-service log to the
+- **Create a 1 GB sample log**: no big file at hand? Verilume writes a web-service log to the
   temporary folder in the background, with a progress bar, and opens it when it is complete;
   the next time it opens at once.
 - **What's new after an update**: after an update, a note like this one shows what changed in
   the new version, with a link to the full release notes.
 
-### Around BigText
+### Around Verilume
 
-- **Open in BigText for VS Code**: an extension opens files and folders in BigText from VS Code's
-  Explorer, a tab or the editor (at the caret's line), and offers BigText when VS Code opens a
-  file larger than 50 MB. The release carries it as `bigtext-vscode.vsix`
-  (`code --install-extension bigtext-vscode.vsix`).
+- **Open in Verilume for VS Code**: an extension opens files and folders in Verilume from VS Code's
+  Explorer, a tab or the editor (at the caret's line), and offers Verilume when VS Code opens a
+  file larger than 50 MB. The release carries it as `verilume-vscode.vsix`
+  (`code --install-extension verilume-vscode.vsix`).
 - **The website in eight languages**: Chinese, Spanish, Portuguese, German and Turkish join
   English, Russian and Uzbek, with a demo of a 50 GB file and guides for a CSV past Excel's row
   limit, a 10 GB log file and one table out of a mysqldump.
@@ -2684,11 +2687,11 @@ Linux packaging only; nothing changes on Windows and macOS.
 
 ### Linux
 
-- **Starts on desktops without libxkbcommon-x11**: on X11 BigText needs the
+- **Starts on desktops without libxkbcommon-x11**: on X11 Verilume needs the
   `libxkbcommon-x11` library, which a desktop without Qt or GNOME programs may not have; it then
   quit at start with “Library libxkbcommon-x11.so could not be loaded”. The AppImage now carries
   it (with `libxkbcommon` and `libxcb-xkb`), and the `.deb` depends on the window libraries
-  BigText loads (X11, Wayland, OpenGL), so `apt` installs what is missing. With the tarball,
+  Verilume loads (X11, Wayland, OpenGL), so `apt` installs what is missing. With the tarball,
   install your distribution's `libxkbcommon-x11` package.
 
 ## 0.7.2 — 2026-11-12
@@ -2697,7 +2700,7 @@ Linux packaging only; nothing changes on Windows and macOS.
 
 - **Starts on older systems again**: the Linux downloads of 0.5.0 to 0.7.1 (the AppImage, the
   `.deb` and the tarball) were built on Ubuntu 26.04 and needed its C library, glibc 2.43, so on
-  Ubuntu 22.04 and 24.04, Debian 12 and 13, Linux Mint 22, Fedora 43 and the like BigText quit
+  Ubuntu 22.04 and 24.04, Debian 12 and 13, Linux Mint 22, Fedora 43 and the like Verilume quit
   at once with “GLIBC_2.43 not found”. They are built on Ubuntu 22.04 now and need glibc 2.35:
   Ubuntu 22.04, Debian 12, Fedora 36 and later. The `.deb` states the glibc it needs, so it no
   longer installs where it cannot start.
@@ -2705,7 +2708,7 @@ Linux packaging only; nothing changes on Windows and macOS.
 ### Updates
 
 - **Asks before checking for updates**: the first start asks “Check for updates
-  automatically?”; until you agree, BigText sends nothing on its own (Help → Check for updates…
+  automatically?”; until you agree, Verilume sends nothing on its own (Help → Check for updates…
   works either way, and Help → Check for updates automatically changes the answer). A check
   turned off in an earlier version stays off; one left on by the old default is asked about
   once. The README and the website say what the update check and remote files send (Privacy).
@@ -2797,14 +2800,14 @@ Linux packaging only; nothing changes on Windows and macOS.
   `ssh` and your keys or agent (there is no password prompt); `https://…` and public
   `s3://bucket/key` addresses are downloaded, with progress and Cancel in the status bar.
 - **Its last N MB, then follow** opens a server's log at once and keeps adding what `tail -F`
-  sends, like a local log in follow mode; `bigtext -f user@server:/var/log/syslog` does the same.
+  sends, like a local log in follow mode; `verilume -f user@server:/var/log/syslog` does the same.
   The copies are temporary and go away with their tabs, closing a followed tab ends its `ssh`,
   and errors (a refused key, a missing file) are shown in ssh's own words.
 
 ### Five more interface languages
 
 - **Simplified Chinese, Spanish, Brazilian Portuguese, German and Turkish** join English, Russian
-  and Uzbek in **View → Language**. On a first start BigText speaks the system's language when it
+  and Uzbek in **View → Language**. On a first start Verilume speaks the system's language when it
   is one of these; a language chosen before is kept. Chinese adds a system font with its
   characters (Microsoft YaHei, PingFang, Noto Sans CJK…) behind the built-in fonts.
 
@@ -2850,7 +2853,7 @@ Linux packaging only; nothing changes on Windows and macOS.
 - A folder is read only when it is expanded, on a worker, and only the rows on screen are drawn,
   so a folder of a million files or a slow network drive never stops the window. The tree is
   read again when the window gets the focus back.
-- `bigtext FOLDER`, a folder dropped on the window or passed to a running BigText opens in the
+- `verilume FOLDER`, a folder dropped on the window or passed to a running Verilume opens in the
   side bar instead of failing in an empty tab. The folder, its expanded subfolders and whether
   the side bar is shown come back with the session, and **Find in files** starts in it.
 
@@ -2872,7 +2875,7 @@ Linux packaging only; nothing changes on Windows and macOS.
   docstring, a JavaScript template literal, a Java text block, a Rust raw string, a shell or PHP
   heredoc, and also an XML comment, a CDATA section or a tag whose attributes go over several
   lines, and a SQL `/* … */` comment. Each row starts in the state the row above left it in,
-  remembered while you scroll; after a jump BigText reads at most 64 KB above the screen
+  remembered while you scroll; after a jump Verilume reads at most 64 KB above the screen
   (starting at a line that begins a declaration, such as `class` or `#include`), never the file
   from its start. In a 500 MB Java file a jump takes about 1 ms instead of 0.5 ms; opening and
   scrolling are as fast as before.
@@ -2901,14 +2904,14 @@ version with the test fixed.
   keeps each log entry together — the stack trace under an ERROR line, or, for a match inside a
   trace, the entry's first line above it. The level bar, **Save lines…** and **Copy lines** use
   the same lines (files get `--` between groups); the header counts the matches and the lines
-  around them; scrollbar marks stay on the matches. `bigtext-cli filter` and `levels` take
+  around them; scrollbar marks stay on the matches. `verilume-cli filter` and `levels` take
   `-A` / `-B` / `-C N`, `--entries` and `-n` (line numbers, `12:` a match, `13-` context).
 - **Time range**: the search bar's **Time** button opens "From / To" ("14:30",
   "2024-05-01 14:30:00"; either may be empty, To includes its second) with **±30 s** and
   **±5 min around the caret** buttons. While a range is set, Filter, Find All and the level bar
   read only the lines between those times — found with two binary searches, so a five-minute
   window of a 20 GB log is filtered in a moment — and the filter header says "between 14:30 and
-  14:35". `bigtext-cli filter`, `count` and `levels` take `--from` / `--to`.
+  14:35". `verilume-cli filter`, `count` and `levels` take `--from` / `--to`.
 - **Narrow a filter**: the filter view's **Narrow** row adds a condition on top of the current
   filter — lines that also have `timeout`, or (with **without**) that do not have
   `healthcheck` — instead of replacing it. Conditions show as chips (`ERROR › “timeout” ›
@@ -2916,7 +2919,7 @@ version with the test fixed.
   finished filter reads only the lines it kept, so it is quick on millions of lines. Works on
   level-bar filters (changing the levels keeps the conditions) and followed ids; sessions keep
   the conditions. **Search → Narrow the filter by the search text** adds the search box's
-  pattern. `bigtext-cli filter` / `count` take `-e PAT` (each must match; `--any`: one of them)
+  pattern. `verilume-cli filter` / `count` take `-e PAT` (each must match; `--any`: one of them)
   and `--not PAT`, both repeatable.
 - **Follow an id**: the request, trace, span or session ids on the caret's line
   (`request_id=r-42`, `"traceId": "4bf9…"`, `[req_id: 7]`, or a bare UUID) appear as chips in
@@ -2930,7 +2933,7 @@ version with the test fixed.
   objects become `user.id`, escaped values (`"line1\nline2"`) are shown unescaped. Each field's
   menu filters the file to the lines with that value or without it, highlights it, copies it,
   or **counts the field's values** over the whole file in one streaming pass into a table
-  (value, lines, percent, first and last time), most frequent first. `bigtext-cli values FIELD
+  (value, lines, percent, first and last time), most frequent first. `verilume-cli values FIELD
   FILE` prints the same table.
 - **Search → Message patterns…**: groups a log's lines by template in one streaming pass —
   the leading timestamp dropped and numbers, hex ids, UUIDs, IP addresses and paths replaced
@@ -2939,13 +2942,13 @@ version with the test fixed.
   new message). Click a template to show only its lines; right-click to hide them instead, go
   to the first one or copy it; hover for a sample line and its first and last time. **Only
   the filtered lines** builds the list from the current filter; **Export CSV…** saves it.
-  `bigtext-cli patterns FILE [--top N] [--rare]` prints it as CSV.
+  `verilume-cli patterns FILE [--top N] [--rare]` prints it as CSV.
 - **Search → Find time gaps…**: a list under the text of every place where the next line with a
   timestamp is at least N seconds (30 by default) later than the one before — the service was
   down or quiet — or earlier, when the clock went back; largest first or in file order, with
   both times and the line; click one to go there. A single line with a stray time (a time
   inside a message) does not make a gap. The status bar shows **Δ** — the time since the
-  previous timestamped line — for the caret's line in logs. `bigtext-cli gaps FILE --min 5m`
+  previous timestamped line — for the caret's line in logs. `verilume-cli gaps FILE --min 5m`
   lists them with line numbers.
 - **Level bar** above log files: **ERROR**, **WARN**, **INFO** and **DEBUG** buttons list only the
   lines of those levels in the filter view (click several to combine them). **F8** / **Shift+F8**
@@ -2980,19 +2983,19 @@ version with the test fixed.
 ### Follow
 
 - **Follow mode survives log rotation**, like `tail -F`: when the followed file is truncated and
-  written again (copytruncate) or renamed away and created again, BigText reopens it and goes on
+  written again (copytruncate) or renamed away and created again, Verilume reopens it and goes on
   from its end, with a banner offering to open the rotated file (`app.log.1`) and FOLLOW ×n in
   the status bar. The file is told apart by its identity (volume and file number), not its
   creation time, and a path that vanishes for a moment is not taken as deleted.
 - A followed file is read in chunks instead of mapped, so the writer can truncate it on Windows
-  and a shrinking file cannot crash BigText with SIGBUS on Linux and macOS.
+  and a shrinking file cannot crash Verilume with SIGBUS on Linux and macOS.
 
 ### Search
 
 - **Top values… and Save matches…** in the Find All results: count the different matched texts —
   or one capture group of a regular expression, picked by number or name — into a table, most
   frequent first (`grep -o | sort | uniq -c` in one pass; 100,000 different values at most), or
-  save only the matched texts, one per line. `bigtext-cli extract [-g N] [--count] PATTERN FILE`
+  save only the matched texts, one per line. `verilume-cli extract [-g N] [--count] PATTERN FILE`
   does the same.
 - **Back and forward** (Search → Back / Forward, **Alt+Left** / **Alt+Right**, or the mouse's
   side buttons): back to where the caret was before a jump — Go to, F3, F8, a bookmark, a
@@ -3054,14 +3057,14 @@ version with the test fixed.
   `$.items[1234].price: 10 → 12`, `$.users[7].name: added "x"`, `$.gone: removed true` — key
   order and formatting do not count. Both are flattened into sorted `$.path = value` lines on
   disk and compared with the streaming line diff, so memory stays bounded; click a change to
-  select it in the document. `bigtext-cli jsondiff A B` prints the changes (exit code 1 when the
+  select it in the document. `verilume-cli jsondiff A B` prints the changes (exit code 1 when the
   files differ).
 - **View → JSON fields…** (also **Fields…** in the structure panel): reads a JSON Lines file —
   or the items of a JSON array — once and lists every key path to three levels
   (`user.address.city`, array items as `tags[]`) with its types, how often it appears, nulls, the
   minimum, maximum and mean of numbers, the number of distinct values and examples; filter the
   list, **Copy as JSON Schema** (a sketch with `required` for keys every record has) or **Export
-  CSV…**. `bigtext-cli stats --fields FILE` prints the same as CSV.
+  CSV…**. `verilume-cli stats --fields FILE` prints the same as CSV.
 - **View → Structure (JSON / XML)** (Ctrl+Shift+J) now also outlines XML: the element tree in the
   same side panel, opened element by element (200 at a time), each shown as `item id="42"` with
   its text, click to go there; paths like `/catalog/item[1234]/price` (1-based, as in XPath) jump
@@ -3073,13 +3076,13 @@ version with the test fixed.
   brackets that do not match, invalid UTF-8, text after the value — as one document (stopping at
   the first problem) or as JSON Lines (every bad line), chosen from the file and switchable. The
   problems are listed under the text with their line and byte; click to go there; "Valid JSON:
-  12,345,678 values" otherwise. `bigtext-cli validate` checks JSON files too (`--json`,
+  12,345,678 values" otherwise. `verilume-cli validate` checks JSON files too (`--json`,
   `--lines`) and exits with 1 on a problem.
 - **File → JSON array → JSON Lines…** writes each item of a JSON array — the top-level one, or
   the first array of the top-level object (`{"events": [...]}`) — on a line of its own, streamed
   at any size; **File → JSON Lines → JSON array…** does the opposite, and **File → Open logfmt
   as table** turns `key=value` log lines into a table (sort, group, filter by conditions,
-  export). `bigtext-cli convert` takes these too: `--to jsonl` for a JSON array (`--path
+  export). `verilume-cli convert` takes these too: `--to jsonl` for a JSON array (`--path
   $.events`), `--to json` for JSON Lines, `--to csv` for logfmt, with `--from` when a file is
   not what it looks like.
 - **Filter JSON Lines by fields**: with the search bar's **{}** switch (or in a JSON file, a
@@ -3088,7 +3091,7 @@ version with the test fixed.
   `.path ~ "^/api/"`, `.err exists`, `.trace missing` — and lists the lines that meet it, with
   **!**, context lines, **Narrow**, Save lines and Copy lines as usual. Numbers compare as
   numbers; values are found without parsing whole lines, so it streams at disk speed.
-  `bigtext-cli jsonl FILE -q QUERY [--fields a,b.c] [--to csv] [--count]` filters and picks
+  `verilume-cli jsonl FILE -q QUERY [--fields a,b.c] [--to csv] [--count]` filters and picks
   fields in one pass.
 - **View → JSON structure** (Ctrl+Shift+J): the outline of a JSON file in a side panel, opened
   node by node, 200 children at a time, so even a root array of millions of items opens at
@@ -3114,17 +3117,17 @@ version with the test fixed.
   where they are. Arithmetic on numbers (an operand that is not a number gives an empty cell),
   `&` to join text, comparisons, `and` / `or` / `not`, and upper, lower, trim, len, substr,
   replace, regex, if, num, abs and round. Up to 64 MB it is one undo step; larger tables are
-  rewritten on disk with the usual confirmation. `bigtext-cli derive FILE --name N --expr E`.
+  rewritten on disk with the usual confirmation. `verilume-cli derive FILE --name N --expr E`.
 - **Pivot by this column…** (a column header's menu): a new read-only table with a row per value
   of that column — or per hour, day or month when it holds times — a column per value of another
   column, and in each cell the number of rows or the sum, mean, minimum or maximum of a third
-  column, with a Total column; rows by time, or largest total first. `bigtext-cli pivot FILE
+  column, with a Total column; rows by time, or largest total first. `verilume-cli pivot FILE
   --rows COL --cols COL [--value COL --agg sum] [--by day]` does the same.
 - **File → Join tables…**: picks two open tables and a key column of each, and opens a new
   read-only table with each row of the first followed by the other columns of the lookup table's
   rows with the same key (all of them when there are several; empty fields, or with **Only the
   rows with a match** none, when there is none). The lookup table is held in memory (up to
-  256 MB of values), the first one streams, so it can be of any size. `bigtext-cli join LEFT
+  256 MB of values), the first one streams, so it can be of any size. `verilume-cli join LEFT
   RIGHT --on COL` (or `--left-on` / `--right-on`, `--inner`) does the same.
 - **Freeze and hide columns** (a column header's right-click menu): **Freeze columns up to here**
   keeps those columns on the left while the others scroll; **Hide from the view** leaves columns
@@ -3135,14 +3138,14 @@ version with the test fixed.
   filters, checks and exports — and kept as they are by sorting, moving and deleting columns.
   **First row is header** is now decided from the data: a first row of numbers over rows of
   numbers is data. The toolbar's **Table…** menu sets **Skip lines before the table** and the
-  **Quote** (`"` or `'`). `bigtext-cli convert` and `validate` detect the same and take
+  **Quote** (`"` or `'`). `verilume-cli convert` and `validate` detect the same and take
   `--header` / `--no-header`, `--skip N` and `--quote '`.
 - **Check rows…** (in a column header's menu, and View → Check table rows…) streams over the table
   once and lists, under it, every record whose field count differs from the header's (or the
   usual one), with a stray quote or a quote that is never closed, with a control character, or
   with text in the columns typed into **Number columns** — "12 of 48,000,000 rows have
   problems". Click one to go there; **Save rows…** writes the header and those rows to a file.
-  Quoted fields with line breaks are fine. `bigtext-cli validate FILE [--numeric 3,5]` prints
+  Quoted fields with line breaks are fine. `verilume-cli validate FILE [--numeric 3,5]` prints
   `line: problem` and exits with 1 when something is wrong.
 - **Group rows by this column…** (column header menu): the number of rows of each value, like
   `GROUP BY`, optionally with the sum, mean, minimum and maximum of another column; largest
@@ -3164,7 +3167,7 @@ version with the test fixed.
 - The compare panel can ignore **white space**, **case**, the **timestamp** at the start of
   each line, and whatever a **mask** regular expression matches (`req=[0-9a-f]+`, durations), so
   two runs of the same job compare by what they did, not when; the header says what is ignored.
-  On the command line, `bigtext diff A B [-w] [-i] [-t] [--mask RE]` prints `@@ -12,2 +12,3 @@`
+  On the command line, `verilume diff A B [-w] [-i] [-t] [--mask RE]` prints `@@ -12,2 +12,3 @@`
   hunks and exits 0 when the files are the same, 1 when they differ.
 - **File → Compare with the saved file** shows exactly what you changed before Ctrl+S, and
   **Compare with the backup (.bak)** what the last save changed (with Keep backup on). Every
@@ -3181,20 +3184,20 @@ version with the test fixed.
   saved file and the backup it records what was changed. **File → Apply patch…** applies a
   .diff/.patch to the document in one pass as a single undo step: each hunk where it says, or
   up to 4,096 lines away when it matches one place only; the hunks it cannot place are listed.
-- `bigtext diff A B` now prints a unified diff with context (`-U N`, default 3), `-q` only says
+- `verilume diff A B` now prints a unified diff with context (`-U N`, default 3), `-q` only says
   whether the files differ, `-o OUT` writes it to a file.
 - **Search → Lines only in this file…** lists the lines of one open file that occur nowhere in
   another, in the file's order whatever the other's, with how many are in both; white space,
   case, timestamps and a mask can be ignored as in Compare. The list jumps to each line, and
   Save lines… / Copy lines write them out. Any size: past 25 million distinct lines the
   comparison splits both files by hash into partitions on disk. On the command line:
-  `bigtext only-in A B [-w] [-i] [-t] [--mask RE] [--count] [-o OUT]`.
+  `verilume only-in A B [-w] [-i] [-t] [--mask RE] [--count] [-o OUT]`.
 - **Compare table by this column…** (a column header's menu) pairs each row with the other open
   table's row with the same key, whatever the order (the n-th duplicate with the n-th), and
   opens the rows changed, removed and added as a new read-only table: status, key, the changed
   columns, and the values with `old → new` where they changed. Columns pair up by header name,
   encodings and line endings may differ; tables of any size are split by key hash into 64
-  buckets on disk. On the command line: `bigtext diff-table A B --key COL [--key-b COL] [--all]`.
+  buckets on disk. On the command line: `verilume diff-table A B --key COL [--key-b COL] [--all]`.
 - Fixed: a comparison where one file's last line lost its line break ("b\n" against "b")
   reported a difference in the middle of the line.
 
@@ -3205,7 +3208,7 @@ version with the test fixed.
   the rest arrives the way a followed log grows (line index kept), with "Unpacking 37%" and
   **Cancel** in the status bar, which stops unpacking and keeps what is there. The copy stays
   read-only until it is whole, and a damaged file shows its error with the part that unpacked.
-- **BigText remembers each file's choices**: the encoding picked with File → Reopen with
+- **Verilume remembers each file's choices**: the encoding picked with File → Reopen with
   encoding (a remembered one opens the file in one pass; a byte order mark the file has since
   gained wins), Highlight as, table, hex, follow, read-only and word wrap, and for tables the
   delimiter, the header switch, dragged column widths and the horizontal scroll. They come back
@@ -3228,7 +3231,7 @@ version with the test fixed.
   `-o OUT` with such a name is compressed, and `split` takes `--gz`, `--zst`, `--xz`, `--bz2`.
 - **Free space is checked first**: before a compressed file or an archive member is unpacked
   (its size estimated from the gzip or zstd header, the archive's listing, or 12× the packed
-  size) and before a save writes its copy, BigText compares the size with the free space on
+  size) and before a save writes its copy, Verilume compares the size with the free space on
   that drive and asks *Continue* / *Choose folder…* / *Cancel* instead of failing halfway with
   "disk full". **Help → Unpacked copies folder…** puts unpacked copies (and other temporary
   files) on another drive; the setting is kept, and leftovers in both folders are cleaned up.
@@ -3237,12 +3240,12 @@ version with the test fixed.
   file changed, and fills in from one background pass: the exact line count, LF / CRLF / CR
   counts, the longest line, NUL bytes and bytes that are not UTF-8 (each with Go to), whether
   it ends with a line break, and the first and last time. The SHA-256 is computed on request,
-  with a Copy button. `bigtext-cli stats` prints the new figures too.
+  with a Copy button. `verilume-cli stats` prints the new figures too.
 - **Recovery journal for unsaved edits**: a couple of seconds after a pause in editing (or
   every 30 s of typing) a modified document's piece list and the bytes typed into it are
   journaled next to the settings — a few KB for a thousand edits to a 50 GB file, written on a
   worker. After a crash or a power cut the next start lists the documents with Restore (once
-  the file's size and time show it unchanged), Save text as… and Discard. Each running BigText
+  the file's size and time show it unchanged), Save text as… and Discard. Each running Verilume
   holds a lock so another one's journals are left alone; journals go when the edits are saved,
   undone or discarded and on a clean exit. File → Keep a recovery journal of unsaved edits
   turns it off.
@@ -3256,8 +3259,8 @@ version with the test fixed.
   selection streams through them — whole lines at a time, each piece checked to survive its
   encoding — into a new file that replaces the document on disk, after asking, with progress,
   Cancel and an optional `.bak`. The JSON formatter now works a piece at a time, and the
-  command line runs the same code: `bigtext-cli transform --op upper|lower|trim|tabs|untabs`
-  and `bigtext-cli format FILE --json pretty|minify`.
+  command line runs the same code: `verilume-cli transform --op upper|lower|trim|tabs|untabs`
+  and `verilume-cli format FILE --json pretty|minify`.
 - **Edit → Text decodes and encodes**: Base64 (standard or URL-safe, padded or not), URL
   `%xx` (`+` as a space in `a=b&c=d` forms), hex (spaces, `:` and `0x` allowed), HTML entities
   (numeric and the common named ones) and JSON string escapes (surrogate pairs included), on the
@@ -3275,7 +3278,7 @@ version with the test fixed.
   merge (two levels past 256 runs) and replace it on disk, after asking, with an optional
   `.bak`. **Edit → Text → Count duplicate lines…** opens each line with how often it occurs,
   most frequent first, as a new table, for files of any size. On the command line:
-  `bigtext-cli sort [-r] [-n] [-i] [-u] FILE` and `bigtext-cli uniq [-c] FILE`.
+  `verilume-cli sort [-r] [-n] [-i] [-u] FILE` and `verilume-cli uniq [-c] FILE`.
 
 ### Tabs
 
@@ -3292,20 +3295,20 @@ version with the test fixed.
 - **Drag a tab** to move it.
 - **File → Sessions**: save the open files with their positions, bookmarks, pins and filters,
   and the highlights, under a name ("Incident 2026-10-28"), and open them again later in one
-  click. Sessions are small text files next to BigText's settings.
-- **Portable mode** (Help → Portable mode…): with a `BigText-data` folder next to `bigtext.exe`,
-  the settings, recent files and sessions are kept there, so BigText runs from a USB stick with
+  click. Sessions are small text files next to Verilume's settings.
+- **Portable mode** (Help → Portable mode…): with a `Verilume-data` folder next to `verilume.exe`,
+  the settings, recent files and sessions are kept there, so Verilume runs from a USB stick with
   its settings. The button creates the folder and moves the settings and sessions in.
 - **Help → Export settings… / Import settings…**: highlights, key bindings, saved searches,
   theme, font, language and view options in one file, to take to another computer (no file
   names or tabs). Importing adds highlights and saved searches and replaces the rest.
 - **Edit → Copy file:line** (Ctrl+Shift+C) copies `C:\logs\app.log:1234` for the caret's line, to
-  send to a colleague: `bigtext C:\logs\app.log:1234` opens it right there.
+  send to a colleague: `verilume C:\logs\app.log:1234` opens it right there.
 
 ### Desktop
 
-- **Files open in the running window**: a second `bigtext app.log:120` (Explorer's Open with, a
-  grep result, a script) hands its files, lines, search and follow flag to the BigText already
+- **Files open in the running window**: a second `verilume app.log:120` (Explorer's Open with, a
+  grep result, a script) hands its files, lines, search and follow flag to the Verilume already
   running, which opens them as tabs and comes to the front, so sessions, Copy file:line and
   the settings stay in one place. The running window listens on a loopback port named, with a
   random token, in a lock file next to the settings; `--new-window` opts out, and standard
@@ -3315,8 +3318,8 @@ version with the test fixed.
   Linux file manager), a terminal in its folder, or the program the system opens it with —
   for an unpacked copy, the compressed file or archive it came from. The notice after Save
   lines, an export or a split gets a Show in folder link, and Open on an exported `.xlsx` opens
-  the spreadsheet app instead of BigText.
-- **Edit → Paste from history…** (Ctrl+Shift+V) lists the last 30 texts copied in BigText —
+  the spreadsheet app instead of Verilume.
+- **Edit → Paste from history…** (Ctrl+Shift+V) lists the last 30 texts copied in Verilume —
   their first line and how many lines — to copy and paste again with ↑ ↓ and Enter (copied
   only, in a read-only document). Texts over 1 MB are not kept, and they stay out of the
   settings file unless *Keep across restarts* is ticked.
@@ -3365,7 +3368,7 @@ version with the test fixed.
 
 ### Command line
 
-- **`bigtext-cli csv FILE …`** runs the table view's column tools in scripts: `cut COLS` and
+- **`verilume-cli csv FILE …`** runs the table view's column tools in scripts: `cut COLS` and
   `drop COLS`, `sort --by COL [--desc]` (files up to 1 GB, as in the app), `where COND...`
   (`col=v`, `col!=v`, `col~v`, `col>n`, `col<n`, or in words `col eq|ne|has|gt|lt v`, `col empty`,
   for cmd.exe), `stats COL` (also `--json`) and `group COL [--sum COL]`; columns by header name or
@@ -3374,40 +3377,40 @@ version with the test fixed.
 - **`--json`** on `filter`, `levels`, `grep`, `count`, `stats`, `replace` and `saved` prints one
   JSON record per line — `{file, line, offset, text, context}` with exact line numbers for kept
   lines — and errors as `{"error": …}` with exit code 2.
-- **`bigtext-cli replace [-i] [-w] [-E] PATTERN REPLACEMENT FILE`** streams Replace All (`$1`,
+- **`verilume-cli replace [-i] [-w] [-E] PATTERN REPLACEMENT FILE`** streams Replace All (`$1`,
   `${name}` with `-E`) to stdout or `-o OUT`, or `--in-place [--bak]` swaps the file atomically,
   keeping its encoding and line breaks; exit code 1 when nothing matched.
-- **Saved searches on the command line**: `bigtext-cli saved` lists the searches saved in the app,
+- **Saved searches on the command line**: `verilume-cli saved` lists the searches saved in the app,
   and `filter`, `count` and `grep --saved NAME` run one, from the app's settings or an exported
   settings file (`--settings FILE`, so a team can keep its searches in a repository).
 - **Many files at once**: `filter`, `count` and `levels` take several files, `*.log` patterns
-  (expanded by BigText, since Windows shells do not) and `-r DIR --names '*.log;*.gz'`, put the
+  (expanded by Verilume, since Windows shells do not) and `-r DIR --names '*.log;*.gz'`, put the
   file name before each output line (count: each file's count and a total), or write one
   `name.filtered.ext` per input with `--out-dir DIR`; the exit code is 2 if a file failed, else 0
-  if any matched. **`bigtext-cli grep PATTERN FILES... | -r DIR`** is Find in files without a
+  if any matched. **`verilume-cli grep PATTERN FILES... | -r DIR`** is Find in files without a
   window (`file:line:text`). Every command now reads `.gz`, `.zst`, `.xz` and `.bz2` inputs,
   unpacking them on the way.
-- `bigtext-cli head -n N` and `tail -n N` read only that end of the file (tail scans backwards),
-  and `bigtext-cli slice FILE --lines A-B | --bytes A-B | --from TIME --to TIME` cuts out a part
+- `verilume-cli head -n N` and `tail -n N` read only that end of the file (tail scans backwards),
+  and `verilume-cli slice FILE --lines A-B | --bytes A-B | --from TIME --to TIME` cuts out a part
   — bytes widened to whole lines, times found by binary search in a time-ordered log, a `--to`
   without a date taken on `--from`'s day — with `--header` to put line 1 first (CSV samples).
   On the console the text is decoded to UTF-8; `-o` writes it as it is, with its byte order
   mark. **File → Export lines…** has a *Between times* mode.
-- **Script commands without a window**, in the new console program **`bigtext-cli`** (also
-  `bigtext --filter …`): `filter` (grep-like, `-v -i -w -E`, to a file in the original
+- **Script commands without a window**, in the new console program **`verilume-cli`** (also
+  `verilume --filter …`): `filter` (grep-like, `-v -i -w -E`, to a file in the original
   encoding with `-o` or to the console), `levels ERROR,WARN`, `count`, `split --size 100MB` /
   `--lines N`, `stats` (size, lines, encoding, line endings, first and last time), `merge` (logs
   in time order) and `convert --to json|jsonl|md|xlsx|csv`. Exit codes: 0 done, 1 nothing
   matched, 2 error. They stream like the editor, so they work on files of any size.
-  `bigtext-cli.exe` comes with the Windows zip and installer, since `bigtext.exe` is a windowed
+  `verilume-cli.exe` comes with the Windows zip and installer, since `verilume.exe` is a windowed
   program that consoles do not wait for.
 
 ### Packages
 
-- **Linux**: a `.deb` package (`bigtext`, `bigtext-cli`, a menu entry and the icon) and an
-  **AppImage**; the tarball now has `bigtext.desktop` and the icon too. The window identifies
-  itself as `bigtext`, so desktops show its icon.
-- **macOS**: `BigText.app` (zipped, for the Applications folder) next to the plain binaries.
+- **Linux**: a `.deb` package (`verilume`, `verilume-cli`, a menu entry and the icon) and an
+  **AppImage**; the tarball now has `verilume.desktop` and the icon too. The window identifies
+  itself as `verilume`, so desktops show its icon.
+- **macOS**: `Verilume.app` (zipped, for the Applications folder) next to the plain binaries.
 - **Homebrew**: a cask (the app) and a formula (built from source, Linux and macOS) ready for a
   tap; see `packaging/README.md`.
 - Releases carry `SHA256SUMS.txt`.
@@ -3472,9 +3475,9 @@ version with the test fixed.
 
 ### Command line
 
-- `bigtext app.log:120` (also `FILE:LINE:COLUMN`) opens at a line; `-n/--line N`,
+- `verilume app.log:120` (also `FILE:LINE:COLUMN`) opens at a line; `-n/--line N`,
   `--find TEXT`, `--regex RE`, `-f/--follow`, and `-` reads standard input
-  (`journalctl -f | bigtext -`). `bigtext --help` lists them.
+  (`journalctl -f | verilume -`). `verilume --help` lists them.
 
 ### Build
 
@@ -3485,18 +3488,18 @@ version with the test fixed.
 
 - **Updates from inside the app**: a daily check against GitHub releases (Help → Check for
   updates…), a dialog with the release notes, **Skip this version**, and an install that
-  replaces the portable `bigtext.exe` or runs the installer silently, then restarts.
+  replaces the portable `verilume.exe` or runs the installer silently, then restarts.
 - **CSV and TSV as a table** (Ctrl+T): detected delimiter, pinned header, resizable columns,
   numbers aligned right; only the visible rows are read.
 - **Delete CSV columns** with their values from every row (one undo step up to 64 MB,
   rewritten on disk above that).
-- `bigtext.exe` no longer needs the Visual C++ runtime, and an error dialog explains when the
+- `verilume.exe` no longer needs the Visual C++ runtime, and an error dialog explains when the
   window cannot open (OpenGL 2.0 is needed).
-- `cargo install bigtext`; releases are published to crates.io.
+- `cargo install verilume`; releases are published to crates.io.
 
 ## 0.1.1 — 2026-10-24
 
-- The BigText icon in the executable, the window, the installer and the Explorer context menu.
+- The Verilume icon in the executable, the window, the installer and the Explorer context menu.
 
 ## 0.1.0 — 2026-10-24
 

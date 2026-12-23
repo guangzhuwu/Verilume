@@ -16,11 +16,10 @@ use crate::jobs::{CancelToken, Progress};
 use crate::text::rows::SEG;
 use crate::text::TextBuf;
 
-/// How many times more inputs to try: `BIGTEXT_FUZZ_ROUNDS=50 cargo test --lib robustness`
+/// How many times more inputs to try: `VERILUME_FUZZ_ROUNDS=50 cargo test --lib robustness`
 /// for a longer run (1 by default).
 pub(crate) fn rounds(n: u64) -> u64 {
-    let k = std::env::var("BIGTEXT_FUZZ_ROUNDS")
-        .ok()
+    let k = crate::env_string("FUZZ_ROUNDS")
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(1);
     n * k.max(1)

@@ -2,8 +2,10 @@
 
 Files that older 0.x releases wrote, byte for byte, for a rich session. Before 1.0 every one of
 them must still be read right by the current code, and its first save must keep what they say.
-None of these formats has a version field (only the journal's `bigtext-journal 1` header), so
-the tests in `src/app/compat_tests.rs` are the only guard:
+None of these formats has a version field: their first line says only what wrote them
+(`# BigText session`, `# BigText settings`, `bigtext-journal 1`), which current releases still
+read, while saving writes the Verilume header. The tests in `src/app/compat_tests.rs` are the only
+guard:
 
     cargo test --bin verilume compat_tests
 

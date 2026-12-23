@@ -440,7 +440,7 @@ keyboard shortcuts.
   file the other way round as one batch, so one Ctrl+Z brings it back whole and the marks and notes
   move onto the lines that stay.
 - **Investigation cases** (File → Investigation case…): the lines of an incident from several
-  files (local, web, S3, SSH, inside an archive or a compressed file) in one `.bigtext-case` file
+  files (local, web, S3, SSH, inside an archive or a compressed file) in one `.verilume-case` file
   to keep or hand on. **Edit → Add line to case** (Ctrl+Alt+F2) adds the caret's line or the
   selected lines, and the Bookmarks window adds a file's bookmarks with their notes. The case
   keeps each file's path (also relative to the case, so a folder moved to another computer still
@@ -450,7 +450,7 @@ keyboard shortcuts.
   files grew, changed or were replaced and which lines are still in place; **Find moved lines**
   finds a line again after lines were written above it. A click on a line opens its file with
   the lines selected; the case sorts by time and is copied or saved as a Markdown report.
-  Opening a `.bigtext-case` (File → Open, the command line, drag and drop) shows it in the
+  Opening a `.verilume-case` (File → Open, the command line, drag and drop) shows it in the
   window and opens nothing else, and the case has paths and excerpts in it: look before sharing.
 - **Split view** (Ctrl+\\): two panes over one document with independent scrolling.
 - **Syntax highlighting** for logs, JSON (with `//` and `/* */` comments too), XML/HTML, CSV/TSV, SQL, INI/TOML, YAML (keys, anchors,
@@ -699,7 +699,7 @@ keyboard shortcuts.
   writes a persistent JSON Lines manifest of a folder with many small files — a header record naming the
   root, then `{path, size, mtime}` records in deterministic order, up to 1,000,000 files by default.
   Hidden folders are skipped unless `--hidden`; `--names` and `--except` use the same masks as `grep -r`;
-  the manifest is written atomically, skips `.bigtext.tmp` files and never indexes the destination manifest
+  the manifest is written atomically, skips `.verilume.tmp` files and never indexes the destination manifest
   itself. `verilume-cli workspace search INDEX PATTERN [-i] [-w] [-E] [--jobs N] [--limit N]
   [--max-file SIZE] [--json]` searches the manifest's files with a fixed worker pool (default available
   CPUs, at most 16), prints results in manifest order as `file:line:text` or `{file, line, offset, text}`
@@ -1584,7 +1584,7 @@ keyboard shortcuts.
   workspace's ID (**Workspace ID**, or `ANTHROPIC_WORKSPACE_ID`), sent as the
   `anthropic-workspace-id` header. Answers stream and can be stopped; busy providers are retried after
   `retry-after`. Keys: the provider's environment variable (`ANTHROPIC_API_KEY`,
-  `OPENAI_API_KEY`, … or `BIGTEXT_AI_KEY`), else the system keychain (Windows Credential
+  `OPENAI_API_KEY`, … or `VERILUME_AI_KEY`), else the system keychain (Windows Credential
   Manager, the macOS keychain, the Secret Service on Linux via `secret-tool`), else (portable
   copies, computers without a keychain) `ai-keys.dat`, encrypted with ChaCha20-Poly1305 with a
   key file or a passphrase; never the settings file. Privacy: lines sent to a cloud provider pass
@@ -1599,9 +1599,9 @@ keyboard shortcuts.
   answers are known (a plain log, an nginx access log, JSON Lines and a CSV table: "find all
   errors", "500 responses to /api/pay", "events of user 7", "people from Tashkent older than
   30"…) and scores each model on a valid first step, the right tool, the right count, an answer,
-  the time and the tokens. `BIGTEXT_EVAL_PROVIDER=ollama BIGTEXT_EVAL_MODEL=… cargo test
+  the time and the tokens. `VERILUME_EVAL_PROVIDER=ollama VERILUME_EVAL_MODEL=… cargo test
   --release --test ai_eval -- --ignored --nocapture` prints the model's row
-  (`BIGTEXT_EVAL_TOOLS=0` for one step as JSON). A scripted model that makes the right calls is
+  (`VERILUME_EVAL_TOOLS=0` for one step as JSON). A scripted model that makes the right calls is
   run with every test, so the questions and their answers stay right. A count counts as found
   when a step finds it or the answer says it. Measured so far (on 2026-12-04, a measurement, not
   a recommendation):

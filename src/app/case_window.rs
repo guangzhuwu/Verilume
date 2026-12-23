@@ -1,5 +1,5 @@
 //! File → Investigation case…: the findings of an investigation across files, kept in a
-//! `.bigtext-case` file (see [`verilume::case`]): a title and summary, the files, and lines
+//! `.verilume-case` file (see [`verilume::case`]): a title and summary, the files, and lines
 //! from them with notes and times. Edit → Add line to case takes the caret's line (or the
 //! selected lines); Check tells which lines are no longer where they were taken, and Find moved
 //! lines looks for them. The files themselves never go into the case.
@@ -205,7 +205,10 @@ impl VerilumeApp {
                 let mut dlg = super::native_dialog::file()
                     .set_title(tr("Save the investigation case"))
                     .set_file_name(format!("{safe}.{}", case::EXTENSION))
-                    .add_filter(tr("Investigation case"), &[case::EXTENSION]);
+                    .add_filter(
+                        tr("Investigation case"),
+                        &[case::EXTENSION, case::LEGACY_EXTENSION],
+                    );
                 if let Some(dir) = self.case.case_dir() {
                     dlg = dlg.set_directory(dir);
                 }
@@ -219,7 +222,10 @@ impl VerilumeApp {
     fn choose_case_file(&mut self) {
         let mut dlg = super::native_dialog::file()
             .set_title(tr("Open an investigation case"))
-            .add_filter(tr("Investigation case"), &[case::EXTENSION]);
+            .add_filter(
+                tr("Investigation case"),
+                &[case::EXTENSION, case::LEGACY_EXTENSION],
+            );
         if let Some(dir) = self.case.case_dir() {
             dlg = dlg.set_directory(dir);
         }
@@ -743,7 +749,7 @@ impl VerilumeApp {
                 }
                 ui.separator();
                 let Some(c) = ui_state.case.as_mut() else {
-                    ui.weak(tr("No case is open. Edit → Add line to case (Ctrl+Alt+F2) starts one with the caret's line; New starts an empty one, Open… opens a .bigtext-case file."));
+                    ui.weak(tr("No case is open. Edit → Add line to case (Ctrl+Alt+F2) starts one with the caret's line; New starts an empty one, Open… opens a .verilume-case file."));
                     ui.horizontal(|ui| {
                         a.add_line = ui
                             .add_enabled(can_add, egui::Button::new(tr("Add the caret's line")))

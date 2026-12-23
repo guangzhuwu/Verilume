@@ -64,8 +64,10 @@ fn shareable(p: &Persisted) -> Persisted {
 
 impl VerilumeApp {
     pub(crate) fn export_settings_to(&self, path: &Path) -> Result<(), String> {
-        let text = extras::serialize(&shareable(&self.persisted()))
-            .replace("# BigText session state", "# BigText settings");
+        let text = extras::serialize(&shareable(&self.persisted())).replace(
+            verilume::settings_file::STATE_HEADER,
+            verilume::settings_file::SETTINGS_HEADER,
+        );
         std::fs::write(path, text).map_err(|e| super::friendly_io(&e, path))
     }
 

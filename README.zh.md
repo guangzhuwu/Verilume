@@ -1,6 +1,6 @@
 # Verilume — 好用的可审计数据修复的超大文件与海量小文件编辑器
 
-**在 BigText 基座上打造的好用、快速的海量小文件与超大文件编辑器，兼具可审计数据修复、日志取证与
+**好用、快速的海量小文件与超大文件编辑器，兼具可审计数据修复、日志取证与
 面向 AI 代理的有边界 MCP 网关。**
 
 [![build](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml/badge.svg)](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml)
@@ -99,7 +99,7 @@ Verilume 在一个原生安装包里把这些缝隙连起来。它的底座是�
 | **AI 数据与评测团队** | 校验并修复 JSONL 训练或评测语料 | 结构形状检查、按键差异与补丁、保留无关字节的选择性修复，以及可重复的审计台账 |
 | **数据服务与标注团队** | 交付前审计结果并保留批次来源 | 文件级检查、批次化修复战役、脱敏以及可审阅的 Markdown 证据 |
 | **数据工程师与分析人员** | 不依赖数仓直接查看 CSV、Parquet、Arrow、SQLite 和 SQL 转储 | 本地表格支持编辑、筛选、排序、统计、透视、连接与导出；无需上传或恢复数据库 |
-| **SRE、支持与事故响应** | 调查多 GB 日志并安全分享发现 | 时间跳转、静默与突发检测、消息模式、时间段对比、追踪分析、`.bigtext-case` 证据包与 Markdown 事故报告 |
+| **SRE、支持与事故响应** | 调查多 GB 日志并安全分享发现 | 时间跳转、静默与突发检测、消息模式、时间段对比、追踪分析、`.verilume-case` 证据包与 Markdown 事故报告 |
 | **AI 与代理用户** | 让代理安全查看大型本地数据 | 本地只读 stdio MCP、根目录限制、脱敏、结果上限，默认不倾倒整个文件也不提供写工具 |
 
 ## 编辑器基座
@@ -163,7 +163,7 @@ Workspace / Corpus 模式以 CLI 为先落地，并延续编辑器的本地、�
 - **持久化清单：** `verilume-cli workspace index DIR --out corpus.workspace.jsonl` 按确定顺序遍历
   文件夹，记录每个文件的相对路径、大小和修改时间。默认跳过隐藏文件夹（`--hidden` 可包含）；
   `--names` 与 `--except` 过滤遍历；默认上限 100 万个文件（可用 `--max` 调整）。清单以原子方式
-  写入，且永远不会索引 `.bigtext.tmp` 文件和目标清单自身。
+  写入，且永远不会索引 `.verilume.tmp` 文件和目标清单自身。
 - **有界并行搜索：** `verilume-cli workspace search corpus.workspace.jsonl PATTERN --jobs 8
   --limit 1000` 使用固定工作线程池搜索清单中的文件，并按清单顺序输出 `file:line:text` 或 JSON
   记录。缺失、二进制、不可读、超限和索引后发生变化的文件会在 stderr 报告。退出码：`0` 表示有匹配，
@@ -204,7 +204,7 @@ Verilume 自身的能力围绕四条工作流组织：修复数据集、检查�
 
 跟随增长日志、按时间戳跳转、按级别或正则筛选、绘制错误直方图、检测静默与突发（`gaps`）、把消息归组
 为模式、比较两个时间段、汇总 Web 访问日志、解析追踪、按时间合并日志，并把带备注和摘录的证据收集到
-`.bigtext-case`，再导出为 Markdown 事故报告。通过 SSH、`https://`、`s3://`、压缩归档、容器、
+`.verilume-case`，再导出为 Markdown 事故报告。通过 SSH、`https://`、`s3://`、压缩归档、容器、
 Kubernetes 和 systemd 访问的文件，在你决定分享脱敏发现之前都保持在本地工作流中。
 
 ### Markdown 审阅、报告与安全分享
@@ -274,10 +274,10 @@ Corpus 面向海量小文件集合，MCP 是代理信任层。日志取证是第
 
 ### 发布状态
 
-Verilume 社区版源码为 **0.26.0**，包含 BigText 0.26.0 基座。**尚未发布 Verilume 二进制版本。**
-上游 BigText 版本仍可在 [Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest)
-获取。未来 Verilume 文件将使用以下名称；软件包渠道（Scoop、Homebrew、AUR、crates.io、winget）与
-VS Code 扩展尚未发布：
+Verilume 社区版源码为 **0.26.0**，基于 BigText 0.26.0 基座。**尚未发布 Verilume 二进制版本。**
+在此之前，继承自 BigText 基座的版本仍可在
+[Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest) 获取。未来 Verilume
+文件将使用以下名称；软件包渠道（Scoop、Homebrew、AUR、crates.io、winget）与 VS Code 扩展尚未发布：
 
 | 平台 | 计划发布文件 |
 | --- | --- |
@@ -315,7 +315,7 @@ verilume-cli mcp --root ./data
 # 打开大日志、发现时间静默并收集事故案例
 verilume app.log
 verilume-cli gaps app.log --min 30s
-verilume-cli case incident.bigtext-case add app.log:120 --note "timeout began"
+verilume-cli case incident.verilume-case add app.log:120 --note "timeout began"
 
 # 为小文件语料建立清单、并行搜索并查看统计
 verilume-cli workspace index ./corpus --out corpus.workspace.jsonl
@@ -373,16 +373,6 @@ Notepad++、VS Code 等工具的对比见 [BENCHMARKS.md](BENCHMARKS.md)。
 
 ## 常见问题
 
-**Verilume 只是 BigText 改了个名字吗？** 不是。Verilume 是独立分叉，拥有自己的目标：一套好用的大文件
-与海量小文件编辑器，加上面向 AI 时代产物的可审计数据修复与本地质量工作。它保留 BigText 的超大文件
-引擎与编辑器基座，改进超大文件与日常文件编辑，新增面向大量小文件文件夹的 Workspace / Corpus 模式、
-按记录键修复、台账、漂移检查、MCP 网关、日志取证、Markdown 审阅以及独立的产品路线图。
-
-**BigText 扮演什么角色，应该感谢谁？** 由 **Erkin Pardayev** 及其贡献者创建的 BigText 是本项目的
-基座：流式引擎、GUI 框架、命令框架以及大量编辑器基础能力来自它。我们真诚感谢他们；BigText 仍是
-[Erkinbek/bigtext](https://github.com/Erkinbek/bigtext) 上的独立项目，Verilume 与其没有隶属或官方
-背书关系。详见[基座、致谢与许可](#基座致谢与许可)。
-
 **Verilume 如何处理包含大量小文件的文件夹？** Workspace / Corpus 模式可用 `workspace index` 建立
 持久化 JSON Lines 清单，用 `workspace search` 并行搜索清单中的文件，用 `workspace stats` 报告文件数、
 字节数和扩展名分布；现有批量工具覆盖文件夹比较、重复文件检测、批量替换和批量重命名。清单、搜索和
@@ -404,9 +394,15 @@ AI 助手在你选择提供商之前保持关闭，只发送精简文件概况�
 搜索、编辑和保存，并内置多光标、列编辑、正则替换全部、排序、语法高亮、差异比较、十六进制视图、宏与
 多种工具，而且免费开源。它有意不提供插件市场，重点放在超大文件、数据修复与本地调查上。
 
-**现在有安装程序了吗？** 还没有。目前请按上面的方式从源码构建；发布构建是下一步打包工作。BigText
-上游的官方下载仍可访问
+**现在有安装程序了吗？** 还没有。目前请按上面的方式从源码构建；发布构建是下一步打包工作。在
+Verilume 二进制发布之前，继承自 BigText 基座的官方下载仍可访问
 [Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest)。
+
+**Verilume 与 BigText 是什么关系？** Verilume 是拥有自身产品目标的独立产品：一套好用的大文件与
+海量小文件编辑器，加上面向 AI 时代产物的可审计数据修复与本地质量工作。它建立在 **Erkin Pardayev**
+及其贡献者创建的 **BigText** 基座之上——流式引擎、GUI 框架、命令框架以及大量编辑器基础能力来自
+BigText。我们真诚感谢他们；BigText 仍是 [Erkinbek/bigtext](https://github.com/Erkinbek/bigtext) 上的
+独立项目，Verilume 与其没有隶属或官方背书关系。详见[基座、致谢与许可](#基座致谢与许可)。
 
 ## 基座、致谢与许可
 

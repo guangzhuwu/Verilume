@@ -1,4 +1,4 @@
-//! Investigation cases (`.bigtext-case`): a small JSON file that ties the findings of an
+//! Investigation cases (`.verilume-case`): a small JSON file that ties the findings of an
 //! investigation to the files they came from (local, on a server, inside an archive) without
 //! copying the files. Each piece of evidence keeps its byte range, line number, timestamp, a
 //! short excerpt and the SHA-256 of its bytes, so a case can be checked later: it tells which
@@ -26,8 +26,18 @@ use crate::text::TextBuf;
 use crate::timestamp;
 
 /// The file name extension of a case.
-pub const EXTENSION: &str = "bigtext-case";
-const FORMAT: &str = "bigtext-case";
+pub const EXTENSION: &str = "verilume-case";
+/// The extension older releases wrote; still read and opened.
+pub const LEGACY_EXTENSION: &str = "bigtext-case";
+const FORMAT: &str = "verilume-case";
+const LEGACY_FORMAT: &str = "bigtext-case";
+
+/// Whether `path` names a case, in either the current or the older extension.
+pub fn has_extension(path: &Path) -> bool {
+    path.extension().is_some_and(|e| {
+        e.eq_ignore_ascii_case(EXTENSION) || e.eq_ignore_ascii_case(LEGACY_EXTENSION)
+    })
+}
 /// The format version this Verilume writes and the newest it reads.
 pub const VERSION: u32 = 1;
 /// Bytes at a file's start whose hash tells a replaced file from the same one grown.
@@ -265,8 +275,9 @@ impl Case {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let v: serde_json::Value =
             serde_json::from_str(text).map_err(|e| format!("Not a Verilume case: {e}"))?;
-        if v.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
-            return Err("Not a Verilume case (no \"format\": \"bigtext-case\").".into());
+        let format = v.get("format").and_then(|f| f.as_str());
+        if !matches!(format, Some(FORMAT | LEGACY_FORMAT)) {
+            return Err("Not a Verilume case (no \"format\": \"verilume-case\").".into());
         }
         let version = v.get("version").and_then(|n| n.as_u64()).unwrap_or(0);
         if version > VERSION as u64 {
@@ -1181,12 +1192,17 @@ mod tests {
         let back = Case::parse(&c.to_json()).unwrap();
         assert_eq!(back, c);
         // Unknown fields are skipped; missing optional ones take their defaults.
-        let text = r#"{"format":"bigtext-case","version":1,"future":[1],
+        let text = r#"{"format":"verilume-case","version":1,"future":[1],
             "evidence":[{"source":1,"start":5,"end":9,"line":3,"sha256":"ab","text":"x","color":"red"}]}"#;
         let c = Case::parse(text).unwrap();
         assert!(c.evidence[0].line_exact);
         assert_eq!(c.title, "");
-        let newer = r#"{"format":"bigtext-case","version":2}"#;
+        // Cases written before the extension changed still open and rewrite in the new format.
+        let legacy = r#"{"format":"bigtext-case","version":1}"#;
+        let mut old = Case::parse(legacy).unwrap();
+        old.format = FORMAT.into();
+        assert_eq!(Case::parse(&old.to_json()).unwrap().format, FORMAT);
+        let newer = r#"{"format":"verilume-case","version":2}"#;
         assert!(Case::parse(newer).unwrap_err().contains("newer Verilume"));
         assert!(Case::parse(r#"{"version":1}"#).is_err());
         assert!(Case::parse("not json").is_err());

@@ -258,7 +258,7 @@ pub fn temp_path_for(target: &Path) -> PathBuf {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     dir.join(format!(
-        ".{name}.{}-{nanos:x}.bigtext.tmp",
+        ".{name}.{}-{nanos:x}.verilume.tmp",
         std::process::id()
     ))
 }

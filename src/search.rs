@@ -399,14 +399,13 @@ pub fn search_forward_par_ctx(
 /// alone) for chunked and remote sources, non-blocking snapshots and ranges of a few windows;
 /// otherwise the available parallelism, at most 4: the windows are copied out of the page
 /// cache, and that copy, not the matching, limits a search on more threads (a laptop's memory
-/// bandwidth was used up at 4). `BIGTEXT_SEARCH_THREADS` overrides the number, from 1 (the
+/// bandwidth was used up at 4). `VERILUME_SEARCH_THREADS` overrides the number, from 1 (the
 /// parallel search off) to 16: each thread adds two window buffers, so a search holds up to
 /// about (2 x threads + 3) x 17 MB, 190 MB at 4 threads and 600 MB at 16.
 pub fn search_threads(buf: &TextBuf, range: &Range<u64>) -> usize {
     static THREADS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     let threads = *THREADS.get_or_init(|| {
-        std::env::var("BIGTEXT_SEARCH_THREADS")
-            .ok()
+        crate::env_string("SEARCH_THREADS")
             .and_then(|v| v.trim().parse::<usize>().ok())
             .unwrap_or_else(|| {
                 std::thread::available_parallelism()
@@ -2111,7 +2110,7 @@ mod tests {
             data[i] = b'\n';
         }
         let (_f, t) = buf_with(&data, Codec::utf8());
-        if std::env::var_os("BIGTEXT_SEARCH_THREADS").is_none() {
+        if crate::env_var("SEARCH_THREADS").is_none() {
             let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
             assert_eq!(search_threads(&t, &(0..t.len())) > 1, threads > 1);
         }

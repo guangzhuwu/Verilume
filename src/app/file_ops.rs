@@ -680,7 +680,7 @@ mod tests {
     #[test]
     fn moves_a_file_to_the_trash() {
         // Only where a trash surely exists: on a desktop, not on a CI runner without one.
-        if std::env::var_os("BIGTEXT_TRASH_TEST").is_none() {
+        if verilume::env_var("TRASH_TEST").is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();

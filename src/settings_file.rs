@@ -16,9 +16,9 @@ pub fn portable_dir() -> Option<PathBuf> {
     d.is_dir().then_some(d)
 }
 
-/// The settings file (`None` with `BIGTEXT_NO_STATE`).
+/// The settings file (`None` with `VERILUME_NO_STATE`).
 pub fn state_file() -> Option<PathBuf> {
-    if std::env::var_os("BIGTEXT_NO_STATE").is_some() {
+    if crate::env_var("NO_STATE").is_some() {
         return None;
     }
     // Portable mode: a Verilume-data folder next to the program.
@@ -144,8 +144,12 @@ pub fn load_log_formats() {
     }
 }
 
-/// The first line of the settings file the app writes, and of one exported from it.
-const HEADERS: [&str; 2] = ["# BigText session state", "# BigText settings"];
+/// The first line of the settings file the app writes.
+pub const STATE_HEADER: &str = "# Verilume session state";
+/// The first line of a settings file exported from the app.
+pub const SETTINGS_HEADER: &str = "# Verilume settings";
+/// The first lines older releases wrote; still read.
+const LEGACY_HEADERS: [&str; 2] = ["# BigText session state", "# BigText settings"];
 
 /// Lines longer than this are not the app's (its longest, a copied text, is about 2 MB
 /// escaped): they are skipped, so a wrong file of any size is read in bounded memory.
@@ -174,7 +178,9 @@ pub fn saved_searches(path: &Path) -> io::Result<Vec<SavedSearch>> {
         if first {
             first = false;
             text = text.strip_prefix('\u{feff}').unwrap_or(text);
-            header = HEADERS.contains(&text.trim_end());
+            let line = text.trim_end();
+            header =
+                line == STATE_HEADER || line == SETTINGS_HEADER || LEGACY_HEADERS.contains(&line);
         }
         if !header && !keys_seen && !text.trim().is_empty() && !text.starts_with('#') {
             // Without the app's first line, a file whose first setting is not `key=value` is
@@ -281,7 +287,7 @@ mod tests {
         let p = dir.path().join("state.txt");
         std::fs::write(
             &p,
-            "# BigText session state\r\nlog_format=App|^(?P<time>\\S+) (?P<level>\\w+) (?P<msg>.*)\r\n\
+            "# Verilume session state\r\nlog_format=App|^(?P<time>\\S+) (?P<level>\\w+) (?P<msg>.*)\r\n\
              log_format=Broken|(?P<x>\r\nlog_format=No groups|\\d+\nlog_format=|x\n",
         )
         .unwrap();
@@ -295,6 +301,16 @@ mod tests {
         );
         assert_eq!(parse_log_format(" |x"), None);
         assert!(log_formats(&dir.path().join("missing.txt")).is_empty());
+    }
+
+    #[test]
+    fn legacy_headers_are_still_settings() {
+        for header in LEGACY_HEADERS {
+            let dir = tempfile::tempdir().unwrap();
+            let p = dir.path().join("state.txt");
+            std::fs::write(&p, format!("{header}\nsaved=A|i|0||x\n")).unwrap();
+            assert_eq!(saved_searches(&p).unwrap().len(), 1, "{header}");
+        }
     }
 
     #[test]

@@ -7,14 +7,14 @@
 //! `eval` (ignored) asks a real model and prints a table row for the model compatibility table:
 //!
 //! ```text
-//! BIGTEXT_EVAL_PROVIDER=ollama BIGTEXT_EVAL_MODEL=qwen3:8b \
+//! VERILUME_EVAL_PROVIDER=ollama VERILUME_EVAL_MODEL=qwen3:8b \
 //!   cargo test --release --test ai_eval -- --ignored --nocapture
 //! ```
 //!
-//! Also `BIGTEXT_EVAL_URL` (another address), `BIGTEXT_EVAL_TOOLS=0` (one step as JSON, for models
-//! without tool calling), `BIGTEXT_EVAL_STEPS` (1 to 8, default 8) and `BIGTEXT_EVAL_ONLY` (only
+//! Also `VERILUME_EVAL_URL` (another address), `VERILUME_EVAL_TOOLS=0` (one step as JSON, for models
+//! without tool calling), `VERILUME_EVAL_STEPS` (1 to 8, default 8) and `VERILUME_EVAL_ONLY` (only
 //! the cases whose question contains this text). The key comes from the provider's environment
-//! variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, … or `BIGTEXT_AI_KEY`).
+//! variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, … or `VERILUME_AI_KEY`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -800,26 +800,29 @@ fn cases_are_right() {
 }
 
 fn env(k: &str) -> Option<String> {
-    std::env::var(k).ok().filter(|v| !v.trim().is_empty())
+    let legacy = k.replacen("VERILUME_", "BIGTEXT_", 1);
+    [k.to_string(), legacy]
+        .into_iter()
+        .find_map(|name| std::env::var(name).ok().filter(|v| !v.trim().is_empty()))
 }
 
 #[test]
 #[ignore]
 fn eval() {
-    let id = env("BIGTEXT_EVAL_PROVIDER")
-        .expect("set BIGTEXT_EVAL_PROVIDER (anthropic, openai, ollama, …)");
+    let id = env("VERILUME_EVAL_PROVIDER")
+        .expect("set VERILUME_EVAL_PROVIDER (anthropic, openai, ollama, …)");
     let pr = preset(&id).expect("unknown provider");
     let mut p = Provider::from_preset(pr);
-    if let Some(m) = env("BIGTEXT_EVAL_MODEL") {
+    if let Some(m) = env("VERILUME_EVAL_MODEL") {
         p.model = m;
     }
-    if let Some(u) = env("BIGTEXT_EVAL_URL") {
+    if let Some(u) = env("VERILUME_EVAL_URL") {
         p.url = u;
     }
     p.key = verilume::ai::keys::from_env(pr).map(|k| k.0);
     p.check().expect("provider not set up");
-    let tools = env("BIGTEXT_EVAL_TOOLS").map(|v| v != "0").unwrap_or(true);
-    let steps = env("BIGTEXT_EVAL_STEPS")
+    let tools = env("VERILUME_EVAL_TOOLS").map(|v| v != "0").unwrap_or(true);
+    let steps = env("VERILUME_EVAL_STEPS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(8usize)
         .clamp(1, 8);
@@ -829,7 +832,7 @@ fn eval() {
         effort: (p.protocol == Protocol::Anthropic).then_some(verilume::ai::chat::Effort::Low),
         ..Config::default()
     };
-    let only = env("BIGTEXT_EVAL_ONLY");
+    let only = env("VERILUME_EVAL_ONLY");
     let dir: PathBuf = std::env::temp_dir().join("verilume-ai-eval");
     std::fs::create_dir_all(&dir).unwrap();
     let truth = write_files(&dir);

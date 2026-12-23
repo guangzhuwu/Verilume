@@ -364,7 +364,7 @@ fn main() -> eframe::Result {
     // frames, and a hidden window is painted on a slow timer and is not resized by the desktop.
     let unseen = (bench.is_some() || self_test.is_some())
         && screenshot.is_none()
-        && std::env::var_os("BIGTEXT_WINDOW").is_none();
+        && verilume::env_var("WINDOW").is_none();
     if unseen {
         viewport = viewport.with_position(egui::pos2(-30_000.0, -30_000.0));
     }

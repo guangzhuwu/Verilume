@@ -2,16 +2,16 @@
 
 T = {
     "title": "Verilume — ein benutzerfreundlicher Editor für riesige Dateien und massenhafte Kleindateien, mit nachvollziehbarer Datenreparatur",
-    "description": "Verilume ist ein lokal arbeitender Desktop-Editor und skriptfähiges CLI auf Basis von BigText: ein benutzerfreundlicher Editor für Dateien von 1–50 GB, alltägliche Texte und Arbeitsbereiche mit vielen kleinen Dateien, mit nachvollziehbarer Reparatur nach Datensatzschlüssel, Audit-Journal, Log-Forensik und einem schreibgeschützten MCP-Gateway für KI-Agenten.",
+    "description": "Verilume ist ein lokal arbeitender Desktop-Editor und skriptfähiges CLI: ein benutzerfreundlicher Editor für Dateien von 1–50 GB, alltägliche Texte und Arbeitsbereiche mit vielen kleinen Dateien, mit nachvollziehbarer Reparatur nach Datensatzschlüssel, Audit-Journal, Log-Forensik und einem schreibgeschützten MCP-Gateway für KI-Agenten.",
     "og_title": "Verilume — ein benutzerfreundlicher Editor für riesige Dateien und massenhafte Kleindateien mit nachvollziehbarer Reparatur",
     "skip": "Zum Inhalt springen",
     "nav": ["Arbeitsabläufe", "Engine", "Erste Schritte", "Fragen"],
     "h1": "Ein benutzerfreundlicher Editor für riesige Dateien und massenhafte Kleindateien, mit nachvollziehbarer Datenreparatur.",
-    "sub": "Verilume baut auf der Engine für riesige Dateien von BigText für Dateien von 1–50 GB, alltägliche Texte, Markdown, JSON, CSV und Code auf und ergänzt den Workspace-/Corpus-Modus für Ordner mit vielen kleinen Dateien: ein persistentes Manifest, parallele Korpus-Suche, Statistiken und Operationen über viele Dateien. Enthalten sind Reparatur nach Datensatzschlüssel, Audit-Journale, Log-Forensik und ein begrenztes MCP-Gateway für KI-Agenten. Kostenlos und quelloffen, für Windows, Linux und macOS.",
+    "sub": "Verilume ist ein benutzerfreundlicher Editor für Dateien von 1–50 GB, alltägliche Texte, Markdown, JSON, CSV und Code sowie für Ordner mit vielen kleinen Dateien: persistentes Workspace-/Corpus-Manifest, parallele Korpus-Suche, Statistiken und Operationen über viele Dateien. Dazu kommen Reparatur nach Datensatzschlüssel, Audit-Journale, Log-Forensik und ein begrenztes MCP-Gateway für KI-Agenten. Kostenlos und quelloffen, für Windows, Linux und macOS.",
     "lead": "Verilume ist ein vollständiger Editor und eine Werkbank für nachvollziehbare Datenreparatur lokaler Dateien: Dateien von 10–50 GB bleiben flüssig, kleine Dateien öffnen sofort, und die Workspace-/Corpus-Werkzeuge indexieren große Ordner mit kleinen Dateien, durchsuchen sie parallel, vergleichen Ordner, finden Duplikate und benennen stapelweise um. Enthalten sind nachvollziehbare Reparatur nach Datensatzschlüssel, ein nur anhängendes Audit-Journal, Schema-Drift-Prüfungen, Log-Untersuchungsfälle und ein redigiertes, schreibgeschütztes MCP-Gateway für Agenten. Ihre Dateien bleiben auf Ihrem Rechner, solange Sie nichts anderes veranlassen.",
     "cta": "Erste Schritte",
     "cta2": "Quellcode auf GitHub",
-    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Auf BigText aufgebaut, mit Dank",
+    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Auf der offenen BigText-Basis aufgebaut, mit Dank",
     "demo_alt": "Verilume öffnet sofort eine 50-GB-Logdatei, springt ans Ende und in die Mitte, sucht mit einem "
     "regulären Ausdruck und folgt einem wachsenden Log.",
     "stats": [
@@ -60,7 +60,7 @@ T = {
         ],
         [
             "Log-Forensik und Untersuchungsfälle",
-            "Wachsende Logs verfolgen, nach Zeit springen, zwei Zeiträume vergleichen, Nachrichtenmuster gruppieren, Traces analysieren und Belege in einer .bigtext-case mit Markdown-Incident-Report sammeln."
+            "Wachsende Logs verfolgen, nach Zeit springen, zwei Zeiträume vergleichen, Nachrichtenmuster gruppieren, Traces analysieren und Belege in einer .verilume-case mit Markdown-Incident-Report sammeln."
         ],
         [
             "Ein begrenztes Gateway für KI-Agenten",
@@ -120,8 +120,7 @@ T = {
          "beschränkt."),
     ],
     "perf_h2": "Leistungsbasis",
-    "perf_intro": "Verilume erbt die Streaming-Engine, gemessen auf der Basis von BigText 0.14.0 mit Dateien von "
-    "1–50 GB im OS-Cache unter Windows 11; Verilume-spezifische Benchmarks werden vorbereitet. Methode und Berichte:",
+    "perf_intro": "Verilumes Streaming-Engine erbt eine gemessene Basis der offenen BigText-Grundlage 0.14.0 (Dateien von 1–50 GB im Betriebssystem-Cache unter Windows 11); Verilume-spezifische Benchmarks werden vorbereitet. Methode und Berichte:",
     "perf_cols": ("Aufgabe", "Ergebnis"),
     "perf": [
         ("Eine Datei von 1–50 GB öffnen → erster Bildschirm", "22–26 ms zum Zeichnen; in etwa 0,1 s am Bildschirm"),
@@ -134,9 +133,7 @@ T = {
     "dl_h2": "Verilume erhalten",
     "dl_intro": "Die Community Edition ist kostenlos und quelloffen unter MIT. Kein Konto, keine Telemetrie. Es gibt "
     "noch keine binäre Verilume-Version; bauen Sie unten aus dem Quellcode.",
-    "dl_pending": "Unten sind geplante Release-Dateien aufgeführt. Offizielle BigText-Versionen bleiben im Projekt "
-    "Erkinbek/bigtext verfügbar; Verilume-Installer und Paketmanager-Links werden mit der ersten "
-    "Verilume-Veröffentlichung freigeschaltet.",
+    "dl_pending": "Unten sind geplante Verilume-Release-Dateien aufgeführt; Installer und Paketmanager-Links werden mit dem ersten Verilume-Release freigeschaltet. Bis dahin bleiben Versionen der offenen BigText-Grundlage im Projekt Erkinbek/bigtext verfügbar.",
     "dl": [
         ("Windows 10 / 11", "Geplanter Installer mit Explorer-Integration und portablem ZIP. Künftige "
          "Verilume-Builds sind unsigniert; SmartScreen kann Weitere Informationen → Trotzdem ausführen verlangen.",
@@ -157,12 +154,6 @@ T = {
     "dl_source_text2": "Aus dem Quellcode bauen:",
     "faq_h2": "Häufig gestellte Fragen",
     "faq": [
-        ("Ist Verilume ein Fork von BigText?",
-         "Ja, mit Dank. BigText, geschaffen von Erkin Pardayev und Mitwirkenden, liefert die Engine für riesige "
-         "Dateien, die GUI-Hülle, das Befehlsframework und viel der Editor-Grundlage. Verilume ist ein unabhängiger "
-         "Fork mit eigener Produktrichtung; BigText bleibt ein separates Projekt unter github.com/Erkinbek/bigtext."),
-        ("Wie unterscheidet sich Verilume von BigText?",
-         "Verilume behält den Editor für riesige Dateien und den Log-Betrachter als Basis und ergänzt den Workspace-/Corpus-Modus für viele kleine Dateien (persistentes Manifest, parallele Suche und Statistiken), Reparatur nach Datensatzschlüssel, ein nur anhängendes Journal mit Prüfen/Zurücksetzen/Wiederholen, Schema- und Formprüfungen, ein schreibgeschütztes MCP-Gateway, Untersuchungsfälle, Markdown-Berichte und eine Roadmap für Datenqualität im KI-Zeitalter. Es ist keine umbenannte Kopie von BigText."),
         ("Für wen ist Verilume gedacht?",
          "KI-Daten- und Evaluierungsteams, Datendienst- und Annotationsteams, SRE und Incident Responder, Data Engineers, Teams mit großen Sammlungen kleiner Dateien und alle, die einen vollwertigen, schnellen Editor für Dateien von 10–50 GB brauchen."),
         ("Wie funktioniert die nachvollziehbare Reparatur?",
@@ -187,6 +178,8 @@ T = {
          "Noch nicht. Bauen Sie vorerst mit cargo aus dem Quellcode. Installer, Paketmanager-Kanäle und die erste "
          "Verilume-Version erscheinen im nächsten Paketierungsschritt; offizielle BigText-Binärdateien bleiben im "
          "Upstream-Projekt verfügbar."),
+        ("Wie hängt Verilume mit BigText zusammen?",
+         "Verilume ist ein unabhängiges Produkt mit eigener Richtung: ein benutzerfreundlicher Editor für riesige Dateien und riesige Sammlungen kleiner Dateien, dazu nachvollziehbare Datenreparatur und lokale Qualitätsarbeit für Artefakte des KI-Zeitalters. Es baut auf der offenen BigText-Grundlage von Erkin Pardayev und Mitwirkenden auf, denen wir herzlich danken. BigText bleibt ein separates Projekt unter github.com/Erkinbek/bigtext; Verilume ist nicht mit ihm verbunden und wird nicht von ihm unterstützt."),
     ],
     "privacy": "Datenschutz und lokale Grenzen",
     "privacy_items": [

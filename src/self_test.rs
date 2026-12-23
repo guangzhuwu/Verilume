@@ -177,7 +177,7 @@ pub static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 pub struct SelfTest {
     steps: Vec<(&'static str, StepFn)>,
     idx: usize,
-    /// When set, only steps whose title contains it run; see `BIGTEXT_SELFTEST_ONLY`.
+    /// When set, only steps whose title contains it run; see `VERILUME_SELFTEST_ONLY`.
     only: Option<String>,
     settle: u32,
     ctx: Ctx,
@@ -1245,12 +1245,12 @@ fn log_source_step(
     previous: bool,
 ) -> StepFn {
     Box::new(move |app, c| {
-        let Ok(v) = std::env::var(env) else {
-            return Step::Skip(format!("{env} is not set"));
+        let Some(v) = verilume::env_string(env) else {
+            return Step::Skip(format!("VERILUME_{env} is not set"));
         };
         let f: Vec<&str> = v.split('|').collect();
         if f.len() < 3 {
-            return Step::Fail(format!("{env}: server|row|text[|container]"));
+            return Step::Fail(format!("VERILUME_{env}: server|row|text[|container]"));
         }
         let (host, pick, expect) = (f[0], f[1], f[2]);
         if c.first() {
@@ -4757,7 +4757,7 @@ impl SelfTest {
                 let leftovers = std::fs::read_dir(&c.dir)
                     .map(|r| {
                         r.filter_map(|e| e.ok())
-                            .filter(|e| e.file_name().to_string_lossy().ends_with(".bigtext.tmp"))
+                            .filter(|e| e.file_name().to_string_lossy().ends_with(".verilume.tmp"))
                             .count()
                     })
                     .unwrap_or(99);
@@ -6954,8 +6954,8 @@ impl SelfTest {
         s(
             "Markdown preview: a click on an address reaches the system",
             Box::new(|app, c| {
-                if std::env::var_os("BIGTEXT_SELFTEST_OPENURL").is_none() {
-                    return Step::Skip("BIGTEXT_SELFTEST_OPENURL is not set".into());
+                if verilume::env_var("SELFTEST_OPENURL").is_none() {
+                    return Step::Skip("VERILUME_SELFTEST_OPENURL is not set".into());
                 }
                 use crate::app::commands::Cmd;
                 use crate::app::md_panel::MdMode;
@@ -7749,7 +7749,7 @@ impl SelfTest {
             "low free space: unpacking asks first, Continue goes on",
             Box::new(|app, c| {
                 if c.first() {
-                    std::env::set_var("BIGTEXT_FAKE_FREE", "1000");
+                    std::env::set_var("VERILUME_FAKE_FREE", "1000");
                     app.open_path(c.file("space.log.gz"));
                     return Step::Wait;
                 }
@@ -7773,7 +7773,7 @@ impl SelfTest {
                         Step::Wait
                     };
                 }
-                std::env::remove_var("BIGTEXT_FAKE_FREE");
+                std::env::remove_var("VERILUME_FAKE_FREE");
                 let n = doc(app).buf.len();
                 check(
                     n == 330_000 && doc(app).unpacked_from.is_some(),
@@ -7794,7 +7794,7 @@ impl SelfTest {
                         if !wait_ready(app) {
                             return Step::Wait;
                         }
-                        std::env::set_var("BIGTEXT_FAKE_FREE", "1000");
+                        std::env::set_var("VERILUME_FAKE_FREE", "1000");
                         c.key(Key::Home, CTRL);
                         c.typed("x");
                         c.key(Key::S, CTRL);
@@ -7809,7 +7809,7 @@ impl SelfTest {
                                 Step::Wait
                             };
                         }
-                        std::env::remove_var("BIGTEXT_FAKE_FREE");
+                        std::env::remove_var("VERILUME_FAKE_FREE");
                         app.test_accept_confirm();
                         c.mark = 2;
                         Step::Wait
@@ -8523,8 +8523,8 @@ impl SelfTest {
                             std::env::current_exe().unwrap_or_default(),
                         )
                         .arg(arg)
-                        .env("BIGTEXT_INSTANCE_DIR", &dir)
-                        .env("BIGTEXT_NO_STATE", "1")
+                        .env("VERILUME_INSTANCE_DIR", &dir)
+                        .env("VERILUME_NO_STATE", "1")
                         .spawn()
                         {
                             Ok(ch) => child = Some(ch),
@@ -12139,7 +12139,7 @@ r-2
                         // The file says what it is and names the work: the folder of the side bar and
                         // both files, which is what a person carries to another machine.
                         let text = std::fs::read_to_string(&work).unwrap_or_default();
-                        let said = text.starts_with("# BigText session")
+                        let said = text.starts_with("# Verilume session")
                             && text.contains(&format!("folder={}\n", root.display()))
                             && text.contains("one.txt")
                             && text.contains("two.txt");
@@ -14113,9 +14113,9 @@ r-2
             }
             Step::Wait
         }));
-        s("remote in place over SSH: opens with its first megabyte, and Find All runs on the server (needs BIGTEXT_SELFTEST_SSH)", Box::new(|app, c| {
+        s("remote in place over SSH: opens with its first megabyte, and Find All runs on the server (needs VERILUME_SELFTEST_SSH)", Box::new(|app, c| {
             // An address like root@test-host:/var/log/app/big.log, with keys and known hosts set up.
-            let Ok(addr) = std::env::var("BIGTEXT_SELFTEST_SSH") else { return Step::Skip("BIGTEXT_SELFTEST_SSH is not set".into()) };
+            let Some(addr) = verilume::env_string("SELFTEST_SSH") else { return Step::Skip("VERILUME_SELFTEST_SSH is not set".into()) };
             if c.first() {
                 if let Err(e) = app.open_remote(&addr, crate::app::remote::How::InPlace) {
                     return Step::Fail(e);
@@ -14782,7 +14782,7 @@ r-2
         s(
             "alerts on new lines: a pattern set on a followed log",
             Box::new(|app, _c| {
-                let real = std::env::var_os("BIGTEXT_SELFTEST_NOTIFY").is_some();
+                let real = verilume::env_var("SELFTEST_NOTIFY").is_some();
                 if !real {
                     crate::app::notify::capture();
                 }
@@ -14822,7 +14822,7 @@ r-2
                 return Step::Wait;
             }
             let sent = crate::app::notify::captured();
-            let real = std::env::var_os("BIGTEXT_SELFTEST_NOTIFY").is_some();
+            let real = verilume::env_var("SELFTEST_NOTIFY").is_some();
             check(
                 a.total == 1
                     && hits == ["ERROR boom"]
@@ -14860,7 +14860,7 @@ r-2
                 }
                 let last = a.hits.back().map(|h| h.text.clone());
                 let sent = crate::app::notify::captured().len();
-                let real = std::env::var_os("BIGTEXT_SELFTEST_NOTIFY").is_some();
+                let real = verilume::env_var("SELFTEST_NOTIFY").is_some();
                 check(
                     a.total == 2 && last.as_deref() == Some("ERROR half") && (real || sent == 1),
                     format!("total {}, last {last:?}, sent {sent}", a.total),
@@ -14883,7 +14883,7 @@ r-2
         s(
             "smart alerts: muted, a surge of error lines and a new message pattern are listed, not announced",
             Box::new(|app, c| {
-                let real = std::env::var_os("BIGTEXT_SELFTEST_NOTIFY").is_some();
+                let real = verilume::env_var("SELFTEST_NOTIFY").is_some();
                 if c.first() {
                     use std::io::Write;
                     app.alerts.muted = Some(None);
@@ -14938,9 +14938,9 @@ r-2
             "screenshot: alerts on new lines",
             shot_step("selftest-alerts.png"),
         );
-        s("alerts: a real system notification is taken by the system (needs BIGTEXT_SELFTEST_NOTIFY)", Box::new(|_app, _c| {
-            if std::env::var_os("BIGTEXT_SELFTEST_NOTIFY").is_none() {
-                return Step::Skip("BIGTEXT_SELFTEST_NOTIFY is not set".into());
+        s("alerts: a real system notification is taken by the system (needs VERILUME_SELFTEST_NOTIFY)", Box::new(|_app, _c| {
+            if verilume::env_var("SELFTEST_NOTIFY").is_none() {
+                return Step::Skip("VERILUME_SELFTEST_NOTIFY is not set".into());
             }
             let shown = crate::app::notify::show(
                 "Verilume: alerts.log",
@@ -15594,36 +15594,36 @@ r-2
             }),
         );
         s(
-            "a Docker container's log, followed (needs BIGTEXT_SELFTEST_DOCKER)",
+            "a Docker container's log, followed (needs VERILUME_SELFTEST_DOCKER)",
             log_source_step(
-                "BIGTEXT_SELFTEST_DOCKER",
+                "SELFTEST_DOCKER",
                 crate::app::log_sources::Tab::Docker,
                 true,
                 false,
             ),
         );
         s(
-            "a Kubernetes pod's container, read once (needs BIGTEXT_SELFTEST_K8S)",
+            "a Kubernetes pod's container, read once (needs VERILUME_SELFTEST_K8S)",
             log_source_step(
-                "BIGTEXT_SELFTEST_K8S",
+                "SELFTEST_K8S",
                 crate::app::log_sources::Tab::Kubernetes,
                 false,
                 false,
             ),
         );
         s(
-            "a crashed pod's previous run (needs BIGTEXT_SELFTEST_K8S_PREVIOUS)",
+            "a crashed pod's previous run (needs VERILUME_SELFTEST_K8S_PREVIOUS)",
             log_source_step(
-                "BIGTEXT_SELFTEST_K8S_PREVIOUS",
+                "SELFTEST_K8S_PREVIOUS",
                 crate::app::log_sources::Tab::Kubernetes,
                 false,
                 true,
             ),
         );
         s(
-            "a systemd unit's journal over SSH, followed (needs BIGTEXT_SELFTEST_JOURNAL)",
+            "a systemd unit's journal over SSH, followed (needs VERILUME_SELFTEST_JOURNAL)",
             log_source_step(
-                "BIGTEXT_SELFTEST_JOURNAL",
+                "SELFTEST_JOURNAL",
                 crate::app::log_sources::Tab::Journal,
                 true,
                 false,
@@ -17001,7 +17001,7 @@ r-2
                 if let Some(k) = app.case.case.as_mut() {
                     k.title = "Payment incident".into();
                 }
-                let path = c.file("incident.bigtext-case");
+                let path = c.file("incident.verilume-case");
                 if !app.save_case_to(&path) {
                     return Step::Fail(format!("{:?}", app.case.error));
                 }
@@ -17122,7 +17122,7 @@ r-2
             }),
         );
         s(
-            "investigation case: the report, bookmarks added, the .bigtext-case file opens in the window",
+            "investigation case: the report, bookmarks added, the .verilume-case file opens in the window",
             Box::new(|app, c| {
                 if c.first() {
                     let md = app.case_markdown().unwrap_or_default();
@@ -17138,7 +17138,7 @@ r-2
                     if app.add_bookmarks_to_case() != 1 {
                         return Step::Fail(format!("{:?}", app.case.error));
                     }
-                    let path = c.file("incident.bigtext-case");
+                    let path = c.file("incident.verilume-case");
                     if !app.save_case_to(&path) {
                         return Step::Fail(format!("{:?}", app.case.error));
                     }
@@ -18488,14 +18488,14 @@ r-2
             "chunked read path (forced, as for network drives)",
             Box::new(|app, c| {
                 if c.first() {
-                    std::env::set_var("BIGTEXT_FORCE_CHUNKED", "1");
+                    std::env::set_var("VERILUME_FORCE_CHUNKED", "1");
                     app.open_path(c.file("chunk.txt"));
                     return Step::Wait;
                 }
                 if !wait_ready(app) {
                     return Step::Wait;
                 }
-                std::env::remove_var("BIGTEXT_FORCE_CHUNKED");
+                std::env::remove_var("VERILUME_FORCE_CHUNKED");
                 let d = doc(app);
                 let kind = d.buf.source.kind_name();
                 let (lines, _) = d.buf.line_count();
@@ -24232,7 +24232,7 @@ r-2
                 use crate::app::repair_window::Kind;
                 let (rec, pat) = (c.file("repair-records.jsonl"), c.file("repair-patch.jsonl"));
                 let pat2 = c.file("repair-round2.jsonl");
-                let led = c.file("repair-records.bigtext-ledger.jsonl");
+                let led = c.file("repair-records.verilume-ledger.jsonl");
                 if c.first() {
                     let _ = std::fs::remove_file(&rec);
                     let _ = std::fs::remove_file(&pat);
@@ -24500,7 +24500,7 @@ r-2
                         // from, and its own undo is available, because the ledger never moved.
                         let told = file == REPAIRED
                             && words.contains("Replayed 3 records")
-                            && words.contains("repair-records.bigtext-ledger.jsonl")
+                            && words.contains("repair-records.verilume-ledger.jsonl")
                             && app.repair.landed.is_some();
                         if !told {
                             return Step::Fail(format!("replayed: {words}"));
@@ -26844,11 +26844,9 @@ r-2
         SelfTest {
             steps,
             idx: 0,
-            // `BIGTEXT_SELFTEST_ONLY=repair` runs the setup and the repair steps alone, which is how
+            // `VERILUME_SELFTEST_ONLY=repair` runs the setup and the repair steps alone, which is how
             // one step is repeated without paying for the whole suite.
-            only: std::env::var("BIGTEXT_SELFTEST_ONLY")
-                .ok()
-                .filter(|s| !s.is_empty()),
+            only: verilume::env_string("SELFTEST_ONLY").filter(|s| !s.is_empty()),
             settle: 0,
             ctx: Ctx::new(dir, shot_dir),
             report,

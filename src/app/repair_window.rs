@@ -168,7 +168,7 @@ impl VerilumeApp {
         let ledger = target
             .parent()
             .unwrap_or(std::path::Path::new("."))
-            .join(format!("{stem}.bigtext-ledger.jsonl"));
+            .join(format!("{stem}.verilume-ledger.jsonl"));
         let ui = &mut self.repair;
         ui.open = true;
         ui.target = target;
@@ -885,7 +885,7 @@ impl VerilumeApp {
                 .ledger
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "bigtext-ledger.jsonl".into());
+                .unwrap_or_else(|| "verilume-ledger.jsonl".into());
             if let Some(p) = self.pick_output_file(tr("Undo record (ledger)"), &name) {
                 self.repair.ledger = p;
             }

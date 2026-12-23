@@ -2,16 +2,16 @@
 
 T = {
     "title": "Verilume — 好用的可审计数据修复的超大文件与海量小文件编辑器",
-    "description": "Verilume 是基于 BigText 构建的本地优先桌面编辑器与可脚本化 CLI：好用地编辑 1–50 GB 超大文件、日常文本与海量小文件工作区，并内置可审计数据修复、审计台账、日志取证与面向 AI 代理的只读 MCP 网关。",
+    "description": "Verilume 是本地优先的桌面编辑器与可脚本化 CLI：好用地编辑 1–50 GB 超大文件、日常文本与海量小文件工作区，并内置可审计数据修复、审计台账、日志取证与面向 AI 代理的只读 MCP 网关。",
     "og_title": "Verilume — 好用的可审计数据修复的超大文件与海量小文件编辑器",
     "skip": "跳到正文",
     "nav": ["工作流", "引擎", "开始使用", "常见问题"],
     "h1": "好用的可审计数据修复的超大文件与海量小文件编辑器。",
-    "sub": "Verilume 基于 BigText 的超大文件引擎，既为 1–50 GB 超大文件与日常文本、Markdown、JSON、CSV 和代码而设计，也提供面向海量小文件文件夹的 Workspace / Corpus 能力：持久清单、并行语料搜索、统计与多文件操作。内置按记录键修复、审计台账、日志取证与受限 MCP 网关。免费开源，支持 Windows、Linux 和 macOS。",
+    "sub": "Verilume 是一款好用的大文件、日常文本、Markdown、JSON、CSV、代码与海量小文件编辑器：提供持久化 Workspace / Corpus 清单、并行语料搜索、统计与多文件操作，并内置按记录键修复、审计台账、日志取证与受限 MCP 网关。免费开源，支持 Windows、Linux 和 macOS。",
     "lead": "Verilume 是一个面向本地文件的完整编辑器与可审计数据工作台：10–50 GB 大文件流畅打开，小文件即时响应，并提供持久工作区清单、受控并行语料搜索、递归查找/替换、文件夹比较、重复文件查找与批量重命名。内置按记录键可审计修复、追加式审计台账、结构漂移检查、日志调查案例，以及带脱敏的只读 MCP 网关。除非你主动发起，文件始终留在本机。",
     "cta": "开始使用",
     "cta2": "GitHub 上的源代码",
-    "note": "社区版 · MIT · Windows · Linux · macOS · Rust · 基于 BigText 构建并致谢",
+    "note": "社区版 · MIT · Windows · Linux · macOS · Rust · 基于开源 BigText 基座并致谢",
     "demo_alt": "Verilume 立即打开 50 GB 日志，跳转到末尾和中间，用正则表达式搜索并跟随持续增长的日志。",
     "stats": [
         ("50 GB", "无需载入内存即可打开文件"),
@@ -59,7 +59,7 @@ T = {
         ],
         [
             "日志取证与调查案例",
-            "跟随增长日志、按时间跳转、比较两个时间段、归组消息模式、解析追踪，并把证据收集到 .bigtext-case，导出 Markdown 事故报告。"
+            "跟随增长日志、按时间跳转、比较两个时间段、归组消息模式、解析追踪，并把证据收集到 .verilume-case，导出 Markdown 事故报告。"
         ],
         [
             "有边界的 AI 代理网关",
@@ -113,8 +113,7 @@ T = {
          "才能写入新文件。"),
     ],
     "perf_h2": "性能基线",
-    "perf_intro": "Verilume 继承的流式引擎在 Windows 11 上、系统缓存包含 1–50 GB 文件时基于 BigText 0.14.0 "
-    "测得以下数据；Verilume 专属基准正在准备中。方法与原始报告见：",
+    "perf_intro": "Verilume 的流式引擎继承了 BigText 0.14.0 基座的测量基线（Windows 11、系统缓存中的 1–50 GB 文件）；Verilume 专属基准正在准备中。方法与原始报告：",
     "perf_cols": ("任务", "结果"),
     "perf": [
         ("打开 1–50 GB 文件 → 首屏", "22–26 ms 绘制完成，约 0.1 s 显示在屏幕上"),
@@ -127,8 +126,7 @@ T = {
     "dl_h2": "获取 Verilume",
     "dl_intro": "社区版采用 MIT 许可证，免费开源。无需账号，没有遥测。目前尚未发布 Verilume 二进制版本，请在"
     "下方从源码构建。",
-    "dl_pending": "下方列出计划中的发布文件。上游 BigText 版本仍可在 Erkinbek/bigtext 项目获取；Verilume "
-    "安装程序与包管理器链接将在首次 Verilume 发布时启用。",
+    "dl_pending": "下方列出计划中的 Verilume 发布文件；安装包与包管理器链接将随首个 Verilume 版本启用。在此之前，继承自 BigText 基座的版本仍可在 Erkinbek/bigtext 项目获取。",
     "dl": [
         ("Windows 10 / 11", "计划中的安装程序带资源管理器集成，另有便携 ZIP。未来 build 未签名，SmartScreen "
          "可能提示选择“更多信息 → 仍要运行”。",
@@ -149,14 +147,6 @@ T = {
     "dl_source_text2": "从源代码构建：",
     "faq_h2": "常见问题",
     "faq": [
-        ("Verilume 是 BigText 的分叉吗？",
-         "是的，并心存感谢。由 Erkin Pardayev 及其贡献者创建的 BigText 提供了超大文件引擎、GUI 框架、"
-         "命令框架以及大量编辑器基础能力。Verilume 是拥有自身产品方向的独立分叉；BigText 仍是 "
-         "github.com/Erkinbek/bigtext 上的独立项目。"),
-        ("Verilume 与 BigText 有什么不同？",
-         "Verilume 保留超大文件编辑器与日志查看器作为基础，并新增海量小文件 Workspace / Corpus 能力（持久清单、"
-         "并行搜索与统计）、按记录键修复、支持校验/回滚/重放的追加式台账、结构与形状检查、只读 MCP 网关、调查"
-         "案例、Markdown 报告，以及面向 AI 时代数据质量的路线图。它不是 BigText 改名后的翻版。"),
         ("Verilume 面向谁？",
          "AI 数据与评测团队、数据服务与标注团队、SRE 与事故响应人员、数据工程师、需要管理大量小文件语料的团队，"
          "以及任何需要完整、高速、可处理 10–50 GB 文件编辑器的人。"),
@@ -176,6 +166,8 @@ T = {
         ("现在有二进制版本了吗？",
          "还没有。目前请使用 cargo 从源码构建。安装程序、包管理器渠道和首个 Verilume 版本将在下一步打包中"
          "发布；官方 BigText 二进制仍可从上游项目获取。"),
+        ("Verilume 与 BigText 是什么关系？",
+         "Verilume 是拥有自身方向的独立产品：一套好用的大文件与海量小文件编辑器，加上面向 AI 时代产物的可审计数据修复与本地质量工作。它建立在 Erkin Pardayev 及其贡献者创建的开源 BigText 基座之上，我们真诚致谢。BigText 仍是 github.com/Erkinbek/bigtext 上的独立项目；Verilume 与其没有隶属或官方背书关系。"),
     ],
     "privacy": "隐私与本地边界",
     "privacy_items": [

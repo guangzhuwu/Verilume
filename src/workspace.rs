@@ -106,7 +106,7 @@ fn mtime_secs(md: &fs::Metadata) -> Option<u64> {
 }
 
 fn ours(name: &str) -> bool {
-    name.ends_with(".bigtext.tmp") || name.ends_with(".bak.tmp")
+    name.ends_with(".verilume.tmp") || name.ends_with(".bigtext.tmp") || name.ends_with(".bak.tmp")
 }
 
 /// Writes a manifest for `dir` to `dest` atomically. The walk skips hidden folders unless asked
@@ -871,7 +871,7 @@ mod tests {
         assert_eq!(s2.files, 3);
         assert!(fs::read_dir(root).unwrap().all(|e| {
             let n = e.unwrap().file_name().to_string_lossy().into_owned();
-            !n.ends_with(".bigtext.tmp")
+            !n.ends_with(".verilume.tmp")
         }));
 
         // Hidden folders are included when asked for.

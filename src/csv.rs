@@ -1776,12 +1776,12 @@ mod tests {
         }
     }
 
-    /// `BIGTEXT_CSV_BENCH=FILE cargo test --release --lib bench_csv_scan -- --ignored --nocapture`
+    /// `VERILUME_CSV_BENCH=FILE cargo test --release --lib bench_csv_scan -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn bench_csv_scan() {
         use std::time::Instant;
-        let path = std::env::var("BIGTEXT_CSV_BENCH").expect("BIGTEXT_CSV_BENCH=FILE");
+        let path = crate::env_string("CSV_BENCH").expect("VERILUME_CSV_BENCH=FILE");
         let src = Arc::new(Source::open(std::path::Path::new(&path), OpenMode::Auto).unwrap());
         let codec = Codec::utf8();
         let mut t = TextBuf::new(src.clone(), crate::index::LineIndex::new(src.len()), codec);

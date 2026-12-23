@@ -19,7 +19,7 @@ How it measures (BENCHMARKS.md, "Comparing with other editors"):
 - This does not time the first screen: that needs a screen recording of each editor, and the
   window captures tried for it were not reliable (blank OpenGL windows, half-painted windows).
 - Editors run with settings of their own (VS Code: a new profile folder; Notepad++: its
-  portable folder; Verilume: BIGTEXT_NO_STATE; klogg's settings files are put back after), and
+  portable folder; Verilume: VERILUME_NO_STATE; klogg's settings files are put back after), and
   every process is ended after each run.
 """
 
@@ -179,7 +179,7 @@ def editors(work):
     verilume = ROOT / "target" / "release" / "verilume.exe"
     vs_data, vs_ext = work / "vscode-data", work / "vscode-ext"
     return {
-        "Verilume": (verilume, lambda f: [str(verilume), "--new-window", str(f)], {"BIGTEXT_NO_STATE": "1", "BIGTEXT_RECOVERY_DIR": str(work / "vl-recovery")}, None),
+        "Verilume": (verilume, lambda f: [str(verilume), "--new-window", str(f)], {"VERILUME_NO_STATE": "1", "VERILUME_RECOVERY_DIR": str(work / "vl-recovery")}, None),
         "Notepad++": (npp, lambda f: [str(npp), "-multiInst", "-nosession", "-notabbar", str(f)], {}, None),
         "VS Code": (code, lambda f: [str(code), "--new-window", "--user-data-dir", str(vs_data), "--extensions-dir", str(vs_ext), "--disable-extensions", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", str(f)], {}, str(vs_data)),
         "klogg": (klogg, lambda f: [str(klogg), "-m", str(f)], {}, None),

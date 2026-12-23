@@ -1,7 +1,7 @@
 # Verilume — an easy-to-use editor for huge files and massive small-file collections, with auditable data repair
 
-**A fast, easy-to-use editor for huge files and massive collections of small files, built on BigText — with
-auditable data repair, log forensics and a bounded MCP gateway for AI agents.**
+**A fast, easy-to-use editor for 1–50 GB files and massive collections of small files, with auditable
+data repair, log forensics and a bounded MCP gateway for AI agents.**
 
 [![build](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml/badge.svg)](https://github.com/guangzhuwu/Verilume/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/guangzhuwu/Verilume?sort=semver)](https://github.com/guangzhuwu/Verilume/releases/latest)
@@ -108,7 +108,7 @@ Four principles shape the product:
 | **AI data and evaluation teams** | Validate and repair JSONL training or evaluation corpora | Schema and shape checks, keyed diff and patch, selective repair that preserves unrelated bytes, and a repeatable audit ledger |
 | **Data services and annotation teams** | Audit deliverables before handoff and preserve batch provenance | File-scale inspection, batch-aware repair campaigns, redaction and reviewable Markdown evidence |
 | **Data engineers and analysts** | Open CSV, Parquet, Arrow, SQLite and SQL dumps without a warehouse | Local table views with edit, filter, sort, stats, pivot, join and export; no upload or database restore |
-| **SRE, support and incident response** | Investigate multi-GB logs and share findings safely | Time jumps, gaps and bursts, message patterns, time-range comparison, trace analysis, `.bigtext-case` evidence packs and Markdown incident reports |
+| **SRE, support and incident response** | Investigate multi-GB logs and share findings safely | Time jumps, gaps and bursts, message patterns, time-range comparison, trace analysis, `.verilume-case` evidence packs and Markdown incident reports |
 | **AI and agent users** | Give agents a safe view of large local data | Local read-only MCP over stdio, root confinement, redaction, result limits, no whole-file dumping and no write tools by default |
 
 ## The editor foundation
@@ -181,7 +181,7 @@ scriptable principles.
 - **Persistent manifest:** `verilume-cli workspace index DIR --out corpus.workspace.jsonl` walks the
   folder in deterministic order and records each file's relative path, size and modification time. Hidden
   folders are skipped unless `--hidden`; `--names` and `--except` filter the walk; the cap is 1,000,000
-  files by default (`--max` changes it). The manifest is written atomically, and `.bigtext.tmp` files and
+  files by default (`--max` changes it). The manifest is written atomically, and `.verilume.tmp` files and
   the destination manifest are never indexed.
 - **Bounded parallel search:** `verilume-cli workspace search corpus.workspace.jsonl PATTERN --jobs 8
   --limit 1000` searches the manifest's files with a fixed worker pool and prints results in manifest
@@ -227,7 +227,7 @@ sort, pivot and join — all locally and on files that do not fit comfortably in
 
 Follow growing logs, jump by timestamp, filter by level or regex, plot error histograms, detect silences
 and bursts (`gaps`), group messages into patterns, compare two time ranges, summarize web access logs,
-parse traces, merge logs by time, and assemble evidence with notes and excerpts into a `.bigtext-case`.
+parse traces, merge logs by time, and assemble evidence with notes and excerpts into a `.verilume-case`.
 Export the case as a Markdown incident report. Files accessed over SSH, `https://`, `s3://`, compressed
 archives, containers, Kubernetes and systemd remain local workflows until you choose to share redacted
 findings.
@@ -305,11 +305,11 @@ remain part of the workflow rather than a separate writing-tool bet.
 
 ### Release status
 
-Verilume Community Edition is at **0.26.0** source level and carries the BigText 0.26.0 base.
-**No Verilume binary release has been published yet.** Upstream BigText releases remain available at
-[Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest). Future Verilume files
-will use these names; package-manager channels (Scoop, Homebrew, AUR, crates.io, winget) and the VS Code
-extension are not published yet:
+Verilume Community Edition is at **0.26.0** source level, building on the BigText 0.26.0 foundation.
+**No Verilume binary release has been published yet.** Until then, inherited BigText releases remain
+available at [Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest). Future
+Verilume files use these names; package-manager channels (Scoop, Homebrew, AUR, crates.io, winget) and
+the VS Code extension are not published yet:
 
 | Platform | Planned release files |
 | --- | --- |
@@ -347,7 +347,7 @@ verilume-cli mcp --root ./data
 # Open a huge log, find gaps and collect an incident case
 verilume app.log
 verilume-cli gaps app.log --min 30s
-verilume-cli case incident.bigtext-case add app.log:120 --note "timeout began"
+verilume-cli case incident.verilume-case add app.log:120 --note "timeout began"
 
 # Index a folder of small files, search it in parallel and summarize it
 verilume-cli workspace index ./corpus --out corpus.workspace.jsonl
@@ -411,19 +411,6 @@ Verilume does not transfer information to other networked systems unless you req
 
 ## Frequently asked questions
 
-**Is Verilume just BigText with a new name?** No. Verilume is an independent fork with its own goal: an
-easy-to-use editor for huge files and massive small-file collections, plus auditable data repair and local
-quality work for AI-era artifacts. It keeps BigText's large-file engine and editor foundation, improves the
-editor for huge and everyday files, adds Workspace / Corpus mode for folders with many small files,
-record-keyed repair, ledgers, drift checks, an MCP gateway, log forensics, Markdown review and a product
-roadmap of its own.
-
-**What is BigText's role, and who should be thanked?** BigText, created by **Erkin Pardayev** and its
-contributors, is the foundation of this project: its streaming engine, GUI shell, command framework and
-much of the editor base come from it. We thank them sincerely; BigText remains an independent project at
-[Erkinbek/bigtext](https://github.com/Erkinbek/bigtext), and Verilume is not affiliated with or endorsed
-by it. See [Heritage and thanks](#heritage-and-thanks).
-
 **How does Verilume handle folders with many small files?** Workspace / Corpus mode builds a persistent
 JSON Lines manifest with `workspace index`, searches the manifest's files in parallel with `workspace
 search`, and reports file count, bytes and extension breakdown with `workspace stats`; existing batch tools
@@ -451,8 +438,16 @@ All, sorting, syntax highlighting, diff, hex view, macros and utilities, and is 
 intentionally has no plug-in marketplace; the focus is huge files, data repair and local investigation.
 
 **Are there installers yet?** Not yet. Build from source above for now; release builds are the next
-packaging step. BigText's official downloads remain available upstream at
+packaging step. Until Verilume binaries are published, the inherited BigText releases remain available at
 [Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest).
+
+**What is Verilume's relationship to BigText?** Verilume is an independent product with its own goal: an
+easy-to-use editor for huge files and massive small-file collections, plus auditable data repair and local
+quality work for AI-era artifacts. It builds on the large-file foundation of **BigText**, created by
+**Erkin Pardayev** and its contributors — its streaming engine, GUI shell, command framework and much of
+the editor base. We thank them sincerely; BigText remains an independent project at
+[Erkinbek/bigtext](https://github.com/Erkinbek/bigtext), and Verilume is not affiliated with or endorsed
+by it. See [Heritage and thanks](#heritage-and-thanks).
 
 ## Heritage and thanks
 

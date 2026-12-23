@@ -2,16 +2,16 @@
 
 T = {
     "title": "Verilume — un editor fácil de usar para archivos gigantes y colecciones masivas de archivos pequeños, con reparación auditable de datos",
-    "description": "Verilume es un editor de escritorio local primero y CLI con scripts construido sobre BigText: un editor fácil de usar para archivos de 1–50 GB, texto cotidiano y espacios de trabajo con muchos archivos pequeños, con reparación auditable por clave de registro, libro de auditoría, forense de registros y una pasarela MCP de solo lectura para agentes de IA.",
+    "description": "Verilume es un editor de escritorio local primero y CLI con scripts: un editor fácil de usar para archivos de 1–50 GB, texto cotidiano y espacios de trabajo con muchos archivos pequeños, con reparación auditable por clave de registro, libro de auditoría, forense de registros y una pasarela MCP de solo lectura para agentes de IA.",
     "og_title": "Verilume — un editor fácil de usar para archivos gigantes y colecciones masivas de archivos pequeños con reparación auditable",
     "skip": "Ir al contenido",
     "nav": ["Flujos de trabajo", "Motor", "Empezar", "Preguntas"],
     "h1": "Un editor fácil de usar para archivos gigantes y colecciones masivas de archivos pequeños, con reparación auditable de datos.",
-    "sub": "Verilume parte del motor de archivos gigantes de BigText para archivos de 1–50 GB, texto, Markdown, JSON, CSV y código del día a día, y añade el modo Workspace / Corpus para carpetas con muchos archivos pequeños: un manifiesto persistente, búsqueda paralela de corpus, estadísticas y operaciones con varios archivos. Incluye reparación por clave de registro, libros de auditoría, forense de registros y una pasarela MCP acotada para agentes de IA. Gratis y de código abierto, para Windows, Linux y macOS.",
+    "sub": "Verilume es un editor fácil de usar para archivos de 1–50 GB, texto cotidiano, Markdown, JSON, CSV y código, y para carpetas con muchos archivos pequeños: manifiesto persistente Workspace / Corpus, búsqueda paralela de corpus, estadísticas y operaciones con varios archivos. También incluye reparación por clave de registro, libros de auditoría, forense de registros y una pasarela MCP acotada para agentes de IA. Gratis y de código abierto, para Windows, Linux y macOS.",
     "lead": "Verilume es un editor completo y un banco de trabajo de reparación auditable para archivos locales: los archivos de 10–50 GB siguen respondiendo, los pequeños abren al instante y las herramientas Workspace / Corpus indexan carpetas grandes de archivos pequeños, buscan en paralelo, comparan carpetas, encuentran duplicados y renombran por lotes. Integra reparación auditable por clave de registro, un libro de auditoría solo de adición, comprobaciones de deriva de esquema, casos de investigación de registros y una pasarela MCP de solo lectura redactada para agentes. Tus archivos permanecen en tu equipo salvo que indiques lo contrario.",
     "cta": "Empezar",
     "cta2": "Código fuente en GitHub",
-    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Creado sobre BigText con agradecimiento",
+    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Creado sobre la base abierta de BigText, con agradecimiento",
     "demo_alt": "Verilume abre al instante un archivo de registro de 50 GB, salta al final y al medio, lo busca con "
     "una expresión regular y sigue un registro que crece.",
     "stats": [
@@ -60,7 +60,7 @@ T = {
         ],
         [
             "Forense de registros y casos de investigación",
-            "Sigue registros en crecimiento, salta por tiempo, compara dos intervalos, agrupa patrones de mensajes, analiza trazas y reúne evidencias en un .bigtext-case con un informe de incidente en Markdown."
+            "Sigue registros en crecimiento, salta por tiempo, compara dos intervalos, agrupa patrones de mensajes, analiza trazas y reúne evidencias en un .verilume-case con un informe de incidente en Markdown."
         ],
         [
             "Una pasarela acotada para agentes de IA",
@@ -118,9 +118,7 @@ T = {
          "resultados. Las escrituras se ocultan salvo permiso explícito y se limitan a archivos nuevos."),
     ],
     "perf_h2": "Base de rendimiento",
-    "perf_intro": "Verilume hereda el motor en streaming medido sobre la base de BigText 0.14.0 con archivos de "
-    "1–50 GB en la caché del sistema en Windows 11; los benchmarks específicos de Verilume están en preparación. "
-    "Método e informes originales:",
+    "perf_intro": "El motor en streaming de Verilume hereda una base medida sobre la fundación abierta BigText 0.14.0 (archivos de 1–50 GB en la caché del sistema en Windows 11); los benchmarks propios de Verilume se están preparando. Método e informes:",
     "perf_cols": ("Tarea", "Resultado"),
     "perf": [
         ("Abrir un archivo de 1–50 GB → primera pantalla", "22–26 ms para dibujar; en pantalla en unos 0,1 s"),
@@ -133,9 +131,7 @@ T = {
     "dl_h2": "Obtener Verilume",
     "dl_intro": "La Community Edition es gratuita y de código abierto bajo MIT. Sin cuenta, sin telemetría. Aún no "
     "hay una versión binaria de Verilume; compílalo desde el código fuente abajo.",
-    "dl_pending": "Abajo se listan los archivos de versión previstos. Las versiones oficiales de BigText siguen "
-    "disponibles en el proyecto Erkinbek/bigtext; los instaladores de Verilume y los enlaces de gestores de paquetes "
-    "se habilitarán con la primera versión de Verilume.",
+    "dl_pending": "Abajo se listan los archivos de versión previstos de Verilume; los instaladores y enlaces de gestores de paquetes se activarán con la primera versión de Verilume. Hasta entonces, las versiones de la base abierta BigText siguen disponibles en el proyecto Erkinbek/bigtext.",
     "dl": [
         ("Windows 10 / 11", "Instalador previsto con integración en Explorer y un ZIP portátil. Las futuras "
          "compilaciones de Verilume no estarán firmadas; SmartScreen puede pedir Más información → Ejecutar de todas "
@@ -158,18 +154,6 @@ T = {
     "dl_source_text2": "Compilar desde el código fuente:",
     "faq_h2": "Preguntas frecuentes",
     "faq": [
-        ("¿Verilume es un fork de BigText?",
-         "Sí, con agradecimiento. BigText, creado por Erkin Pardayev y colaboradores, aporta el motor de archivos "
-         "gigantes, la interfaz, el marco de comandos y gran parte de la base del editor. Verilume es un fork "
-         "independiente con su propia dirección de producto; BigText sigue siendo un proyecto separado en "
-         "github.com/Erkinbek/bigtext."),
-        ("¿En qué se diferencia Verilume de BigText?",
-         "Verilume conserva el editor de archivos gigantes y el visor de registros como base y añade el modo "
-         "Workspace / Corpus para muchos archivos pequeños (manifiesto persistente, búsqueda paralela y "
-         "estadísticas), reparación por clave de registro, un libro solo de adición con verificar/revertir/reproducir, "
-         "comprobaciones de esquema y forma, una pasarela MCP de solo lectura, casos de investigación, informes "
-         "Markdown y una hoja de ruta centrada en la calidad de datos de la era de la IA. No es una copia "
-         "renombrada de BigText."),
         ("¿Para quién es Verilume?",
          "Equipos de datos y evaluación de IA, equipos de servicios de datos y anotación, SRE y respuesta a "
          "incidentes, ingenieros de datos, equipos que gestionan grandes colecciones de archivos pequeños y "
@@ -196,6 +180,8 @@ T = {
          "Todavía no. Compila desde el código fuente con cargo por ahora. Los instaladores, canales de gestores de "
          "paquetes y la primera versión de Verilume se publicarán en el siguiente paso de empaquetado; los binarios "
          "oficiales de BigText siguen disponibles en el proyecto original."),
+        ("¿Qué relación tiene Verilume con BigText?",
+         "Verilume es un producto independiente con su propia dirección: un editor fácil de usar para archivos gigantes y colecciones masivas de archivos pequeños, además de reparación de datos auditable y trabajo local de calidad para artefactos de la era de la IA. Se construye sobre la base abierta BigText, creada por Erkin Pardayev y colaboradores, a quienes agradecemos sinceramente. BigText sigue siendo un proyecto separado en github.com/Erkinbek/bigtext; Verilume no está afiliado ni respaldado por él."),
     ],
     "privacy": "Privacidad y límites locales",
     "privacy_items": [

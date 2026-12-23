@@ -88,7 +88,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         side has no data.
   case CASE [show | check [--relocate] | report [-o OUT] |
           add FILE:LINE [--lines N] [--note TEXT] [--title TEXT]]
-        An investigation case (.bigtext-case; File -> Investigation case in
+        An investigation case (.verilume-case; older .bigtext-case files still open; File -> Investigation case in
         the app): show (the default) lists its sources and evidence; check
         reads each source again (a file, a web or S3 address, SSH) and says
         which evidence is no longer where it was taken, exit code 1 when any
@@ -275,7 +275,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         relative path, size and modification time. Hidden folders are left out
         unless --hidden; --names and --except use the same masks as grep -r.
         Up to --max files are indexed (1,000,000 by default), and the run says
-        when the cap was reached. The manifest is written atomically and .bigtext.tmp
+        when the cap was reached. The manifest is written atomically and .verilume.tmp
         files are never indexed.
   workspace search INDEX PATTERN [-i] [-w] [-E] [--names LIST]
           [--except LIST] [--jobs N] [--limit N] [--max-file SIZE] [--json]
@@ -702,7 +702,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         it; --json the answer, the steps and the tokens as JSON. It never
         changes the file. --provider anthropic|openai|ollama|… and --model,
         --url override the settings; the key comes from the provider's
-        environment variable (ANTHROPIC_API_KEY, …, BIGTEXT_AI_KEY) or the
+        environment variable (ANTHROPIC_API_KEY, …, VERILUME_AI_KEY) or the
         system keychain. --workspace names the workspace for an Anthropic
         organization key that is not scoped to one (or ANTHROPIC_WORKSPACE_ID).
         Exit code 2 when the provider fails.
@@ -10571,7 +10571,7 @@ mod tests {
             (st["lines"].as_u64(), st["crlf"].as_u64()),
             (Some(3), Some(3))
         );
-        let no_saved = file(&d, "state.txt", b"# BigText session state\nfont_size=14\n");
+        let no_saved = file(&d, "state.txt", b"# Verilume session state\nfont_size=14\n");
         let e: serde_json::Value = serde_json::from_str(
             run_args(&[
                 "count",
@@ -10983,7 +10983,7 @@ mod tests {
         let state = file(
             &d,
             "state.txt",
-            b"# BigText session state\r\nfont_size=14\r\n",
+            b"# Verilume session state\r\nfont_size=14\r\n",
         );
         assert_eq!(
             run_args(&["saved", "--settings", &state]),
@@ -11004,7 +11004,7 @@ mod tests {
             // A saved session is not the settings either.
             (
                 "work.session",
-                b"# BigText session\ntab=0|0|0||a.log\npinned=0\n",
+                b"# Verilume session\ntab=0|0|0||a.log\npinned=0\n",
             ),
             ("empty.txt", b""),
         ] {
@@ -11054,7 +11054,7 @@ mod tests {
         let exported = file(
             &d,
             "my.settings",
-            b"\xEF\xBB\xBF# BigText settings\nfont=Caf\xE9\nsaved=Errors|i|0||error\n",
+            b"\xEF\xBB\xBF# Verilume settings\nfont=Caf\xE9\nsaved=Errors|i|0||error\n",
         );
         assert_eq!(
             run_args(&["saved", "--settings", &exported]),
@@ -16604,7 +16604,7 @@ mod tests {
         );
         let case = d
             .path()
-            .join("c.bigtext-case")
+            .join("c.verilume-case")
             .to_string_lossy()
             .into_owned();
         let at = |n: u32| format!("{log}:{n}");

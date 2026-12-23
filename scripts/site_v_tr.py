@@ -2,16 +2,16 @@
 
 T = {
     "title": "Verilume — dev dosyalar ve çok sayıda küçük dosya koleksiyonları için kullanımı kolay bir düzenleyici, denetlenebilir veri onarımıyla",
-    "description": "Verilume, BigText üzerine kurulmuş yerel öncelikli bir masaüstü düzenleyici ve betiklenebilir CLI'dır: 1–50 GB dosyalar, günlük metinler ve çok sayıda küçük dosya içeren çalışma alanları için kullanımı kolay bir düzenleyici; kayıt anahtarıyla denetlenebilir onarım, denetim defteri, günlük adli incelemesi ve yapay zekâ aracıları için salt okunur MCP geçidi eklidir.",
+    "description": "Verilume, yerel öncelikli bir masaüstü düzenleyici ve betiklenebilir CLI'dır: 1–50 GB dosyalar, günlük metinler ve çok sayıda küçük dosya içeren çalışma alanları için kullanımı kolay bir düzenleyici; kayıt anahtarıyla denetlenebilir onarım, denetim defteri, günlük adli incelemesi ve yapay zekâ aracıları için salt okunur MCP geçidi içerir.",
     "og_title": "Verilume — dev dosyalar ve çok sayıda küçük dosya koleksiyonları için kullanımı kolay bir düzenleyici ve denetlenebilir onarım",
     "skip": "İçeriğe geç",
     "nav": ["İş akışları", "Motor", "Başlangıç", "Sorular"],
     "h1": "Dev dosyalar ve çok sayıda küçük dosya koleksiyonları için kullanımı kolay, denetlenebilir veri onarımlı bir düzenleyici.",
-    "sub": "Verilume, BigText'in dev dosya motorunu 1–50 GB dosyalar, günlük metin, Markdown, JSON, CSV ve kod için geliştirir ve çok sayıda küçük dosya içeren klasörler için Workspace / Corpus modunu ekler: kalıcı bir manifest, paralel derlem araması, istatistikler ve çok dosyalı işlemler. Kayıt anahtarıyla onarım, denetim defterleri, günlük adli incelemesi ve yapay zekâ aracıları için sınırlı MCP geçidi içerir. Windows, Linux ve macOS için ücretsiz ve açık kaynak.",
+    "sub": "Verilume; 1–50 GB dosyalar, günlük metin, Markdown, JSON, CSV, kod ve çok sayıda küçük dosya içeren klasörler için kullanımı kolay bir düzenleyicidir: kalıcı Workspace / Corpus manifesti, paralel derlem araması, istatistikler ve çok dosyalı işlemler sunar. Ayrıca kayıt anahtarıyla onarım, denetim defterleri, günlük adli incelemesi ve yapay zekâ aracıları için sınırlı MCP geçidi içerir. Windows, Linux ve macOS için ücretsiz ve açık kaynak.",
     "lead": "Verilume yerel dosyalar için eksiksiz bir düzenleyici ve denetlenebilir veri onarımı tezgâhıdır: 10–50 GB dosyalar akıcı kalır, küçük dosyalar anında açılır ve Workspace / Corpus araçları çok sayıda küçük dosya içeren büyük klasörleri dizinler, paralel arar, klasörleri karşılaştırır, yinelenenleri bulur ve toplu adlandırır. Kayıt anahtarıyla denetlenebilir onarım, yalnızca ekleme yapan denetim defteri, şema kayması kontrolleri, günlük inceleme vakaları ve aracılar için redakte edilmiş salt okunur MCP geçidi içerir. Siz istemedikçe dosyalarınız makinenizde kalır.",
     "cta": "Başlayın",
     "cta2": "GitHub'da kaynak kodu",
-    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · BigText üzerine teşekkürle kuruldu",
+    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Açık BigText temeli üzerine teşekkürle kuruldu",
     "demo_alt": "Verilume 50 GB'lık bir günlük dosyasını anında açar, sonuna ve ortasına atlar, düzenli ifadeyle "
     "arar ve büyüyen bir günlüğü izler.",
     "stats": [
@@ -60,7 +60,7 @@ T = {
         ],
         [
             "Günlük adli incelemesi ve araştırma vakaları",
-            "Büyüyen günlükleri izleyin, zamana göre atlayın, iki aralığı karşılaştırın, ileti kalıplarını gruplayın, izleri çözümleyin ve kanıtları bir .bigtext-case içinde toplayıp Markdown olay raporu dışa aktarın."
+            "Büyüyen günlükleri izleyin, zamana göre atlayın, iki aralığı karşılaştırın, ileti kalıplarını gruplayın, izleri çözümleyin ve kanıtları bir .verilume-case içinde toplayıp Markdown olay raporu dışa aktarın."
         ],
         [
             "YZ aracıları için sınırlı bir geçit",
@@ -117,8 +117,7 @@ T = {
          "Yazma işlemleri açıkça izin verilmedikçe gizlenir ve yeni dosyalarla sınırlıdır."),
     ],
     "perf_h2": "Performans temeli",
-    "perf_intro": "Verilume, BigText 0.14.0 temelinde Windows 11'de işletim sistemi önbelleğindeki 1–50 GB "
-    "dosyalarla ölçülen akış motorunu devralır; Verilume'a özel kıyaslamalar hazırlanmaktadır. Yöntem ve raporlar:",
+    "perf_intro": "Verilume'un akış motoru, açık BigText 0.14.0 temelinde ölçülen bir basamağı devralır (Windows 11'de işletim sistemi önbelleğindeki 1–50 GB dosyalar); Verilume'a özel kıyaslamalar hazırlanıyor. Yöntem ve raporlar:",
     "perf_cols": ("Görev", "Sonuç"),
     "perf": [
         ("1–50 GB dosya açma → ilk ekran", "çizim 22–26 ms; yaklaşık 0,1 sn'de ekranda"),
@@ -131,9 +130,7 @@ T = {
     "dl_h2": "Verilume'u edinin",
     "dl_intro": "Community Edition ücretsizdir ve MIT açık kaynaklıdır. Hesap yok, telemetri yok. Henüz bir Verilume "
     "ikili sürümü yok; aşağıdan kaynak koddan derleyin.",
-    "dl_pending": "Aşağıda planlanan sürüm dosyaları listelenmiştir. BigText'in resmî sürümleri Erkinbek/bigtext "
-    "projesinde mevcuttur; Verilume kurulum dosyaları ve paket yöneticisi bağlantıları ilk Verilume sürümüyle "
-    "açılacaktır.",
+    "dl_pending": "Aşağıda planlanan Verilume sürüm dosyaları listelenmiştir; yükleyiciler ve paket yöneticisi bağlantıları ilk Verilume sürümüyle açılacaktır. O zamana kadar açık BigText temelinin sürümleri Erkinbek/bigtext projesinde erişilebilir durumdadır.",
     "dl": [
         ("Windows 10 / 11", "Explorer entegrasyonlu planlanan kurulum dosyası ve taşınabilir ZIP. Gelecekteki "
          "Verilume derlemeleri imzasız olacak; SmartScreen Daha fazla bilgi → Yine de çalıştır isteyebilir.",
@@ -155,16 +152,6 @@ T = {
     "dl_source_text2": "Kaynak koddan derleme:",
     "faq_h2": "Sık sorulan sorular",
     "faq": [
-        ("Verilume BigText'in bir çatalı mı?",
-         "Evet, teşekkürle. Erkin Pardayev ve katkıcıların yarattığı BigText; dev dosya motorunu, GUI kabuğunu, komut "
-         "çerçevesini ve düzenleyici temelinin büyük kısmını sağlar. Verilume kendi ürün yönüne sahip bağımsız bir "
-         "çataldır; BigText github.com/Erkinbek/bigtext altında ayrı bir proje olarak kalır."),
-        ("Verilume BigText'ten nasıl farklı?",
-         "Verilume dev dosya düzenleyicisini ve günlük görüntüleyicisini temel olarak korur; çok sayıda küçük dosya "
-         "için Workspace / Corpus modu (kalıcı manifest, paralel arama ve istatistikler), kayıt anahtarıyla onarım, "
-         "doğrula/geri al/yeniden oynat destekli yalnızca ekleme defteri, şema ve biçim kontrolleri, salt okunur MCP "
-         "geçidi, inceleme vakaları, Markdown raporları ve YZ çağı veri kalitesine yönelik bir yol haritası ekler. "
-         "BigText'in adı değiştirilmiş bir kopyası değildir."),
         ("Verilume kimler için?",
          "YZ veri ve değerlendirme ekipleri, veri hizmetleri ve etiketleme ekipleri, SRE ve olay müdahale uzmanları, "
          "veri mühendisleri, büyük küçük dosya koleksiyonlarını yöneten ekipler ve 10–50 GB dosyalar için tam ve hızlı "
@@ -189,6 +176,8 @@ T = {
          "Henüz değil. Şimdilik cargo ile kaynak koddan derleyin. Kurulum dosyaları, paket yöneticisi kanalları ve ilk "
          "Verilume sürümü sonraki paketleme adımında yayımlanacak; BigText'in resmî ikili dosyaları üst projede "
          "mevcut."),
+        ("Verilume ile BigText arasındaki ilişki nedir?",
+         "Verilume, kendi yönüne sahip bağımsız bir üründür: devasa dosyalar ve çok sayıda küçük dosya koleksiyonu için kullanımı kolay bir düzenleyici, ayrıca yapay zekâ çağı yapıtları için denetlenebilir veri onarımı ve yerel kalite çalışmaları. Erkin Pardayev ve katkıcıların oluşturduğu açık BigText temeli üzerine kuruludur; onlara içtenlikle teşekkür ederiz. BigText, github.com/Erkinbek/bigtext adresinde ayrı bir proje olarak kalır; Verilume onunla ilişkili değildir ve onun tarafından onaylanmamıştır."),
     ],
     "privacy": "Gizlilik ve yerel sınırlar",
     "privacy_items": [

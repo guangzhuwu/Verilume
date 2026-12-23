@@ -1591,11 +1591,7 @@ impl VerilumeApp {
 
     pub fn open_path(&mut self, path: PathBuf) {
         // An investigation case opens in its window, not as text.
-        if path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case(verilume::case::EXTENSION))
-            && path.is_file()
-        {
+        if verilume::case::has_extension(&path) && path.is_file() {
             return self.open_case_file(path);
         }
         let canon = std::path::absolute(&path).unwrap_or(path);
@@ -3234,7 +3230,7 @@ fn about_contents(ui: &mut egui::Ui) {
             "Version {v}",
             &[("v", env!("CARGO_PKG_VERSION"))],
         ));
-        ui.label(i18n::tr("A fast, non-freezing large-file text editor."));
+        ui.label(i18n::tr("An easy-to-use editor for huge files and massive small-file collections, with auditable data repair."));
     });
     ui.separator();
     egui::Grid::new("author")

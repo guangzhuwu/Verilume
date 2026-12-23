@@ -299,7 +299,7 @@ impl VerilumeApp {
                     ui.label(RichText::new("Verilume").size(26.0).strong());
                     ui.weak(Version::current().to_string());
                 });
-                ui.label(tr("A text editor for huge files: it opens 1–50+ GB without loading them into memory."));
+                ui.label(tr("An easy-to-use editor for huge files and massive small-file collections, with auditable data repair."));
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
                     for c in [Cmd::Open, Cmd::OpenFolder, Cmd::OpenRemote, Cmd::CompareTexts] {

@@ -2,16 +2,16 @@
 
 T = {
     "title": "Verilume — an easy-to-use editor for huge files and massive small-file collections, with auditable data repair",
-    "description": "Verilume is a local-first desktop editor and scriptable CLI built on BigText: an easy-to-use editor for 1–50 GB files, everyday text, and workspaces of many small files, with auditable record-keyed data repair, an audit ledger, log forensics, and a read-only MCP gateway for AI agents.",
+    "description": "Verilume is a local-first desktop editor and scriptable CLI: an easy-to-use editor for 1–50 GB files, everyday text, and workspaces of many small files, with auditable record-keyed data repair, an audit ledger, log forensics, and a read-only MCP gateway for AI agents.",
     "og_title": "Verilume — an easy-to-use huge-file and small-file-corpus editor with auditable data repair",
     "skip": "Skip to content",
     "nav": ["Workflows", "Engine", "Get started", "FAQ"],
     "h1": "An easy-to-use editor for huge files and massive small-file collections, with auditable data repair.",
-    "sub": "Verilume builds on BigText's large-file engine for 1–50 GB files, everyday text, Markdown, JSON, CSV and code, and adds Workspace / Corpus mode for folders of many small files: a persistent manifest, parallel corpus search, stats and multi-file operations. It includes record-keyed repair, audit ledgers, log forensics and a bounded MCP gateway for AI agents. Free and open source, for Windows, Linux and macOS.",
+    "sub": "Verilume is an easy-to-use editor for 1–50 GB files, everyday text, Markdown, JSON, CSV and code, and for folders of many small files: a persistent Workspace / Corpus manifest, parallel corpus search, stats and multi-file operations. It also brings record-keyed repair, audit ledgers, log forensics and a bounded MCP gateway for AI agents. Free and open source, for Windows, Linux and macOS.",
     "lead": "Verilume is a complete editor and auditable data workbench for local files: 10–50 GB files stay responsive, small files open instantly, and Workspace / Corpus tools index large folders of small files, search them in parallel, compare folders, find duplicates and rename in batches. Built in are record-keyed auditable repair, an append-only audit ledger, schema drift checks, log investigation cases, and a redacted read-only MCP gateway for agents. Your files stay on your machine unless you ask otherwise.",
     "cta": "Get started",
     "cta2": "Source on GitHub",
-    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Built on BigText with thanks",
+    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · Built on the open-source BigText foundation, with thanks",
     "demo_alt": "Verilume opens a 50 GB log file at once, jumps to its end and middle, searches it with a "
     "regular expression and follows a growing log.",
     "stats": [
@@ -60,7 +60,7 @@ T = {
         ],
         [
             "Log forensics and investigation cases",
-            "Follow growing logs, jump by time, compare two ranges, cluster message patterns, parse traces and collect evidence in a .bigtext-case with a Markdown incident report."
+            "Follow growing logs, jump by time, compare two ranges, cluster message patterns, parse traces and collect evidence in a .verilume-case with a Markdown incident report."
         ],
         [
             "A bounded gateway for AI agents",
@@ -117,9 +117,7 @@ T = {
          "result caps. Writes are hidden unless explicitly allowed and limited to new files."),
     ],
     "perf_h2": "Performance baseline",
-    "perf_intro": "Verilume inherits the streaming engine measured on the BigText 0.14.0 base with "
-    "1–50 GB files in the OS cache on Windows 11; Verilume-specific benchmarks are being prepared. "
-    "Method and raw reports:",
+    "perf_intro": "Verilume's streaming engine inherits a measured baseline from the BigText 0.14.0 foundation (1–50 GB files in the OS cache on Windows 11); Verilume-specific benchmarks are being prepared. Method and raw reports:",
     "perf_cols": ("Task", "Result"),
     "perf": [
         ("Open a 1–50 GB file → first screen", "22–26 ms to draw; on screen in about 0.1 s"),
@@ -132,9 +130,7 @@ T = {
     "dl_h2": "Get Verilume",
     "dl_intro": "The Community Edition is free and open source under MIT. No account, no telemetry. There "
     "is no Verilume binary release yet; build from source below.",
-    "dl_pending": "Planned release files are listed below. Upstream BigText releases remain available at "
-    "the Erkinbek/bigtext project; Verilume installers and package-manager links will unlock with the "
-    "first Verilume release.",
+    "dl_pending": "Planned Verilume release files are listed below; installers and package-manager links will unlock with the first Verilume release. Until then, releases of the inherited BigText foundation remain available at the Erkinbek/bigtext project.",
     "dl": [
         ("Windows 10 / 11", "Planned installer with Explorer integration and a portable ZIP. Future "
          "Verilume builds will be unsigned; SmartScreen may ask for More info → Run anyway.",
@@ -156,16 +152,6 @@ T = {
     "dl_source_text2": "Build from source:",
     "faq_h2": "Frequently asked questions",
     "faq": [
-        ("Is Verilume a fork of BigText?",
-         "Yes, with gratitude. BigText, created by Erkin Pardayev and contributors, provides the "
-         "large-file engine, GUI shell, command framework and much of the editor foundation. Verilume is "
-         "an independent fork with its own product direction; BigText remains a separate project at "
-         "github.com/Erkinbek/bigtext."),
-        ("How is Verilume different from BigText?",
-         "Verilume keeps the large-file editor and log viewer as its base and adds Workspace / Corpus mode for "
-         "many small files (persistent manifest, parallel search and stats), record-keyed repair, an append-only "
-         "ledger with verify/revert/replay, schema and shape checks, a read-only MCP gateway, investigation cases, "
-         "Markdown reporting and a roadmap aimed at AI-era data quality. It is not a renamed copy of BigText."),
         ("Who is Verilume for?",
          "AI data and evaluation teams, data services and annotation teams, SRE and incident responders, data "
          "engineers, teams managing large collections of small files, and anyone who needs a full, fast editor for "
@@ -191,6 +177,8 @@ T = {
          "Not yet. Build from source with cargo for now. Installers, package-manager channels and the "
          "first Verilume release will be published as the next packaging step; official BigText binaries "
          "remain available from the upstream project."),
+        ("What is Verilume's relationship to BigText?",
+         "Verilume is an independent product with its own direction: an easy-to-use editor for huge files and massive small-file collections, plus auditable data repair and local quality work for AI-era artifacts. It builds on the open-source BigText foundation created by Erkin Pardayev and contributors, and we thank them sincerely. BigText remains a separate project at github.com/Erkinbek/bigtext; Verilume is not affiliated with or endorsed by it."),
     ],
     "privacy": "Privacy and local boundaries",
     "privacy_items": [

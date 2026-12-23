@@ -2,16 +2,16 @@
 
 T = {
     "title": "Verilume — ulkan fayllar va ko'p sonli kichik fayllar uchun qulay muharrir, isbotlanadigan ma'lumot tuzatish bilan",
-    "description": "Verilume — BigText asosida qurilgan mahalliy ish stoli muharriri va skript CLI: 1–50 GB fayllar, kundalik matn va ko'p sonli kichik fayllar ish maydonlari uchun qulay muharrir; kalit bo'yicha isbotlanadigan tuzatish, audit jurnali, log forensikasi va AI agentlari uchun faqat o'qish MCP shlyuzi bilan.",
+    "description": "Verilume — mahalliy ish stoli muharriri va skript CLI: 1–50 GB fayllar, kundalik matn va ko'p sonli kichik fayllar ish maydonlarini qulay tahrirlaydi; kalit bo'yicha isbotlanadigan tuzatish, audit jurnali, log forensikasi va AI agentlari uchun faqat o'qish MCP shlyuzi bilan.",
     "og_title": "Verilume — ulkan fayllar va ko'p sonli kichik fayllar uchun qulay muharrir, isbotlanadigan tuzatish bilan",
     "skip": "Asosiy mazmunga o'tish",
     "nav": ["Ish jarayonlari", "Dvigatel", "Boshlash", "Savollar"],
     "h1": "Ulkan fayllar va ko'p sonli kichik fayllar uchun qulay, isbotlanadigan ma'lumot tuzatishli muharrir.",
-    "sub": "Verilume BigText'ning ulkan fayl dvigatelini 1–50 GB fayllar, kundalik matn, Markdown, JSON, CSV va kod uchun rivojlantiradi va ko'p sonli kichik fayllar papkalari uchun Workspace / Corpus rejimini qo'shadi: doimiy manifest, parallel korpus qidiruvi, statistika va ko'p faylli amallar. Kalit bo'yicha tuzatish, audit jurnallari, log forensikasi va AI agentlari uchun chegaralangan MCP shlyuzi o'z ichiga oladi. Bepul va ochiq kodli, Windows, Linux va macOS uchun.",
+    "sub": "Verilume 1–50 GB fayllar, kundalik matn, Markdown, JSON, CSV, kod va ko'p sonli kichik fayllar papkalari uchun qulay muharrir: doimiy Workspace / Corpus manifesti, parallel korpus qidiruvi, statistika va ko'p faylli amallar. Shuningdek kalit bo'yicha tuzatish, audit jurnallari, log forensikasi va chegaralangan MCP shlyuzini o'z ichiga oladi. Bepul va ochiq kodli, Windows, Linux va macOS uchun.",
     "lead": "Verilume mahalliy fayllar uchun to'liq muharrir va isbotlanadigan ma'lumot tuzatish ish stolidir: 10–50 GB fayllar silliq qoladi, kichik fayllar darhol ochiladi, Workspace / Corpus vositalari esa kichik fayllar solingan katta papkalarni indekslaydi, parallel qidiradi, papkalarni solishtiradi, dublikatlarni topadi va to'plamda nomlaydi. Ichida kalit bo'yicha isbotlanadigan tuzatish, faqat qo'shiladigan audit jurnali, sxema siljishi tekshiruvlari, log tekshiruv ishlari va agentlar uchun tozalangan faqat o'qish MCP shlyuzi bor. Siz aytmasangiz, fayllar kompyuteringizda qoladi.",
     "cta": "Boshlash",
     "cta2": "GitHub'da manba kodi",
-    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · BigText asosida, minnatdorchilik bilan",
+    "note": "Community Edition · MIT · Windows · Linux · macOS · Rust · ochiq BigText asosida, minnatdorchilik bilan",
     "demo_alt": "Verilume 50 GB log faylini darhol ochadi, oxiri va o'rtasiga sakraydi, muntazam ifoda bilan "
     "qidiradi va o'sib borayotgan logni kuzatib boradi.",
     "stats": [
@@ -60,7 +60,7 @@ T = {
         ],
         [
             "Log forensikasi va tekshiruv ishlari",
-            "O'sayotgan loglarni kuzating, vaqt bo'yicha sakrang, oraliqlarni solishtiring, xabar andozalarini guruhlang, izlarni tahlil qiling va dalillarni .bigtext-case fayliga yig'ib, Markdown hodisa hisobotini eksport qiling."
+            "O'sayotgan loglarni kuzating, vaqt bo'yicha sakrang, oraliqlarni solishtiring, xabar andozalarini guruhlang, izlarni tahlil qiling va dalillarni .verilume-case fayliga yig'ib, Markdown hodisa hisobotini eksport qiling."
         ],
         [
             "AI agentlari uchun chegaralangan shlyuz",
@@ -118,8 +118,7 @@ T = {
          "limitiga ega. Yozish aniq ruxsat berilmaguncha yashirin va yangi fayllar bilan cheklangan."),
     ],
     "perf_h2": "Samaradorlik bazasi",
-    "perf_intro": "Verilume BigText 0.14.0 asosida Windows 11'da OS keshidagi 1–50 GB fayllar bilan o'lchangan "
-    "oqimli dvigatelni meros qilib oladi; Verilume uchun maxsus benchmarklar tayyorlanmoqda. Usul va hisobotlar:",
+    "perf_intro": "Verilume oqim dvigateli ochiq BigText 0.14.0 asosida o'lchangan bazani meros qilib oladi (Windows 11'da OS keshidagi 1–50 GB fayllar); Verilume uchun maxsus benchmarklar tayyorlanmoqda. Usul va hisobotlar:",
     "perf_cols": ("Vazifa", "Natija"),
     "perf": [
         ("1–50 GB faylni ochish → birinchi ekran", "chizish 22–26 ms; ekranda taxminan 0.1 s"),
@@ -132,9 +131,7 @@ T = {
     "dl_h2": "Verilume'ni olish",
     "dl_intro": "Community Edition bepul va MIT ochiq kodli. Akkaunt yo'q, telemetriya yo'q. Hozircha Verilume "
     "binar relizi yo'q; quyida manba koddan yig'ing.",
-    "dl_pending": "Quyida rejalashtirilgan reliz fayllari keltirilgan. BigText'ning rasmiy relizlari "
-    "Erkinbek/bigtext loyihasida mavjud; Verilume o'rnatuvchilari va paket menejeri havolalari birinchi Verilume "
-    "relizida ochiladi.",
+    "dl_pending": "Quyida rejalashtirilgan Verilume reliz fayllari keltirilgan; o'rnatuvchilar va paket menejeri havolalari birinchi Verilume relizi bilan ochiladi. Ungacha ochiq BigText asosining relizlari Erkinbek/bigtext loyihasida mavjud.",
     "dl": [
         ("Windows 10 / 11", "Explorer integratsiyasi bilan rejalashtirilgan o'rnatuvchi va ko'chma ZIP. Bo'lajak "
          "Verilume buildlari imzolanmagan; SmartScreen “More info → Run anyway” ni so'rashi mumkin.",
@@ -156,16 +153,6 @@ T = {
     "dl_source_text2": "Manba koddan yig'ish:",
     "faq_h2": "Ko'p beriladigan savollar",
     "faq": [
-        ("Verilume BigText forki mi?",
-         "Ha, minnatdorchilik bilan. Erkin Pardayev va hissadorlar yaratgan BigText ulkan fayl dvigateli, GUI "
-         "qobig'i, buyruqlar karkasi va muharrir asosining katta qismini beradi. Verilume o'z mahsulot yo'nalishiga "
-         "ega mustaqil fork; BigText github.com/Erkinbek/bigtext da alohida loyiha sifatida qoladi."),
-        ("Verilume BigText'dan qanday farq qiladi?",
-         "Verilume ulkan fayl muharriri va log ko'rishni asos sifatida saqlaydi va ko'p sonli kichik fayllar uchun "
-         "Workspace / Corpus rejimi (doimiy manifest, parallel qidiruv va statistika), kalit bo'yicha tuzatish, "
-         "tekshirish/qaytarish/qayta ijro etish bilan faqat qo'shiladigan jurnal, sxema va shakl tekshiruvlari, "
-         "faqat o'qish MCP shlyuzi, tekshiruv ishlari, Markdown hisobotlari hamda AI davri ma'lumot sifatiga "
-         "qaratilgan roadmap qo'shadi. Bu BigText'ning nomi o'zgartirilgan nusxasi emas."),
         ("Verilume kimlar uchun?",
          "AI ma'lumot va baholash jamoalari, ma'lumot xizmatlari va belgilash jamoalari, SRE va hodisa javobi "
          "mutaxassislari, ma'lumot muhandislari, ko'p sonli kichik fayllar jamoalari hamda 10–50 GB fayllar uchun "
@@ -191,6 +178,8 @@ T = {
          "Hozircha yo'q. Hozir cargo bilan manba koddan yig'ing. O'rnatuvchilar, paket menejeri kanallari va "
          "birinchi Verilume relizi keyingi paketlash bosqichida chiqariladi; BigText'ning rasmiy binarlari yuqori "
          "loyihada mavjud."),
+        ("Verilume va BigText qanday bog'liq?",
+         "Verilume o'z yo'nalishiga ega mustaqil mahsulot: ulkan fayllar va ko'p sonli kichik fayllar uchun qulay muharrir, shuningdek AI davri artefaktlari uchun isbotlanadigan ma'lumot tuzatish va mahalliy sifat ishlari. U Erkin Pardayev va hissadorlar yaratgan ochiq BigText asosida qurilgan; ularga samimiy minnatdorchilik bildiramiz. BigText github.com/Erkinbek/bigtext da alohida loyiha bo'lib qoladi; Verilume unga aloqador emas va u tomonidan ma'qullanmagan."),
     ],
     "privacy": "Maxfiylik va mahalliy chegaralar",
     "privacy_items": [

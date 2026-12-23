@@ -183,7 +183,7 @@ and the line says how many were written before the folder said no.
 persistent JSON Lines manifest: a header record naming the root, then one `{path, size, mtime}` record per
 file in deterministic order. Hidden folders are skipped unless `--hidden`; `--names` and `--except` use the
 same masks as `grep -r`; the cap is 1,000,000 files by default (`--max` changes it) and a capped run says
-so on stderr. The manifest is written atomically, skips `.bigtext.tmp` files and never indexes the
+so on stderr. The manifest is written atomically, skips `.verilume.tmp` files and never indexes the
 destination manifest itself. `workspace search INDEX PATTERN [-i] [-w] [-E]` searches the manifest's files
 with a fixed worker pool (`--jobs`, default available CPUs at most 16) and prints results in manifest order
 as `file:line:text` or JSON records; `--limit` caps matches (1,000; one file contributes at most that
@@ -579,8 +579,8 @@ speed. Until 1.0 the list above can still change, as it did in 0.15.
 
 | Variable | Effect |
 | --- | --- |
-| `BIGTEXT_INDEX_THREADS` | Threads that count a large local file's lines (1 to 64; default: the cores, at most 8). `1` reads with one thread, which can be faster on a spinning disk Windows does not report as one. |
-| `BIGTEXT_SEARCH_THREADS` | Threads for Find All, filters and the `verilume-cli` searches of a local file over 64 MB (1 to 16; default: the cores, at most 4). `1` searches with one thread and less memory. |
+| `VERILUME_INDEX_THREADS` | Threads that count a large local file's lines (1 to 64; default: the cores, at most 8). `1` reads with one thread, which can be faster on a spinning disk Windows does not report as one. |
+| `VERILUME_SEARCH_THREADS` | Threads for Find All, filters and the `verilume-cli` searches of a local file over 64 MB (1 to 16; default: the cores, at most 4). `1` searches with one thread and less memory. |
 
 Network and removable drives (and, on Linux, spinning disks) always use one thread.
 

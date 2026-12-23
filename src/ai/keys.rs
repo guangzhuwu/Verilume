@@ -17,11 +17,13 @@ use super::Preset;
 pub const SERVICE: &str = "Verilume AI";
 
 /// The generic variable read for any provider when its own is not set.
-pub const ENV_ANY: &str = "BIGTEXT_AI_KEY";
+pub const ENV_ANY: &str = "VERILUME_AI_KEY";
+/// The generic variable older releases read.
+pub const LEGACY_ENV_ANY: &str = "BIGTEXT_AI_KEY";
 
 /// The provider's key from the environment, and the variable it came from.
 pub fn from_env(p: &Preset) -> Option<(String, &'static str)> {
-    [p.env, ENV_ANY]
+    [p.env, ENV_ANY, LEGACY_ENV_ANY]
         .into_iter()
         .filter(|v| !v.is_empty())
         .find_map(|v| {
@@ -685,15 +687,15 @@ mod tests {
     #[test]
     fn environment_keys() {
         let p = Preset {
-            env: "BIGTEXT_TEST_KEY_VAR_XYZ",
+            env: "VERILUME_TEST_KEY_VAR_XYZ",
             ..*super::super::preset("openai").unwrap()
         };
-        std::env::set_var("BIGTEXT_TEST_KEY_VAR_XYZ", "  sk-env  ");
+        std::env::set_var("VERILUME_TEST_KEY_VAR_XYZ", "  sk-env  ");
         assert_eq!(
             from_env(&p),
-            Some(("sk-env".into(), "BIGTEXT_TEST_KEY_VAR_XYZ"))
+            Some(("sk-env".into(), "VERILUME_TEST_KEY_VAR_XYZ"))
         );
-        std::env::remove_var("BIGTEXT_TEST_KEY_VAR_XYZ");
+        std::env::remove_var("VERILUME_TEST_KEY_VAR_XYZ");
     }
 
     /// Writes to the real keychain: `cargo test -- --ignored keychain`.

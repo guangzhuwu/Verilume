@@ -26,10 +26,10 @@ pub fn os_locale() -> Option<String> {
 }
 
 /// Bytes this user may still write on the drive holding `dir` (or its nearest existing
-/// parent). `BIGTEXT_FAKE_FREE` overrides it, for tests. Slow on a dead network share: call it
+/// parent). `VERILUME_FAKE_FREE` overrides it, for tests. Slow on a dead network share: call it
 /// from a worker.
 pub fn free_space(dir: &Path) -> Option<u64> {
-    if let Some(v) = std::env::var_os("BIGTEXT_FAKE_FREE") {
+    if let Some(v) = crate::env_var("FAKE_FREE") {
         return v.to_str()?.parse().ok();
     }
     let dir = dir.ancestors().find(|d| d.is_dir())?;

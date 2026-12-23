@@ -16,11 +16,12 @@ use verilume::search::Query;
 use crate::app::raise::Raiser;
 use crate::app::StartOptions;
 
-const MAGIC: &str = "bigtext-open 1";
+const MAGIC: &str = "verilume-open 1";
+const LEGACY_MAGIC: &str = "bigtext-open 1";
 
-/// The lock file (`BIGTEXT_INSTANCE_DIR` for tests).
+/// The lock file (`VERILUME_INSTANCE_DIR` for tests).
 pub fn lock_path() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("BIGTEXT_INSTANCE_DIR") {
+    if let Some(d) = verilume::env_var("INSTANCE_DIR") {
         return Some(PathBuf::from(d).join("instance.lock"));
     }
     Some(crate::app::extras::state_file()?.with_file_name("instance.lock"))
@@ -87,7 +88,11 @@ pub fn encode(start: &StartOptions, token: &str, activate: bool) -> String {
 /// A request read back, when it carries `token`.
 pub fn decode(lines: &[String], token: &str) -> Option<StartOptions> {
     let (head, rest) = lines.split_first()?;
-    if head.strip_prefix(MAGIC)?.trim() != token {
+    let token_part = head
+        .strip_prefix(MAGIC)
+        .or_else(|| head.strip_prefix(LEGACY_MAGIC))?
+        .trim();
+    if token_part != token {
         return None;
     }
     let mut start = StartOptions {

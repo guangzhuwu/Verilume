@@ -614,7 +614,7 @@ pub(super) fn parse(text: &str) -> Persisted {
 }
 
 pub(super) fn serialize(p: &Persisted) -> String {
-    let mut s = String::from("# BigText session state\n");
+    let mut s = format!("{}\n", verilume::settings_file::STATE_HEADER);
     let b = |x: bool| if x { "1" } else { "0" };
     if let Some(f) = p.font_size {
         s.push_str(&format!("font_size={f}\n"));

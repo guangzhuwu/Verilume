@@ -56,8 +56,10 @@ pub struct SessionsUi {
     pub name: String,
 }
 
-/// The line that says a file is one of these, which both readers and the writer agree on.
-const HEADER: &str = "# BigText session\n";
+/// The lines that say a file is one of these, which both readers and the writer agree on.
+const HEADER: &str = "# Verilume session\n";
+/// The header older releases wrote; still recognized when opening a project.
+const LEGACY_HEADER: &str = "# BigText session\n";
 /// The extension a project file is kept under, which is what a session file has always used.
 pub const EXTENSION: &str = "session";
 /// Projects remembered in the menu, which is a run of places to get back to rather than a history.
@@ -102,9 +104,11 @@ fn stem(path: &Path) -> String {
 /// Whether this text is one of ours: the header is its first line, whose ending may be the one a
 /// Windows checkout of a versioned project file gives it.
 fn is_session_text(text: &str) -> bool {
-    let marker = HEADER.trim_end();
-    text.strip_prefix(marker)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['\n', '\r']))
+    [HEADER, LEGACY_HEADER].iter().any(|h| {
+        let marker = h.trim_end();
+        text.strip_prefix(marker)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['\n', '\r']))
+    })
 }
 
 /// Whether a file the system names is one of these rather than text to read: its first line is the
@@ -117,10 +121,11 @@ pub fn is_project_file(path: &Path) -> bool {
         return false;
     };
     let mut head = String::new();
-    // One byte more than the marker, so that a name whose line goes on (`# BigText session 2`) is
+    // One byte more than the marker, so that a name whose line goes on (`# Verilume session 2`) is
     // seen not to be it, while a file that is only the marker still counts as one of these.
+    let longest = HEADER.trim_end().len().max(LEGACY_HEADER.trim_end().len());
     if f.by_ref()
-        .take((HEADER.trim_end().len() + 1) as u64)
+        .take((longest + 1) as u64)
         .read_to_string(&mut head)
         .is_err()
     {
@@ -956,7 +961,7 @@ mod tests {
         let other = dir.path().join("notes.txt");
         for (text, want) in [
             // The word alone is not the line: what follows it has to be the ending.
-            ("# BigText session 2\n", false),
+            ("# Verilume session 2\n", false),
             // A file of ours with Windows line endings, which is what a versioned project comes back
             // as when it is checked out on that system.
             (&*made.replace('\n', "\r\n"), true),
@@ -964,7 +969,9 @@ mod tests {
             ("# Verilume sessio", false),
             ("nothing at all\n", false),
             // A name that begins with the header is still one of these; the lines after it may be none.
-            ("# BigText session", true),
+            ("# Verilume session", true),
+            // Projects saved before the header changed still open.
+            ("# BigText session\ntab=0|0|0||a.log\n", true),
         ] {
             std::fs::write(&other, text).unwrap();
             assert_eq!(is_project_file(&other), want, "{text:?}");

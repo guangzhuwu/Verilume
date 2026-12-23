@@ -387,10 +387,19 @@ fn assert_same(a: &Persisted, b: &Persisted) {
 /// back the same. With `old_ini`, the 0.4–0.6 INI highlighting is left out of the comparison.
 fn assert_first_save_keeps(p: &Persisted, old: &str, old_ini: bool) {
     let new = extras::serialize(p);
+    assert_eq!(
+        new.lines().next(),
+        Some(verilume::settings_file::STATE_HEADER)
+    );
+    let new_legacy = new.replacen(
+        verilume::settings_file::STATE_HEADER,
+        "# BigText session state",
+        1,
+    );
     let (new_cmp, old_cmp) = if old_ini {
-        (text_but_old_ini(&new), text_but_old_ini(old))
+        (text_but_old_ini(&new_legacy), text_but_old_ini(old))
     } else {
-        (new.clone(), old.to_string())
+        (new_legacy, old.to_string())
     };
     assert_eq!(
         new_cmp.lines().collect::<Vec<_>>(),
@@ -928,8 +937,10 @@ fn session_0_4_0() {
     assert_eq!(but_old_ini(&s.opts), but_old_ini(&opts_0_4()[..3]));
     assert_eq!(s.marks, marks());
     assert_eq!(s.active, 3);
-    // Saved again by this version: the same lines, read back the same.
+    // Saved again by this version: the same lines under its own header, read back the same.
     let again = sessions::serialize(&s);
+    assert_eq!(again.lines().next(), Some("# Verilume session"));
+    let again = again.replacen("# Verilume session\n", "# BigText session\n", 1);
     assert_eq!(
         text_but_old_ini(&again).lines().collect::<Vec<_>>(),
         text_but_old_ini(SESSION_0_4_0).lines().collect::<Vec<_>>()
@@ -985,12 +996,14 @@ fn journal_0_4_0() {
         ]
     );
     assert_eq!(j.add_len, 83);
-    // Written again by this version: the same file.
-    assert_eq!(recovery::format(&j), JOURNAL_0_4_0);
+    // Written again by this version: the same file under its own header.
+    let again = recovery::format(&j);
+    assert_eq!(again.lines().next(), Some("verilume-journal 1"));
     assert_eq!(
-        recovery::parse("4242-3", &recovery::format(&j)),
-        Some(j.clone())
+        again.replacen("verilume-journal 1\n", "bigtext-journal 1\n", 1),
+        JOURNAL_0_4_0
     );
+    assert_eq!(recovery::parse("4242-3", &again), Some(j.clone()));
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("сервер.log");
     std::fs::write(&file, JOURNAL_FILE).unwrap();
@@ -1013,11 +1026,13 @@ fn journal_0_4_0_untitled() {
     assert_eq!(j.codec, Codec::utf8());
     assert_eq!(j.pieces, [(Buf::Add, 0, 71), (Buf::Add, 88, 45)]);
     assert_eq!(j.add_len, 133);
-    assert_eq!(recovery::format(&j), UNTITLED_0_4_0);
+    let again = recovery::format(&j);
+    assert_eq!(again.lines().next(), Some("verilume-journal 1"));
     assert_eq!(
-        recovery::parse("4242-7", &recovery::format(&j)),
-        Some(j.clone())
+        again.replacen("verilume-journal 1\n", "bigtext-journal 1\n", 1),
+        UNTITLED_0_4_0
     );
+    assert_eq!(recovery::parse("4242-7", &again), Some(j.clone()));
     assert_eq!(
         rebuilt(&j, UNTITLED_0_4_0_ADD, None),
         "Заметки к инциденту\n\

@@ -262,7 +262,7 @@ impl LineIndex {
 /// A large file on a local disk is counted by several threads (see [`Source::parallel_reads`]);
 /// network and removable drives, rotating disks and remote files keep one sequential reader,
 /// where parallel reads would only compete for the same slow device or server.
-/// `BIGTEXT_INDEX_THREADS` sets the number of threads (1: one reader for every file).
+/// `VERILUME_INDEX_THREADS` sets the number of threads (1: one reader for every file).
 pub fn spawn_indexer(
     src: Arc<Source>,
     codec: Codec,
@@ -285,16 +285,14 @@ const MIN_PARALLEL_BATCHES: u64 = 4;
 /// core's cache (several times faster than counting 4 MB read in one go, measured).
 const PIECE: u64 = 4 * BLOCK;
 
-/// Threads an indexer may use: `BIGTEXT_INDEX_THREADS` if set (1 to 64), otherwise the
+/// Threads an indexer may use: `VERILUME_INDEX_THREADS` if set (1 to 64), otherwise the
 /// available parallelism, at most [`MAX_INDEX_THREADS`].
 fn max_index_threads() -> usize {
     static THREADS: OnceLock<usize> = OnceLock::new();
     *THREADS.get_or_init(|| {
         let available = std::thread::available_parallelism().map_or(1, |n| n.get());
-        threads_setting(
-            std::env::var("BIGTEXT_INDEX_THREADS").ok().as_deref(),
-            available,
-        )
+        let setting = crate::env_string("INDEX_THREADS");
+        threads_setting(setting.as_deref(), available)
     })
 }
 
@@ -883,7 +881,7 @@ mod tests {
         assert_eq!(indexer_threads(&src, src.len(), 8), 1);
         let remote = Source::remote(Box::new(Slow::new(data, u64::MAX, None)), 9 * BATCH, None);
         assert_eq!(indexer_threads(&remote, remote.len(), 8), 1);
-        // BIGTEXT_INDEX_THREADS=1 turns the parallel indexer off.
+        // VERILUME_INDEX_THREADS=1 turns the parallel indexer off.
         let data = random_text(5 * BATCH as usize, &Codec::utf8(), 4);
         let (_g, src) = source_with(&data);
         assert_eq!(indexer_threads(&src, src.len(), 1), 1);

@@ -102,11 +102,11 @@ fn main() {
         }
     }
     let file = file.expect("usage: verilume-bench FILE [--literal T] [--regex R] [--replace A=B]");
-    if std::env::var_os("BIGTEXT_IO_TEST").is_some() {
+    if verilume::env_var("IO_TEST").is_some() {
         io_test(&file);
         return;
     }
-    if let Some(other) = std::env::var_os("BIGTEXT_DIFF_WITH") {
+    if let Some(other) = verilume::env_var("DIFF_WITH") {
         let a = Source::open(&file, OpenMode::Auto).expect("open A");
         let b = Source::open(std::path::Path::new(&other), OpenMode::Auto).expect("open B");
         let t = Instant::now();

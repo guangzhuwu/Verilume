@@ -105,7 +105,10 @@ fn ours(path: &Path) -> bool {
         return false;
     };
     let name = name.to_string_lossy();
-    name.ends_with(".bigtext.tmp") || name.ends_with(".bak.tmp") || name.ends_with(".bak")
+    name.ends_with(".verilume.tmp")
+        || name.ends_with(".bigtext.tmp")
+        || name.ends_with(".bak.tmp")
+        || name.ends_with(".bak")
 }
 
 /// Whether the file is something Verilume reads by unpacking it rather than text it can put back. A
@@ -695,7 +698,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         put(root, "notes.txt", b"ERROR\n");
-        put(root, ".about.txt.1-2a3.bigtext.tmp", b"ERROR\n");
+        put(root, ".about.txt.1-2a3.verilume.tmp", b"ERROR\n");
         put(root, "old.txt.bak.tmp", b"ERROR\n");
         // The way back a past run left behind. Sweeping the folder twice must not edit it: it is the
         // only file here whose text says what the folder used to hold.
@@ -736,7 +739,7 @@ mod tests {
             "ERROR\n"
         );
         assert_eq!(
-            std::fs::read_to_string(root.join(".about.txt.1-2a3.bigtext.tmp")).unwrap(),
+            std::fs::read_to_string(root.join(".about.txt.1-2a3.verilume.tmp")).unwrap(),
             "ERROR\n"
         );
     }
@@ -802,7 +805,7 @@ mod tests {
                     let writing = std::fs::read_dir(&root)
                         .unwrap()
                         .flatten()
-                        .any(|e| e.file_name().to_string_lossy().ends_with(".bigtext.tmp"));
+                        .any(|e| e.file_name().to_string_lossy().ends_with(".verilume.tmp"));
                     if writing {
                         c.cancel();
                         return;
@@ -835,7 +838,7 @@ mod tests {
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.ends_with(".bigtext.tmp"))
+            .filter(|n| n.ends_with(".verilume.tmp"))
             .collect();
         assert_eq!(temp, Vec::<String>::new());
     }

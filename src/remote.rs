@@ -494,7 +494,7 @@ fn quote_all(s: &str) -> String {
 pub fn ssh_base(target: &str, port: Option<u16>) -> Command {
     let mut c = Command::new("ssh");
     // An ssh configuration of its own instead of ~/.ssh/config (the self-test's test server).
-    if let Some(config) = std::env::var_os("BIGTEXT_SSH_CONFIG") {
+    if let Some(config) = crate::env_var("SSH_CONFIG") {
         c.arg("-F").arg(config);
     }
     c.args([
@@ -1382,13 +1382,13 @@ in signed parts
         assert!(e.contains("No such file"), "{e}");
     }
 
-    /// Against a real SSH server: `BIGTEXT_SSH_LIVE="user@host port /path/file key known_hosts"`
+    /// Against a real SSH server: `VERILUME_SSH_LIVE="user@host port /path/file key known_hosts"`
     /// (the file: 64-byte lines `line NNNNNNN of the remote file…`, ERROR on every thousandth
     /// from line 7), then `cargo test --lib ssh_live -- --ignored`.
     #[test]
     #[ignore]
     fn ssh_live() {
-        let Ok(spec) = std::env::var("BIGTEXT_SSH_LIVE") else {
+        let Some(spec) = crate::env_string("SSH_LIVE") else {
             return;
         };
         let v: Vec<String> = spec.split_whitespace().map(str::to_owned).collect();

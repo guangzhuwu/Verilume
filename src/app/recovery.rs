@@ -42,9 +42,9 @@ pub struct Journal {
     pub saved: Option<SystemTime>,
 }
 
-/// The journal folder: next to the settings (`BIGTEXT_RECOVERY_DIR` for tests).
+/// The journal folder: next to the settings (`VERILUME_RECOVERY_DIR` for tests).
 pub fn default_dir() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("BIGTEXT_RECOVERY_DIR") {
+    if let Some(d) = verilume::env_var("RECOVERY_DIR") {
         return Some(PathBuf::from(d));
     }
     Some(super::extras::state_file()?.parent()?.join("recovery"))
@@ -68,9 +68,14 @@ fn mtime_of(t: Option<SystemTime>) -> Option<Duration> {
     t.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
 }
 
+/// The header of a journal written by this version, and of one written by older releases.
+const MAGIC: &str = "verilume-journal 1";
+const LEGACY_MAGIC: &str = "bigtext-journal 1";
+
 /// The text of a journal's `.pieces` file.
 pub fn format(j: &Journal) -> String {
-    let mut s = String::from("bigtext-journal 1\n");
+    let mut s = String::from(MAGIC);
+    s.push('\n');
     s.push_str(&format!("title={}\n", j.title));
     if let Some(p) = &j.path {
         s.push_str(&format!("path={}\n", p.display()));
@@ -98,7 +103,7 @@ pub fn format(j: &Journal) -> String {
 /// Reads a `.pieces` file back; `None` when it is not one.
 pub fn parse(id: &str, text: &str) -> Option<Journal> {
     let mut lines = text.lines();
-    if lines.next()? != "bigtext-journal 1" {
+    if !matches!(lines.next()?, MAGIC | LEGACY_MAGIC) {
         return None;
     }
     let mut j = Journal {

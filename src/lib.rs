@@ -94,3 +94,18 @@ pub mod watch;
 pub mod witness;
 pub mod workspace;
 pub mod xml;
+
+/// Reads the environment variable `VERILUME_<name>`, or the name older releases used,
+/// `BIGTEXT_<name>`, when the first is not set.
+pub fn env_var(name: &str) -> Option<std::ffi::OsString> {
+    ["VERILUME_", "BIGTEXT_"]
+        .into_iter()
+        .find_map(|prefix| std::env::var_os(format!("{prefix}{name}")))
+}
+
+/// [`env_var`] as text; values that are not UTF-8 are skipped.
+pub fn env_string(name: &str) -> Option<String> {
+    ["VERILUME_", "BIGTEXT_"]
+        .into_iter()
+        .find_map(|prefix| std::env::var(format!("{prefix}{name}")).ok())
+}

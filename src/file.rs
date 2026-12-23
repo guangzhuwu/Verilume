@@ -273,14 +273,14 @@ impl Source {
             });
         }
         let force_chunked = mode == OpenMode::Chunked
-            || std::env::var_os("BIGTEXT_FORCE_CHUNKED").is_some()
+            || crate::env_var("FORCE_CHUNKED").is_some()
             || prefers_chunked(path, &file);
         // Unix lets another process truncate a mapped file, and touching the lost pages then
         // kills the process with SIGBUS; positional reads just come up short. So there a local
         // file is read in blocks, filled at once like a mapping's page faults. Windows does not
-        // let a mapped file be truncated, so it keeps the mapping. BIGTEXT_FORCE_PREAD picks the
+        // let a mapped file be truncated, so it keeps the mapping. VERILUME_FORCE_PREAD picks the
         // block reads anywhere (to compare them with the mapping).
-        let pread = cfg!(unix) || std::env::var_os("BIGTEXT_FORCE_PREAD").is_some();
+        let pread = cfg!(unix) || crate::env_var("FORCE_PREAD").is_some();
         if !force_chunked && pread {
             let slow_device = slow_device(&file, &meta);
             return Ok(Source {
@@ -1216,13 +1216,13 @@ mod tests {
         assert_eq!(s.read(0..10).unwrap().len(), 0);
     }
 
-    /// `BIGTEXT_NETWORK_FILE=/mnt/c/Windows/win.ini cargo test --lib network_mount -- --ignored`
+    /// `VERILUME_NETWORK_FILE=/mnt/c/Windows/win.ini cargo test --lib network_mount -- --ignored`
     /// under WSL2 (its Windows drives are 9p), or a file on an NFS, SMB or sshfs mount, or on
     /// Windows a network drive.
     #[test]
     #[ignore]
     fn a_file_on_a_network_mount_is_read_in_chunks() {
-        let p = std::env::var_os("BIGTEXT_NETWORK_FILE").expect("BIGTEXT_NETWORK_FILE");
+        let p = crate::env_var("NETWORK_FILE").expect("VERILUME_NETWORK_FILE");
         let s = Source::open(Path::new(&p), OpenMode::Auto).unwrap();
         assert_eq!(s.kind_name(), "chunked");
         assert!(!s.parallel_reads());
