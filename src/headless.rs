@@ -277,6 +277,28 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Up to --max files are indexed (1,000,000 by default), and the run says
         when the cap was reached. The manifest is written atomically and .verilume.tmp
         files are never indexed.
+  workspace refresh INDEX [--root DIR] [--names LIST] [--except LIST]
+          [--hidden] [--max N] [--limit N] [--json]
+        Updates an index in place from the folder it names and prints the paths that
+        moved: added (the folder has it, the index does not), removed (the index named
+        it and the folder no longer does) and changed (both name it and its size or
+        modification time differs). The rest is counted as same and never listed. The
+        new index is built beside the old one and moved over it only when it is
+        complete, so a cancelled or failing run leaves the index as it was. --names,
+        --except, --hidden and --max mean what they do in index; past a --max cut the
+        paths an index still names are counted over_limit, since the folder holds them.
+        --root rebases the index onto the folder it moved to; a folder that is simply
+        gone is an error rather than a guess. Exit code 0 when nothing moved, 1 when
+        something did, 2 for an error.
+  workspace diff A B [--limit N] [--json]
+  workspace diff INDEX [--limit N] [--json]
+        Two forms: what index B added, dropped and saw change since index A, or — with
+        one index — how the folder it names disagrees with it. Read-only, which is the
+        difference from refresh. A path with no file there is missing (per-entry) or
+        removed (a side of the comparison no longer names it). Neither form opens a
+        file, so nothing counts as binary here. The counts cover the whole comparison;
+        --limit caps the rows printed (1000) and truncated says rows were left out.
+        Exit code 0 when the sides agree, 1 when they do not, 2 for an error.
   workspace search INDEX PATTERN [-i] [-w] [-E] [--names LIST]
           [--except LIST] [--jobs N] [--limit N] [--max-file SIZE] [--json]
         Searches the files named by a workspace manifest in parallel, with at most
@@ -296,6 +318,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
     --in-place), repair, ledger, saved, keydiff, csv stats and workspace gives one JSON
     record per line ({file, line, offset, text, context}; replace --in-place
     gives {file, replaced}, and with -r one per file it passed over too);
+    workspace refresh and diff give one record with the counts and a rows array of
+    {path, status, from, to}, where from and to are {size, mtime, mtime_ns};
     errors as {\"error\": …}.
   -- ends the options: a pattern after it may start with a dash.
 
@@ -3872,17 +3896,21 @@ fn cmd_dupes(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i
 
 fn cmd_workspace(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let Some((action, rest)) = args.split_first() else {
-        return fail("needs index DIR | search INDEX PATTERN | stats INDEX");
+        return fail(
+            "needs index DIR | refresh INDEX | diff A B | search INDEX PATTERN | stats INDEX",
+        );
     };
     if action == "-h" || action == "--help" {
         return Err(Fail(HELP.into()));
     }
     match action.as_str() {
         "index" => workspace_index(rest, out, err),
+        "refresh" => workspace_refresh(rest, out, err),
+        "diff" => workspace_diff(rest, out, err),
         "search" => workspace_search(rest, out, err),
         "stats" => workspace_stats(rest, out),
         other => fail(format!(
-            "unknown workspace action {other} (index, search, stats)"
+            "unknown workspace action {other} (index, refresh, diff, search, stats)"
         )),
     }
 }
@@ -3967,6 +3995,192 @@ fn workspace_index(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
         }
     }
     Ok(0)
+}
+
+/// Updates an index from the folder it names and prints the paths that moved. The new index is
+/// built beside the old one and moved over it only when it is complete.
+fn workspace_refresh(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &["--hidden"],
+        &["--root", "--names", "--except", "--max", "--limit"],
+    )?;
+    let [index] = &a.rest[..] else {
+        return fail("needs INDEX");
+    };
+    let limit = row_limit(&a)?;
+    let max = match a.opt(&["--max"]) {
+        Some(t) => match t.parse::<u64>() {
+            Ok(n) if n > 0 => Some(n),
+            _ => return fail(format!("not a count: {t}")),
+        },
+        None => Some(crate::workspace::DEFAULT_MAX_FILES),
+    };
+    let names = crate::find_files::patterns(a.opt(&["--names"]).unwrap_or(""));
+    let except = crate::find_files::patterns(a.opt(&["--except"]).unwrap_or(""));
+    let cancel = CancelToken::new();
+    let opts = crate::workspace::RefreshOpts {
+        names: &names,
+        except: &except,
+        hidden: a.flag(&["--hidden"]),
+        max_files: max,
+        root: a.opt(&["--root"]).map(Path::new),
+        limit,
+        cancel: &cancel,
+    };
+    let d = crate::workspace::refresh(Path::new(index), &opts).map_err(|e| Fail(e.to_string()))?;
+    let subject = format!("{index} with {}", display_path(&d.root));
+    print_diff("refresh", &subject, Some(index), &d, limit, out, err)?;
+    Ok(if d.findings() > 0 { 1 } else { 0 })
+}
+
+/// Compares two indexes, or one index with the folder it names. Nothing is written: `refresh` is
+/// the command that answers the same questions and then updates the index.
+fn workspace_diff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &[], &["--limit"])?;
+    let limit = row_limit(&a)?;
+    let cancel = CancelToken::new();
+    let (d, subject) = match &a.rest[..] {
+        [index] => {
+            let d = crate::workspace::diff_disk(Path::new(index), limit, &cancel)
+                .map_err(|e| Fail(e.to_string()))?;
+            let subject = format!("{index} with {}", display_path(&d.root));
+            (d, subject)
+        }
+        [older, newer] => {
+            let d = crate::workspace::diff_manifests(
+                Path::new(older),
+                Path::new(newer),
+                limit,
+                &cancel,
+            )
+            .map_err(|e| Fail(e.to_string()))?;
+            (d, format!("{older} with {newer}"))
+        }
+        _ => return fail("needs A B | INDEX"),
+    };
+    print_diff("diff", &subject, None, &d, limit, out, err)?;
+    Ok(if d.findings() > 0 { 1 } else { 0 })
+}
+
+/// How many rows a comparison keeps.
+fn row_limit(a: &Args) -> Res<usize> {
+    match a.opt(&["--limit"]) {
+        Some(t) => match t.parse::<usize>() {
+            Ok(n) if n > 0 => Ok(n),
+            _ => fail(format!("not a positive row count: {t}")),
+        },
+        None => Ok(crate::workspace::DEFAULT_LIMIT),
+    }
+}
+
+/// The machine's word for what happened to a path, which is also the word the rows print: one
+/// spelling for a person and a script.
+fn status_word(status: crate::workspace::Status) -> &'static str {
+    use crate::workspace::Status::*;
+    match status {
+        Added => "added",
+        Removed => "removed",
+        Changed => "changed",
+        Same => "same",
+        Unreadable => "unreadable",
+        OverLimit => "over_limit",
+        Missing => "missing",
+    }
+}
+
+/// The counts of a comparison, with the zeroes left out: a refresh that found one changed file in a
+/// million is not worth six numbers.
+fn diff_counts(d: &crate::workspace::Diff) -> String {
+    let mut parts = Vec::new();
+    if d.added > 0 {
+        parts.push(format!("{} added", d.added));
+    }
+    if d.removed > 0 {
+        parts.push(format!("{} removed", d.removed));
+    }
+    if d.changed > 0 {
+        parts.push(format!("{} changed", d.changed));
+    }
+    if d.missing > 0 {
+        parts.push(format!("{} missing", d.missing));
+    }
+    if d.unreadable > 0 {
+        parts.push(format!("{} unreadable", d.unreadable));
+    }
+    if d.over_limit > 0 {
+        parts.push(format!("{} past --max", d.over_limit));
+    }
+    if parts.is_empty() {
+        return format!("no changes ({} the same)", d.same);
+    }
+    parts.push(format!("{} same", d.same));
+    parts.join(", ")
+}
+
+/// One comparison: a single record for a script, or a counts line and the rows that explain it.
+/// The counts always cover the whole comparison; only the rows stop at `--limit`. `index` is the
+/// file a refresh rewrote, which is the one thing a diff cannot name.
+fn print_diff(
+    command: &str,
+    subject: &str,
+    index: Option<&str>,
+    d: &crate::workspace::Diff,
+    limit: usize,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Res<()> {
+    if json() {
+        let mut rec = serde_json::json!({
+            "command": command,
+            "root": display_path(&d.root),
+            "added": d.added,
+            "removed": d.removed,
+            "changed": d.changed,
+            "same": d.same,
+            "missing": d.missing,
+            "unreadable": d.unreadable,
+            "over_limit": d.over_limit,
+            "findings": d.findings(),
+            "capped": d.capped,
+            "truncated": d.truncated,
+            "rows": d.rows,
+        });
+        if let Some(index) = index {
+            // The refreshed index holds exactly the paths the folder offered and the walk kept.
+            rec["index"] = serde_json::json!(index);
+            rec["files"] = serde_json::json!(d.added + d.changed + d.same);
+        }
+        writeln!(out, "{rec}")?;
+    } else {
+        writeln!(out, "{command} {subject}: {}", diff_counts(d))?;
+        for c in &d.rows {
+            let word = status_word(c.status);
+            let sizes = match (c.from, c.to) {
+                (Some(f), Some(t)) => {
+                    format!("  {} -> {}", human_bytes(f.size), human_bytes(t.size))
+                }
+                (Some(f), None) => format!("  {}", human_bytes(f.size)),
+                (None, Some(t)) => format!("  {}", human_bytes(t.size)),
+                (None, None) => String::new(),
+            };
+            writeln!(out, "{word:<10} {}{sizes}", c.path)?;
+        }
+    }
+    if d.truncated {
+        let _ = writeln!(
+            err,
+            "verilume workspace: rows stopped at --limit {limit}, the counts cover everything"
+        );
+    }
+    if d.capped {
+        let _ = writeln!(
+            err,
+            "verilume workspace: the index stops at --max and is partial; \
+             the paths past it are counted over_limit"
+        );
+    }
+    Ok(())
 }
 
 fn workspace_search(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
@@ -17505,6 +17719,180 @@ x,-9
         let (code, _, err) = run_args(&["workspace", "search", index_s, "x", "--jobs", "999"]);
         assert_eq!(code, 2);
         assert!(err.contains("not a count of 1 to"), "{err}");
+    }
+
+    #[test]
+    fn workspace_refresh_updates_an_index_and_diff_only_reads() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("corpus");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("a.txt"), b"one\n").unwrap();
+        std::fs::write(root.join("keep.txt"), b"keep\n").unwrap();
+        std::fs::write(root.join("sub/b.txt"), b"two\n").unwrap();
+        let index = d.path().join("corpus.jsonl");
+        let (root_s, index_s) = (root.to_str().unwrap(), index.to_str().unwrap());
+        // The manifest stores the canonical folder, which is what the comparison prints.
+        let root_c = std::fs::canonicalize(&root).unwrap();
+        let root_c = root_c.to_str().unwrap();
+        let (code, _, err) = run_args(&["workspace", "index", root_s, "--out", index_s]);
+        assert_eq!(code, 0, "{err}");
+        let before = std::fs::read(&index).unwrap();
+
+        std::fs::write(root.join("a.txt"), b"a longer line\n").unwrap();
+        std::fs::remove_file(root.join("sub/b.txt")).unwrap();
+        std::fs::write(root.join("new.txt"), b"three\n").unwrap();
+
+        // diff reads: it names what the folder no longer agrees with, and writes nothing.
+        // A number in a record, which is what the counts are.
+        let num = |v: &serde_json::Value| v.as_u64().unwrap();
+        let (code, out, err) = run_args(&["workspace", "diff", index_s, "--json"]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(err, "");
+        let rec: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(rec["command"], "diff");
+        assert_eq!(
+            (
+                num(&rec["added"]),
+                num(&rec["removed"]),
+                num(&rec["changed"])
+            ),
+            (0, 0, 1)
+        );
+        assert_eq!((num(&rec["missing"]), num(&rec["same"])), (1, 1));
+        assert_eq!(num(&rec["findings"]), 2);
+        let rows = rec["rows"].as_array().unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|r| (r["path"].as_str().unwrap(), r["status"].as_str().unwrap()))
+                .collect::<Vec<_>>(),
+            vec![("a.txt", "changed"), ("sub/b.txt", "missing")]
+        );
+        assert_eq!(
+            (num(&rows[0]["from"]["size"]), num(&rows[0]["to"]["size"])),
+            (4, 14)
+        );
+        assert_eq!(std::fs::read(&index).unwrap(), before);
+
+        let (code, out, _) = run_args(&["workspace", "diff", index_s]);
+        assert_eq!(code, 1);
+        assert_eq!(
+            out,
+            format!(
+                "diff {index_s} with {root_c}: 1 changed, 1 missing, 1 same\n\
+                 changed    a.txt  4 B -> 14 B\n\
+                 missing    sub/b.txt  4 B\n"
+            )
+        );
+
+        // refresh answers the same questions and then makes the index agree with the folder.
+        let snapshot = d.path().join("before.jsonl");
+        std::fs::copy(&index, &snapshot).unwrap();
+        let (code, out, err) = run_args(&["workspace", "refresh", index_s, "--json"]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(err, "");
+        let rec: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(rec["command"], "refresh");
+        assert_eq!(rec["index"], index.to_str().unwrap());
+        assert_eq!(
+            (
+                num(&rec["added"]),
+                num(&rec["removed"]),
+                num(&rec["changed"])
+            ),
+            (1, 1, 1)
+        );
+        assert_eq!((num(&rec["same"]), num(&rec["files"])), (1, 3));
+        assert_eq!(num(&rec["findings"]), 3);
+        assert_eq!(
+            rec["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| (r["path"].as_str().unwrap(), r["status"].as_str().unwrap()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("a.txt", "changed"),
+                ("new.txt", "added"),
+                ("sub/b.txt", "removed"),
+            ]
+        );
+        assert_eq!(rec["rows"][1]["from"], serde_json::Value::Null);
+        assert_eq!(rec["rows"][2]["to"], serde_json::Value::Null);
+
+        // The old index against the refreshed one is the same story from the other side.
+        let (code, out, err) = run_args(&[
+            "workspace",
+            "diff",
+            snapshot.to_str().unwrap(),
+            index_s,
+            "--json",
+        ]);
+        assert_eq!(code, 1, "{err}");
+        let rec: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(
+            (
+                num(&rec["added"]),
+                num(&rec["removed"]),
+                num(&rec["changed"])
+            ),
+            (1, 1, 1)
+        );
+        assert_eq!(num(&rec["missing"]), 0);
+        assert_eq!(rec["root"], root_c);
+
+        let (code, out, _) = run_args(&["workspace", "refresh", index_s]);
+        assert_eq!(code, 0);
+        assert!(out.contains("no changes"), "{out}");
+        let (code, out, _) = run_args(&["workspace", "diff", index_s]);
+        assert_eq!(code, 0);
+        assert!(out.contains("no changes"), "{out}");
+        // The folder is what the index now names, so the search follows it.
+        let (code, out, _) = run_args(&["workspace", "search", index_s, "three"]);
+        assert_eq!(code, 0);
+        assert_eq!(out, "new.txt:1:three\n");
+
+        // A folder that moved is an error until it is named: guessing would rebase wrongly.
+        let moved = d.path().join("elsewhere");
+        std::fs::rename(&root, &moved).unwrap();
+        let (code, _, err) = run_args(&["workspace", "refresh", index_s]);
+        assert_eq!(code, 2);
+        assert!(err.contains("--root"), "{err}");
+        assert_eq!(err.matches("corpus.jsonl").count(), 1, "{err}");
+        let (code, out, err) = run_args(&[
+            "workspace",
+            "refresh",
+            index_s,
+            "--root",
+            moved.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("no changes"), "{out}");
+        let (code, out, _) = run_args(&["workspace", "stats", index_s, "--json"]);
+        assert_eq!(code, 0);
+        let st: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        let moved_c = std::fs::canonicalize(&moved).unwrap();
+        assert_eq!(st["root"], moved_c.to_str().unwrap());
+        assert_eq!(st["files"], 3);
+
+        // Usage and argument errors are exit 2, and the help names both commands.
+        let (code, _, err) = run_args(&["workspace"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("refresh") && err.contains("diff"), "{err}");
+        let (code, _, err) = run_args(&["workspace", "refresh"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("needs INDEX"), "{err}");
+        let (code, _, err) = run_args(&["workspace", "diff", index_s, "a", "b"]);
+        assert!(err.contains("needs A B"), "{err}");
+        assert_eq!(code, 2);
+        let (code, _, err) = run_args(&["workspace", "refresh", index_s, "--limit", "0"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("not a positive"), "{err}");
+        let (code, _, err) = run_args(&["workspace", "refresh", index_s, "--nope"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("unknown option"), "{err}");
+        let (_, help, _) = run_args(&["--help"]);
+        assert!(help.contains("workspace refresh INDEX"), "{help}");
+        assert!(help.contains("workspace diff A B"), "{help}");
     }
 
     #[test]
