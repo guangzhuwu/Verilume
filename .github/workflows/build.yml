@@ -283,8 +283,8 @@ jobs:
           ls -l out
           # The opening lines of the notes; "What's new" is written by hand afterwards
           # (CONTRIBUTING.md → Releasing).
-          notes="**Verilume** is a free, open-source desktop text editor for **huge files** (1–50+ GB) that never loads a whole file into memory.
-          Website: [guangzhuwu.github.io/Verilume](https://guangzhuwu.github.io/Verilume/) · [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) · [Privacy](https://github.com/guangzhuwu/Verilume#privacy)"
+          notes="**Verilume** is a free, open-source editor for **huge files** (1–50+ GB) and large collections of small files, with auditable data repair, log forensics and a read-only MCP gateway for AI agents.
+          Website: [guangzhuwu.github.io/Verilume](https://guangzhuwu.github.io/Verilume/) · [中文](https://guangzhuwu.github.io/Verilume/zh/) · [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) · [Privacy](https://github.com/guangzhuwu/Verilume#privacy)"
           gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
             --title "Verilume $GITHUB_REF_NAME" --notes "$notes" --generate-notes
 

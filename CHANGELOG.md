@@ -6,10 +6,11 @@ editor work and are kept for history, with product and command names updated to 
 Current release notes and downloads live in
 [this repository](https://github.com/guangzhuwu/Verilume/releases).
 
-## Unreleased
+## 0.27.0 — 2026-12-23
 
 ### Added
 
+- **First Verilume binary release and independent logo**: Verilume now publishes compiled releases from this repository and carries its own V-and-light brand mark in the app, installers, website, screenshots and demo, replacing the inherited BigText mark. The demo animation and site screenshots are regenerated with Verilume branding and neutral fixture paths.
 - **A Markdown rendering shows the words an image was written with**: the pane dropped an image
   altogether, so a badge, a chart or a screenshot left a hole in its sentence and a reader never
   learned that a picture had been put there at all. Its alt text now stands where the picture

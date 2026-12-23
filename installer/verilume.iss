@@ -9,7 +9,7 @@
 ; The command-line tools, built next to verilume.exe.
 #define CliExe AddBackslash(ExtractFileDir(SourceExe)) + "verilume-cli.exe"
 #define AppName "Verilume"
-#define AppVersion "0.26.0"
+#define AppVersion "0.27.0"
 
 [Setup]
 AppId={{1771C94E-0953-4F2C-BD28-2397EC8902A8}

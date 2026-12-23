@@ -167,8 +167,7 @@ pub fn write_index(dir: &Path, dest: &Path, opts: &IndexOpts) -> io::Result<Inde
         return Err(e);
     }
     drop(file);
-    crate::save::finalize(&temp, dest, false)
-        .map_err(|msg| io::Error::new(io::ErrorKind::Other, msg))?;
+    crate::save::finalize(&temp, dest, false).map_err(io::Error::other)?;
     Ok(summary)
 }
 
@@ -187,7 +186,7 @@ fn write_index_to_root<W: Write>(
             .ok()
             .map(|d| d.as_secs()),
     };
-    serde_json::to_writer(&mut *w, &header).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+    serde_json::to_writer(&mut *w, &header).map_err(io::Error::other)?;
     w.write_all(b"\n")?;
     let mut summary = IndexSummary {
         root: root.to_path_buf(),
@@ -272,8 +271,7 @@ fn write_index_to_root<W: Write>(
                     size,
                     mtime: mtime_secs(&md),
                 };
-                serde_json::to_writer(&mut *w, &entry)
-                    .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+                serde_json::to_writer(&mut *w, &entry).map_err(io::Error::other)?;
                 w.write_all(b"\n")?;
                 summary.files += 1;
                 summary.bytes += size;
@@ -634,12 +632,7 @@ pub fn search(
             }
             let res = match rx.recv() {
                 Ok(r) => r,
-                Err(_) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::Other,
-                        "workspace search worker stopped",
-                    ))
-                }
+                Err(_) => return Err(io::Error::other("workspace search worker stopped")),
             };
             in_flight -= 1;
             pending.insert(res.seq, res.outcome);
@@ -854,7 +847,7 @@ mod tests {
         let s = write_index(root, &index, &opts).unwrap();
         assert_eq!(s.files, 3);
         assert_eq!(s.left_out(), 1);
-        assert_eq!(s.unused_except(&opts.except).len(), 0);
+        assert_eq!(s.unused_except(opts.except).len(), 0);
         let mut m = Manifest::open(&index).unwrap();
         assert_eq!(m.header().format, FORMAT);
         assert_eq!(m.root(), fs::canonicalize(root).unwrap());

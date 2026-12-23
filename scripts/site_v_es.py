@@ -125,23 +125,24 @@ T = {
         ("Memoria con un archivo de 50 GB abierto", "108 MB"),
     ],
     "dl_h2": "Obtener Verilume",
-    "dl_intro": "Verilume es gratuito y de código abierto bajo MIT. Sin cuenta, sin telemetría. Aún no "
-    "hay una versión binaria de Verilume; compílalo desde el código fuente abajo.",
-    "dl_pending": "Abajo se listan los archivos de versión previstos de Verilume; los instaladores y enlaces de gestores de paquetes se activarán con la primera versión de Verilume. Hasta entonces, las versiones de la base abierta BigText siguen disponibles en el proyecto Erkinbek/bigtext.",
+    "dl_intro": "Verilume es gratuito y de código abierto bajo MIT. Sin cuenta, sin telemetría. La versión "
+    "0.27.0 está disponible para Windows, Linux y macOS en GitHub Releases; los botones de abajo descargan el "
+    "archivo correspondiente de la última versión.",
+    "dl_pending": "Estas compilaciones aún no están firmadas ni notarizadas, así que SmartScreen en Windows y "
+    "Gatekeeper en macOS pueden pedir confirmación al primer inicio. Los canales de gestores de paquetes "
+    "(Scoop, Homebrew, AUR) y la extensión de VS Code aún no se han publicado.",
     "dl": [
-        ("Windows 10 / 11", "Instalador previsto con integración en Explorer y un ZIP portátil. Las futuras "
-         "compilaciones de Verilume no estarán firmadas; SmartScreen puede pedir Más información → Ejecutar de todas "
-         "formas.",
+        ("Windows 10 / 11", "Instalador con integración en Explorer y un ZIP portátil. Compilaciones sin firmar: "
+         "SmartScreen puede pedir Más información → Ejecutar de todas formas.",
          [("Instalador (.exe)", "verilume-setup-windows-x64.exe"), ("Portátil (.zip)", "verilume-windows-x64.zip")]),
-        ("Linux x64", "Se prevén AppImage y paquetes Debian/Ubuntu .deb, con más formatos y canales de paquetes "
-         "más adelante.",
+        ("Linux x64", "Paquetes AppImage y Debian/Ubuntu .deb; .rpm y .tar.gz también están en la página de la versión.",
          [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb")]),
-        ("macOS", "Se prevén aplicaciones para Apple Silicon e Intel. Aún sin notarizar; las futuras compilaciones "
-         "necesitan la confirmación habitual en Privacidad y seguridad.",
+        ("macOS", "Aplicaciones para Apple Silicon e Intel. Aún sin notarizar; el primer inicio necesita la "
+         "confirmación habitual en Privacidad y seguridad.",
          [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
     ],
     "dl_all": "Todas las versiones y notas de publicación",
-    "dl_pm": "Gestores de paquetes (previstos)",
+    "dl_pm": "Gestores de paquetes (aún no publicados)",
     "dl_pm_scoop": "Windows, con Scoop (previsto):",
     "dl_pm_brew": "macOS y Linux, con Homebrew (previsto):",
     "dl_pm_aur": "Arch Linux, desde AUR (previsto):",
@@ -169,9 +170,9 @@ T = {
          "tras la redacción de Share safely. Los modelos locales mantienen todo en tu equipo. El servidor MCP usa "
          "stdio local, es de solo lectura por defecto y está confinado al directorio raíz elegido."),
         ("¿Hay binarios disponibles ya?",
-         "Todavía no. Compila desde el código fuente con cargo por ahora. Los instaladores, canales de gestores de "
-         "paquetes y la primera versión de Verilume se publicarán en el siguiente paso de empaquetado; los binarios "
-         "oficiales de BigText siguen disponibles en el proyecto original."),
+         "Sí. La versión 0.27.0 está publicada en GitHub Releases para Windows, Linux y macOS. Las compilaciones "
+         "no están firmadas o notarizadas, así que confirma al primer inicio; los canales de gestores de paquetes "
+         "y la extensión de VS Code aún no se han publicado."),
         ("¿Qué relación tiene Verilume con BigText?",
          "Verilume es un producto independiente con su propia dirección: un editor fácil de usar para archivos gigantes y colecciones masivas de archivos pequeños, además de reparación de datos auditable y trabajo local de calidad para artefactos de la era de la IA. Se construye sobre la base abierta BigText, creada por Erkin Pardayev y colaboradores, a quienes agradecemos sinceramente. BigText sigue siendo un proyecto separado en github.com/Erkinbek/bigtext; Verilume no está afiliado ni respaldado por él."),
     ],

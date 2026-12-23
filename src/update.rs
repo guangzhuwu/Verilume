@@ -509,12 +509,63 @@ pub fn update_exe(
         },
     );
     download(asset, &archive, progress, cancel)?;
-    let result = extract_exe(&archive, &staged).and_then(|()| install_exe(&staged, exe));
+    let result = extract_exe(&archive, &staged).and_then(|()| {
+        #[cfg(target_os = "macos")]
+        if let Some(app) = macos_app_bundle(exe) {
+            return install_signed_app_exe(&staged, exe, &app);
+        }
+        install_exe(&staged, exe)
+    });
     let _ = fs::remove_file(&archive);
     if result.is_err() {
         let _ = fs::remove_file(&staged);
     }
     result
+}
+
+#[cfg(target_os = "macos")]
+fn macos_app_bundle(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    (macos.file_name()? == "MacOS").then_some(())?;
+    let contents = macos.parent()?;
+    (contents.file_name()? == "Contents").then_some(())?;
+    let app = contents.parent()?;
+    (app.extension()? == "app").then(|| app.to_path_buf())
+}
+
+#[cfg(target_os = "macos")]
+fn install_signed_app_exe(staged: &Path, exe: &Path, app: &Path) -> Result<(), String> {
+    let backup = sibling(exe, ".old");
+    let _ = fs::remove_file(&backup);
+    fs::copy(exe, &backup).map_err(|e| format!("Could not back up {}: {e}", exe.display()))?;
+    if let Err(e) = install_exe(staged, exe) {
+        let _ = fs::remove_file(&backup);
+        return Err(e);
+    }
+    if let Err(e) = resign_macos_app(app) {
+        let _ = fs::rename(&backup, exe);
+        return Err(e);
+    }
+    let _ = fs::remove_file(&backup);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn resign_macos_app(app: &Path) -> Result<(), String> {
+    let out = Command::new("/usr/bin/codesign")
+        .args(["--force", "--sign", "-", "--timestamp=none"])
+        .arg(app)
+        .output()
+        .map_err(|e| format!("Could not run codesign: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let message = String::from_utf8_lossy(&out.stderr);
+    Err(format!(
+        "Could not re-sign {} after the update: {}",
+        app.display(),
+        message.trim()
+    ))
 }
 
 /// Writes the Verilume executable found in a release archive (`.zip` or `.tar.gz`) to `out`.
@@ -1227,6 +1278,18 @@ mod tests {
         assert_eq!(fs::read(sibling(&exe, ".old")).is_ok(), cfg!(windows));
         cleanup(&exe);
         assert!(!sibling(&exe, ".old").exists() && exe.exists());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finds_the_macos_app_bundle() {
+        assert_eq!(
+            macos_app_bundle(Path::new(
+                "/Applications/Verilume.app/Contents/MacOS/verilume"
+            )),
+            Some(PathBuf::from("/Applications/Verilume.app"))
+        );
+        assert_eq!(macos_app_bundle(Path::new("/usr/local/bin/verilume")), None);
     }
 
     #[test]

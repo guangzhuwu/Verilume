@@ -120,21 +120,21 @@ T = {
         ("打开 50 GB 文件时的内存", "108 MB"),
     ],
     "dl_h2": "获取 Verilume",
-    "dl_intro": "Verilume 采用 MIT 许可证，免费开源。无需账号，没有遥测。目前尚未发布 Verilume 二进制版本，请在"
-    "下方从源码构建。",
-    "dl_pending": "下方列出计划中的 Verilume 发布文件；安装包与包管理器链接将随首个 Verilume 版本启用。在此之前，继承自 BigText 基座的版本仍可在 Erkinbek/bigtext 项目获取。",
+    "dl_intro": "Verilume 采用 MIT 许可证，免费开源。无需账号，没有遥测。0.27.0 版本已在 GitHub "
+    "Releases 提供 Windows、Linux 与 macOS 构建；下方按钮会从最新版本下载对应文件。",
+    "dl_pending": "当前构建尚未代码签名或公证，因此 Windows SmartScreen 与 macOS Gatekeeper 可能在首次"
+    "启动时要求确认。包管理器渠道（Scoop、Homebrew、AUR）与 VS Code 扩展尚未发布。",
     "dl": [
-        ("Windows 10 / 11", "计划中的安装程序带资源管理器集成，另有便携 ZIP。未来 build 未签名，SmartScreen "
-         "可能提示选择“更多信息 → 仍要运行”。",
+        ("Windows 10 / 11", "带资源管理器集成的安装程序与便携 ZIP。未签名构建，SmartScreen 可能提示选择"
+         "“更多信息 → 仍要运行”。",
          [("安装程序 (.exe)", "verilume-setup-windows-x64.exe"), ("便携版 (.zip)", "verilume-windows-x64.zip")]),
-        ("Linux x64", "计划提供 AppImage 与 Debian/Ubuntu .deb 包，后续增加更多格式与包管理器渠道。",
+        ("Linux x64", "AppImage 与 Debian/Ubuntu .deb 包；发布页还提供 .rpm 与 .tar.gz。",
          [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb")]),
-        ("macOS", "计划提供 Apple Silicon 与 Intel 应用包。尚未公证；未来首次打开时需要按惯例在“隐私与安全性”中"
-         "确认。",
+        ("macOS", "Apple Silicon 与 Intel 应用包。尚未公证；首次启动需按惯例在“隐私与安全性”中确认打开。",
          [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
     ],
     "dl_all": "所有版本及发行说明",
-    "dl_pm": "包管理器（计划中）",
+    "dl_pm": "包管理器（尚未发布）",
     "dl_pm_scoop": "Windows，使用 Scoop（计划中）：",
     "dl_pm_brew": "macOS 与 Linux，使用 Homebrew（计划中）：",
     "dl_pm_aur": "Arch Linux，从 AUR 安装（计划中）：",
@@ -157,8 +157,8 @@ T = {
          "步骤结果会在经过安全分享脱敏后发往该提供商。本地模型让一切留在本机。MCP 服务器使用本地 stdio，"
          "默认只读并限制在选定根目录内。"),
         ("现在有二进制版本了吗？",
-         "还没有。目前请使用 cargo 从源码构建。安装程序、包管理器渠道和首个 Verilume 版本将在下一步打包中"
-         "发布；官方 BigText 二进制仍可从上游项目获取。"),
+         "有。0.27.0 版本已在 GitHub Releases 发布 Windows、Linux 与 macOS 构建。构建尚未签名或公证，"
+         "首次启动请按系统提示确认；包管理器渠道与 VS Code 扩展尚未发布。"),
         ("Verilume 与 BigText 是什么关系？",
          "Verilume 是拥有自身方向的独立产品：一套好用的大文件与海量小文件编辑器，加上面向 AI 时代产物的可审计数据修复与本地质量工作。它建立在 Erkin Pardayev 及其贡献者创建的开源 BigText 基座之上，我们真诚致谢。BigText 仍是 github.com/Erkinbek/bigtext 上的独立项目；Verilume 与其没有隶属或官方背书关系。"),
     ],

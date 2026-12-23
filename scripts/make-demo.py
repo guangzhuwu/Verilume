@@ -59,8 +59,17 @@ def main() -> None:
            str(gif))
     # The website shows this until the video plays: the file just opened, with its caption.
     poster = out / f"{name}-poster.webp"
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", "4.5", "-i", str(mp4),
-                    "-frames:v", "1", "-c:v", "libwebp", "-quality", "82", str(poster)], check=True)
+    try:
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", "4.5", "-i", str(mp4),
+                        "-frames:v", "1", "-c:v", "libwebp", "-quality", "82", str(poster)], check=True)
+    except subprocess.CalledProcessError:
+        # Some ffmpeg builds lack libwebp; Pillow can write the same still.
+        png = out / f"{name}-poster.png"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", "4.5", "-i", str(mp4),
+                        "-frames:v", "1", str(png)], check=True)
+        from PIL import Image
+        Image.open(png).save(poster, "WEBP", quality=82)
+        png.unlink()
     for f in (mp4, gif, poster):
         print(f"{f}: {f.stat().st_size / 1e6:.2f} MB")
 

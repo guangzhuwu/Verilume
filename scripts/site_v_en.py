@@ -124,22 +124,24 @@ T = {
         ("Memory with a 50 GB file open", "108 MB"),
     ],
     "dl_h2": "Get Verilume",
-    "dl_intro": "Verilume is free and open source under MIT. No account, no telemetry. There "
-    "is no Verilume binary release yet; build from source below.",
-    "dl_pending": "Planned Verilume release files are listed below; installers and package-manager links will unlock with the first Verilume release. Until then, releases of the inherited BigText foundation remain available at the Erkinbek/bigtext project.",
+    "dl_intro": "Verilume is free and open source under MIT. No account, no telemetry. Version "
+    "0.27.0 is available for Windows, Linux and macOS on GitHub Releases; the buttons below download "
+    "the matching file from the latest release.",
+    "dl_pending": "These builds are not code-signed or notarized yet, so Windows SmartScreen and macOS "
+    "Gatekeeper may ask you to confirm on first launch. Package-manager channels (Scoop, Homebrew, AUR) "
+    "and the VS Code extension are not published yet.",
     "dl": [
-        ("Windows 10 / 11", "Planned installer with Explorer integration and a portable ZIP. Future "
-         "Verilume builds will be unsigned; SmartScreen may ask for More info → Run anyway.",
+        ("Windows 10 / 11", "Installer with Explorer integration and a portable ZIP. Unsigned builds: "
+         "SmartScreen may ask for More info → Run anyway.",
          [("Installer (.exe)", "verilume-setup-windows-x64.exe"), ("Portable (.zip)", "verilume-windows-x64.zip")]),
-        ("Linux x64", "Planned AppImage and Debian/Ubuntu .deb packages, with more formats and package "
-         "channels to follow.",
+        ("Linux x64", "AppImage and Debian/Ubuntu .deb packages; .rpm and .tar.gz are also on the release page.",
          [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb")]),
-        ("macOS", "Planned Apple Silicon and Intel app bundles. Not notarized yet; future builds need "
-         "the usual Privacy & Security confirmation.",
+        ("macOS", "Apple Silicon and Intel app bundles. Not notarized yet: first launch needs the usual "
+         "Open Anyway / Privacy & Security confirmation.",
          [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
     ],
     "dl_all": "All releases and release notes",
-    "dl_pm": "Package managers (planned)",
+    "dl_pm": "Package managers (not published yet)",
     "dl_pm_scoop": "Windows, with Scoop (planned):",
     "dl_pm_brew": "macOS and Linux, with Homebrew (planned):",
     "dl_pm_aur": "Arch Linux, from the AUR (planned):",
@@ -166,9 +168,9 @@ T = {
          "safely redaction. Local models keep everything on your machine. The MCP server is local stdio, "
          "read-only by default and confined to the chosen root directory."),
         ("Are binaries available yet?",
-         "Not yet. Build from source with cargo for now. Installers, package-manager channels and the "
-         "first Verilume release will be published as the next packaging step; official BigText binaries "
-         "remain available from the upstream project."),
+         "Yes. Version 0.27.0 is published on GitHub Releases for Windows, Linux and macOS. The builds "
+         "are unsigned or not notarized, so confirm on first launch; package-manager channels and the "
+         "VS Code extension are not published yet."),
         ("What is Verilume's relationship to BigText?",
          "Verilume is an independent product with its own direction: an easy-to-use editor for huge files and massive small-file collections, plus auditable data repair and local quality work for AI-era artifacts. It builds on the open-source BigText foundation created by Erkin Pardayev and contributors, and we thank them sincerely. BigText remains a separate project at github.com/Erkinbek/bigtext; Verilume is not affiliated with or endorsed by it."),
     ],

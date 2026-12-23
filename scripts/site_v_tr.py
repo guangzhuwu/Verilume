@@ -124,22 +124,23 @@ T = {
         ("50 GB dosya açıkken bellek", "108 MB"),
     ],
     "dl_h2": "Verilume'u edinin",
-    "dl_intro": "Verilume ücretsizdir ve MIT açık kaynaklıdır. Hesap yok, telemetri yok. Henüz bir Verilume "
-    "ikili sürümü yok; aşağıdan kaynak koddan derleyin.",
-    "dl_pending": "Aşağıda planlanan Verilume sürüm dosyaları listelenmiştir; yükleyiciler ve paket yöneticisi bağlantıları ilk Verilume sürümüyle açılacaktır. O zamana kadar açık BigText temelinin sürümleri Erkinbek/bigtext projesinde erişilebilir durumdadır.",
+    "dl_intro": "Verilume ücretsizdir ve MIT açık kaynaklıdır. Hesap yok, telemetri yok. 0.27.0 sürümü Windows, "
+    "Linux ve macOS için GitHub Releases'da mevcut; aşağıdaki düğmeler en son sürümden ilgili dosyayı indirir.",
+    "dl_pending": "Bu derlemeler henüz imzalanmadı veya noter onaylı değil; Windows SmartScreen ve macOS "
+    "Gatekeeper ilk açılışta onay isteyebilir. Paket yöneticisi kanalları (Scoop, Homebrew, AUR) ve VS Code "
+    "uzantısı henüz yayımlanmadı.",
     "dl": [
-        ("Windows 10 / 11", "Explorer entegrasyonlu planlanan kurulum dosyası ve taşınabilir ZIP. Gelecekteki "
-         "Verilume derlemeleri imzasız olacak; SmartScreen Daha fazla bilgi → Yine de çalıştır isteyebilir.",
+        ("Windows 10 / 11", "Explorer entegrasyonlu kurulum dosyası ve taşınabilir ZIP. İmzasız derlemeler: "
+         "SmartScreen Daha fazla bilgi → Yine de çalıştır isteyebilir.",
          [("Kurulum (.exe)", "verilume-setup-windows-x64.exe"), ("Taşınabilir (.zip)", "verilume-windows-x64.zip")]),
-        ("Linux x64", "Planlanan AppImage ve Debian/Ubuntu .deb paketleri; ileride daha fazla biçim ve paket kanalı "
-         "gelecek.",
+        ("Linux x64", "AppImage ve Debian/Ubuntu .deb paketleri; .rpm ve .tar.gz da sürüm sayfasında bulunur.",
          [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb")]),
-        ("macOS", "Apple Silicon ve Intel uygulamaları planlanıyor. Henüz noter onaylı değil; gelecekteki "
-         "derlemeler Gizlilik ve Güvenlik bölümünde olağan onayı gerektirir.",
+        ("macOS", "Apple Silicon ve Intel uygulamaları. Henüz noter onaylı değil; ilk açılışta Gizlilik ve "
+         "Güvenlik bölümünde olağan onay gerekir.",
          [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
     ],
     "dl_all": "Tüm sürümler ve sürüm notları",
-    "dl_pm": "Paket yöneticileri (planlanıyor)",
+    "dl_pm": "Paket yöneticileri (henüz yayımlanmadı)",
     "dl_pm_scoop": "Windows, Scoop ile (planlanıyor):",
     "dl_pm_brew": "macOS ve Linux, Homebrew ile (planlanıyor):",
     "dl_pm_aur": "Arch Linux, AUR üzerinden (planlanıyor):",
@@ -166,9 +167,9 @@ T = {
          "Yerel modeller her şeyi makinenizde tutar. MCP sunucusu yerel stdio kullanır, varsayılan olarak salt "
          "okunurdur ve seçilen kök dizinle sınırlıdır."),
         ("İkili dosyalar çıktı mı?",
-         "Henüz değil. Şimdilik cargo ile kaynak koddan derleyin. Kurulum dosyaları, paket yöneticisi kanalları ve ilk "
-         "Verilume sürümü sonraki paketleme adımında yayımlanacak; BigText'in resmî ikili dosyaları üst projede "
-         "mevcut."),
+         "Evet. 0.27.0 sürümü Windows, Linux ve macOS için GitHub Releases'da yayımlanmıştır. Derlemeler imzasız "
+         "veya noter onaylı değil, bu yüzden ilk açılışta onaylayın; paket yöneticisi kanalları ve VS Code uzantısı "
+         "henüz yayımlanmadı."),
         ("Verilume ile BigText arasındaki ilişki nedir?",
          "Verilume, kendi yönüne sahip bağımsız bir üründür: devasa dosyalar ve çok sayıda küçük dosya koleksiyonu için kullanımı kolay bir düzenleyici, ayrıca yapay zekâ çağı yapıtları için denetlenebilir veri onarımı ve yerel kalite çalışmaları. Erkin Pardayev ve katkıcıların oluşturduğu açık BigText temeli üzerine kuruludur; onlara içtenlikle teşekkür ederiz. BigText, github.com/Erkinbek/bigtext adresinde ayrı bir proje olarak kalır; Verilume onunla ilişkili değildir ve onun tarafından onaylanmamıştır."),
     ],

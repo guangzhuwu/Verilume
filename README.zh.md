@@ -248,18 +248,18 @@ verilume-cli repair train.jsonl --revert repair.ledger.jsonl --in-place
 
 ## 发布状态
 
-Verilume 源码为 **0.26.0**，基于 BigText 0.26.0 基座。**尚未发布 Verilume 二进制版本。**
-在此之前，继承自 BigText 基座的版本仍可在
-[Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest) 获取。未来 Verilume
-文件将使用以下名称；软件包渠道（Scoop、Homebrew、AUR、crates.io、winget）与 VS Code 扩展尚未发布：
+Verilume 当前版本为 **0.27.0**。首个编译版 Verilume 已发布在
+[guangzhuwu/Verilume releases](https://github.com/guangzhuwu/Verilume/releases/latest)。发布文件使用
+以下名称；软件包渠道（Scoop、Homebrew、AUR、crates.io、winget）与 VS Code 扩展尚未发布：
 
-| 平台 | 计划发布文件 |
+| 平台 | 发布文件 |
 | --- | --- |
 | Windows 10 / 11 | `verilume-setup-windows-x64.exe`、`verilume-windows-x64.zip` |
 | Linux x64 | `verilume-linux-x64.AppImage`、`verilume-linux-x64.deb`、`verilume-linux-x64.rpm`、`verilume-linux-x64.tar.gz` |
 | macOS | `verilume-macos-arm64.app.zip`、`verilume-macos-x64.app.zip`、`verilume-macos-arm64.tar.gz`、`verilume-macos-x64.tar.gz` |
 
-本仓库工作流构建的发布文件将带有签名的构建来源证明
+当前构建尚未进行代码签名或公证，因此 Windows SmartScreen 与 macOS Gatekeeper 可能在首次启动时要求
+确认。本仓库工作流构建的发布文件带有签名的构建来源证明
 （`gh attestation verify FILE --repo guangzhuwu/Verilume`），`verilume-sbom.cdx.json` 会列出其中
 使用的 Rust 库（CycloneDX）。
 
@@ -365,9 +365,10 @@ AI 助手在你选择提供商之前保持关闭，只发送精简文件概况�
 搜索、编辑和保存，并内置多光标、列编辑、正则替换全部、排序、语法高亮、差异比较、十六进制视图、宏与
 多种工具，而且免费开源。它有意不提供插件市场，重点放在超大文件、数据修复与本地调查上。
 
-**现在有安装程序了吗？** 还没有。目前请按上面的方式从源码构建；发布构建是下一步打包工作。在
-Verilume 二进制发布之前，继承自 BigText 基座的官方下载仍可访问
-[Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest)。
+**现在有安装程序了吗？** 有。0.27.0 版本已发布在
+[guangzhuwu/Verilume releases](https://github.com/guangzhuwu/Verilume/releases/latest)，提供 Windows
+（安装程序与便携 ZIP）、Linux（AppImage、`.deb`、`.rpm`、tar.gz）和 macOS（Apple Silicon 与 Intel
+的 `.app.zip` 及 tar.gz）。构建尚未签名或公证，首次启动请按系统提示确认；也可以继续按上文从源码构建。
 
 **Verilume 与 BigText 是什么关系？** Verilume 是拥有自身产品目标的独立产品：一套好用的大文件与
 海量小文件编辑器，加上面向 AI 时代产物的可审计数据修复与本地质量工作。它建立在 **Erkin Pardayev**

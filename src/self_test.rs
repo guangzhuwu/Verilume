@@ -26305,10 +26305,7 @@ r-2
     /// Opens a huge file and a few generated demo files, sets up each feature and saves PNGs.
     pub fn tour(shot_dir: PathBuf, big: PathBuf) -> SelfTest {
         use crate::view::highlight::Lang;
-        let dir = std::env::current_dir()
-            .unwrap_or_default()
-            .join("target")
-            .join("screens-data");
+        let dir = std::env::temp_dir().join("verilume-screens-data");
         let mut steps: Vec<(&'static str, StepFn)> = Vec::new();
         let mut s = |name: &'static str, f: StepFn| steps.push((name, f));
 
@@ -26610,10 +26607,7 @@ r-2
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
         const PATTERN: &str = r"\[ERROR\] id=7777\d\b";
-        let dir = std::env::current_dir()
-            .unwrap_or_default()
-            .join("target")
-            .join("demo-data");
+        let dir = std::env::temp_dir().join("verilume-demo-data");
         let mut steps: Vec<(&'static str, StepFn)> = Vec::new();
         let mut s = |name: &'static str, f: StepFn| steps.push((name, f));
 

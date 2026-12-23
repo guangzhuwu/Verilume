@@ -125,22 +125,23 @@ T = {
         ("50 GB fayl ochiq turganda xotira", "108 MB"),
     ],
     "dl_h2": "Verilume'ni olish",
-    "dl_intro": "Verilume bepul va MIT ochiq kodli. Akkaunt yo'q, telemetriya yo'q. Hozircha Verilume "
-    "binar relizi yo'q; quyida manba koddan yig'ing.",
-    "dl_pending": "Quyida rejalashtirilgan Verilume reliz fayllari keltirilgan; o'rnatuvchilar va paket menejeri havolalari birinchi Verilume relizi bilan ochiladi. Ungacha ochiq BigText asosining relizlari Erkinbek/bigtext loyihasida mavjud.",
+    "dl_intro": "Verilume bepul va MIT ochiq kodli. Akkaunt yo'q, telemetriya yo'q. 0.27.0 versiyasi Windows, "
+    "Linux va macOS uchun GitHub Releases'da mavjud; quyidagi tugmalar eng so'nggi relizdan mos faylni yuklab oladi.",
+    "dl_pending": "Bu buildlar hali imzolanmagan yoki notarizatsiya qilinmagan, shuning uchun Windows SmartScreen "
+    "va macOS Gatekeeper birinchi ishga tushirishda tasdiq so'rashi mumkin. Paket menejeri kanallari (Scoop, "
+    "Homebrew, AUR) va VS Code kengaytmasi hali chiqarilmagan.",
     "dl": [
-        ("Windows 10 / 11", "Explorer integratsiyasi bilan rejalashtirilgan o'rnatuvchi va ko'chma ZIP. Bo'lajak "
-         "Verilume buildlari imzolanmagan; SmartScreen “More info → Run anyway” ni so'rashi mumkin.",
+        ("Windows 10 / 11", "Explorer integratsiyasi bilan o'rnatuvchi va ko'chma ZIP. Imzolanmagan buildlar; "
+         "SmartScreen “More info → Run anyway” ni so'rashi mumkin.",
          [("O'rnatuvchi (.exe)", "verilume-setup-windows-x64.exe"), ("Ko'chma (.zip)", "verilume-windows-x64.zip")]),
-        ("Linux x64", "AppImage va Debian/Ubuntu .deb paketlari rejalashtirilgan; keyinroq boshqa formatlar va "
-         "paket kanallari qo'shiladi.",
+        ("Linux x64", "AppImage va Debian/Ubuntu .deb paketlari; .rpm va .tar.gz ham reliz sahifasida mavjud.",
          [("AppImage", "verilume-linux-x64.AppImage"), (".deb", "verilume-linux-x64.deb")]),
-        ("macOS", "Apple Silicon va Intel ilovalari rejalashtirilgan. Hali notarizatsiya qilinmagan; bo'lajak "
-         "buildlar “Maxfiylik va xavfsizlik” bo'limida odatiy tasdiqni talab qiladi.",
+        ("macOS", "Apple Silicon va Intel ilovalari. Hali notarizatsiya qilinmagan; birinchi ishga tushirishda "
+         "“Maxfiylik va xavfsizlik” bo'limida odatiy tasdiq kerak.",
          [("Apple Silicon", "verilume-macos-arm64.app.zip"), ("Intel", "verilume-macos-x64.app.zip")]),
     ],
     "dl_all": "Barcha relizlar va chiqarish eslatmalari",
-    "dl_pm": "Paket menejerlari (rejalashtirilgan)",
+    "dl_pm": "Paket menejerlari (hali chiqarilmagan)",
     "dl_pm_scoop": "Windows, Scoop orqali (rejalashtirilgan):",
     "dl_pm_brew": "macOS va Linux, Homebrew orqali (rejalashtirilgan):",
     "dl_pm_aur": "Arch Linux, AUR orqali (rejalashtirilgan):",
@@ -167,9 +168,9 @@ T = {
          "ketadi. Mahalliy modellar hamma narsani kompyuterda qoldiradi. MCP serveri mahalliy stdio, standart "
          "holatda faqat o'qish va tanlangan ildiz papkasi bilan chegaralangan."),
         ("Binar buildlar chiqarilganmi?",
-         "Hozircha yo'q. Hozir cargo bilan manba koddan yig'ing. O'rnatuvchilar, paket menejeri kanallari va "
-         "birinchi Verilume relizi keyingi paketlash bosqichida chiqariladi; BigText'ning rasmiy binarlari yuqori "
-         "loyihada mavjud."),
+         "Ha. 0.27.0 versiyasi Windows, Linux va macOS uchun GitHub Releases'da chiqarilgan. Buildlar imzolanmagan "
+         "yoki notarizatsiya qilinmagan, shuning uchun birinchi ishga tushirishda tasdiqlang; paket menejeri "
+         "kanallari va VS Code kengaytmasi hali chiqarilmagan."),
         ("Verilume va BigText qanday bog'liq?",
          "Verilume o'z yo'nalishiga ega mustaqil mahsulot: ulkan fayllar va ko'p sonli kichik fayllar uchun qulay muharrir, shuningdek AI davri artefaktlari uchun isbotlanadigan ma'lumot tuzatish va mahalliy sifat ishlari. U Erkin Pardayev va hissadorlar yaratgan ochiq BigText asosida qurilgan; ularga samimiy minnatdorchilik bildiramiz. BigText github.com/Erkinbek/bigtext da alohida loyiha bo'lib qoladi; Verilume unga aloqador emas va u tomonidan ma'qullanmagan."),
     ],

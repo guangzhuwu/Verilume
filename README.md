@@ -277,21 +277,21 @@ campaign reconciliation view use the same engine.
 
 ## Release status
 
-Verilume is at **0.26.0** source level, building on the BigText 0.26.0 foundation.
-**No Verilume binary release has been published yet.** Until then, inherited BigText releases remain
-available at [Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest). Future
-Verilume files use these names; package-manager channels (Scoop, Homebrew, AUR, crates.io, winget) and
-the VS Code extension are not published yet:
+Verilume is at **0.27.0**. The first compiled Verilume release is available at
+[guangzhuwu/Verilume releases](https://github.com/guangzhuwu/Verilume/releases/latest). Release files
+use these names; package-manager channels (Scoop, Homebrew, AUR, crates.io, winget) and the VS Code
+extension are not published yet:
 
-| Platform | Planned release files |
+| Platform | Release files |
 | --- | --- |
 | Windows 10 / 11 | `verilume-setup-windows-x64.exe`, `verilume-windows-x64.zip` |
 | Linux x64 | `verilume-linux-x64.AppImage`, `verilume-linux-x64.deb`, `verilume-linux-x64.rpm`, `verilume-linux-x64.tar.gz` |
 | macOS | `verilume-macos-arm64.app.zip`, `verilume-macos-x64.app.zip`, `verilume-macos-arm64.tar.gz`, `verilume-macos-x64.tar.gz` |
 
-Release files built by this repository's workflow will carry signed build provenance
-(`gh attestation verify FILE --repo guangzhuwu/Verilume`), and `verilume-sbom.cdx.json` lists the Rust
-libraries inside (CycloneDX).
+The builds are not code-signed or notarized yet, so Windows SmartScreen and macOS Gatekeeper may ask
+you to confirm on first launch. Release files built by this repository's workflow carry signed build
+provenance (`gh attestation verify FILE --repo guangzhuwu/Verilume`), and `verilume-sbom.cdx.json`
+lists the Rust libraries inside (CycloneDX).
 
 ## Build and run from source
 
@@ -405,9 +405,11 @@ multi-gigabyte files without loading them into RAM, includes multi-cursor, colum
 All, sorting, syntax highlighting, diff, hex view, macros and utilities, and is free and open source. It
 intentionally has no plug-in marketplace; the focus is huge files, data repair and local investigation.
 
-**Are there installers yet?** Not yet. Build from source above for now; release builds are the next
-packaging step. Until Verilume binaries are published, the inherited BigText releases remain available at
-[Erkinbek/bigtext releases](https://github.com/Erkinbek/bigtext/releases/latest).
+**Are there installers yet?** Yes. Version 0.27.0 is published on
+[guangzhuwu/Verilume releases](https://github.com/guangzhuwu/Verilume/releases/latest) for Windows
+(installer and portable ZIP), Linux (AppImage, `.deb`, `.rpm`, tarball) and macOS (Apple Silicon and
+Intel `.app.zip` and tarball). The builds are unsigned or not notarized, so confirm on first launch;
+building from source above is also supported.
 
 **What is Verilume's relationship to BigText?** Verilume is an independent product with its own goal: an
 easy-to-use editor for huge files and massive small-file collections, plus auditable data repair and local

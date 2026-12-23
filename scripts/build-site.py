@@ -30,9 +30,9 @@ BASE = "https://guangzhuwu.github.io/Verilume/"
 REPO = "https://github.com/guangzhuwu/Verilume"
 UPSTREAM = "https://github.com/Erkinbek/bigtext"
 RELEASES = REPO + "/releases/latest"
-VERSION = "0.26.0"
+VERSION = "0.27.0"
 # When the demo animation (docs/img/demo.mp4) was last recorded.
-DEMO_DATE = "2026-11-12"
+DEMO_DATE = "2026-12-23"
 
 
 def last_release_date():
@@ -53,17 +53,18 @@ SHOTS = ["hero", "search", "compare", "hex", "json"]
 # Also written as PNG to docs/img/appstream/ for the AppStream metainfo's screenshots.
 APPSTREAM_SHOTS = ["hero", "search", "json", "compare"]
 
-# Logo: four "text lines" on a rounded square, on a 512 grid (shared by the SVG and PNGs).
-LOGO_BG = "#0f172a"
-LOGO_LINES = [(96, 118, 300, "#2dd4bf"), (96, 206, 416, "#e2e8f0"), (96, 294, 352, "#f59e0b"), (96, 382, 256, "#e2e8f0")]
-# Pixel-snapped variants for small icon sizes (menus, title bars): x0 and (y0, y1, x1) per
-# line, end-exclusive. 16 and 20 px keep three lines so each stays 2 px tall.
-LOGO_HINTED = {
-    16: (3, [(3, 5, 10), (7, 9, 13), (11, 13, 11)]),
-    20: (4, [(4, 6, 12), (9, 11, 16), (14, 16, 13)]),
-    24: (5, [(3, 6, 14), (8, 11, 20), (13, 16, 17), (18, 21, 12)]),
-    32: (6, [(5, 8, 19), (11, 14, 26), (17, 20, 22), (23, 26, 16)]),
-}
+# Logo: a teal-and-amber "V" whose rising right arm reads as a check, with a small
+# white light point at the vertex, on a rounded ink tile (shared by the SVG and PNGs).
+LOGO_BG = "#0b1626"
+LOGO_TEAL = "#2dd4bf"
+LOGO_AMBER = "#f59e0b"
+LOGO_DOT = "#f8fafc"
+# (x1, y1, x2, y2, width, colour) on a 512 grid.
+LOGO_STROKES = [
+    (166, 154, 256, 354, 60, LOGO_TEAL),
+    (256, 354, 366, 120, 60, LOGO_AMBER),
+]
+LOGO_DOT_AT = (256, 354, 12)
 ICON_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 
 
@@ -155,7 +156,7 @@ def head(lang, t, path_prefix, canonical, noindex=False, alternates=None, og_typ
   <meta property="og:title" content="{e(t['og_title'])}">
   <meta property="og:description" content="{e(t['description'])}">
   <meta property="og:url" content="{canonical}">
-  <meta property="og:image" content="{BASE}img/og-image.png">
+  <meta property="og:image" content="{BASE}img/og-image.png?v={UPDATED}">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="{e(t['og_title'])}">
@@ -163,10 +164,10 @@ def head(lang, t, path_prefix, canonical, noindex=False, alternates=None, og_typ
 {og_alt}  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{e(t['og_title'])}">
   <meta name="twitter:description" content="{e(t['description'])}">
-  <meta name="twitter:image" content="{BASE}img/og-image.png">
-  <link rel="icon" href="{path_prefix}favicon.ico" sizes="48x48">
-  <link rel="icon" href="{path_prefix}img/logo.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="{path_prefix}img/apple-touch-icon.png">
+  <meta name="twitter:image" content="{BASE}img/og-image.png?v={UPDATED}">
+  <link rel="icon" href="{path_prefix}favicon.ico?v={UPDATED}" sizes="48x48">
+  <link rel="icon" href="{path_prefix}img/logo.svg?v={UPDATED}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="{path_prefix}img/apple-touch-icon.png?v={UPDATED}">
   <link rel="manifest" href="{path_prefix}site.webmanifest">
   <link rel="stylesheet" href="{path_prefix}assets/style.css">
 """
@@ -242,12 +243,18 @@ def json_ld(lang, t):
     return f'  <script type="application/ld+json">\n{data}\n  </script>\n'
 
 
-def logo_svg_inline(size):
-    lines = "".join(
-        f'<rect x="{x}" y="{y}" width="{w - x}" height="44" rx="22" fill="{c}"/>' for x, y, w, c in LOGO_LINES
+def logo_svg_shapes():
+    shapes = "".join(
+        f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{c}" stroke-width="{w}" stroke-linecap="round"/>'
+        for x1, y1, x2, y2, w, c in LOGO_STROKES
     )
+    cx, cy, r = LOGO_DOT_AT
+    return shapes + f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{LOGO_DOT}"/>'
+
+
+def logo_svg_inline(size):
     return (f'<svg width="{size}" height="{size}" viewBox="0 0 512 512" aria-hidden="true" focusable="false">'
-            f'<rect width="512" height="512" rx="112" fill="{LOGO_BG}"/>{lines}</svg>')
+            f'<rect width="512" height="512" rx="112" fill="{LOGO_BG}"/>{logo_svg_shapes()}</svg>')
 
 
 def lang_switch(lang, t, p, suffix=""):
@@ -276,13 +283,13 @@ def header(lang, t, p, home="", suffix=""):
 
 def picture(p, name, alt, w=1200, h=800, eager=False):
     load = 'fetchpriority="high" decoding="async"' if eager else 'loading="lazy" decoding="async"'
-    return f'<img src="{p}img/{name}.webp" width="{w}" height="{h}" alt="{e(alt)}" {load}>'
+    return f'<img src="{p}img/{name}.webp?v={UPDATED}" width="{w}" height="{h}" alt="{e(alt)}" {load}>'
 
 
 def demo_video(p, label):
     """The demo animation (scripts/make-demo.py), muted and looping; with reduced motion asked
     for, it does not play by itself and gets its controls instead."""
-    return (f'<video src="{p}img/demo.mp4" poster="{p}img/demo-poster.webp" width="1280" height="720" '
+    return (f'<video src="{p}img/demo.mp4?v={UPDATED}" poster="{p}img/demo-poster.webp?v={UPDATED}" width="1280" height="720" '
             f'autoplay muted loop playsinline preload="metadata" aria-label="{e(label)}"></video>'
             "<script>if(matchMedia('(prefers-reduced-motion: reduce)').matches)"
             "document.querySelectorAll('video[autoplay]').forEach(v=>{v.removeAttribute('autoplay');v.pause();v.controls=true})"
@@ -361,7 +368,8 @@ def page(lang):
 """)
     def buttons(items):
         return "".join(
-            f'<span class="btn{" primary" if i == 0 else ""}">{e(label)}: <code>{e(f)}</code></span>'
+            f'<a class="btn{" primary" if i == 0 else ""}" href="{RELEASES}/download/{f}">'
+            f'{e(label)}: <code>{e(f)}</code></a>'
             for i, (label, f) in enumerate(items)
         )
 
@@ -538,8 +546,8 @@ def manifest():
         "background_color": "#0b0f17",
         "theme_color": "#0b0f17",
         "icons": [
-            {"src": "img/icon-192.png", "sizes": "192x192", "type": "image/png"},
-            {"src": "img/icon-512.png", "sizes": "512x512", "type": "image/png"},
+            {"src": f"img/icon-192.png?v={UPDATED}", "sizes": "192x192", "type": "image/png"},
+            {"src": f"img/icon-512.png?v={UPDATED}", "sizes": "512x512", "type": "image/png"},
         ],
     }, indent=2) + "\n"
 
@@ -563,18 +571,30 @@ def draw_logo(size):
     im = Image.new("RGBA", (size * k, size * k), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.rounded_rectangle([0, 0, size * k - 1, size * k - 1], radius=112 * s, fill=LOGO_BG)
-    hinted = LOGO_HINTED.get(size)
-    if not hinted:
-        for x, y, w, c in LOGO_LINES:
-            d.rounded_rectangle([x * s, y * s, w * s, (y + 44) * s], radius=22 * s, fill=c)
-    im = im.resize((size, size), Image.LANCZOS)
-    if hinted:
-        # Lines on whole pixels stay sharp at 16-32 px, where anti-aliased ones blur.
-        x0, rows = hinted
-        d = ImageDraw.Draw(im)
-        for (y0, y1, x1), (_, _, _, c) in zip(rows, LOGO_LINES):
-            d.rectangle([x0, y0, x1 - 1, y1 - 1], fill=c)
-    return im
+
+    def stroke(x1, y1, x2, y2, width, color):
+        x1, y1, x2, y2, width = (v * s for v in (x1, y1, x2, y2, width))
+        dx, dy = x2 - x1, y2 - y1
+        ln = (dx * dx + dy * dy) ** 0.5
+        nx, ny = -dy / ln * width / 2, dx / ln * width / 2
+        d.polygon(
+            [(x1 + nx, y1 + ny), (x2 + nx, y2 + ny), (x2 - nx, y2 - ny), (x1 - nx, y1 - ny)],
+            fill=color,
+        )
+        r = width / 2
+        for x, y in ((x1, y1), (x2, y2)):
+            d.ellipse([x - r, y - r, x + r, y + r], fill=color)
+
+    # A touch heavier at 16-32 px, where the diagonal strokes lose their edges.
+    width_scale = 1.12 if size <= 32 else 1.0
+    for x1, y1, x2, y2, w, c in LOGO_STROKES:
+        stroke(x1, y1, x2, y2, w * width_scale, c)
+    if size >= 24:
+        cx, cy, r = LOGO_DOT_AT
+        r *= s * width_scale
+        cx, cy = cx * s, cy * s
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=LOGO_DOT)
+    return im.resize((size, size), Image.LANCZOS)
 
 
 def write_ico(path, sizes):
@@ -591,8 +611,27 @@ def build_app_icons():
     draw_logo(256).save(assets / "icon-256.png", optimize=True)
 
 
+def build_icons():
+    """Logo, favicons, app icons and the VS Code extension icon (no screenshots needed)."""
+    img = DOCS / "img"
+    img.mkdir(parents=True, exist_ok=True)
+    (img / "logo.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
+        f'<rect width="512" height="512" rx="112" fill="{LOGO_BG}"/>{logo_svg_shapes()}</svg>\n',
+        encoding="utf-8",
+    )
+    draw_logo(180).save(img / "apple-touch-icon.png", optimize=True)
+    draw_logo(192).save(img / "icon-192.png", optimize=True)
+    draw_logo(512).save(img / "icon-512.png", optimize=True)
+    write_ico(DOCS / "favicon.ico", [16, 32, 48])
+    build_app_icons()
+    vscode = ROOT / "packaging" / "vscode"
+    if vscode.exists():
+        draw_logo(128).save(vscode / "icon.png", optimize=True)
+
+
 def build_images(shots):
-    from PIL import Image, ImageDraw, ImageFilter
+    from PIL import Image
     img = DOCS / "img"
     img.mkdir(parents=True, exist_ok=True)
     for name in SHOTS:
@@ -607,16 +646,7 @@ def build_images(shots):
         if name in APPSTREAM_SHOTS:
             (img / "appstream").mkdir(exist_ok=True)
             im.save(img / "appstream" / f"{name}.png", optimize=True)
-    (img / "logo.svg").write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
-        f'<rect width="512" height="512" rx="112" fill="{LOGO_BG}"/>'
-        + "".join(f'<rect x="{x}" y="{y}" width="{w - x}" height="44" rx="22" fill="{c}"/>' for x, y, w, c in LOGO_LINES)
-        + "</svg>\n", encoding="utf-8")
-    draw_logo(180).save(img / "apple-touch-icon.png", optimize=True)
-    draw_logo(192).save(img / "icon-192.png", optimize=True)
-    draw_logo(512).save(img / "icon-512.png", optimize=True)
-    write_ico(DOCS / "favicon.ico", [16, 32, 48])
-    build_app_icons()
+    build_icons()
     build_og_image(shots, img / "og-image.png")
 
 
@@ -666,9 +696,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--shots", default=str(ROOT / "target" / "shots"))
     ap.add_argument("--no-images", action="store_true")
+    ap.add_argument("--icons-only", action="store_true", help="rebuild logo/icons without screenshots")
     a = ap.parse_args()
-    if not a.no_images:
+    if a.icons_only:
+        build_icons()
+    elif not a.no_images:
         build_images(Path(a.shots))
+    else:
+        build_icons()
     for lang in LANGS:
         d = DOCS if lang == "en" else DOCS / lang
         d.mkdir(parents=True, exist_ok=True)
