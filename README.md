@@ -1,4 +1,4 @@
-# Verilume
+# Verilume — large-file editor, log viewer and auditable data workbench
 
 **Local-first data quality, auditable repair, and large-file workbench for AI-era artifacts.**
 
@@ -10,9 +10,10 @@
 **Language:** English · [简体中文](README.zh.md)
 
 Verilume is a local-first desktop and command-line workbench for huge text files, logs,
-datasets and AI-era artifacts. It opens, inspects, searches and edits files from megabytes to
-50 GB without loading them into memory, and adds an auditable workflow for checking and repairing
-JSONL, CSV, Parquet, Arrow, SQLite, SQL dumps and logs.
+datasets and AI-era artifacts. It opens, searches, **edits** and compares files from megabytes
+to 50 GB without loading them into memory, making it a free, open-source alternative to
+UltraEdit and EmEditor as well as a workspace for checking and repairing JSONL, CSV, Parquet,
+Arrow, SQLite, SQL dumps and logs.
 
 The **Community Edition** in this repository is free and open source under the MIT License. It is
 a fork of [BigText](https://github.com/Erkinbek/bigtext) by Erkin Pardayev; the streaming engine,
@@ -33,6 +34,51 @@ GUI and command set are inherited from that base and continue to be developed as
 - **AI agents need a safe local boundary.** Verilume exposes its read-only inspection commands as
   an MCP server over standard input and output, with root-directory confinement and redaction.
   Files stay on the machine; agents receive compact results.
+
+## A complete editor for huge files
+
+Verilume is a full text editor, not a read-only viewer. If you are looking for an open-source
+alternative to UltraEdit or EmEditor, it provides the editing, search, text-processing and code
+features those users expect while staying fast on files far larger than RAM.
+
+- **Real editing with safe saves.** Piece-table editing over the memory-mapped file, undo/redo,
+  cut/copy/paste, duplicate/move/delete line, auto-indent, select all and zero-copy multi-line
+  selections. Saves stream to a temporary file, fsync and atomically replace the original; an
+  optional `.bak` backup and recovery journal protect unsaved work after a crash or power loss.
+- **Fast find and replace.** Literal and regex search at about 4 GB/s, Find All, match counter,
+  Replace current/all with captures (`$1`, `${name}`), escapes (`\n`, `\t`) and case markers
+  (`\u`, `\l`, `\U`, `\L`), Keep case, Replace in files and Replace from a pair list. Up to
+  50,000 matches are one undoable edit; larger runs stream to an atomic swap with preview and
+  Cancel.
+- **Powerful selection and multi-cursor editing.** Multiple cursors as in Sublime Text (`Ctrl+D`,
+  `Alt+F3`, `Ctrl+Alt+↑/↓`, `Ctrl+click`), column/block selection (`Alt+drag`,
+  `Shift+Alt+arrows`), Column editor for number sequences or repeated text, column ruler and
+  whole-line mouse selection.
+- **Bulk text operations at any size.** Sort lines (ascending, descending, numeric, natural or by
+  column), remove or count duplicate lines, count words, prefix/suffix every nth line, reverse,
+  renumber, trim whitespace, tabs ↔ spaces, case conversion, merge lines, and JSON pretty-print
+  or minify. Above 64 MB, supported operations stream through the whole file and replace it
+  atomically on disk.
+- **Code-editor features.** Syntax highlighting for logs, JSON, XML/HTML, CSV/TSV, SQL, INI/TOML,
+  YAML, CSS/SCSS/Less, Markdown, Dockerfiles, Makefiles and Python, JavaScript, TypeScript, Java,
+  Kotlin, Swift, Dart, C#, C/C++, Go, Rust, PHP, Ruby, Lua, PowerShell and shell scripts. One
+  Dark/Light, Monokai, GitHub, Solarized and custom code palettes; indent guides, bracket
+  handling, toggle comment, complete word (`Ctrl+Space`), folder side bar with file operations,
+  `Ctrl+P` file finder, `Ctrl+R` symbols, command palette (`Ctrl+Shift+P`), rebindable keys and
+  keyboard macros (`F9` record, `F10` play).
+- **Navigation and review.** Bookmarks with notes, split view (`Ctrl+\\`), streaming diff and
+  apply patch, hex view, binary and folder comparison, line numbers, word wrap, external change
+  detection and **File → Properties…** (encoding, line breaks, longest line, first/last timestamp,
+  SHA-256). Session restore, named sessions and a security-conscious **Share safely** export.
+- **Encodings, scripts and accessibility.** UTF-8, UTF-16 LE/BE, Windows-1251, Windows-1252 and
+  ISO-8859-1 with LF/CRLF/CR detection and conversion; CJK/emoji cell-accurate layout, IME and
+  right-to-left text; system, dark/light, high-contrast and colour-blind-safe themes; nine
+  interface languages; screen-reader support.
+- **Utilities inside the editor.** Copy as Markdown/HTML, clipboard history, eight registers,
+  insert date/time, Base64/URL/hex/HTML-entity/JSON-string decode and encode (with JWT preview),
+  run a command or external tools on the selection, Strip ANSI escapes, Markdown preview,
+  CSV/TSV table view with in-place cell editing, filtering, sorting, statistics, pivot, join and
+  export, plus printing to PDF/HTML/text.
 
 ## Editions
 
@@ -112,17 +158,6 @@ Protocol tools over the process's standard input and output:
   source files moved or changed, and export a Markdown incident report.
 - Open local or remote Docker, Kubernetes and systemd logs, files over SSH, `https://` or `s3://`,
   and compressed archives without unpacking them by hand.
-
-### Huge-file engine and editing
-
-- The first screen of a 50 GB file is drawn in about 25 ms from the OS cache and stays at about
-  110 MB of memory while the line index builds in the background.
-- Literal and simple regex search run at roughly 4 GB/s on cached files; Find All, filter view,
-  Replace All and edits use bounded memory and atomic saves.
-- Undo, multiple cursors, column selection, sorting, text transforms and a recovery journal make
-  it a practical editor as well as a reader.
-- Syntax highlighting for common languages, a folder side bar, diff, hex view, file comparison
-  and nine interface languages are built in.
 
 ### Markdown and reports
 
