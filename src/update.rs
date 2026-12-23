@@ -827,7 +827,16 @@ fn inline(s: &str) -> Vec<Span> {
             flush(&mut text, &mut out, strong);
             out.push(Span::Code(rest[1..1 + end].to_string()));
             i += end + 2;
-        } else if let Some((_, _, len)) = rest.strip_prefix('!').and_then(link_at) {
+        } else if let Some((label, url, len)) = rest.strip_prefix('!').and_then(link_at) {
+            // No picture can be shown here, so the words written for it stand under its address,
+            // which is what the release notes' badges were given them for.
+            flush(&mut text, &mut out, strong);
+            let words = if label.is_empty() {
+                url.to_string()
+            } else {
+                label.replace("**", "").replace('`', "")
+            };
+            out.push(Span::Link(words, url.to_string()));
             i += 1 + len;
         } else if let Some((label, url, len)) = link_at(rest) {
             flush(&mut text, &mut out, strong);
@@ -1215,6 +1224,8 @@ mod tests {
                     Span::Link("https://a/b".into(), "https://a/b".into()),
                     t(".")
                 ]),
+                // A picture in the notes is shown by the words written for it, under its address.
+                Block::Paragraph(vec![Span::Link("shot".into(), "https://x/i.png".into(),)]),
                 Block::Item(
                     0,
                     vec![

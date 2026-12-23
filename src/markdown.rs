@@ -369,8 +369,8 @@ pub fn inline(s: &str) -> Vec<Span> {
 }
 
 /// A line of text into its runs, each with the bytes of the line its words were written across. A
-/// picture is left out whole, so the words before it are shut into a run there rather than carried
-/// over it, and a run's own bytes hold none of the markup around it.
+/// picture has no picture to show, so it leaves the words it was written with standing over its own
+/// bytes, and a run's bytes hold none of the markup around it.
 pub fn inline_runs(s: &str) -> Vec<Run> {
     let mut out = Vec::new();
     let mut text = String::new();
@@ -424,9 +424,29 @@ pub fn inline_runs(s: &str) -> Vec<Run> {
                 span: Span::Code(rest[1..1 + end].to_string()),
             });
             i += end + 2;
-        } else if let Some((_, _, len)) = rest.strip_prefix('!').and_then(link_at) {
-            // An image has no picture to show in a text view, so its words stand for it elsewhere.
+        } else if let Some((label, url, len)) = rest.strip_prefix('!').and_then(link_at) {
+            // A pane of text has no picture to show, so the image is left by the words it was
+            // written with, under the address the picture stands at. Words written for no image
+            // are nothing to show, so its address is read out in their place instead.
             flush(&mut text, &mut out, &mut from, i, strong, em);
+            let words = i + 2;
+            // The address is the first thing written inside the parentheses, which is where it
+            // still stands when a title was written after it.
+            let address = i + label.len() + 4;
+            let (at, end, shown) = if label.is_empty() {
+                (address, address + url.len(), url.to_string())
+            } else {
+                (
+                    words,
+                    words + label.len(),
+                    label.replace("**", "").replace('`', ""),
+                )
+            };
+            out.push(Run {
+                at,
+                end,
+                span: Span::Link(shown, url.to_string()),
+            });
             i += 1 + len;
         } else if let Some((label, url, len)) = link_at(rest) {
             flush(&mut text, &mut out, &mut from, i, strong, em);
@@ -764,10 +784,25 @@ mod tests {
                 Span::Text(", done".into()),
             ]
         );
-        // An escape is the file's own character, an image leaves its words behind, a name spelled
-        // with underscores stays a name, and arithmetic that pairs stars is left alone.
+        // An escape is the file's own character, an image keeps the words written for it, a name
+        // spelled with underscores stays a name, and arithmetic that pairs stars is left alone.
         assert_eq!(inline(r"\*literal\*"), [Span::Text("*literal*".into())]);
-        assert_eq!(inline("![alt](/x.png)tail"), [Span::Text("tail".into())]);
+        assert_eq!(
+            inline("![alt](/x.png)tail"),
+            [
+                Span::Link("alt".into(), "/x.png".into()),
+                Span::Text("tail".into()),
+            ]
+        );
+        // A picture nobody wrote words for is read out by the address it stands at.
+        assert_eq!(
+            inline("a ![](https://x/y.png) b"),
+            [
+                Span::Text("a ".into()),
+                Span::Link("https://x/y.png".into(), "https://x/y.png".into()),
+                Span::Text(" b".into()),
+            ]
+        );
         assert_eq!(
             inline("parse_notes(x) and _set_ up"),
             [
@@ -801,6 +836,8 @@ mod tests {
             "<https://a.example> and https://b.example/x, done",
             r"\*literal\* and a [**label** with `code`](/u) tail",
             "a ![alt](/x.png) b and c",
+            "![](https://x/y.png) and a bare ![](b.png) tail",
+            r#"a ![](/x.png "the title") and ![alt](/y.png "another") b"#,
             "2 * 3 * 4 and snake_case_name and _em_",
             "a lone \\ backslash and `a\\b` stay put",
         ];
@@ -841,6 +878,15 @@ mod tests {
                 .map(|r| (r.at, r.end))
                 .collect::<Vec<_>>(),
             [(2, 6), (8, 13), (14, 20)]
+        );
+        // A picture with no words of its own is read out by its address, which is the first thing
+        // written in the parentheses and stays put when a title is written after it.
+        assert_eq!(
+            inline_runs("![](/x.png \"a title\")")
+                .iter()
+                .map(|r| (r.at, r.end, r.span.text().to_string()))
+                .collect::<Vec<_>>(),
+            [(4, 10, "/x.png".to_string())]
         );
     }
 

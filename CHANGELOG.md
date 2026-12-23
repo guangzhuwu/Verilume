@@ -7,6 +7,14 @@ All notable changes to BigText. Each release on
 
 ### Added
 
+- **A Markdown rendering shows the words an image was written with**: the pane dropped an image
+  altogether, so a badge, a chart or a screenshot left a hole in its sentence and a reader never
+  learned that a picture had been put there at all. Its alt text now stands where the picture
+  would have been, holding the bytes it was marked across and carrying its address, so a click
+  hands the picture to the system the way a link hands its page. An image written without words is
+  read out by its own address instead, which is the only name the file gave it. The release notes
+  over the empty document render badges the same way, so a build status there is a name a pointer
+  can rest on rather than a gap in the paragraph.
 - **Escape closes the find from a Markdown rendering, and the rendering keeps the keyboard after
   its bar is pressed**: the source pane answers Escape by taking the find's field away, while the
   rendering asked for nothing, so the key did nothing there at all. A press out on the strip made

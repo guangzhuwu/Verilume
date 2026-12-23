@@ -1249,7 +1249,8 @@ mod tests {
 
     /// What a run left out of its bytes is decided by the run rather than guessed at the words: a
     /// code span shows the backslash it wrote, an escape shows its mark without the backslash
-    /// before it, a label shows its word without the stars around it, and a picture takes no byte.
+    /// before it, a label shows its word without the stars around it, and a picture shows the words
+    /// it was written with at the bytes they were marked across.
     #[test]
     fn a_run_leaves_out_only_the_markup_it_was_written_with() {
         let code = "`a\\b`";
@@ -1276,12 +1277,19 @@ mod tests {
             "a label's stars"
         );
 
+        // A picture leaves its words at the bytes they were marked across, so a click on the first
+        // of them means the byte it was written at, and the word it sits before stays after them.
         let pic = "a ![x.png](/i) b";
         let placed = placement(&markdown::inline_runs(pic));
         assert_eq!(
-            caret_byte(pic, &placed, 3),
+            caret_byte(pic, &placed, 2),
+            pic.find("x.png"),
+            "the words a picture was written with"
+        );
+        assert_eq!(
+            caret_byte(pic, &placed, 8),
             pic.find('b'),
-            "the words a picture sits between"
+            "the word a picture sits before"
         );
 
         // A line that is nothing but markup leaves the pane no word to answer with.

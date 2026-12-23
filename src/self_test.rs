@@ -6060,6 +6060,85 @@ impl SelfTest {
             }),
         );
         s(
+            "Markdown preview: an image leaves the words written for it and its address",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::md_panel::MdMode;
+                let Some(ctx) = app.test_ctx() else {
+                    return Step::Fail("no context".into());
+                };
+                let name = "picture.md";
+                match c.mark {
+                    0 => {
+                        if c.first() {
+                            let fixture = "# Report\n\n\
+                              The chart: ![the chart](https://x/chart.png) is here.\n\n\
+                              A badge nobody named: ![](https://x/badge.svg).\n";
+                            if std::fs::write(c.file(name), fixture).is_err() {
+                                return Step::Fail("the fixture could not be written".into());
+                            }
+                            app.open_path(c.file(name));
+                        }
+                        if !wait_ready(app) {
+                            return Step::Wait;
+                        }
+                        app.run(&ctx, Cmd::MarkdownPreview);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let d = doc(app);
+                        let mode = d.md_mode;
+                        let words = d.view.md_painted.clone();
+                        let links = d.view.md_links.clone();
+                        // The pane gives its words and addresses the frame after the blocks come
+                        // back, so both are waited for before either is judged.
+                        if mode != MdMode::Rendered || words.is_empty() || links.is_empty() {
+                            if c.waited() > Duration::from_secs(8) {
+                                let n = words.len();
+                                let l = links.len();
+                                leave_md(app);
+                                return Step::Fail(format!(
+                                    "mode {mode:?} painted {n} words over {l} links"
+                                ));
+                            }
+                            return Step::Wait;
+                        }
+                        let shown = |want: &str| words.iter().any(|(w, _)| w.contains(want));
+                        let named = links.iter().any(|(_, u)| u == "https://x/chart.png");
+                        let bare = links.iter().any(|(_, u)| u == "https://x/badge.svg");
+                        // A pane of text has no picture to show, but the words written for it and
+                        // the address it stands at are the file's own, and a reader of a document
+                        // wants both. A picture nobody wrote words for is read out by its address.
+                        let mut left = Vec::new();
+                        if !shown("the chart") {
+                            left.push("the words written for the picture");
+                        }
+                        if !shown("https://x/badge.svg") {
+                            left.push("the address of the picture with no words");
+                        }
+                        if !named {
+                            left.push("the picture's own address");
+                        }
+                        if !bare {
+                            left.push("the address of the picture with no words");
+                        }
+                        leave_md(app);
+                        check(
+                            left.is_empty(),
+                            format!("the rendering left out {}", left.join(", ")),
+                        )
+                    }
+                    _ if c.waited() > Duration::from_secs(12) => {
+                        let step = c.mark;
+                        leave_md(app);
+                        Step::Fail(format!("step {step} of the picture's words"))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
+        s(
             "Markdown preview: a click in a table's column lands on the words it shows",
             Box::new(|app, c| {
                 use crate::app::commands::Cmd;

@@ -518,7 +518,9 @@ keyboard shortcuts.
   and a click hands `http`, `https` and `mailto` to the system, while a scheme that would run
   something or read a file rather than show a page keeps the caret. Inside a fence the markup is the
   text: a `#` there stays a `#`.
-  An image has no picture to show in a pane of text, so it is left out, and HTML is shown as it
+  An image has no picture to show in a pane of text, so it leaves the words written for it,
+  standing over the bytes they were marked across and reaching the picture's address when clicked;
+  an image nobody wrote words for is read out by its own address instead. HTML is shown as it
   was written. The blocks are read on a background thread and stream in, so a file of any size is open
   and readable before its last line was counted, and only the two hundred lines the page holds are laid
   out a frame — a rendering of a huge file costs the same frame as one of a small one, and the pane
