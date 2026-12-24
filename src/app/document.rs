@@ -658,12 +658,14 @@ impl Document {
         prefix: Option<Vec<u64>>,
         waker: Waker,
     ) {
-        self.index_cancel.cancel();
-        self.index_cancel = CancelToken::new();
         // The old text is gone, so nothing a worker was finding in it can be answered from it
         // anymore. Stopping the workers here also hands back the snapshot they held, which is the
-        // block cache and the mapping of a file that is no longer shown.
-        self.cancel_jobs();
+        // block cache and the mapping of a file that is no longer shown. The token for counting the
+        // new text comes after that: stopping the workers stops the indexer as well, so the token
+        // taken before it inherits a cancellation the indexer never comes back from, and every
+        // file opened keeps estimated line numbers for the life of the tab.
+        self.cancel_text_jobs();
+        self.index_cancel = CancelToken::new();
         source.set_waker(waker.clone());
         // A count saved by an earlier run answers line numbers before a byte of the file is
         // counted; the prefix of an unchanged reload takes precedence over it, and a cache the
@@ -763,8 +765,12 @@ impl Document {
         self.is_ready() && !self.read_only && self.save_job.is_none()
     }
 
-    /// Cancels every background job that holds a snapshot of the source.
-    pub fn cancel_jobs(&mut self) {
+    /// Cancels every background job that finds something in the text the document holds — the
+    /// work a document that got other text has no answer left for. Each of them holds a snapshot of
+    /// the source as well, which is the block cache and the mapping of a file nobody shows anymore.
+    /// The unpacking and the growing are not here: they write the text a document is opened to, so
+    /// an open must not stop them (see [Document::cancel_jobs]).
+    pub fn cancel_text_jobs(&mut self) {
         self.index_cancel.cancel();
         if let Some(r) = &self.results {
             r.cancel.cancel();
@@ -811,14 +817,21 @@ impl Document {
         if let Some(j) = &self.json_diff {
             j.cancel.cancel();
         }
+        if let Some(j) = self.find_job.take() {
+            j.cancel.cancel();
+        }
+    }
+
+    /// The jobs of the text and the workers unpacking the file this document was opened to. A
+    /// document that loses its file has to stop those too; one that merely gets other text does not,
+    /// because the unpacking is what writes the text it is waiting for.
+    pub fn cancel_jobs(&mut self) {
+        self.cancel_text_jobs();
         if let Some((_, c)) = &self.unpacking {
             c.cancel();
         }
         if let Some((_, c)) = &self.growing {
             c.cancel();
-        }
-        if let Some(j) = self.find_job.take() {
-            j.cancel.cancel();
         }
     }
 
@@ -2277,6 +2290,36 @@ mod tests {
 
     fn bytes(d: &Document) -> Vec<u8> {
         d.buf.read(0..d.buf.len()).unwrap().to_vec()
+    }
+
+    /// What the count of a file opened from disk has to end in: `install` stops the workers that
+    /// were finding things in the text it replaces, and the token for the new count has to be taken
+    /// after that. A token taken before inherits the cancellation the old workers got, which the new
+    /// indexer answers by finishing nothing at all — no failure, no done — so the tab shows estimated
+    /// line numbers for as long as it is open.
+    #[test]
+    fn installing_a_file_indexes_it_to_the_end() {
+        let mut text = Vec::new();
+        for _ in 0..5_000 {
+            text.extend_from_slice(&[b'x'; 60]);
+            text.push(b'\n');
+        }
+        let (_t, d) = doc(&text);
+        let until = Instant::now() + Duration::from_secs(20);
+        while !d.buf.index.is_done() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !d.buf.index.failed() && d.buf.index.is_done(),
+            "the count of an opened file never finished: {} of {} bytes indexed",
+            d.buf.index.indexed_bytes(),
+            d.buf.index.len()
+        );
+        assert_eq!(
+            d.buf.index.total_lines(),
+            Some(5_001),
+            "the finished count answers the line numbers"
+        );
     }
 
     /// Notes stay on their bookmarks' lines through edits, undo and redo; two lines joined keep
