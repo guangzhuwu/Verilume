@@ -92,6 +92,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("Save with encoding", "按编码保存"),
     ("UTF-8 with BOM", "UTF-8（带 BOM）"),
     ("Reopen with encoding", "按编码重新打开"),
+    ("{n} sequences do not decode", "{n} 处字节序列无法按此编码解码"),
     ("Open recent", "最近打开"),
     ("Clear list", "清空列表"),
     ("Highlight as", "高亮为"),

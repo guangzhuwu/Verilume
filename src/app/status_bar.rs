@@ -449,7 +449,25 @@ impl VerilumeApp {
                         }
                     });
                     ui.separator();
-                    field_menu(ui, d.buf.codec.enc.name(), tr("Reopen with encoding"), |ui| {
+                    // A file whose bytes do not fit the encoding it was sniffed as says so in the
+                    // text, where it looks like a damaged file rather than a wrong guess. Saying it
+                    // beside the name is what points a person at the menu under it, which is the one
+                    // thing that can put the text right.
+                    let (bad, enc) = (d.undecoded, d.buf.codec.enc.name());
+                    let enc_label = match bad {
+                        Some(n) => egui::RichText::new(format!("{enc} ⚠{n}"))
+                            .color(ui.visuals().error_fg_color),
+                        None => egui::RichText::new(enc),
+                    };
+                    let enc_tip = match bad {
+                        Some(n) => format!(
+                            "{} — {}",
+                            tr("Reopen with encoding"),
+                            trf("{n} sequences do not decode", &[("n", &n.to_string())])
+                        ),
+                        None => tr("Reopen with encoding").to_string(),
+                    };
+                    field_menu(ui, enc_label, &enc_tip, |ui| {
                         if ui.add_enabled(d.forced_enc.is_some(), egui::Button::new(tr("Auto-detect (forget)"))).clicked() {
                             acts.push(StatusAct::Reopen(None));
                         }

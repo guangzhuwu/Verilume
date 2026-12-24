@@ -92,6 +92,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Save with encoding", "以指定編碼儲存"),
     ("UTF-8 with BOM", "UTF-8（含 BOM）"),
     ("Reopen with encoding", "以指定編碼重新開啟"),
+    ("{n} sequences do not decode", "{n} 處位元組序列無法以此編碼解碼"),
     ("Open recent", "最近開啟的檔案"),
     ("Clear list", "清除清單"),
     ("Highlight as", "語法標示為"),

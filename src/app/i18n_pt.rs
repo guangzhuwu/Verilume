@@ -92,6 +92,7 @@ pub static PT: &[(&str, &str)] = &[
     ("Save with encoding", "Salvar com codificação"),
     ("UTF-8 with BOM", "UTF-8 com BOM"),
     ("Reopen with encoding", "Reabrir com codificação"),
+    ("{n} sequences do not decode", "{n} sequências não puderam ser decodificadas"),
     ("Open recent", "Abrir recente"),
     ("Clear list", "Limpar lista"),
     ("Highlight as", "Realçar como"),

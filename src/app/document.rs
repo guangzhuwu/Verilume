@@ -268,6 +268,13 @@ pub struct Document {
     /// With a conversion to LF or CRLF, a CR without LF after it becomes a line break too.
     pub eol_lone_cr: bool,
     pub looks_binary: bool,
+    /// Byte runs the file holds that make no character in the encoding it is read as, counted when
+    /// the text was installed over the first 128 KB (over the whole of a smaller file), and left
+    /// empty when everything decoded. A sniff can pick an encoding the bytes do not fit, and the
+    /// only sign of that is the marks in the text; this is the same sign in a number, which is what
+    /// lets the status bar say so beside the name of the encoding and point at the menu that
+    /// changes it. Reopening, reloading and saving install new text, and each one counts again.
+    pub undecoded: Option<u64>,
     pub read_only: bool,
     pub hex: bool,
     pub undo: Vec<UndoGroup>,
@@ -550,6 +557,7 @@ impl Document {
             eol_on_save: None,
             eol_lone_cr: false,
             looks_binary: false,
+            undecoded: None,
             read_only: false,
             hex: false,
             undo: Vec::new(),
@@ -721,6 +729,17 @@ impl Document {
             .map(|b| self.buf.codec.decode_lossy(&b))
             .unwrap_or_default();
         self.sniffed_lang = crate::view::highlight::Lang::sniff(&head);
+        // A wrong encoding shows in the first kilobytes of a file, so this does not need to read far
+        // to catch it; a remote file is left alone because reading it costs a round trip. Counted on
+        // the same install that picks the encoding, so reopening with another one answers again.
+        self.undecoded = if self.buf.source.is_remote() {
+            None
+        } else {
+            self.buf
+                .read(0..self.buf.len().min(128 * 1024))
+                .map(|b| self.buf.codec.undecoded(&b))
+                .filter(|n| *n > 0)
+        };
         self.state = DocState::Ready;
     }
 
@@ -2290,6 +2309,42 @@ mod tests {
 
     fn bytes(d: &Document) -> Vec<u8> {
         d.buf.read(0..d.buf.len()).unwrap().to_vec()
+    }
+
+    /// The number the status bar prints beside the name of the encoding is counted by the install that
+    /// picks the encoding, so a file shown under a code page it is not in reports the sequences that
+    /// do not decode, and the same file reopened under the right one has nothing left to report.
+    #[test]
+    fn a_wrong_encoding_installed_counts_what_does_not_decode() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gbk.txt");
+        // "中文" in GBK, with a line ending so nothing is cut in half.
+        std::fs::write(&path, [0xD6u8, 0xD0, 0xCE, 0xC4, b'\n']).unwrap();
+        let src = Arc::new(Source::open(&path, verilume::file::OpenMode::Auto).unwrap());
+        let head = src.read(0..src.len()).unwrap().to_vec();
+        let as_utf8 = Detected {
+            codec: verilume::encoding::Codec::utf8(),
+            line_ending: LineEnding::Lf,
+            looks_binary: false,
+        };
+        let mut d = Document::loading(1, path.clone());
+        d.install(src.clone(), as_utf8, None, verilume::jobs::noop_waker());
+        assert_eq!(
+            d.undecoded,
+            Some(4),
+            "a file read as UTF-8 while it is in GBK has to say so"
+        );
+        let mut right = Document::loading(2, path);
+        right.install(
+            src,
+            verilume::encoding::detect(&head, true),
+            None,
+            verilume::jobs::noop_waker(),
+        );
+        assert_eq!(
+            right.undecoded, None,
+            "the encoding the file is really in has nothing to report"
+        );
     }
 
     /// What the count of a file opened from disk has to end in: `install` stops the workers that

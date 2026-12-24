@@ -92,6 +92,7 @@ pub static TR: &[(&str, &str)] = &[
     ("Save with encoding", "Kodlamayla kaydet"),
     ("UTF-8 with BOM", "BOM'lu UTF-8"),
     ("Reopen with encoding", "Kodlamayla yeniden aç"),
+    ("{n} sequences do not decode", "{n} dizi çözümlenemedi"),
     ("Open recent", "Son açılanlar"),
     ("Clear list", "Listeyi temizle"),
     ("Highlight as", "Vurgulama dili"),

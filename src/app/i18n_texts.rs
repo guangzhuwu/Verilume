@@ -120,6 +120,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Save with encoding", "Сохранить в кодировке", "Kodirovka bilan saqlash"],
     ["UTF-8 with BOM", "UTF-8 с BOM", "UTF-8 (BOM bilan)"],
     ["Reopen with encoding", "Открыть заново в кодировке", "Boshqa kodirovkada qayta ochish"],
+    ["{n} sequences do not decode", "Не декодируется {n} последовательностей", "{n} ta ketma-ketlik dekodlanmadi"],
     ["Open recent", "Недавние файлы", "So'nggi fayllar"],
     ["Clear list", "Очистить список", "Ro'yxatni tozalash"],
     ["Highlight as", "Подсвечивать как", "Qanday ranglash"],

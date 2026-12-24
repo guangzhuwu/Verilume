@@ -983,6 +983,33 @@ impl Codec {
         out
     }
 
+    /// How many runs of bytes in `b` this encoding makes no character of, which is what a reader
+    /// sees as rows of replacement marks. A sniffed encoding that is wrong for the file says so
+    /// here before the person notices it in the text, which is what the status bar counts beside
+    /// the name of the encoding it chose.
+    ///
+    /// UTF-8 is counted exactly, and without decoding: the standard library's check reports where
+    /// each bad sequence starts and how long it is. The other encodings are counted by decoding, so
+    /// a file that holds a real U+FFFD counts that too.
+    pub fn undecoded(&self, b: &[u8]) -> u64 {
+        if self.enc == Encoding::Utf8 {
+            let (mut bad, mut i) = (0u64, 0usize);
+            while i < b.len() {
+                let Err(e) = std::str::from_utf8(&b[i..]) else {
+                    break;
+                };
+                // No length means the sequence ran to the end of `b`, which the head of a longer
+                // file always does at its last byte: an unfinished character is not an undecodable
+                // one.
+                let Some(n) = e.error_len() else { break };
+                bad += 1;
+                i += e.valid_up_to() + n;
+            }
+            return bad;
+        }
+        self.decode_lossy(b).matches('\u{fffd}').count() as u64
+    }
+
     /// Appends the decoded characters of `b` to `out`.
     pub fn decode_into(&self, b: &[u8], out: &mut String) {
         match self.enc {
@@ -1769,5 +1796,46 @@ mod tests {
         let d = detect(&utf16, true);
         assert_eq!((d.codec.enc, d.codec.bom_len), (Encoding::Utf16Le, 2));
         assert!(!d.looks_binary);
+    }
+
+    /// A file in a legacy code page read as UTF-8 is the mojibake a reader blames on their own data,
+    /// because every character above ASCII comes out a mark. The count is that same fact in one
+    /// number, which is what lets the status bar say it beside the name of the encoding.
+    #[test]
+    fn the_count_of_undecodable_sequences_names_a_wrong_encoding() {
+        // "中文" in GBK, with a line ending after it so no sequence is cut by the sample.
+        let gbk = [0xD6u8, 0xD0, 0xCE, 0xC4, b'\n'];
+        let (utf8, as_gbk) = (Codec::utf8(), Codec::new(Encoding::Gbk, NlByte::Lf, 0));
+        assert_eq!(
+            as_gbk.undecoded(&gbk),
+            0,
+            "the right encoding has nothing to report"
+        );
+        assert_eq!(
+            utf8.undecoded(&gbk),
+            4,
+            "the wrong one marks every byte of both characters"
+        );
+        assert_eq!(
+            utf8.decode_lossy(&gbk).matches('\u{fffd}').count(),
+            4,
+            "the count is of the marks the text actually shows"
+        );
+        // Text that really is UTF-8 is never reported, however much of it there is.
+        let cjk = "2026-12-24 INFO 中文与日本語\n".repeat(64).into_bytes();
+        assert_eq!(utf8.undecoded(&cjk), 0, "valid UTF-8 is valid however long");
+        // A character the sample happens to end inside is unfinished rather than broken, which is
+        // what lets a large file be judged from its head alone.
+        assert_eq!(
+            utf8.undecoded(&[0xE4u8, 0xB8]),
+            0,
+            "a tail is not a damaged byte"
+        );
+        // And one bad sequence counts once, not once per way of misreading it.
+        assert_eq!(
+            utf8.undecoded(&[0xF0u8, 0x9F, 0x98, 0x00, b'a']),
+            1,
+            "one bad sequence, one mark"
+        );
     }
 }
