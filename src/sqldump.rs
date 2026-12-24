@@ -1192,9 +1192,8 @@ fn split_into(
     let mut write =
         |name: String, middle: Vec<Part>, out: &mut Vec<(PathBuf, u64)>| -> io::Result<bool> {
             let path = dir.join(name);
-            let f = std::fs::File::create(&path)?;
+            let mut w = crate::decompress::create_guarded(&path, 8 << 20)?;
             written.push(path.clone());
-            let mut w = io::BufWriter::new(f);
             let Some(n) = write_file(
                 buf,
                 dump,

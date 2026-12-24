@@ -264,7 +264,14 @@ A writer that makes a temporary copy takes `decompress::create_guarded` rather t
 a `File`, so the run is measured against the volume it lands on; the comparison spills (`csv_diff`,
 `extsort`, `keydiff`, `setdiff`) and the JSON flat form go through it, and a test that wants to see the
 stop fires sets `VERILUME_FAKE_FREE` through `test_space::with_free`, which holds one lock process-wide
-because the variable is one for the whole process.
+because the variable is one for the whole process. A caller that keeps the handle for itself, to sync it
+or move the file into place, wraps it with `decompress::guarded`. The rule is not a comment: the test
+`a_file_the_program_creates_is_never_opened_without_the_guard` reads every `*.rs` under `src`, including
+the binaries and the folders, cuts each file before the attribute that opens its tests, and names any
+file that brings a file into being with `File::create`, `create_new(true)` or `.create(true)` without
+going through one of the three constructors above. A file that genuinely writes kilobytes, or that is a
+constructor or a test fixture, is exempted by its full path with the reason said beside it; a new
+exemption is a change to the rule and wants a sentence explaining what that file writes.
 
 For the **SSH checks**, a throwaway server is enough: an `ubuntu:22.04` container with
 `openssh-server`, a test key in `/root/.ssh/authorized_keys`, port 22 published on

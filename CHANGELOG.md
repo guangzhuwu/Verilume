@@ -181,6 +181,22 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   notice and the empty folder back. The rule is read from the sources, which name a plain create as
   readily as an unguarded working file; the two files exempt from it write a session record and a
   journal, both of them kilobytes and both wanted before a document could be opened at all.
+- **The library's own writers are watched as well**: the index cache a long log leaves beside
+  itself, the document piped in on standard input, the word list a headless count builds, the patch
+  a key difference writes, an SQL dump, and both files an update makes, the archive as it is
+  downloaded and the program lifted out of it, each brought their file into being plainly and
+  wrote into it without asking the volume, so a run larger than the disk was answered by the
+  operating system partway through, or not answered at all. They write through the guard now. The
+  pipe says what reached the file before the refusal instead of leaving a short document with no
+  explanation; a cache that could not be finished takes its temp back, which the old code left
+  beside the previous cache for good; a patch the volume refused is named instead of being counted
+  as written; and the repair ledger, which grows one round at a time, is wrapped from the byte it
+  appends. The rule that says so reads the whole of `src` now instead of the panels alone: it walks
+  every folder, knows the three spellings by which a file is created, and cuts a file before the
+  attribute that opens its tests, including the qualified spelling a module of tests behind a
+  feature carries, which the plain match let through. Fourteen files stay exempt by full path, each
+  with what it writes said beside it: the guard's own constructors, the temp every save shares with
+  its caller, the small records a person's notes and a session make, and the fixtures a test wants.
 - **One file could open in two tabs on a Mac**: the name a person types, drags, or gets back from the
   system rarely spells one file the same way twice. A volume that ignores the case of letters, Apple's
   decomposed spelling of an accent, and a symlink in the path each give a file a second name, and the

@@ -450,56 +450,113 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"a,b\n1,2\n");
     }
 
-    /// Every export that makes a working file of its own opens it through the guard, so a run whose
-    /// output turns out to be larger than the volume stops with the room named instead of filling
-    /// the disk. Two ways a writer reaches a volume without asking it first are checked for, and a
-    /// file only gets past one of them by name, with what it writes said below.
+    /// Every file the program creates for itself is opened through the guard, so a run whose output
+    /// turns out to be larger than the volume stops with the room named, not the disk filled.
+    /// The three ways a file is brought into being are checked for across all of `src`, and a file
+    /// only gets past one of them by name, with what it writes said beside it in the list.
     #[test]
-    fn a_file_the_gui_writes_is_never_opened_without_the_guard() {
+    fn a_file_the_program_creates_is_never_opened_without_the_guard() {
         // Built from pieces so that the file stating the rule is not itself a match.
         let needles = [
             ["create_new", "(true)"].concat(),
             ["File::create", "("].concat(),
+            [".create", "(true)"].concat(),
         ];
-        // `file_ops.rs` creates an empty file, which takes no room. `extras.rs` writes a session
-        // record and `recovery.rs` a journal and its locks: all of them are kilobytes, far under
-        // the 8 MB at which a guard first asks the volume, and all are wanted before a document
-        // could be opened at all.
+        // Three kinds of file are named out, each for a reason that holds without the guard.
+        //
+        // The two constructors of the guard itself, and the one temp file that save writes through
+        // a guard it wraps itself. `create_temp` hands its handle back plainly, so the callers
+        // of it that have yet to wrap are a rule of their own, next to this one.
+        //
+        // Files a person's notes make, and files whose whole body is a name or a token: a case's
+        // JSON, a session record, a journal, the locks and markers beside them. All kilobytes,
+        // under the 8 MB at which a guard first asks the volume, and wanted before a document
+        // could be opened at all. `write_private` and `keys.rs` must also set their mode as they
+        // create, which is why they open the file themselves. The repair ledger grows a round
+        // at a time and is wrapped in a guard from the byte it appends.
+        //
+        // The test harness: the fixtures a step asks for, and `gen-testfiles`, whose entire use is
+        // to fill a volume a developer named.
         let exempt = [
-            ("file_ops.rs", "create_new"),
-            ("extras.rs", "File::create"),
-            ("recovery.rs", "File::create"),
+            ("src/decompress.rs", "create_new"),
+            ("src/decompress.rs", "File::create"),
+            ("src/save.rs", "create_new"),
+            ("src/case.rs", "File::create"),
+            ("src/instance.rs", ".create"),
+            ("src/repair.rs", ".create"),
+            ("src/ai/keys.rs", "create_new"),
+            ("src/ai/privacy.rs", ".create"),
+            ("src/app/file_ops.rs", "create_new"),
+            ("src/app/extras.rs", "File::create"),
+            ("src/app/recovery.rs", ".create"),
+            ("src/app/recovery.rs", "File::create"),
+            ("src/self_test.rs", "File::create"),
+            ("src/self_test/demos.rs", "File::create"),
+            ("src/bin/gen_testfiles.rs", "File::create"),
         ];
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/app");
-        for e in std::fs::read_dir(dir).unwrap().flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            // Nothing in a file of tests is a file the app writes.
-            if name == "compat_tests.rs" {
+        for (rel, text) in sources_under("src") {
+            // A file of tests, with no test module of its own to cut at.
+            if rel.ends_with("compat_tests.rs") {
                 continue;
             }
-            let text = std::fs::read_to_string(e.path()).unwrap_or_default();
+            let head = production_before_tests(&text);
             for needle in &needles {
-                if !production_before_tests(&text).contains(needle.as_str()) {
+                if !head.contains(needle.as_str()) {
                     continue;
                 }
                 assert!(
                     exempt
                         .iter()
-                        .any(|(f, part)| *f == name && needle.contains(part)),
-                    "src/app/{name} opens a file it writes without verilume::decompress's guard"
+                        .any(|(f, part)| *f == rel && needle.contains(part)),
+                    "{rel} creates a file it writes without verilume::decompress's guard"
                 );
             }
         }
     }
 
-    /// What a module writes in anger: the file up to the `#[cfg(test)]` that opens a test module,
-    /// past which a module may create whatever it likes. An attribute over a single helper is not
+    // Whether the file every `create_temp` caller hands to is watched while it is written belongs to
+    // the next unit, since the handle leaves the constructor plainly: a caller that forgot the
+    // guard would sit behind an exemption this one earned for a different reason.
+
+    /// Every `*.rs` below a folder of the crate, as `src/…` and its text, sorted by path.
+    fn sources_under(rel: &str) -> Vec<(String, String)> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut out = Vec::new();
+        let mut todo = vec![root.join(rel)];
+        while let Some(dir) = todo.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    todo.push(p);
+                    continue;
+                }
+                if p.extension().and_then(|x| x.to_str()) != Some("rs") {
+                    continue;
+                }
+                let Ok(name) = p.strip_prefix(root) else {
+                    continue;
+                };
+                out.push((
+                    name.display().to_string().replace('\\', "/"),
+                    std::fs::read_to_string(&p).unwrap_or_default(),
+                ));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// What a module writes in anger: the file up to the attribute that opens a test module, past
+    /// which a module may create whatever it likes. An attribute over a single helper is not
     /// that line, because the code the app runs goes on after it.
     fn production_before_tests(text: &str) -> String {
         let lines: Vec<&str> = text.lines().collect();
         let mut head = String::new();
         for (i, l) in lines.iter().enumerate() {
-            if l.trim() == "#[cfg(test)]" && opens_a_test_module(&lines[i + 1..]) {
+            if names_test(l) && opens_a_test_module(&lines[i + 1..]) {
                 break;
             }
             head.push_str(l);
@@ -514,5 +571,15 @@ mod tests {
             .iter()
             .find(|l| !l.trim().is_empty())
             .is_some_and(|l| l.trim_start().starts_with("mod ") && l.trim_end().ends_with('{'))
+    }
+
+    /// Whether an attribute is about tests, including the qualified spellings a module behind a
+    /// feature uses: `#[cfg(all(test, feature = "parquet"))]` opens a test module too.
+    fn names_test(line: &str) -> bool {
+        let l = line.trim();
+        l.starts_with("#[cfg(")
+            && l[6..]
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| w == "test")
     }
 }

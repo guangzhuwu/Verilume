@@ -44,11 +44,17 @@ fn stdin_to_temp() -> std::io::Result<PathBuf> {
     let dir = verilume::decompress::temp_dir().join(format!("{}-stdin", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let path = dir.join("stdin.txt");
-    let mut file = std::fs::File::create(&path)?;
+    // Whatever a pipeline holds is the size of the file, which nobody agreed to, and the copy
+    // runs on its own thread while the window is already open.
+    let mut file = verilume::decompress::create_guarded(&path, 1 << 20)?;
     std::thread::Builder::new()
         .name("stdin".into())
         .spawn(move || {
-            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut file);
+            if let Err(e) = std::io::copy(&mut std::io::stdin().lock(), &mut file) {
+                // The editor shows what arrived before the failure, so a person reading a document
+                // that stops early is told why it does.
+                eprintln!("verilume: stdin: {e}");
+            }
         })?;
     Ok(path)
 }

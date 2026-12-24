@@ -420,7 +420,7 @@ pub fn download(
     let dir = dest.parent().unwrap_or(Path::new("."));
     // Created before the request, so an unwritable folder fails without a download.
     let mut file = fs::create_dir_all(dir)
-        .and_then(|()| File::create(&part))
+        .and_then(|()| crate::decompress::create_guarded(&part, 1 << 20))
         .map_err(|e| format!("Verilume cannot write to {}: {e}", dir.display()))?;
     progress.set_total(asset.size);
     progress.set_done(0);
@@ -463,7 +463,9 @@ pub fn download(
                 );
             }
         }
-        file.sync_all()
+        // What the guard still holds has not reached the file, so it goes down before the sync.
+        file.flush()
+            .and_then(|()| file.inner().get_ref().sync_all())
             .map_err(|e| format!("{}: {e}", part.display()))
     })();
     drop(file);
@@ -624,9 +626,13 @@ pub fn extract_exe(archive: &Path, out: &Path) -> Result<(), String> {
 
 fn write_file(r: &mut impl Read, out: &Path) -> Result<(), String> {
     let err = |e: io::Error| format!("{}: {e}", out.display());
-    let mut f = File::create(out).map_err(err)?;
+    // The program inside the archive is tens of megabytes, and the answer arrives before a person
+    // could stop the run.
+    let mut f = crate::decompress::create_guarded(out, 1 << 20).map_err(err)?;
     io::copy(r, &mut f).map_err(err)?;
-    f.sync_all().map_err(err)
+    f.flush()
+        .and_then(|()| f.inner().get_ref().sync_all())
+        .map_err(err)
 }
 
 /// Moves the new executable `staged` to `exe`. Windows cannot overwrite a running executable
@@ -992,6 +998,20 @@ fn link_at(s: &str) -> Option<(&str, &str, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_space::with_free;
+
+    /// The program comes out of the archive at the size of the program, which is more than a volume
+    /// with nothing left can hold; the run says so with the room, and the half of it it wrote is
+    /// named by the path the caller was given.
+    #[test]
+    fn an_unpacking_the_volume_cannot_hold_names_the_room() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("verilume");
+        let big = vec![7u8; 9 << 20];
+        let e = with_free(1, || write_file(&mut &big[..], &out)).unwrap_err();
+        assert!(e.contains("free after"), "{e}");
+        assert!(e.contains("verilume"), "{e}");
+    }
 
     #[test]
     fn versions() {

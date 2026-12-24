@@ -6792,7 +6792,7 @@ fn cmd_words(args: &[String], out: &mut dyn Write) -> Res<i32> {
         // A megabyte at a time, cut where a line ends, so no window can split a word.
         let codec = snap.codec;
         let unit = codec.unit();
-        let mut w = std::io::BufWriter::new(std::fs::File::create(&words)?);
+        let mut w = crate::decompress::create_guarded(&words, 1 << 20)?;
         let mut pos = 0u64;
         while pos < snap.len() {
             let end = (pos + (1 << 20)).min(snap.len());
@@ -7099,14 +7099,18 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let (tb, _) = open(pb)?;
     let patch = a.opt(&["--patch"]).map(PathBuf::from);
     let mut file = match &patch {
-        Some(p) => Some(io::BufWriter::new(
-            std::fs::File::create(p).map_err(|e| Fail(format!("{}: {e}", display_path(p))))?,
-        )),
+        Some(p) => Some(
+            crate::decompress::create_guarded(p, 1 << 20)
+                .map_err(|e| Fail(format!("{}: {e}", display_path(p))))?,
+        ),
         None => None,
     };
     let as_json = json();
     let mut stats = crate::keydiff::Stats::default();
     let mut patched = 0usize;
+    // A patch the volume refused is not a patch, and the count of records it claims to hold would
+    // otherwise be the only evidence of lines nobody has.
+    let mut patch_failed: Option<std::io::Error> = None;
     // The findings wait for the counts they came out of, which are only known once both files have
     // been read, and stand above them in the report.
     let mut listed: Vec<String> = Vec::new();
@@ -7130,8 +7134,12 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 let line = f.merge_patch();
                 if !line.is_empty() {
                     if let Some(p) = file.as_mut() {
-                        patched += 1;
-                        let _ = writeln!(p, "{line}");
+                        match writeln!(p, "{line}") {
+                            Ok(()) => patched += 1,
+                            Err(e) => {
+                                patch_failed.get_or_insert(e);
+                            }
+                        }
                     }
                 }
             })
@@ -7145,6 +7153,9 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 f.flush()
                     .map_err(|e| Fail(format!("{}: {e}", display_path(p))))?;
             }
+        }
+        if let (Some(p), Some(e)) = (&patch, patch_failed) {
+            return fail(format!("{}: {e}", display_path(p)));
         }
         if stats.records_before + stats.records_after == 0 {
             return fail(

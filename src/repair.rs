@@ -3179,12 +3179,15 @@ pub fn record(path: &Path, repaired: &Path, outcome: &Outcome) -> Result<u64, St
             path.display()
         ));
     }
-    let mut f = std::fs::OpenOptions::new()
+    let file = std::fs::OpenOptions::new()
         .append(true)
         .create(true)
         .open(path)
         .map_err(|e| format!("opening “{}”: {e}", path.display()))?;
-    let had = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let had = file.metadata().map(|m| m.len()).unwrap_or(0);
+    // A long campaign leaves a round on every line of the ledger, which is room the volume is asked
+    // about rather than told about afterwards.
+    let mut f = crate::decompress::guarded(path, &file);
     f.write_all(body.as_bytes())
         .and_then(|()| f.flush())
         .map_err(|e| format!("writing “{}”: {e}", path.display()))?;

@@ -127,11 +127,17 @@ pub fn save(
     let final_at = cached(dir, path);
     let tmp = final_at.with_extension(format!("{}.tmp", std::process::id()));
     fs::create_dir_all(dir)?;
-    let mut file = fs::File::create(&tmp)?;
-    file.write_all(&b)?;
-    file.flush()?;
-    drop(file);
-    if let Err(e) = fs::rename(&tmp, &final_at) {
+    // Eight bytes for every 64 KiB block is a megabyte of cache for eight of the log, so a cache is
+    // a file whose size the source decides rather than this program.
+    let written = (|| -> io::Result<()> {
+        let mut w = crate::decompress::create_guarded(&tmp, 1 << 20)?;
+        w.write_all(&b)?;
+        w.flush()?;
+        drop(w);
+        fs::rename(&tmp, &final_at)
+    })();
+    if let Err(e) = written {
+        // Half a cache is worse than none, and its remains take the room the next attempt needs.
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
@@ -242,6 +248,7 @@ mod tests {
     use super::*;
     use crate::file::OpenMode;
     use crate::index::{build_blocking, LineIndex};
+    use crate::test_space::with_free;
     use std::sync::Arc;
 
     /// A file of numbered lines, opened the way the program opens one.
@@ -271,6 +278,34 @@ mod tests {
             load(dir.path(), &src, Codec::utf8()).as_deref(),
             Some(&cp[..])
         );
+    }
+
+    #[test]
+    fn a_cache_the_volume_cannot_hold_keeps_the_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = written(dir.path(), "app.log", 5_000);
+        let index = build_blocking(&src, Codec::utf8());
+        let cp = index.checkpoints();
+        remembered(dir.path(), &src, &cp);
+        // Eight bytes per 64 KiB block: a cache this long is one the guard has asked about.
+        let big = vec![0u64; 1_200_000];
+        let e = with_free(1, || {
+            save(dir.path(), &src, Codec::utf8(), Witness::of(&src), &big)
+        })
+        .expect_err("a volume holding one byte was given nine megabytes of cache");
+        assert!(e.to_string().contains("free after"), "{e}");
+        // The cache that answered before is the answer still, and none of the attempt is left.
+        assert_eq!(
+            load(dir.path(), &src, Codec::utf8()).as_deref(),
+            Some(&cp[..])
+        );
+        let left: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "the refused cache left {left:?}");
     }
 
     #[test]
