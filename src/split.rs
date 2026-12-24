@@ -2,7 +2,7 @@
 //! document into part files of a given size, line count or span of its own clock, always at line
 //! boundaries. Both stream, so any file size works.
 
-use crate::decompress::{Kind, Packer};
+use crate::decompress::{create_new_guarded, Kind, Packer, SpaceGuard, SPACE_CHECK};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::ops::Range;
@@ -128,10 +128,15 @@ struct Parts<'a> {
     bom: Vec<u8>,
     /// Written after the byte order mark at the top of every part but the first.
     header: Vec<u8>,
-    cur: Option<Packer<BufWriter<File>>>,
+    cur: Option<Packer<SpaceGuard<BufWriter<File>>>>,
     made: Vec<PathBuf>,
     bytes: u64,
     lines: u64,
+    /// Bytes of every part written so far, which outlives the part it was written for: the volume is
+    /// asked about the run, because a part is usually far smaller than the file being split. The first
+    /// look is a whole [`crate::decompress::SPACE_CHECK`] in, on the same grace the guard inside one
+    /// writer gives, so splitting a small file never stats the volume.
+    taken: u64,
 }
 
 impl Parts<'_> {
@@ -141,16 +146,21 @@ impl Parts<'_> {
         }
         if self.cur.is_none() {
             let p = packed_part_path(self.dir, self.name, self.made.len() + 1, self.pack);
-            let f = File::options().write(true).create_new(true).open(&p)?;
+            // `create_new`, so a part that is already there stops the run instead of being cut down,
+            // and guarded, so a split of a file larger than the volume stops part way with a sentence.
+            let g = create_new_guarded(&p, 8 << 20)?;
             self.made.push(p);
-            let mut w = Packer::new(BufWriter::with_capacity(8 << 20, f), self.pack)?;
+            let mut w = Packer::new(g, self.pack)?;
             w.write_all(&self.bom)?;
+            self.taken += self.bom.len() as u64;
             if self.made.len() > 1 {
                 w.write_all(&self.header)?;
+                self.taken += self.header.len() as u64;
             }
             self.cur = Some(w);
         }
         self.bytes += b.len() as u64;
+        self.taken += b.len() as u64;
         self.cur.as_mut().unwrap().write_all(b)
     }
 
@@ -160,7 +170,13 @@ impl Parts<'_> {
         if let Some(w) = self.cur.take() {
             let mut w = w.finish()?;
             w.flush()?;
-            w.get_ref().sync_all()?;
+            w.inner().get_ref().sync_all()?;
+            // One part is rarely what took the volume, and the guard inside a writer only ever looks
+            // at the single file it wraps, so the total the run has reached is asked here, at the
+            // moment its part is actually on the volume.
+            if self.taken >= SPACE_CHECK {
+                crate::decompress::check_run(self.dir, self.taken)?;
+            }
         }
         Ok(())
     }
@@ -207,6 +223,7 @@ pub fn split_to_files(
         made: Vec::new(),
         bytes: 0,
         lines: 0,
+        taken: 0,
     };
     // The header record, repeated in every part and not counted as a row.
     let mut header_end = 0;
@@ -802,6 +819,39 @@ mod tests {
         assert_eq!(
             fs::read(part_path(dir.path(), "x.txt", 2)).unwrap(),
             b"keep"
+        );
+    }
+
+    /// A split writes parts as large as the file it was handed, which is the one output a person never
+    /// sized: the run stops with the guard's sentence, and the parts it had reached go with it rather
+    /// than staying to hold the room the run could not use.
+    #[test]
+    fn a_split_stops_before_it_takes_the_volume() {
+        let line = b"2024-05-01 10:00:00 INFO worker 7 heartbeat ok queue 12 latency 3ms\n";
+        let data = line.repeat(150_000);
+        assert!(data.len() > (8 << 20), "the guard first looks 8 MB in");
+        let (_f, t) = buf_with(&data, Codec::utf8());
+        let dir = tempfile::tempdir().unwrap();
+        let e = crate::test_space::with_free(1, || {
+            split_to_files(
+                &t,
+                SplitBy::Bytes(4 << 20),
+                dir.path(),
+                "big.log",
+                None,
+                None,
+                &CancelToken::new(),
+                &Progress::default(),
+            )
+            .err()
+        })
+        .expect("a volume with a byte free cannot hold a 10 MB split");
+        assert_eq!(e.kind(), io::ErrorKind::StorageFull, "{e}");
+        assert!(e.to_string().contains("free after"), "{e}");
+        assert_eq!(
+            fs::read_dir(dir.path()).unwrap().count(),
+            0,
+            "the parts written before the refusal go with the run"
         );
     }
 }

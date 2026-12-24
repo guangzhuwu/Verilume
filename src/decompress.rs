@@ -785,7 +785,7 @@ impl<W: Write> Write for Output<'_, W> {
 /// microseconds, and a run that stops sooner leaves less to clean up), and the reserve a run that
 /// has written this much still expects to find on the volume (128 MB: enough for a save, a crash
 /// dump and the next program).
-const SPACE_CHECK: u64 = 8 << 20;
+pub(crate) const SPACE_CHECK: u64 = 8 << 20;
 const SPACE_FLOOR: u64 = 128 << 20;
 
 /// A writer that stops a run once the volume it fills is nearly gone.
@@ -811,27 +811,51 @@ pub(crate) struct SpaceGuard<W> {
     floor: u64,
 }
 
+impl<W> SpaceGuard<W> {
+    /// The writer underneath, for the caller that has to reach the file being guarded — to bring it
+    /// to disk before a part is counted as written, which is the one thing a buffered writer cannot
+    /// promise on its own.
+    pub(crate) fn inner(&self) -> &W {
+        &self.inner
+    }
+}
+
+/// The rule and the sentence both guards answer with: a run is asked for `floor` only once it has
+/// itself written that much, so a modest output on a tight volume finishes while a runaway stops the
+/// moment it has used as much room as remains. A volume that cannot be asked (a dead network share) is
+/// a volume that is not policed; an ordinary full-disk error from the write itself still says so.
+fn room(dir: &Path, written: u64, floor: u64) -> io::Result<()> {
+    if let Some(free) = crate::sysinfo::free_space(dir) {
+        if free < floor.min(written) {
+            return Err(io::Error::new(
+                io::ErrorKind::StorageFull,
+                format!(
+                    "only {} free after {} was written. Free some space, or choose a folder on a \
+                     volume with more of it.",
+                    crate::jobs::human_bytes(free),
+                    crate::jobs::human_bytes(written)
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Asks the volume on behalf of a run that writes several files in turn, none of them large enough
+/// for a [`SpaceGuard`] of its own to look at. A split into 4 MB parts of a 40 GB file takes the disk
+/// one part at a time, and each part ends well before the eight megabytes its own guard first asks
+/// about; the run, not the part, is what added up to the room that was not there.
+pub(crate) fn check_run(dir: &Path, written: u64) -> io::Result<()> {
+    room(dir, written, SPACE_FLOOR)
+}
+
 impl<W: Write> Write for SpaceGuard<W> {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         let n = self.inner.write(b)?;
         self.written += n as u64;
         if self.written >= self.next {
             self.next = self.written + SPACE_CHECK;
-            // A volume that cannot be asked (a dead network share) is a volume that is not
-            // policed; an ordinary full-disk error from the write itself still says so.
-            if let Some(free) = crate::sysinfo::free_space(&self.dir) {
-                if free < self.floor.min(self.written) {
-                    return Err(io::Error::new(
-                        io::ErrorKind::StorageFull,
-                        format!(
-                            "only {} free after {} was written. Free some space, or choose a \
-                             folder on a volume with more of it.",
-                            crate::jobs::human_bytes(free),
-                            crate::jobs::human_bytes(self.written)
-                        ),
-                    ));
-                }
-            }
+            room(&self.dir, self.written, self.floor)?;
         }
         Ok(n)
     }
@@ -847,18 +871,39 @@ pub(crate) fn create_guarded(
     target: &Path,
     cap: usize,
 ) -> io::Result<SpaceGuard<io::BufWriter<File>>> {
+    Ok(guarded(
+        target,
+        io::BufWriter::with_capacity(cap, File::create(target)?),
+    ))
+}
+
+/// `target`, created only when nothing of that name is there yet, as a buffered file that refuses to
+/// fill the volume it sits on. A split writes parts named after the file a person chose, and the run
+/// that finds `app.part001.log` already there must fail rather than truncate it; the plain constructor
+/// above cannot say both, so the two answers are made from the same guard here.
+pub(crate) fn create_new_guarded(
+    target: &Path,
+    cap: usize,
+) -> io::Result<SpaceGuard<io::BufWriter<File>>> {
+    let f = File::options().write(true).create_new(true).open(target)?;
+    Ok(guarded(target, io::BufWriter::with_capacity(cap, f)))
+}
+
+/// Wraps an opened file in the guard, which asks the volume it lives in, not the one the program was
+/// started from.
+fn guarded<W>(target: &Path, inner: W) -> SpaceGuard<W> {
     let dir = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
         .to_path_buf();
-    Ok(SpaceGuard {
-        inner: io::BufWriter::with_capacity(cap, File::create(target)?),
+    SpaceGuard {
+        inner,
         dir,
         written: 0,
         next: SPACE_CHECK,
         floor: SPACE_FLOOR,
-    })
+    }
 }
 
 /// A reader of the unpacked bytes of `src` as a stream, for a command that works a line at a time and

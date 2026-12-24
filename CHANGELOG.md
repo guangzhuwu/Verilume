@@ -146,6 +146,15 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   megabytes onto a volume with a few bytes left, and reads the answer back where a person reads it: the
   banner says how much was free and how much was written, the part already unpacked stays readable, and
   closing the tab takes the copy off the volume.
+- **A split into small parts asked the volume nothing**: the guard watches the file it wraps, and a part
+  is a file of its own, so cutting a large log into 4 MB parts wrote one part after another and each of
+  them ended far before the eight megabytes at which a writer first looks at the disk. The volume filled
+  and the run said nothing, and it was the folder of parts, not any one of them, that had taken the room.
+  A split now carries its own total across its parts and asks the volume at the end of every part once
+  that total passes eight megabytes — the same grace, measured against the run instead of against one
+  file — and the parts written before the refusal go with the run, which is what a person who has just
+  lost a folder of parts to a full disk wants back. A part whose name is already taken still stops the
+  split instead of being cut down to size, so both of those answers now come from one constructor.
 - **One file could open in two tabs on a Mac**: the name a person types, drags, or gets back from the
   system rarely spells one file the same way twice. A volume that ignores the case of letters, Apple's
   decomposed spelling of an accent, and a symlink in the path each give a file a second name, and the
