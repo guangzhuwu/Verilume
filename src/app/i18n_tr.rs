@@ -2586,4 +2586,12 @@ pub static TR: &[(&str, &str)] = &[
     ("{n} more names not shown here.", "{n} ad daha burada gösterilmiyor."),
     ("{n} rows chosen, {bytes} together.", "{n} satır seçildi, toplam {bytes}."),
     ("{n} rows chosen, {bytes} together; {held} still name a file in this list.", "{n} satır seçildi, toplam {bytes}; {held} tanesi bu listede hâlâ bir dosyayı adlandırıyor."),
+    ("Search selection", "Seçimde ara"),
+    ("Show which files a search would cover, then type the pattern in Find in Files.", "Bir aramanın hangi dosyaları kapsayacağını gösterir; desen Dosyalarda Ara penceresinde yazılır."),
+    ("Plan: search {n} files.", "Plan: {n} dosyada ara."),
+    ("Apply opens Find in Files with these files already chosen; the pattern is typed there.", "Uygula, bu dosyalar seçili olarak Dosyalarda Ara penceresini açar; desen orada yazılır."),
+    ("Only the {n} files chosen in the workspace window.", "Yalnızca çalışma alanı penceresinde seçilen {n} dosya."),
+    ("Search a folder instead", "Bunun yerine bir klasörde ara"),
+    ("searched {done} of {total} open tabs", "{total} açık sekmeden {done} tanesi arandı"),
+    ("searched {done} of {total} files from the workspace choice", "çalışma alanı seçimindeki {total} dosyadan {done} tanesi arandı"),
 ];

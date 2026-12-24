@@ -2587,4 +2587,12 @@ pub static DE: &[(&str, &str)] = &[
     ("{n} more names not shown here.", "{n} weitere Namen werden hier nicht gezeigt."),
     ("{n} rows chosen, {bytes} together.", "{n} Zeilen gewählt, zusammen {bytes}."),
     ("{n} rows chosen, {bytes} together; {held} still name a file in this list.", "{n} Zeilen gewählt, zusammen {bytes}; {held} nennen weiterhin eine Datei in dieser Liste."),
+    ("Search selection", "Auswahl durchsuchen"),
+    ("Show which files a search would cover, then type the pattern in Find in Files.", "Zeigt, welche Dateien eine Suche abdeckt; das Muster wird in „In Dateien suchen“ eingegeben."),
+    ("Plan: search {n} files.", "Plan: {n} Dateien durchsuchen."),
+    ("Apply opens Find in Files with these files already chosen; the pattern is typed there.", "„Anwenden“ öffnet „In Dateien suchen“ mit diesen Dateien bereits gewählt; das Muster wird dort eingegeben."),
+    ("Only the {n} files chosen in the workspace window.", "Nur die {n} Dateien aus der Auswahl des Arbeitsordner-Fensters."),
+    ("Search a folder instead", "Stattdessen einen Ordner durchsuchen"),
+    ("searched {done} of {total} open tabs", "{done} von {total} offenen Tabs durchsucht"),
+    ("searched {done} of {total} files from the workspace choice", "{done} von {total} Dateien aus der Arbeitsordner-Auswahl durchsucht"),
 ];

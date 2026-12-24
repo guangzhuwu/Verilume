@@ -117,6 +117,16 @@ Current release notes and downloads live in
   use, so an archive member keeps the handling it already had. **Discard** leaves the choice on
   screen. A new read of any manifest drops the choice with the list it was chosen from, because
   row numbers from one list would open different files in the next.
+- **Searching the batch instead of opening it**: **Search selection** turns the same choice into a
+  plan over a read, and **Apply** puts exactly the listed files into Find in Files as the whole
+  of its scope. No folder is walked and the name rules are not asked twice, so the panel searches
+  what the preview named even when the folder field still points at the directory they came from.
+  The dialog says how many files it was handed and offers one button back to the folder walk,
+  because a scope a person cannot see is a result that misleads. The line under the match count now
+  names which of the three scopes ran, folder, open tabs or workspace choice, so a folder the field
+  still holds cannot take credit for hits it was never asked about. Asking for the open tabs drops
+  the list rather than quietly searching both, and the search itself, with its hits, jumps and save,
+  stays the one panel that already owns them.
 - **A manifest that notices a write inside the same second**: entries now keep `mtime_ns` beside
   `mtime` when the filesystem reports a nanosecond, so a file rewritten to the same length in the
   same second is a change rather than a file the index still believes. Manifests written without it

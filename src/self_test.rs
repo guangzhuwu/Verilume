@@ -14266,6 +14266,220 @@ r-2
             }),
         );
         s(
+            "workspace plan: the search plan covers the chosen files and nothing else",
+            Box::new(|app, c| {
+                use crate::app::find_in_files::Scope;
+                use crate::app::folder_tree::How;
+                use crate::app::workspace_plan::Action;
+                let root = c.file("wssearch");
+                let index = c.file("wssearch-index.jsonl");
+                let late = c.waited() > Duration::from_secs(20);
+                let tidy = |app: &mut crate::app::VerilumeApp| {
+                    if let Some(r) = app.files.results.take() {
+                        r.cancel.cancel();
+                    }
+                    app.files.only.clear();
+                    app.files.open = false;
+                    app.files.open_only = false;
+                    app.ws_win.open = false;
+                    app.ws_win.rows.clear();
+                    app.ws_win.loaded = false;
+                    app.forget_workspace_list();
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        // Five files in the folder carry the needle and only three are chosen, so a
+                        // run that swept the folder answers with hits no preview ever offered. The
+                        // name rule fits none of them, which is how the step shows that a handed
+                        // list is searched as it was given rather than filtered a second time.
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("a.txt"), "NEEDLE a\n")?;
+                            std::fs::write(root.join("b.txt"), "quiet\nNEEDLE b\n")?;
+                            std::fs::write(root.join("c.txt"), "NEEDLE c1\nNEEDLE c2\n")?;
+                            std::fs::write(root.join("d.txt"), "NEEDLE d\n")?;
+                            std::fs::write(root.join("e.txt"), "NEEDLE e\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = verilume::jobs::CancelToken::new();
+                        let opts = verilume::workspace::IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if verilume::workspace::write_index(&root, &index, &opts).is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not build the manifest".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                tidy(app);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let want = ["a.txt", "b.txt", "c.txt"];
+                        let found: Vec<usize> = want
+                            .iter()
+                            .filter_map(|n| app.ws_win.rows.iter().position(|r| r.path == *n))
+                            .collect();
+                        if found.len() != want.len() {
+                            tidy(app);
+                            return Step::Fail(format!("the list lacks {want:?}: {found:?}"));
+                        }
+                        for (n, i) in found.iter().enumerate() {
+                            let how = if n == 0 { How::One } else { How::Add };
+                            app.choose_workspace_row(*i, how);
+                        }
+                        // Each row joins behind the last, which is the order the preview lists and
+                        // the run follows.
+                        if app.ws_win.sel != found {
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "choice {:?}, want {found:?}",
+                                app.ws_win.sel
+                            ));
+                        }
+                        app.plan_workspace_search();
+                        let shape = app
+                            .ws_win
+                            .plan
+                            .as_ref()
+                            .map(|p| (p.action == Action::Search, p.paths.len(), p.left_out));
+                        // A search has no tab strip to protect, so the whole choice is taken and no
+                        // sentence about files left out is owed.
+                        if shape != Some((true, 3, 0)) {
+                            tidy(app);
+                            return Step::Fail(format!("plan {shape:?}"));
+                        }
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        app.apply_workspace_plan();
+                        let handed = app.files.only.len() == 3
+                            && !app.files.open_only
+                            && app.files.open
+                            && app.files.focus
+                            && app.ws_win.plan.is_none();
+                        if !handed {
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "handover only {} open_only {} open {} focus {} plan {}",
+                                app.files.only.len(),
+                                app.files.open_only,
+                                app.files.open,
+                                app.files.focus,
+                                app.ws_win.plan.is_some()
+                            ));
+                        }
+                        app.files.names = "*.log".into();
+                        // A folder the field names but the run must not look at: the list is the
+                        // scope, so an answer measured against this path would be a lie.
+                        app.files.dir = c.file("wssearch-nowhere").to_string_lossy().into_owned();
+                        app.search.query = verilume::search::Query {
+                            pattern: "NEEDLE".into(),
+                            case_sensitive: true,
+                            ..Default::default()
+                        };
+                        app.start_find_in_files();
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        let Some(r) = app.files.results.as_ref() else {
+                            tidy(app);
+                            return Step::Fail("no results".into());
+                        };
+                        let g = r.data.lock().unwrap();
+                        if !g.done {
+                            return if late {
+                                drop(g);
+                                tidy(app);
+                                Step::Fail("still searching".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let name = |p: &std::path::Path| {
+                            p.file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned()
+                        };
+                        let want = ["a.txt", "b.txt", "c.txt"];
+                        let mut files: Vec<String> = g.files.iter().map(|p| name(p)).collect();
+                        files.sort();
+                        let mut hits: Vec<String> = g
+                            .hits
+                            .iter()
+                            .map(|(f, h)| format!("{}:{}", files[*f], h.line))
+                            .collect();
+                        hits.sort();
+                        let (total, searched, errors, held) =
+                            (g.total, g.searched, g.errors.clone(), app.files.only.len());
+                        let (scope, home) = (r.scope, r.dir.clone());
+                        drop(g);
+                        // The header names the folder the list was read from, not the one the
+                        // field still holds, so the line under the count says where the run was.
+                        let named = scope == Scope::Chosen
+                            && home.is_dir()
+                            && (root.starts_with(&home) || home.starts_with(&root));
+                        // The folder field points at five files and the rule names none of them,
+                        // yet the run covers the three the preview listed, all their matches, and
+                        // the scope stays in the panel for the next pattern.
+                        let ok = total == 3
+                            && searched == 3
+                            && errors.is_empty()
+                            && held == 3
+                            && named
+                            && files == want
+                            && hits
+                                == [
+                                    "a.txt:1".to_string(),
+                                    "b.txt:2".to_string(),
+                                    "c.txt:1".to_string(),
+                                    "c.txt:2".to_string(),
+                                ];
+                        // Asking for the open tabs instead is the other scope, and one run cannot
+                        // carry both: the choice has to go, or it would win the sweep.
+                        app.files.open_only = true;
+                        app.search.query = verilume::search::Query::default();
+                        app.find_open_tabs();
+                        let switched = app.files.only.is_empty() && app.files.open;
+                        tidy(app);
+                        check(
+                            ok && switched,
+                            format!(
+                                "searched {searched} of {total} files {files:?} hits {hits:?}, \
+                                 errors {errors:?}, held {held}, home {home:?} named {named}, \
+                                 tabs scope {switched}"
+                            ),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
             "rename files: one rule over the chosen names, with the order the run takes",
             Box::new(|app, c| {
                 let root = c.file("many");

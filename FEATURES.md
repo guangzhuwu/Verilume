@@ -741,13 +741,16 @@ keyboard shortcuts.
   it with the one in the field, writing neither file, so the pair reads the same way and in the same
   direction as the CLI's `workspace diff A B`; clicking any row opens the file it names, a
   command-click adds a row to the choice and a shift-click takes the run from the last one
-  touched. **Open selection** then shows the plan before it runs: how many files, how many bytes
-  together, the first names, and how many rows the 50-tab cap leaves out. **Apply** opens them
-  through the same entry a tab and a drag use; **Discard** keeps the choice. When
+  touched. **Open selection** and **Search selection** then show the plan before it runs: how many
+  files, how many bytes together, the first names, and for an open plan how many rows the 50-tab cap
+  leaves out. **Apply** opens them through the same entry a tab and a drag use; a search plan hands
+  the same list to Find in Files as its whole scope, so no folder is walked and the pattern is typed
+  once there. **Discard** keeps the choice. When
   the manifest itself is not there the window says so and offers to index a folder in its place,
   writing a fresh manifest beside the folder through the same atomic path. **Status:** this is the
   shipped CLI MVP of Workspace / Corpus mode plus the GUI browse, refresh, second-manifest diff,
-  row-open and planned batch-open actions; the batch audit workflow over the manifest, and a plan
+  row-open and planned batch actions, which reach opening and searching; the batch audit workflow
+  over the manifest, and a plan
   that writes, are not implemented yet.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
@@ -838,7 +841,11 @@ keyboard shortcuts.
   the sweep for "it is in one of these files on my screen" — through the same list and the same jumps;
   a tab with no file behind it is not searched, and clearing the tick returns the folder walk with the
   pattern kept. **Search → Find in open tabs** opens the dialog with the tick already on, or starts the
-  sweep at once when the panel already holds a pattern.
+  sweep at once when the panel already holds a pattern. A workspace plan can arrive with its own
+  list of files: the dialog then names how many it was given, searches exactly those and no folder,
+  and offers one button back to the folder walk, because a scope a person cannot see is a result
+  that misleads. The line under the count says which of the three scopes ran, so a folder the
+  field still holds cannot take credit for hits it was never asked about.
 - **Replace in files** (Search, Ctrl+Alt+H): the pattern and its replacement over every file of a
   folder whose name fits and which no **Except** rule holds back. *Preview* counts the matches and
   lists the files, because the work of a sweep is deciding what it lists: take a file out of the list

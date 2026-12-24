@@ -25,6 +25,19 @@ pub(crate) const OPEN_CAP: usize = 50;
 pub(crate) enum Action {
     /// Open the chosen files as tabs, capped at `OPEN_CAP`.
     Open,
+    /// Search the chosen files, which is a read the panel already knows how to stream: no file
+    /// becomes a tab, so no cap applies and a choice of thousands is still one plan.
+    Search,
+}
+
+impl Action {
+    /// How many files the action reaches out of a choice. Only the tab strip is scarce.
+    fn limit(self) -> usize {
+        match self {
+            Action::Open => OPEN_CAP,
+            Action::Search => usize::MAX,
+        }
+    }
 }
 
 /// A plan that was built and shown but not run. The paths are resolved when the person asks for the
@@ -71,11 +84,11 @@ impl VerilumeApp {
             .fold(0u64, |acc, r| acc.saturating_add(r.size))
     }
 
-    /// Builds the open plan for the current choice: resolve every chosen row, then measure the
-    /// choice against `OPEN_CAP` so the preview can name what will be left out. An empty choice is
-    /// refused here rather than by opening nothing, which is the difference between a plan and a
-    /// button that silently did nothing.
-    pub(crate) fn plan_workspace_open(&mut self) {
+    /// Builds the plan for the current choice: resolve every chosen row, then measure the choice
+    /// against what the action can reach so the preview can name what will be left out. An empty
+    /// choice is refused here rather than by doing nothing, which is the difference between a plan
+    /// and a button that silently answered with an empty room.
+    fn plan_workspace(&mut self, action: Action) {
         let paths = self.workspace_selection_paths();
         if paths.is_empty() {
             self.ws_win.error = Some(tr("Choose rows first, then ask for a plan.").into());
@@ -83,12 +96,20 @@ impl VerilumeApp {
             return;
         }
         self.ws_win.error = None;
-        let left_out = paths.len().saturating_sub(OPEN_CAP);
+        let left_out = paths.len().saturating_sub(action.limit());
         self.ws_win.plan = Some(Pending {
-            action: Action::Open,
+            action,
             paths,
             left_out,
         });
+    }
+
+    pub(crate) fn plan_workspace_open(&mut self) {
+        self.plan_workspace(Action::Open);
+    }
+
+    pub(crate) fn plan_workspace_search(&mut self) {
+        self.plan_workspace(Action::Search);
     }
 
     /// Runs the plan the person agreed to, through the app's one entry for a file.
@@ -96,8 +117,21 @@ impl VerilumeApp {
         let Some(pending) = self.ws_win.plan.take() else {
             return;
         };
-        for p in pending.taking() {
-            self.open_path(p.clone());
+        match pending.action {
+            Action::Open => {
+                for p in pending.taking() {
+                    self.open_path(p.clone());
+                }
+            }
+            // The search itself belongs to Find in Files, which owns the pattern, the hits, the
+            // jump to a match and the save of them. What this plan carries is the scope: the same
+            // files the preview listed, handed over so the walk never happens.
+            Action::Search => {
+                self.files.only = pending.taking().to_vec();
+                self.files.open_only = false;
+                self.files.open = true;
+                self.files.focus = true;
+            }
         }
     }
 
@@ -115,7 +149,7 @@ impl VerilumeApp {
         };
         // Read everything the block shows before it is drawn: the borrow of the plan has to end
         // here, because the buttons at the bottom of it take the plan back out again.
-        let Action::Open = pending.action;
+        let search = pending.action == Action::Search;
         let taking = pending.taking().len();
         let chosen = pending.paths.len();
         let left_out = pending.left_out;
@@ -131,10 +165,21 @@ impl VerilumeApp {
             .collect();
         let hidden = taking - names.len();
         ui.group(|ui| {
-            ui.label(trf(
-                "Plan: open {n} files as tabs.",
-                &[("n", &fmt_count(taking as u64))],
-            ));
+            if search {
+                ui.label(trf(
+                    "Plan: search {n} files.",
+                    &[("n", &fmt_count(taking as u64))],
+                ));
+                ui.weak(tr(
+                    "Apply opens Find in Files with these files already chosen; the pattern is \
+                     typed there.",
+                ));
+            } else {
+                ui.label(trf(
+                    "Plan: open {n} files as tabs.",
+                    &[("n", &fmt_count(taking as u64))],
+                ));
+            }
             // Only a choice the cap actually cut gets the sentence about what it leaves out, so an
             // ordinary plan does not spend a line saying nothing was skipped.
             if left_out > 0 {

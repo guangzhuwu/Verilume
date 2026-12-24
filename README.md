@@ -213,10 +213,14 @@ scriptable principles.
   only the newer side names is `added`, and a path on both sides with a different stamp is
   `changed`, the same reading and the same order as the CLI's `workspace diff A B`. Clicking any
   row opens the file it names, a command-click adds a row to the choice and a shift-click takes the
-  run from the last one touched. **Open selection** then shows what that choice would do, the count,
-  the bytes together and the first names, and says how many rows the cap of 50 tabs leaves out
-  before anything opens: **Apply** runs it through the same entry a tab, a drag and the command
-  line use, and **Discard** leaves the choice on screen to be changed. Counts cover every
+  run from the last one touched. **Open selection** and **Search selection** then show what the
+  choice would do before any of it happens: how many files it reaches, what they weigh together and
+  which names they are, and the open plan adds how many rows the cap of 50 tabs leaves out.
+  **Apply** runs an open plan through the same entry a tab, a drag and the command line use; a
+  search plan hands the very same list to Find in Files as the whole of its scope, so no folder is
+  walked and the pattern is typed once there; the results say which scope ran, a folder, the open
+  tabs or this list. **Discard** leaves the choice on screen to be
+  changed. Counts cover every
   file while the list stays bounded, and a manifest that is not there says so and offers to index a
   folder in its place through the same atomic writer.
 - **Batch operations across many files:** The existing multi-file tools work on the same folders:
@@ -225,8 +229,8 @@ scriptable principles.
   the stats command and the folder audit are the shipped CLI MVP of Workspace / Corpus mode. The GUI
   workspace window now opens a manifest, lists its rows, refreshes it in place, compares it with a
   second manifest, opens a row's file
-  on click and opens a chosen set of rows through a plan it shows first; a batch audit workflow over
-  the same manifest, and the write side of such a plan, are
+  on click, and searches or opens a chosen set of rows through a plan it shows first; a batch audit
+  workflow over the same manifest, and the write side of such a plan, are
   not implemented yet, and the GUI continues to edit single files and the folder sidebar as before.
 
 ## The Verilume workbench

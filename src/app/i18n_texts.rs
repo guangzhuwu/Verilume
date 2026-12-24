@@ -2959,4 +2959,12 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["{n} more names not shown here.", "Ещё {n} названий здесь не показано.", "Yana {n} nom bu yerda ko'rsatilmadi."],
     ["{n} rows chosen, {bytes} together.", "Выбрано строк: {n}, всего {bytes}.", "{n} qator tanlandi, jami {bytes}."],
     ["{n} rows chosen, {bytes} together; {held} still name a file in this list.", "Выбрано строк: {n}, всего {bytes}; {held} по-прежнему указывают на файл в этом списке.", "{n} qator tanlandi, jami {bytes}; {held} tasi hali ham shu ro'yxatdagi faylni ko'rsatadi."],
+    ["Search selection", "Искать в выделении", "Tanlanganlarda qidirish"],
+    ["Show which files a search would cover, then type the pattern in Find in Files.", "Показать, какие файлы охватит поиск; шаблон вводится в окне поиска по файлам.", "Qidiruv qaysi fayllarni qamrab olishini ko'rsatadi; namuna fayllarda qidirish oynasida yoziladi."],
+    ["Plan: search {n} files.", "План: искать в {n} файлов.", "Reja: {n} faylda qidirish."],
+    ["Apply opens Find in Files with these files already chosen; the pattern is typed there.", "«Применить» откроет поиск по файлам уже с этими файлами; шаблон вводится там.", "«Qo'llash» fayllarda qidirish oynasini bu fayllar tanlangan holda ochadi; namunani shu yerda yozasiz."],
+    ["Only the {n} files chosen in the workspace window.", "Только {n} файлов, выбранных в окне рабочей папки.", "Faqat ish papkasi oynasida tanlangan {n} fayl."],
+    ["Search a folder instead", "Вместо этого искать в папке", "Buning o'rniga papkada qidirish"],
+    ["searched {done} of {total} open tabs", "просмотрено {done} из {total} открытых вкладок", "{total} ta ochiq yorliqdan {done} tasi ko'rildi"],
+    ["searched {done} of {total} files from the workspace choice", "просмотрено {done} из {total} файлов из выбора рабочей папки", "ish papkasi tanlovidagi {total} fayldan {done} tasi ko'rildi"],
 ];

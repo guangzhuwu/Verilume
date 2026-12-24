@@ -2577,4 +2577,12 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("{n} more names not shown here.", "另有 {n} 個名稱未在此顯示。"),
     ("{n} rows chosen, {bytes} together.", "已選 {n} 列，共 {bytes}。"),
     ("{n} rows chosen, {bytes} together; {held} still name a file in this list.", "已選 {n} 列，共 {bytes}；其中 {held} 列仍指向此清單中的檔案。"),
+    ("Search selection", "搜尋所選"),
+    ("Show which files a search would cover, then type the pattern in Find in Files.", "先顯示搜尋會涵蓋哪些檔案，再到「在檔案中搜尋」裡輸入模式。"),
+    ("Plan: search {n} files.", "計畫：在 {n} 個檔案中搜尋。"),
+    ("Apply opens Find in Files with these files already chosen; the pattern is typed there.", "「套用」會開啟「在檔案中搜尋」並已選好這些檔案；模式在該視窗中輸入。"),
+    ("Only the {n} files chosen in the workspace window.", "僅搜尋工作區視窗中所選的 {n} 個檔案。"),
+    ("Search a folder instead", "改為搜尋資料夾"),
+    ("searched {done} of {total} open tabs", "已搜尋 {done} / {total} 個開啟的標籤頁"),
+    ("searched {done} of {total} files from the workspace choice", "已搜尋工作區所選的 {done} / {total} 個檔案"),
 ];

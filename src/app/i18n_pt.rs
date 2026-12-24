@@ -2585,4 +2585,12 @@ pub static PT: &[(&str, &str)] = &[
     ("{n} more names not shown here.", "{n} nomes a mais não aparecem aqui."),
     ("{n} rows chosen, {bytes} together.", "{n} linhas escolhidas, {bytes} no total."),
     ("{n} rows chosen, {bytes} together; {held} still name a file in this list.", "{n} linhas escolhidas, {bytes} no total; {held} ainda indicam um arquivo nesta lista."),
+    ("Search selection", "Buscar na seleção"),
+    ("Show which files a search would cover, then type the pattern in Find in Files.", "Mostra quais arquivos uma busca cobriria; o padrão é digitado em Buscar nos arquivos."),
+    ("Plan: search {n} files.", "Plano: buscar em {n} arquivos."),
+    ("Apply opens Find in Files with these files already chosen; the pattern is typed there.", "Aplicar abre Buscar nos arquivos com estes já escolhidos; o padrão é digitado ali."),
+    ("Only the {n} files chosen in the workspace window.", "Somente os {n} arquivos escolhidos na janela do espaço de trabalho."),
+    ("Search a folder instead", "Buscar numa pasta"),
+    ("searched {done} of {total} open tabs", "{done} de {total} abas abertas pesquisadas"),
+    ("searched {done} of {total} files from the workspace choice", "{done} de {total} arquivos da seleção do espaço de trabalho pesquisados"),
 ];

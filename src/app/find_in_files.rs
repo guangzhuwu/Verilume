@@ -47,9 +47,20 @@ pub struct FilesData {
     pub elapsed: Option<Duration>,
 }
 
+/// What a finished or running sweep covered, so the header can name it. A folder walk, the tabs on
+/// screen and a list handed over from the workspace window answer to different sentences, and a
+/// header showing a folder the run never walked is the difference between a result and a lie.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scope {
+    Folder,
+    Tabs,
+    Chosen,
+}
+
 pub struct FilesResults {
     pub query: Query,
     pub dir: PathBuf,
+    pub scope: Scope,
     pub data: Arc<Mutex<FilesData>>,
     pub cancel: CancelToken,
     pub progress: Progress,
@@ -65,10 +76,16 @@ pub struct FilesUi {
     pub recursive: bool,
     /// The sweep asks of the tabs that are open, with their unsaved edits, rather than of a folder.
     pub open_only: bool,
+    /// The files a workspace choice handed over, searched instead of any folder walk. Empty means
+    /// no such limit: the panel searches the folder as it always has. The list outlives one run, so
+    /// several patterns can be tried over it, and it is shown in the dialog until it is dropped or
+    /// replaced by the sweep of the open tabs.
+    pub only: Vec<PathBuf>,
     pub results: Option<FilesResults>,
     /// The hit opened last (F4 goes on from it).
     pub current: Option<usize>,
-    focus: bool,
+    /// Set when a plan opens the dialog so the caret lands on the pattern field.
+    pub(crate) focus: bool,
     /// Keeps `current` in view in the list of hits.
     pub rows: super::keynav::RowReveal,
 }
@@ -82,6 +99,7 @@ impl Default for FilesUi {
             except: String::new(),
             recursive: true,
             open_only: false,
+            only: Vec::new(),
             results: None,
             current: None,
             focus: false,
@@ -126,6 +144,9 @@ struct Job {
     open: Vec<(PathBuf, TextBuf)>,
     /// Only these tabs rather than a folder walk: the list of files is the list of tabs.
     open_only: bool,
+    /// Only these files, named from outside the panel (a workspace choice), rather than a folder
+    /// walk. Takes the place of `open_only` when it is not empty.
+    only: Vec<PathBuf>,
     data: Arc<Mutex<FilesData>>,
     cancel: CancelToken,
     progress: Progress,
@@ -139,6 +160,7 @@ fn search_job(job: Job) {
         except,
         recursive,
         open_only,
+        only,
         mut matchers,
         open,
         data,
@@ -149,7 +171,9 @@ fn search_job(job: Job) {
     let started = Instant::now();
     // The sweep of the open tabs has no folder to walk and no rule to leave things out with: its
     // list of files is exactly the tabs that name one.
-    let (files, left, unused, listed) = if open_only {
+    let (files, left, unused, listed) = if !only.is_empty() {
+        (only, 0usize, Vec::new(), false)
+    } else if open_only {
         (
             open.iter().map(|(p, _)| p.clone()).collect(),
             0usize,
@@ -283,6 +307,9 @@ impl VerilumeApp {
     /// edits and all, with no folder walk at all. With nothing typed yet the dialog opens holding
     /// the tick rather than refusing in silence.
     pub(crate) fn find_open_tabs(&mut self) {
+        // The two scopes are alternatives, and a workspace choice left in place would win the run,
+        // so asking for the tabs asks for the tabs alone.
+        self.files.only.clear();
         self.files.open_only = true;
         if self.search.query.pattern.is_empty() {
             self.files.open = true;
@@ -302,12 +329,33 @@ impl VerilumeApp {
             self.error = Some(e);
             return;
         }
+        // A choice handed over from the workspace window is the list of files: the folder field
+        // goes unasked and keeps its old value for the next ordinary run.
         let open_only = self.files.open_only;
-        let dir = PathBuf::from(self.files.dir.trim());
-        if !open_only && !dir.is_dir() {
+        let only = self.files.only.clone();
+        let scope = if !only.is_empty() {
+            Scope::Chosen
+        } else if open_only {
+            Scope::Tabs
+        } else {
+            Scope::Folder
+        };
+        let field = PathBuf::from(self.files.dir.trim());
+        if scope == Scope::Folder && !field.is_dir() {
             self.error = Some(trf("“{dir}” is not a folder.", &[("dir", &self.files.dir)]));
             return;
         }
+        // The names of the hits are shown against a folder, and a run that never walked the field's
+        // folder has to be measured against the folder its files actually live in.
+        let dir = match scope {
+            Scope::Chosen => self
+                .ws_win
+                .root
+                .clone()
+                .or_else(|| only.first().and_then(|p| p.parent().map(Path::to_path_buf)))
+                .unwrap_or_default(),
+            _ => field,
+        };
         if let Some(r) = self.files.results.take() {
             r.cancel.cancel();
         }
@@ -318,7 +366,7 @@ impl VerilumeApp {
             .filter(|d| d.is_ready() && !d.temporary)
             .filter_map(|d| Some((d.path.clone()?, d.buf.snapshot())))
             .collect();
-        if open_only && open.is_empty() {
+        if scope == Scope::Tabs && open.is_empty() {
             self.error = Some(
                 tr("None of the open tabs names a file, so there is nothing to sweep.").into(),
             );
@@ -331,6 +379,7 @@ impl VerilumeApp {
         self.files.results = Some(FilesResults {
             query: query.clone(),
             dir: dir.clone(),
+            scope,
             data: data.clone(),
             cancel: cancel.clone(),
             progress: progress.clone(),
@@ -346,6 +395,7 @@ impl VerilumeApp {
             except,
             recursive,
             open_only,
+            only,
             matchers: Matchers {
                 query,
                 built: Vec::new(),
@@ -441,14 +491,18 @@ impl VerilumeApp {
                                 .on_hover_text(tr("Regular expression (linear time)"));
                         });
                         ui.end_row();
+                        // Either sweep names its own files: the open tabs, or a choice handed over
+                        // from the workspace window. A folder walk is the only one that needs the
+                        // folder, the name rules and the sub-folder question, so all four go dead.
+                        let sweep = self.files.open_only || !self.files.only.is_empty();
                         ui.label(tr("Folder"));
                         ui.horizontal(|ui| {
                             ui.add_enabled(
-                                !self.files.open_only,
+                                !sweep,
                                 TextEdit::singleline(&mut self.files.dir).desired_width(300.0),
                             );
                             if ui
-                                .add_enabled(!self.files.open_only, egui::Button::new(tr("Browse…")))
+                                .add_enabled(!sweep, egui::Button::new(tr("Browse…")))
                                 .clicked()
                             {
                                 let mut dlg =
@@ -464,7 +518,7 @@ impl VerilumeApp {
                         ui.end_row();
                         ui.label(tr("File names"));
                         ui.add_enabled(
-                            !self.files.open_only,
+                            !sweep,
                             TextEdit::singleline(&mut self.files.names)
                                 .desired_width(300.0)
                                 .hint_text(tr("*.log *.txt (empty: all files)")),
@@ -475,7 +529,7 @@ impl VerilumeApp {
                         ui.end_row();
                         ui.label(tr("Except"));
                         ui.add_enabled(
-                            !self.files.open_only,
+                            !sweep,
                             TextEdit::singleline(&mut self.files.except)
                                 .desired_width(300.0)
                                 .hint_text(tr("node_modules; *.min.js (empty: nothing kept out)")),
@@ -487,9 +541,24 @@ impl VerilumeApp {
                         ui.label("");
                         ui.checkbox(&mut self.files.open_only, tr("Open tabs only"));
                         ui.end_row();
+                        if !self.files.only.is_empty() {
+                            // The scope a person cannot see is a scope that will surprise them on
+                            // the next run, so the choice stays on the row where it takes effect.
+                            ui.label("");
+                            ui.horizontal(|ui| {
+                                ui.label(trf(
+                                    "Only the {n} files chosen in the workspace window.",
+                                    &[("n", &fmt_count(self.files.only.len() as u64))],
+                                ));
+                                if ui.button(tr("Search a folder instead")).clicked() {
+                                    self.files.only.clear();
+                                }
+                            });
+                            ui.end_row();
+                        }
                         ui.label("");
                         ui.add_enabled(
-                            !self.files.open_only,
+                            !sweep,
                             egui::Checkbox::new(&mut self.files.recursive, tr("Include sub-folders")),
                         );
                         ui.end_row();
@@ -497,7 +566,9 @@ impl VerilumeApp {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     let ok = !self.search.query.pattern.is_empty()
-                        && (self.files.open_only || !self.files.dir.trim().is_empty());
+                        && (self.files.open_only
+                            || !self.files.only.is_empty()
+                            || !self.files.dir.trim().is_empty());
                     if ui.add_enabled(ok, egui::Button::new(tr("Find"))).clicked() {
                         go = true;
                     }
@@ -531,14 +602,31 @@ impl VerilumeApp {
                         ("files", &fmt_count(g.files.len() as u64)),
                     ],
                 ));
-                ui.weak(trf(
-                    "searched {done} of {total} files in {dir}",
-                    &[
-                        ("done", &fmt_count(g.searched as u64)),
-                        ("total", &fmt_count(g.total as u64)),
-                        ("dir", &verilume::file::display_path(&r.dir)),
-                    ],
-                ));
+                let counted = match r.scope {
+                    Scope::Folder => trf(
+                        "searched {done} of {total} files in {dir}",
+                        &[
+                            ("done", &fmt_count(g.searched as u64)),
+                            ("total", &fmt_count(g.total as u64)),
+                            ("dir", &verilume::file::display_path(&r.dir)),
+                        ],
+                    ),
+                    Scope::Tabs => trf(
+                        "searched {done} of {total} open tabs",
+                        &[
+                            ("done", &fmt_count(g.searched as u64)),
+                            ("total", &fmt_count(g.total as u64)),
+                        ],
+                    ),
+                    Scope::Chosen => trf(
+                        "searched {done} of {total} files from the workspace choice",
+                        &[
+                            ("done", &fmt_count(g.searched as u64)),
+                            ("total", &fmt_count(g.total as u64)),
+                        ],
+                    ),
+                };
+                ui.weak(counted);
                 if g.capped {
                     ui.label(trf(
                         "(stopped at {n})",
