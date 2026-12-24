@@ -2594,4 +2594,10 @@ pub static TR: &[(&str, &str)] = &[
     ("Search a folder instead", "Bunun yerine bir klasörde ara"),
     ("searched {done} of {total} open tabs", "{total} açık sekmeden {done} tanesi arandı"),
     ("searched {done} of {total} files from the workspace choice", "çalışma alanı seçimindeki {total} dosyadan {done} tanesi arandı"),
+    ("Replace selection", "Seçimi değiştir"),
+    ("Show which files a replace would reach, then type the search and the text in Replace in files.", "Değiştirme işleminin hangi dosyalara ulaşacağını göster; aramayı ve metni Dosyalarda değiştir penceresinde yazarsın."),
+    ("Plan: replace in {n} files.", "Plan: {n} dosyada değiştir."),
+    ("Apply opens Replace in files with these files already chosen. It counts every one of them first and writes nothing until you say Replace.", "Uygula, bu dosyalar seçili olarak Dosyalarda değiştir penceresini açar; önce hepsini sayar ve Sen değiştir diyene kadar hiçbir şey yazmaz."),
+    ("looked in {done} files from the workspace choice", "çalışma alanı seçimindeki {done} dosyaya bakıldı"),
+    ("Replace in a folder instead", "Bunun yerine bir klasörde değiştir"),
 ];

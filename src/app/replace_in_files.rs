@@ -21,10 +21,24 @@ use super::i18n::{tr, trf};
 use super::tasks::TaskOutcome;
 use super::{same_path, VerilumeApp};
 
+/// What a count covered, so the list and the answer can name it. A folder walk and a list handed
+/// over from the workspace window answer to different sentences, and a count that says "of
+/// /some/folder" for files it never walked is the difference between a preview and a false promise:
+/// this one is followed by a write.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scope {
+    Folder,
+    Chosen,
+}
+
 /// What the counting found, kept until the sweep runs or a new count replaces it.
 pub struct Plan {
     /// The folder the list was cut from, so editing the field cannot move the list under the sweep.
+    /// For [`Scope::Chosen`] it is the folder the names are shown against, not a folder that was
+    /// walked: the sweep writes the list, and a list may reach outside the folder it came from.
     pub dir: PathBuf,
+    /// Which scope produced this list, so the sweep's answer is described by the run that made it.
+    pub scope: Scope,
     /// The search the counting used. The sweep writes with this one rather than with whatever the
     /// field says now: the list on screen is what the person agreed to.
     pub query: Query,
@@ -38,6 +52,7 @@ pub struct Plan {
 /// The answer a preview run brings back.
 pub struct Found {
     pub dir: PathBuf,
+    pub scope: Scope,
     pub query: Query,
     /// The count, or the sentence saying why there is none.
     pub scan: Result<Scan, String>,
@@ -71,6 +86,12 @@ pub struct ReplaceUi {
     /// from a thousand writes belongs next to the rule that picks the files to write.
     pub except: String,
     pub recursive: bool,
+    /// Files chosen outside this window, by name, which become the whole scope of the next count.
+    /// The workspace plan hands the batch over here, because a sweep is the one edit in Verilume
+    /// that cannot be undone in bulk and a person has to see the list before a byte changes. The
+    /// list outlives one count, so several patterns can be tried over it, and the dialog names it
+    /// until it is dropped or replaced by the sweep of a folder.
+    pub only: Vec<PathBuf>,
     /// Put the old text of each written file in `<file>.bak` beside it. On: a folder has no Undo, and
     /// a copy that is not wanted is worth less than one that was.
     pub backup: bool,
@@ -81,7 +102,9 @@ pub struct ReplaceUi {
     pub busy: Busy,
     /// What the last run said, shown under the buttons.
     pub note: String,
-    focus: bool,
+    /// Ask that the Find field be focused when the window opens, so a plan that reached from the
+    /// workspace window can be typed in without a click first.
+    pub(crate) focus: bool,
 }
 
 impl Default for ReplaceUi {
@@ -92,6 +115,7 @@ impl Default for ReplaceUi {
             names: "*.log *.txt".into(),
             except: String::new(),
             recursive: true,
+            only: Vec::new(),
             backup: true,
             plan: None,
             result: None,
@@ -168,6 +192,15 @@ impl VerilumeApp {
         }
     }
 
+    /// Gives up the files handed over from outside, and the count taken from them goes with them.
+    /// The sweep writes the rows of the count it was given, so keeping a count whose choice was
+    /// dropped would offer to rewrite files nobody is asking about any more.
+    pub(crate) fn drop_replace_choice(&mut self) {
+        self.repl.only.clear();
+        self.repl.plan = None;
+        self.repl.note = String::new();
+    }
+
     /// Counts the matches in the folder on a worker. Nothing is written: the list is the question.
     pub(crate) fn start_replace_preview(&mut self) {
         if self.repl.busy != Busy::Idle {
@@ -181,11 +214,28 @@ impl VerilumeApp {
             self.error = Some(e);
             return;
         }
-        let dir = PathBuf::from(self.repl.dir.trim());
-        if !dir.is_dir() {
+        let only = self.repl.only.clone();
+        let scope = if only.is_empty() {
+            Scope::Folder
+        } else {
+            Scope::Chosen
+        };
+        let field = PathBuf::from(self.repl.dir.trim());
+        if scope == Scope::Folder && !field.is_dir() {
             self.error = Some(trf("“{dir}” is not a folder.", &[("dir", &self.repl.dir)]));
             return;
         }
+        // The folder a chosen list is shown against is the one the names came from, not one that
+        // was walked. A list can hold a file from elsewhere, and its row says so by not shortening.
+        let dir = match scope {
+            Scope::Chosen => self
+                .ws_win
+                .root
+                .clone()
+                .or_else(|| only.first().and_then(|p| p.parent().map(Path::to_path_buf)))
+                .unwrap_or_default(),
+            Scope::Folder => field,
+        };
         // A tab with unsaved edits is the one file whose text on disk is not the text in use: the
         // sweep would write under it, and its own Save would write over the sweep.
         let dirty: Vec<PathBuf> = self
@@ -207,18 +257,27 @@ impl VerilumeApp {
         self.repl.task = Some(self.spawn_task(
             tr("Replace in files").into(),
             move |progress, cancel| {
-                let scan = replace_files::scan(
-                    &walk,
-                    &ask,
-                    &names,
-                    &except,
-                    recursive,
-                    cancel,
-                    Some(progress),
-                )
-                .map_err(|e| super::friendly_io(&e, &walk));
+                let scan = match scope {
+                    Scope::Chosen => Ok(replace_files::scan_list(
+                        &only,
+                        &ask,
+                        cancel,
+                        Some(progress),
+                    )),
+                    Scope::Folder => replace_files::scan(
+                        &walk,
+                        &ask,
+                        &names,
+                        &except,
+                        recursive,
+                        cancel,
+                        Some(progress),
+                    )
+                    .map_err(|e| super::friendly_io(&e, &walk)),
+                };
                 TaskOutcome::SweepFound(Box::new(Found {
                     dir,
+                    scope,
                     query,
                     scan,
                     dirty,
@@ -272,9 +331,13 @@ impl VerilumeApp {
     pub(crate) fn on_sweep_found(&mut self, f: Found) {
         self.repl.busy = Busy::Idle;
         self.repl.task = None;
-        if self.repl.dir.trim().is_empty() {
-            // The window moved on while the count ran; the answer is about a folder nobody is asking
-            // about any more.
+        let kept = match f.scope {
+            // The window moved on while the count ran: the answer is about a folder, or a list,
+            // that nobody is asking about any more.
+            Scope::Folder => !self.repl.dir.trim().is_empty(),
+            Scope::Chosen => !self.repl.only.is_empty(),
+        };
+        if !kept {
             return;
         }
         let scan = match f.scan {
@@ -310,6 +373,7 @@ impl VerilumeApp {
         };
         self.repl.plan = Some(Plan {
             dir: f.dir,
+            scope: f.scope,
             query: f.query,
             scan,
             off: HashSet::new(),
@@ -486,9 +550,28 @@ impl VerilumeApp {
                         ui.end_row();
                     });
                 ui.add_space(4.0);
+                // The list the count will use is named before the buttons, because the folder field
+                // beside it still holds a path the count will not look at.
+                if !self.repl.only.is_empty() {
+                    let mut drop = false;
+                    ui.horizontal(|ui| {
+                        ui.weak(trf(
+                            "Only the {n} files chosen in the workspace window.",
+                            &[("n", &fmt_count(self.repl.only.len() as u64))],
+                        ));
+                        if ui.button(tr("Replace in a folder instead")).clicked() {
+                            drop = true;
+                        }
+                    });
+                    if drop {
+                        self.drop_replace_choice();
+                    }
+                }
                 ui.horizontal(|ui| {
                     let idle = self.repl.busy == Busy::Idle;
-                    let ready = !self.search.query.pattern.is_empty() && !self.repl.dir.trim().is_empty();
+                    let scoped =
+                        !self.repl.dir.trim().is_empty() || !self.repl.only.is_empty();
+                    let ready = !self.search.query.pattern.is_empty() && scoped;
                     if ui
                         .add_enabled(idle && ready, egui::Button::new(tr("Preview")))
                         .clicked()
@@ -555,13 +638,19 @@ impl VerilumeApp {
                     ("files", &fmt_count(s.tallies.len() as u64)),
                 ],
             ));
-            ui.weak(trf(
-                "looked in {done} files of {dir}",
-                &[
-                    ("done", &fmt_count(s.read as u64)),
-                    ("dir", &verilume::file::display_path(&plan.dir)),
-                ],
-            ));
+            ui.weak(match plan.scope {
+                Scope::Folder => trf(
+                    "looked in {done} files of {dir}",
+                    &[
+                        ("done", &fmt_count(s.read as u64)),
+                        ("dir", &verilume::file::display_path(&plan.dir)),
+                    ],
+                ),
+                Scope::Chosen => trf(
+                    "looked in {done} files from the workspace choice",
+                    &[("done", &fmt_count(s.read as u64))],
+                ),
+            });
             if s.excluded > 0 {
                 ui.weak(trf(
                     "{n} names were left out",

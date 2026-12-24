@@ -28,6 +28,10 @@ pub(crate) enum Action {
     /// Search the chosen files, which is a read the panel already knows how to stream: no file
     /// becomes a tab, so no cap applies and a choice of thousands is still one plan.
     Search,
+    /// Replace in the chosen files. Like the search, nothing here writes: the plan carries the
+    /// scope to Replace in files, which counts every one of them before it may write a byte. That
+    /// order is the whole reason the write side goes through a plan at all.
+    Replace,
 }
 
 impl Action {
@@ -35,7 +39,7 @@ impl Action {
     fn limit(self) -> usize {
         match self {
             Action::Open => OPEN_CAP,
-            Action::Search => usize::MAX,
+            Action::Search | Action::Replace => usize::MAX,
         }
     }
 }
@@ -112,6 +116,10 @@ impl VerilumeApp {
         self.plan_workspace(Action::Search);
     }
 
+    pub(crate) fn plan_workspace_replace(&mut self) {
+        self.plan_workspace(Action::Replace);
+    }
+
     /// Runs the plan the person agreed to, through the app's one entry for a file.
     pub(crate) fn apply_workspace_plan(&mut self) {
         let Some(pending) = self.ws_win.plan.take() else {
@@ -132,6 +140,18 @@ impl VerilumeApp {
                 self.files.open = true;
                 self.files.focus = true;
             }
+            // The same handover, into the window that writes. Nothing is replaced here: the list is
+            // given to Replace in files, whose own Preview has to count it and whose sweep still
+            // honours every box the person leaves unchecked.
+            Action::Replace => {
+                self.repl.only = pending.taking().to_vec();
+                // A count of another scope is spent: it named files this plan never chose.
+                self.repl.plan = None;
+                self.repl.result = None;
+                self.repl.note = String::new();
+                self.repl.open = true;
+                self.repl.focus = true;
+            }
         }
     }
 
@@ -149,7 +169,8 @@ impl VerilumeApp {
         };
         // Read everything the block shows before it is drawn: the borrow of the plan has to end
         // here, because the buttons at the bottom of it take the plan back out again.
-        let search = pending.action == Action::Search;
+        let action = pending.action;
+        let search = action == Action::Search;
         let taking = pending.taking().len();
         let chosen = pending.paths.len();
         let left_out = pending.left_out;
@@ -173,6 +194,15 @@ impl VerilumeApp {
                 ui.weak(tr(
                     "Apply opens Find in Files with these files already chosen; the pattern is \
                      typed there.",
+                ));
+            } else if action == Action::Replace {
+                ui.label(trf(
+                    "Plan: replace in {n} files.",
+                    &[("n", &fmt_count(taking as u64))],
+                ));
+                ui.weak(tr(
+                    "Apply opens Replace in files with these files already chosen. It counts every \
+                     one of them first and writes nothing until you say Replace.",
                 ));
             } else {
                 ui.label(trf(

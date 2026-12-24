@@ -14480,6 +14480,296 @@ r-2
             }),
         );
         s(
+            "workspace plan: the replace plan counts every file it was given before it writes one",
+            Box::new(|app, c| {
+                use crate::app::folder_tree::How;
+                use crate::app::replace_in_files::{Busy, Plan, Scope};
+                use crate::app::workspace_plan::Action;
+                let root = c.file("wsreplace");
+                let index = c.file("wsreplace-index.jsonl");
+                let late = c.waited() > Duration::from_secs(30);
+                let read = |n: &str| std::fs::read_to_string(root.join(n)).unwrap_or_default();
+                let name = |p: &std::path::Path| {
+                    p.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                };
+                let rows = |pl: &Plan| {
+                    let mut got: Vec<String> =
+                        pl.scan.tallies.iter().map(|t| name(&t.path)).collect();
+                    got.sort();
+                    got
+                };
+                let copies = |n: &str| root.join(format!("{n}.bak")).exists();
+                let tidy = |app: &mut crate::app::VerilumeApp| {
+                    if let Some(id) = app.repl.task {
+                        if let Some(t) = app.tasks.iter().find(|t| t.id == id) {
+                            t.cancel.cancel();
+                        }
+                    }
+                    app.repl.only.clear();
+                    app.repl.plan = None;
+                    app.repl.result = None;
+                    app.repl.open = false;
+                    app.ws_win.open = false;
+                    app.ws_win.rows.clear();
+                    app.ws_win.loaded = false;
+                    app.forget_workspace_list();
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                };
+                let pristine = || {
+                    read("a.txt") == "NEEDLE a\n"
+                        && read("b.txt") == "quiet\nNEEDLE b\n"
+                        && read("c.txt") == "NEEDLE c1\nNEEDLE c2\n"
+                        && read("d.txt") == "NEEDLE d\n"
+                        && read("e.txt") == "NEEDLE e\n"
+                        && !copies("a.txt")
+                        && !copies("b.txt")
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("a.txt"), "NEEDLE a\n")?;
+                            std::fs::write(root.join("b.txt"), "quiet\nNEEDLE b\n")?;
+                            std::fs::write(root.join("c.txt"), "NEEDLE c1\nNEEDLE c2\n")?;
+                            std::fs::write(root.join("d.txt"), "NEEDLE d\n")?;
+                            std::fs::write(root.join("e.txt"), "NEEDLE e\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = verilume::jobs::CancelToken::new();
+                        let opts = verilume::workspace::IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if verilume::workspace::write_index(&root, &index, &opts).is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not build the manifest".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                tidy(app);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let want = ["a.txt", "b.txt", "c.txt"];
+                        let found: Vec<usize> = want
+                            .iter()
+                            .filter_map(|n| app.ws_win.rows.iter().position(|r| r.path == *n))
+                            .collect();
+                        if found.len() != want.len() {
+                            tidy(app);
+                            return Step::Fail(format!("the list lacks {want:?}: {found:?}"));
+                        }
+                        for (n, i) in found.iter().enumerate() {
+                            app.choose_workspace_row(*i, if n == 0 { How::One } else { How::Add });
+                        }
+                        app.plan_workspace_replace();
+                        let shape = app
+                            .ws_win
+                            .plan
+                            .as_ref()
+                            .map(|p| (p.action == Action::Replace, p.paths.len(), p.left_out));
+                        if shape != Some((true, 3, 0)) || !pristine() {
+                            let wrote = !pristine();
+                            tidy(app);
+                            return Step::Fail(format!("plan {shape:?}, written {wrote}"));
+                        }
+                        app.apply_workspace_plan();
+                        let handed = app.repl.only.len() == 3
+                            && app.repl.open
+                            && app.repl.focus
+                            && app.repl.plan.is_none()
+                            && app.ws_win.plan.is_none();
+                        // Applying a plan hands a scope over. It is not a licence to write.
+                        if !handed || !pristine() {
+                            let (held, won) = (app.repl.only.len(), !pristine());
+                            let (shown, focused, planned) =
+                                (app.repl.open, app.repl.focus, app.repl.plan.is_some());
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "handover only {held} open {shown} focus {focused} plan \
+                                 {planned}, written {won}"
+                            ));
+                        }
+                        app.repl.names = "*.log".into();
+                        // A folder the field still names, which the count must not look at, and a
+                        // name rule that fits none of the handed files.
+                        app.repl.dir = c.file("wsreplace-nowhere").to_string_lossy().into_owned();
+                        app.search.query = verilume::search::Query {
+                            pattern: "NEEDLE".into(),
+                            case_sensitive: true,
+                            ..Default::default()
+                        };
+                        app.search.replace_with = "WARN".into();
+                        app.start_replace_preview();
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.repl.busy != Busy::Idle {
+                            return Step::Wait;
+                        }
+                        let Some(pl) = app.repl.plan.as_ref() else {
+                            tidy(app);
+                            return Step::Fail("the count gave no list".into());
+                        };
+                        let want = ["a.txt", "b.txt", "c.txt"];
+                        let (files, hits, read_n) = (rows(pl), pl.scan.matches, pl.scan.read);
+                        let (scope, home, walk) =
+                            (pl.scope, pl.dir.clone(), (pl.scan.excluded, pl.scan.capped));
+                        if scope != Scope::Chosen
+                            || files != want
+                            || hits != 4
+                            || read_n != 3
+                            || home != root
+                            || walk != (0, false)
+                            || !pl.scan.unused.is_empty()
+                            || !pl.scan.passed.is_empty()
+                        {
+                            let clean = pristine();
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "scope {scope:?} files {files:?} hits {hits} read {read_n}, \
+                                 home {home:?} excluded/capped {walk:?}, pristine {clean}"
+                            ));
+                        }
+                        // The count is the point of the write side: four matches were
+                        // found in the three chosen files, and not one byte has changed.
+                        if !pristine() {
+                            let (sa, sb) = (read("a.txt"), read("b.txt"));
+                            tidy(app);
+                            return Step::Fail(format!("the preview wrote: a {sa:?}, b {sb:?}"));
+                        }
+                        let b_row = pl
+                            .scan
+                            .tallies
+                            .iter()
+                            .position(|x| x.path == root.join("b.txt"));
+                        // The person takes one counted file out of the sweep, and its match stays
+                        // where it is: that is the difference between a plan and a guess.
+                        if let Some(i) = b_row {
+                            if let Some(pl) = app.repl.plan.as_mut() {
+                                pl.off.insert(i);
+                            }
+                        }
+                        app.start_replace_sweep();
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        if app.repl.busy != Busy::Idle || app.repl.result.is_none() {
+                            return if late {
+                                tidy(app);
+                                Step::Fail("the sweep did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        // The two rows that stayed checked hold the new text with their old text
+                        // beside it; the unchecked one and the two that were never in the plan are
+                        // byte for byte what they were, with no copy of themselves.
+                        let wrote = read("a.txt") == "WARN a\n"
+                            && copies("a.txt")
+                            && read("c.txt") == "WARN c1\nWARN c2\n"
+                            && copies("c.txt");
+                        let held = read("b.txt") == "quiet\nNEEDLE b\n"
+                            && !copies("b.txt")
+                            && read("d.txt") == "NEEDLE d\n"
+                            && !copies("d.txt")
+                            && read("e.txt") == "NEEDLE e\n"
+                            && !copies("e.txt");
+                        // The sweep answers for what it wrote, not for what was offered:
+                        // two files changed, three matches replaced, one skipped.
+                        let (changed, matches, skipped) = app
+                            .repl
+                            .result
+                            .as_ref()
+                            .map(|s| (s.out.changes.len(), s.out.replacements, s.skipped))
+                            .unwrap_or((0, 0, 0));
+                        let note = app.repl.note.clone();
+                        let told = note.contains('2') && note.contains('3');
+                        let told = told && changed == 2 && matches == 3 && skipped == 1;
+                        if !wrote || !held || !told {
+                            let (sa, sc) = (read("a.txt"), read("c.txt"));
+                            let (sb, sd, se) = (read("b.txt"), read("d.txt"), read("e.txt"));
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "a {sa:?} c {sc:?} b {sb:?} d {sd:?} e {se:?}, wrote {changed} \
+                                 files / {matches} matches, skipped {skipped}, note {note:?}"
+                            ));
+                        }
+                        // Dropping the handed list drops the count taken from it too;
+                        // the window would else offer to write files nobody chose.
+                        app.repl.only.push(root.join("d.txt"));
+                        app.drop_replace_choice();
+                        // With no list, the folder field is the scope again, and it says so.
+                        app.repl.dir = verilume::file::display_path(&root);
+                        app.repl.names = "*.txt".into();
+                        app.search.query = verilume::search::Query {
+                            pattern: "NEEDLE".into(),
+                            case_sensitive: true,
+                            ..Default::default()
+                        };
+                        app.start_replace_preview();
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        if app.repl.busy != Busy::Idle {
+                            return Step::Wait;
+                        }
+                        let Some(pl) = app.repl.plan.as_ref() else {
+                            tidy(app);
+                            return Step::Fail("the folder count gave no list".into());
+                        };
+                        // The files the plan wrote hold no needle now, so a folder walk
+                        // answers with the three it never touched, which is the scope the
+                        // field names. The walk is also the proof that the drop worked: a
+                        // list still in the window would have won this count and named
+                        // itself instead.
+                        let (files, scope, hits) = (rows(pl), pl.scope, pl.scan.matches);
+                        let home = pl.dir.clone();
+                        let held = app.repl.only.len();
+                        let ok = scope == Scope::Folder
+                            && files == ["b.txt", "d.txt", "e.txt"]
+                            && hits == 3
+                            && home == root
+                            && held == 0;
+                        tidy(app);
+                        check(
+                            ok,
+                            format!(
+                                "folder scope {scope:?} files {files:?} hits {hits}, home \
+                                 {home:?}, list held {held}"
+                            ),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
             "rename files: one rule over the chosen names, with the order the run takes",
             Box::new(|app, c| {
                 let root = c.file("many");

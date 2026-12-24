@@ -127,6 +127,16 @@ Current release notes and downloads live in
   still holds cannot take credit for hits it was never asked about. Asking for the open tabs drops
   the list rather than quietly searching both, and the search itself, with its hits, jumps and save,
   stays the one panel that already owns them.
+- **Replacing inside the planned batch**: **Replace selection** turns a choice of rows into the same
+  kind of plan, and **Apply** hands exactly the listed files to Replace in files. Nothing is written
+  by the plan. The sweep counts the matches of every file it was handed first, on a worker, and
+  writes only when **Replace in these files** is pressed, which is the order that makes a batch edit
+  worth agreeing to. A name rule is not asked twice, because the list is the scope: the count names
+  no left-out file and no rule that fitted nothing, as there was no walk for either to describe,
+  and a file the list named that has gone missing is passed over and said so rather than counted as
+  read. The answer line under the match count says whether it looked in a folder or in the workspace
+  choice, and giving the choice up, or asking for the folder walk instead, takes the count made from
+  it down with it, so a list nobody is holding cannot be swept a minute later.
 - **A manifest that notices a write inside the same second**: entries now keep `mtime_ns` beside
   `mtime` when the filesystem reports a nanosecond, so a file rewritten to the same length in the
   same second is a change rather than a file the index still believes. Manifests written without it

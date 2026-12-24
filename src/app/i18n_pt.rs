@@ -2593,4 +2593,10 @@ pub static PT: &[(&str, &str)] = &[
     ("Search a folder instead", "Buscar numa pasta"),
     ("searched {done} of {total} open tabs", "{done} de {total} abas abertas pesquisadas"),
     ("searched {done} of {total} files from the workspace choice", "{done} de {total} arquivos da seleção do espaço de trabalho pesquisados"),
+    ("Replace selection", "Substituir a seleção"),
+    ("Show which files a replace would reach, then type the search and the text in Replace in files.", "Mostra a quais arquivos a substituição chegaria; a busca e o texto são digitados em Substituir em arquivos."),
+    ("Plan: replace in {n} files.", "Plano: substituir em {n} arquivos."),
+    ("Apply opens Replace in files with these files already chosen. It counts every one of them first and writes nothing until you say Replace.", "Aplicar abre Substituir em arquivos com estes arquivos já escolhidos. Primeiro conta cada um deles e não escreve nada até você dizer Substituir."),
+    ("looked in {done} files from the workspace choice", "{done} arquivos verificados na escolha do espaço de trabalho"),
+    ("Replace in a folder instead", "Substituir numa pasta"),
 ];

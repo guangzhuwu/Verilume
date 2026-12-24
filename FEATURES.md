@@ -741,17 +741,20 @@ keyboard shortcuts.
   it with the one in the field, writing neither file, so the pair reads the same way and in the same
   direction as the CLI's `workspace diff A B`; clicking any row opens the file it names, a
   command-click adds a row to the choice and a shift-click takes the run from the last one
-  touched. **Open selection** and **Search selection** then show the plan before it runs: how many
-  files, how many bytes together, the first names, and for an open plan how many rows the 50-tab cap
-  leaves out. **Apply** opens them through the same entry a tab and a drag use; a search plan hands
-  the same list to Find in Files as its whole scope, so no folder is walked and the pattern is typed
-  once there. **Discard** keeps the choice. When
+  touched. **Open selection**, **Search selection** and **Replace selection** then show the plan
+  before it runs: how many files, how many bytes together, the first names, and for an open plan how
+  many rows the 50-tab cap leaves out. **Apply** opens them through the same entry a tab and a drag
+  use; a search plan hands the same list to Find in Files as its whole scope, so no folder is walked
+  and the pattern is typed once there; a replace plan hands it to Replace in files, which counts the
+  matches of every file it was handed before one byte changes and writes only on **Replace in these
+  files** — the plan writes nothing itself, and giving up the choice gives up the count made
+  from it.
+  **Discard** keeps the choice. When
   the manifest itself is not there the window says so and offers to index a folder in its place,
   writing a fresh manifest beside the folder through the same atomic path. **Status:** this is the
   shipped CLI MVP of Workspace / Corpus mode plus the GUI browse, refresh, second-manifest diff,
-  row-open and planned batch actions, which reach opening and searching; the batch audit workflow
-  over the manifest, and a plan
-  that writes, are not implemented yet.
+  row-open and planned batch actions, which reach opening, searching and replacing; the batch audit
+  workflow over the manifest is not implemented yet.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other
@@ -847,7 +850,9 @@ keyboard shortcuts.
   that misleads. The line under the count says which of the three scopes ran, so a folder the
   field still holds cannot take credit for hits it was never asked about.
 - **Replace in files** (Search, Ctrl+Alt+H): the pattern and its replacement over every file of a
-  folder whose name fits and which no **Except** rule holds back. *Preview* counts the matches and
+  folder whose name fits and which no **Except** rule holds back, or over a list of files handed
+  over from the workspace window, where the list is the whole scope and no name rule is asked
+  twice. *Preview* counts the matches and
   lists the files, because the work of a sweep is deciding what it lists: take a file out of the list
   and it keeps its bytes, its date and
   its owner, and a file open here with changes you have not saved is locked out — its text on disk is

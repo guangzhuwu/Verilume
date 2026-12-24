@@ -2585,4 +2585,10 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Search a folder instead", "改為搜尋資料夾"),
     ("searched {done} of {total} open tabs", "已搜尋 {done} / {total} 個開啟的標籤頁"),
     ("searched {done} of {total} files from the workspace choice", "已搜尋工作區所選的 {done} / {total} 個檔案"),
+    ("Replace selection", "取代所選"),
+    ("Show which files a replace would reach, then type the search and the text in Replace in files.", "先顯示取代會觸及哪些檔案，再到「在檔案中取代」裡輸入要尋找的內容與取代文字。"),
+    ("Plan: replace in {n} files.", "計畫：在 {n} 個檔案中取代。"),
+    ("Apply opens Replace in files with these files already chosen. It counts every one of them first and writes nothing until you say Replace.", "「套用」會開啟「在檔案中取代」並已選好這些檔案；它會先逐一統計，在你確認取代之前不寫入任何內容。"),
+    ("looked in {done} files from the workspace choice", "已檢視工作區所選的 {done} 個檔案"),
+    ("Replace in a folder instead", "改為取代檔案夾"),
 ];

@@ -2967,4 +2967,10 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Search a folder instead", "Вместо этого искать в папке", "Buning o'rniga papkada qidirish"],
     ["searched {done} of {total} open tabs", "просмотрено {done} из {total} открытых вкладок", "{total} ta ochiq yorliqdan {done} tasi ko'rildi"],
     ["searched {done} of {total} files from the workspace choice", "просмотрено {done} из {total} файлов из выбора рабочей папки", "ish papkasi tanlovidagi {total} fayldan {done} tasi ko'rildi"],
+    ["Replace selection", "Замена выбранного", "Tanlanganlarni almashtirish"],
+    ["Show which files a replace would reach, then type the search and the text in Replace in files.", "Показать, какие файлы затронет замена; поиск и текст вводятся в окне замены в файлах.", "Almashtirish qaysi fayllarga yetishini ko'rsatadi; qidiruv va matn fayllarda almashtirish oynasida yoziladi."],
+    ["Plan: replace in {n} files.", "План: заменить в {n} файлов.", "Reja: {n} faylda almashtirish."],
+    ["Apply opens Replace in files with these files already chosen. It counts every one of them first and writes nothing until you say Replace.", "«Применить» откроет замену в файлах уже с этими файлами; сначала оно считает каждый из них и ничего не пишет, пока вы не скажете «Заменить».", "«Qo'llash» fayllarda almashtirish oynasini bu fayllar tanlangan holda ochadi; avval ularning har birini sanaydi va «Almashtirish» demagingizgacha hech narsa yozmaydi."],
+    ["looked in {done} files from the workspace choice", "просмотрено {done} файлов из выбора рабочей папки", "ish papkasi tanlovidagi {done} ta fayl ko'rildi"],
+    ["Replace in a folder instead", "Вместо этого заменить в папке", "Buning o'rniga papkada almashtirish"],
 ];

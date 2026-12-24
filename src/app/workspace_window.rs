@@ -407,6 +407,7 @@ impl VerilumeApp {
         let mut diff = false;
         let mut plan = false;
         let mut seek = false;
+        let mut write = false;
         let mut pick: Option<(usize, How)> = None;
         let font = FontId::monospace(self.settings.font_size.min(14.0));
         egui::Window::new(tr("Workspace / Corpus"))
@@ -499,6 +500,19 @@ impl VerilumeApp {
                     {
                         seek = true;
                     }
+                    if ui
+                        .add_enabled(
+                            idle && !self.ws_win.sel.is_empty(),
+                            egui::Button::new(tr("Replace selection")),
+                        )
+                        .on_hover_text(tr(
+                            "Show which files a replace would reach, then type the search and \
+                             the text in Replace in files.",
+                        ))
+                        .clicked()
+                    {
+                        write = true;
+                    }
                     if self.ws_win.busy {
                         if ui.button(tr("Cancel")).clicked() {
                             stop = true;
@@ -577,6 +591,9 @@ impl VerilumeApp {
         }
         if seek {
             self.plan_workspace_search();
+        }
+        if write {
+            self.plan_workspace_replace();
         }
         if let Some((i, how)) = pick {
             self.choose_workspace_row(i, how);

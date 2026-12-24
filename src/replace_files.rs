@@ -1,6 +1,7 @@
-//! Replace in files: the matches of one search in every file of a folder, counted first and
-//! written after, one file at a time. Nothing here asks the user or names a command: the window
-//! shows what [`scan`] found and calls [`replace_paths`] when it is told to.
+//! Replace in files: the matches of one search in every file of a folder, or of a list handed over
+//! from outside, counted first and written after, one file at a time. Nothing here asks the user or
+//! names a command: the window shows what [`scan`] or [`scan_list`] found and calls
+//! [`replace_paths`] when it is told to.
 //!
 //! Each file is read, written to a temp beside it and swapped in with one rename, so no file is
 //! ever part-rewritten. A file is witnessed when it is read, and a file another program changed
@@ -136,6 +137,8 @@ pub fn scan(
     progress: Option<&Progress>,
 ) -> io::Result<Scan> {
     let found = list_files(dir, globs, except, recursive, cancel)?;
+    // All three describe the walk, so they are read before it gives up its list, which the tally
+    // loop then takes by slice.
     let excluded = found.left_out();
     let unused = except
         .iter()
@@ -144,23 +147,39 @@ pub fn scan(
         .map(|(p, _)| p.clone())
         .collect();
     let files = found.files;
-    let mut out = Scan {
-        capped: files.len() >= MAX_FILES,
-        excluded,
-        unused,
-        ..Default::default()
-    };
+    let capped = files.len() >= MAX_FILES;
+    let mut out = scan_list(&files, query, cancel, progress);
+    out.capped = capped;
+    out.excluded = excluded;
+    out.unused = unused;
+    Ok(out)
+}
+
+/// How many matches of `query` each file of `paths` holds, with no walk and nothing written.
+///
+/// The list is the whole scope: no name rule is consulted, because the files were named already,
+/// and a rule that fitted nothing would warn about a walk that never happened. [`Scan::capped`],
+/// [`Scan::excluded`] and [`Scan::unused`] therefore stay empty, and [`Scan::read`] counts to the
+/// length of the list. A file the list names that no longer exists is reported in
+/// [`Scan::passed`] like any other, which is what makes a stale handover visible instead of quiet.
+pub fn scan_list(
+    paths: &[PathBuf],
+    query: &Query,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+) -> Scan {
+    let mut out = Scan::default();
     if cancel.is_cancelled() {
-        // The walk gave up on the folder, so the files it did not name are not a claim that they
-        // hold no match.
+        // Nothing was read, so the files the list still names are not a claim that they hold no
+        // match.
         out.cancelled = true;
-        return Ok(out);
+        return out;
     }
-    let total = files.len() as u64;
+    let total = paths.len() as u64;
     if let Some(p) = progress {
         p.set_total(total);
     }
-    for (i, path) in files.iter().enumerate() {
+    for (i, path) in paths.iter().enumerate() {
         if ours(path) {
             continue;
         }
@@ -191,7 +210,7 @@ pub fn scan(
     if let Some(p) = progress {
         p.set_done(total);
     }
-    Ok(out)
+    out
 }
 
 /// What looking at one file says about it.
@@ -492,6 +511,53 @@ mod tests {
     }
 
     #[test]
+    fn a_handed_list_is_counted_without_a_walk_or_a_name_rule() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let outside = tempfile::tempdir().unwrap();
+        let a = put(root, "a.log", b"ERROR\nERROR\n");
+        let vendored = put(root, "vendor/v.log", b"ERROR ERROR ERROR\n");
+        let q = put(outside.path(), "elsewhere.txt", b"ERROR\n");
+        let quiet = put(root, "quiet.log", b"nothing\n");
+        let gone = root.join("gone.log");
+        let c = CancelToken::new();
+        // A rule that fits nothing is invisible here: nothing was filtered, so there is no mistyped
+        // name to warn about, and a `capped` that never applied would read as a bigger folder.
+        let scan = scan_list(&[a, vendored, q, quiet, gone], &query("ERROR"), &c, None);
+        assert_eq!(scan.matches, 6);
+        assert_eq!(scan.read, 4);
+        assert_eq!(scan.tallies.len(), 3);
+        assert!(!scan.capped);
+        assert_eq!(scan.excluded, 0);
+        assert!(scan.unused.is_empty());
+        // The file that is no longer there is reported rather than counted as searched.
+        assert_eq!(scan.passed.len(), 1);
+        assert!(matches!(scan.passed[0].1, Pass::Io(_)));
+        // A file outside the folder the choice came from is searched like any other: the list is
+        // the scope, and no folder rule could have kept anything out of it.
+        let names: Vec<String> = scan
+            .tallies
+            .iter()
+            .map(|t| t.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "a.log".to_string(),
+                "v.log".to_string(),
+                "elsewhere.txt".to_string()
+            ]
+        );
+        // Nothing was written by the look, and no temp of ours was made beside either file.
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.log")).unwrap(),
+            "ERROR\nERROR\n"
+        );
+        assert_eq!(std::fs::read_dir(root).unwrap().count(), 3);
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn rewrites_the_files_that_hold_matches_and_leaves_the_rest() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -784,6 +850,12 @@ mod tests {
         let scan = scan(root, &query("ERROR"), &[], &[], false, &c, None).unwrap();
         assert!(scan.cancelled);
         assert!(scan.tallies.is_empty());
+        // The list has its own start, and an empty answer from it is no claim that the files hold
+        // no match.
+        let listed = scan_list(std::slice::from_ref(&a), &query("ERROR"), &c, None);
+        assert!(listed.cancelled);
+        assert!(listed.tallies.is_empty());
+        assert_eq!(listed.read, 0);
     }
 
     #[test]
