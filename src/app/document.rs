@@ -455,6 +455,12 @@ impl FileStamp {
     pub fn intact(&self, path: &std::path::Path) -> bool {
         self.witness.intact(path)
     }
+
+    /// Which file this was taken of, as volume and number, or `None` when the file could not be
+    /// asked, as for a document with no file behind it.
+    pub fn file_id(&self) -> Option<(u64, u64)> {
+        self.witness.file_id()
+    }
 }
 
 /// Scroll state of the secondary split pane.
@@ -506,6 +512,20 @@ fn shift_over(range: &std::ops::Range<u64>, removed: u64, inserted: u64, b: u64)
 }
 
 impl Document {
+    /// Whether this tab shows the file `path` names - by the words of the name it was opened under,
+    /// or by the volume and number those words reached. A volume that ignores the case of letters, a
+    /// name in Apple's decomposed spelling and a symlink each give one file several names, and two
+    /// tabs of one file let a save from either overwrite text the other never loaded. `here` is the
+    /// identity of `path`, asked once for a lookup over every tab, and `None` when nothing is behind
+    /// the name.
+    pub fn shows(&self, path: &std::path::Path, here: Option<(u64, u64)>) -> bool {
+        let Some(own) = self.path.as_deref() else {
+            return false;
+        };
+        super::same_path(own, path)
+            || matches!((self.opened.file_id(), here), (Some(a), Some(b)) if a == b)
+    }
+
     /// Shows the file in the hex view, now or once it has opened (over what was remembered for
     /// it).
     pub fn show_hex(&mut self) {
@@ -2294,6 +2314,40 @@ mod tests {
         assert!(!stamp.matches(&open()), "only the windows noticed");
         assert_eq!(stamp.stale(&path), Some(Stale::Rewritten));
         assert!(!stamp.intact(&path));
+    }
+
+    /// The name a system hands back is not always the name that was asked with: a link, a volume
+    /// that ignores the case of letters, and Apple's decomposed spelling each give one file several
+    /// of them. Two tabs of one file are not a nuisance only - a save from either overwrites bytes
+    /// the other never read.
+    #[test]
+    fn a_tab_recognizes_its_file_under_another_name() {
+        let (dir, d) = doc(b"hello");
+        let own = d.path.clone().unwrap();
+        assert!(d.shows(&own, verilume::file::file_id(&own)));
+        // Another file, written the same: neither the words nor the numbers agree.
+        let other = dir.path().join("other.txt");
+        std::fs::write(&other, "hello").unwrap();
+        assert!(!d.shows(&other, verilume::file::file_id(&other)));
+        // The one file through a link: the words differ, the file does not, which is the whole
+        // point of asking the volume and number as well.
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("alias.txt");
+            std::os::unix::fs::symlink(&own, &link).unwrap();
+            assert!(
+                !crate::app::same_path(&own, &link),
+                "the lexical answer was supposed to miss"
+            );
+            assert!(d.shows(&link, verilume::file::file_id(&link)));
+        }
+        // A name with nothing behind it, as a save target that was never written: the words answer.
+        let gone = dir.path().join("gone.txt");
+        assert!(!d.shows(&gone, None));
+        // An untitled tab shows no file at all.
+        let mut blank = Document::loading(2, PathBuf::new());
+        blank.path = None;
+        assert!(!blank.shows(&own, verilume::file::file_id(&own)));
     }
 
     fn doc(bytes: &[u8]) -> (tempfile::TempDir, Document) {

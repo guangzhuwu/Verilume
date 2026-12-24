@@ -1599,12 +1599,13 @@ impl VerilumeApp {
         let canon = std::path::absolute(&path).unwrap_or(path);
         // An archive opens again for another of its files.
         let archive = verilume::decompress::detect_archive(&canon).is_some();
+        let here = verilume::file::file_id(&canon);
         if let Some(i) = self.docs.iter().position(|d| {
             !archive
-                && d.path
-                    .as_deref()
-                    .or(d.unpacked_from.as_deref())
-                    .is_some_and(|p| same_path(p, &canon))
+                && (d.shows(&canon, here)
+                    || d.unpacked_from
+                        .as_deref()
+                        .is_some_and(|p| same_path(p, &canon)))
         }) {
             self.active = i;
             return;
@@ -2306,11 +2307,8 @@ impl VerilumeApp {
             if !p.is_file() {
                 continue;
             }
-            if self
-                .docs
-                .iter()
-                .any(|d| d.path.as_deref().is_some_and(|q| same_path(q, &p)))
-            {
+            let here = verilume::file::file_id(&p);
+            if self.docs.iter().any(|d| d.shows(&p, here)) {
                 continue;
             }
             return self.open_path(p);
@@ -2423,10 +2421,11 @@ impl VerilumeApp {
         if !unpacks {
             return self.open_path_hex(canon);
         }
+        let here = verilume::file::file_id(&canon);
         if let Some(i) = self
             .docs
             .iter()
-            .position(|d| d.raw && d.path.as_deref().is_some_and(|p| same_path(p, &canon)))
+            .position(|d| d.raw && d.shows(&canon, here))
         {
             self.active = i;
             return;

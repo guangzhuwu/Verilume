@@ -210,6 +210,14 @@ impl Witness {
         self.modified
     }
 
+    /// Which file this was taken of, as volume and number, or `None` when the file could not be
+    /// asked and when the source has no file behind it. Names are not the same thing as this answer:
+    /// a volume that ignores the case of letters, a name in Apple's decomposed spelling and a symlink
+    /// each give one file several of them.
+    pub fn file_id(&self) -> Option<(u64, u64)> {
+        self.id
+    }
+
     /// The witness as a fixed number of bytes, for a cache that has to answer, when it is read
     /// back on the next run, whether the file it describes is still the one that was read.
     ///

@@ -128,6 +128,14 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **One file could open in two tabs on a Mac**: the name a person types, drags, or gets back from the
+  system rarely spells one file the same way twice. A volume that ignores the case of letters, Apple's
+  decomposed spelling of an accent, and a symlink in the path each give a file a second name, and the
+  check for "this is already open" compared only the words, so it added a tab beside the one that
+  existed. A tab now also answers to the volume and number its file carried when it opened, which costs
+  one stat of the file being opened instead of one per tab, and the open raises the tab instead of
+  duplicating it. Two tabs of one file were more than a mess on the tab bar: text saved from either
+  overwrote bytes the other had never read, and neither said so.
 - **`cargo install verilume` from the source archive failed to build**: the published crate carried
   neither `tests/sqlite` nor `tests/ai_eval.rs`, and the program embeds several of those database files
   so that `verilume --self-test` can answer questions about SQLite, so the archive a source install
