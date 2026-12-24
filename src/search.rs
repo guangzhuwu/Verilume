@@ -533,9 +533,9 @@ pub fn search_forward_par_ctx(
 /// parallel search off) to 16: each thread adds two window buffers, so a search holds up to
 /// about (2 x threads + 3) x 17 MB, 190 MB at 4 threads and 600 MB at 16.
 pub fn search_threads(buf: &TextBuf, range: &Range<u64>) -> usize {
-    // The workers start on a fixed byte grid, which can fall inside a multibyte character of
-    // GBK, GB18030 or Big5; those encodings search on the calling thread, where every window
-    // edge is snapped to a character boundary.
+    // The workers start on a fixed byte grid, which can fall inside a character of a legacy East
+    // Asian encoding; those search on the calling thread, where every window edge is snapped to a
+    // character boundary.
     if buf.codec.enc.is_multibyte() {
         return 1;
     }

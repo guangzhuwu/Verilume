@@ -690,8 +690,16 @@ pub fn server_can_search(q: &Query, codec: &Codec) -> bool {
         Encoding::Utf16Le | Encoding::Utf16Be => false,
         // A trail byte or a digit of a four-byte form may equal an ASCII pattern byte, so
         // grep on the raw bytes would report matches inside characters.
-        Encoding::Gbk | Encoding::Gb18030 | Encoding::Big5 => false,
-        Encoding::Windows1252 | Encoding::Windows1251 | Encoding::Latin1 => q.pattern.is_ascii(),
+        Encoding::Gbk
+        | Encoding::Gb18030
+        | Encoding::Big5
+        | Encoding::ShiftJis
+        | Encoding::EucKr => false,
+        Encoding::Windows1252
+        | Encoding::Windows1251
+        | Encoding::Latin1
+        | Encoding::Koi8R
+        | Encoding::Windows1254 => q.pattern.is_ascii(),
     };
     bytes_match && !q.pattern.is_empty() && !q.dot_all && !q.pattern.contains('\n')
 }

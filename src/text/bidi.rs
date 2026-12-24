@@ -56,7 +56,7 @@ pub fn may_have_rtl(codec: &Codec, bytes: &[u8]) -> bool {
                 matches!(v, 0x0590..=0x08FF | 0x200F | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0xD802..=0xD803 | 0xD83A..=0xD83B)
             })
         }
-        // Windows-1252, Windows-1251 and Latin-1 have no right-to-left letters.
+        // Windows-1252, Windows-1251, Latin-1, KOI8-R and Windows-1254 have no right-to-left letters.
         _ => false,
     }
 }

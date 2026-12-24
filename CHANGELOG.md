@@ -10,6 +10,21 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Japanese and Korean files open as themselves**: Shift-JIS and EUC-KR joined the encodings a file
+  can be read as, and a log in either is now sniffed from its own bytes instead of landing in a
+  Western code page, where every third character is a mark. The two pages trail with bytes the reader
+  expects to be punctuation — a backslash and a tilde inside a Japanese character, an ASCII letter
+  inside a Korean syllable, because the page is read as the Windows-949 superset every current decoder
+  is — so which bytes form one character, and which byte can safely start a decode, are asked of the
+  decoder that renders the file rather than guessed from a table in the standard, and every one of the
+  65 536 byte pairs of both pages is checked against it. Searching, line breaking, the byte offsets of
+  a match and the boundaries a wrapped row breaks at all use those answers.
+- **KOI8-R and Windows-1254 for the files that say what they are**: a mail from 1998 in KOI8-R and a
+  Turkish log in Windows-1254 reopen correctly from the encoding menu, and the Save-with-encoding menu
+  now offers every page the reader offers instead of three, so a file can be written back in the
+  encoding it came from. These two are not guessed: no pattern of bytes tells KOI8-R from
+  Windows-1251 at a glance, and a wrong guess would trade readable Cyrillic for garbage.
+
 - **A wrong encoding says so where the encoding is shown**: the bytes of a file that make no
   character in the encoding it was sniffed as are counted when the text is installed — over the
   first 128 KB of a large one, over the whole of a small one — and the count appears next to the

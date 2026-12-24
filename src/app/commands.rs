@@ -2227,18 +2227,24 @@ impl VerilumeApp {
                     }
                 });
                 group(&groups, ui, "Save with encoding", |ui| {
-                    let choices = [
+                    for (enc, bom, label) in [
                         (Encoding::Utf8, false, "UTF-8"),
                         (Encoding::Utf8, true, "UTF-8 with BOM"),
                         (Encoding::Utf16Le, true, "UTF-16 LE"),
                         (Encoding::Utf16Be, true, "UTF-16 BE"),
-                        (Encoding::Windows1251, false, "Windows-1251"),
-                        (Encoding::Windows1252, false, "Windows-1252"),
-                        (Encoding::Latin1, false, "ISO-8859-1"),
-                    ];
-                    for (enc, bom, label) in choices {
+                    ] {
                         if ui.button(tr(label)).clicked() {
                             self.save_with(true, Some((enc, bom)));
+                            ui.close();
+                        }
+                    }
+                    // The legacy pages a file can also be reopened as, in the same order, so that
+                    // reading a Shift-JIS log and writing it back are two buttons apart. Names are
+                    // proper nouns and are not translated.
+                    ui.separator();
+                    for enc in Encoding::ALL.iter().copied().filter(|e| !e.is_unicode()) {
+                        if ui.button(enc.name()).clicked() {
+                            self.save_with(true, Some((enc, false)));
                             ui.close();
                         }
                     }

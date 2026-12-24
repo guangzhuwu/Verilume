@@ -24,10 +24,20 @@ pub enum Encoding {
     Windows1252,
     Windows1251,
     Latin1,
+    /// Japanese. ASCII, half-width katakana and two-byte characters, where a trail byte can be the
+    /// backslash or the tilde — which is why a path is never scanned for those bytes naively.
+    ShiftJis,
+    /// Korean. Read as the Windows-949 superset that every current decoder is, in which an ASCII
+    /// letter can be the second byte of a syllable.
+    EucKr,
+    /// Cyrillic, arranged so that the letters sit in two blocks with the Latin case bit cleared.
+    Koi8R,
+    /// Turkish.
+    Windows1254,
 }
 
 impl Encoding {
-    pub const ALL: [Encoding; 9] = [
+    pub const ALL: [Encoding; 13] = [
         Encoding::Utf8,
         Encoding::Utf16Le,
         Encoding::Utf16Be,
@@ -37,6 +47,12 @@ impl Encoding {
         Encoding::Windows1252,
         Encoding::Windows1251,
         Encoding::Latin1,
+        // Appended on purpose: an index cache stores an encoding by its place in this list, and a
+        // version that moves the earlier ones would read old caches wrong rather than refuse them.
+        Encoding::ShiftJis,
+        Encoding::EucKr,
+        Encoding::Koi8R,
+        Encoding::Windows1254,
     ];
 
     pub fn name(self) -> &'static str {
@@ -50,6 +66,10 @@ impl Encoding {
             Encoding::Windows1252 => "Windows-1252",
             Encoding::Windows1251 => "Windows-1251",
             Encoding::Latin1 => "ISO-8859-1",
+            Encoding::ShiftJis => "Shift-JIS",
+            Encoding::EucKr => "EUC-KR",
+            Encoding::Koi8R => "KOI8-R",
+            Encoding::Windows1254 => "Windows-1254",
         }
     }
 
@@ -67,14 +87,25 @@ impl Encoding {
     pub fn is_single_byte(self) -> bool {
         matches!(
             self,
-            Encoding::Windows1252 | Encoding::Windows1251 | Encoding::Latin1
+            Encoding::Windows1252
+                | Encoding::Windows1251
+                | Encoding::Latin1
+                | Encoding::Koi8R
+                | Encoding::Windows1254
         )
     }
 
-    /// A legacy East Asian encoding of one, two or four bytes per character (GBK, GB18030,
-    /// Big5), as opposed to the Unicode encodings and the single-byte code pages.
+    /// A legacy East Asian encoding of one, two or four bytes per character (GBK, GB18030, Big5,
+    /// Shift-JIS, EUC-KR), as opposed to the Unicode encodings and the single-byte code pages.
     pub fn is_multibyte(self) -> bool {
-        matches!(self, Encoding::Gbk | Encoding::Gb18030 | Encoding::Big5)
+        matches!(
+            self,
+            Encoding::Gbk
+                | Encoding::Gb18030
+                | Encoding::Big5
+                | Encoding::ShiftJis
+                | Encoding::EucKr
+        )
     }
 
     /// UTF-8 or UTF-16: every character, U+FFFD included, can be written.
@@ -88,6 +119,8 @@ impl Encoding {
             Encoding::Gbk => Some(encoding_rs::GBK),
             Encoding::Gb18030 => Some(encoding_rs::GB18030),
             Encoding::Big5 => Some(encoding_rs::BIG5),
+            Encoding::ShiftJis => Some(encoding_rs::SHIFT_JIS),
+            Encoding::EucKr => Some(encoding_rs::EUC_KR),
             _ => None,
         }
     }
@@ -102,6 +135,11 @@ impl Encoding {
                 b <= 0x2F || (0x3A..=0x3F).contains(&b) || b == 0x7F || b == 0xFF
             }
             Encoding::Big5 => b <= 0x3F || b == 0x7F || b == 0x80 || b == 0xFF,
+            // Both pages trail with bytes the standard does not promise: 0x5C and 0x7E sit inside a
+            // Shift-JIS character, and Windows-949 (what this reads as EUC-KR) trails with ASCII
+            // letters. The answer is taken from the same table as the character lengths, so a byte
+            // is called an anchor only if the decoder never reads it as part of a character.
+            Encoding::ShiftJis | Encoding::EucKr => !pair_table(self).is_second(b),
             _ => false,
         }
     }
@@ -163,6 +201,8 @@ impl Default for Codec {
 fn single_byte_table(enc: Encoding) -> &'static [char; 256] {
     static T1252: OnceLock<[char; 256]> = OnceLock::new();
     static T1251: OnceLock<[char; 256]> = OnceLock::new();
+    static TKOI8R: OnceLock<[char; 256]> = OnceLock::new();
+    static T1254: OnceLock<[char; 256]> = OnceLock::new();
     static TLATIN1: OnceLock<[char; 256]> = OnceLock::new();
     let build = |e: &'static encoding_rs::Encoding| {
         let mut t = [REPLACEMENT; 256];
@@ -180,6 +220,8 @@ fn single_byte_table(enc: Encoding) -> &'static [char; 256] {
     match enc {
         Encoding::Windows1252 => T1252.get_or_init(|| build(encoding_rs::WINDOWS_1252)),
         Encoding::Windows1251 => T1251.get_or_init(|| build(encoding_rs::WINDOWS_1251)),
+        Encoding::Koi8R => TKOI8R.get_or_init(|| build(encoding_rs::KOI8_R)),
+        Encoding::Windows1254 => T1254.get_or_init(|| build(encoding_rs::WINDOWS_1254)),
         _ => TLATIN1.get_or_init(|| {
             let mut t = [REPLACEMENT; 256];
             for (b, slot) in t.iter_mut().enumerate() {
@@ -193,6 +235,8 @@ fn single_byte_table(enc: Encoding) -> &'static [char; 256] {
 fn single_byte_reverse(enc: Encoding) -> &'static HashMap<char, u8> {
     static R1252: OnceLock<HashMap<char, u8>> = OnceLock::new();
     static R1251: OnceLock<HashMap<char, u8>> = OnceLock::new();
+    static RKOI8R: OnceLock<HashMap<char, u8>> = OnceLock::new();
+    static R1254: OnceLock<HashMap<char, u8>> = OnceLock::new();
     static RLATIN1: OnceLock<HashMap<char, u8>> = OnceLock::new();
     let build = || {
         let t = single_byte_table(enc);
@@ -207,6 +251,8 @@ fn single_byte_reverse(enc: Encoding) -> &'static HashMap<char, u8> {
     match enc {
         Encoding::Windows1252 => R1252.get_or_init(build),
         Encoding::Windows1251 => R1251.get_or_init(build),
+        Encoding::Koi8R => RKOI8R.get_or_init(build),
+        Encoding::Windows1254 => R1254.get_or_init(build),
         _ => RLATIN1.get_or_init(build),
     }
 }
@@ -393,6 +439,103 @@ fn big5_prev_len(before: &[u8]) -> usize {
             }
         }
         _ => 1,
+    }
+}
+
+/// What the decoder reads as one character: for each byte the bytes it swallows after itself, and
+/// the set of bytes that are ever read as a second byte.
+pub(crate) struct Pairs {
+    with: [[u64; 4]; 256],
+    second: [u64; 4],
+}
+
+impl Pairs {
+    /// Whether `b1` is read together with `b0` as one character, mapped or not.
+    #[inline]
+    fn has(&self, b0: u8, b1: u8) -> bool {
+        let (i, j) = (usize::from(b1) / 64, u16::from(b1) % 64);
+        self.with[usize::from(b0)][i] >> j & 1 != 0
+    }
+
+    /// Whether `b` can be the second byte of a character. The byte after one that cannot is where
+    /// decoding can start again without reading the file from its beginning.
+    #[inline]
+    fn is_second(&self, b: u8) -> bool {
+        self.second[usize::from(b) / 64] >> (u16::from(b) % 64) & 1 != 0
+    }
+}
+
+/// The pairs of `enc`, asked of the very decoder that renders the file.
+///
+/// The ranges in the standard do not answer this question, and guessing them is how a character gets
+/// cut in the middle. An unassigned pair gives its second byte back to be read on its own, a byte
+/// outside the trail range is swallowed by the error, and these pages hold more than their nominal
+/// standard: EUC-KR here is the Windows-949 superset, in which an ASCII letter is a trail byte, and
+/// a Shift-JIS lead followed by 0xFD is one replacement character for both bytes.
+fn pair_table(enc: Encoding) -> &'static Pairs {
+    static SJIS: OnceLock<Pairs> = OnceLock::new();
+    static EUCKR: OnceLock<Pairs> = OnceLock::new();
+    let build = || {
+        let rs = enc.multibyte_rs().expect("legacy multibyte encoding");
+        let mut t = Pairs {
+            with: [[0; 4]; 256],
+            second: [0; 4],
+        };
+        for b0 in 0..=255u8 {
+            for b1 in 0..=255u8 {
+                // One character out of the two bytes, mapped or not, is what the walk must see as
+                // one step. Without a BOM, so a UTF-8 mark is not read as one character either.
+                let pair = [b0, b1];
+                let (s, _) = rs.decode_without_bom_handling(&pair);
+                if s.chars().count() == 1 {
+                    t.with[usize::from(b0)][usize::from(b1) / 64] |= 1 << (u16::from(b1) % 64);
+                    t.second[usize::from(b1) / 64] |= 1 << (u16::from(b1) % 64);
+                }
+            }
+        }
+        t
+    };
+    match enc {
+        Encoding::ShiftJis => SJIS.get_or_init(build),
+        Encoding::EucKr => EUCKR.get_or_init(build),
+        _ => unreachable!("a pair table is asked for only by the encodings that have one"),
+    }
+}
+
+/// Source bytes of the first character of `b` in Shift-JIS.
+fn sjis_char_len(b: &[u8]) -> usize {
+    if b.len() >= 2 && pair_table(Encoding::ShiftJis).has(b[0], b[1]) {
+        2
+    } else {
+        1
+    }
+}
+
+/// The same question seen from the end of `before`, where only a trail byte tells the two cases apart.
+fn sjis_prev_len(before: &[u8]) -> usize {
+    let n = before.len();
+    if n >= 2 && pair_table(Encoding::ShiftJis).has(before[n - 2], before[n - 1]) {
+        2
+    } else {
+        1
+    }
+}
+
+/// Source bytes of the first character of `b` in EUC-KR.
+fn euckr_char_len(b: &[u8]) -> usize {
+    if b.len() >= 2 && pair_table(Encoding::EucKr).has(b[0], b[1]) {
+        2
+    } else {
+        1
+    }
+}
+
+fn euckr_prev_len(before: &[u8]) -> usize {
+    let n = before.len();
+    if n >= 2 && pair_table(Encoding::EucKr).has(before[n - 2], before[n - 1]) {
+        2
+    } else {
+        1
     }
 }
 
@@ -834,7 +977,11 @@ impl Codec {
                     _ => (char::from_u32(u as u32).unwrap_or(REPLACEMENT), 2),
                 }
             }
-            Encoding::Gbk | Encoding::Gb18030 | Encoding::Big5 => {
+            Encoding::Gbk
+            | Encoding::Gb18030
+            | Encoding::Big5
+            | Encoding::ShiftJis
+            | Encoding::EucKr => {
                 let n = self.char_len(b).min(b.len()).max(1);
                 let enc = self.enc.multibyte_rs().expect("multibyte encoding");
                 let (s, _) = enc.decode_without_bom_handling(&b[..n]);
@@ -854,6 +1001,8 @@ impl Codec {
         match self.enc {
             Encoding::Gbk | Encoding::Gb18030 => gb_char_len(b),
             Encoding::Big5 => big5_char_len(b),
+            Encoding::ShiftJis => sjis_char_len(b),
+            Encoding::EucKr => euckr_char_len(b),
             _ => self.decode_char(b).1,
         }
     }
@@ -904,6 +1053,8 @@ impl Codec {
             }
             Encoding::Gbk | Encoding::Gb18030 => gb_prev_len(before),
             Encoding::Big5 => big5_prev_len(before),
+            Encoding::ShiftJis => sjis_prev_len(before),
+            Encoding::EucKr => euckr_prev_len(before),
             _ => 1,
         }
     }
@@ -1167,9 +1318,14 @@ pub fn detect_encoding(s: &[u8], whole_file: bool) -> (Encoding, usize) {
     (single_byte_guess(s), 0)
 }
 
-/// Recognises the legacy Chinese encodings in bytes that are not valid UTF-8. chardetng's
-/// statistical model tells GBK/GB18030 from Big5 and from the Western and Cyrillic code
-/// pages; only a Chinese guess is taken, the rest stays with [`single_byte_guess`].
+/// Recognises the legacy East Asian encodings in bytes that are not valid UTF-8. chardetng's
+/// statistical model tells GBK/GB18030 from Big5, from Japanese and Korean and from the Western
+/// and Cyrillic code pages; only a CJK guess is taken, the rest stays with [`single_byte_guess`].
+///
+/// The Western answer is ignored on purpose. chardetng has no evidence that the file is not
+/// French, so a wrong answer there would replace one readable rendering with another, while its
+/// Japanese and Korean machines only score a candidate whose two-byte pairs spell out the
+/// language's own characters.
 fn detect_multibyte(s: &[u8]) -> Option<Encoding> {
     let mut detector = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Deny);
     detector.feed(s, true);
@@ -1184,6 +1340,12 @@ fn detect_multibyte(s: &[u8]) -> Option<Encoding> {
     }
     if guess == encoding_rs::BIG5 {
         return Some(Encoding::Big5);
+    }
+    if guess == encoding_rs::SHIFT_JIS {
+        return Some(Encoding::ShiftJis);
+    }
+    if guess == encoding_rs::EUC_KR {
+        return Some(Encoding::EucKr);
     }
     None
 }
@@ -1623,12 +1785,115 @@ mod tests {
         assert_eq!(c.prev_char_len(&[b'A', 0x88, 0x62]), 2);
     }
 
+    /// Shift-JIS and EUC-KR write what their code pages hold and a question mark for the rest, like
+    /// the Chinese pages do. The byte checks are the pairs a byte-wise scan gets wrong: both pages
+    /// trail with printable ASCII, so a separator, a letter or a quote can sit inside a character.
+    #[test]
+    fn shift_jis_and_euc_kr_roundtrip_and_unmappable() {
+        let sjis = mb(Encoding::ShiftJis);
+        let text = "2024-05-01 10:00:00 INFO ユーザーがログインしました。\nエラー: 接続がタイムアウトしました。\n";
+        let bytes = sjis.encode(text);
+        assert_eq!(sjis.decode_lossy(&bytes), text);
+        assert!(sjis.can_encode(text));
+        assert_eq!(sjis.encode("あ"), vec![0x82, 0xA0]);
+        // A backslash is the second byte of a character in some rows and its own character in
+        // others, because an unassigned pair gives its second byte back.
+        assert_eq!(sjis.char_len(&[0x81, 0x5C]), 2);
+        assert_eq!(sjis.char_len(&[0x82, 0x5C]), 1);
+        assert_eq!(sjis.decode_char(&[0x82, 0x5C]), (REPLACEMENT, 1));
+        assert_eq!(sjis.decode_char(&[b'A', 0x5C]), ('A', 1));
+        // An anchor is a byte the decoder never reads as a second byte, which is more than the
+        // standard's trail range: 0x7F is an anchor, 0xFD and 0xFF are not.
+        assert!(!Encoding::ShiftJis.is_anchor_byte(0x5C));
+        assert!(Encoding::ShiftJis.is_anchor_byte(0x2F));
+        assert!(Encoding::ShiftJis.is_anchor_byte(0x7F));
+        assert!(!Encoding::ShiftJis.is_anchor_byte(0xFD));
+        assert!(!Encoding::ShiftJis.is_anchor_byte(0xFF));
+        assert!(!sjis.can_encode("😀"));
+        assert_eq!(sjis.encode("A😀B"), b"A?B");
+        // A lead byte with no room for its trail is one character, not a swallowed neighbour.
+        assert_eq!(sjis.char_len(&[0x82]), 1);
+        assert_eq!(sjis.char_len(&[0x82, b' ']), 1);
+
+        let euc = mb(Encoding::EucKr);
+        let ko = "2024-05-01 10:00:00 INFO 사용자가 로그인했습니다.\n오류: 연결 시간이 초과되었습니다.\n";
+        let bytes = euc.encode(ko);
+        assert_eq!(euc.decode_lossy(&bytes), ko);
+        assert!(euc.can_encode(ko));
+        // 가 is B0 A1, the first syllable of KS X 1001 row 16.
+        assert_eq!(euc.encode("가"), vec![0xB0, 0xA1]);
+        // The page is the Windows-949 superset, whose trail bytes include ASCII letters: B0 41 is one
+        // syllable, not a broken character followed by an A. Treating 0x41 as a boundary here cuts
+        // Korean text in half, which is why the lengths come from the decoder and not from the table
+        // in the standard.
+        assert_eq!(euc.char_len(&[0xB0, 0x41]), 2);
+        assert_eq!(euc.decode_char(&[0xB0, 0x41]), ('캚', 2));
+        assert_eq!(euc.decode_char(&[0xB0, 0x21]), (REPLACEMENT, 1));
+        assert_eq!(euc.prev_char_len(&[b'A', 0xB0, 0xA1]), 2);
+        assert_eq!(euc.prev_char_len(&[b'A', 0xB0, 0x41]), 2);
+        assert_eq!(euc.prev_char_len(&[b'A', 0xB0, 0x21]), 1);
+        assert!(!Encoding::EucKr.is_anchor_byte(0x41));
+        assert!(Encoding::EucKr.is_anchor_byte(0x40));
+        assert!(Encoding::EucKr.is_anchor_byte(0x5B));
+        assert!(!Encoding::EucKr.is_anchor_byte(0xFF));
+        assert_eq!(euc.encode("A😀B"), b"A?B");
+    }
+
+    /// The tables come from encoding_rs except for Latin-1, which is the byte value. Comparing each
+    /// page with the reference decoder is what keeps the hand-written one honest, in both
+    /// directions, because a page that cannot be written back loses text silently on save.
+    #[test]
+    fn single_byte_pages_match_their_reference_tables() {
+        for (enc, rs) in [
+            (Encoding::Windows1252, encoding_rs::WINDOWS_1252),
+            (Encoding::Windows1251, encoding_rs::WINDOWS_1251),
+            (Encoding::Koi8R, encoding_rs::KOI8_R),
+            (Encoding::Windows1254, encoding_rs::WINDOWS_1254),
+        ] {
+            let c = Codec::new(enc, NlByte::Lf, 0);
+            assert!(enc.is_single_byte(), "{enc:?}");
+            assert!(!enc.is_multibyte(), "{enc:?}");
+            for b in 0u16..=255 {
+                let byte = [b as u8];
+                let (want, _) = rs.decode_without_bom_handling(&byte);
+                let (got, l) = c.decode_char(&byte);
+                assert_eq!(l, 1, "{enc:?} {byte:02X?}");
+                assert_eq!(
+                    got,
+                    want.chars().next().unwrap_or(REPLACEMENT),
+                    "{enc:?} {byte:02X?}"
+                );
+                if got != REPLACEMENT {
+                    assert_eq!(c.encode(&got.to_string()), byte.to_vec(), "{enc:?} {got:?}");
+                }
+            }
+        }
+        // encoding_rs has no ISO-8859-1 to compare against — the WHATWG spec folds that name into
+        // windows-1252 — so the page is checked against what defines it: the byte is the code point.
+        let c = Codec::new(Encoding::Latin1, NlByte::Lf, 0);
+        for b in 0u16..=255 {
+            let byte = [b as u8];
+            let (got, l) = c.decode_char(&byte);
+            assert_eq!((got, l), (char::from(b as u8), 1), "{byte:02X?}");
+            assert_eq!(c.encode(&got.to_string()), byte.to_vec(), "{got:?}");
+        }
+        // Which is exactly where the two differ, and why both are offered: a file that says
+        // ISO-8859-1 holding 0x80 means a control character, not the euro sign.
+        assert_eq!(c.decode_char(&[0x80]), ('\u{80}', 1));
+        assert_eq!(
+            Codec::new(Encoding::Windows1252, NlByte::Lf, 0).decode_char(&[0x80]),
+            ('€', 1)
+        );
+    }
+
     #[test]
     fn multibyte_lengths_walk_like_the_decoder() {
         let samples = [
             (Encoding::Gbk, "abc 中文，标点。\r\n第二行：123"),
             (Encoding::Gb18030, "中文 😀 混合 ascii\n结束"),
             (Encoding::Big5, "abc 繁體中文，標點。\r\n第二行：123"),
+            (Encoding::ShiftJis, "abc 日本語のテキスト\r\n2 行目 123"),
+            (Encoding::EucKr, "abc 한국어 텍스트\r\n두 줄 123"),
         ];
         for (enc, text) in samples {
             let c = mb(enc);
@@ -1663,7 +1928,13 @@ mod tests {
     fn multibyte_malformed_sequences_match_encoding_rs() {
         // Every two-byte input, valid or not: walking with decode_char must give what
         // encoding_rs decodes, and the lengths must cover the input exactly.
-        for enc in [Encoding::Gbk, Encoding::Gb18030, Encoding::Big5] {
+        for enc in [
+            Encoding::Gbk,
+            Encoding::Gb18030,
+            Encoding::Big5,
+            Encoding::ShiftJis,
+            Encoding::EucKr,
+        ] {
             let c = mb(enc);
             let rs = enc.multibyte_rs().unwrap();
             for b0 in 0u16..=255 {
@@ -1770,6 +2041,65 @@ mod tests {
             let bytes = encoding_rs::BIG5.encode(s).0.into_owned();
             assert_eq!(detect_encoding(&bytes, true).0, Encoding::Big5, "{s:?}");
         }
+    }
+
+    #[test]
+    fn detects_japanese_and_korean_logs() {
+        let long = "2024-05-01 10:00:00 INFO ユーザーがログインしました。\n2024-05-01 10:00:01 WARN データベースへの接続がタイムアウトしました。もう一度お試しください。\n";
+        let bytes = encoding_rs::SHIFT_JIS.encode(long).0.into_owned();
+        assert_eq!(detect_encoding(&bytes, true).0, Encoding::ShiftJis);
+        let short = [
+            "ユーザーがログインしました\n",
+            "エラー: 接続がタイムアウト\n",
+        ];
+        for s in short {
+            let bytes = encoding_rs::SHIFT_JIS.encode(s).0.into_owned();
+            assert_eq!(detect_encoding(&bytes, true).0, Encoding::ShiftJis, "{s:?}");
+        }
+        // A sample too short to show the shape of a language keeps the code-page fallback, which is
+        // the trade the detector makes deliberately rather than guess Japanese from three bytes.
+        let title = encoding_rs::SHIFT_JIS.encode("日本語\n").0.into_owned();
+        assert!(
+            detect_encoding(&title, true).0.is_single_byte(),
+            "a title-length sample is not evidence of Japanese"
+        );
+        let long = "2024-05-01 10:00:00 INFO 사용자가 로그인했습니다.\n2024-05-01 10:00:01 WARN 데이터베이스 연결 시간이 초과되었습니다. 잠시 후 다시 시도하십시오.\n";
+        let bytes = encoding_rs::EUC_KR.encode(long).0.into_owned();
+        assert_eq!(detect_encoding(&bytes, true).0, Encoding::EucKr);
+        for s in [
+            "한국어\n",
+            "사용자가 로그인했습니다\n",
+            "오류: 연결 시간 초과\n",
+        ] {
+            let bytes = encoding_rs::EUC_KR.encode(s).0.into_owned();
+            assert_eq!(detect_encoding(&bytes, true).0, Encoding::EucKr, "{s:?}");
+        }
+    }
+
+    /// A Japanese or Korean guess is only worth taking when it beats the code-page fallback, so the
+    /// fallback keeps its own territory: French and German text is not Japanese, and the two new
+    /// single-byte pages are never guessed at all. chardetng has no KOI8-R or Windows-1254 candidate
+    /// to offer, so a file in one of them arrives as one of the pages that can be chosen from the
+    /// reopen menu, which says the same thing about its own bytes.
+    #[test]
+    fn western_and_unguessed_text_stays_out_of_japanese() {
+        let fr = "2024-05-01 10:00:00 INFO L'utilisateur s'est connecté avec succès.\n2024-05-01 10:00:01 ERREUR Délai de connexion à la base de données dépassé, réessayez plus tard.\n";
+        let de = "2024-05-01 10:00:00 INFO Der Benutzer hat sich erfolgreich angemeldet.\n2024-05-01 10:00:01 FEHLER Zeitüberschreitung bei der Datenbankverbindung, versuchen Sie es später erneut.\n";
+        for s in [fr, de] {
+            let bytes = encoding_rs::WINDOWS_1252.encode(s).0.into_owned();
+            let got = detect_encoding(&bytes, true).0;
+            assert_ne!(got, Encoding::ShiftJis, "{s:?} read as Japanese");
+            assert_ne!(got, Encoding::EucKr, "{s:?} read as Korean");
+            assert!(got.is_single_byte(), "{s:?} → {got:?}");
+        }
+        let ru = "2024-05-01 10:00:00 INFO Пользователь успешно вошёл в систему.\n2024-05-01 10:00:01 ПРЕДУПРЕЖДЕНИЕ Тайм-аут подключения к базе данных, повторите позже.\n";
+        let bytes = encoding_rs::KOI8_R.encode(ru).0.into_owned();
+        let got = detect_encoding(&bytes, true).0;
+        assert!(
+            !matches!(got, Encoding::Koi8R | Encoding::ShiftJis | Encoding::EucKr),
+            "KOI8-R is chosen by hand, and this said {got:?}"
+        );
+        assert!(got.is_single_byte());
     }
 
     #[test]
