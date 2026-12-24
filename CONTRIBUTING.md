@@ -260,6 +260,11 @@ leave them out), and every file comes from a fixed seed, so a big one deleted to
 only regenerated. Unpacked copies live in `$TMPDIR/Verilume/unpacked`, come away with the tab that
 shows them, and are swept by `cleanup_old` two days after a crash left them; an unpacking that outgrows
 the volume stops itself once what is left falls under the smaller of 128 MB and what it has written.
+A writer that makes a temporary copy takes `decompress::create_guarded` rather than a `BufWriter` over
+a `File`, so the run is measured against the volume it lands on; the comparison spills (`csv_diff`,
+`extsort`, `keydiff`, `setdiff`) and the JSON flat form go through it, and a test that wants to see the
+stop fires sets `VERILUME_FAKE_FREE` through `test_space::with_free`, which holds one lock process-wide
+because the variable is one for the whole process.
 
 For the **SSH checks**, a throwaway server is enough: an `ubuntu:22.04` container with
 `openssh-server`, a test key in `/root/.ssh/authorized_keys`, port 22 published on

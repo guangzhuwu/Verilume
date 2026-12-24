@@ -3,7 +3,7 @@
 //! the differing lines become changes — a value changed, added or removed — so key order and
 //! formatting do not count.
 
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 use std::path::Path;
 
 use crate::diff::{self, DiffEnd};
@@ -255,12 +255,9 @@ pub fn flatten_to_temp(
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let file = std::fs::File::options()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(|e| e.to_string())?;
-    let mut w = BufWriter::with_capacity(8 << 20, file);
+    // Flattening a large JSON is one of the biggest writers the program has, and nothing asked the
+    // volume first, so the copy is made through the space guard.
+    let mut w = crate::decompress::create_guarded(&path, 8 << 20).map_err(|e| e.to_string())?;
     let r = flatten(buf, &mut w, cancel, progress)
         .and_then(|n| w.flush().map(|_| n).map_err(|e| e.to_string()));
     drop(w);
@@ -355,6 +352,44 @@ mod tests {
                     new: s("1")
                 },
             ]
+        );
+    }
+
+    /// A flatten that would take the volume stops with the reason instead of filling it, and its
+    /// half-written copy goes with the path that made it. One vast string value is the way to ask:
+    /// the flat form collapses a container past `LEVEL_MAX`, so many keys stay small while a big
+    /// value is written out whole.
+    #[test]
+    fn flattening_stops_before_it_takes_the_volume() {
+        let big = "a".repeat(12 << 20);
+        let (_f, b) = buf(&format!("{{\"note\":\"{big}\"}}"));
+        let c = CancelToken::new();
+        let r = crate::test_space::with_free(1, || flatten_to_temp(&b, "big.flat", &c, None));
+        if let Ok(Some(p)) = &r {
+            crate::decompress::remove_temp(p);
+        }
+        let e = r.expect_err("a volume with one byte free cannot hold a 12 MB value written whole");
+        assert!(e.contains("free"), "{e}");
+        let mut left = Vec::new();
+        if let Ok(top) = std::fs::read_dir(crate::decompress::temp_dir()) {
+            for e in top.flatten() {
+                let p = e.path();
+                if p.file_name().is_some_and(|n| n == "big.flat") {
+                    left.push(p.clone());
+                }
+                if let Ok(files) = std::fs::read_dir(&p) {
+                    left.extend(
+                        files
+                            .flatten()
+                            .map(|f| f.path())
+                            .filter(|f| f.file_name().is_some_and(|n| n == "big.flat")),
+                    );
+                }
+            }
+        }
+        assert!(
+            left.is_empty(),
+            "the stopped copy was left behind: {left:?}"
         );
     }
 }

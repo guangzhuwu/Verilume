@@ -137,7 +137,11 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   everything else on the machine pays for it. A modest extraction on a tight disk is still allowed to
   finish; a runaway is stopped the moment it has taken as much room as remains. A copy stopped this way
   is removed together with its folder, so a run that could not finish does not hold on to the room it
-  took, and the part already written stays readable in the tab that opened it.
+  took, and the part already written stays readable in the tab that opened it. The same guard now covers
+  the files a comparison spills to disk when the data does not fit in memory (a table diff, an external
+  sort, a set or key diff, a JSON flatten), which are as large as the files being compared and were
+  never measured against the volume at all. A run folder left empty behind a copy that lived a level
+  deeper is taken with it rather than standing in the unpack folder until the two-day sweep.
 - **One file could open in two tabs on a Mac**: the name a person types, drags, or gets back from the
   system rarely spells one file the same way twice. A volume that ignores the case of letters, Apple's
   decomposed spelling of an accent, and a symlink in the path each give a file a second name, and the

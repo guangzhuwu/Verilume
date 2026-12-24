@@ -11,7 +11,7 @@
 //! two snapshots becomes the correction that turns the older one into the newer, and
 //! `repair BEFORE --patch THAT --merge-patch` closes the round.
 
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 use std::ops::Range;
 use std::path::Path;
 
@@ -23,7 +23,7 @@ use crate::jobs::CancelToken;
 use crate::json::object_fields;
 use crate::lines::LineReader;
 use crate::repair::{key_json, key_of, token};
-use crate::spill::Spill;
+use crate::spill::{Spill, SpillWriter};
 use crate::text::TextBuf;
 
 /// What became of one record between the two files.
@@ -206,7 +206,7 @@ fn bucket(
     key: &[String],
     cancel: &CancelToken,
 ) -> Result<Option<(u64, u64, u64)>, String> {
-    let mut w: Vec<BufWriter<std::fs::File>> = (0..BUCKETS)
+    let mut w: Vec<SpillWriter> = (0..BUCKETS)
         .map(|i| spill.create(&format!("{side}-{i:02}")))
         .collect::<io::Result<_>>()
         .map_err(wrote)?;

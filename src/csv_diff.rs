@@ -10,13 +10,13 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::fs::File;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 use std::ops::Range;
 
 use crate::csv::{self, Dialect, ScanEnd};
 use crate::diff::line_hash;
 use crate::jobs::{CancelToken, Progress};
-use crate::spill::{read_record, Spill};
+use crate::spill::{read_record, Spill, SpillWriter};
 use crate::text::TextBuf;
 
 pub(crate) const BUCKETS: usize = 64;
@@ -193,7 +193,7 @@ fn bucket_rows(
     key: usize,
     cols: &[usize],
     header: bool,
-    w: &mut [BufWriter<File>],
+    w: &mut [SpillWriter],
     cancel: &CancelToken,
     progress: Option<(&Progress, u64)>,
 ) -> io::Result<Option<()>> {
@@ -455,7 +455,7 @@ pub fn keyed_diff_to(
         ("a", ab, ad, spec.key_a, &a_cmp, 0),
         ("b", bb, bd, spec.key_b, &b_cmp, ab.len()),
     ] {
-        let mut w: Vec<BufWriter<File>> = (0..BUCKETS)
+        let mut w: Vec<SpillWriter> = (0..BUCKETS)
             .map(|i| spill.create(&format!("{side}-{i:02}")))
             .collect::<io::Result<_>>()?;
         if bucket_rows(

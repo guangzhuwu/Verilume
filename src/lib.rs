@@ -110,3 +110,21 @@ pub fn env_string(name: &str) -> Option<String> {
         .into_iter()
         .find_map(|prefix| std::env::var(format!("{prefix}{name}")).ok())
 }
+
+/// Tests that ask a volume how much is left in it. The answer comes from one process-wide variable,
+/// so every such test, in whichever module it lives, takes the same lock while it holds one.
+#[cfg(test)]
+pub(crate) mod test_space {
+    static HELD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Runs `body` with the volume answering `free` bytes whatever the disk actually holds, and puts
+    /// the answer back afterwards, including when `body` panics.
+    pub(crate) fn with_free<T>(free: u64, body: impl FnOnce() -> T) -> T {
+        let held = HELD.lock().unwrap_or_else(|p| p.into_inner());
+        std::env::set_var("VERILUME_FAKE_FREE", free.to_string());
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+        std::env::remove_var("VERILUME_FAKE_FREE");
+        drop(held);
+        r.unwrap_or_else(|p| std::panic::resume_unwind(p))
+    }
+}

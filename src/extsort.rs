@@ -5,12 +5,12 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 
 use crate::encoding::Codec;
 use crate::jobs::{CancelToken, Progress};
 use crate::lines::LineReader;
-use crate::spill::{read_record, Spill};
+use crate::spill::{read_record, Spill, SpillWriter};
 use crate::text::TextBuf;
 
 /// Bytes of lines sorted in memory at a time.
@@ -488,7 +488,7 @@ fn sort_runs(
                 }
             };
             // The counted lines are themselves sorted externally (they can be as many).
-            let mut spill_counts: Option<(Spill, BufWriter<File>)> = None;
+            let mut spill_counts: Option<(Spill, SpillWriter)> = None;
             let mut kept = 0usize;
             let r = external_sort(records, &line_cmp, run_bytes, cancel, &mut |l| {
                 if prev.as_deref() == Some(l) {

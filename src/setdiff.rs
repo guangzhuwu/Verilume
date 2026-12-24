@@ -10,13 +10,13 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, Write};
 
 use crate::diff::{line_hash, DiffOptions};
 use crate::encoding::Encoding;
 use crate::jobs::{CancelToken, Progress};
 use crate::lines::LineReader;
-use crate::spill::{read_record, Spill};
+use crate::spill::{read_record, Spill, SpillWriter};
 use crate::text::TextBuf;
 
 /// Distinct line hashes of the other text kept in memory (8 bytes each, plus the table).
@@ -72,7 +72,7 @@ fn each_line(
     Ok(Some(()))
 }
 
-fn writers(spill: &Spill, side: &str) -> io::Result<Vec<BufWriter<File>>> {
+fn writers(spill: &Spill, side: &str) -> io::Result<Vec<SpillWriter>> {
     (0..PARTS)
         .map(|i| spill.create(&format!("{side}-{i:03}")))
         .collect()
@@ -113,7 +113,7 @@ pub fn only_in(
     }
     // Pass 1: the other text's lines.
     let mut set: HashSet<u64> = HashSet::new();
-    let mut spill: Option<(Spill, Vec<BufWriter<File>>)> = None;
+    let mut spill: Option<(Spill, Vec<SpillWriter>)> = None;
     let walked = each_line(b, opts, cancel, progress.map(|p| (p, 0)), |_, h| {
         match &mut spill {
             Some((_, w)) => w[part(h)].write_all(&h.to_le_bytes())?,

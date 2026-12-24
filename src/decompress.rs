@@ -580,6 +580,10 @@ pub fn cleanup_old() {
 }
 
 /// Deletes an unpacked copy and its directory, retrying while a worker still maps the file.
+///
+/// A copy written as `run/a/b.txt` sits two folders deep, so one `remove_dir` leaves the run folder
+/// standing empty; every such folder is taken while it is empty, stopping at the unpack root, which
+/// belongs to the application and not to one copy.
 pub fn remove_temp(path: &Path) {
     for _ in 0..100 {
         if fs::remove_file(path).is_ok() || !path.exists() {
@@ -587,8 +591,18 @@ pub fn remove_temp(path: &Path) {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    if let Some(dir) = path.parent() {
-        let _ = fs::remove_dir(dir);
+    let Some(dir) = path.parent() else { return };
+    let _ = fs::remove_dir(dir);
+    let root = temp_dir();
+    let mut up = dir.to_path_buf();
+    while let Some(parent) = up.parent() {
+        if parent == root || !parent.starts_with(&root) {
+            break;
+        }
+        if fs::remove_dir(parent).is_err() {
+            break;
+        }
+        up = parent.to_path_buf();
     }
 }
 
@@ -788,7 +802,7 @@ const SPACE_FLOOR: u64 = 128 << 20;
 /// finish — it cannot have taken more than the volume had — while a runaway is stopped the moment
 /// it has used as much room as remains, which is the point: the guard reserves space, it does not
 /// decide that a person with 200 MB left may unpack nothing.
-struct SpaceGuard<W> {
+pub(crate) struct SpaceGuard<W> {
     inner: W,
     /// The folder the file being written lives in, whose volume is the one to ask.
     dir: PathBuf,
@@ -826,8 +840,13 @@ impl<W: Write> Write for SpaceGuard<W> {
     }
 }
 
-/// `target`, created, as a buffered file that refuses to fill the volume it sits on.
-fn create_guarded(target: &Path, cap: usize) -> io::Result<SpaceGuard<io::BufWriter<File>>> {
+/// `target`, created, as a buffered file that refuses to fill the volume it sits on. [`crate::spill`]
+/// writes its comparison files through this too, since those run to the size of the data being
+/// compared rather than to the size of anything a header promised.
+pub(crate) fn create_guarded(
+    target: &Path,
+    cap: usize,
+) -> io::Result<SpaceGuard<io::BufWriter<File>>> {
     let dir = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -1052,19 +1071,33 @@ mod tests {
         assert!(!called);
     }
 
-    /// Tests that let the volume answer with `VERILUME_FAKE_FREE` hold this while they run: the
-    /// variable is one for the whole process, and the test harness runs on several threads.
-    static FAKE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    use crate::test_space::with_free;
 
-    /// Runs `body` with the volume behind the temp folder answering `free` bytes, whatever the
-    /// disk actually holds, and puts the answer back afterwards.
-    fn with_free<T>(free: u64, body: impl FnOnce() -> T) -> T {
-        let held = FAKE.lock().unwrap_or_else(|p| p.into_inner());
-        std::env::set_var("VERILUME_FAKE_FREE", free.to_string());
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
-        std::env::remove_var("VERILUME_FAKE_FREE");
-        drop(held);
-        r.unwrap_or_else(|p| std::panic::resume_unwind(p))
+    /// A copy written below its run folder takes the emptied folders above it with it, stops at one
+    /// that still holds a copy, and never touches the unpack root.
+    #[test]
+    fn remove_temp_takes_the_emptied_run_folders_with_it() {
+        let deep = temp_dir().join(stem("nest")).join("inner").join("a.txt");
+        fs::create_dir_all(deep.parent().unwrap()).unwrap();
+        fs::write(&deep, b"x").unwrap();
+        let run = deep.ancestors().nth(2).unwrap().to_path_buf();
+        remove_temp(&deep);
+        assert!(!run.exists(), "{run:?} stood empty behind the copy");
+
+        // A run folder holding another copy must survive, however empty the branch being removed is.
+        let run = temp_dir().join(stem("nest2"));
+        let inner = run.join("inner");
+        let keep = run.join("keep.txt");
+        let lost = inner.join("a.txt");
+        fs::create_dir_all(&inner).unwrap();
+        fs::write(&keep, b"y").unwrap();
+        fs::write(&lost, b"x").unwrap();
+        remove_temp(&lost);
+        assert!(!inner.exists(), "the emptied branch goes");
+        assert!(run.exists(), "the folder still holding a copy stays");
+        remove_temp(&keep);
+        assert!(!run.exists());
+        assert!(temp_dir().exists(), "the unpack root is never taken");
     }
 
     /// A name no earlier run of these tests can have left in the unpack folder behind.
