@@ -128,6 +128,16 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **An unpacking could fill the disk on the way in**: the free-space question asked at open is only as
+  good as the size the file's header states, and a damaged or hostile one states a small number. The
+  writers that produce the temporary copies — opening a compressed file, taking one file out of an
+  archive, exporting a table, comparing two folders — now ask the volume how much is left every 8 MB
+  and stop when it falls under the smaller of 128 MB and what the run has already written, with what is
+  free and what was written in the message, instead of writing until the operating system refuses and
+  everything else on the machine pays for it. A modest extraction on a tight disk is still allowed to
+  finish; a runaway is stopped the moment it has taken as much room as remains. A copy stopped this way
+  is removed together with its folder, so a run that could not finish does not hold on to the room it
+  took, and the part already written stays readable in the tab that opened it.
 - **One file could open in two tabs on a Mac**: the name a person types, drags, or gets back from the
   system rarely spells one file the same way twice. A volume that ignores the case of letters, Apple's
   decomposed spelling of an accent, and a symlink in the path each give a file a second name, and the

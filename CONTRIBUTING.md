@@ -250,6 +250,17 @@ moved because it *should* have — you made it faster, or the feature legitimate
 `bench/gate/` is what review reads to see what the change promised. BENCHMARKS.md, "The benchmark
 gate", has the budgets, the failure modes and the commands.
 
+**Keeping the disk under a run of these.** The dev profile writes line tables rather than full DWARF
+and keeps no incremental state (`.cargo/config.toml`): with Cargo's defaults one clippy-plus-test round
+left 21 GB of debug info in `target/` and the machine had no room to link. Renaming the package leaves
+the old name's artifacts in `target/debug/build/<old-name>/` and `target/release/build/<old-name>/`,
+which nothing rebuilds and `cargo clean -p` can no longer reach, so those go by hand. `gen-testfiles`
+writes its 10 GB and 50 GB corpora only when they are named (`--only jsonl-10g`, or `--skip-big` to
+leave them out), and every file comes from a fixed seed, so a big one deleted to make room is not lost,
+only regenerated. Unpacked copies live in `$TMPDIR/Verilume/unpacked`, come away with the tab that
+shows them, and are swept by `cleanup_old` two days after a crash left them; an unpacking that outgrows
+the volume stops itself once what is left falls under the smaller of 128 MB and what it has written.
+
 For the **SSH checks**, a throwaway server is enough: an `ubuntu:22.04` container with
 `openssh-server`, a test key in `/root/.ssh/authorized_keys`, port 22 published on
 127.0.0.1:2222, and a test log of 64-byte lines (`printf "%-63s\n"` of `line NNNNNNN of the

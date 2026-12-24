@@ -412,7 +412,7 @@ pub fn unpack_member(
         fs::create_dir_all(dir)?;
     }
     let r = (|| -> io::Result<bool> {
-        let mut w = io::BufWriter::with_capacity(8 << 20, File::create(&target)?);
+        let mut w = create_guarded(&target, 8 << 20)?;
         let found = match archive {
             Archive::Zip => {
                 let mut z =
@@ -767,6 +767,81 @@ impl<W: Write> Write for Output<'_, W> {
     }
 }
 
+/// Bytes a writer may hand on between two looks at the volume (8 MB: a stat of the disk costs
+/// microseconds, and a run that stops sooner leaves less to clean up), and the reserve a run that
+/// has written this much still expects to find on the volume (128 MB: enough for a save, a crash
+/// dump and the next program).
+const SPACE_CHECK: u64 = 8 << 20;
+const SPACE_FLOOR: u64 = 128 << 20;
+
+/// A writer that stops a run once the volume it fills is nearly gone.
+///
+/// The dialog at open asks about the size the header promises, and a damaged or hostile file can
+/// understate that by orders of magnitude; a folder comparison or a table export does not ask at
+/// all. This is the check that runs while the bytes are being written, so a file that grows past
+/// what the disk holds fails with a sentence instead of filling the volume and taking the rest of
+/// the machine with it. The first look is a whole [`SPACE_CHECK`] in, so a small file never waits
+/// on the stat and a volume already nearly full still unpacks a kilobyte.
+///
+/// A run is asked for [`SPACE_FLOOR`] only once it has itself written that much; before then it is
+/// asked for what it has written. A modest extraction on a tight disk is therefore allowed to
+/// finish — it cannot have taken more than the volume had — while a runaway is stopped the moment
+/// it has used as much room as remains, which is the point: the guard reserves space, it does not
+/// decide that a person with 200 MB left may unpack nothing.
+struct SpaceGuard<W> {
+    inner: W,
+    /// The folder the file being written lives in, whose volume is the one to ask.
+    dir: PathBuf,
+    written: u64,
+    next: u64,
+    floor: u64,
+}
+
+impl<W: Write> Write for SpaceGuard<W> {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        let n = self.inner.write(b)?;
+        self.written += n as u64;
+        if self.written >= self.next {
+            self.next = self.written + SPACE_CHECK;
+            // A volume that cannot be asked (a dead network share) is a volume that is not
+            // policed; an ordinary full-disk error from the write itself still says so.
+            if let Some(free) = crate::sysinfo::free_space(&self.dir) {
+                if free < self.floor.min(self.written) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::StorageFull,
+                        format!(
+                            "only {} free after {} was written. Free some space, or choose a \
+                             folder on a volume with more of it.",
+                            crate::jobs::human_bytes(free),
+                            crate::jobs::human_bytes(self.written)
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// `target`, created, as a buffered file that refuses to fill the volume it sits on.
+fn create_guarded(target: &Path, cap: usize) -> io::Result<SpaceGuard<io::BufWriter<File>>> {
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    Ok(SpaceGuard {
+        inner: io::BufWriter::with_capacity(cap, File::create(target)?),
+        dir,
+        written: 0,
+        next: SPACE_CHECK,
+        floor: SPACE_FLOOR,
+    })
+}
+
 /// A reader of the unpacked bytes of `src` as a stream, for a command that works a line at a time and
 /// writes the packed file back packed. Unlike [`unpack`] this needs no copy of the whole of it on
 /// disk, which is the point of a packed file a person keeps packed.
@@ -826,7 +901,7 @@ pub fn unpack(
         fs::create_dir_all(dir)?;
     }
     let r = (|| {
-        let mut w = io::BufWriter::with_capacity(8 << 20, File::create(&target)?);
+        let mut w = create_guarded(&target, 8 << 20)?;
         let n = unpack_to(src, kind, &mut w, cancel, progress)?;
         w.flush()?;
         Ok(n)
@@ -898,7 +973,7 @@ pub fn write_live<T>(
     }
     // A small buffer: what is unpacked shows up in the file soon.
     let mut w = Live {
-        inner: io::BufWriter::with_capacity(1 << 20, File::create(target)?),
+        inner: create_guarded(target, 1 << 20)?,
         written: 0,
         ready: Some(ready),
     };
@@ -975,6 +1050,229 @@ mod tests {
         )
         .unwrap();
         assert!(!called);
+    }
+
+    /// Tests that let the volume answer with `VERILUME_FAKE_FREE` hold this while they run: the
+    /// variable is one for the whole process, and the test harness runs on several threads.
+    static FAKE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Runs `body` with the volume behind the temp folder answering `free` bytes, whatever the
+    /// disk actually holds, and puts the answer back afterwards.
+    fn with_free<T>(free: u64, body: impl FnOnce() -> T) -> T {
+        let held = FAKE.lock().unwrap_or_else(|p| p.into_inner());
+        std::env::set_var("VERILUME_FAKE_FREE", free.to_string());
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+        std::env::remove_var("VERILUME_FAKE_FREE");
+        drop(held);
+        r.unwrap_or_else(|p| std::panic::resume_unwind(p))
+    }
+
+    /// A name no earlier run of these tests can have left in the unpack folder behind.
+    fn stem(t: &str) -> String {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        format!("{t}-{}-{nanos:x}", std::process::id())
+    }
+
+    /// Every path in the unpack folder named `name`. A test of what a run leaves behind cannot ask
+    /// for the file by name, because each run writes into a folder of its own.
+    fn left_in_temp(name: &str) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        let mut wanted = |p: PathBuf| {
+            if p.file_name().is_some_and(|n| n == name) {
+                out.push(p);
+            }
+        };
+        let Ok(top) = fs::read_dir(temp_dir()) else {
+            return out;
+        };
+        for folder in top.flatten() {
+            let folder = folder.path();
+            wanted(folder.clone());
+            if let Ok(files) = fs::read_dir(&folder) {
+                for f in files.flatten() {
+                    wanted(f.path());
+                }
+            }
+        }
+        out
+    }
+
+    /// A guard over an in-memory sink, with the first look at the disk and the floor it insists on
+    /// set by hand, so the test does not depend on how full the machine running it is.
+    fn fill(out: &mut Vec<u8>, next: u64, floor: u64) -> SpaceGuard<&mut Vec<u8>> {
+        SpaceGuard {
+            inner: out,
+            dir: std::env::temp_dir(),
+            written: 0,
+            next,
+            floor,
+        }
+    }
+
+    /// A run that would take the volume with it stops with the space error, and the bytes of an
+    /// ordinary unpacking still arrive whole.
+    #[test]
+    fn unpacking_stops_before_the_disk_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("filler.gz");
+        let data = b"filler line\n".repeat(20_000);
+        fs::write(&src, gz(&data)).unwrap();
+        // A volume that cannot be that free: the write error is what the caller reads, not the
+        // "the compressed data is damaged" reading a failed write would otherwise get.
+        let mut part = Vec::new();
+        let mut g = fill(&mut part, 1, u64::MAX);
+        let e = with_free(1, || {
+            unpack_to(
+                &src,
+                Kind::Gzip,
+                &mut g,
+                &CancelToken::new(),
+                &Progress::default(),
+            )
+        })
+        .unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::StorageFull, "{e}");
+        assert!(e.to_string().contains("free"), "{e}");
+        assert!(!e.to_string().contains("damaged"), "{e}");
+        // Stopped early, so only the bytes up to the refusal were handed on.
+        assert!(part.len() < data.len(), "{}", part.len());
+        // The same file under a floor the writer is free of, and past the first look at the disk:
+        // whole, in order, byte for byte.
+        let mut whole = Vec::new();
+        let mut g = fill(&mut whole, SPACE_CHECK, 0);
+        unpack_to(
+            &src,
+            Kind::Gzip,
+            &mut g,
+            &CancelToken::new(),
+            &Progress::default(),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(whole, data);
+        // A modest run on a tight volume finishes: until a run has written the whole reserve it is
+        // asked for what it took, not for the reserve, so 200 MB left is not a reason to refuse
+        // 240 KB. (An absolute floor would have refused this, which is the bug the reserve avoids.)
+        let mut modest = Vec::new();
+        let mut g = fill(&mut modest, 64 << 10, SPACE_FLOOR);
+        let unpack = || {
+            unpack_to(
+                &src,
+                Kind::Gzip,
+                &mut g,
+                &CancelToken::new(),
+                &Progress::default(),
+            )
+        };
+        with_free(4 << 20, unpack).unwrap().unwrap();
+        assert_eq!(modest, data);
+        // The writer the production paths build, on the real volume, with a file no larger than a
+        // log line count implies: nothing refused, nothing lost.
+        let out = dir.path().join("out");
+        let mut g = create_guarded(&out, 8 << 20).unwrap();
+        g.write_all(&data).unwrap();
+        g.flush().unwrap();
+        assert_eq!(fs::read(&out).unwrap(), data);
+    }
+
+    /// The writer `unpack` builds is the guarded one, which is the case the estimate at open was
+    /// written for: a file that promises little and delivers gigabytes.
+    #[test]
+    fn unpacking_a_bomb_stops_and_leaves_no_copy_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = stem("guard-stop");
+        let src = dir.path().join(format!("{name}.gz"));
+        let data = b"over and over the same log line\n".repeat(400_000); // 12 MB unpacked
+        fs::write(&src, gz(&data)).unwrap();
+        let r = with_free(1, || {
+            unpack(&src, Kind::Gzip, &CancelToken::new(), &Progress::default())
+        });
+        match r {
+            Ok(temp) => {
+                if let Some(p) = temp {
+                    remove_temp(&p);
+                }
+                panic!("12 MB reached a volume with 1 byte free");
+            }
+            Err(e) => {
+                assert_eq!(e.kind(), io::ErrorKind::StorageFull, "{e}");
+                assert!(e.to_string().contains("free"), "{e}");
+            }
+        }
+        // A stopped run does not keep the room it took: the partial copy is gone with its folder.
+        assert!(left_in_temp(&name).is_empty(), "{:?}", left_in_temp(&name));
+        // The same file where the volume has the room writes whole, in order. A guard is not a
+        // refusal to unpack. (Asked under the same fake volume, so that no other test's answer
+        // can be read here: the variable is one for the process.)
+        let p = with_free(1 << 40, || {
+            unpack(&src, Kind::Gzip, &CancelToken::new(), &Progress::default())
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(fs::read(&p).unwrap(), data);
+        remove_temp(&p);
+    }
+
+    /// The live writer, which is how an unpacking opens while it runs, how a table is exported and
+    /// how a folder comparison writes its buckets, stops the same way.
+    #[test]
+    fn live_writing_stops_when_the_volume_runs_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("live-stop.gz");
+        let data = b"over and over the same log line\n".repeat(400_000);
+        fs::write(&src, gz(&data)).unwrap();
+        let target = dir.path().join("out").join("live.log");
+        let e = with_free(1, || {
+            unpack_live(
+                &src,
+                Kind::Gzip,
+                &target,
+                &CancelToken::new(),
+                &Progress::default(),
+                || {},
+            )
+        })
+        .expect_err("12 MB reached a volume with 1 byte free");
+        assert_eq!(e.kind(), io::ErrorKind::StorageFull, "{e}");
+        // Whoever asked for `target` owns it and removes it (`open_live` does); only the part that
+        // was out before the refusal is in it.
+        let partial = fs::read(&target).unwrap();
+        assert!(
+            !partial.is_empty() && partial.len() < data.len(),
+            "{} of {}",
+            partial.len(),
+            data.len()
+        );
+    }
+
+    /// A member of an archive is a decompression bomb with a friendlier face, and it is unpacked
+    /// by the same kind of writer.
+    #[test]
+    fn a_bomb_of_an_archive_member_stops_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = b"over and over the same log line\n".repeat(400_000);
+        let member = format!("{}.log", stem("guard-member"));
+        let p = dir.path().join("bomb.zip");
+        fs::write(&p, zip_of(&[(&member, &data)])).unwrap();
+        let e = with_free(1, || {
+            unpack_member(
+                &p,
+                Archive::Zip,
+                &member,
+                &CancelToken::new(),
+                &Progress::default(),
+            )
+        })
+        .expect_err("the member was written to a volume with 1 byte free");
+        assert_eq!(e.kind(), io::ErrorKind::StorageFull, "{e}");
+        assert!(
+            left_in_temp(&member).is_empty(),
+            "{:?}",
+            left_in_temp(&member)
+        );
     }
 
     fn gz(data: &[u8]) -> Vec<u8> {
@@ -1282,6 +1580,7 @@ mod tests {
                     out.file_name().unwrap().to_string_lossy(),
                     member_file_name(name)
                 );
+                remove_temp(&out);
             }
         }
         // As Verilume 0.25 and before listed a GBK name (code page 437), for saved sessions.
@@ -1297,6 +1596,7 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(fs::read(&out).unwrap(), gbk("新建文件夹/说明.txt"));
+        remove_temp(&out);
     }
 
     /// A short name alone reads in several code pages; the system's locale decides then.
