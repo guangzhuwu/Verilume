@@ -170,6 +170,17 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   the run, which is what a person who has just lost a folder of parts to a full disk wants back. A
   part whose name is already taken still stops the split rather than being cut down to size, so
   both answers now come from one constructor.
+- **The files the app writes for itself are watched as well**: the word counts and duplicate-line
+  counts a document answers with, what a command prints, a copy fetched from a server or a log
+  followed as it grows, and the gigabyte the welcome page offers as a sample each opened a file of
+  their own and wrote into it without asking the volume anything, so a run bigger than the disk was
+  found out at the end — or, for the sample, on a machine that had never been asked to hold a
+  gigabyte and was not going to be told which part of it did not fit. All of them write through the
+  guard now, and a sample the volume could not hold takes its part file back rather than leaving it
+  beside a log that was never opened; a self-test step fills the volume with one and reads both the
+  notice and the empty folder back. The rule is read from the sources, which name a plain create as
+  readily as an unguarded working file; the two files exempt from it write a session record and a
+  journal, both of them kilobytes and both wanted before a document could be opened at all.
 - **One file could open in two tabs on a Mac**: the name a person types, drags, or gets back from the
   system rarely spells one file the same way twice. A volume that ignores the case of letters, Apple's
   decomposed spelling of an accent, and a symlink in the path each give a file a second name, and the

@@ -489,7 +489,9 @@ impl VerilumeApp {
             self.spawn_task(
                 tr("Writing the tables").into(),
                 move |progress: &Progress, cancel: &CancelToken| -> TaskOutcome {
-                    let mut w = std::io::BufWriter::new(f);
+                    // The copy's writer arrives buffered and watched, so it needs no buffer of its
+                    // own on top.
+                    let mut w = f;
                     let r = sqldump::write_tables(
                         &snap,
                         &dump,

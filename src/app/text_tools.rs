@@ -581,8 +581,7 @@ impl VerilumeApp {
                     if let Some(dir) = target.parent() {
                         std::fs::create_dir_all(dir)?;
                     }
-                    let mut w =
-                        std::io::BufWriter::with_capacity(8 << 20, std::fs::File::create(&target)?);
+                    let mut w = verilume::decompress::create_guarded(&target, 8 << 20)?;
                     let spec = verilume::extsort::SortSpec {
                         mode: verilume::extsort::SortMode::Count,
                         counts_csv: true,
@@ -653,7 +652,7 @@ impl VerilumeApp {
                 // window splits a word.
                 let codec = snap.codec;
                 let unit = codec.unit();
-                let mut out = std::io::BufWriter::new(std::fs::File::create(&words)?);
+                let mut out = verilume::decompress::create_guarded(&words, 8 << 20)?;
                 let mut pos = 0u64;
                 while pos < snap.len() {
                     if cancel.is_cancelled() {
@@ -697,7 +696,7 @@ impl VerilumeApp {
                 );
                 let snap = buf.snapshot();
                 progress.set_done(0);
-                let mut w = std::io::BufWriter::new(std::fs::File::create(&target)?);
+                let mut w = verilume::decompress::create_guarded(&target, 8 << 20)?;
                 let spec = verilume::extsort::SortSpec {
                     mode: verilume::extsort::SortMode::Count,
                     counts_csv: true,

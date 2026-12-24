@@ -370,9 +370,9 @@ impl VerilumeApp {
                 .parent()
                 .map(std::fs::create_dir_all)
                 .transpose()
-                .and_then(|_| std::fs::File::create(&path));
+                .and_then(|_| verilume::decompress::create_guarded(&path, 1 << 20));
             let mut file = match file {
-                Ok(f) => std::io::BufWriter::new(f),
+                Ok(f) => f,
                 Err(e) => return TaskOutcome::Failed(e.to_string()),
             };
             let input = range.clone();

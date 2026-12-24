@@ -488,10 +488,14 @@ pub struct Copied {
 /// Copies a command's output and its errors into `file`, whole lines at a time so neither
 /// cuts the other's lines (`docker logs` sends a container's stderr as errors), until both end.
 /// ssh's note about adding a host to the known hosts is left out. `progress` counts the bytes.
-pub fn copy_merged<O: Read + Send + 'static, E: Read + Send + 'static>(
+pub fn copy_merged<
+    O: Read + Send + 'static,
+    E: Read + Send + 'static,
+    W: std::io::Write + Send + 'static,
+>(
     out: O,
     err: E,
-    file: std::fs::File,
+    file: W,
     progress: Option<crate::jobs::Progress>,
 ) -> io::Result<Copied> {
     let file = std::sync::Arc::new(std::sync::Mutex::new(file));
@@ -509,13 +513,12 @@ pub fn copy_merged<O: Read + Send + 'static, E: Read + Send + 'static>(
     })
 }
 
-fn copy_lines(
+fn copy_lines<W: std::io::Write + Send>(
     mut from: impl Read,
-    to: &std::sync::Mutex<std::fs::File>,
+    to: &std::sync::Mutex<W>,
     errors: bool,
     progress: Option<&crate::jobs::Progress>,
 ) -> io::Result<(u64, Vec<u8>)> {
-    use std::io::Write;
     let mut buf = vec![0u8; 64 * 1024];
     let (mut pending, mut tail, mut total) = (Vec::new(), Vec::new(), 0u64);
     let mut put = |b: &[u8], tail: &mut Vec<u8>| -> io::Result<()> {
@@ -534,9 +537,13 @@ fn copy_lines(
         if b.is_empty() {
             return Ok(());
         }
-        to.lock()
-            .map_err(|_| io::Error::other("the file is not available"))?
-            .write_all(b)?;
+        let mut f = to
+            .lock()
+            .map_err(|_| io::Error::other("the file is not available"))?;
+        // A tab that follows the command reads the file as it grows, so what is put here is
+        // handed over at once rather than left to wait in a buffer of its own.
+        f.write_all(b)?;
+        f.flush()?;
         total += b.len() as u64;
         if let Some(p) = progress {
             p.add(b.len() as u64);

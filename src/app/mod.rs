@@ -110,6 +110,8 @@ pub mod symbols;
 pub mod table_compare;
 pub mod tabs;
 pub mod tasks;
+#[cfg(test)]
+mod test_space;
 pub mod text_menu;
 pub mod text_tools;
 pub mod theme;

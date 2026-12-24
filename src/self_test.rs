@@ -2039,6 +2039,57 @@ impl SelfTest {
             }),
         );
         s(
+            "low free space: the sample the volume cannot hold is taken back",
+            Box::new(|app, c| {
+                let sample = c.file("sample-full.log");
+                // The welcome page offers a gigabyte of its own, which is the most the app ever
+                // asks a volume for unasked. Every way out hands the volume, the size and the
+                // notice back, so the steps after this one start from what they expect.
+                let leave = |app: &mut VerilumeApp| {
+                    real_space();
+                    app.welcome.sample_size = crate::app::welcome::SAMPLE_SIZE;
+                    app.welcome.sample_path = None;
+                    app.welcome.sample = None;
+                    app.test_clear_error();
+                };
+                if c.first() {
+                    std::env::set_var("VERILUME_FAKE_FREE", "1000");
+                    app.welcome.sample_size = 40 << 20;
+                    app.welcome.sample_path = Some(sample.clone());
+                    app.start_sample();
+                    return if app.welcome.sample.is_some() {
+                        Step::Wait
+                    } else {
+                        leave(app);
+                        Step::Fail("the sample did not start".into())
+                    };
+                }
+                let Some(e) = app.test_error() else {
+                    return if app.welcome.sample.is_some() && c.waited() < Duration::from_secs(12) {
+                        c.waiting("the writer to meet the volume")
+                    } else {
+                        leave(app);
+                        Step::Fail("a volume with a byte left was handed 40 MB of sample".into())
+                    };
+                };
+                let part = sample.with_extension("part");
+                let whole = e.contains("free after") && e.contains("Free some space");
+                let gone = !sample.exists() && !part.exists();
+                leave(app);
+                if !whole {
+                    return Step::Fail(format!("the notice did not name the room: {e:?}"));
+                }
+                if !gone {
+                    return Step::Fail(format!(
+                        "the attempt stayed on the volume: sample {} part {}",
+                        sample.exists(),
+                        part.exists()
+                    ));
+                }
+                Step::Next
+            }),
+        );
+        s(
             "after an update: what changed in every version since the one used before",
             Box::new(|app, _c| {
                 use verilume::update::Version;

@@ -106,26 +106,30 @@ fn spawn_ssh(mut c: Command) -> Result<Child, String> {
 }
 
 /// A new temporary file for a copy of `src`.
-fn temp_file(src: &Source) -> Result<(PathBuf, File), String> {
+fn temp_file(src: &Source) -> Result<(PathBuf, Guarded), String> {
     temp_copy(&src.file_name())
 }
 
+/// A temporary copy, watched for the room it takes: a remote log is whatever size the server has it,
+/// and the answer arrives before a person can stop it.
+type Guarded = verilume::decompress::SpaceGuard<std::io::BufWriter<File>>;
+
 /// A new temporary file named `name` (in a folder of its own) for a copy that goes away with
 /// its tab.
-pub(crate) fn temp_copy(name: &str) -> Result<(PathBuf, File), String> {
+pub(crate) fn temp_copy(name: &str) -> Result<(PathBuf, Guarded), String> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = verilume::decompress::temp_dir().join(format!("{}-remote-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(name);
-    let file = File::create(&path).map_err(|e| e.to_string())?;
+    let file = verilume::decompress::create_guarded(&path, 1 << 20).map_err(|e| e.to_string())?;
     Ok((path, file))
 }
 
 /// Copies `from` into `to` until the end, `cancel` or an error; returns the bytes copied.
 fn pump(
     mut from: impl Read,
-    to: &mut File,
+    to: &mut dyn Write,
     progress: Option<&Progress>,
     cancel: Option<&CancelToken>,
 ) -> std::io::Result<u64> {
@@ -151,7 +155,7 @@ fn pump(
 /// Downloads all of `src` into `file` (a task: progress and cancel).
 fn download(
     src: &Source,
-    file: &mut File,
+    file: &mut dyn Write,
     progress: &Progress,
     cancel: &CancelToken,
 ) -> Result<u64, String> {
@@ -597,7 +601,7 @@ impl VerilumeApp {
         cmd: Command,
         title: String,
         path: PathBuf,
-        mut file: File,
+        mut file: Guarded,
     ) -> Result<(), String> {
         let mut child = spawn_ssh(cmd)?;
         let stdout = child.stdout.take().ok_or("no output")?;
@@ -645,7 +649,7 @@ impl VerilumeApp {
         mut cmd: Command,
         title: String,
         path: PathBuf,
-        file: File,
+        file: Guarded,
         program: &str,
     ) -> Result<(), String> {
         let mut child = cmd.spawn().map_err(|e| missing(&e, program))?;

@@ -396,24 +396,7 @@ impl VerilumeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// One test at a time may answer for the volume of the whole process, which is what a fake is.
-    static SPACE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    /// Answers that the volume has `free` bytes left while `body` runs, then gives the real answer
-    /// back, even when the run fails. The same knob the library's own tests turn.
-    fn with_free<T>(free: u64, body: impl FnOnce() -> T) -> T {
-        let held = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-        let was = std::env::var("VERILUME_FAKE_FREE").ok();
-        std::env::set_var("VERILUME_FAKE_FREE", free.to_string());
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
-        match was {
-            Some(v) => std::env::set_var("VERILUME_FAKE_FREE", v),
-            None => std::env::remove_var("VERILUME_FAKE_FREE"),
-        }
-        drop(held);
-        r.unwrap_or_else(|_| panic!("the export under a full volume panicked"))
-    }
+    use crate::app::test_space::{dir_read, with_free};
 
     /// The writer every export goes through is the guarded one, so a table larger than the volume
     /// stops part way, says what was left, and leaves neither a half file nor the temp beside it.
@@ -467,33 +450,69 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"a,b\n1,2\n");
     }
 
-    fn dir_read(dir: &Path) -> Vec<PathBuf> {
-        let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .collect();
-        v.sort();
-        v
-    }
-
     /// Every export that makes a working file of its own opens it through the guard, so a run whose
     /// output turns out to be larger than the volume stops with the room named instead of filling
-    /// the disk. The one exemption creates an empty file, which takes nothing; a new hand-opened
-    /// `create_new` is the hole this test exists to catch, so it fails rather than ships.
+    /// the disk. Two ways a writer reaches a volume without asking it first are checked for, and a
+    /// file only gets past one of them by name, with what it writes said below.
     #[test]
-    fn a_working_file_is_never_opened_without_the_guard() {
-        let exempt = ["file_ops.rs"];
-        // Built from two pieces so that this file, which states the rule, is not itself a match.
-        let needle = ["create_new", "(true)"].concat();
+    fn a_file_the_gui_writes_is_never_opened_without_the_guard() {
+        // Built from pieces so that the file stating the rule is not itself a match.
+        let needles = [
+            ["create_new", "(true)"].concat(),
+            ["File::create", "("].concat(),
+        ];
+        // `file_ops.rs` creates an empty file, which takes no room. `extras.rs` writes a session
+        // record and `recovery.rs` a journal and its locks: all of them are kilobytes, far under
+        // the 8 MB at which a guard first asks the volume, and all are wanted before a document
+        // could be opened at all.
+        let exempt = [
+            ("file_ops.rs", "create_new"),
+            ("extras.rs", "File::create"),
+            ("recovery.rs", "File::create"),
+        ];
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/app");
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
+            // Nothing in a file of tests is a file the app writes.
+            if name == "compat_tests.rs" {
+                continue;
+            }
             let text = std::fs::read_to_string(e.path()).unwrap_or_default();
-            assert!(
-                !text.contains(&needle) || exempt.contains(&name.as_str()),
-                "src/app/{name} opens a file it writes without verilume::decompress's guard"
-            );
+            for needle in &needles {
+                if !production_before_tests(&text).contains(needle.as_str()) {
+                    continue;
+                }
+                assert!(
+                    exempt
+                        .iter()
+                        .any(|(f, part)| *f == name && needle.contains(part)),
+                    "src/app/{name} opens a file it writes without verilume::decompress's guard"
+                );
+            }
         }
+    }
+
+    /// What a module writes in anger: the file up to the `#[cfg(test)]` that opens a test module,
+    /// past which a module may create whatever it likes. An attribute over a single helper is not
+    /// that line, because the code the app runs goes on after it.
+    fn production_before_tests(text: &str) -> String {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut head = String::new();
+        for (i, l) in lines.iter().enumerate() {
+            if l.trim() == "#[cfg(test)]" && opens_a_test_module(&lines[i + 1..]) {
+                break;
+            }
+            head.push_str(l);
+            head.push('\n');
+        }
+        head
+    }
+
+    /// Whether the first line with anything on it begins a module of its own.
+    fn opens_a_test_module(after: &[&str]) -> bool {
+        after
+            .iter()
+            .find(|l| !l.trim().is_empty())
+            .is_some_and(|l| l.trim_start().starts_with("mod ") && l.trim_end().ends_with('{'))
     }
 }

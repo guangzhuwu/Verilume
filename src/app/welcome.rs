@@ -1,7 +1,7 @@
 //! The page over an empty start (what to open, a 1 GB sample log to try Verilume on, the main
 //! keys) and the note after an update (what changed in this version, from CHANGELOG.md).
 
-use std::io::{BufWriter, Write as _};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -133,6 +133,17 @@ pub fn default_sample_path() -> PathBuf {
 /// Writes a web-service log of at least `size` bytes to `path` (through a `.part` file, so a
 /// half-written sample is never opened), counting the bytes in `written`.
 pub fn write_sample(path: &Path, size: u64, written: &AtomicU64) -> std::io::Result<()> {
+    let part = path.with_extension("part");
+    if let Err(e) = write_sample_part(&part, size, written) {
+        // A gigabyte is the largest thing the app ever asks a volume for on its own, and a sample
+        // that could not be finished is worth neither its reading nor the room its remains take.
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    std::fs::rename(&part, path)
+}
+
+fn write_sample_part(part: &Path, size: u64, written: &AtomicU64) -> std::io::Result<()> {
     const PATHS: [&str; 6] = [
         "/api/orders",
         "/api/users",
@@ -144,8 +155,7 @@ pub fn write_sample(path: &Path, size: u64, written: &AtomicU64) -> std::io::Res
     const WORDS: [&str; 8] = [
         "cache", "retry", "timeout", "worker", "session", "upstream", "queue", "payload",
     ];
-    let part = path.with_extension("part");
-    let mut out = BufWriter::with_capacity(1 << 20, std::fs::File::create(&part)?);
+    let mut out = verilume::decompress::create_guarded(part, 1 << 20)?;
     let (mut seed, mut ms, mut id, mut n) =
         (0x9E37_79B9_7F4A_7C15u64, 8 * 3_600_000u64, 100_000u64, 0u64);
     let mut rand = |m: u64| {
@@ -211,7 +221,7 @@ pub fn write_sample(path: &Path, size: u64, written: &AtomicU64) -> std::io::Res
     out.flush()?;
     drop(out);
     written.store(n, Ordering::Relaxed);
-    std::fs::rename(&part, path)
+    Ok(())
 }
 
 impl VerilumeApp {
@@ -407,6 +417,7 @@ impl VerilumeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::test_space::{dir_read, with_free};
 
     #[test]
     fn the_current_version_has_notes() {
@@ -504,5 +515,43 @@ mod tests {
         }
         assert!(text.contains(" ERROR ") && text.contains(" WARN "));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A gigabyte is what the welcome page asks of a volume for its sample, which is the largest
+    /// thing the app writes by itself. A volume that cannot hold it is told so, and the bytes it
+    /// did take go back: a half-written sample is neither openable nor wanted, and the person who
+    /// never asked for a log file should not have to hunt down one.
+    #[test]
+    fn a_sample_the_volume_cannot_hold_is_taken_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.log");
+        let written = AtomicU64::new(0);
+        let e = with_free(1, || write_sample(&path, 40 << 20, &written)).unwrap_err();
+        assert!(e.to_string().contains("free after"), "{e}");
+        assert!(!path.exists(), "a sample that never finished was opened");
+        assert!(
+            dir_read(dir.path()).is_empty(),
+            "the attempt left its bytes behind: {:?}",
+            dir_read(dir.path())
+        );
+    }
+
+    /// The same writer with room to spare is untouched by the guard: it still renames its part onto
+    /// the path the tab will open, which is what makes a half sample unopenable in the first place.
+    #[test]
+    fn a_sample_with_room_is_written_and_moved_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("whole.log");
+        let written = AtomicU64::new(0);
+        with_free(1 << 40, || write_sample(&path, 200_000, &written)).unwrap();
+        let len = std::fs::metadata(&path).unwrap().len();
+        assert!((200_000..201_000).contains(&len), "{len}");
+        assert!(
+            dir_read(dir.path())
+                .iter()
+                .all(|p| p.file_name() == Some(std::ffi::OsStr::new("whole.log"))),
+            "{:?}",
+            dir_read(dir.path())
+        );
     }
 }
