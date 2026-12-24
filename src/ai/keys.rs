@@ -6,6 +6,7 @@
 //! go into the settings file, sessions, the settings export or error messages.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
@@ -200,19 +201,51 @@ fn key_path(data: &Path) -> PathBuf {
     data.with_extension("key")
 }
 
+/// Writes `bytes` beside `path` and moves it into place, so nothing reads a half-written keyring.
+///
+/// The temporary is named for this process and this moment: the two files written here — the encrypted
+/// keyring and the key file beside it — share a stem, so one fixed temporary name has them renaming
+/// over the same path, and one of the two writes would move the other's bytes into place. The file is
+/// created readable by this user alone, because a file that the write itself creates belongs to
+/// everyone until the mode is set after the fact, and its bytes are a keyring or the key of one. The
+/// bytes are on disk before the name changes, so a machine that loses power has either the old file or
+/// the new one.
 fn write_private(path: &Path, bytes: &[u8]) -> Result<(), KeyError> {
     let io = |e: std::io::Error| KeyError::Other(format!("{}: {e}", path.display()));
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(io)?;
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(io)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "keys".into());
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = path.with_file_name(format!(
+        ".{name}.{}-{nanos:x}.verilume.tmp",
+        std::process::id()
+    ));
+    let mut opt = std::fs::OpenOptions::new();
+    opt.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.mode(0o600);
     }
-    std::fs::rename(&tmp, path).map_err(io)
+    let mut f = match opt.open(&tmp) {
+        Ok(f) => f,
+        Err(e) => return Err(io(e)),
+    };
+    let written = f.write_all(bytes).and_then(|()| f.sync_all());
+    drop(f);
+    if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, path)) {
+        // Left behind, it is a copy of a keyring in a portable folder nobody will read again.
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io(e));
+    }
+    Ok(())
 }
 
 impl FileKeys {
@@ -644,6 +677,66 @@ mod tests {
         s.delete("anthropic").unwrap();
         assert_eq!(s.get("anthropic").unwrap(), None);
         assert_eq!(s.get("openai").unwrap().as_deref(), Some("sk-openai-2"));
+    }
+
+    /// The keyring and the key file beside it share a stem, so a fixed temporary name is one path that
+    /// both writes rename from; and a temporary that the write itself creates belongs to the whole
+    /// machine until its mode is set after the fact. Neither shows in the round trip, so they are
+    /// checked for themselves: nothing is left in the directory, and what is there is this user's.
+    #[test]
+    fn a_keyring_is_written_privately_and_leaves_no_temporary() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = file_store(dir.path());
+        s.set("anthropic", "sk-ant-1").unwrap();
+        s.set("openai", "sk-openai-2").unwrap();
+        s.set("anthropic", "sk-ant-3").unwrap();
+        let left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "temporaries left behind: {left:?}");
+        assert_eq!(
+            s.get("anthropic").unwrap().as_deref(),
+            Some("sk-ant-3"),
+            "and the last write is the one that stands"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for name in ["ai-keys.dat", "ai-keys.key"] {
+                let m = std::fs::metadata(dir.path().join(name))
+                    .unwrap()
+                    .permissions()
+                    .mode();
+                assert_eq!(m & 0o077, 0, "{name} readable beyond its owner");
+            }
+        }
+    }
+
+    /// The bytes move into place or the temporary is gone with them: a file left beside the keyring is a
+    /// copy of it that no later run reads and no cleanup knows the name of. A directory standing where
+    /// the file belongs is the failure that reaches here on an ordinary machine.
+    #[test]
+    fn a_write_that_cannot_move_into_place_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ai-keys.dat");
+        std::fs::create_dir(&path).unwrap();
+        assert!(
+            write_private(&path, b"body").is_err(),
+            "a directory is not a file to rename onto"
+        );
+        let left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n != "ai-keys.dat")
+            .collect();
+        assert!(
+            left.is_empty(),
+            "the temporary outlived the write: {left:?}"
+        );
     }
 
     #[test]
