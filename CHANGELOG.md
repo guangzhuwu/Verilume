@@ -128,6 +128,12 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **A long menu entry folded into two rows**: the text menu's widest entry was drawn over two lines,
+  which made the menu look broken and pushed its last entries toward the bottom of the window. Text
+  wraps by default in the vertical layout a popup uses, and the pass that sizes a popup measures a
+  folding label at the width guessed before it folded, so the popup kept a width too narrow for the
+  label that caused it. A menu now asks for one line per row, which is what a menu is on every other
+  platform too, and the right-click step of `verilume --self-test` names the entry that folded.
 - **A background job that died left the window waiting for it**: a worker that panicked took its answer
   with it, and everything that had disabled itself for the run — the task row in the status bar, the
   buttons of the panel that started it — went on waiting for a thread that no longer existed, which

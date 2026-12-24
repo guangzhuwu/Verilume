@@ -57,6 +57,10 @@ pub fn scrollable<R>(
 
 fn show<R>(ui: &mut Ui, height: f32, reopened: bool, contents: impl FnOnce(&mut Ui) -> R) -> R {
     ui.set_max_height(height.max(1.0));
+    // A menu row stays on one line, so the popup is as wide as its widest label. Text wraps by
+    // default in a vertical `Ui`, and the pass that sizes the popup measures a folding label at
+    // the width it was guessed with, which is narrower than the row it then breaks in two.
+    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
 
     ui.spacing_mut().scroll = ScrollStyle {
         bar_width: 8.0,

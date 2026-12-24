@@ -2772,7 +2772,13 @@ impl SelfTest {
                     let one_line = h.iter().all(|x| (x - h[0]).abs() < 1.0);
                     ensure(
                         menu_enabled(app, "Paste") && one_line,
-                        format!("heights {h:?}"),
+                        format!(
+                            "heights {h:?}, folded {:?}",
+                            app.context_entries
+                                .iter()
+                                .find(|e| (e.rect.height() - h[0]).abs() >= 1.0)
+                                .map(|e| e.label)
+                        ),
                     )?;
                     // A left click on the text closes it.
                     let p = pos(app, 0, 60.0);

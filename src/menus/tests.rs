@@ -253,3 +253,26 @@ fn another_right_click_resets_the_text_menu() {
     assert!(reopened.first.unwrap().left() >= 500.0);
     assert!(reopened.last.is_none());
 }
+
+#[test]
+fn a_menu_asks_for_rows_of_one_line() {
+    // Text wraps by default in a vertical `Ui`, which is what a popup is: a label wider than the
+    // width the popup guessed for itself folds into two rows, and the popup keeps guessing the
+    // folded width. A menu instead asks each row for the whole line.
+    let ctx = Context::default();
+    let mut asked = None;
+    let mut out = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 600.0))),
+            ..Default::default()
+        },
+        |ui| {
+            super::show(ui, 500.0, false, |ui| {
+                asked = ui.style().wrap_mode;
+                let _ = ui.button("Split the selection into lines (a cursor on each)");
+            });
+        },
+    );
+    out.textures_delta.clear();
+    assert_eq!(asked, Some(egui::TextWrapMode::Extend));
+}
