@@ -111,6 +111,7 @@ pub fn write_via_temp(
         let mut w = w.finish()?;
         w.flush()?;
         drop(w);
+        // The bytes have to be on the disk before the name moves over the file they belong to.
         file.sync_all()?;
         Ok(r)
     })();
@@ -514,9 +515,106 @@ mod tests {
         }
     }
 
-    // Whether the file every `create_temp` caller hands to is watched while it is written belongs to
-    // the next unit, since the handle leaves the constructor plainly: a caller that forgot the
-    // guard would sit behind an exemption this one earned for a different reason.
+    /// A temp file is the one write this program cannot warn about in advance: the save has to
+    /// reach the size of the document before it can be moved into place. `create_temp` hands its
+    /// handle back plainly, so every caller that puts one behind a writer wraps it first, and a
+    /// caller that forgot would sit behind the exemption the constructor earned above.
+    #[test]
+    fn a_temp_handed_back_is_wrapped_before_anything_writes_it() {
+        // Built from pieces so that the file stating the rule is not itself a match.
+        let call = ["create", "_temp("].concat();
+        // The handle leaves the constructor plain, so it is a statement or two from the buffer it
+        // is poured into; a caller that kept it longer than that has something else in mind.
+        const REACH: usize = 10;
+        for (rel, text) in sources_under("src") {
+            // The constructor is where the file is brought into being, and it watches nothing.
+            if rel.ends_with("compat_tests.rs") || rel.ends_with("src/save.rs") {
+                continue;
+            }
+            let head = production_before_tests(&text);
+            for (n, line) in head.lines().enumerate() {
+                if !line.contains(call.as_str()) {
+                    continue;
+                }
+                let mut reached = head.lines().skip(n + 1).take(REACH);
+                assert!(
+                    reached.any(wrapped),
+                    "{rel}:{} writes a temp file the volume is never asked about",
+                    n + 1
+                );
+            }
+        }
+    }
+
+    /// A file moved over the one a person opened is only their file once its bytes are on the
+    /// disk: after a crash a name whose data never landed reads as the save having happened. The
+    /// runs that write through a save sync before they move, and a caller that keeps its own
+    /// handle can forget to, so each function that brings such a file and moves it is read for it.
+    #[test]
+    fn a_file_moved_into_place_is_synced_before_it_moves() {
+        // Built from pieces so that the file stating the rule is not itself a match.
+        let call = ["create", "_temp("].concat();
+        let over = ["final", "ize("].concat();
+        // Either the sync itself or this crate's own writer-ending helper that runs it.
+        let synced = [["sync", "_all"].concat(), ["sync", "_temp("].concat()];
+        for (rel, text) in sources_under("src") {
+            // The constructor takes the handle no further, and `finalize` is where the move lives.
+            if rel.ends_with("compat_tests.rs") || rel.ends_with("src/save.rs") {
+                continue;
+            }
+            let head = production_before_tests(&text);
+            // A unit here is one `fn` to the next, which is coarse on purpose: the writing a save
+            // does sits in a closure inside the function that moves the file.
+            let mut units: Vec<(usize, String)> = Vec::new();
+            for (n, line) in head.lines().enumerate() {
+                if opens_unit(line) || units.is_empty() {
+                    units.push((n + 1, String::new()));
+                }
+                if let Some((_, body)) = units.last_mut() {
+                    body.push_str(line);
+                    body.push('\n');
+                }
+            }
+            for (line, body) in &units {
+                if body.contains(call.as_str()) && body.contains(over.as_str()) {
+                    assert!(
+                        synced.iter().any(|s| body.contains(s.as_str())),
+                        "{rel}:{line} moves a file over the person's own without syncing it"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Whether a line opens a function body, which is the unit the sync above is read in. The
+    /// qualifiers that stand in front of `fn` are listed rather than parsed, since a line with one
+    /// of them in the middle of it is a call and not a definition.
+    fn opens_unit(line: &str) -> bool {
+        const OPENERS: [&str; 7] = [
+            "fn ",
+            "pub fn ",
+            "pub(crate) fn ",
+            "pub(super) fn ",
+            "pub async fn ",
+            "async fn ",
+            "const fn ",
+        ];
+        let t = line.trim_start();
+        OPENERS.iter().any(|o| t.starts_with(o))
+    }
+
+    /// Whether a line puts its writer inside a guard, counting only the wrapper that takes a
+    /// writer the caller opened: the constructors of the guard name the file instead.
+    fn wrapped(line: &str) -> bool {
+        // Built from pieces, as above.
+        let wrap = ["guard", "ed("].concat();
+        line.match_indices(wrap.as_str()).any(|(i, _)| {
+            !line[..i]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        })
+    }
 
     /// Every `*.rs` below a folder of the crate, as `src/…` and its text, sorted by path.
     fn sources_under(rel: &str) -> Vec<(String, String)> {

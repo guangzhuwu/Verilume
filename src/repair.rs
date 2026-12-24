@@ -1542,6 +1542,21 @@ pub struct Patch {
     pub removals: usize,
 }
 
+/// Brings a temporary file to the disk before it is moved onto the file a person opened, which is
+/// what makes the move a promise: a renamed file whose bytes were still in the kernel comes back a
+/// name with nothing in it after a crash, and a repair that reports the records it wrote reads as
+/// the data being there. The writer is taken by value so that nothing can write to the handle after
+/// it was synced.
+fn sync_temp(
+    mut file: std::io::BufWriter<crate::decompress::SpaceGuard<std::fs::File>>,
+) -> std::io::Result<()> {
+    file.flush()?;
+    let guard = file.into_inner().map_err(|e| e.into_error())?;
+    let r = guard.inner().sync_all();
+    drop(guard);
+    r
+}
+
 /// The patch a drifted records file needs, written into the folder: one record for each the file
 /// disagrees about, saying what the newest round that wrote the field left there, and — when `merge` was
 /// asked — taking out the fields the rounds took out by naming each with a null, which is the reading
@@ -1596,14 +1611,16 @@ pub fn cut_patch(
     let wrote = (|| -> Result<(), String> {
         let file = crate::save::create_temp(&temp, &at)
             .map_err(|e| format!("creating “{}”: {e}", display_path(&at)))?;
-        let mut file = std::io::BufWriter::new(file);
+        // A patch of a big records file is as large as the records it holds, and the temp is
+        // written before a byte of the original is replaced.
+        let mut file = std::io::BufWriter::new(crate::decompress::guarded(&temp, file));
         for line in &lines {
             file.write_all(line)
                 .and_then(|()| file.write_all(b"\n"))
                 .map_err(|e| format!("writing “{}”: {e}", display_path(&at)))?;
         }
-        file.flush()
-            .map_err(|e| format!("writing “{}”: {e}", display_path(&at)))
+        sync_temp(file).map_err(|e| format!("writing “{}”: {e}", display_path(&at)))?;
+        Ok(())
     })();
     let moved = wrote.and_then(|()| crate::save::finalize(&temp, &at, false));
     // A patch cut short corrects some of the records and reads as the whole of them.
@@ -1877,7 +1894,7 @@ pub fn merge_ledgers(ledgers: &[PathBuf], out: &Path, force: bool) -> Result<Mer
         let file = crate::save::create_temp(&temp, out)
             .map_err(|e| format!("creating “{}”: {e}", temp.display()))?;
         let mut file = crate::decompress::Packer::new(
-            std::io::BufWriter::new(file),
+            std::io::BufWriter::new(crate::decompress::guarded(&temp, file)),
             crate::decompress::target_kind(out),
         )
         .map_err(|e| format!("creating “{}”: {e}", temp.display()))?;
@@ -1887,11 +1904,10 @@ pub fn merge_ledgers(ledgers: &[PathBuf], out: &Path, force: bool) -> Result<Mer
         }
         file.flush()
             .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
-        let mut file = file
+        let file = file
             .finish()
             .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
-        file.flush()
-            .map_err(|e| format!("writing “{}”: {e}", temp.display()))
+        sync_temp(file).map_err(|e| format!("writing “{}”: {e}", temp.display()))
     })();
     let moved = wrote.and_then(|()| crate::save::finalize(&temp, out, false));
     // A merge that stopped has no business leaving a half-written file behind it.
@@ -3246,19 +3262,22 @@ pub fn in_place(
     let done = (|| -> Result<Outcome, String> {
         let file = crate::save::create_temp(&temp, target)
             .map_err(|e| format!("creating “{}”: {e}", temp.display()))?;
-        let writer = crate::decompress::Packer::new(std::io::BufWriter::new(file), kind)
-            .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+        // A repair writes the whole of the file it corrects rather than only the records it
+        // changed, so the copy it builds under the original is as large as that file was.
+        let writer = crate::decompress::Packer::new(
+            std::io::BufWriter::new(crate::decompress::guarded(&temp, file)),
+            kind,
+        )
+        .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
         let mut w = Watched { w: writer, watch };
         let outcome = merge(target, fixes, key, rule, &mut w)?;
         w.flush()
             .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
         // A packed stream is not a file until its trailer is written, and nothing may move before it.
-        let mut file =
+        let file =
             w.w.finish()
                 .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
-        file.flush()
-            .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
-        drop(file);
+        sync_temp(file).map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
         if outcome.applied.is_empty() {
             return Ok(outcome);
         }

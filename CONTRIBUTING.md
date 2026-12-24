@@ -269,9 +269,33 @@ or move the file into place, wraps it with `decompress::guarded`. The rule is no
 `a_file_the_program_creates_is_never_opened_without_the_guard` reads every `*.rs` under `src`, including
 the binaries and the folders, cuts each file before the attribute that opens its tests, and names any
 file that brings a file into being with `File::create`, `create_new(true)` or `.create(true)` without
-going through one of the three constructors above. A file that genuinely writes kilobytes, or that is a
-constructor or a test fixture, is exempted by its full path with the reason said beside it; a new
+going through one of the three constructors above. Two more rules are read from the same sources:
+`a_temp_handed_back_is_wrapped_before_anything_writes_it` asks that the statement taking a handle
+from `save::create_temp` put it inside `decompress::guarded`, since that constructor hands the file
+back plainly for a caller that has to sync or move it. The second,
+`a_file_moved_into_place_is_synced_before_it_moves`, asks that a function which creates such a
+file and calls `finalize` name a sync between them, because a move without one can leave the new
+name holding nothing after a crash. Where a writer is typed to need the guard the code will not
+build without it, so these two rules are for the callers a generic writer lets slide. A file that
+genuinely writes kilobytes, or that is a constructor or a test fixture, is exempted by its full path
+with the reason said beside it; a new
 exemption is a change to the rule and wants a sentence explaining what that file writes.
+
+What the guard covers is written here instead of in a debt list, because every line of it was read
+off the code on 2026-12-25 and each reading is one `grep` long. An unpacking is asked twice: at the
+door about the size the header promises, and while it writes through the guard, whose first question
+comes 8 MB in and whose floor is 128 MB. Every file the editor makes for itself, the temp a save
+moves into place, every export the menu offers, and the tab a sort or a column edit returns, is
+opened through one
+of the guard's three constructors. The library's own writers are wrapped too: the index cache, a
+document piped in on standard input, a headless word list, a key-difference patch, an SQL dump, and
+the two files an update downloads and lifts out of the archive. `save::create_temp` still hands back
+a plain handle, because its callers sync and move the file themselves, and all seven of them put it
+inside a guard before anything writes. A file moved over the one a person opened is synced first,
+with `sync_all` on the handle or through the `sync_temp` helper that ends with it. A bare
+`File::create`, a `create_temp` handle poured into an unwrapped writer, and a rename that was never
+synced are each a failing test in `src/app/tasks.rs`, which the CI runs, so a write that outgrows
+the volume cannot be added to this program quietly.
 
 For the **SSH checks**, a throwaway server is enough: an `ubuntu:22.04` container with
 `openssh-server`, a test key in `/root/.ssh/authorized_keys`, port 22 published on

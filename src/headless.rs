@@ -1145,8 +1145,10 @@ fn with_output(
                 .map_err(|e| Fail(format!("{}: {e}", display_path(&temp))))?;
             let r = (|| {
                 // -o out.gz (.zst, .xz, .bz2) is compressed on the way.
+                let buf = io::BufWriter::with_capacity(8 << 20, &file);
                 let mut w = crate::decompress::Packer::new(
-                    io::BufWriter::with_capacity(8 << 20, &file),
+                    // A pipe into -o has no size to promise, so the volume is asked as it goes.
+                    crate::decompress::guarded(&temp, buf),
                     crate::decompress::target_kind(&path),
                 )?;
                 f(&mut w)?;

@@ -193,7 +193,8 @@ pub fn write_index(dir: &Path, dest: &Path, opts: &IndexOpts) -> io::Result<Inde
     let skip_rel = dest_abs.strip_prefix(&root).ok().map(Path::to_path_buf);
     let temp = crate::save::temp_path_for(dest);
     let file = crate::save::create_temp(&temp, dest)?;
-    let mut w = BufWriter::new(file);
+    // An index is as large as the folder it lists, which is a number nobody agreed to.
+    let mut w = BufWriter::new(crate::decompress::guarded(&temp, file));
     let summary = match write_index_to_root(&root, &mut w, opts, skip_rel.as_deref()) {
         Ok(s) => s,
         Err(e) => {
@@ -208,25 +209,30 @@ pub fn write_index(dir: &Path, dest: &Path, opts: &IndexOpts) -> io::Result<Inde
 
 /// Flushes, syncs and moves the temporary file onto its target, so a reader either sees the whole
 /// new manifest or the old one. The temp file is gone either way.
-fn commit_temp(temp: PathBuf, dest: &Path, mut w: BufWriter<File>) -> io::Result<()> {
+fn commit_temp(
+    temp: PathBuf,
+    dest: &Path,
+    mut w: BufWriter<crate::decompress::SpaceGuard<File>>,
+) -> io::Result<()> {
     if let Err(e) = w.flush() {
         drop(w);
         let _ = fs::remove_file(&temp);
         return Err(e);
     }
-    let file = match w.into_inner() {
-        Ok(f) => f,
+    let guard = match w.into_inner() {
+        Ok(g) => g,
         Err(e) => {
             let _ = fs::remove_file(&temp);
             return Err(e.into_error());
         }
     };
-    if let Err(e) = file.sync_all() {
-        drop(file);
+    // The guard owns the handle, so the file to bring to the disk is the one it is watching.
+    if let Err(e) = guard.inner().sync_all() {
+        drop(guard);
         let _ = fs::remove_file(&temp);
         return Err(e);
     }
-    drop(file);
+    drop(guard);
     crate::save::finalize(&temp, dest, false).map_err(io::Error::other)
 }
 
@@ -704,7 +710,9 @@ pub fn refresh(index: &Path, opts: &RefreshOpts) -> io::Result<Diff> {
     };
     let temp = crate::save::temp_path_for(index);
     let file = crate::save::create_temp(&temp, index)?;
-    let mut w = BufWriter::new(file);
+    // A refresh rewrites the whole index, so the walk is what fills the volume, not the file it
+    // replaces.
+    let mut w = BufWriter::new(crate::decompress::guarded(&temp, file));
     let mut diff = Diff {
         root: root.clone(),
         ..Default::default()
@@ -742,7 +750,7 @@ fn refresh_into(
     index: &Path,
     root: &Path,
     old: &mut Manifest,
-    w: &mut BufWriter<File>,
+    w: &mut BufWriter<crate::decompress::SpaceGuard<File>>,
     opts: &IndexOpts,
     skip_rel: Option<&Path>,
     limit: usize,

@@ -197,6 +197,19 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   feature carries, which the plain match let through. Fourteen files stay exempt by full path, each
   with what it writes said beside it: the guard's own constructors, the temp every save shares with
   its caller, the small records a person's notes and a session make, and the fixtures a test wants.
+- **A file written under your own is watched and synced**: `create_temp` hands its handle back
+  plainly, which is what a save that has to move the file into place needs, and six callers put
+  a writer behind it without ever asking the volume. The two manifests a folder comparison
+  builds, the `-o` of a headless run, and the three files a repair writes, a patch, a merged
+  ledger and the corrected copy of the records themselves, all wrap their writer now, so a run
+  that outgrows the disk stops with the room named instead of filling it. The same three repair
+  paths moved their file over the original without bringing its bytes to the disk first, which
+  after a crash reads as a repaired file that holds nothing; they sync before they move, as the
+  save and the export trunk already do. Two rules in the test that reads the sources say so: a
+  handle the constructor gives back is wrapped by the statement that takes it, and a function
+  that creates such a file and finalizes it names a sync between them. Where a writer is typed
+  to need the guard, the code refuses to compile without it, so the rules are read for the sites
+  the types cannot reach.
 - **One file could open in two tabs on a Mac**: the name a person types, drags, or gets back from the
   system rarely spells one file the same way twice. A volume that ignores the case of letters, Apple's
   decomposed spelling of an accent, and a symlink in the path each give a file a second name, and the
