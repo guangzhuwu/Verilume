@@ -1023,7 +1023,9 @@ impl Document {
             edits: Vec::new(),
         });
         if self.undo.len() > 10_000 {
-            self.undo.remove(0);
+            // A block, not one group: dropping the oldest edit on every keystroke would shift the
+            // whole history each time, and the history is ten thousand groups deep.
+            self.undo.drain(..5_000);
         }
     }
 
