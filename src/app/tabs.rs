@@ -1,8 +1,9 @@
 //! The tab bar and tab switching: pinned tabs stay first and have no close button; drag a tab
-//! to move it; right-click for pin, close others, close to the right and copy path; Ctrl+Tab
-//! shows the tabs in most-recently-used order (hold Ctrl, press Tab to step, release to switch).
+//! to move it; right-click for pin, close others, close to the right and copy path; the tab-switch
+//! command shows the tabs in most-recently-used order (hold its keys, press again to step,
+//! release to switch), whichever keymap the keys came from.
 
-use egui::{Key, Modifiers, RichText};
+use egui::{Key, KeyboardShortcut, Modifiers, RichText};
 
 use verilume::file;
 
@@ -16,6 +17,12 @@ pub struct TabSwitcher {
     pub selected: usize,
     /// The picked tab's row was wholly inside the list last frame (the self-test reads it).
     pub selected_in_view: bool,
+    /// The keys the list was opened with, which it stays open while they are held. Verilume's own
+    /// switch is Ctrl+Tab, but a borrowed keymap opens it on Cmd+Shift+[ or Alt+Left, and a list
+    /// that vanished the moment Ctrl — a key nobody was holding — came up would never be read.
+    pub hold: Modifiers,
+    /// The chord to name in the hint, which is the one the person is holding.
+    pub hold_text: String,
 }
 
 /// What the tab bar showed last frame (the self-test reads it too).
@@ -86,10 +93,22 @@ impl VerilumeApp {
                 }
             }
             None => {
+                let cmd = if forward {
+                    super::commands::Cmd::NextTab
+                } else {
+                    super::commands::Cmd::PrevTab
+                };
+                let key = self
+                    .keymap
+                    .get(cmd)
+                    .or_else(|| cmd.default_key())
+                    .unwrap_or(KeyboardShortcut::new(Modifiers::CTRL, Key::Tab));
                 self.switcher = Some(TabSwitcher {
                     order: self.mru.clone(),
                     selected: if forward { 1 } else { n - 1 },
                     selected_in_view: false,
+                    hold: key.modifiers,
+                    hold_text: super::commands::key_text(key),
                 })
             }
         }
@@ -100,7 +119,12 @@ impl VerilumeApp {
         if self.switcher.is_none() {
             return;
         }
-        let (prev, next, up, down, enter, esc, ctrl) = ctx.input_mut(|i| {
+        let hold = self
+            .switcher
+            .as_ref()
+            .map(|s| s.hold)
+            .unwrap_or(Modifiers::CTRL);
+        let (prev, next, up, down, enter, esc, held) = ctx.input_mut(|i| {
             (
                 // Ctrl+Shift+Tab first: egui ignores an extra Shift, so Ctrl+Tab took it too and
                 // stepped forward.
@@ -110,10 +134,11 @@ impl VerilumeApp {
                     || i.consume_key(Modifiers::CTRL, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::ArrowDown)
                     || i.consume_key(Modifiers::CTRL, Key::ArrowDown),
-                i.consume_key(Modifiers::NONE, Key::Enter),
+                i.consume_key(Modifiers::NONE, Key::Enter)
+                    || i.consume_key(Modifiers::CTRL, Key::Enter),
                 i.consume_key(Modifiers::NONE, Key::Escape)
                     || i.consume_key(Modifiers::CTRL, Key::Escape),
-                i.modifiers.ctrl,
+                i.modifiers.matches_logically(hold),
             )
         });
         if prev || up {
@@ -123,8 +148,8 @@ impl VerilumeApp {
         }
         if esc {
             self.switcher = None;
-        } else if enter || !ctrl {
-            // Releasing Ctrl switches, as in most editors.
+        } else if enter || !held {
+            // Releasing the keys switches, as in most editors.
             if let Some(s) = self.switcher.take() {
                 if let Some(&id) = s.order.get(s.selected) {
                     self.activate(id);
@@ -145,7 +170,15 @@ impl VerilumeApp {
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_min_width(360.0);
-                    ui.weak(tr("Hold Ctrl, press Tab to step, release to switch"));
+                    let hint = self
+                        .switcher
+                        .as_ref()
+                        .map(|s| s.hold_text.clone())
+                        .unwrap_or_default();
+                    ui.weak(trf(
+                        "Hold {keys}, press again to step, release to switch",
+                        &[("keys", &hint)],
+                    ));
                     ui.separator();
                     // Many tabs ran past the bottom of the window, the picked one out of sight:
                     // the list scrolls within the window and follows the pick.

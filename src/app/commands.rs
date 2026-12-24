@@ -85,7 +85,8 @@ pub enum Cmd {
     AddCursorBelow,
     SplitIntoLines,
     DuplicateLine,
-    /// Edit → Move line up: the lines the touch stands on swap with the one above, as one undo step.
+    /// Edit → Move line up: the lines the touch stands on swap with the one above, as one undo
+    /// step.
     MoveLineUp,
     /// Edit → Move line down: the same swap with the line below.
     MoveLineDown,
@@ -117,14 +118,14 @@ pub enum Cmd {
     NoteOnLine,
     Bookmarks,
     ExportBookmarks,
-    /// Edit → Bookmarks → Copy bookmarked lines: the marked lines themselves, in the order the file has
-    /// them, which is how the shortlist of a log gets into a ticket without a rewrite.
+    /// Edit → Bookmarks → Copy bookmarked lines: the marked lines themselves, in the order the file
+    /// has them, which is how the shortlist of a log gets into a ticket without a rewrite.
     CopyBookmarkLines,
-    /// Edit → Bookmarks → Extract bookmarked lines to a new document: the marks as a file of their own,
-    /// with the one being marked left as it was.
+    /// Edit → Bookmarks → Extract bookmarked lines to a new document: the marks as a file of their
+    /// own, with the one being marked left as it was.
     ExtractBookmarkLines,
-    /// Edit → Bookmarks → Delete bookmarked lines, and Delete lines without a bookmark: the same cut
-    /// made the other way round, for the case where the marks are what is kept.
+    /// Edit → Bookmarks → Delete bookmarked lines, and Delete lines without a bookmark: the same
+    /// cut made the other way round, for the case where the marks are what is kept.
     DeleteBookmarkLines,
     DeleteUnbookmarkedLines,
     AddToCase,
@@ -1032,6 +1033,19 @@ impl Cmd {
         }
     }
 
+    /// A key the command answers however its keymap is set. Two commands have one, and only because
+    /// the habit is wider than any one editor: Ctrl+= and Ctrl+- size the text in browsers, in
+    /// Photoshop and here, while IDEA puts its font keys on Alt+Shift+. and Alt+Shift+,. A borrowed
+    /// map may move a command's own key, but taking one of these away would cost a person a reflex
+    /// they never chose.
+    pub fn also_key(self) -> Option<KeyboardShortcut> {
+        match self {
+            Cmd::ZoomIn => key(CTRL, Key::Equals),
+            Cmd::ZoomOut => key(CTRL, Key::Minus),
+            _ => None,
+        }
+    }
+
     /// Editing keys the text view handles itself; they are listed but cannot be rebound.
     pub fn fixed_key(self) -> bool {
         matches!(
@@ -1075,7 +1089,12 @@ impl Keymap {
             .filter(|c| !c.fixed_key())
             .filter_map(|c| Some((c, self.get(c)?)))
             .collect();
-        let n = |m: Modifiers| m.shift as u8 + m.alt as u8 + (m.ctrl || m.command) as u8;
+        // Count each modifier axis on its own rather than Ctrl-or-Command as one. egui answers a
+        // chord that names only Command when the press also carried Control, but not the other way
+        // round, so the chord naming both is the more specific of the pair and must be tried first
+        // or the plain one steals it. The IntelliJ keys on macOS put two commands on exactly that
+        // pair: select-all-occurrences on Command-Control-G and add-next-occurrence on Control-G.
+        let n = |m: Modifiers| m.shift as u8 + m.alt as u8 + m.ctrl as u8 + m.command as u8;
         v.sort_by_key(|(_, k)| std::cmp::Reverse(n(k.modifiers)));
         v
     }
@@ -1147,14 +1166,15 @@ pub(crate) fn capture_modifiers(m: Modifiers) -> Modifiers {
 }
 
 /// Serialised binding: "ctrl+shift+F" style, as egui names keys. "ctrl" is the command key
-/// (Ctrl, or Cmd on a Mac); "rawctrl" is the Control key itself (Ctrl+Tab).
+/// (Ctrl, or Cmd on a Mac); "rawctrl" is the Control key itself (Ctrl+Tab), and both appear on a
+/// chord that holds the two, which is how Cmd+Ctrl+G on a Mac comes back.
 pub fn key_to_string(k: Option<KeyboardShortcut>) -> String {
     let Some(k) = k else { return "none".into() };
     let m = k.modifiers;
     let mut s = String::new();
     for (on, name) in [
         (m.command, "ctrl+"),
-        (m.ctrl && !m.command, "rawctrl+"),
+        (m.ctrl, "rawctrl+"),
         (m.alt, "alt+"),
         (m.shift, "shift+"),
     ] {
@@ -1207,6 +1227,16 @@ pub struct ShortcutsUi {
     pub capturing: Option<Cmd>,
     pub filter: String,
     pub conflict: Option<String>,
+    /// What switching a keymap did, cleared when the window closes.
+    pub keymap_note: Option<String>,
+    /// Why a keymap file was not used, worded from the problems the file layer returned.
+    pub keymap_error: Option<String>,
+    /// The keymap files on disk, with the label each one asked for. Rescanned while the window is
+    /// open, because a person may drop a file in from a terminal, and a folder read every frame is
+    /// not something a window should do.
+    pub keymap_files: Vec<(String, String)>,
+    /// When the files were last read, in the clock the window draws on.
+    pub keymap_files_at: f64,
 }
 
 /// Keys that are not commands, for the shortcuts window.
@@ -1227,6 +1257,72 @@ const OTHER_KEYS: &[(&str, &str)] = &[
     ("Esc", "Back to one cursor"),
     ("Up / Down in the find field", "Search history"),
 ];
+
+/// Why a borrowed keymap leaves one of its product's own actions unbound, in the words the
+/// shortcuts window prints next to it. The action keeps the name the other product gives it; the
+/// reason is ours.
+fn keymap_why(why: &str) -> &'static str {
+    match why {
+        "fixed" => tr("The keys of this action cannot be changed"),
+        "taken" => tr("A mouse or typing gesture already holds this key"),
+        "gesture" => tr("This is a gesture, not a key chord"),
+        "same" => tr("Verilume puts these keys to another use"),
+        _ => tr("Verilume has no command for this action"),
+    }
+}
+
+/// Why a line of an imported keymap was not taken. The file says a command and a key; the keymap
+/// says which of the two Verilume cannot use, and the window has to say it back in the same words
+/// each time, because a person reads the list to find the one line to fix.
+fn keymap_refusal(why: &str) -> &'static str {
+    match why {
+        "none" => tr("is not a command Verilume has"),
+        "fixed" => tr("has keys that cannot be changed"),
+        "taken" => tr("wants a key another command already answers"),
+        _ => tr("does not name a key"),
+    }
+}
+
+/// The lines a keymap file asked for that this editor would not take, one under the other.
+fn keymap_refusals(rejected: &[(String, &'static str)]) -> String {
+    let mut out = tr("These lines of the file were refused:").to_string();
+    for (cmd, why) in rejected {
+        out.push_str(&format!("\n{cmd} — {}", keymap_refusal(why)));
+    }
+    out
+}
+
+/// What is wrong with a keymap file, one line per problem. A hand-written file usually has one
+/// mistake, and the person needs the sentence rather than a dialog that says it failed.
+fn keymap_problems(problems: &[super::keymap_file::Problem]) -> String {
+    use super::keymap_file::Problem as P;
+    let mut out = String::new();
+    for p in problems {
+        let said = match p {
+            P::Json(e) => trf(
+                "It is not a keymap file: {error}.",
+                &[("error", e.as_str())],
+            ),
+            P::NoName => tr("It does not say what the keymap is called.").to_string(),
+            P::UnknownParent(parent) => trf(
+                "It asks to build on “{name}”, which is not a keymap Verilume has.",
+                &[("name", parent.as_str())],
+            ),
+            P::Twice(cmd) => trf("“{cmd}” is given twice.", &[("cmd", cmd.as_str())]),
+            P::UnknownCmd(cmd) => trf("“{cmd}” is not a command.", &[("cmd", cmd.as_str())]),
+            P::Unreadable(cmd, chord) => trf(
+                "“{chord}”, said of “{cmd}”, is not a key.",
+                &[("chord", chord.as_str()), ("cmd", cmd.as_str())],
+            ),
+            P::Empty => tr("It changes no keys.").to_string(),
+        };
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&said);
+    }
+    out
+}
 
 /// True if every word of `query` occurs in `text` (case-insensitive).
 fn matches(query: &str, text: &str) -> bool {
@@ -1797,7 +1893,8 @@ impl VerilumeApp {
         match cmd {
             Cmd::Undo => d.is_some_and(|d| !d.undo.is_empty()),
             Cmd::CloseFolder => self.folder.root.is_some(),
-            // The batch a run wrote can be put back until it is put back, whenever the person notices.
+            // The batch a run wrote can be put back until it is put back, whenever the person
+            // notices.
             Cmd::UndoRename => !self.ren.last.is_empty(),
             Cmd::NavBack => !self.nav.back.is_empty(),
             Cmd::ReopenClosedTab => !self.closed.is_empty(),
@@ -1835,8 +1932,8 @@ impl VerilumeApp {
             }
             Cmd::Unfold | Cmd::UnfoldAll => d.is_some_and(|d| !d.view.folds.is_empty()),
             Cmd::CheckRows => d.is_some_and(|d| d.table),
-            // The preview is for a file written in Markdown. Once it is on the row stays live whatever
-            // the file turned out to be: a view the person cannot leave is a trap.
+            // The preview is for a file written in Markdown. Once it is on the row stays live
+            // whatever the file turned out to be: a view the person cannot leave is a trap.
             Cmd::MarkdownPreview | Cmd::MarkdownSplit => d.is_some_and(|d| {
                 d.is_ready()
                     && (super::md_panel::is_markdown(d)
@@ -1848,8 +1945,8 @@ impl VerilumeApp {
             | Cmd::ExportBookmarks
             | Cmd::CopyBookmarkLines
             | Cmd::ExtractBookmarkLines => d.is_some_and(|d| !d.bookmarks.is_empty()),
-            // Cutting lines wants a file that takes the cut; the mark itself is put on a read-only log
-            // too, which is what the reading of one is for.
+            // Cutting lines wants a file that takes the cut; the mark itself is put on a read-only
+            // log too, which is what the reading of one is for.
             Cmd::DeleteBookmarkLines | Cmd::DeleteUnbookmarkedLines => {
                 d.is_some_and(|d| d.editable() && !d.bookmarks.is_empty())
             }
@@ -1858,8 +1955,8 @@ impl VerilumeApp {
                 d.is_some_and(|d| d.is_ready() && super::case_window::origin(d).is_some())
             }
             // A completion can only be written back into a file that takes edits. Whether the caret
-            // actually stands in a word is found when the key is pressed, which says so when it does
-            // not — a menu row that greyed out with every letter would only flicker.
+            // actually stands in a word is found when the key is pressed, which says so when it
+            // does not — a menu row that greyed out with every letter would only flicker.
             Cmd::Text(_) | Cmd::ToggleComment | Cmd::Complete | Cmd::InsertTime => {
                 d.is_some_and(|d| d.editable())
             }
@@ -1878,8 +1975,8 @@ impl VerilumeApp {
                         .count()
                         >= 2
             }
-            // Stopping a recording is always within reach; starting one wants a file to change, and a
-            // play already in progress holds the document.
+            // Stopping a recording is always within reach; starting one wants a file to change, and
+            // a play already in progress holds the document.
             Cmd::MacroRecord => {
                 self.macro_ui.on
                     || (!self.macro_ui.playing() && d.is_some_and(|d| d.is_ready() && !d.read_only))
@@ -1930,10 +2027,17 @@ impl VerilumeApp {
                 continue;
             }
             let hit = ctx.input_mut(|i| {
-                i.consume_shortcut(&k)
-                    || (cmd == Cmd::ZoomIn
-                        && k == Cmd::ZoomIn.default_key().unwrap()
-                        && i.consume_shortcut(&KeyboardShortcut::new(CTRL, Key::Plus)))
+                let mut also = i.consume_shortcut(&k);
+                // A key the command answers beyond its keymap chord, which is how Ctrl+= still
+                // sizes the text after a borrowed map moves Zoom in to IDEA's own key.
+                if !also {
+                    if let Some(a) = cmd.also_key().filter(|a| *a != k) {
+                        also = i.consume_shortcut(&a);
+                    }
+                }
+                also || (cmd == Cmd::ZoomIn
+                    && k == Cmd::ZoomIn.default_key().unwrap()
+                    && i.consume_shortcut(&KeyboardShortcut::new(CTRL, Key::Plus)))
             });
             if hit {
                 self.run(ctx, cmd);
@@ -2580,9 +2684,65 @@ impl VerilumeApp {
         }
         let mut open = true;
         let mut reset_all = false;
+        // The keymap a person can switch to, read off the bindings rather than stored: a binding
+        // changed by hand is shown as custom, because the borrowed set it came from is no longer
+        // true.
+        let shown = super::keymaps::matching(&self.keymap)
+            .map(|p| p.id)
+            .unwrap_or("custom");
+        let mut picked = shown.to_string();
+        // A once-a-second look at the folder, so a file dropped in from a terminal appears without
+        // the window reading the disk on every frame it draws.
+        let now = ctx.input(|i| i.time);
+        if now - self.shortcuts_ui.keymap_files_at > 1.0 {
+            self.shortcuts_ui.keymap_files = super::keymap_file::labels();
+            self.shortcuts_ui.keymap_files_at = now;
+        }
+        let mut import = false;
+        let mut export = false;
         egui::Window::new(tr("Keyboard shortcuts")).open(&mut open).default_size([560.0, 520.0]).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.shortcuts_ui.filter).hint_text(tr("Filter")).desired_width(200.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.shortcuts_ui.filter)
+                        .hint_text(tr("Filter"))
+                        .desired_width(160.0),
+                );
+                ui.label(tr("Keymap"));
+                egui::ComboBox::from_id_salt("keymap")
+                    .selected_text(if shown == "custom" {
+                        tr("Custom")
+                    } else {
+                        super::keymaps::profile(&picked).name
+                    })
+                    .show_ui(ui, |ui| {
+                        for p in super::keymaps::PROFILES {
+                            ui.selectable_value(&mut picked, p.id.to_string(), p.name);
+                        }
+                        if !self.shortcuts_ui.keymap_files.is_empty() {
+                            ui.separator();
+                        }
+                        for (path, name) in self.shortcuts_ui.keymap_files.iter() {
+                            ui.selectable_value(&mut picked, path.clone(), name);
+                        }
+                    });
+                if ui
+                    .button(tr("Import…"))
+                    .on_hover_text(tr(
+                        "Use a keymap file, and keep it in Verilume's keymaps folder",
+                    ))
+                    .clicked()
+                {
+                    import = true;
+                }
+                if ui
+                    .button(tr("Export…"))
+                    .on_hover_text(tr(
+                        "Write the keys this editor answers right now as a file",
+                    ))
+                    .clicked()
+                {
+                    export = true;
+                }
                 if ui.button(tr("Reset all")).clicked() {
                     reset_all = true;
                 }
@@ -2590,6 +2750,12 @@ impl VerilumeApp {
             ui.weak(tr("Click a shortcut, then press the new keys (Esc cancels). Editing keys of the text are fixed."));
             if let Some(c) = &self.shortcuts_ui.conflict {
                 ui.colored_label(super::theme::warn_text(ui), c);
+            }
+            if let Some(e) = &self.shortcuts_ui.keymap_error {
+                ui.colored_label(super::theme::warn_text(ui), e);
+            }
+            if let Some(n) = &self.shortcuts_ui.keymap_note {
+                ui.colored_label(super::theme::ok_text(ui), n);
             }
             ui.separator();
             egui::ScrollArea::vertical().show(ui, |ui| {
@@ -2604,7 +2770,35 @@ impl VerilumeApp {
                         } else {
                             let capturing = self.shortcuts_ui.capturing == Some(c);
                             let text = if capturing { tr("press keys…").to_string() } else { current };
-                            if ui.add(egui::Button::new(egui::RichText::new(text).monospace()).selected(capturing)).clicked() {
+                            let mut row = ui.add(
+                                egui::Button::new(egui::RichText::new(text).monospace())
+                                    .selected(capturing),
+                            );
+                            let borrowed = super::keymaps::matching(&self.keymap)
+                                .and_then(|p| p.binds.iter().find(|b| b.cmd == c.id()));
+                            let tip = match borrowed {
+                                // A borrowed keymap is worth reading at the key it came from, which
+                                // is the name a person searches for in the other editor's own docs.
+                                Some(b) if !b.idea.is_empty() => Some(format!(
+                                    "{} “{}”",
+                                    tr("In IntelliJ IDEA this is"),
+                                    b.idea
+                                )),
+                                // A line with no action to name is one Verilume moved rather than
+                                // borrowed, and the old chord is the thing a switcher is looking
+                                // for.
+                                Some(_) => c.default_key().map(|k| {
+                                    trf(
+                                        "Verilume moved this off {key}.",
+                                        &[("key", &key_text(k))],
+                                    )
+                                }),
+                                None => None,
+                            };
+                            if let Some(tip) = tip {
+                                row = row.on_hover_text(tip);
+                            }
+                            if row.clicked() {
                                 self.shortcuts_ui.capturing = Some(c);
                                 self.macro_ui.binding = None;
                             }
@@ -2648,18 +2842,172 @@ impl VerilumeApp {
                         ui.label("");
                         ui.end_row();
                     }
+                    // The other half of a borrowed keymap: the actions the product it comes from
+                    // puts on a key and Verilume has no answer to, named instead of left to be
+                    // discovered.
+                    if let Some(p) = super::keymaps::matching(&self.keymap) {
+                        if !p.skips.is_empty() {
+                            ui.separator();
+                            egui::CollapsingHeader::new(tr("Keys this editor does not have"))
+                                .show(ui, |ui| {
+                                    for s in p.skips {
+                                        ui.label(format!("{} — {}", s.action, keymap_why(s.why)));
+                                    }
+                                });
+                        }
+                    }
                 });
             });
         });
         if reset_all {
+            self.shortcuts_ui.keymap_error = None;
             self.keymap.changed.clear();
             self.keymap.macros.clear();
             self.macro_ui.binding = None;
             self.shortcuts_ui.conflict = None;
+            self.shortcuts_ui.keymap_note = None;
             self.persist_state();
+        }
+        if picked != shown {
+            let file = std::path::Path::new(&picked);
+            let is_file = file
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+            if is_file {
+                match super::keymap_file::read_file(file) {
+                    Ok(doc) => self.use_keymap(&doc),
+                    Err(problems) => {
+                        self.shortcuts_ui.keymap_note = None;
+                        self.shortcuts_ui.keymap_error = Some(keymap_problems(&problems));
+                    }
+                }
+            } else {
+                let p = super::keymaps::profile(&picked);
+                let (map, rep) = super::keymaps::apply(&self.keymap, p);
+                let bound = rep.mapped.to_string();
+                let lost = rep.displaced.len().to_string();
+                let said = p.skips.len().to_string();
+                let note = if p.binds.is_empty() {
+                    tr("Verilume's own keys are back.").to_string()
+                } else {
+                    trf(
+                    "{name}: {bound} keys bound, {lost} Verilume shortcuts lost their key, {unmapped} actions of {name} have no Verilume command.",
+                    &[
+                        ("name", p.name),
+                        ("bound", &bound),
+                        ("lost", &lost),
+                        ("unmapped", &said),
+                    ],
+                )
+                };
+                self.keymap = map;
+                self.shortcuts_ui.capturing = None;
+                self.shortcuts_ui.conflict = None;
+                self.shortcuts_ui.keymap_error = None;
+                self.shortcuts_ui.keymap_note = Some(note);
+                self.persist_state();
+            }
+        }
+        if import {
+            self.import_keymap();
+        }
+        if export {
+            self.export_keymap();
         }
         if !open {
             self.shortcuts_ui = ShortcutsUi::default();
+        }
+    }
+    /// Answer the keys of a keymap file. The file's own parent line is what the rest of the map
+    /// comes from, so switching from one borrowed set to another cannot leave a command holding a
+    /// key neither of them asked for.
+    pub(crate) fn use_keymap(&mut self, doc: &super::keymap_file::Doc) {
+        let (map, rep) =
+            super::keymap_file::apply_file(&self.keymap, doc, cfg!(target_os = "macos"));
+        let bound = rep.mapped.to_string();
+        let lost = rep.displaced.len().to_string();
+        self.keymap = map;
+        self.shortcuts_ui.capturing = None;
+        self.shortcuts_ui.conflict = None;
+        self.shortcuts_ui.keymap_error =
+            (!rep.rejected.is_empty()).then(|| keymap_refusals(&rep.rejected));
+        self.shortcuts_ui.keymap_note = Some(trf(
+            "{name}: {bound} keys bound, {lost} Verilume shortcuts lost their key.",
+            &[
+                ("name", doc.name.as_str()),
+                ("bound", &bound),
+                ("lost", &lost),
+            ],
+        ));
+        self.persist_state();
+    }
+
+    /// Import a keymap a person was given: check it, keep a copy where Verilume looks for them, and
+    /// answer its keys. A file that fails to read is reported and left alone — the editor keeps the
+    /// keys it had, because half a keymap is worse than the one already in use.
+    fn import_keymap(&mut self) {
+        let Some(path) = super::native_dialog::file()
+            .set_title(tr("Import a keymap"))
+            .add_filter("Verilume keymap", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let doc = match super::keymap_file::read_file(&path) {
+            Ok(d) => d,
+            Err(problems) => {
+                self.shortcuts_ui.keymap_note = None;
+                self.shortcuts_ui.keymap_error = Some(keymap_problems(&problems));
+                return;
+            }
+        };
+        let kept = super::keymap_file::write(&doc).is_some();
+        // The folder holds a new file, so the list is read again on the next frame.
+        self.shortcuts_ui.keymap_files_at = 0.0;
+        self.use_keymap(&doc);
+        if !kept {
+            self.shortcuts_ui.keymap_error = Some(tr(
+                "The keys are in use, but the copy could not be kept in Verilume's keymaps folder.",
+            ).to_string());
+        }
+    }
+
+    /// Export the keys this editor answers right now, as the same format a file is imported from,
+    /// so a person's own changes travel between machines and to another person.
+    fn export_keymap(&mut self) {
+        let name = super::keymaps::matching(&self.keymap)
+            .map(|p| p.name)
+            .unwrap_or_else(|| tr("Custom"));
+        let doc = super::keymap_file::Doc::current(name, &self.keymap, cfg!(target_os = "macos"));
+        if doc.keys.is_empty() {
+            self.shortcuts_ui.keymap_note = None;
+            self.shortcuts_ui.keymap_error = Some(
+                tr("Nothing to write: these are already the keys of Verilume itself.").to_string(),
+            );
+            return;
+        }
+        let Some(path) = super::native_dialog::file()
+            .set_title(tr("Export the keymap"))
+            .set_file_name(format!("{}.json", super::keymap_file::slug(name)))
+            .add_filter("Verilume keymap", &["json"])
+            .save_file()
+        else {
+            return;
+        };
+        match std::fs::write(&path, doc.text()) {
+            Ok(()) => self.notify(
+                trf(
+                    "The keymap was written to {file}.",
+                    &[("file", &path.display().to_string())],
+                ),
+                Some(path),
+            ),
+            Err(e) => {
+                self.shortcuts_ui.keymap_error = Some(trf(
+                    "The keymap could not be written: {error}.",
+                    &[("error", &e.to_string())],
+                ));
+            }
         }
     }
 }
@@ -2736,6 +3084,29 @@ mod tests {
             }
         }
         assert_eq!(key_from_string("none"), Some(None));
+    }
+
+    #[test]
+    fn a_command_and_control_chord_keeps_both_keys() {
+        // IDEA puts two macOS actions on Cmd+Ctrl plus a letter, and the window will record that
+        // chord. Written back as plain Cmd, the session file would quietly reload a different
+        // binding than the one shown on screen.
+        let k = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::CTRL, egui::Key::G);
+        let text = key_to_string(Some(k));
+        assert_eq!(text, "ctrl+rawctrl+G", "{text}");
+        assert_eq!(key_from_string(&text), Some(Some(k)), "{text}");
+        // The chords that were already writable are written the same way as before.
+        assert_eq!(
+            key_to_string(Some(KeyboardShortcut::new(
+                Modifiers::COMMAND,
+                egui::Key::G
+            ))),
+            "ctrl+G"
+        );
+        assert_eq!(
+            key_to_string(Some(KeyboardShortcut::new(Modifiers::CTRL, egui::Key::G))),
+            "rawctrl+G"
+        );
     }
 
     #[test]

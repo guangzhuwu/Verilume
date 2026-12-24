@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, TouchPhase};
 
+use crate::app::commands::Cmd;
 use crate::app::document::{Banner, Document};
 use crate::app::folder_tree::{Order, Sort};
 use crate::app::match_values::{SendTo, ValuesTo};
@@ -33,6 +34,20 @@ pub enum Step {
 }
 
 const NONE: Modifiers = Modifiers::NONE;
+// A step that presses the primary modifier has to press the one this platform reports, because
+// egui-winit does not report the two the same way: a Command key on macOS arrives as `command`
+// and `mac_cmd` with `ctrl` left out, and a Control elsewhere arrives as `ctrl` and `command`.
+// Setting both, as these consts once did, synthesises Control+Command on macOS, which answers a
+// `rawctrl+` chord the step never meant and steals the plain-key commands that sit under it.
+#[cfg(target_os = "macos")]
+const CTRL: Modifiers = Modifiers {
+    alt: false,
+    ctrl: false,
+    shift: false,
+    mac_cmd: true,
+    command: true,
+};
+#[cfg(not(target_os = "macos"))]
 const CTRL: Modifiers = Modifiers {
     alt: false,
     ctrl: true,
@@ -41,19 +56,10 @@ const CTRL: Modifiers = Modifiers {
     command: true,
 };
 const CTRL_SHIFT: Modifiers = Modifiers {
-    alt: false,
-    ctrl: true,
     shift: true,
-    mac_cmd: false,
-    command: true,
+    ..CTRL
 };
-const CTRL_ALT: Modifiers = Modifiers {
-    alt: true,
-    ctrl: true,
-    shift: false,
-    mac_cmd: false,
-    command: true,
-};
+const CTRL_ALT: Modifiers = Modifiers { alt: true, ..CTRL };
 const SHIFT: Modifiers = Modifiers::SHIFT;
 const ALT: Modifiers = Modifiers::ALT;
 /// The log of the investigation case steps.
@@ -653,6 +659,22 @@ impl Ctx {
             ],
             m,
         );
+    }
+    /// The keys a command answers in the keymap the app is using, falling back to the command's own
+    /// default when the map gives it none.
+    fn chord(&self, app: &VerilumeApp, cmd: Cmd) -> Option<(Key, Modifiers)> {
+        app.keymap
+            .get(cmd)
+            .or_else(|| cmd.default_key())
+            .map(|k| (k.logical_key, k.modifiers))
+    }
+    /// Presses whatever keys `cmd` answers now. A step that tests what a command does takes this
+    /// rather than a chord it wrote down: the shipped keymap borrows IntelliJ's keys, and a person
+    /// can import their own, so a hardcoded chord tests an editor they are not sitting in.
+    fn press(&mut self, app: &VerilumeApp, cmd: Cmd) {
+        if let Some((k, m)) = self.chord(app, cmd) {
+            self.key(k, m);
+        }
     }
     fn typed(&mut self, s: &str) {
         for ch in s.chars() {
@@ -3057,10 +3079,11 @@ impl SelfTest {
             }),
         );
         s(
-            "search: F3 next, Shift+F3 previous (wraps)",
+            "search: find next, find previous (wraps)",
             Box::new(|app, c| {
+                use crate::app::commands::Cmd;
                 if c.first() {
-                    c.key(Key::F3, NONE);
+                    c.press(app, Cmd::FindNext);
                     c.mark = 0;
                     return Step::Wait;
                 }
@@ -3068,18 +3091,18 @@ impl SelfTest {
                 if c.mark == 0 {
                     if sel == (59, 62) {
                         c.mark = 1;
-                        c.key(Key::F3, NONE);
+                        c.press(app, Cmd::FindNext);
                     }
                     return Step::Wait;
                 }
                 if c.mark == 1 {
                     if sel == (51, 54) {
                         c.mark = 2;
-                        c.key(Key::F3, SHIFT);
+                        c.press(app, Cmd::FindPrev);
                     }
                     return Step::Wait;
                 }
-                check(sel == (59, 62), format!("shift+F3 selection {sel:?}"))
+                check(sel == (59, 62), format!("find previous selection {sel:?}"))
             }),
         );
         s(
@@ -3330,7 +3353,7 @@ impl SelfTest {
                 if c.first() {
                     let p = pos(app, 0, 0.0);
                     c.click(p, NONE);
-                    c.key(Key::F3, NONE);
+                    c.press(app, Cmd::FindNext);
                     c.mark_now();
                     return Step::Wait;
                 }
@@ -3357,7 +3380,7 @@ impl SelfTest {
                     };
                 }
                 match i {
-                    0 => c.key(Key::F3, NONE),
+                    0 => c.press(app, Cmd::FindNext),
                     // Nothing selected: no number.
                     1 => {
                         let p = pos(app, 0, 0.0);
@@ -3370,7 +3393,7 @@ impl SelfTest {
                             cnt.cancel.cancel();
                         }
                     }
-                    3 => c.key(Key::F3, NONE),
+                    3 => c.press(app, Cmd::FindNext),
                     _ => {
                         c.mark = 0;
                         return check(
@@ -3508,10 +3531,10 @@ impl SelfTest {
             }),
         );
         s(
-            "command palette (Ctrl+Shift+P) runs a command",
+            "the command palette runs a command",
             Box::new(|app, c| {
                 if c.first() {
-                    c.key(Key::P, CTRL_SHIFT);
+                    c.press(app, Cmd::Palette);
                     c.push(vec![], NONE);
                     c.typed("word wrap");
                     c.key(Key::Enter, NONE);
@@ -4688,10 +4711,10 @@ impl SelfTest {
             }),
         );
         s(
-            "go to line (Ctrl+G) and byte offset (Ctrl+Shift+G)",
+            "go to line and byte offset",
             Box::new(|app, c| {
                 if c.first() {
-                    c.key(Key::G, CTRL);
+                    c.press(app, Cmd::GotoLine);
                     c.push(vec![], NONE);
                     c.typed("3");
                     c.key(Key::Enter, NONE);
@@ -4702,7 +4725,7 @@ impl SelfTest {
                     if caret != 35 {
                         return Step::Fail(format!("goto line 3 caret {caret}"));
                     }
-                    c.key(Key::G, CTRL_SHIFT);
+                    c.press(app, Cmd::GotoOffset);
                     c.push(vec![], NONE);
                     c.typed("0x10");
                     c.key(Key::Enter, NONE);
@@ -4863,7 +4886,7 @@ impl SelfTest {
             Box::new(|app, c| {
                 if c.first() {
                     c.typed("Y");
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     return Step::Wait;
                 }
                 if c.frames == 2 {
@@ -5052,17 +5075,17 @@ impl SelfTest {
             }),
         );
         s(
-            "bookmarks: Ctrl+F2 toggles, F2 / Shift+F2 navigate",
+            "bookmarks: toggle, then next and previous navigate",
             Box::new(|app, c| {
                 if c.first() {
                     let p1 = pos(app, 1, 3.0);
                     let p3 = pos(app, 3, 3.0);
                     c.click(p1, NONE);
-                    c.key(Key::F2, CTRL);
+                    c.press(app, Cmd::ToggleBookmark);
                     c.click(p3, NONE);
-                    c.key(Key::F2, CTRL);
+                    c.press(app, Cmd::ToggleBookmark);
                     c.key(Key::Home, CTRL);
-                    c.key(Key::F2, NONE);
+                    c.press(app, Cmd::NextBookmark);
                     return Step::Wait;
                 }
                 if c.frames == 2 {
@@ -5073,14 +5096,14 @@ impl SelfTest {
                             d.bookmarks, d.view.caret
                         ));
                     }
-                    c.key(Key::F2, NONE);
+                    c.press(app, Cmd::NextBookmark);
                     return Step::Wait;
                 }
                 if c.frames == 3 {
                     if doc(app).view.caret != 51 {
                         return Step::Fail(format!("F2 caret {}", doc(app).view.caret));
                     }
-                    c.key(Key::F2, SHIFT);
+                    c.press(app, Cmd::PrevBookmark);
                     return Step::Wait;
                 }
                 if c.frames == 4 {
@@ -7410,7 +7433,7 @@ impl SelfTest {
             }),
         );
         s(
-            "go to symbol (Ctrl+R): the file's functions and classes, a few letters go to one",
+            "go to symbol: the file's functions and classes, a few letters go to one",
             Box::new(|app, c| {
                 let line_of = |s: &str| {
                     SETTINGS_PY[..SETTINGS_PY.find(s).unwrap()]
@@ -7426,7 +7449,7 @@ impl SelfTest {
                             return Step::Wait;
                         }
                         doc(app).set_caret(0, false);
-                        c.key(Key::R, CTRL);
+                        c.press(app, Cmd::GotoSymbol);
                         c.mark = 1;
                         Step::Wait
                     }
@@ -7492,7 +7515,7 @@ impl SelfTest {
                         if !wait_ready(app) {
                             return Step::Wait;
                         }
-                        c.key(Key::R, CTRL);
+                        c.press(app, Cmd::GotoSymbol);
                         c.mark = 1;
                         Step::Wait
                     }
@@ -9708,7 +9731,7 @@ impl SelfTest {
                     }
                     c.mark = 2;
                     app.search.query.pattern = "Bukhara".into();
-                    c.key(Key::F3, NONE);
+                    c.press(app, Cmd::FindNext);
                     c.push(vec![], NONE);
                     return Step::Wait;
                 }
@@ -10589,7 +10612,7 @@ impl SelfTest {
         );
         s("open levels.log", open_step("levels.log"));
         s(
-            "log level bar: ERROR lines in the filter, F8 / Shift+F8",
+            "log level bar: ERROR lines in the filter, next and previous",
             Box::new(|app, c| {
                 use verilume::loglevel::{Level, Levels};
                 let line = |n: usize| {
@@ -10622,10 +10645,11 @@ impl SelfTest {
                     drop(g);
                     c.mark = 1;
                     doc(app).set_caret(0, false);
-                    c.key(Key::F8, NONE);
+                    c.press(app, Cmd::NextLevel);
                     return Step::Wait;
                 }
-                // F8 from the top: ERROR, then [error], then around to ERROR; Shift+F8 back to [error].
+                // From the top: ERROR, then [error], then around to ERROR; previous back to
+                // [error].
                 let want = [
                     (1, line(3) + 20, line(3) + 25),
                     (2, line(5) + 20, line(5) + 27),
@@ -10654,7 +10678,11 @@ impl SelfTest {
                     );
                 }
                 c.mark += 1;
-                c.key(Key::F8, if c.mark == 4 { SHIFT } else { NONE });
+                if c.mark == 4 {
+                    c.press(app, Cmd::PrevLevel);
+                } else {
+                    c.press(app, Cmd::NextLevel);
+                }
                 Step::Wait
             }),
         );
@@ -10694,7 +10722,7 @@ impl SelfTest {
             }),
         );
         s(
-            "back and forward: Alt+Left returns from an F8 jump, Alt+Right goes again",
+            "back and forward: back returns from a jump, forward goes again",
             Box::new(|app, c| {
                 if c.first() {
                     doc(app).set_caret(0, false);
@@ -10702,10 +10730,10 @@ impl SelfTest {
                 }
                 let caret = doc(app).view.caret;
                 let line = doc(app).buf.line_of(caret).0;
-                let (want, next_key) = match c.mark {
-                    0 => (None, Some((Key::F8, NONE))),
-                    1 => (Some(line == 3), Some((Key::ArrowLeft, ALT))),
-                    2 => (Some(caret == 0), Some((Key::ArrowRight, ALT))),
+                let (want, next_cmd) = match c.mark {
+                    0 => (None, Some(Cmd::NextLevel)),
+                    1 => (Some(line == 3), Some(Cmd::NavBack)),
+                    2 => (Some(caret == 0), Some(Cmd::NavForward)),
                     _ => (Some(line == 3), None),
                 };
                 match want {
@@ -10716,14 +10744,16 @@ impl SelfTest {
                             Step::Wait
                         }
                     }
-                    Some(true) if next_key.is_none() => {
+                    Some(true) if next_cmd.is_none() => {
                         c.mark = 0;
                         return Step::Next;
                     }
                     _ => {}
                 }
-                let (k, m) = next_key.expect("a key");
-                c.key(k, m);
+                let Some(cmd) = next_cmd else {
+                    return Step::Fail("a stage with no key to press".into());
+                };
+                c.press(app, cmd);
                 c.mark += 1;
                 Step::Wait
             }),
@@ -11561,7 +11591,7 @@ impl SelfTest {
                             .unwrap_or_default()
                             .to_string_lossy()
                             .into_owned()];
-                        c.key(Key::W, CTRL);
+                        c.press(app, Cmd::CloseTab);
                         c.mark = 2;
                         Step::Wait
                     }
@@ -11617,7 +11647,7 @@ r-2
                         )));
                     }
                     c.copied = vec![d.path.clone().unwrap_or_default().to_string_lossy().into_owned()];
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     None
                 };
                 let gone = |c: &Ctx| !PathBuf::from(&c.copied[0]).exists();
@@ -11826,7 +11856,7 @@ r-2
                         return Step::Fail(format!("{temp:?} missing"));
                     }
                     c.copied = vec![temp.to_string_lossy().into_owned()];
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     return Step::Wait;
                 }
                 let temp = PathBuf::from(&c.copied[0]);
@@ -13912,14 +13942,14 @@ r-2
             }),
         );
         s(
-            "go to file (Ctrl+P): a few letters of a name in the folder open it, at :line",
+            "go to file: a few letters of a name in the folder open it, at :line",
             Box::new(|app, c| {
                 let tree = c.file("tree");
                 let late = c.waited() > Duration::from_secs(5);
                 match c.mark {
                     0 => {
                         app.open_folder(tree.clone());
-                        c.key(Key::P, CTRL);
+                        c.press(app, Cmd::GotoFile);
                         c.mark = 1;
                         Step::Wait
                     }
@@ -15290,7 +15320,7 @@ r-2
                     if !ok {
                         return Step::Fail(format!("text {t:?}"));
                     }
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     c.mark = 1;
                     return Step::Wait;
                 }
@@ -15321,7 +15351,7 @@ r-2
                     if t != "id,name\n1,Ann; the first\n2,Bob\n3,Dan\n" || !table {
                         return Step::Fail(format!("table {table}, text {t:?}"));
                     }
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     c.mark = 1;
                     return Step::Wait;
                 }
@@ -15949,12 +15979,12 @@ r-2
         );
         s("open multi.txt", open_step("multi.txt"));
         s(
-            "Ctrl+D: the word, then its next occurrences as cursors; typing changes all",
+            "add next occurrence: the word, then its next occurrences as cursors; typing changes all",
             Box::new(|app, c| {
                 if c.first() {
                     let p = pos(app, 0, 1.0);
                     c.click(p, NONE);
-                    c.key(Key::D, CTRL);
+                    c.press(app, Cmd::AddNextOccurrence);
                     return Step::Wait;
                 }
                 let n = doc(app).view.extra.len();
@@ -15966,7 +15996,7 @@ r-2
                             && doc(app).selection() != (1, 1) =>
                     {
                         c.mark += 1;
-                        c.key(Key::D, CTRL);
+                        c.press(app, Cmd::AddNextOccurrence);
                         Step::Wait
                     }
                     2 if doc(app).find_job.is_none() && n == 2 => {
@@ -16019,16 +16049,9 @@ r-2
             }),
         );
         s(
-            "Ctrl+Alt+Down, Alt+F3, Alt+Shift+I and Ctrl+click make cursors; typing changes all",
+            "Ctrl+Alt+Down, select-all-occurrences, split-into-lines and Ctrl+click make cursors; typing changes all",
             Box::new(|app, c| {
                 const BEFORE: &str = "bar x bar y bar\nfirs\nsecon\n";
-                const ALT_SHIFT: Modifiers = Modifiers {
-                    alt: true,
-                    ctrl: false,
-                    shift: true,
-                    mac_cmd: false,
-                    command: false,
-                };
                 if c.first() {
                     if text(app) != BEFORE {
                         return Step::Fail(format!("the text is {:?}", text(app)));
@@ -16049,12 +16072,12 @@ r-2
                         c.key(Key::Z, CTRL);
                         Step::Wait
                     }
-                    // Alt+F3 in "bar": every whole "bar" gets a cursor.
+                    // Every whole "bar" in the word at the caret gets a cursor.
                     1 if t == BEFORE && n == 0 => {
                         c.mark = 2;
                         let p = pos(app, 0, 1.0);
                         c.click(p, NONE);
-                        c.key(Key::F3, ALT);
+                        c.press(app, Cmd::SelectAllOccurrences);
                         Step::Wait
                     }
                     2 if idle && n == 2 => {
@@ -16071,11 +16094,11 @@ r-2
                         }
                         Step::Wait
                     }
-                    // Alt+Shift+I on the last two lines: a selection on each.
+                    // A caret on each line of the last two lines: a selection on each.
                     4 if t == BEFORE && n == 0 => {
                         c.mark = 5;
                         doc(app).select(16, 27);
-                        c.key(Key::I, ALT_SHIFT);
+                        c.press(app, Cmd::SplitIntoLines);
                         c.typed("!");
                         Step::Wait
                     }
@@ -16115,7 +16138,7 @@ r-2
         );
         s("open brackets.json", open_step("brackets.json"));
         s(
-            "the bracket pair at the caret is highlighted; Ctrl+] jumps between them",
+            "the bracket pair at the caret is highlighted; the jump key goes between them",
             Box::new(|app, c| {
                 use verilume::brackets::Pair;
                 let close = BRACKETS_JSON.trim_end().len() as u64 - 1;
@@ -16125,21 +16148,21 @@ r-2
                     if app.caret_pair() != Some(Pair::Brackets(0, close)) {
                         return Step::Fail(format!("pair {:?}", app.caret_pair()));
                     }
-                    c.key(Key::CloseBracket, CTRL);
+                    c.press(app, Cmd::MatchBracket);
                     return Step::Wait;
                 }
                 let caret = doc(app).view.caret;
                 match c.mark {
                     0 if caret == close => {
                         c.mark = 1;
-                        c.key(Key::CloseBracket, CTRL);
+                        c.press(app, Cmd::MatchBracket);
                         Step::Wait
                     }
                     1 if caret == 0 => {
                         // Inside "b": to the brace around it.
                         c.mark = 2;
                         doc(app).set_caret(inner + 3, false);
-                        c.key(Key::CloseBracket, CTRL);
+                        c.press(app, Cmd::MatchBracket);
                         Step::Wait
                     }
                     2 if caret == inner => {
@@ -16483,7 +16506,7 @@ r-2
                         .unwrap_or_default()
                         .to_string_lossy()
                         .into_owned()];
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     return Step::Wait;
                 }
                 let temp = PathBuf::from(&c.copied[0]);
@@ -16705,7 +16728,7 @@ r-2
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into_owned()];
-                c.key(Key::W, CTRL);
+                c.press(app, Cmd::CloseTab);
                 app.fields.open = false;
                 Step::Wait
             }),
@@ -16731,7 +16754,7 @@ r-2
                     if t != "level,msg,code\ninfo,ok,\nerror,bad x,7\n" {
                         return Step::Fail(format!("text {t:?}"));
                     }
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     c.mark = 1;
                     return Step::Wait;
                 }
@@ -16807,7 +16830,7 @@ r-2
                         if t != want {
                             return Step::Fail(format!("text {t:?}"));
                         }
-                        c.key(Key::W, CTRL);
+                        c.press(app, Cmd::CloseTab);
                         c.mark = 2;
                         Step::Wait
                     }
@@ -16966,7 +16989,7 @@ r-2
                         }
                         let len = doc(app).buf.len();
                         doc(app).select(0, len);
-                        c.key(Key::F2, CTRL);
+                        c.press(app, Cmd::ToggleBookmark);
                         c.mark = 1;
                         Step::Wait
                     }
@@ -17634,7 +17657,7 @@ r-2
                     if !t.starts_with("seconds,time,status,method,url,client,line\n4.250,2024-05-01 10:01:39,200,GET,/,10.0.0.0,100\n") {
                     return Step::Fail(format!("text {:?}", &t[..t.len().min(200)]));
                 }
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     c.mark = 1;
                     return Step::Wait;
                 }
@@ -17670,7 +17693,7 @@ r-2
                     if !t.starts_with("client,ident,user,time,method,url,protocol,status,bytes,referer,user_agent,request_time\n10.0.0.0,-,-,2024-05-01T10:00:00+05:00,GET,/,HTTP/1.1,200,100,-,curl/8.0,0.010\n") || t.lines().count() != 181 {
                     return Step::Fail(format!("text {:?}", &t[..t.len().min(300)]));
                 }
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     c.mark = 1;
                     return Step::Wait;
                 }
@@ -17876,7 +17899,7 @@ r-2
                     if t != "city,3,5,7,total\nTashkent,1,0,1,2\nBukhara,0,1,0,1\n" {
                         return Step::Fail(format!("text {t:?}"));
                     }
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     c.mark = 1;
                     return Step::Wait;
                 }
@@ -18140,7 +18163,7 @@ r-2
                         if t != "city,qty,country\nTashkent,3,UZ\nBukhara,5,UZ\nTashkent,7,UZ\n" {
                             return Step::Fail(format!("text {t:?}"));
                         }
-                        c.key(Key::W, CTRL);
+                        c.press(app, Cmd::CloseTab);
                         c.mark = 2;
                         Step::Wait
                     }
@@ -18220,7 +18243,7 @@ r-2
                 }
                 let table = d.table;
                 let t = text(app);
-                c.key(Key::W, CTRL);
+                c.press(app, Cmd::CloseTab);
                 check(
                     t == "city,qty\nTashkent,7\n" && table,
                     format!("text {t:?} table {table}"),
@@ -18228,7 +18251,7 @@ r-2
             }),
         );
         s(
-            "Ctrl+Tab goes back to the tab used before",
+            "the tab switcher goes back to the tab used before",
             Box::new(|app, c| {
                 if c.first() {
                     c.copied = vec![doc(app).id.to_string()];
@@ -18237,7 +18260,7 @@ r-2
                 }
                 if c.mark == 0 {
                     c.mark = 1;
-                    c.key(Key::Tab, CTRL);
+                    c.press(app, Cmd::NextTab);
                     return Step::Wait;
                 }
                 let want: u64 = c.copied[0].parse().unwrap_or(0);
@@ -18425,7 +18448,10 @@ r-2
                     return Step::Fail(e);
                 }
                 let text = std::fs::read_to_string(&file).unwrap_or_default();
-                if text.contains("tab=") || text.contains("recent=") {
+                if text
+                    .lines()
+                    .any(|l| l.starts_with("tab=") || l.starts_with("recent="))
+                {
                     return Step::Fail(format!("files leaked into the settings: {text}"));
                 }
                 app.settings.marks.retain(|m| m.query != q);
@@ -18445,6 +18471,86 @@ r-2
                 app.settings.saved.clear();
                 app.keymap.changed.clear();
                 check(ok, format!("settings file: {text}"))
+            }),
+        );
+        s(
+            "intellij keymap: every IDEA key reaches the command it names",
+            Box::new(|app, _c| {
+                use crate::app::commands::key_to_string;
+                use crate::app::keymaps::{apply, keys_of, matching, IDEA};
+                let saved = app.keymap.clone();
+                let (map, rep) = apply(&app.keymap, &IDEA);
+                app.keymap = map;
+                // The same table the dispatch loop reads, so a chord that the window would show but
+                // the keyboard never delivers fails here rather than on someone's machine.
+                let mut bound: std::collections::HashMap<String, String> =
+                    std::collections::HashMap::new();
+                for (cmd, k) in app.keymap.bound() {
+                    bound.insert(key_to_string(Some(k)), cmd.id());
+                }
+                let mut miss: Vec<String> = Vec::new();
+                for b in IDEA.binds {
+                    let Some(text) = keys_of(b) else { continue };
+                    if bound.get(text).map(String::as_str) != Some(b.cmd) {
+                        miss.push(format!("{} wants {text}", b.cmd));
+                    }
+                }
+                let shaped = matching(&app.keymap).map(|p| p.id) == Some("idea");
+                app.keymap = saved;
+                let ok = miss.is_empty() && shaped && rep.rejected.is_empty();
+                let moved: Vec<String> = rep
+                    .displaced
+                    .iter()
+                    .map(|c| format!("{} ({})", c.label(), key_to_string(c.default_key())))
+                    .collect();
+                check(
+                    ok,
+                    format!(
+                        "{} of {} keys bound, shape read {shaped}, refused {:?}, lost {:?}, moved {:?}",
+                        bound.len(),
+                        IDEA.binds.len(),
+                        rep.rejected,
+                        miss,
+                        moved
+                    ),
+                )
+            }),
+        );
+        s(
+            "keymap file: a file's keys answer and a bad line is refused by name",
+            Box::new(|app, _c| {
+                use crate::app::commands::key_to_string;
+                use crate::app::keymap_file::parse;
+                let saved = app.keymap.clone();
+                // One file that asks for a key Verilume has free, one that takes a command's key
+                // away, and one that wants a chord the text view answers itself. The last is the
+                // reason a file is refused a line rather than the whole: a person fixing a typo in
+                // the file should keep the rest of what they asked for.
+                let doc = match parse(
+                    r#"{"name":"probe","parent":"idea","keys":[
+                        {"cmd":"goto_time","win":"alt+shift+T","mac":"alt+shift+T"},
+                        {"cmd":"time_all_tabs","win":"none","mac":"none"},
+                        {"cmd":"goto_symbol","win":"ctrl+shift+Left","mac":"ctrl+shift+Left"}]}"#,
+                ) {
+                    Err(e) => return Step::Fail(format!("refused a readable file: {e:?}")),
+                    Ok(doc) => doc,
+                };
+                app.use_keymap(&doc);
+                let moved = key_to_string(app.keymap.get(Cmd::GotoTime)) == "alt+shift+T";
+                let taken = app.keymap.get(Cmd::TimeAllTabs).is_none();
+                let refused = app
+                    .shortcuts_ui
+                    .keymap_error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("goto_symbol"));
+                let said = app.shortcuts_ui.keymap_note.is_some();
+                app.keymap = saved;
+                app.shortcuts_ui.keymap_error = None;
+                app.shortcuts_ui.keymap_note = None;
+                check(
+                    moved && taken && refused && said,
+                    format!("{moved} {taken} {refused} {said}"),
+                )
             }),
         );
         s(
@@ -18472,7 +18578,7 @@ r-2
                         return Step::Fail(format!("{state} text {t:?}"));
                     }
                     c.copied = vec![temp.to_string_lossy().into_owned()];
-                    c.key(Key::W, CTRL);
+                    c.press(app, Cmd::CloseTab);
                     return Step::Wait;
                 }
                 let temp = PathBuf::from(&c.copied[0]);
@@ -23889,12 +23995,13 @@ r-2
             }),
         );
         s(
-            "many tabs: Ctrl+Shift+Tab's list stays inside the window and shows the pick, the oldest tab at the bottom (it ran past the window's edge)",
+            "many tabs: the previous-tab list stays inside the window and shows the pick, the oldest tab at the bottom (it ran past the window's edge)",
             Box::new(|app, c| {
                 if c.first() {
-                    // Ctrl stays down after the key, as a hand holds it.
-                    c.hold = CTRL;
-                    c.key(Key::Tab, CTRL | SHIFT);
+                    // The keys of the command stay down after it, as a hand holds them.
+                    let (k, m) = c.chord(app, Cmd::PrevTab).unwrap_or((Key::Tab, CTRL_SHIFT));
+                    c.hold = m;
+                    c.key(k, m);
                     return Step::Wait;
                 }
                 if c.mark == 0 {

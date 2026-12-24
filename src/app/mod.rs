@@ -57,6 +57,8 @@ pub mod json_diff_panel;
 pub mod json_fields_window;
 pub mod json_panel;
 pub mod json_validate;
+pub mod keymap_file;
+pub mod keymaps;
 pub mod keynav;
 pub mod levels;
 pub mod lines_edit;
@@ -1318,7 +1320,7 @@ impl VerilumeApp {
             symbols: None,
             complete: None,
             timeline: timeline::TimelineUi::default(),
-            keymap: commands::Keymap::default(),
+            keymap: keymaps::first_run(),
             palette: None,
             shortcuts_ui: commands::ShortcutsUi::default(),
             fonts: fonts::FontsUi::default(),
