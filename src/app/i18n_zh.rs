@@ -169,6 +169,8 @@ pub static ZH: &[(&str, &str)] = &[
     ("Keymap", "键位方案"),
     ("{name}: {bound} keys bound, {lost} Verilume shortcuts lost their key, {unmapped} actions of {name} have no Verilume command.", "{name}：已绑定 {bound} 个按键，{lost} 个 Verilume 快捷键失去了按键，{name} 有 {unmapped} 个操作在 Verilume 中没有对应命令。"),
     ("Verilume's own keys are back.", "已恢复 Verilume 自己的键位。"),
+    ("Removed {count} kept macros whose key a command took back.", "已移除 {count} 个按键被命令占回的已录制宏。"),
+    ("{size} is too big to be a keymap. Pick the file Verilume exported.", "{size} 太大了，不可能是键位方案。请选择 Verilume 导出的文件。"),
     // Importing and exporting keymaps, and what a file can be told about itself.
     ("In IntelliJ IDEA this is", "在 IntelliJ IDEA 中这是"),
     ("Verilume moved this off {key}.", "Verilume 已把它从 {key} 移开。"),

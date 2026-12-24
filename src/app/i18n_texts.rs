@@ -212,6 +212,8 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Keymap", "Схема клавиш", "Klaviatura sxemi"],
     ["{name}: {bound} keys bound, {lost} Verilume shortcuts lost their key, {unmapped} actions of {name} have no Verilume command.", "{name}: {bound} сочетаний назначено, {lost} сочетаний Verilume остались без клавиш, {unmapped} действий {name} не имеют команды в Verilume.", "{name}: {bound} tugma biriktirildi, {lost} Verilume tez buyrug'i tugmasiz qoldi, {name}ning {unmapped} amali Verilume buyrug'iga ega emas."],
     ["Verilume's own keys are back.", "Вернулись собственные клавиши Verilume.", "Verilume'ning o'z tugmalari qaytdi."],
+    ["Removed {count} kept macros whose key a command took back.", "Убрано макросов, чью клавишу команда вернула себе: {count}.", "Buyruq tugmasini qaytarib olgan {count} ta saqlangan makros o'chirildi."],
+    ["{size} is too big to be a keymap. Pick the file Verilume exported.", "{size} — слишком много для раскладки. Выберите файл, который экспортировал Verilume.", "{size} klaviatura uchun juda katta. Verilume eksport qilgan faylni tanlang."],
     // Importing and exporting keymaps, and what a file can be told about itself.
     ["In IntelliJ IDEA this is", "В IntelliJ IDEA это", "IntelliJ IDEA'da bu"],
     ["Verilume moved this off {key}.", "Verilume перенёс это с {key}.", "Verilume buni {key} tugmasidan ko'chirdi."],

@@ -172,6 +172,8 @@ pub static TR: &[(&str, &str)] = &[
     ("Keymap", "Tuş haritası"),
     ("{name}: {bound} keys bound, {lost} Verilume shortcuts lost their key, {unmapped} actions of {name} have no Verilume command.", "{name}: {bound} tuş bağlandı, {lost} Verilume kısayolu tuşunu yitirdi, {name} içindeki {unmapped} eylemin Verilume komutu yok."),
     ("Verilume's own keys are back.", "Verilume'un kendi tuşları geri geldi."),
+    ("Removed {count} kept macros whose key a command took back.", "Bir komutun tuşunu geri aldığı {count} kayıtlı makro kaldırıldı."),
+    ("{size} is too big to be a keymap. Pick the file Verilume exported.", "{size} bir klavye eşlemesi için çok büyük. Verilume'un dışa aktardığı dosyayı seçin."),
     // Importing and exporting keymaps, and what a file can be told about itself.
     ("In IntelliJ IDEA this is", "IntelliJ IDEA'da bu"),
     ("Verilume moved this off {key}.", "Verilume bunu {key} tuşundan taşıdı."),

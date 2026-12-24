@@ -1325,6 +1325,13 @@ fn keymap_problems(problems: &[super::keymap_file::Problem]) -> String {
     let mut out = String::new();
     for p in problems {
         let said = match p {
+            P::TooBig(bytes) => {
+                let size = verilume::jobs::human_bytes(*bytes);
+                trf(
+                    "{size} is too big to be a keymap. Pick the file Verilume exported.",
+                    &[("size", size.as_str())],
+                )
+            }
             P::Json(e) => trf(
                 "It is not a keymap file: {error}.",
                 &[("error", e.as_str())],
@@ -2888,10 +2895,32 @@ impl VerilumeApp {
         if reset_all {
             self.shortcuts_ui.keymap_error = None;
             self.keymap.changed.clear();
-            self.keymap.macros.clear();
+            // A reset is about keys, and the recordings are the person's own work, so the button
+            // that says Reset all does not get to delete a macro library. A macro whose key a restored
+            // command now answers could never play again, because commands are matched first, and
+            // those - only those - are what the reset removes, and are counted in the note.
+            let taken: std::collections::HashSet<egui::KeyboardShortcut> =
+                self.keymap.bound().into_iter().map(|(_, k)| k).collect();
+            let gone: Vec<String> = self
+                .keymap
+                .macros
+                .iter()
+                .filter(|(_, k)| taken.contains(k))
+                .map(|(n, _)| n.clone())
+                .collect();
+            for name in &gone {
+                self.keymap.macros.remove(name);
+            }
             self.macro_ui.binding = None;
             self.shortcuts_ui.conflict = None;
-            self.shortcuts_ui.keymap_note = None;
+            self.shortcuts_ui.keymap_note = if gone.is_empty() {
+                None
+            } else {
+                Some(trf(
+                    "Removed {count} kept macros whose key a command took back.",
+                    &[("count", &gone.len().to_string())],
+                ))
+            };
             self.persist_state();
         }
         if picked != shown {

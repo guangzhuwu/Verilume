@@ -172,6 +172,8 @@ pub static PT: &[(&str, &str)] = &[
     ("Keymap", "Mapa de teclas"),
     ("{name}: {bound} keys bound, {lost} Verilume shortcuts lost their key, {unmapped} actions of {name} have no Verilume command.", "{name}: {bound} teclas atribuídas, {lost} atalhos do Verilume ficaram sem tecla, {unmapped} ações do {name} não têm comando no Verilume."),
     ("Verilume's own keys are back.", "As teclas próprias do Verilume voltaram."),
+    ("Removed {count} kept macros whose key a command took back.", "{count} macros gravados cuja tecla um comando retomou foram removidos."),
+    ("{size} is too big to be a keymap. Pick the file Verilume exported.", "{size} é grande demais para um mapa de teclado. Escolha o arquivo que o Verilume exportou."),
     // Importing and exporting keymaps, and what a file can be told about itself.
     ("In IntelliJ IDEA this is", "No IntelliJ IDEA isto é"),
     ("Verilume moved this off {key}.", "O Verilume moveu isto de {key}."),

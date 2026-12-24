@@ -66,7 +66,15 @@ pub enum Problem {
     Unreadable(String, String),
     /// A file has to change at least one key, or it is the parent under another name.
     Empty,
+    /// The file is far bigger than any keymap, which means the person picked the wrong file, most
+    /// likely a log or a data dump that happens to end in .json. Reading it would freeze the window
+    /// to say nothing useful, so it is refused on its size.
+    TooBig(u64),
 }
+
+/// The largest file this will read. An export of every command Verilume has is a few kilobytes, so
+/// a megabyte already means the wrong file was picked.
+pub const MAX_BYTES: u64 = 1024 * 1024;
 
 /// Read a keymap from text, checking everything that can be checked before it is applied.
 pub fn parse(text: &str) -> Result<Doc, Vec<Problem>> {
@@ -210,92 +218,131 @@ pub fn dir() -> Option<PathBuf> {
     Some(super::extras::state_file()?.parent()?.join("keymaps"))
 }
 
-/// A file found in that folder, with whatever it turned out to be. A broken file is listed rather
-/// than hidden: the person put it there, and silence about it reads as the program losing their
-/// work.
-pub struct Found {
-    pub path: PathBuf,
-    pub doc: Result<Doc, Vec<Problem>>,
-}
+/// What one keymap file is, as far as the dropdown cares: where it is, how big, and when it last
+/// changed. Two looks with the same list of these have the same names.
+type Seen = (PathBuf, u64, i64);
 
-/// The keymaps on disk, by file name. A folder that is not there is no keymaps at all, not an
-/// error.
-pub fn list() -> Vec<Found> {
-    let Some(dir) = dir() else { return Vec::new() };
-    let Ok(read) = std::fs::read_dir(&dir) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for entry in read.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if !name.ends_with(".json") {
-            continue;
-        }
-        out.push(Found {
-            doc: read_file(&path),
-            path,
-        });
-    }
-    out.sort_by(|a, b| a.path.cmp(&b.path));
-    out
+/// A dropdown entry: the file, and the name it asked for.
+type Dropdown = (String, String);
+
+type Cache = (Vec<Seen>, Vec<Dropdown>);
+
+thread_local! {
+    /// The last folder look, with the sizes and modification times it was read under. The shortcuts
+    /// window asks once a second, and reading a file to learn a word it already knew is the whole
+    /// cost of that look.
+    static LABELS: std::cell::RefCell<Cache> =
+        const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
 
 /// The files as dropdown entries: where the file is, and the name it asked for. A file that cannot
 /// be read still shows, under its own name on disk, because hiding it would leave a person
 /// wondering where their file went; picking it says what is wrong.
 pub fn labels() -> Vec<(String, String)> {
-    list()
-        .into_iter()
-        .map(|f| {
-            let name = f
-                .doc
+    let Some(dir) = dir() else { return Vec::new() };
+    let Ok(read) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    // Only the folder is looked at first: a file's size and timestamp say whether its name is the one
+    // already cached, so reading text is left to the files that actually moved.
+    let mut seen: Vec<Seen> = read
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".json"))
+        })
+        .map(|path| {
+            let meta = path.metadata();
+            let stamp = meta
                 .as_ref()
                 .ok()
-                .map(|d| d.name.clone())
-                .or_else(|| {
-                    f.path
-                        .file_stem()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            (path, meta.map(|m| m.len()).unwrap_or(0), stamp)
+        })
+        .collect();
+    seen.sort_by(|a, b| a.0.cmp(&b.0));
+    LABELS.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if cache.0 == seen {
+            return cache.1.clone();
+        }
+        let out: Vec<(String, String)> = seen
+            .iter()
+            .map(|(path, _, _)| {
+                let name = read_file(path).map(|d| d.name).unwrap_or_else(|_| {
+                    path.file_stem()
                         .and_then(|s| s.to_str())
                         .map(|s| format!("{s} ?"))
-                })
-                .unwrap_or_default();
-            (f.path.display().to_string(), name)
-        })
-        .collect()
+                        .unwrap_or_default()
+                });
+                (path.display().to_string(), name)
+            })
+            .collect();
+        *cache = (seen, out.clone());
+        out
+    })
 }
 
 /// Read and check one file. Text that is not valid UTF-8 loses its odd characters rather than the
 /// keymap, the same tolerance the state file uses.
 pub fn read_file(path: &Path) -> Result<Doc, Vec<Problem>> {
+    if let Ok(meta) = path.metadata() {
+        if meta.len() > MAX_BYTES {
+            return Err(vec![Problem::TooBig(meta.len())]);
+        }
+    }
     match std::fs::read(path) {
         Ok(bytes) => parse(&String::from_utf8_lossy(&bytes)),
         Err(e) => Err(vec![Problem::Json(e.to_string())]),
     }
 }
 
-/// Write a keymap into the folder, named for what it calls itself, and say where it went. An
-/// existing file of that name is written again: the person asked for this keymap by name, and the
-/// window says so.
+/// Write a keymap into the folder, named for what it calls itself, and say where it went. A file of
+/// that name holding this same keymap is written again: the person asked for this keymap by name,
+/// and the window says so. A file of that name holding a different one is not — two names that slug
+/// the same way, like "My Keys" and "My-Keys", are two keymaps, and the older one stays on disk.
 pub fn write(doc: &Doc) -> Option<PathBuf> {
     let dir = dir()?;
-    if std::fs::create_dir_all(&dir).is_err() {
-        return None;
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = free_path(&dir, doc)?;
+    std::fs::write(&path, doc.text()).ok().map(|_| path)
+}
+
+/// The file `doc` may be kept at: its own slug when nothing has that name, the same file when a copy
+/// of this very keymap is already there, and the next free number when the file belongs to another.
+fn free_path(dir: &Path, doc: &Doc) -> Option<PathBuf> {
+    let base = slug(&doc.name);
+    for n in 0..64 {
+        let stem = if n == 0 {
+            base.clone()
+        } else {
+            format!("{base}-{n}")
+        };
+        let path = dir.join(format!("{stem}.json"));
+        let ours = match read_file(&path) {
+            Ok(other) => other.name == doc.name,
+            Err(_) => !path.exists(),
+        };
+        if ours {
+            return Some(path);
+        }
     }
-    let path = dir.join(format!("{}.json", slug(&doc.name)));
-    std::fs::write(&path, doc.text()).ok()?;
-    Some(path)
+    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::commands::key_from_string;
+
+    /// The variable that points the folder somewhere is one per process, so the tests that move it
+    /// take turns.
+    static KEYMAP_DIR: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn bind(cmd: &str, win: &str, mac: &str) -> Entry {
         Entry {
@@ -570,11 +617,81 @@ mod tests {
     #[test]
     fn a_keymap_folder_that_is_not_there_lists_nothing() {
         // A person who never imported a keymap has no folder, which is not a failure to report.
+        let _turn = KEYMAP_DIR.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var(
             "VERILUME_KEYMAP_DIR",
             "/definitely/not/here/verilume-keymaps",
         );
-        assert!(list().is_empty());
+        assert!(labels().is_empty());
         std::env::remove_var("VERILUME_KEYMAP_DIR");
+    }
+
+    #[test]
+    fn two_names_that_slug_alike_both_keep_their_file() {
+        // Importing the second of two keymaps whose names differ only in punctuation used to delete
+        // the first, because a slug cannot tell them apart.
+        let _turn = KEYMAP_DIR.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp_folder("slug");
+        std::env::set_var("VERILUME_KEYMAP_DIR", &dir);
+        let first = Doc {
+            name: "My Keys".to_string(),
+            parent: "verilume".to_string(),
+            keys: vec![bind("find", "ctrl+alt+F", "")],
+        };
+        let second = Doc {
+            name: "My-Keys".to_string(),
+            parent: "verilume".to_string(),
+            keys: vec![bind("find", "ctrl+alt+G", "")],
+        };
+        let at_first = write(&first).expect("the folder is writable");
+        let at_second = write(&second).expect("the folder is writable");
+        assert_ne!(at_first, at_second, "a second keymap gets its own file");
+        assert_eq!(read_file(&at_first).unwrap().name, "My Keys");
+        assert_eq!(read_file(&at_second).unwrap().name, "My-Keys");
+        // Re-importing one of them updates its own file rather than adding a numbered copy.
+        assert_eq!(write(&second).unwrap(), at_second);
+        std::env::remove_var("VERILUME_KEYMAP_DIR");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_folder_list_answers_the_same_name_twice() {
+        // The dropdown is read once a second while the window is open, and the second read answers
+        // from the cache; a cached name that is no longer the file's name would be a lie.
+        let _turn = KEYMAP_DIR.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp_folder("labels");
+        std::env::set_var("VERILUME_KEYMAP_DIR", &dir);
+        let doc = Doc {
+            name: "Cached".to_string(),
+            parent: "verilume".to_string(),
+            keys: vec![bind("find", "ctrl+alt+F", "")],
+        };
+        write(&doc).unwrap();
+        assert_eq!(
+            labels(),
+            vec![(
+                dir.join("cached.json").display().to_string(),
+                "Cached".to_string()
+            )]
+        );
+        assert_eq!(
+            labels(),
+            vec![(
+                dir.join("cached.json").display().to_string(),
+                "Cached".to_string()
+            )]
+        );
+        std::env::remove_var("VERILUME_KEYMAP_DIR");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder of its own, so these tests do not read the keymaps of the machine they run on.
+    fn temp_folder(kind: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "verilume-keymap-{kind}-{}-{kind}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 }
