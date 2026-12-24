@@ -20,9 +20,11 @@ use crate::text::TextBuf;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Options {
     /// Bearer and Basic credentials, JWTs, Authorization, API key and Cookie headers, and
-    /// GitHub, AWS, Slack, Stripe and Google keys by their prefix.
+    /// GitHub, AWS, Slack, Stripe, Google, OpenAI, Anthropic, GitLab, npm, PyPI, Hugging Face,
+    /// SendGrid and Telegram keys by their prefix.
     pub tokens: bool,
-    /// Secrets in URLs: `?token=…`, `&api_key=…`, `&sig=…`.
+    /// Secrets in URLs: `?token=…`, `&api_key=…`, `&sig=…`, a chat webhook's path, and the
+    /// password of `https://user:password@host`.
     pub urls: bool,
     /// Named secrets: `password=…`, `"secret": "…"`, `api_key: …`.
     pub keys: bool,
@@ -115,11 +117,41 @@ impl Redactor {
             )?);
             // Google API keys: AIza and 35 more.
             rules.push(rule("token", r"\bAIza[0-9A-Za-z_-]{35,}")?);
+            // Google's OAuth client secret, which looks nothing like its API keys.
+            rules.push(rule("token", r"\bGOCSPX-[A-Za-z0-9_-]{20,}")?);
+            // OpenAI (sk-, sk-proj-, sk-svcacct-) and Anthropic (sk-ant-) keys, which a chat
+            // paste is the likeliest way to send one out.
+            rules.push(rule(
+                "token",
+                r"\bsk-(?:ant-|proj-|svcacct-)?[A-Za-z0-9_-]{20,}",
+            )?);
+            // GitLab's personal, project and group tokens.
+            rules.push(rule("token", r"\bglpat-[A-Za-z0-9_-]{14,}")?);
+            // Package index and model hub tokens: npm, PyPI, Hugging Face.
+            rules.push(rule(
+                "token",
+                r"\bnpm_[A-Za-z0-9]{20,}|\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{20,}|\bhf_[A-Za-z0-9]{20,}",
+            )?);
+            // SendGrid v3 keys, and Telegram bot tokens, whose chat id is part of the value.
+            rules.push(rule(
+                "token",
+                r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|\b\d{8,10}:AA[A-Za-z0-9_-]{30,}",
+            )?);
         }
         if opts.urls {
             rules.push(rule(
                 "secret",
                 &format!(r"(?i)[?&;](?:{SECRET_NAMES}|key|sig|signature|auth|code)=([^&\s#;]+)"),
+            )?);
+            // A chat webhook keeps its token in the path, where no `?secret=` rule can reach it.
+            rules.push(rule(
+                "secret",
+                r"(?i)hooks\.slack\.com/services/((?:[A-Z0-9]{8,12}/){2}[A-Za-z0-9]{20,})",
+            )?);
+            // The password of `https://user:password@host`, and of a git remote written the same way.
+            rules.push(rule(
+                "secret",
+                r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/@:]*:([^\s/@]*)@",
             )?);
         }
         if opts.keys {
@@ -339,6 +371,64 @@ mod tests {
         }
         out.push_str(&s[at..]);
         out
+    }
+
+    #[test]
+    fn hides_the_keys_a_chat_paste_carries() {
+        let o = Options::default();
+        let cases = [
+            (
+                "OPENAI_API_KEY=sk-proj-Ab3dEfGhIjKlMnOpQrStUvWxYz0123",
+                "sk-proj-Ab3dEfGhIjKlMnOpQrStUvWxYz0123",
+            ),
+            (
+                "anthropic sk-ant-api03-Ab3dEfGhIjKlMnOpQrStUvWxYz0123456789",
+                "sk-ant-api03-Ab3dEfGhIjKlMnOpQrStUvWxYz0123456789",
+            ),
+            ("gitlab glpat-Ab3dEfGhIjKlMn", "glpat-Ab3dEfGhIjKlMn"),
+            (
+                "npm publish npm_Ab3dEfGhIjKlMnOpQrSt",
+                "npm_Ab3dEfGhIjKlMnOpQrSt",
+            ),
+            (
+                "model hub hf_Ab3dEfGhIjKlMnOpQrSt",
+                "hf_Ab3dEfGhIjKlMnOpQrSt",
+            ),
+            (
+                "upload pypi-AgEIcHlwaS5vcmcAb3dEfGhIjKlMn done",
+                "pypi-AgEIcHlwaS5vcmcAb3dEfGhIjKlMnOpQrStUvWx",
+            ),
+            (
+                "mail SG.Ab3dEfGhIjKlMnOpQrSt.Ab3dEfGhIjKlMnOpQrStUvWx sent",
+                "SG.Ab3dEfGhIjKlMnOpQrSt.Ab3dEfGhIjKlMnOpQrStUvWx",
+            ),
+            (
+                "bot 123456789:AAHAb3dEfGhIjKlMnOpQrStUvWxYz0123 polled",
+                "123456789:AAHAb3dEfGhIjKlMnOpQrStUvWxYz0123",
+            ),
+            (
+                // Written in pieces: a whole webhook URL reads as a leaked secret to a scanner,
+                // even one made of zeros and X's.
+                concat!(
+                    "POST https://hooks.",
+                    "slack",
+                    ".com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
+                ),
+                "T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX",
+            ),
+            (
+                "clone https://gitlab-ci-token:s3cr3tpassword@git.example.com/x/y.git",
+                "s3cr3tpassword",
+            ),
+        ];
+        for (line, secret) in cases {
+            let got = hide(&o, line);
+            assert!(!got.contains(secret), "{line} -> {got}");
+        }
+        // A hyphenated word that merely reads like a key prefix is left alone.
+        for plain in ["task-manager settings", "risk-aversion framework"] {
+            assert_eq!(hide(&o, plain), plain);
+        }
     }
 
     #[test]
