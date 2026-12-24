@@ -141,7 +141,11 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   the files a comparison spills to disk when the data does not fit in memory (a table diff, an external
   sort, a set or key diff, a JSON flatten), which are as large as the files being compared and were
   never measured against the volume at all. A run folder left empty behind a copy that lived a level
-  deeper is taken with it rather than standing in the unpack folder until the two-day sweep.
+  deeper is taken with it rather than standing in the unpack folder until the two-day sweep. A step of
+  `verilume --self-test` now opens an archive whose header promises a few kilobytes and delivers sixty
+  megabytes onto a volume with a few bytes left, and reads the answer back where a person reads it: the
+  banner says how much was free and how much was written, the part already unpacked stays readable, and
+  closing the tab takes the copy off the volume.
 - **One file could open in two tabs on a Mac**: the name a person types, drags, or gets back from the
   system rarely spells one file the same way twice. A volume that ignores the case of letters, Apple's
   decomposed spelling of an accent, and a symlink in the path each give a file a second name, and the
@@ -300,6 +304,11 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   tests pin the piece count, the offsets that step by each piece's own length, and that a cut backs
   off rather than falling through a three-byte character. A duplicated **Unreleased** heading left
   from the upstream sync is gone, so the next release cuts from one list.
+- **A self-test step gives back what it borrowed**: `CONTRIBUTING.md` says that a step which lends
+  itself a volume hands it back on every way out, and that the harness takes it back too when a step
+  runs out of patience. A step that failed part-way through a near-full-disk scenario used to leave
+  the borrowed volume set, so every step after it opened its files onto a drive with a few bytes free
+  and read the previous step's refusal as its own finding.
 
 ## 0.27.0 — 2026-12-23
 

@@ -183,6 +183,10 @@ type PartFn = Box<dyn FnMut(&mut VerilumeApp, &mut Ctx) -> Result<(), String>>;
 /// results are gone with the app, so this one bit outlives it.
 pub static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The half-written copy the low-space unpacking step stopped on, which the frame after the tab
+/// closed checks is gone: a run that fills the volume has to take its own bytes back.
+static STOPPED_COPY: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
 pub struct SelfTest {
     steps: Vec<(&'static str, StepFn)>,
     idx: usize,
@@ -742,6 +746,13 @@ fn wait_ready(app: &mut VerilumeApp) -> bool {
         && d.buf.index.is_done()
 }
 
+/// Gives the volume back to the machine. A step that fakes a nearly-full disk and ends on a failure
+/// used to leave the fake set, so every step after it opened its files onto a drive with a few
+/// bytes free and read one step's refusal as the next step's finding.
+fn real_space() {
+    std::env::remove_var("VERILUME_FAKE_FREE");
+}
+
 /// Whether the Markdown reader has had its say about the document on screen, which a step about the
 /// rendered pane waits for before it looks at what the pane painted.
 fn md_ready(app: &mut VerilumeApp) -> bool {
@@ -1091,6 +1102,15 @@ fn setup_files(dir: &Path) -> std::io::Result<()> {
         gz.write_all(&b"needs room\n".repeat(30_000))?;
         std::fs::write(dir.join("space.log.gz"), gz.finish()?)?;
         std::fs::write(dir.join("space-save.txt"), "save me\n".repeat(1000))?;
+        // Sixty megabytes out of a file of a few kilobytes, for the step that needs a copy the
+        // volume cannot hold, so the guard answers in the middle of an unpacking rather than at
+        // the door.
+        let mut bomb = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        bomb.write_all(
+            &b"2024-05-01 10:00:00 INFO worker 7 heartbeat ok queue 12 latency 3ms\n"
+                .repeat(900_000),
+        )?;
+        std::fs::write(dir.join("bomb.log.gz"), bomb.finish()?)?;
     }
     {
         use std::io::Write as _;
@@ -7821,6 +7841,7 @@ impl SelfTest {
                 if c.mark == 0 {
                     if !app.test_has_confirm() {
                         return if waited {
+                            real_space();
                             Step::Fail("no low-space question".into())
                         } else {
                             Step::Wait
@@ -7832,12 +7853,13 @@ impl SelfTest {
                 }
                 if !wait_ready(app) {
                     return if waited {
+                        real_space();
                         Step::Fail("the copy did not open after Continue".into())
                     } else {
                         Step::Wait
                     };
                 }
-                std::env::remove_var("VERILUME_FAKE_FREE");
+                real_space();
                 let n = doc(app).buf.len();
                 check(
                     n == 330_000 && doc(app).unpacked_from.is_some(),
@@ -7868,12 +7890,13 @@ impl SelfTest {
                     1 => {
                         if !app.test_has_confirm() {
                             return if waited {
+                                real_space();
                                 Step::Fail("no low-space question".into())
                             } else {
                                 Step::Wait
                             };
                         }
-                        std::env::remove_var("VERILUME_FAKE_FREE");
+                        real_space();
                         app.test_accept_confirm();
                         c.mark = 2;
                         Step::Wait
@@ -7893,6 +7916,110 @@ impl SelfTest {
                             disk.starts_with("xsave me\n"),
                             format!("disk starts {:?}", &disk[..disk.len().min(12)]),
                         )
+                    }
+                }
+            }),
+        );
+        s(
+            "low free space: an unpack the volume cannot hold stops and says why",
+            Box::new(|app, c| {
+                let name = "bomb.log.gz";
+                let head = "2024-05-01 10:00:00 INFO worker 7 heartbeat ok queue 12 latency 3ms";
+                // The tab, the fake volume and the noted copy are this step's own, so all three are
+                // given back on every way out, the failing ones included.
+                let leave = |app: &mut VerilumeApp| {
+                    real_space();
+                    let open = (0..app.docs.len()).find(|i| {
+                        let d = &app.docs[*i];
+                        [d.path.as_deref(), d.unpacked_from.as_deref()]
+                            .into_iter()
+                            .flatten()
+                            .any(|p| p.file_name() == Some(std::ffi::OsStr::new(name)))
+                    });
+                    if let Some(i) = open {
+                        let id = app.docs[i].id;
+                        app.close_tab(id, true);
+                    }
+                };
+                if c.first() {
+                    // Forty megabytes free on the volume the copies go to, against a file that wants
+                    // sixty unpacked: the door asks, and the writer is what answers after Continue.
+                    std::env::set_var("VERILUME_FAKE_FREE", "40000000");
+                    app.open_path(c.file(name));
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        if !app.test_has_confirm() {
+                            return if c.waited() > Duration::from_secs(8) {
+                                leave(app);
+                                Step::Fail("no low-space question".into())
+                            } else {
+                                c.waiting("the low-space question")
+                            };
+                        }
+                        app.test_accept_confirm();
+                        c.mark = 1;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    1 => {
+                        let (said, copy, grown, lines) = {
+                            let d = doc(app);
+                            let said = match &d.banner {
+                                Some(Banner::Info(s)) => s.clone(),
+                                _ => String::new(),
+                            };
+                            let lines = d
+                                .buf
+                                .read(0..head.len() as u64 + 1)
+                                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                                .unwrap_or_default();
+                            (said, d.path.clone(), d.growing.is_some(), lines)
+                        };
+                        // The copy says what it is doing while it is still being written, and the
+                        // guard has its say when the writing ends, so the step waits for that end.
+                        if grown || said.is_empty() {
+                            return if c.over(Duration::from_secs(12)) {
+                                leave(app);
+                                Step::Fail(format!(
+                                    "the guard had not spoken in 12 s (writing {grown}: {said:?})"
+                                ))
+                            } else {
+                                c.waiting("the guard to stop the copy")
+                            };
+                        }
+                        let Some(copy) = copy else {
+                            leave(app);
+                            return Step::Fail("the stopped tab had no copy of its own".into());
+                        };
+                        let whole = said.contains("free after") && said.contains("Free some space");
+                        let kept = lines.starts_with(head);
+                        *STOPPED_COPY.lock().unwrap() = Some(copy);
+                        leave(app);
+                        if !whole || !kept {
+                            return Step::Fail(format!("banner {said:?}, first line {lines:?}"));
+                        }
+                        c.mark = 2;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    _ => {
+                        let left = STOPPED_COPY.lock().unwrap().clone();
+                        match left {
+                            Some(p) if p.exists() => {
+                                if c.over(Duration::from_secs(6)) {
+                                    Step::Fail(format!(
+                                        "the copy the guard stopped is still on the volume: {}",
+                                        p.display()
+                                    ))
+                                } else {
+                                    c.waiting("the stopped copy to be taken back")
+                                }
+                            }
+                            Some(_) => check(true, "the copy went with the tab"),
+                            None => Step::Fail("no copy was noted to look for".into()),
+                        }
                     }
                 }
             }),
@@ -27439,6 +27566,11 @@ r-2
             self.ctx.t0 = Instant::now();
             self.ctx.idle0 = self.ctx.idle;
             self.ctx.queue.clear();
+            // A step that ran out of patience never reached its own way out, so the volume it
+            // borrowed and the copy it noted are handed back here rather than in the timeout branch
+            // of every step that touches either.
+            real_space();
+            *STOPPED_COPY.lock().unwrap() = None;
         }
     }
 

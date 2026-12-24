@@ -323,6 +323,11 @@ within a second, no temp file is left and the original file's hash is unchanged.
 is about a file has to own that file, because the fixtures are not read-only: the 69 MB
 `sort-big.txt` is deduplicated and saved by the step that tests that, so a later step opening it by
 name finds 60,000 bytes and measures a command that was never given the block it asked for.
+A step that borrows the machine — a volume faked through `VERILUME_FAKE_FREE`, or a temporary path
+it notes for a later frame — gives it back on every way out, and the harness takes it back too when
+a step ends, because the step that ran out of patience never reaches its own way out: one that
+failed while a fake disk was set left every later step opening its files onto a drive with a
+thousand bytes free, and read that step's refusal as the next step's finding.
 
 `--self-test` and `--bench-ui` run without getting in the developer's way. On macOS the process
 tells the window server it may never be activated, so it has no Dock tile, no menu bar and cannot
