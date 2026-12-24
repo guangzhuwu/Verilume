@@ -206,16 +206,18 @@ scriptable principles.
   and `--json` gives one record with the status counts and a rows array.
 - **Corpus manifest in the window:** **File → Workspace / Corpus manifest…** opens a manifest, walks
   every path it names on a worker and lists each one with the same status word the CLI comparison
-  prints, so the folder a manifest names is readable without a shell. Counts cover every file while
-  the list stays bounded, and a manifest that is not there says so and offers to index a folder in
-  its place through the same atomic writer the CLI uses.
+  prints, so the folder a manifest names is readable without a shell. **Refresh** rewrites the
+  manifest in place from the folder it names, atomically through the same temp path the CLI uses,
+  and lists only the paths that moved. Clicking any row opens the file it names. Counts cover every
+  file while the list stays bounded, and a manifest that is not there says so and offers to index a
+  folder in its place through the same atomic writer.
 - **Batch operations across many files:** The existing multi-file tools work on the same folders:
   `grep -r`, `replace -r`, `diff-dir`, `dupes`, `rename -r`, plus root-confined folder tools over MCP.
 - **Current boundary:** The manifest, its incremental refresh, the two comparisons, the parallel search,
-  the stats command and the folder audit are the shipped CLI MVP of Workspace / Corpus mode, and the
-  GUI now reads a manifest and lists its rows in the Workspace / Corpus window. The refresh, diff and
-  row-open actions in that window, and a batch audit workflow over the same manifest, are not
-  implemented yet; the GUI continues to edit single files and the folder sidebar as before.
+  the stats command and the folder audit are the shipped CLI MVP of Workspace / Corpus mode. The GUI
+  workspace window now opens a manifest, lists its rows, refreshes it in place, and opens a row's file
+  on click; a diff against a second manifest and a batch audit workflow over the same manifest are
+  not implemented yet, and the GUI continues to edit single files and the folder sidebar as before.
 
 ## The Verilume workbench
 

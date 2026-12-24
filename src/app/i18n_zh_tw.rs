@@ -2557,7 +2557,10 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Root: {path}", "根目錄：{path}"),
     ("Nothing to show yet. Name a manifest and press Load.", "尚無可顯示的內容。請指定清單檔案並點擊「載入」。"),
     ("Path", "路徑"),
-    ("{total} files: {same} same, {changed} changed, {missing} missing, {unreadable} unreadable.", "共 {total} 個檔案：{same} 未變動，{changed} 已修改，{missing} 缺失，{unreadable} 無法讀取。"),
+    ("{total} files: {same} same, {changed} changed, {added} added, {removed} removed, {missing} missing, {unreadable} unreadable.", "共 {total} 個檔案：{same} 未變動，{changed} 已修改，{added} 新增，{removed} 移除，{missing} 缺失，{unreadable} 無法讀取。"),
+    ("After a refresh, only the paths that moved are listed.", "重新整理後僅列出發生變化的路徑。"),
+    ("Refresh workspace manifest", "重新整理工作區清單"),
+    ("Update the manifest from the folder and list only what moved.", "依資料夾重新整理清單，僅列出發生變化的路徑。"),
     ("Only the first {n} rows are listed; the counts cover everything.", "僅列出前 {n} 列；統計涵蓋全部記錄。"),
     ("Stopped while it read: the counts cover what it reached.", "讀取過程中已停止：統計僅涵蓋已讀到的部分。"),
 ];

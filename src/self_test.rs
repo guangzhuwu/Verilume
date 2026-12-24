@@ -13625,6 +13625,251 @@ r-2
             }),
         );
         s(
+            "workspace window: refresh moves a changed file from Same to Changed",
+            Box::new(|app, c| {
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+                let root = c.file("wsrefresh");
+                let index = c.file("wsrefresh-index.jsonl");
+                let a = root.join("a.csv");
+                let late = c.waited() > Duration::from_secs(15);
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(root.join("sub"))?;
+                            std::fs::write(&a, "id,name\n1,x\n")?;
+                            std::fs::write(root.join("b.csv"), "id,name\n2,y\n")?;
+                            std::fs::write(root.join("sub").join("c.jsonl"), "{\"a\":1}\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.loaded = false;
+                        app.ws_win.refreshed = false;
+                        app.ws_win.rows.clear();
+                        app.ws_win.counts = Default::default();
+                        app.ws_win.error = None;
+                        app.ws_win.offer_index = false;
+                        app.ws_win.busy = false;
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    // Browse first so the row for a.csv is set to "same"; only then touch the file.
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                let _ = std::fs::remove_dir_all(&root);
+                                let _ = std::fs::remove_file(&index);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if !app.ws_win.loaded {
+                            let said = app.ws_win.error.clone().unwrap_or_default();
+                            let _ = std::fs::remove_dir_all(&root);
+                            let _ = std::fs::remove_file(&index);
+                            return Step::Fail(format!("the reader stopped short: {said}"));
+                        }
+                        let row = app
+                            .ws_win
+                            .rows
+                            .iter()
+                            .find(|r| r.path == "a.csv")
+                            .map(|r| r.status);
+                        if row != Some("same") {
+                            let _ = std::fs::remove_dir_all(&root);
+                            let _ = std::fs::remove_file(&index);
+                            app.ws_win.open = false;
+                            return Step::Fail(format!("a.csv did not start as same: {row:?}"));
+                        }
+                        // Three bytes more, so a.csv's size is 15 and the row must move from
+                        // same to changed against the manifest written at 12.
+                        if std::fs::write(&a, "id,name\n1,x\nZZZ").is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            let _ = std::fs::remove_file(&index);
+                            return Step::Fail("could not touch a.csv".into());
+                        }
+                        app.workspace_refresh();
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                let _ = std::fs::remove_dir_all(&root);
+                                let _ = std::fs::remove_file(&index);
+                                Step::Fail("the refresh did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let counts = app.ws_win.counts;
+                        let paths: Vec<String> =
+                            app.ws_win.rows.iter().map(|r| r.path.clone()).collect();
+                        let words: Vec<&'static str> =
+                            app.ws_win.rows.iter().map(|r| r.status).collect();
+                        let refreshed = app.ws_win.refreshed;
+                        // The manifest on disk must hold the new size for a.csv, and the temp that
+                        // refresh wrote through must be gone: together they prove the atomic swap
+                        // rather than an in-place append that would leave a truncated file on a
+                        // crash.
+                        let body = std::fs::read_to_string(&index).unwrap_or_default();
+                        let rewrote = body
+                            .lines()
+                            .any(|l| l.contains("\"path\":\"a.csv\"") && l.contains("\"size\":15"));
+                        let temp = verilume::save::temp_path_for(&index);
+                        let no_temp = !temp.exists();
+                        app.ws_win.open = false;
+                        app.ws_win.rows.clear();
+                        app.ws_win.loaded = false;
+                        app.ws_win.refreshed = false;
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let ok = refreshed
+                            && counts.changed == 1
+                            && counts.same == 2
+                            && counts.added == 0
+                            && counts.removed == 0
+                            && counts.total == 3
+                            && paths == ["a.csv"]
+                            && words == ["changed"]
+                            && rewrote
+                            && no_temp;
+                        check(
+                            ok,
+                            format!(
+                                "changed {} same {} paths {paths:?} words {words:?} \
+                                 rewrote {rewrote} no_temp {no_temp} refreshed {refreshed}",
+                                counts.changed, counts.same
+                            ),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
+            "workspace window: a row opens the file it names",
+            Box::new(|app, c| {
+                use crate::app::same_path;
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+                let root = c.file("wsopen");
+                let index = c.file("wsopen-index.jsonl");
+                let late = c.waited() > Duration::from_secs(12);
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(root.join("sub"))?;
+                            std::fs::write(root.join("a.csv"), "id,name\n1,x\n")?;
+                            std::fs::write(root.join("b.csv"), "id,name\n2,y\n")?;
+                            std::fs::write(root.join("sub").join("c.jsonl"), "{\"a\":1}\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.loaded = false;
+                        app.ws_win.rows.clear();
+                        app.ws_win.counts = Default::default();
+                        app.ws_win.error = None;
+                        app.ws_win.offer_index = false;
+                        app.ws_win.busy = false;
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    // The deep name is picked over the top-level ones: the row's own path is the
+                    // join of the manifest's root with "sub/c.jsonl", and a wrong join (missing
+                    // root, doubled slash, dropped sub) would show here rather than for a.csv.
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                let _ = std::fs::remove_dir_all(&root);
+                                let _ = std::fs::remove_file(&index);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if !app.ws_win.loaded {
+                            let said = app.ws_win.error.clone().unwrap_or_default();
+                            let _ = std::fs::remove_dir_all(&root);
+                            let _ = std::fs::remove_file(&index);
+                            return Step::Fail(format!("the reader stopped short: {said}"));
+                        }
+                        let Some(i) = app.ws_win.rows.iter().position(|r| r.path == "sub/c.jsonl")
+                        else {
+                            let _ = std::fs::remove_dir_all(&root);
+                            let _ = std::fs::remove_file(&index);
+                            app.ws_win.open = false;
+                            return Step::Fail("the deep row was not listed".into());
+                        };
+                        app.open_workspace_row(i);
+                        let active = app.active;
+                        let want = root.join("sub").join("c.jsonl");
+                        let got = app
+                            .docs
+                            .get(active)
+                            .and_then(|d| d.path.clone())
+                            .unwrap_or_default();
+                        let hit = same_path(&got, &want);
+                        let doc_id = app.docs.get(active).map(|d| d.id);
+                        app.ws_win.open = false;
+                        app.ws_win.rows.clear();
+                        app.ws_win.loaded = false;
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        if let Some(id) = doc_id {
+                            app.close_tab(id, true);
+                        }
+                        check(
+                            hit && got.is_absolute(),
+                            format!("row opened {got:?}, want {want:?}"),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
             "rename files: one rule over the chosen names, with the order the run takes",
             Box::new(|app, c| {
                 let root = c.file("many");

@@ -2557,7 +2557,10 @@ pub static ZH: &[(&str, &str)] = &[
     ("Root: {path}", "根目录：{path}"),
     ("Nothing to show yet. Name a manifest and press Load.", "暂无可显示的内容。请指定清单文件并点击「载入」。"),
     ("Path", "路径"),
-    ("{total} files: {same} same, {changed} changed, {missing} missing, {unreadable} unreadable.", "共 {total} 个文件：{same} 未变动，{changed} 已修改，{missing} 缺失，{unreadable} 无法读取。"),
+    ("{total} files: {same} same, {changed} changed, {added} added, {removed} removed, {missing} missing, {unreadable} unreadable.", "共 {total} 个文件：{same} 未变动，{changed} 已修改，{added} 新增，{removed} 移除，{missing} 缺失，{unreadable} 无法读取。"),
+    ("After a refresh, only the paths that moved are listed.", "刷新后仅列出发生变化的路径。"),
+    ("Refresh workspace manifest", "刷新工作区清单"),
+    ("Update the manifest from the folder and list only what moved.", "根据文件夹更新清单，仅列出发生变化的路径。"),
     ("Only the first {n} rows are listed; the counts cover everything.", "仅列出前 {n} 行；统计覆盖全部记录。"),
     ("Stopped while it read: the counts cover what it reached.", "读取过程中已停止：统计仅覆盖已读到的部分。"),
 ];

@@ -94,8 +94,15 @@ Current release notes and downloads live in
   while the list itself stays bounded, so a manifest of a million names is browsable without the
   window waiting on all of them. When the manifest is not there, the window says so and offers to
   index a folder in its place, writing the fresh manifest through the same atomic path the CLI
-  uses; the walk opens no file and writes none. The refresh, diff and row-open actions in this
-  window, and the batch audit workflow, come next.
+  uses; the walk opens no file and writes none. The diff against a second manifest, and the batch
+  audit workflow, come next.
+- **Refresh and a row that opens** in the same window: the **Refresh** button rewrites the manifest
+  in place from the folder it names, atomically through the same temp path the CLI already uses,
+  and then lists only the paths that moved (`added`, `removed`, `changed`, `missing`,
+  `unreadable`), so one press answers "what did this folder do since the last snapshot" without
+  the person opening a terminal. Clicking any row opens the file it names: the path is joined
+  through the manifest's own root, so a deep name like `sub/c.jsonl` opens from where the manifest
+  says it lives, not from where the window was launched.
 - **A manifest that notices a write inside the same second**: entries now keep `mtime_ns` beside
   `mtime` when the filesystem reports a nanosecond, so a file rewritten to the same length in the
   same second is a change rather than a file the index still believes. Manifests written without it

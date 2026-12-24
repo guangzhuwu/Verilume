@@ -2938,7 +2938,10 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Root: {path}", "Корень: {path}", "Ildiz: {path}"],
     ["Nothing to show yet. Name a manifest and press Load.", "Показывать нечего. Укажите манифест и нажмите «Загрузить».", "Ko'rsatadigan hech narsa yo'q. Manifestni ko'rsating va Yuklash'ni bosing."],
     ["Path", "Путь", "Yo'l"],
-    ["{total} files: {same} same, {changed} changed, {missing} missing, {unreadable} unreadable.", "Файлов: {total}; без изменений: {same}; изменено: {changed}; отсутствует: {missing}; не читается: {unreadable}.", "{total} fayl: {same} o'zgarmagan, {changed} o'zgargan, {missing} yo'qolgan, {unreadable} o'qib bo'lmaydigan."],
+    ["{total} files: {same} same, {changed} changed, {added} added, {removed} removed, {missing} missing, {unreadable} unreadable.", "Файлов: {total}; без изменений: {same}; изменено: {changed}; добавлено: {added}; удалено: {removed}; отсутствует: {missing}; не читается: {unreadable}.", "{total} fayl: {same} o'zgarmagan, {changed} o'zgargan, {added} qo'shilgan, {removed} o'chirilgan, {missing} yo'qolgan, {unreadable} o'qib bo'lmaydigan."],
+    ["After a refresh, only the paths that moved are listed.", "После обновления показаны только изменённые пути.", "Yangilashdan keyin faqat o'zgargan yo'llar ko'rsatiladi."],
+    ["Refresh workspace manifest", "Обновить манифест рабочей папки", "Ish papkasi manifestini yangilash"],
+    ["Update the manifest from the folder and list only what moved.", "Обновить манифест по папке и показать только изменившиеся пути.", "Manifestni papkadan yangilaydi va faqat o'zgargan yo'llarni ko'rsatadi."],
     ["Only the first {n} rows are listed; the counts cover everything.", "В списке только первые {n} строк; счётчики учитывают всё.", "Ro'yxatda faqat dastlabki {n} qator; hisoblar hammasini qamrab oladi."],
     ["Stopped while it read: the counts cover what it reached.", "Остановлено при чтении: счётчики учитывают прочитанное.", "O'qish paytida to'xtatildi: hisoblar yetib borgan qismini qamrab oladi."],
 ];

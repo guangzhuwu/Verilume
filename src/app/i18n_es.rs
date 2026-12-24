@@ -2567,7 +2567,10 @@ pub static ES: &[(&str, &str)] = &[
     ("Root: {path}", "Raíz: {path}"),
     ("Nothing to show yet. Name a manifest and press Load.", "Todavía no hay nada que mostrar. Indica un manifiesto y pulsa Cargar."),
     ("Path", "Ruta"),
-    ("{total} files: {same} same, {changed} changed, {missing} missing, {unreadable} unreadable.", "{total} archivos: {same} sin cambios, {changed} modificados, {missing} ausentes, {unreadable} ilegibles."),
+    ("{total} files: {same} same, {changed} changed, {added} added, {removed} removed, {missing} missing, {unreadable} unreadable.", "{total} archivos: {same} sin cambios, {changed} modificados, {added} añadidos, {removed} eliminados, {missing} ausentes, {unreadable} ilegibles."),
+    ("After a refresh, only the paths that moved are listed.", "Tras actualizar, solo se listan las rutas que cambiaron."),
+    ("Refresh workspace manifest", "Actualizar el manifiesto de la carpeta de trabajo"),
+    ("Update the manifest from the folder and list only what moved.", "Actualiza el manifiesto desde la carpeta y lista solo lo que cambió."),
     ("Only the first {n} rows are listed; the counts cover everything.", "Solo se listan las primeras {n} filas; los contadores cubren todo."),
     ("Stopped while it read: the counts cover what it reached.", "Se detuvo durante la lectura: los contadores cubren lo alcanzado."),
 ];

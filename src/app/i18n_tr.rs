@@ -2566,7 +2566,10 @@ pub static TR: &[(&str, &str)] = &[
     ("Root: {path}", "Kök: {path}"),
     ("Nothing to show yet. Name a manifest and press Load.", "Gösterilecek bir şey yok. Bir liste belirtin ve Yükle'ye basın."),
     ("Path", "Yol"),
-    ("{total} files: {same} same, {changed} changed, {missing} missing, {unreadable} unreadable.", "Toplam {total} dosya: {same} aynı, {changed} değişmiş, {missing} eksik, {unreadable} okunamıyor."),
+    ("{total} files: {same} same, {changed} changed, {added} added, {removed} removed, {missing} missing, {unreadable} unreadable.", "Toplam {total} dosya: {same} aynı, {changed} değişmiş, {added} eklendi, {removed} silindi, {missing} eksik, {unreadable} okunamıyor."),
+    ("After a refresh, only the paths that moved are listed.", "Yeniledikten sonra yalnızca değişen yollar listelenir."),
+    ("Refresh workspace manifest", "Çalışma klasörü manifestini yenile"),
+    ("Update the manifest from the folder and list only what moved.", "Manifestı klasörden yeniler ve yalnızca değişenleri listeler."),
     ("Only the first {n} rows are listed; the counts cover everything.", "Yalnızca ilk {n} satır listeleniyor; sayaçlar hepsini kapsıyor."),
     ("Stopped while it read: the counts cover what it reached.", "Okuma sırasında durdu: sayaçlar erişileni kapsıyor."),
 ];

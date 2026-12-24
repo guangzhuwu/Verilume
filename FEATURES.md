@@ -734,12 +734,14 @@ keyboard shortcuts.
   `replace -r`, `diff-dir`, `dupes`
   and `rename -r` tools cover batch operations over the same folders. The **File → Workspace / Corpus
   manifest…** window reads one manifest and lists every path it names, with the same status word the
-  CLI comparison prints (`same`, `changed`, `missing`, `unreadable`), plus counts that cover every
-  file while the list stays bounded at 2,000 rows; when the manifest itself is not there the window
-  says so and offers to index a folder in its place, writing a fresh manifest beside the folder
-  through the same atomic path the CLI uses. **Status:** this is the shipped CLI MVP of Workspace /
-  Corpus mode and the read-only GUI browse; the refresh, diff and row-open actions in the window, and
-  the batch audit workflow over the manifest, are not implemented yet.
+  CLI comparison prints (`same`, `changed`, `added`, `removed`, `missing`, `unreadable`), plus counts
+  that cover every file while the list stays bounded at 2,000 rows. **Refresh** in the same window
+  rewrites the manifest in place from the folder it names, atomically through the same temp path the
+  CLI uses, and then lists only the paths that moved; clicking any row opens the file it names. When
+  the manifest itself is not there the window says so and offers to index a folder in its place,
+  writing a fresh manifest beside the folder through the same atomic path. **Status:** this is the
+  shipped CLI MVP of Workspace / Corpus mode plus the GUI browse, refresh and row-open actions; a
+  second-manifest diff and the batch audit workflow over the manifest are not implemented yet.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other
@@ -1732,9 +1734,11 @@ keyboard shortcuts.
   reads the whole document again however small the edit, and a comparison does not follow
   later edits (the panel says when it is outdated).
 - Workspace / Corpus mode is CLI-first: the manifest, its refresh, the two comparisons, the parallel
-  search, the stats command and the folder audit are available today. The GUI workspace window opens a
-  manifest and lists every path it names with its status word, but the refresh, diff and row-open
-  actions in that window, and the batch audit workflow over the manifest, are not yet implemented.
+  search, the stats command and the folder audit are available today. The GUI workspace window opens
+  a manifest, lists every path it names with its status word, refreshes the manifest in place from
+  the folder (through the same atomic temp path the CLI uses), and opens the file one row names on
+  click; a second-manifest diff and the batch audit workflow over the manifest are not yet
+  implemented.
   `workspace index` caps at 1,000,000 files by default
   and reports when the cap is reached; `workspace search` is read-only and does not apply replacements, and
   `workspace refresh` updates the manifest only, never the files it names. `workspace diff` compares what
