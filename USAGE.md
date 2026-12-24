@@ -75,6 +75,8 @@ verilume-cli workspace diff A B | INDEX [--limit N] [--json]   compare two manif
 verilume-cli workspace search INDEX PATTERN [-i] [-w] [-E] [--names LIST] [--except LIST] [--jobs N] [--limit N] [--max-file SIZE] [--json]
                                                                 search the manifest's files in parallel, in manifest order
 verilume-cli workspace stats INDEX [--json]                     files, bytes and the extension breakdown of a manifest
+verilume-cli workspace audit INDEX [--limit N] [--max N] [--jobs N] [--quiet] [--json]
+                                                                open every file the manifest names and say which cannot be trusted
 verilume-cli saved / filter --saved NAME [--settings FILE]     searches saved in the app
 verilume-cli slice FILE --lines A-B | --bytes A-B | --from T --to T [--with-header]   a part, by binary search
 verilume-cli diff A B [-w] [-i] [-t] [--mask RE] [-U N] [-q] [--words] [-o OUT]
@@ -137,7 +139,10 @@ field out says `remove`), and then the error that counts them; on `schema` it is
 match, and `workspace stats` one summary record with the extension breakdown. `workspace refresh` and
 `workspace diff` each print one record with the counts and a `rows` array of `{path, status, from, to}`, where
 `status` is `added`, `removed`, `changed`, `missing`, `unreadable` or `over_limit` and `from` and `to` are
-`{size, mtime, mtime_ns}` — the side that has no file says so by leaving that half out.
+`{size, mtime, mtime_ns}` — the side that has no file says so by leaving that half out. `workspace audit`
+prints one record with the status counts and a `rows` array of `{path, status, findings, details}`, where
+`status` is `ok`, `findings`, `changed`, `missing`, `unreadable`, `skipped` or `skipped_binary`, with
+`error` on the rows where nothing was read and `size` and `mtime_ns` on the rows that opened a file.
 `filter`, `count` and `levels` take several files, `*.log` patterns (expanded on Windows too) and
 `-r DIR --names '*.log;*.gz'`, printing `file:` before each line (count: per file and a total),
 or `--out-dir DIR` for one output per input; compressed inputs are unpacked on the way.
@@ -212,6 +217,18 @@ A path with no file there is `missing` when entries are checked one by one and `
 comparison no longer names it. Neither form opens a file, so nothing is counted as binary. `--limit` caps the
 rows printed (1,000) while the counts still cover the comparison, and `truncated` says rows were left out.
 `workspace stats INDEX` reports files, bytes and the extension breakdown.
+`workspace audit INDEX [--limit N] [--max N] [--jobs N] [--quiet] [--json]` opens every file the
+manifest names and says what is wrong in it, one row per file: `findings` (a CSV record with the
+wrong field count, an unclosed quote, a JSON line that does not parse), `changed` (the file moved
+since the index), `missing` (no file behind the name), `unreadable` (there and not readable, with
+what the folder answered kept in `error`), `skipped` (past `--max`) and `skipped_binary` (bytes no
+text checker reads). Only the extensions a checker exists for are opened, so a clean row is a checked
+file rather than an unchecked one, and `checked_formats()` names them. The audit shares one per-file
+measuring with `search`, so the two cannot disagree about a changed or a binary file. `--max` caps
+files opened (1,000,000), `--jobs` workers (default available CPUs at most 16), `--limit` rows shown
+to a person (1,000) while the counts still cover every file; `--json` emits every row and `--quiet`
+none. Exit code 0 when nothing needs a person, 1 when some file is `findings`, `changed`, `missing`
+or `unreadable`, 2 for an error.
 `ask` uses the provider set up in the app (or `--provider ID --model M --url URL`, the key from
 the provider's environment variable such as `ANTHROPIC_API_KEY`, or the keychain; `--workspace ID`
 or `ANTHROPIC_WORKSPACE_ID` for an Anthropic organization key not scoped to a workspace). The
@@ -595,6 +612,7 @@ lines from `LINE` on; `check` reads only each file's start and the evidence's by
 | 1 | Nothing was found | `filter`, `grep`, `count`, `levels`, `extract`, `jsonl` / `query`, `values`, `gaps`, `traces` (no spans, or no such trace), `report` (no requests), `csv … where`, `csv … replace` (no cell changed), `head`, `tail`, `slice`, `replace`, `rename` (no name changed), `dupes` (no copies), `workspace search` (no match), `saved`, `sqldump tables` and `sqldump split` (no tables), `sqldump rows` (no rows), `sqlite tables` (no objects), `sqlite rows` (no rows), `split` (an empty file), `repair` (no key matched, or every correction was refused with `--no-add`, `--protect` or `--write-only`), `ledger` (no record to undo) |
 | 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `diff-dir` (the folders do not agree),
 `workspace refresh` (a path added, removed, changed or unreadable), `workspace diff` (the sides do not agree),
+`workspace audit` (a file with findings, changed, missing or unreadable),
 `only-in` (lines only in A), `jsondiff`, `diff-table`, `keydiff` (a record whose fields differ, or one that came or went), `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
@@ -612,7 +630,7 @@ working until 2.0:
 - CSV headers and the order of their columns, and the fields of JSON records (including the manifest
   header and `{path, size, mtime}` records written by `workspace index` (`mtime_ns` when the filesystem
   reports one, and a manifest of version 1 or 2 is read by either build);
-- the `status` words and the `rows` fields of `workspace refresh` and `workspace diff`;
+- the `status` words and the `rows` fields of `workspace refresh`, `workspace diff` and `workspace audit`;
 - that a file written with `-o` keeps the input's encoding and line breaks.
 
 These can change in any release: text written for people (the output of `stats`, `report`,

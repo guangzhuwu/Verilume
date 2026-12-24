@@ -310,6 +310,18 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Exit code 0 when something matched, 1 when nothing did, 2 for an error.
   workspace stats INDEX [--json]
         Files, bytes and the extension breakdown of a workspace manifest.
+  workspace audit INDEX [--limit N] [--max N] [--jobs N] [--quiet] [--json]
+        Opens every file the manifest names and says what is wrong in it, one row per file:
+        findings (a CSV record with the wrong field count, an unclosed quote, a JSON line that
+        does not parse), changed (the file moved since the index), missing (no file behind the
+        name), unreadable (there and not readable, with what the folder answered kept), skipped
+        (past --max) and skipped_binary (bytes no text checker reads). Only the formats a checker
+        exists for are opened, so a clean row is a checked file rather than an unchecked one. It
+        shares one per-file measuring with search, so the two cannot disagree about a changed or a
+        binary file. --max caps files opened (1,000,000), --jobs workers (CPUs, at most 16),
+        --limit rows shown to a person (1000; --json emits every row and --quiet none). The counts
+        cover every file; only the printed rows stop at --limit. Exit code 0 when nothing needs a
+        person, 1 when some file has findings, changed, missing or unreadable, 2 for an error.
   saved [--settings FILE]
         The searches saved in Verilume (the search bar's star menu);
         filter, count and grep --saved NAME run one. Exit code 1 when there
@@ -320,6 +332,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
     gives {file, replaced}, and with -r one per file it passed over too);
     workspace refresh and diff give one record with the counts and a rows array of
     {path, status, from, to}, where from and to are {size, mtime, mtime_ns};
+    workspace audit gives one record with the status counts and a rows array of
+    {path, status, findings, details, error?, size?, mtime_ns?};
     errors as {\"error\": …}.
   -- ends the options: a pattern after it may start with a dash.
 
@@ -3960,7 +3974,8 @@ fn cmd_dupes(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i
 fn cmd_workspace(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let Some((action, rest)) = args.split_first() else {
         return fail(
-            "needs index DIR | refresh INDEX | diff A B | search INDEX PATTERN | stats INDEX",
+            "needs index DIR | refresh INDEX | diff A B | search INDEX PATTERN \
+             | audit INDEX | stats INDEX",
         );
     };
     if action == "-h" || action == "--help" {
@@ -3971,9 +3986,10 @@ fn cmd_workspace(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         "refresh" => workspace_refresh(rest, out, err),
         "diff" => workspace_diff(rest, out, err),
         "search" => workspace_search(rest, out, err),
+        "audit" => workspace_audit(rest, out, err),
         "stats" => workspace_stats(rest, out),
         other => fail(format!(
-            "unknown workspace action {other} (index, refresh, diff, search, stats)"
+            "unknown workspace action {other} (index, refresh, diff, search, audit, stats)"
         )),
     }
 }
@@ -4395,6 +4411,160 @@ fn workspace_stats(args: &[String], out: &mut dyn Write) -> Res<i32> {
         }
     }
     Ok(0)
+}
+
+/// The audit's counts with the zeroes left out, the way a comparison reads: a folder of a million
+/// clean exports is worth one line, and the numbers that are not there are the ones that are fine.
+fn audit_counts(c: &crate::workspace::AuditCounts) -> String {
+    let mut parts = Vec::new();
+    if c.findings > 0 {
+        parts.push(format!("{} with findings", c.findings));
+    }
+    if c.changed > 0 {
+        parts.push(format!("{} changed", c.changed));
+    }
+    if c.missing > 0 {
+        parts.push(format!("{} missing", c.missing));
+    }
+    if c.unreadable > 0 {
+        parts.push(format!("{} unreadable", c.unreadable));
+    }
+    if c.skipped_binary > 0 {
+        parts.push(format!("{} binary", c.skipped_binary));
+    }
+    if c.skipped > 0 {
+        parts.push(format!("{} past --max", c.skipped));
+    }
+    if parts.is_empty() {
+        return format!("nothing to report ({} ok)", c.ok);
+    }
+    parts.push(format!("{} ok", c.ok));
+    parts.join(", ")
+}
+
+/// Opens every file a manifest names and reports what is wrong in it, one row per file. This is the
+/// question a folder of data files is really asked, and it is answered about every file rather than
+/// about the ones that matched, which is what separates it from `workspace search`.
+fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &["--quiet"], &["--limit", "--max", "--jobs"])?;
+    let [index] = &a.rest[..] else {
+        return fail("needs INDEX");
+    };
+    let jobs = match a.opt(&["--jobs"]) {
+        Some(t) => match t.parse::<usize>() {
+            Ok(n) if (1..=crate::workspace::MAX_JOBS).contains(&n) => n,
+            _ => {
+                return fail(format!(
+                    "not a count of 1 to {}: {t}",
+                    crate::workspace::MAX_JOBS
+                ))
+            }
+        },
+        None => crate::workspace::default_jobs(),
+    };
+    let max = match a.opt(&["--max"]) {
+        Some(t) => match t.parse::<u64>() {
+            Ok(n) if n > 0 => n,
+            _ => return fail(format!("not a file count: {t}")),
+        },
+        None => crate::workspace::DEFAULT_MAX_FILES,
+    };
+    // `--limit` caps the rows a person is shown; the counts and the JSON cover every file audited.
+    let limit = match a.opt(&["--limit"]) {
+        Some(t) => match t.parse::<usize>() {
+            Ok(n) if n > 0 => n,
+            _ => return fail(format!("not a positive row count: {t}")),
+        },
+        None => crate::workspace::DEFAULT_LIMIT,
+    };
+    // A quiet run keeps its silence out of the machine form: `--json` already lists every row.
+    let quiet = a.flag(&["--quiet"]) && !json();
+    let cancel = CancelToken::new();
+    let opts = crate::workspace::AuditOpts {
+        cancel: &cancel,
+        limit: crate::workspace::DEFAULT_LIMIT,
+        jobs,
+        max,
+        max_file: None,
+    };
+    let run = crate::workspace::audit_disk(Path::new(index), &opts)
+        .map_err(|e| Fail(format!("workspace audit: {e}")))?;
+    use crate::workspace::AuditStatus as S;
+    let c = &run.counts;
+    let attention = c.findings + c.changed + c.missing + c.unreadable;
+    if json() {
+        let rec = serde_json::json!({
+            "command": "workspace audit",
+            "root": display_path(&run.root),
+            "ok": c.ok,
+            "findings": c.findings,
+            "changed": c.changed,
+            "missing": c.missing,
+            "unreadable": c.unreadable,
+            "skipped": c.skipped,
+            "skipped_binary": c.skipped_binary,
+            "over_limit": run.over_limit,
+            "truncated": run.truncated,
+            "cancelled": run.cancelled,
+            "rows": run.rows,
+        });
+        writeln!(out, "{rec}")?;
+    } else {
+        writeln!(out, "workspace audit {index}: {}", audit_counts(c))?;
+        if !quiet {
+            let mut shown = 0;
+            for r in &run.rows {
+                if r.status == S::Ok {
+                    continue;
+                }
+                if shown >= limit {
+                    break;
+                }
+                // A finding shows the complaint the checker was most sure of; an unreadable file
+                // shows what the folder answered, because that is the part that sends a person out.
+                let note = match r.status {
+                    S::Findings => r
+                        .details
+                        .first()
+                        .map(|d| format!("  {d}"))
+                        .unwrap_or_default(),
+                    S::Unreadable => r
+                        .error
+                        .as_deref()
+                        .map(|w| format!("  {w}"))
+                        .unwrap_or_default(),
+                    _ => String::new(),
+                };
+                writeln!(out, "{:<12} {}{note}", r.status.word(), r.path)?;
+                shown += 1;
+            }
+            let rest = run
+                .rows
+                .iter()
+                .filter(|r| r.status != S::Ok)
+                .count()
+                .saturating_sub(shown);
+            if rest > 0 {
+                let _ = writeln!(
+                    err,
+                    "verilume workspace: {rest} more to report not shown (raise --limit {limit})"
+                );
+            }
+        }
+    }
+    if run.cancelled {
+        let _ = writeln!(
+            err,
+            "verilume workspace: the audit stopped before it finished"
+        );
+    }
+    if run.truncated {
+        let _ = writeln!(
+            err,
+            "verilume workspace: the audit opened --max {max} files; the rest are counted skipped"
+        );
+    }
+    Ok(if attention > 0 { 1 } else { 0 })
 }
 
 /// The machine's word for a reason a run passed a file over with, for `--json`.
@@ -18176,6 +18346,165 @@ x,-9
         let (_, help, _) = run_args(&["--help"]);
         assert!(help.contains("workspace refresh INDEX"), "{help}");
         assert!(help.contains("workspace diff A B"), "{help}");
+    }
+
+    /// The audit's whole reason for existing: it says which files in a folder cannot be trusted, and
+    /// it says so with a non-zero exit so a script can stop on the news. The rows keep the paths the
+    /// index wrote, not the ones the folder has now, so a caller can follow the answer back.
+    #[test]
+    fn workspace_audit_reports_findings_and_exits_one() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("corpus");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("good.csv"), b"a,b\n1,2\n").unwrap();
+        std::fs::write(root.join("bad.csv"), b"a,b\n1,\"2\"x\n").unwrap();
+        std::fs::write(root.join("sub/ok.jsonl"), b"{\"a\":1}\n").unwrap();
+        std::fs::write(root.join("gone.csv"), b"a,b\n1,2\n").unwrap();
+        let index = d.path().join("corpus.jsonl");
+        let (root_s, index_s) = (root.to_str().unwrap(), index.to_str().unwrap());
+        let (code, _, err) = run_args(&["workspace", "index", root_s, "--out", index_s]);
+        assert_eq!(code, 0, "{err}");
+        // The folder is only trusted as far as the index goes, so removing it now shows as missing.
+        std::fs::remove_file(root.join("gone.csv")).unwrap();
+
+        // The clean row and the two worth-attending-to rows each say what they are, and the counts
+        // line leaves out the zeroes: a run with nothing to report is a run that stays quiet.
+        let (code, out, _) = run_args(&["workspace", "audit", index_s]);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.starts_with("workspace audit "), "{out}");
+        assert!(out.contains("1 with findings"), "{out}");
+        assert!(out.contains("1 missing"), "{out}");
+        assert!(out.contains("2 ok"), "{out}");
+        // Each reported line is the status word, then the path; padding is not part of the contract.
+        let reports = |text: &str| -> Vec<(String, String)> {
+            text.lines()
+                .skip(1)
+                .map(|l| {
+                    let mut it = l.split_whitespace();
+                    (
+                        it.next().unwrap_or("").to_string(),
+                        it.next().unwrap_or("").to_string(),
+                    )
+                })
+                .collect()
+        };
+        let rep = reports(&out);
+        assert!(
+            rep.contains(&("findings".into(), "bad.csv".into())),
+            "{out}"
+        );
+        assert!(
+            rep.contains(&("missing".into(), "gone.csv".into())),
+            "{out}"
+        );
+        // An ok row is not printed. It is what the caller wants to not read.
+        assert!(!out.contains("good.csv"), "{out}");
+        assert!(!out.contains("ok.jsonl"), "{out}");
+
+        // --quiet keeps the summary line and drops the rows, which is the "did it pass?" form.
+        let (code, out, _) = run_args(&["workspace", "audit", index_s, "--quiet"]);
+        assert_eq!(code, 1);
+        assert_eq!(out.lines().count(), 1, "{out}");
+        assert!(!out.contains("bad.csv"), "{out}");
+
+        // --limit caps the rows shown, and the note on stderr counts the ones it dropped.
+        let (code, out, err) = run_args(&["workspace", "audit", index_s, "--limit", "1"]);
+        assert_eq!(code, 1);
+        assert_eq!(reports(&out).len(), 1, "{out}");
+        assert!(err.contains("more to report"), "{err}");
+    }
+
+    /// The JSON shape is a contract: a script counts statuses out of it, so the top-level keys are
+    /// all named, and the per-status optionals are proven present when they should be and absent
+    /// when the file never opened. Fields may grow; the ones that carry meaning may not disappear.
+    #[test]
+    fn workspace_audit_json_rows_have_the_documented_keys() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("corpus");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("good.csv"), b"a,b\n1,2\n").unwrap();
+        std::fs::write(root.join("bad.csv"), b"a,b\n1,\"2\"x\n").unwrap();
+        std::fs::write(root.join("gone.csv"), b"a,b\n1,2\n").unwrap();
+        let index = d.path().join("corpus.jsonl");
+        let (root_s, index_s) = (root.to_str().unwrap(), index.to_str().unwrap());
+        run_args(&["workspace", "index", root_s, "--out", index_s]);
+        std::fs::remove_file(root.join("gone.csv")).unwrap();
+        let rec = json_of(&["workspace", "audit", index_s, "--json"]);
+        for key in [
+            "command",
+            "root",
+            "ok",
+            "findings",
+            "changed",
+            "missing",
+            "unreadable",
+            "skipped",
+            "skipped_binary",
+            "over_limit",
+            "truncated",
+            "cancelled",
+            "rows",
+        ] {
+            assert!(rec.get(key).is_some(), "no {key} in {rec}");
+        }
+        assert_eq!(rec["command"], "workspace audit");
+        let rows = rec["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 3);
+        let mut by_path = std::collections::BTreeMap::new();
+        for r in rows {
+            for key in ["path", "status", "findings", "details"] {
+                assert!(r.get(key).is_some(), "no {key} in {r}");
+            }
+            by_path.insert(r["path"].as_str().unwrap().to_string(), r.clone());
+        }
+        let num = |v: &serde_json::Value| v.as_u64().unwrap();
+        // A file that opened carries the stamp the index will compare against on the next run.
+        let good = &by_path["good.csv"];
+        assert_eq!(good["status"], "ok");
+        assert_eq!(num(&good["findings"]), 0);
+        assert!(good["details"].as_array().unwrap().is_empty());
+        assert!(good.get("size").is_some() && good.get("mtime_ns").is_some());
+        assert!(good.get("error").is_none());
+        let bad = &by_path["bad.csv"];
+        assert_eq!(bad["status"], "findings");
+        assert!(num(&bad["findings"]) > 0);
+        assert!(!bad["details"].as_array().unwrap().is_empty());
+        assert!(bad.get("size").is_some() && bad.get("mtime_ns").is_some());
+        assert!(bad.get("error").is_none());
+        // A missing file is a fact about the folder, not a message it returned, so it has no error.
+        let gone = &by_path["gone.csv"];
+        assert_eq!(gone["status"], "missing");
+        assert!(gone.get("size").is_none() && gone.get("mtime_ns").is_none());
+        assert!(gone.get("error").is_none());
+    }
+
+    /// A name with no index behind it is an error, not a run over zero files: the difference is
+    /// whether a caller learns it pointed at the wrong place. Bad arguments join it at exit 2.
+    #[test]
+    fn workspace_audit_bad_index_exits_two() {
+        let d = tempfile::tempdir().unwrap();
+        let missing = d.path().join("not-here.jsonl");
+        let (code, out, err) = run_args(&["workspace", "audit", missing.to_str().unwrap()]);
+        assert_eq!(code, 2, "{out}");
+        assert!(err.contains("workspace audit"), "{err}");
+        assert_eq!(out, "");
+        // The machine form is the error, not an empty success: an audit that did not run is not zero.
+        let (code, out, _) = run_args(&["workspace", "audit", missing.to_str().unwrap(), "--json"]);
+        assert_eq!(code, 2);
+        let rec: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert!(rec["error"].as_str().unwrap().contains("workspace audit"));
+        // A folder is needed before a run, and the bounds on jobs and the caps stay enforced.
+        let (code, _, err) = run_args(&["workspace", "audit"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("needs INDEX"), "{err}");
+        let m = missing.to_str().unwrap();
+        let (code, _, err) = run_args(&["workspace", "audit", m, "--jobs", "0"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("not a count"), "{err}");
+        assert_eq!(run_args(&["workspace", "audit", m, "--jobs", "9999"]).0, 2);
+        let (code, _, err) = run_args(&["workspace", "audit", m, "--limit", "0"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("not a positive row count"), "{err}");
     }
 
     #[test]

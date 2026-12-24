@@ -77,6 +77,16 @@ Current release notes and downloads live in
   listing and a stat per name. `--limit` caps the rows printed while the counts still cover the
   whole comparison, and `--json` gives one record with a `rows` array of
   `{path, status, from, to}`, where each side carries the size and modification time it was seen at.
+- **The question a folder of exports is really asked**: `workspace audit INDEX` opens every file the
+  manifest names and prints one row per file saying what the format's checker saw (`findings`,
+  `changed`, `missing`, `unreadable`, `skipped` and `skipped_binary`) so a caller learns which
+  records files cannot be trusted rather than only which ones disagree with the index. The audit
+  shares one per-file measuring with `workspace search`, so a search and an audit cannot disagree
+  about what a changed or a binary file is; it opens only the extensions a checker exists for, so a
+  clean row is a checked file rather than an unchecked one. `--max` caps files opened, `--jobs`
+  workers, `--limit` the rows a person is shown, and `--quiet` keeps the summary line for the
+  did-it-pass form. Exit code 0 means nothing needs attention, 1 means a file has findings, changed,
+  missing or unreadable, 2 means the run itself failed.
 - **A manifest that notices a write inside the same second**: entries now keep `mtime_ns` beside
   `mtime` when the filesystem reports a nanosecond, so a file rewritten to the same length in the
   same second is a change rather than a file the index still believes. Manifests written without it

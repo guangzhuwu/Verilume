@@ -177,9 +177,15 @@ Workspace / Corpus 模式以 CLI 为先落地，并延续编辑器的本地、�
   `1` 表示无匹配，`2` 表示错误。
 - **语料统计：** `verilume-cli workspace stats corpus.workspace.jsonl` 报告文件数、总字节数和扩展名
   分布；加 `--json` 便于脚本处理。
+- **语料审计：** `verilume-cli workspace audit corpus.workspace.jsonl` 打开清单点名的每一份文件，逐份
+  打印一行说明检查结果：「findings」「changed」「missing」「unreadable」「skipped」和「skipped_binary」；
+  脚本可按退出码「1」判断是否有文件需要关注。只有存在检查器的扩展名才会打开，因此「干净」代表「已检查过」，
+  并且与 `workspace search` 共用同一套单文件测量，两者不会在「已改动」或「二进制」上给出不同答案。
+  `--limit` 控制展示行数，`--max` 控制打开的文件数，`--quiet` 只保留汇总行，`--json` 输出一条状态计数与
+  行数组组成的记录。
 - **跨多文件批量操作：** 现有多个文件工具作用于同一批文件夹：`grep -r`、`replace -r`、`diff-dir`、
   `dupes`、`rename -r`，以及 MCP 中受根目录限制的文件夹工具。
-- **当前边界：** 清单、增量刷新、两种比较、并行搜索和统计命令是 Workspace / Corpus 模式已落地的
+- **当前边界：** 清单、增量刷新、两种比较、并行搜索、统计命令与文件夹审计是 Workspace / Corpus 模式已落地的
   CLI MVP。统一的 GUI 工作区视图以及基于同一清单的批量审计工作流尚未实现；GUI 目前仍按原样编辑
   单文件与文件夹侧栏。
 
@@ -359,8 +365,8 @@ Notepad++、VS Code 等工具的对比见 [BENCHMARKS.md](BENCHMARKS.md)。
 **Verilume 如何处理包含大量小文件的文件夹？** Workspace / Corpus 模式可用 `workspace index` 建立
 持久化 JSON Lines 清单，用 `workspace refresh` 保持它与文件夹一致，用 `workspace diff` 把两份清单或一份
 清单与文件夹逐条比对，用 `workspace search` 并行搜索清单中的文件，用 `workspace stats` 报告文件数、
-字节数和扩展名分布；现有批量工具覆盖重复文件检测、批量替换和批量重命名。这些命令目前已在 CLI 中
-可用；统一的 GUI 工作区视图尚未实现。
+字节数和扩展名分布，用 `workspace audit` 打开清单点名的每一份文件并说明哪一份不可信；现有批量工具覆盖
+重复文件检测、批量替换和批量重命名。这些命令目前已在 CLI 中可用；统一的 GUI 工作区视图尚未实现。
 
 **修复为什么可审计？** 补丁按记录键定位，并保持无关字节不变。台账在每次写入前记录旧值；你可以校验
 修复是否存在、回滚、重放、合并多轮战役台账，并检测后续文件漂移。完整流程见

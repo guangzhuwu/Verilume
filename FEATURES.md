@@ -723,7 +723,15 @@ keyboard shortcuts.
   CPUs, at most 16), prints results in manifest order as `file:line:text` or `{file, line, offset, text}`
   records, and reports missing, binary, unreadable, over-limit and changed-since-index files on stderr;
   exit code 0 means a match, 1 no match, 2 an error. `verilume-cli workspace stats INDEX [--json]`
-  reports file count, bytes and the extension breakdown. The existing `replace -r`, `diff-dir`, `dupes`
+  reports file count, bytes and the extension breakdown. `verilume-cli workspace audit INDEX [--limit N]
+  [--max N] [--jobs N] [--quiet] [--json]` opens every file the manifest names and prints one row per file
+  saying what is wrong in it (`findings`, `changed`, `missing`, `unreadable`, `skipped` and
+  `skipped_binary`), with the details kept as short descriptions; the counts cover every file and the
+  printed rows stop at `--limit`. It shares one per-file measuring with `search`, so a search and an audit
+  cannot disagree about a changed or a binary file, and only the extensions with a checker (csv, tsv, psv,
+  json, jsonl, ndjson) are opened, so a clean row is a checked file. Exit code 0 when nothing needs a
+  person, 1 when a file has findings, changed, missing or unreadable, 2 for an error. The existing
+  `replace -r`, `diff-dir`, `dupes`
   and `rename -r` tools cover batch operations over the same folders. **Status:** this is the shipped
   CLI MVP of Workspace / Corpus mode; a unified GUI workspace view and batch audit workflow are not
   implemented yet.
@@ -1719,8 +1727,8 @@ keyboard shortcuts.
   reads the whole document again however small the edit, and a comparison does not follow
   later edits (the panel says when it is outdated).
 - Workspace / Corpus mode is CLI-first: the manifest, its refresh, the two comparisons, the parallel
-  search and the stats command are available today, while a unified GUI workspace view and batch audit
-  workflow over the manifest are not yet implemented. `workspace index` caps at 1,000,000 files by default
+  search, the stats command and the folder audit are available today, while a unified GUI workspace view
+  and a batch audit workflow over the manifest are not yet implemented. `workspace index` caps at 1,000,000 files by default
   and reports when the cap is reached; `workspace search` is read-only and does not apply replacements, and
   `workspace refresh` updates the manifest only, never the files it names. `workspace diff` compares what
   the manifests record — size and modification time — so a file rewritten with the same length in the same

@@ -197,12 +197,19 @@ scriptable principles.
   files are reported on stderr. Exit code `0` means a match, `1` no match, `2` an error.
 - **Corpus statistics:** `verilume-cli workspace stats corpus.workspace.jsonl` reports file count, total
   bytes and the extension breakdown; add `--json` for scripts.
+- **Corpus audit:** `verilume-cli workspace audit corpus.workspace.jsonl` opens every file the manifest
+  names and prints one row per file saying what its checker saw — `findings`, `changed`, `missing`,
+  `unreadable`, `skipped` and `skipped_binary` — so a script can gate on exit `1` where any file needs
+  attention. Only the extensions with a checker are opened, so a clean row is a checked file, and it
+  shares its per-file measuring with `workspace search` so the two cannot disagree about a changed or
+  a binary file. `--limit` caps rows shown, `--max` caps files opened, `--quiet` keeps the summary line
+  and `--json` gives one record with the status counts and a rows array.
 - **Batch operations across many files:** The existing multi-file tools work on the same folders:
   `grep -r`, `replace -r`, `diff-dir`, `dupes`, `rename -r`, plus root-confined folder tools over MCP.
-- **Current boundary:** The manifest, its incremental refresh, the two comparisons, the parallel search and
-  the stats command are the shipped CLI MVP of Workspace / Corpus mode. A unified GUI workspace view and a
-  batch audit workflow over the same manifest are not implemented yet; the GUI continues to edit single files
-  and the folder sidebar as before.
+- **Current boundary:** The manifest, its incremental refresh, the two comparisons, the parallel search,
+  the stats command and the folder audit are the shipped CLI MVP of Workspace / Corpus mode. A unified
+  GUI workspace view and a batch audit workflow over the same manifest are not implemented yet; the GUI
+  continues to edit single files and the folder sidebar as before.
 
 ## The Verilume workbench
 
@@ -396,7 +403,8 @@ Verilume does not transfer information to other networked systems unless you req
 **How does Verilume handle folders with many small files?** Workspace / Corpus mode builds a persistent
 JSON Lines manifest with `workspace index` and keeps it current with `workspace refresh`, checks an index
 against its folder or against another index with `workspace diff`, searches the manifest's files in parallel
-with `workspace search`, and reports file count, bytes and extension breakdown with `workspace stats`; existing
+with `workspace search`, reports file count, bytes and extension breakdown with `workspace stats`, and opens
+every file the manifest names to say which cannot be trusted with `workspace audit`; existing
 batch tools cover duplicate detection, batch replace and batch rename. These are CLI commands today; a unified
 GUI workspace view is not implemented yet.
 
