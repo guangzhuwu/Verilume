@@ -660,6 +660,10 @@ impl Document {
     ) {
         self.index_cancel.cancel();
         self.index_cancel = CancelToken::new();
+        // The old text is gone, so nothing a worker was finding in it can be answered from it
+        // anymore. Stopping the workers here also hands back the snapshot they held, which is the
+        // block cache and the mapping of a file that is no longer shown.
+        self.cancel_jobs();
         source.set_waker(waker.clone());
         // A count saved by an earlier run answers line numbers before a byte of the file is
         // counted; the prefix of an unchanged reload takes precedence over it, and a cache the

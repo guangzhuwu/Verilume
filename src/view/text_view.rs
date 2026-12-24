@@ -244,6 +244,10 @@ const GUTTER_TINT: f32 = 0.10;
 const GUTTER_LINE_TINT: f32 = 0.45;
 const LINE_NO_BG_TINT: f32 = 0.18;
 
+/// The most rows whose measured width is kept between frames, which is several hundred screens of
+/// scrollback and a couple of megabytes.
+const WIDTH_CACHE_MAX: usize = 20_000;
+
 fn marks_color(dark: bool) -> Color32 {
     if dark {
         Color32::from_rgb(90, 160, 255)
@@ -1033,10 +1037,20 @@ pub fn show(ui: &mut Ui, doc: &mut Document, env: &mut ViewEnv) {
             let w = if reached_end {
                 end_cell
             } else {
-                *doc.view
-                    .width_cache
-                    .entry(row.start)
-                    .or_insert_with(|| rows::cell_width(&codec, &bytes, row.start))
+                match doc.view.width_cache.get(&row.start).copied() {
+                    Some(w) => w,
+                    None => {
+                        // Only the rows near the viewport are worth remembering: one entry per line
+                        // of a 10 GB log is a gigabyte of memory for a number the scrollbar keeps
+                        // anyway, and a scroll back costs a measurement, not a stall.
+                        if doc.view.width_cache.len() >= WIDTH_CACHE_MAX {
+                            doc.view.width_cache.clear();
+                        }
+                        let w = rows::cell_width(&codec, &bytes, row.start);
+                        doc.view.width_cache.insert(row.start, w);
+                        w
+                    }
+                }
             };
             max_w = max_w.max(w);
         }
