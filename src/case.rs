@@ -289,7 +289,25 @@ impl Case {
         let mut c: Case =
             serde_json::from_value(v).map_err(|e| format!("Not a Verilume case: {e}"))?;
         c.evidence.retain(|e| e.start <= e.end);
+        // A `rel` promises the file is inside the case's own folder, which is what lets a case
+        // travel. One that is absolute or walks out with `..` would have a downloaded case read a
+        // file the person never pointed at, so it is dropped rather than followed; the full `path`
+        // still finds the file where it really is.
+        for s in &mut c.sources {
+            if !s.rel.as_deref().is_some_and(Self::rel_inside) {
+                s.rel = None;
+            }
+        }
         Ok(c)
+    }
+
+    /// Whether `r` names a file inside the folder it is read from.
+    fn rel_inside(r: &str) -> bool {
+        !r.is_empty()
+            && !r.starts_with(['/', '~'])
+            && !r.contains(['\\', ':'])
+            && !r.split('/').any(|p| p == "..")
+            && !std::path::Path::new(r).is_absolute()
     }
 
     pub fn load(path: &Path) -> Result<Case, String> {
@@ -1043,6 +1061,27 @@ mod tests {
     const LOG: &str = "2026-12-08T09:00:00+05:00 INFO start\n\
                        2026-12-08T09:01:02+05:00 ERROR pay timeout id=7\n\
                        2026-12-08T09:01:05+05:00 WARN retry id=7\n";
+
+    #[test]
+    fn a_case_cannot_name_a_file_outside_its_folder_as_relative() {
+        // `rel` is read as "inside the folder this case lives in", which is what makes a case
+        // portable. A file that says otherwise is followed nowhere.
+        let json = r#"{"format":"verilume-case","version":1,"title":"T","sources":[
+            {"id":1,"path":"/var/log/app.log","rel":"../../etc/passwd","size":10,
+             "head_sha256":"0","head_len":0},
+            {"id":2,"path":"/srv/app.log","rel":"/etc/shadow","size":10,
+             "head_sha256":"0","head_len":0},
+            {"id":3,"path":"C:\\logs\\app.log","rel":"..\\win.log","size":10,
+             "head_sha256":"0","head_len":0},
+            {"id":4,"path":"D:\\logs\\app.log","rel":"sub/app.log","size":10,
+             "head_sha256":"0","head_len":0}],
+            "evidence":[]}"#;
+        let c = Case::parse(json).unwrap();
+        assert_eq!(c.sources[0].rel, None);
+        assert_eq!(c.sources[1].rel, None);
+        assert_eq!(c.sources[2].rel, None);
+        assert_eq!(c.sources[3].rel.as_deref(), Some("sub/app.log"));
+    }
 
     #[test]
     fn evidence_is_taken_and_checked() {

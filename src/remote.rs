@@ -121,7 +121,7 @@ pub fn parse_address(addr: &str) -> Option<Address> {
             }
             _ => (host_part, None),
         };
-        if target.is_empty() || path.is_empty() {
+        if target.is_empty() || path.is_empty() || !target_ok(target) {
             return None;
         }
         // ssh://host/~/x is in the home folder; ssh://host/var/x is /var/x.
@@ -138,12 +138,7 @@ pub fn parse_address(addr: &str) -> Option<Address> {
     }
     // user@host:path — the @ keeps a Windows path (C:\x) from looking like one.
     let (target, path) = a.split_once(':')?;
-    if !target.contains('@')
-        || target.contains(['/', '\\', ' '])
-        || path.is_empty()
-        || target.starts_with('@')
-        || target.ends_with('@')
-    {
+    if !target.contains('@') || !target_ok(target) || path.is_empty() {
         return None;
     }
     Some(Address::Ssh {
@@ -487,6 +482,21 @@ pub fn quote(s: &str) -> String {
 /// `s` in single quotes for a POSIX shell.
 fn quote_all(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// Whether `t` may be handed to `ssh` as a host rather than as an option of `ssh`. A name that
+/// arrives from a case file or a paste is not a host the person typed: `ssh` reads a leading dash as
+/// the start of an option, and one option (`-o ProxyCommand=`) runs a command through a shell, so
+/// only the characters a host name — with an optional `user@` in front of it — is built from get as
+/// far as the process spawn.
+fn target_ok(t: &str) -> bool {
+    let host = t.rsplit('@').next().unwrap_or(t);
+    !t.is_empty()
+        && !host.is_empty()
+        && !t.starts_with(['-', '@'])
+        && !t.ends_with('@')
+        && !t.contains([' ', '\t', '\n', '\r', ':', '/', '\\'])
+        && host.len() <= 253
 }
 
 /// `ssh` with keys or an agent only (there is no terminal to type a password in), to `target`;
@@ -1090,6 +1100,33 @@ fn serve_s3_conn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A remote address's host is an argument to `ssh(1)`, which reads an argument starting with a
+    /// dash as one of its own options, and one option (`-o ProxyCommand=`) runs a command through a
+    /// shell. An address from a case file is such an argument.
+    #[test]
+    fn a_host_name_cannot_carry_an_ssh_option() {
+        for a in [
+            "ssh://-oProxyCommand=touch /tmp/pwned/var/log/a.log",
+            "-oProxyCommand=touch /tmp/pwned@web1:a.log",
+            "ssh://web 1/var/log/a.log",
+            "ssh://web1:/var/log/a.log",
+            "@web1:a.log",
+            "ann@web1@:a.log",
+        ] {
+            assert!(parse_address(a).is_none(), "{a} reads as a host");
+        }
+        for a in [
+            "ann@web1:/var/log/a.log",
+            "ssh://web1/~/notes.md",
+            "ssh://ann@web1:2222/var/log/x.log",
+        ] {
+            assert!(
+                parse_address(a).is_some(),
+                "{a} is a host Verilume can open"
+            );
+        }
+    }
 
     #[test]
     fn addresses_are_written_back_as_they_read() {
