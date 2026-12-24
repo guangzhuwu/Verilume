@@ -1129,7 +1129,33 @@ impl Keymap {
 }
 
 pub fn key_text(k: KeyboardShortcut) -> String {
-    k.format(&egui::ModifierNames::NAMES, cfg!(target_os = "macos"))
+    key_text_on(k, cfg!(target_os = "macos"))
+}
+
+/// A chord in the words a person reads next to the keyboard. egui ends a shortcut with the name it
+/// files the key under, so `Shift+Cmd+CloseBracket` - right for a log, useless on screen, because no
+/// keycap says CloseBracket. IntelliJ writes `Shift+Cmd+]`, and so does this.
+pub fn key_text_on(k: KeyboardShortcut, on_mac: bool) -> String {
+    let names = &egui::ModifierNames::NAMES;
+    let mut out = names.format(&k.modifiers, on_mac);
+    if !out.is_empty() {
+        out.push_str(names.concat);
+    }
+    out.push_str(keycap(k.logical_key));
+    out
+}
+
+/// The character on the keycap, which is what egui's `symbol_or_name` gives for brackets, slashes and
+/// punctuation. Its arrows come back as ⏶ ⏵ ⏷ ⏴, glyphs the fonts egui ships do not carry, so those
+/// keep the word.
+fn keycap(key: Key) -> &'static str {
+    match key {
+        Key::ArrowUp => "Up",
+        Key::ArrowDown => "Down",
+        Key::ArrowLeft => "Left",
+        Key::ArrowRight => "Right",
+        other => other.symbol_or_name(),
+    }
 }
 
 /// The key pressed this frame, with the modifiers it came with, and an empty queue after it, so
@@ -3116,5 +3142,36 @@ mod tests {
         assert!(pos(Cmd::SaveAs) < pos(Cmd::Save));
         assert!(pos(Cmd::FindPrev) < pos(Cmd::FindNext));
         assert!(pos(Cmd::Filter) < pos(Cmd::Find));
+    }
+
+    /// The shortcuts window, the toolbar, the status bar and the command palette all print a chord
+    /// with this, and each of them ran out of room on a name no keycap carries.
+    #[test]
+    fn a_shown_chord_names_the_key_on_the_keycap() {
+        use egui::{Key, Modifiers};
+        let k = |m: Modifiers, key: Key| key_text_on(KeyboardShortcut::new(m, key), true);
+        let none = Modifiers::NONE;
+        assert_eq!(
+            k(Modifiers::SHIFT | Modifiers::COMMAND, Key::CloseBracket),
+            "Shift+Cmd+]"
+        );
+        assert_eq!(k(Modifiers::CTRL, Key::OpenBracket), "Ctrl+[");
+        assert_eq!(k(Modifiers::COMMAND, Key::Slash), "Cmd+/");
+        assert_eq!(
+            k(Modifiers::SHIFT | Modifiers::ALT, Key::Period),
+            "Shift+Option+."
+        );
+        // Words stay words: the arrow glyphs egui prefers are not in its own fonts.
+        assert_eq!(k(Modifiers::ALT, Key::ArrowRight), "Option+Right");
+        assert_eq!(k(none, Key::F2), "F2");
+        assert_eq!(k(none, Key::Escape), "Escape");
+        // Off the Mac the same key reads with the modifier a person presses there.
+        assert_eq!(
+            key_text_on(
+                KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::Comma),
+                false,
+            ),
+            "Ctrl+Shift+,"
+        );
     }
 }
