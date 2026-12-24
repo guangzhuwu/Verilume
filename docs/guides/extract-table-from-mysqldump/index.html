@@ -93,7 +93,7 @@
     <ul class="tips"><li>Several tables: check them in the list and press Save the checked tables as one file… To look at a table without saving it, use Open this table in a new tab.</li><li>Split into a file per table… writes a file for each table, one for what comes before the tables and one for the views, routines and foreign keys after them. In the order of their names they restore the whole dump: <code>for f in shop.*.sql; do mysql shop &lt; &quot;$f&quot;; done</code>.</li><li>pg_dump files in plain format and SQLite <code>.dump</code> files work the same way. In scripts: <code>verilume-cli sqldump shop.sql extract orders -o orders.sql</code>.</li><li>To see a table&#x27;s data, right-click it and choose Show its rows. Save its rows as CSV… (or as JSON Lines…) writes only the rows, with the column names, for a spreadsheet or a script: <code>verilume-cli sqldump shop.sql rows orders -o orders.csv</code>.</li></ul>
     <p class="cta"><a class="btn primary" href="../../#download">Get Verilume</a></p>
     <h2>More guides</h2>
-    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Open a CSV file bigger than Excel&#x27;s 1,048,576 rows</a></li><li><a href="../open-large-log-file/">Open a 10 GB log file without freezing</a></li></ul>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Open a CSV file bigger than Excel&#x27;s 1,048,576 rows</a></li><li><a href="../open-large-log-file/">Open a 10 GB log file without freezing</a></li><li><a href="../intellij-idea-keymap/">IntelliJ IDEA shortcuts in Verilume</a></li></ul>
   </article>
 </main>
 <footer class="foot">

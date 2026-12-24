@@ -93,7 +93,7 @@
     <ul class="tips"><li>Várias tabelas: marque-as na lista e clique em “Salvar as tabelas marcadas em um arquivo…”. “Abrir esta tabela em uma nova aba” mostra uma tabela sem salvá-la.</li><li>“Dividir em um arquivo por tabela…” grava um arquivo por tabela, um para o que vem antes das tabelas e outro para as views, rotinas e chaves estrangeiras que vêm depois. Na ordem dos nomes, eles restauram o dump inteiro: <code>for f in shop.*.sql; do mysql shop &lt; &quot;$f&quot;; done</code>.</li><li>Dumps do pg_dump em formato texto e arquivos <code>.dump</code> do SQLite funcionam do mesmo jeito. Em scripts: <code>verilume-cli sqldump shop.sql extract orders -o orders.sql</code>.</li><li>Para ver os dados de uma tabela, clique nela com o botão direito e escolha “Mostrar suas linhas”. “Salvar suas linhas como CSV…” (ou como JSON Lines…) grava só as linhas, com os nomes das colunas, para uma planilha ou um script: <code>verilume-cli sqldump shop.sql rows orders -o orders.csv</code>.</li></ul>
     <p class="cta"><a class="btn primary" href="../../../pt/#download">Obter o Verilume</a></p>
     <h2>Mais guias</h2>
-    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Abrir um arquivo CSV com mais linhas que as 1.048.576 do Excel</a></li><li><a href="../open-large-log-file/">Abrir um arquivo de log de 10 GB sem travar</a></li></ul>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Abrir um arquivo CSV com mais linhas que as 1.048.576 do Excel</a></li><li><a href="../open-large-log-file/">Abrir um arquivo de log de 10 GB sem travar</a></li><li><a href="../intellij-idea-keymap/">Atalhos do IntelliJ IDEA no Verilume</a></li></ul>
   </article>
 </main>
 <footer class="foot">

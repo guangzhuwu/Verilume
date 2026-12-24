@@ -93,7 +93,7 @@
     <ul class="tips"><li>Несколько таблиц: отметьте их в списке и нажмите «Сохранить отмеченные таблицы в один файл…». «Открыть эту таблицу в новой вкладке» показывает таблицу, не сохраняя её.</li><li>«Разбить на файл для каждой таблицы…» записывает файл на каждую таблицу, один файл для того, что идёт до таблиц, и один для представлений, процедур и внешних ключей после них. В порядке имён они восстанавливают весь дамп: <code>for f in shop.*.sql; do mysql shop &lt; &quot;$f&quot;; done</code>.</li><li>Так же работают дампы pg_dump в текстовом формате и файлы <code>.dump</code> из SQLite. В скриптах: <code>verilume-cli sqldump shop.sql extract orders -o orders.sql</code>.</li><li>Чтобы увидеть данные таблицы, щёлкните её правой кнопкой и выберите «Показать её строки». «Сохранить её строки как CSV…» (или как JSON Lines…) записывает только строки с именами столбцов — для электронной таблицы или скрипта: <code>verilume-cli sqldump shop.sql rows orders -o orders.csv</code>.</li></ul>
     <p class="cta"><a class="btn primary" href="../../../ru/#download">Получить Verilume</a></p>
     <h2>Другие руководства</h2>
-    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Как открыть CSV-файл больше 1 048 576 строк Excel</a></li><li><a href="../open-large-log-file/">Как открыть лог-файл на 10 ГБ без зависаний</a></li></ul>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Как открыть CSV-файл больше 1 048 576 строк Excel</a></li><li><a href="../open-large-log-file/">Как открыть лог-файл на 10 ГБ без зависаний</a></li><li><a href="../intellij-idea-keymap/">Сочетания клавиш IntelliJ IDEA в Verilume</a></li></ul>
   </article>
 </main>
 <footer class="foot">
