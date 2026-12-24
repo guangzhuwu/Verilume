@@ -2569,4 +2569,12 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Against: {path} (the older side is the manifest above)", "比較對象：{path}（較舊的一方為上方的清單）"),
     ("Only the first {n} rows are listed; the counts cover everything.", "僅列出前 {n} 列；統計涵蓋全部記錄。"),
     ("Stopped while it read: the counts cover what it reached.", "讀取過程中已停止：統計僅涵蓋已讀到的部分。"),
+    ("Open selection", "開啟所選"),
+    ("Show what opening the chosen files would do, then open them from the preview.", "先顯示開啟所選檔案會做什麼，再從預覽中開啟它們。"),
+    ("Choose rows first, then ask for a plan.", "請先選擇列，再要求計畫。"),
+    ("Plan: open {n} files as tabs.", "計畫：將 {n} 個檔案以分頁開啟。"),
+    ("Opens {kept} of {chosen} chosen files. {left} are left out: one plan opens at most {cap} tabs.", "將開啟所選 {chosen} 個檔案中的 {kept} 個，{left} 個不被開啟：一個計畫最多開啟 {cap} 個分頁。"),
+    ("{n} more names not shown here.", "另有 {n} 個名稱未在此顯示。"),
+    ("{n} rows chosen, {bytes} together.", "已選 {n} 列，共 {bytes}。"),
+    ("{n} rows chosen, {bytes} together; {held} still name a file in this list.", "已選 {n} 列，共 {bytes}；其中 {held} 列仍指向此清單中的檔案。"),
 ];

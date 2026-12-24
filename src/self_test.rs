@@ -14063,6 +14063,209 @@ r-2
             }),
         );
         s(
+            "workspace plan: a selection opens as tabs and the cap says why",
+            Box::new(|app, c| {
+                use crate::app::folder_tree::How;
+                use crate::app::workspace_plan::OPEN_CAP;
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+                let root = c.file("wsplan");
+                let index = c.file("wsplan-index.jsonl");
+                let late = c.waited() > Duration::from_secs(20);
+                // Two more files than one plan may open, so the cap bites by exactly two and the
+                // preview has to say which two it will not reach.
+                let names: Vec<String> =
+                    (0..OPEN_CAP + 2).map(|i| format!("f{i:02}.txt")).collect();
+                let tidy = |app: &mut crate::app::VerilumeApp| {
+                    let ids: Vec<_> = app
+                        .docs
+                        .iter()
+                        .filter(|d| d.path.as_ref().is_some_and(|p| p.starts_with(&root)))
+                        .map(|d| d.id)
+                        .collect();
+                    for id in ids {
+                        app.close_tab(id, true);
+                    }
+                    app.ws_win.open = false;
+                    app.ws_win.rows.clear();
+                    app.ws_win.loaded = false;
+                    app.forget_workspace_list();
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            for n in &names {
+                                std::fs::write(root.join(n), "one line\n")?;
+                            }
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not build the manifest".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                tidy(app);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let total = app.ws_win.rows.len();
+                        if total != names.len() {
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "the list holds {total} rows, want {}",
+                                names.len()
+                            ));
+                        }
+                        // The algebra of a choice: one row, a second added, the run from the
+                        // anchor, then a row taken back out. A plan keeps the order the rows were
+                        // taken in, which is why "add" puts 0 behind 3 rather than in front.
+                        app.choose_workspace_row(3, How::One);
+                        let one = app.ws_win.sel.clone();
+                        app.choose_workspace_row(0, How::Add);
+                        let add = app.ws_win.sel.clone();
+                        app.choose_workspace_row(2, How::Range);
+                        let range = app.ws_win.sel.clone();
+                        app.choose_workspace_row(1, How::Add);
+                        let back = app.ws_win.sel.clone();
+                        let algebra = one == vec![3]
+                            && add == vec![3, 0]
+                            && range == vec![0, 1, 2]
+                            && back == vec![0, 2];
+                        // The two rows the toggle left behind reach both, so no cap line is owed.
+                        app.plan_workspace_open();
+                        let small = app
+                            .ws_win
+                            .plan
+                            .as_ref()
+                            .map(|p| (p.paths.len(), p.left_out, p.taking().len()));
+                        app.discard_workspace_plan();
+                        let after = app.ws_win.sel.clone();
+                        // An empty choice is refused with a word rather than by opening nothing.
+                        app.ws_win.sel.clear();
+                        app.ws_win.error = None;
+                        app.plan_workspace_open();
+                        let refused = app.ws_win.plan.is_none() && app.ws_win.error.is_some();
+                        // The whole list chosen: the cap reaches its head and names the tail it
+                        // drops, and the note says how many rows stand behind the choice.
+                        app.choose_workspace_row(0, How::One);
+                        app.choose_workspace_row(total - 1, How::Range);
+                        app.plan_workspace_open();
+                        let big = app
+                            .ws_win
+                            .plan
+                            .as_ref()
+                            .map(|p| (p.paths.len(), p.left_out, p.taking().len()));
+                        let note = app.workspace_selection_note();
+                        let ok = algebra
+                            && small == Some((2, 0, 2))
+                            && after == vec![0, 2]
+                            && refused
+                            && big == Some((total, 2, OPEN_CAP))
+                            && note.contains(&total.to_string());
+                        if !ok {
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "algebra {algebra} one {one:?} add {add:?} range {range:?} \
+                                 back {back:?} small {small:?} after {after:?} refused {refused} \
+                                 big {big:?} note {note:?}"
+                            ));
+                        }
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        app.apply_workspace_plan();
+                        let gone = app.ws_win.plan.is_none();
+                        let files = std::fs::read_dir(&root)
+                            .map(|rd| rd.count())
+                            .unwrap_or_default();
+                        if !gone || files != names.len() {
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "the plan left {gone} behind and the folder holds {files} of {}",
+                                names.len()
+                            ));
+                        }
+                        // A second read of the same manifest is a new list, and the indexes the
+                        // choice was made of must not survive it.
+                        app.start_workspace_load();
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                tidy(app);
+                                Step::Fail("the second read did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let opened: Vec<std::path::PathBuf> = app
+                            .docs
+                            .iter()
+                            .filter_map(|d| d.path.clone())
+                            .filter(|p| p.starts_with(&root))
+                            .collect();
+                        let unopened: Vec<&String> = names
+                            .iter()
+                            .filter(|n| !opened.iter().any(|q| q.ends_with(n.as_str())))
+                            .collect();
+                        let stale = app.ws_win.sel.len();
+                        let anchor = app.ws_win.anchor.is_some();
+                        let plan = app.ws_win.plan.is_some();
+                        let quiet = app.workspace_selection_note().is_empty();
+                        let again = app.ws_win.rows.len();
+                        let ok = opened.len() == OPEN_CAP
+                            && unopened.len() == 2
+                            && stale == 0
+                            && !anchor
+                            && !plan
+                            && quiet
+                            && again == names.len();
+                        tidy(app);
+                        check(
+                            ok,
+                            format!(
+                                "opened {} tabs, unopened {unopened:?}, rows again {again}, \
+                                 chosen after reload {stale} anchor {anchor} plan {plan} \
+                                 note {quiet}",
+                                opened.len()
+                            ),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
             "rename files: one rule over the chosen names, with the order the run takes",
             Box::new(|app, c| {
                 let root = c.file("many");

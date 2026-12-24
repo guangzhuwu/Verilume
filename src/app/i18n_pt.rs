@@ -2577,4 +2577,12 @@ pub static PT: &[(&str, &str)] = &[
     ("Against: {path} (the older side is the manifest above)", "Em relação a: {path} (o lado mais antigo é o manifesto acima)"),
     ("Only the first {n} rows are listed; the counts cover everything.", "Apenas as {n} primeiras linhas são listadas; as contagens cobrem tudo."),
     ("Stopped while it read: the counts cover what it reached.", "Parou durante a leitura: as contagens cobrem o que foi alcançado."),
+    ("Open selection", "Abrir a seleção"),
+    ("Show what opening the chosen files would do, then open them from the preview.", "Mostra o que a abertura dos arquivos escolhidos fará e os abre pela prévia."),
+    ("Choose rows first, then ask for a plan.", "Escolha linhas primeiro e depois peça um plano."),
+    ("Plan: open {n} files as tabs.", "Plano: abrir {n} arquivos como abas."),
+    ("Opens {kept} of {chosen} chosen files. {left} are left out: one plan opens at most {cap} tabs.", "Abre {kept} de {chosen} arquivos escolhidos. {left} ficam de fora: um plano abre no máximo {cap} abas."),
+    ("{n} more names not shown here.", "{n} nomes a mais não aparecem aqui."),
+    ("{n} rows chosen, {bytes} together.", "{n} linhas escolhidas, {bytes} no total."),
+    ("{n} rows chosen, {bytes} together; {held} still name a file in this list.", "{n} linhas escolhidas, {bytes} no total; {held} ainda indicam um arquivo nesta lista."),
 ];

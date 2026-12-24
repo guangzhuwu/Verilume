@@ -2569,4 +2569,12 @@ pub static ZH: &[(&str, &str)] = &[
     ("Against: {path} (the older side is the manifest above)", "对比对象：{path}（较旧的一方为上方的清单）"),
     ("Only the first {n} rows are listed; the counts cover everything.", "仅列出前 {n} 行；统计覆盖全部记录。"),
     ("Stopped while it read: the counts cover what it reached.", "读取过程中已停止：统计仅覆盖已读到的部分。"),
+    ("Open selection", "打开所选"),
+    ("Show what opening the chosen files would do, then open them from the preview.", "先展示打开所选文件会做什么，再从预览中打开它们。"),
+    ("Choose rows first, then ask for a plan.", "请先选择行，再请求计划。"),
+    ("Plan: open {n} files as tabs.", "计划：将 {n} 个文件作为标签页打开。"),
+    ("Opens {kept} of {chosen} chosen files. {left} are left out: one plan opens at most {cap} tabs.", "将打开所选 {chosen} 个文件中的 {kept} 个，有 {left} 个不被打开：一个计划最多打开 {cap} 个标签页。"),
+    ("{n} more names not shown here.", "另有 {n} 个名称未在此显示。"),
+    ("{n} rows chosen, {bytes} together.", "已选 {n} 行，共 {bytes}。"),
+    ("{n} rows chosen, {bytes} together; {held} still name a file in this list.", "已选 {n} 行，共 {bytes}；其中 {held} 行仍指向此列表中的文件。"),
 ];

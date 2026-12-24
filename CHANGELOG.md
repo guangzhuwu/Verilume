@@ -109,6 +109,14 @@ Current release notes and downloads live in
   putting either manifest at risk. The manifest in the field is the older side and the picked one is
   the newer, which is the order and the direction the CLI's `workspace diff A B` already uses, and
   the window names the other path under the root so the pair the counts describe is on screen.
+- **A batch that says what it will do first**: rows in the workspace window are chosen the way
+  the side bar chooses them, by command-click and shift-click, and **Open selection** turns the
+  choice into a plan shown before anything happens: how many files it reaches, what they weigh
+  together, which names they are, and how many of them the 50-tab cap leaves out. **Apply** opens
+  exactly the files the preview named, through the same entry a tab, a drag and the command line
+  use, so an archive member keeps the handling it already had. **Discard** leaves the choice on
+  screen. A new read of any manifest drops the choice with the list it was chosen from, because
+  row numbers from one list would open different files in the next.
 - **A manifest that notices a write inside the same second**: entries now keep `mtime_ns` beside
   `mtime` when the filesystem reports a nanosecond, so a file rewritten to the same length in the
   same second is a change rather than a file the index still believes. Manifests written without it

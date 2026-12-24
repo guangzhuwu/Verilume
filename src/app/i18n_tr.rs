@@ -2578,4 +2578,12 @@ pub static TR: &[(&str, &str)] = &[
     ("Against: {path} (the older side is the manifest above)", "Karşılaştırılan: {path} (eski taraf yukarıdaki manifestir)"),
     ("Only the first {n} rows are listed; the counts cover everything.", "Yalnızca ilk {n} satır listeleniyor; sayaçlar hepsini kapsıyor."),
     ("Stopped while it read: the counts cover what it reached.", "Okuma sırasında durdu: sayaçlar erişileni kapsıyor."),
+    ("Open selection", "Seçimi aç"),
+    ("Show what opening the chosen files would do, then open them from the preview.", "Seçilen dosyaları açmanın ne yapacağını gösterir, sonra onları önizlemeden açar."),
+    ("Choose rows first, then ask for a plan.", "Önce satırları seçin, sonra bir plan isteyin."),
+    ("Plan: open {n} files as tabs.", "Plan: {n} dosyayı sekme olarak aç."),
+    ("Opens {kept} of {chosen} chosen files. {left} are left out: one plan opens at most {cap} tabs.", "Seçilen {chosen} dosyanın {kept} kadarını açar. {left} dışarıda kalır: bir plan en çok {cap} sekme açar."),
+    ("{n} more names not shown here.", "{n} ad daha burada gösterilmiyor."),
+    ("{n} rows chosen, {bytes} together.", "{n} satır seçildi, toplam {bytes}."),
+    ("{n} rows chosen, {bytes} together; {held} still name a file in this list.", "{n} satır seçildi, toplam {bytes}; {held} tanesi bu listede hâlâ bir dosyayı adlandırıyor."),
 ];

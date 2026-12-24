@@ -205,6 +205,7 @@ mod tests {
         "app" / "document.rs",
         "app" / "duplicates.rs",
         "app" / "workspace_window.rs",
+        "app" / "workspace_plan.rs",
         "app" / "export.rs",
         "app" / "extras.rs",
         "app" / "fields_panel.rs",

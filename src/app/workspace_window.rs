@@ -21,9 +21,11 @@ use verilume::workspace::{
 };
 
 use super::filter_panel::fmt_count;
+use super::folder_tree::How;
 use super::i18n::{tr, trf};
 use super::native_dialog;
 use super::tasks::TaskOutcome;
+use super::workspace_plan::Pending;
 use super::VerilumeApp;
 
 /// Rows kept in memory. A manifest can name millions of files; the window lists the head of that
@@ -94,6 +96,14 @@ pub(crate) struct WorkspaceUi {
     /// The other manifest the last diff compared with; shown under Root when the list came from
     /// a diff and cleared on every other action.
     pub against: Option<PathBuf>,
+    /// Chosen rows, in the order they were taken rather than the order of the list, which is how
+    /// the side bar keeps a choice too. Row indexes, because the rows themselves are rebuilt by
+    /// every read and an index is what the drawn list can point back at.
+    pub sel: Vec<usize>,
+    /// The row a shift-click extends from, as the side bar does.
+    pub anchor: Option<usize>,
+    /// A plan shown to the person and waiting for Apply or Discard. Nothing happens before it.
+    pub plan: Option<Pending>,
 }
 
 impl VerilumeApp {
@@ -122,7 +132,7 @@ impl VerilumeApp {
             self.ws_win.offer_index = true;
             self.ws_win.loaded = false;
             self.ws_win.moved_only = false;
-            self.ws_win.against = None;
+            self.forget_workspace_list();
             self.ws_win.rows.clear();
             self.ws_win.counts = RowCounts::default();
             self.ws_win.root = None;
@@ -133,7 +143,7 @@ impl VerilumeApp {
         self.ws_win.offer_index = false;
         self.ws_win.loaded = false;
         self.ws_win.moved_only = false;
-        self.ws_win.against = None;
+        self.forget_workspace_list();
         self.ws_win.note = String::new();
         self.ws_win.rows.clear();
         self.ws_win.counts = RowCounts::default();
@@ -160,11 +170,14 @@ impl VerilumeApp {
             self.ws_win.error = Some(msg);
             self.ws_win.loaded = false;
             self.ws_win.moved_only = false;
-            self.ws_win.against = None;
+            self.forget_workspace_list();
             return;
         }
         self.ws_win.manifest = display_path(&l.manifest);
         self.ws_win.root = Some(l.root.clone());
+        // The list is about to be a different list, so the indexes a choice was made of mean
+        // something else now. The worker's own `against` is written back a few lines below.
+        self.forget_workspace_list();
         self.ws_win.rows = l.rows;
         self.ws_win.counts = l.counts;
         self.ws_win.truncated = l.truncated;
@@ -203,7 +216,7 @@ impl VerilumeApp {
         self.ws_win.note = String::new();
         self.ws_win.loaded = false;
         self.ws_win.moved_only = false;
-        self.ws_win.against = None;
+        self.forget_workspace_list();
         let d = dir.clone();
         let t = dest.clone();
         self.ws_win.task = Some(
@@ -231,7 +244,7 @@ impl VerilumeApp {
             self.ws_win.offer_index = true;
             self.ws_win.loaded = false;
             self.ws_win.moved_only = false;
-            self.ws_win.against = None;
+            self.forget_workspace_list();
             self.ws_win.rows.clear();
             self.ws_win.counts = RowCounts::default();
             self.ws_win.root = None;
@@ -249,7 +262,7 @@ impl VerilumeApp {
         self.ws_win.offer_index = false;
         self.ws_win.loaded = false;
         self.ws_win.moved_only = false;
-        self.ws_win.against = None;
+        self.forget_workspace_list();
         self.ws_win.note = String::new();
         self.ws_win.rows.clear();
         self.ws_win.counts = RowCounts::default();
@@ -329,6 +342,58 @@ impl VerilumeApp {
         self.open_path(abs);
     }
 
+    /// Chooses one row of the list, the way the side bar does: a plain click holds that row alone,
+    /// a command click adds or drops it, a shift click takes the run from the anchor. The choice is
+    /// kept as row indexes in the order it was taken, because a plan reads the rows back out of the
+    /// list and the person's order is what the preview should match.
+    pub(crate) fn choose_workspace_row(&mut self, idx: usize, how: How) {
+        if self.ws_win.rows.get(idx).is_some() {
+            match how {
+                How::One => {
+                    self.ws_win.sel = vec![idx];
+                    self.ws_win.anchor = Some(idx);
+                }
+                How::Add => {
+                    let at = self.ws_win.sel.iter().position(|x| *x == idx);
+                    match at {
+                        Some(i) => {
+                            self.ws_win.sel.remove(i);
+                        }
+                        None => self.ws_win.sel.push(idx),
+                    }
+                    self.ws_win.anchor = Some(idx);
+                }
+                How::Range => {
+                    let from = self.ws_win.anchor;
+                    match from {
+                        Some(from) => {
+                            let (lo, hi) = (from.min(idx), from.max(idx));
+                            self.ws_win.sel = (lo..=hi).collect();
+                        }
+                        None => {
+                            self.ws_win.sel = vec![idx];
+                            self.ws_win.anchor = Some(idx);
+                        }
+                    }
+                }
+            }
+        }
+        // A choice is a claim about the list as drawn. Once it changes, any plan built from the
+        // older claim has to go, or the preview would name files the person no longer chose.
+        self.ws_win.plan = None;
+    }
+
+    /// Forgets everything that was true of the list the window no longer shows: the choice, any
+    /// plan waiting on it, and the second manifest a diff named. Every action that replaces the
+    /// list calls this, because a row index left over from the previous manifest would otherwise
+    /// open a different file under the same number.
+    pub(crate) fn forget_workspace_list(&mut self) {
+        self.ws_win.against = None;
+        self.ws_win.sel.clear();
+        self.ws_win.anchor = None;
+        self.ws_win.plan = None;
+    }
+
     pub(super) fn workspace_window(&mut self, ctx: &egui::Context) {
         if !self.ws_win.open {
             return;
@@ -340,7 +405,8 @@ impl VerilumeApp {
         let mut index = false;
         let mut refresh = false;
         let mut diff = false;
-        let mut pick: Option<usize> = None;
+        let mut plan = false;
+        let mut pick: Option<(usize, How)> = None;
         let font = FontId::monospace(self.settings.font_size.min(14.0));
         egui::Window::new(tr("Workspace / Corpus"))
             .id(egui::Id::new("workspace-window"))
@@ -406,6 +472,19 @@ impl VerilumeApp {
                     {
                         diff = true;
                     }
+                    if ui
+                        .add_enabled(
+                            idle && !self.ws_win.sel.is_empty(),
+                            egui::Button::new(tr("Open selection")),
+                        )
+                        .on_hover_text(tr(
+                            "Show what opening the chosen files would do, then open them \
+                             from the preview.",
+                        ))
+                        .clicked()
+                    {
+                        plan = true;
+                    }
                     if self.ws_win.busy {
                         if ui.button(tr("Cancel")).clicked() {
                             stop = true;
@@ -434,6 +513,11 @@ impl VerilumeApp {
                     ));
                 }
                 ui.separator();
+                let note = self.workspace_selection_note();
+                if !note.is_empty() {
+                    ui.weak(note);
+                }
+                self.workspace_plan_block(ui);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -448,7 +532,7 @@ impl VerilumeApp {
                 self.ws_win.offer_index = false;
                 self.ws_win.loaded = false;
                 self.ws_win.moved_only = false;
-                self.ws_win.against = None;
+                self.forget_workspace_list();
                 self.ws_win.rows.clear();
                 self.ws_win.counts = RowCounts::default();
                 self.ws_win.root = None;
@@ -474,15 +558,26 @@ impl VerilumeApp {
         if diff {
             self.workspace_diff_against();
         }
-        if let Some(i) = pick {
-            self.open_workspace_row(i);
+        if plan {
+            self.plan_workspace_open();
+        }
+        if let Some((i, how)) = pick {
+            self.choose_workspace_row(i, how);
+            if how == How::One {
+                self.open_workspace_row(i);
+            }
         }
         if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.ws_win.open = false;
         }
     }
 
-    fn workspace_rows(&mut self, ui: &mut egui::Ui, font: &FontId, pick: &mut Option<usize>) {
+    fn workspace_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        font: &FontId,
+        pick: &mut Option<(usize, How)>,
+    ) {
         if self.ws_win.busy {
             ui.weak(tr("Reading the manifest…"));
             return;
@@ -493,6 +588,9 @@ impl VerilumeApp {
         }
         let rows = std::mem::take(&mut self.ws_win.rows);
         let root = self.ws_win.root.clone();
+        // The choice is a set of indexes, looked up once per drawn row: scanning the list for
+        // each row would be a square per frame, and both lists can hold a few thousand rows.
+        let sel: std::collections::HashSet<usize> = self.ws_win.sel.iter().copied().collect();
         egui::Grid::new("workspace-rows")
             .num_columns(3)
             .spacing([8.0, 2.0])
@@ -501,21 +599,33 @@ impl VerilumeApp {
                 ui.label(tr("Path"));
                 ui.label(tr("Size"));
                 ui.end_row();
+                let (cmd, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
                 for (i, r) in rows.iter().enumerate() {
                     ui.label(egui::RichText::new(r.status).font(font.clone()));
                     let tip = root
                         .as_ref()
                         .map(|rt| display_path(&rt.join(&r.path)))
                         .unwrap_or_default();
+                    // A chosen row wears the side bar's own selected fill, so the two lists say the
+                    // same thing about a choice with one visual rather than two.
                     let name = ui
                         .add(
-                            egui::Label::new(egui::RichText::new(&r.path).font(font.clone()))
-                                .truncate()
-                                .sense(egui::Sense::click()),
+                            egui::Button::selectable(
+                                sel.contains(&i),
+                                egui::RichText::new(&r.path).font(font.clone()),
+                            )
+                            .truncate(),
                         )
                         .on_hover_text(tip);
                     if name.clicked() {
-                        *pick = Some(i);
+                        let how = if shift {
+                            How::Range
+                        } else if cmd {
+                            How::Add
+                        } else {
+                            How::One
+                        };
+                        *pick = Some((i, how));
                     }
                     ui.label(egui::RichText::new(human_bytes(r.size)).font(font.clone()));
                     ui.end_row();

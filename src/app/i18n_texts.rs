@@ -2950,4 +2950,13 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Against: {path} (the older side is the manifest above)", "Сравнение с: {path} (более старая сторона — манифест выше)", "Qarama-qarshi: {path} (eski tomon — yuqoridagi manifest)"],
     ["Only the first {n} rows are listed; the counts cover everything.", "В списке только первые {n} строк; счётчики учитывают всё.", "Ro'yxatda faqat dastlabki {n} qator; hisoblar hammasini qamrab oladi."],
     ["Stopped while it read: the counts cover what it reached.", "Остановлено при чтении: счётчики учитывают прочитанное.", "O'qish paytida to'xtatildi: hisoblar yetib borgan qismini qamrab oladi."],
+    // The batch entry on the workspace list: a choice, a plan said before it runs, then the run.
+    ["Open selection", "Открыть выделение", "Tanlanganlarni ochish"],
+    ["Show what opening the chosen files would do, then open them from the preview.", "Показать, что сделает открытие выбранных файлов, и открыть их из предпросмотра.", "Tanlangan fayllarni ochish nima qilishini ko'rsatadi va ularni ko'rib chiqish oynasidan ochadi."],
+    ["Choose rows first, then ask for a plan.", "Сначала выберите строки, затем запросите план.", "Avval qatorlarni tanlang, so'ng reja so'rang."],
+    ["Plan: open {n} files as tabs.", "План: открыть {n} файлов вкладками.", "Reja: {n} faylni oynalar sifatida ochish."],
+    ["Opens {kept} of {chosen} chosen files. {left} are left out: one plan opens at most {cap} tabs.", "Открывает {kept} из {chosen} выбранных файлов. {left} остаются: один план открывает не более {cap} вкладок.", "Tanlangan {chosen} fayldan {kept} tasi ochiladi. {left} tasi qoladi: bitta reja ko'pi bilan {cap} oyna ochadi."],
+    ["{n} more names not shown here.", "Ещё {n} названий здесь не показано.", "Yana {n} nom bu yerda ko'rsatilmadi."],
+    ["{n} rows chosen, {bytes} together.", "Выбрано строк: {n}, всего {bytes}.", "{n} qator tanlandi, jami {bytes}."],
+    ["{n} rows chosen, {bytes} together; {held} still name a file in this list.", "Выбрано строк: {n}, всего {bytes}; {held} по-прежнему указывают на файл в этом списке.", "{n} qator tanlandi, jami {bytes}; {held} tasi hali ham shu ro'yxatdagi faylni ko'rsatadi."],
 ];
