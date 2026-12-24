@@ -2092,7 +2092,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["The whole document ({size})", "Весь документ ({size})", "Butun hujjat ({size})"],
     ["Tokens, Authorization and Cookie headers", "Токены, заголовки Authorization и Cookie", "Tokenlar, Authorization va Cookie sarlavhalari"],
     ["Secrets in URLs", "Секреты в URL", "URL'dagi maxfiy qiymatlar"],
-    ["Named secrets (password=, \"secret\":)", "Именованные секреты (password=, \"secret\":)", "Nomli maxfiy qiymatlar (password=, \"secret\":)"],
+    ["Named secrets and private keys (password=, \"secret\":)", "Именованные секреты и закрытые ключи (password=, \"secret\":)", "Nomli maxfiy qiymatlar va yopiq kalitlar (password=, \"secret\":)"],
     ["E-mail addresses", "Адреса электронной почты", "Elektron pochta manzillari"],
     ["IP addresses", "IP-адреса", "IP manzillar"],
     ["More patterns (regular expressions, one per line; the first group is hidden):", "Ещё шаблоны (регулярные выражения, по одному в строке; скрывается первая группа):", "Qo'shimcha naqshlar (muntazam ifodalar, har satrda bittadan; birinchi guruh yashiriladi):"],

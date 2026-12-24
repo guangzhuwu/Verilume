@@ -1803,7 +1803,7 @@ pub static TR: &[(&str, &str)] = &[
     ("The whole document ({size})", "Belgenin tamamı ({size})"),
     ("Tokens, Authorization and Cookie headers", "Token'lar, Authorization ve Cookie başlıkları"),
     ("Secrets in URLs", "URL'lerdeki gizli değerler"),
-    ("Named secrets (password=, \"secret\":)", "Adlandırılmış gizli değerler (password=, \"secret\":)"),
+    ("Named secrets and private keys (password=, \"secret\":)", "Adlandırılmış gizli değerler ve özel anahtarlar (password=, \"secret\":)"),
     ("E-mail addresses", "E-posta adresleri"),
     ("IP addresses", "IP adresleri"),
     ("More patterns (regular expressions, one per line; the first group is hidden):", "Ek desenler (düzenli ifadeler, satır başına bir tane; ilk grup gizlenir):"),

@@ -1794,7 +1794,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("The whole document ({size})", "整个文档（{size}）"),
     ("Tokens, Authorization and Cookie headers", "令牌、Authorization 和 Cookie 标头"),
     ("Secrets in URLs", "URL 中的机密"),
-    ("Named secrets (password=, \"secret\":)", "命名的机密（password=、\"secret\":）"),
+    ("Named secrets and private keys (password=, \"secret\":)", "命名的机密与私钥（password=、\"secret\":）"),
     ("E-mail addresses", "电子邮件地址"),
     ("IP addresses", "IP 地址"),
     ("More patterns (regular expressions, one per line; the first group is hidden):", "更多模式（正则表达式，每行一个；隐藏第一个分组）："),

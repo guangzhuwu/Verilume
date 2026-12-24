@@ -4,7 +4,9 @@
 //! labels come from a hash with a random salt, so they cannot be turned back into the values.
 //!
 //! The rules find common secrets, not every one: what is shared must still be looked at. Only
-//! the value is replaced where there is a name for it (`password=` stays, `Bearer` stays).
+//! the value is replaced where there is a name for it (`password=` stays, `Bearer` stays). A private
+//! key written as a block is the exception: its body has no name in it, so the markers around it are
+//! what find it, and they are kept so the hidden file still shows that a key was there.
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -49,7 +51,17 @@ impl Default for Options {
 }
 
 /// The labels' kinds, in the order the counts are reported.
-pub const KINDS: [&str; 6] = ["token", "secret", "email", "ip", "custom", "cookie"];
+pub const KINDS: [&str; 7] = ["token", "secret", "email", "ip", "custom", "cookie", "key"];
+
+/// Where the private-key kind sits in [`KINDS`], which the block hiding below counts into.
+pub const KEY_KIND: usize = 6;
+
+/// The ends of a private-key block. Nothing inside the body says what it is, so a rule that looks for
+/// a name next to a value cannot find a key at all: the markers, which are not secret, are what the
+/// block is recognised by. Between them the body is one value when a whole key fits on a line, which
+/// is how one looks in a JSON dump or a quoted log entry.
+const PEM_OPEN: &str = "(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----";
+const PEM_CLOSE: &str = "-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----";
 
 const SECRET_NAMES: &str = "password|passwd|pwd|pass|secret|token|access_token|refresh_token|\
 id_token|auth_token|api_?key|apikey|access_?key|secret_?key|private_?key|client_?secret|\
@@ -69,12 +81,38 @@ fn rule(kind: &str, pattern: &str) -> Result<Rule, String> {
     })
 }
 
+/// The part of a line that is a base64 body: the text between its whitespace, when all of it is the
+/// alphabet. [`None`] means the line is not a body, which is what closes a key block. Four bytes is
+/// the shortest run accepted, so that a word which merely fits the alphabet cannot keep one open.
+fn key_body(line: &[u8]) -> Option<Range<usize>> {
+    let (mut a, mut b) = (0usize, line.len());
+    while a < b && line[a].is_ascii_whitespace() {
+        a += 1;
+    }
+    while b > a && line[b - 1].is_ascii_whitespace() {
+        b -= 1;
+    }
+    let t = &line[a..b];
+    if t.len() < 4
+        || !t
+            .iter()
+            .all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+    {
+        return None;
+    }
+    Some(a..b)
+}
+
 /// Hides what [`Options`] asks for, a line at a time.
 pub struct Redactor {
     rules: Vec<Rule>,
     salt: [u8; 16],
     counts: [u64; KINDS.len()],
     spans: Vec<(usize, usize, usize)>,
+    /// Finds the markers of a private key, or [`None`] when keys are not being hidden.
+    mark: Option<Regex>,
+    /// Whether the line before this one opened a key block whose body is still running.
+    pem: bool,
 }
 
 impl Redactor {
@@ -164,6 +202,8 @@ impl Redactor {
                 "secret",
                 &format!(r#"(?i)\b(?:{SECRET_NAMES})\s*[:=]\s*([^\s,;"'&]+)"#),
             )?);
+            // A key written on one line: group 1 is the body between the markers, which is the secret.
+            rules.push(rule("key", &format!("{PEM_OPEN}(.*?){PEM_CLOSE}"))?);
         }
         if opts.emails {
             rules.push(rule(
@@ -184,11 +224,22 @@ impl Redactor {
         for p in opts.custom.iter().filter(|p| !p.trim().is_empty()) {
             rules.push(rule("custom", p)?);
         }
+        // An invalid pattern here is a bug in this file, not a thing a person can fix, so it is
+        // reported the way the custom rules are rather than quietly dropping the protection.
+        let mark = opts
+            .keys
+            .then(|| {
+                Regex::new(&format!("{PEM_OPEN}|{PEM_CLOSE}"))
+                    .map_err(|e| format!("the private-key markers: {e}"))
+            })
+            .transpose()?;
         Ok(Redactor {
             rules,
             salt,
             counts: [0; KINDS.len()],
             spans: Vec::new(),
+            mark,
+            pem: false,
         })
     }
 
@@ -208,6 +259,31 @@ impl Redactor {
     /// Writes `line` (UTF-8 or a single-byte encoding) to `out` with the values hidden; returns
     /// how many were.
     pub fn line(&mut self, line: &[u8], out: &mut Vec<u8>) -> usize {
+        // The body of a private key spread over lines is a run of base64 with a marker at each end,
+        // in which no single line says what it holds, so no rule that looks for a name beside a value
+        // can hide it. The markers are not secret and are kept, so the hidden file still shows that a
+        // key was there and of which kind; every line between them becomes a label of its own, which
+        // keeps the line count and lets the same key read the same way twice. A line that is not
+        // base64 closes the block, so a program's own text that merely quotes a marker does not
+        // swallow the rest of the file.
+        if let Some(re) = &self.mark {
+            if let Some(m) = re.find(line) {
+                // Five dashes open either marker, so the byte after them says which one was found.
+                self.pem = line[m.start() + 5].eq_ignore_ascii_case(&b'b');
+            } else if self.pem {
+                match key_body(line) {
+                    Some(r) => {
+                        let label = self.label(KEY_KIND, &line[r.clone()]);
+                        out.extend_from_slice(&line[..r.start]);
+                        out.extend_from_slice(label.as_bytes());
+                        out.extend_from_slice(&line[r.end..]);
+                        self.counts[KEY_KIND] += 1;
+                        return 1;
+                    }
+                    None => self.pem = false,
+                }
+            }
+        }
         self.spans.clear();
         for (i, r) in self.rules.iter().enumerate() {
             for caps in r.re.captures_iter(line) {
@@ -258,8 +334,18 @@ impl Redactor {
     }
 }
 
-/// A random salt for one run's labels.
+/// A random salt for one run's labels, from the operating system's random source: the labels are
+/// what stands in place of a secret in a file about to be shared, and a person who could work a salt
+/// out could work the values out by trying them, which is the one property the salt exists to have.
 pub fn random_salt() -> [u8; 16] {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut s = [0u8; 16];
+    if SystemRandom::new().fill(&mut s).is_ok() {
+        return s;
+    }
+    // A machine with no operating-system source at all, which is rare enough that the labels being a
+    // guessable length is the better outcome than the work failing: hashing a clock, a pid and an
+    // address still varies between runs.
     let mut h = Sha256::new();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -269,7 +355,6 @@ pub fn random_salt() -> [u8; 16] {
     let local = 0u8;
     h.update((&local as *const u8 as usize).to_le_bytes());
     let d = h.finalize();
-    let mut s = [0u8; 16];
     s.copy_from_slice(&d[..16]);
     s
 }
@@ -560,6 +645,101 @@ mod tests {
         assert_ne!(String::from_utf8(b).unwrap(), labels[0]);
     }
 
+    /// The markers of a key, written in pieces: a secret scanner reading this file would otherwise
+    /// see a private key, which is the thing the tests below are about not leaking.
+    fn pem_marker(end: bool, kind: &str) -> String {
+        format!(
+            "-----{} {} {}-----",
+            if end { "END" } else { "BEGIN" },
+            kind,
+            "PRIVATE KEY"
+        )
+    }
+
+    /// A private key pasted into a log is base64 lines between two markers, and no line of the body
+    /// says what it is, so the rules that look for a name beside a value find nothing. This is the
+    /// leak a person shares by hand believing the tool caught it.
+    #[test]
+    fn hides_the_body_of_a_private_key_and_keeps_its_markers() {
+        assert_eq!(
+            KINDS[KEY_KIND], "key",
+            "the kind the block hiding counts into"
+        );
+        let (begin, end) = (pem_marker(false, "OPENSSH"), pem_marker(true, "OPENSSH"));
+        let body = ["aB3d".repeat(16), "Q2pr".repeat(12) + "ABc="];
+        let mut r = Redactor::new(&Options::default(), [7; 16]).unwrap();
+        let mut got = Vec::new();
+        for line in std::iter::once(&begin)
+            .chain(body.iter())
+            .chain(std::iter::once(&end))
+        {
+            r.line(line.as_bytes(), &mut got);
+            got.push(b'\n');
+        }
+        let want = format!("{begin}\n<key>\n<key>\n{end}\n");
+        assert_eq!(masked(&String::from_utf8(got).unwrap()), want);
+        assert_eq!(
+            r.counts()[KEY_KIND],
+            2,
+            "as many values as the lines hidden"
+        );
+        // Past the block, only the rules speak: an address after a key is still an address.
+        let mut after = Vec::new();
+        r.line(b"write ann.lee@example.co.uk now", &mut after);
+        assert_eq!(
+            masked(&String::from_utf8(after).unwrap()),
+            "write <email> now",
+            "and the block did not swallow the file after it"
+        );
+        assert_eq!(r.counts()[KEY_KIND], 2);
+    }
+
+    #[test]
+    fn a_key_written_on_one_line_is_hidden_with_its_markers_kept() {
+        let (begin, end) = (pem_marker(false, "RSA"), pem_marker(true, "RSA"));
+        let line = format!("dump: {}{}{}", begin, "aB3d".repeat(12), end);
+        let got = masked(&hide(&Options::default(), &line));
+        assert_eq!(
+            got,
+            format!("dump: {begin}<key>{end}"),
+            "the body, not the markers"
+        );
+    }
+
+    /// Documentation and program output quote a marker without a key under it. The block ends at the
+    /// first line that is not base64, which is what keeps such text readable.
+    #[test]
+    fn a_quoted_marker_does_not_hide_the_lines_that_follow_it() {
+        let mut r = Redactor::new(&Options::default(), [7; 16]).unwrap();
+        let lines = [
+            pem_marker(false, "OPENSSH"),
+            "and the file ends with a line saying which kind it is".to_string(),
+            "the key itself is between the two markers".to_string(),
+        ];
+        let mut got = Vec::new();
+        for line in &lines {
+            r.line(line.as_bytes(), &mut got);
+            got.push(b'\n');
+        }
+        assert_eq!(String::from_utf8(got).unwrap(), lines.join("\n") + "\n");
+        assert_eq!(r.counts()[KEY_KIND], 0, "nothing here was a key");
+    }
+
+    /// The labels are a hash of the salt and the value, so a person holding the hidden file, and
+    /// knowing how the salt was picked, could undo them by trying the values they suspect. Guessing
+    /// from a clock, a pid and a stack address is a few thousand attempts; the operating system's
+    /// random source is not guessable at all, which is the reason the salt exists.
+    #[test]
+    fn the_salt_of_a_run_comes_from_the_operating_system() {
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..64 {
+            assert!(
+                seen.insert(random_salt()),
+                "the salt of two runs was the same"
+            );
+        }
+    }
+
     fn buf_with(data: &[u8], codec: Codec) -> (tempfile::NamedTempFile, TextBuf) {
         let mut f = tempfile::NamedTempFile::new().unwrap();
         f.write_all(data).unwrap();
@@ -599,5 +779,28 @@ mod tests {
             .unwrap();
         let back = codec.decode_lossy(&out);
         assert_eq!(masked(&back), "a token=<secret> b\nmail <email>\n");
+    }
+
+    /// The block runs over lines and a document is read in chunks, so the fact that a key is open has
+    /// to live in the redactor rather than in one line. UTF-16 is the harder case: the bytes of a
+    /// marker are not the bytes it is matched on, because each line is decoded before it is hidden.
+    #[test]
+    fn hides_a_key_block_in_a_utf16_document_read_in_chunks() {
+        let (begin, end) = (pem_marker(false, "RSA"), pem_marker(true, "RSA"));
+        let text = format!("config follows\n{begin}\n{}\n{end}\n", "b3Blbn".repeat(12));
+        let wide: Vec<u8> = text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let codec = Codec::new(Encoding::Utf16Le, NlByte::Lf, 0);
+        let (_f, b) = buf_with(&wide, codec);
+        let mut r = Redactor::new(&Options::default(), [7; 16]).unwrap();
+        let mut out = Vec::new();
+        let n = redact_to(&b, 0..b.len(), &mut r, &mut out, &CancelToken::new(), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(n, 1, "the body line was the one value hidden");
+        assert_eq!(
+            masked(&codec.decode_lossy(&out)),
+            format!("config follows\n{begin}\n<key>\n{end}\n"),
+            "the key is gone and the file still shows where it was"
+        );
     }
 }

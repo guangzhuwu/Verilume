@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **A wrong encoding says so where the encoding is shown**: the bytes of a file that make no
+  character in the encoding it was sniffed as are counted when the text is installed — over the
+  first 128 KB of a large one, over the whole of a small one — and the count appears next to the
+  encoding's name in the status bar, in the colour of a problem. The name already opened the menu
+  that changes it, so the number and the fix sit in the same click, and a file that only *looks*
+  damaged is no longer read as damaged. Reopening under another encoding counts again.
+- **The body of a private key is hidden before a file is shared**: a key is base64 lines between a
+  `-----BEGIN … PRIVATE KEY-----` marker and its end, so no line of it holds a name a rule could
+  find, and the old rules passed a pasted key straight through. The markers are kept, so the hidden
+  file still shows that a key was there and of which kind, and every line between them becomes a
+  label like `<key-3f9a2c>`; a key written on one line, as a JSON dump holds one, is hidden too. A
+  line that is not base64 closes the block, so documentation that merely quotes a marker is left
+  readable. The label salt now comes from the operating system's random source rather than from a
+  clock, a process id and an address, which is the property that keeps labels from being undone.
 - **A benchmark that can block a merge**: `verilume-bench FILE --json RUN.json` writes a run's
   numbers as one JSON object, `verilume-bench --merge BASELINE RUN...` reduces several runs to the
   median that gets committed, and `verilume-bench --gate BASELINE THRESHOLDS RUN...` judges them

@@ -1802,7 +1802,7 @@ pub static PT: &[(&str, &str)] = &[
     ("The whole document ({size})", "O documento inteiro ({size})"),
     ("Tokens, Authorization and Cookie headers", "Tokens e cabeçalhos Authorization e Cookie"),
     ("Secrets in URLs", "Segredos em URLs"),
-    ("Named secrets (password=, \"secret\":)", "Segredos nomeados (password=, \"secret\":)"),
+    ("Named secrets and private keys (password=, \"secret\":)", "Segredos nomeados e chaves privadas (password=, \"secret\":)"),
     ("E-mail addresses", "Endereços de e-mail"),
     ("IP addresses", "Endereços IP"),
     ("More patterns (regular expressions, one per line; the first group is hidden):", "Mais padrões (expressões regulares, uma por linha; o primeiro grupo é ocultado):"),

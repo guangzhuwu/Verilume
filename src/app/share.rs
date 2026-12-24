@@ -162,7 +162,7 @@ impl VerilumeApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut st.opts.tokens, tr("Tokens, Authorization and Cookie headers"));
                     ui.checkbox(&mut st.opts.urls, tr("Secrets in URLs"));
-                    ui.checkbox(&mut st.opts.keys, tr("Named secrets (password=, \"secret\":)"));
+                    ui.checkbox(&mut st.opts.keys, tr("Named secrets and private keys (password=, \"secret\":)"));
                     ui.checkbox(&mut st.opts.emails, tr("E-mail addresses"));
                     ui.checkbox(&mut st.opts.ips, tr("IP addresses"));
                 });

@@ -428,7 +428,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         The file with secrets and personal data hidden, to share it: tokens
         (also GitHub, AWS, Slack, Stripe and Google keys on their own),
         Authorization and Cookie headers, secrets in URLs, password= and
-        \"secret\": values, e-mail addresses, with --ips IP addresses, with
+        \"secret\": values, the base64 body of a private key block (its
+        markers stay), e-mail addresses, with --ips IP addresses, with
         --pattern more (its first group, or the match). Each becomes a label
         like <email-3f9a2c>, the same for the same value in one run. What was
         hidden is counted on stderr. The rules find common secrets, not every
