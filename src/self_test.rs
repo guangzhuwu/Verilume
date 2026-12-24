@@ -1,4 +1,5 @@
-//! In-app GUI self-test: `verilume --self-test [REPORT] [--screenshot-dir DIR]`.
+//! In-app GUI self-test: `verilume --self-test`, with `--report PATH` to say where the report goes
+//! and `VERILUME_SELFTEST_ONLY` to run the steps whose name holds a phrase.
 //!
 //! Drives the real UI with synthetic egui input (mouse, keyboard, clipboard events) injected
 //! through `App::raw_input_hook`, then checks document and app state. It also covers the edge
@@ -156,6 +157,8 @@ pub struct Ctx {
     /// The patient clock as of `mark_time`, for the budgets a step counts from a mark of its own.
     mark_idle: u64,
     log: Vec<String>,
+    /// What the step running now is waiting for, kept for the message of the timeout that ends it.
+    wait_note: String,
     shot: Option<PathBuf>,
     pending_shot: Option<PathBuf>,
     /// Modifiers held down on frames without queued input (a step waits for the queue to be
@@ -554,6 +557,7 @@ impl Ctx {
             mark_time: Instant::now(),
             mark_idle: 0,
             log: Vec::new(),
+            wait_note: String::new(),
             shot,
             pending_shot: None,
             hold: NONE,
@@ -698,6 +702,23 @@ impl Ctx {
     /// What the step has waited in wall time, however busy the machine was.
     fn real(&self) -> Duration {
         self.t0.elapsed()
+    }
+
+    /// Says what the step is waiting to happen. A step that runs out of patience knows the wall it
+    /// hit; this is the half it would otherwise lose — the condition the app never answered, and what
+    /// the app held while it did not.
+    fn waiting(&mut self, note: impl Into<String>) -> Step {
+        self.wait_note = note.into();
+        Step::Wait
+    }
+
+    /// The note a step left behind, phrased for the end of a timeout message.
+    fn blamed(&self) -> String {
+        if self.wait_note.is_empty() {
+            String::new()
+        } else {
+            format!(" — {}", self.wait_note)
+        }
     }
     /// Starts a mark of the step's own: the wall instant, which the demo paces itself by, and the
     /// patient clock, which its budgets are counted on.
@@ -1963,10 +1984,24 @@ impl SelfTest {
                     };
                 }
                 let Some(d) = app.docs.iter().find(|d| d.title == "sample.log") else {
-                    return Step::Wait;
+                    return c.waiting(format!(
+                        "no sample.log tab yet: {} tabs [{}], sample {}",
+                        app.docs.len(),
+                        app.docs
+                            .iter()
+                            .map(|d| d.title.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        app.welcome.sample.as_ref().map_or("written", |_| "writing")
+                    ));
                 };
                 if !d.is_ready() || !d.buf.index.is_done() {
-                    return Step::Wait;
+                    return c.waiting(format!(
+                        "the tab is {:?} with {} of {} bytes counted",
+                        d.state,
+                        d.buf.index.indexed_bytes(),
+                        d.buf.index.len()
+                    ));
                 }
                 let (lines, _) = d.buf.line_count();
                 let (id, size) = (d.id, d.buf.len());
@@ -27298,6 +27333,7 @@ r-2
                 self.retries += 1;
                 self.ctx.log.push(format!("about step retry: {name} — {m}"));
                 self.ctx.worst = FrameCost::default();
+                self.ctx.wait_note.clear();
                 self.ctx.frames = 0;
                 self.ctx.mark = 0;
                 self.ctx.t0 = Instant::now();
@@ -27309,13 +27345,14 @@ r-2
             Step::Fail(m) => Some(("FAIL", m)),
             Step::Skip(m) => Some(("SKIP", m)),
             Step::Wait if self.ctx.waited() > Duration::from_secs(STEP_SECS) => {
-                Some(("FAIL", "timed out".to_string()))
+                Some(("FAIL", format!("timed out{}", self.ctx.blamed())))
             }
             Step::Wait if self.ctx.real() > Duration::from_secs(PATIENT_SECS) => Some((
                 "FAIL",
                 format!(
-                    "still waiting after {} s of wall time",
-                    self.ctx.real().as_secs()
+                    "still waiting after {} s of wall time{}",
+                    self.ctx.real().as_secs(),
+                    self.ctx.blamed()
                 ),
             )),
             Step::Wait => None,
@@ -27333,10 +27370,28 @@ r-2
             }
             self.slow.push((name, std::mem::take(&mut self.ctx.worst)));
             self.results.push((name, status, msg));
+            if status == "FAIL" {
+                // Booked as it happens, not at the end: a run whose window stops painting never
+                // reaches the tally, and a script gating on the exit status must hear about the
+                // failure it can see on the screen.
+                FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            // The report arrives when the run ends, so a run that never gets there would otherwise
+            // say nothing at all, and a slow step could not be told from a stuck one.
+            println!(
+                "[{}] {}/{} {} ({} ms of {} s)",
+                status,
+                self.idx + 1,
+                self.steps.len(),
+                name,
+                self.ctx.real().as_millis(),
+                self.started.elapsed().as_secs(),
+            );
             self.idx += 1;
             self.ctx.frames = 0;
             self.ctx.mark = 0;
             self.ctx.retried = false;
+            self.ctx.wait_note.clear();
             self.ctx.t0 = Instant::now();
             self.ctx.idle0 = self.ctx.idle;
             self.ctx.queue.clear();
