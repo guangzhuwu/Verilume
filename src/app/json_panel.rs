@@ -62,7 +62,7 @@ fn summary(buf: &verilume::text::TextBuf, c: &Child, xml: bool) -> String {
         }
         let b = buf
             .read(c.start..c.end.min(c.start + 400))
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .map(|b| buf.codec.decode_lossy(&b))
             .unwrap_or_default();
         let inner = b.split_once('>').map(|x| x.1).unwrap_or("");
         let inner = inner.rsplit_once('<').map(|x| x.0).unwrap_or(inner);
@@ -80,7 +80,7 @@ fn summary(buf: &verilume::text::TextBuf, c: &Child, xml: bool) -> String {
             let end = c.end.min(c.start + 120);
             let text = buf
                 .read(c.start..end)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .map(|b| buf.codec.decode_lossy(&b))
                 .unwrap_or_default();
             let mut t: String = text
                 .chars()

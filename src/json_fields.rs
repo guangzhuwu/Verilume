@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, Write};
 use std::ops::Range;
 
+use crate::encoding::Codec;
 use crate::jobs::{CancelToken, Progress};
 use crate::json;
 use crate::lines::LineReader;
@@ -153,6 +154,8 @@ fn array_items(b: &[u8]) -> Vec<Range<usize>> {
 struct Collector {
     index: HashMap<String, usize>,
     out: Fields,
+    /// Reads the record's bytes: a legacy code page shows the characters the text view shows.
+    codec: Codec,
 }
 
 impl Collector {
@@ -182,6 +185,7 @@ impl Collector {
             _ => 3,
         };
         let at = self.out.records;
+        let codec = self.codec;
         let Some(s) = self.stat(path) else { return };
         // The record is numbered before its fields are looked at, so one number marks one record.
         if s.last_record != at {
@@ -192,9 +196,9 @@ impl Collector {
         s.types[kind] += 1;
         if kind >= 2 && kind != 5 {
             let text = if kind == 2 {
-                json::unescape(v)
+                json::unescape_with(v, &codec)
             } else {
-                String::from_utf8_lossy(v).into_owned()
+                codec.decode_lossy(v)
             };
             let text: String = text.chars().take(VALUE_MAX).collect();
             if kind == 3 {
@@ -231,7 +235,7 @@ impl Collector {
     }
 
     fn object(&mut self, b: &[u8], prefix: &str, depth: usize) {
-        let Some(fields) = json::object_fields(b) else {
+        let Some(fields) = json::object_fields_with(b, &self.codec) else {
             return;
         };
         for (k, r) in fields {
@@ -269,6 +273,7 @@ pub fn field_stats(
     let mut c = Collector {
         index: HashMap::new(),
         out: Fields::default(),
+        codec: buf.codec,
     };
     let at = json::root(buf, cancel)?;
     if buf.read(at..at + 1).is_some_and(|b| b[0] == b'[') {

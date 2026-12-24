@@ -176,7 +176,8 @@ impl<'a> Reader<'a> {
             }
         }
         let quoted = [&b"\""[..], &raw[..], b"\""].concat();
-        Ok(unescape(&quoted))
+        let codec = self.buf.codec;
+        Ok(unescape_with(&quoted, &codec))
     }
 
     /// Skips one value; stops early (returning false) once past `stop`.
@@ -486,14 +487,20 @@ const CANCELLED: &str = "cancelled";
 
 /// Unescapes a JSON string with its quotes; other values come back as written.
 pub fn unescape(raw: &[u8]) -> String {
+    unescape_with(raw, &crate::encoding::Codec::utf8())
+}
+
+/// The same, reading the bytes in the document's own encoding, so a legacy code page shows the
+/// characters the text view shows rather than replacement marks.
+pub fn unescape_with(raw: &[u8], codec: &crate::encoding::Codec) -> String {
     if raw.len() < 2 || raw[0] != b'"' {
-        return String::from_utf8_lossy(raw).into_owned();
+        return codec.decode_lossy(raw);
     }
     let body = &raw[1..raw.len() - 1];
     if !body.contains(&b'\\') {
-        return String::from_utf8_lossy(body).into_owned();
+        return codec.decode_lossy(body);
     }
-    let s = String::from_utf8_lossy(body);
+    let s = codec.decode_lossy(body);
     let mut out = String::with_capacity(s.len());
     let mut it = s.chars();
     while let Some(c) = it.next() {
@@ -906,6 +913,14 @@ pub fn checkpoint_before(points: &[Checkpoint], off: u64) -> Option<&Checkpoint>
 
 /// The keys and value ranges of a JSON object held in `b` (one line of JSON Lines).
 pub fn object_fields(b: &[u8]) -> Option<Vec<(String, Range<usize>)>> {
+    object_fields_with(b, &crate::encoding::Codec::utf8())
+}
+
+/// The same, with keys read in the document's encoding.
+pub fn object_fields_with(
+    b: &[u8],
+    codec: &crate::encoding::Codec,
+) -> Option<Vec<(String, Range<usize>)>> {
     let mut i = 0;
     let ws = |b: &[u8], mut i: usize| {
         while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n') {
@@ -973,7 +988,7 @@ pub fn object_fields(b: &[u8]) -> Option<Vec<(String, Range<usize>)>> {
             return None;
         }
         let ke = string_end(b, i)?;
-        let key = unescape(&b[i..ke]);
+        let key = unescape_with(&b[i..ke], codec);
         i = ws(b, ke);
         if b.get(i) != Some(&b':') {
             return None;
@@ -1142,11 +1157,13 @@ fn records_to_csv<W: Write>(
         p.set_total(buf.len());
     }
     let mut stats = JsonlStats::default();
+    // The document's own encoding: a table of a legacy code page file holds its characters.
+    let codec = buf.codec;
     let mut sample: Vec<Vec<u8>> = Vec::new();
     let mut columns: Vec<String> = Vec::new();
     while sample.len() < JSONL_SAMPLE {
         let Some(l) = records.record()? else { break };
-        if let Some(fields) = object_fields(l) {
+        if let Some(fields) = object_fields_with(l, &codec) {
             for (k, _) in fields {
                 if !columns.contains(&k) {
                     columns.push(k);
@@ -1174,7 +1191,7 @@ fn records_to_csv<W: Write>(
     )?;
     let mut row = vec![String::new(); columns.len()];
     let mut write_row = |out: &mut W, l: &[u8], stats: &mut JsonlStats| -> io::Result<()> {
-        let Some(fields) = object_fields(l) else {
+        let Some(fields) = object_fields_with(l, &codec) else {
             if !l.iter().all(u8::is_ascii_whitespace) {
                 stats.skipped += 1;
             }
@@ -1183,7 +1200,7 @@ fn records_to_csv<W: Write>(
         row.iter_mut().for_each(String::clear);
         for (k, r) in fields {
             match index.get(k.as_str()) {
-                Some(&i) => row[i] = unescape(&l[r]),
+                Some(&i) => row[i] = unescape_with(&l[r], &codec),
                 None => stats.late_keys += 1,
             }
         }
@@ -1494,5 +1511,47 @@ mod tests {
         assert!(p.resume.is_some());
         let (s, e) = resolve(&b, &parse_path("$[299999].i").unwrap(), &c).unwrap();
         assert_eq!(&text[s as usize..e as usize], "299999");
+    }
+
+    /// A buffer whose bytes are in a code page detection cannot confirm as UTF-8.
+    fn gbk_buf(bytes: &[u8]) -> (tempfile::TempDir, TextBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.json");
+        std::fs::write(&path, bytes).unwrap();
+        let src = Arc::new(Source::open(&path, OpenMode::Auto).unwrap());
+        let len = src.len();
+        let mut codec = encoding::Codec::utf8();
+        codec.enc = encoding::Encoding::Gbk;
+        (dir, TextBuf::new(src, LineIndex::new(len), codec))
+    }
+
+    #[test]
+    fn unescaping_reads_the_documents_own_code_page() {
+        // "中文" in GBK: four bytes, and not four replacement characters.
+        let mut gbk = encoding::Codec::utf8();
+        gbk.enc = encoding::Encoding::Gbk;
+        assert_eq!(unescape_with(b"\"\xd6\xd0\xce\xc4\"", &gbk), "中文");
+        assert_eq!(unescape_with(b"\"a\\tb\"", &gbk), "a\tb");
+        assert_eq!(unescape_with(b"\"a\\u6587b\"", &gbk), "a文b");
+        assert_ne!(unescape(b"\"\xd6\xd0\xce\xc4\""), "中文");
+    }
+
+    #[test]
+    fn a_jsonl_table_of_a_code_page_holds_its_characters() {
+        let mut bytes = Vec::from(b"{\"");
+        bytes.extend([0xD6, 0xD0, 0xCE, 0xC4]);
+        bytes.extend(b"\":1,\"s\":\"\xD6\xD0\xCE\xC4\"}\n{\"");
+        bytes.extend([0xD6, 0xD0, 0xCE, 0xC4]);
+        bytes.extend(b"\":2}\n");
+        let (_d, b) = gbk_buf(&bytes);
+        let mut out = Vec::new();
+        jsonl_to_csv(&b, &mut out, &CancelToken::new(), None)
+            .unwrap()
+            .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let rows: Vec<&str> = text.lines().collect();
+        assert_eq!(rows[0], "中文,s");
+        assert_eq!(rows[1], "1,中文");
+        assert_eq!(rows[2], "2,");
     }
 }

@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use verilume::encoding::Codec;
 use verilume::logformat::{self, Custom, CustomError, Format, Split, Splitter};
 
 use super::filter_panel::fmt_count;
@@ -57,7 +58,7 @@ struct Trial {
 }
 
 impl Trial {
-    fn new(pattern: &str, sample: Option<(u64, u64)>, lines: &[Vec<u8>]) -> Trial {
+    fn new(pattern: &str, sample: Option<(u64, u64)>, lines: &[Vec<u8>], codec: Codec) -> Trial {
         let custom = Custom::new("", pattern).map(Arc::new);
         let data: Vec<&Vec<u8>> = lines
             .iter()
@@ -73,12 +74,7 @@ impl Trial {
                 }
                 matched += 1;
                 if rows.len() < PREVIEW_ROWS {
-                    rows.push(
-                        s.values(l)
-                            .iter()
-                            .map(|v| String::from_utf8_lossy(v).into_owned())
-                            .collect(),
-                    );
+                    rows.push(s.values(l).iter().map(|v| codec.decode_lossy(v)).collect());
                 }
             }
         }
@@ -169,6 +165,7 @@ impl VerilumeApp {
                 &ui_state.pattern,
                 ui_state.sample,
                 &ui_state.lines,
+                doc.map(|d| d.buf.codec).unwrap_or(Codec::utf8()),
             ));
         }
         let title = doc.map(|d| d.title.clone());
@@ -362,10 +359,10 @@ mod tests {
         .iter()
         .map(|l| l.as_bytes().to_vec())
         .collect();
-        let t = Trial::new(HINT, None, &lines);
+        let t = Trial::new(HINT, None, &lines, Codec::utf8());
         assert_eq!((t.lines, t.matched, t.known), (3, 2, None));
         assert_eq!(t.rows[1], ["2024-05-01 10:00:01", "WARN", "slow disk"]);
-        let bad = Trial::new("(?P<x>", None, &lines);
+        let bad = Trial::new("(?P<x>", None, &lines, Codec::utf8());
         assert!(bad.custom.is_err() && bad.matched == 0);
         assert_eq!(cut("abcdef", 3), "abc…");
         assert_eq!(cut("abc", 3), "abc");

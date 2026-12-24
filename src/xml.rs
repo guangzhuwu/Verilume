@@ -4,6 +4,7 @@
 //! over tags, comments, CDATA and processing instructions, so nothing is held as a tree. UTF-8
 //! (or another ASCII-compatible encoding) only.
 
+use crate::encoding::Codec;
 use crate::jobs::CancelToken;
 use crate::json::{Child, Kind, Page, Resume};
 use crate::text::TextBuf;
@@ -104,7 +105,7 @@ impl<'a> Src<'a> {
             if !self.fill()? {
                 return Err(format!(
                     "{} is missing at the end of the file",
-                    String::from_utf8_lossy(end)
+                    self.buf.codec.decode_lossy(end)
                 ));
             }
             if self.starts(end)? {
@@ -195,8 +196,10 @@ impl<'a> Src<'a> {
                 if names.last().is_some_and(|l| l.as_slice() != n) {
                     return Err(format!(
                         "</{}> does not match <{}> at byte {}",
-                        String::from_utf8_lossy(n),
-                        String::from_utf8_lossy(names.last().map(|v| v.as_slice()).unwrap_or(b"")),
+                        self.buf.codec.decode_lossy(n),
+                        self.buf
+                            .codec
+                            .decode_lossy(names.last().map(|v| v.as_slice()).unwrap_or(b"")),
                         self.pos()
                     ));
                 }
@@ -215,7 +218,7 @@ impl<'a> Src<'a> {
         }
         Err(format!(
             "<{}> is never closed",
-            String::from_utf8_lossy(name)
+            self.buf.codec.decode_lossy(name)
         ))
     }
 }
@@ -228,8 +231,8 @@ fn tag_name(text: &[u8]) -> &[u8] {
     &text[..end]
 }
 
-fn label(text: &[u8]) -> String {
-    let t = String::from_utf8_lossy(text.strip_suffix(b"/").unwrap_or(text));
+fn label(codec: &Codec, text: &[u8]) -> String {
+    let t = codec.decode_lossy(text.strip_suffix(b"/").unwrap_or(text));
     let t: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
     if t.chars().count() > LABEL_MAX {
         t.chars().take(LABEL_MAX - 1).chain(['…']).collect()
@@ -299,7 +302,7 @@ pub fn children(
             s.skip_content(tag_name(&text))?
         };
         page.items.push(Child {
-            key: Some(label(&text)),
+            key: Some(label(&s.buf.codec, &text)),
             index,
             start,
             end: s.pos(),
@@ -361,7 +364,7 @@ pub fn resolve(buf: &TextBuf, path: &[XStep], cancel: &CancelToken) -> Result<(u
     let at = root(buf, cancel)?;
     let mut s = Src::new(buf, at, cancel);
     let (text, selfclosing, _) = s.tag()?;
-    let root_name = String::from_utf8_lossy(tag_name(&text)).into_owned();
+    let root_name = buf.codec.decode_lossy(tag_name(&text));
     let Some(first) = path.first() else {
         return Err("the path is empty".into());
     };
@@ -414,7 +417,7 @@ pub fn path_at(buf: &TextBuf, off: u64, cancel: &CancelToken) -> Result<Vec<XSte
     let mut s = Src::new(buf, at, cancel);
     let (text, _, _) = s.tag()?;
     let mut path = vec![XStep {
-        name: String::from_utf8_lossy(tag_name(&text)).into_owned(),
+        name: buf.codec.decode_lossy(tag_name(&text)),
         nth: 1,
     }];
     let mut node = at;
@@ -523,5 +526,35 @@ mod tests {
             .contains("does not match"));
         let (_g, u) = buf("<a><b>");
         assert!(children(&u, 0, None, 10, &CancelToken::new()).is_err());
+    }
+
+    #[test]
+    fn a_code_pages_element_names_survive_the_outline() {
+        // <目录><项目>1</项目></目录> written in GBK.
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        let mut bytes = Vec::from(b"<");
+        bytes.extend([0xC4, 0xBF, 0xC2, 0xBC]);
+        bytes.extend(b"><");
+        bytes.extend([0xCF, 0xEE, 0xC4, 0xBF]);
+        bytes.extend(b">1</");
+        bytes.extend([0xCF, 0xEE, 0xC4, 0xBF]);
+        bytes.extend(b"></");
+        bytes.extend([0xC4, 0xBF, 0xC2, 0xBC]);
+        bytes.extend(b">\n");
+        f.write_all(&bytes).unwrap();
+        f.flush().unwrap();
+        let src = Arc::new(Source::open(f.path(), OpenMode::Auto).unwrap());
+        let mut codec = Codec::utf8();
+        codec.enc = crate::encoding::Encoding::Gbk;
+        let idx = crate::index::build_blocking(&src, codec);
+        let mut t = TextBuf::new(src, idx, codec);
+        t.blocking = true;
+        let c = CancelToken::new();
+        let at = root(&t, &c).unwrap();
+        let page = children(&t, at, None, 10, &c).unwrap();
+        assert_eq!(page.items[0].key.as_deref(), Some("项目"));
+        let path = path_at(&t, page.items[0].start + 1, &c).unwrap();
+        assert_eq!(path[0].name, "目录");
+        assert_eq!(path[1].name, "项目");
     }
 }

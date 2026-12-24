@@ -1048,11 +1048,16 @@ pub fn detect(sample: &[u8], whole_file: bool) -> Detected {
 
 /// Like [`detect`] but with a forced encoding.
 pub fn detect_with(sample: &[u8], whole_file: bool, enc: Encoding, bom_len: usize) -> Detected {
-    let bom_len = if sample.starts_with(enc.bom()) && !enc.bom().is_empty() {
+    let mut bom_len = if sample.starts_with(enc.bom()) && !enc.bom().is_empty() {
         enc.bom().len()
     } else {
         bom_len.min(sample.len())
     };
+    // A UTF-32 mark is a UTF-16 mark with two more zero bytes: take all four, so the reader is not
+    // handed a NUL where the first character should be.
+    if bom_len == 2 && sample.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
+        bom_len = 4;
+    }
     let content = &sample[bom_len.min(sample.len())..];
     let (nl, line_ending) = detect_line_endings(content, enc, whole_file);
     let looks_binary = looks_binary(content, enc);
@@ -1066,6 +1071,15 @@ pub fn detect_with(sample: &[u8], whole_file: bool, enc: Encoding, bom_len: usiz
 pub fn detect_encoding(s: &[u8], whole_file: bool) -> (Encoding, usize) {
     if s.starts_with(&[0xEF, 0xBB, 0xBF]) {
         return (Encoding::Utf8, 3);
+    }
+    // UTF-32 with a mark: Verilume reads no UTF-32, and the four-byte mark is not a two-byte
+    // one followed by text. Dropping all of it leaves half NULs, which the caller reports as
+    // binary instead of drawing boxes for every character.
+    if s.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
+        return (Encoding::Utf16Le, 4);
+    }
+    if s.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
+        return (Encoding::Utf16Be, 4);
     }
     if s.starts_with(&[0xFF, 0xFE]) {
         return (Encoding::Utf16Le, 2);
@@ -1721,5 +1735,31 @@ mod tests {
             let bytes = encoding_rs::BIG5.encode(s).0.into_owned();
             assert_eq!(detect_encoding(&bytes, true).0, Encoding::Big5, "{s:?}");
         }
+    }
+
+    #[test]
+    fn a_utf32_mark_is_not_read_as_utf16_text() {
+        // UTF-32LE with its mark: the last two zero bytes belong to the mark, not to a character.
+        let mut bytes = vec![0xFF, 0xFE, 0x00, 0x00];
+        for c in "hello world\n".chars() {
+            bytes.extend((c as u32).to_le_bytes());
+        }
+        let d = detect(&bytes, true);
+        assert_eq!(d.codec.bom_len, 4);
+        assert_eq!(d.codec.enc, Encoding::Utf16Le);
+        assert!(d.looks_binary, "shown as text it would be half empty boxes");
+        let mut be = vec![0x00, 0x00, 0xFE, 0xFF];
+        be.extend(b"h\0\0\0");
+        let d = detect(&be, true);
+        assert_eq!((d.codec.enc, d.codec.bom_len), (Encoding::Utf16Be, 4));
+        assert!(d.looks_binary);
+        // A real UTF-16LE file, whose mark is two bytes, is still text.
+        let mut utf16 = vec![0xFF, 0xFE];
+        for c in "hello world\n".encode_utf16() {
+            utf16.extend(c.to_le_bytes());
+        }
+        let d = detect(&utf16, true);
+        assert_eq!((d.codec.enc, d.codec.bom_len), (Encoding::Utf16Le, 2));
+        assert!(!d.looks_binary);
     }
 }
