@@ -356,6 +356,7 @@ pub static TR: &[(&str, &str)] = &[
     ("Could not unpack into {dir}: {e}", "{dir} içine çıkarılamadı: {e}"),
     ("Unpacked copy of {name} ({size}), read-only. To keep changes, turn off Edit → Read-only and use Save As.", "{name} dosyasının çıkarılmış kopyası ({size}), salt okunur. Değişiklikleri tutmak için Düzen → Salt okunur seçeneğini kapatın ve Farklı kaydet'i kullanın."),
     ("{task}: cancelled.", "{task}: iptal edildi."),
+    ("{task}: the job stopped with an error: {msg}", "{task}: iş bir hata ile durdu: {msg}"),
     ("Saving", "Kaydediliyor"),
     ("Replacing", "Değiştiriliyor"),
     ("Rewriting", "Yeniden yazılıyor"),

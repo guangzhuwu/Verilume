@@ -149,6 +149,7 @@ impl VerilumeApp {
         let id = self.next_task;
         let progress = Progress::default();
         let cancel = CancelToken::new();
+        let named = label.clone();
         self.tasks.push(Task {
             id,
             label,
@@ -158,7 +159,16 @@ impl VerilumeApp {
         let tx = self.tx.clone();
         let waker = self.waker.clone();
         jobs::spawn("task", move || {
-            let outcome = f(&progress, &cancel);
+            // A job that dies with a panic still has to answer. The status bar keeps its row until the
+            // task reports, and the window that disabled its buttons waits on a thread that no longer
+            // exists; an outcome saying so runs the cleanup a plain failure already runs.
+            let outcome = match jobs::catch("task", || f(&progress, &cancel)) {
+                Ok(outcome) => outcome,
+                Err(msg) => TaskOutcome::Failed(super::i18n::trf(
+                    "{task}: the job stopped with an error: {msg}",
+                    &[("task", &named), ("msg", &msg)],
+                )),
+            };
             let _ = tx.send(Msg::TaskDone { id, outcome });
             waker();
         });

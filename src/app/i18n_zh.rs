@@ -352,6 +352,7 @@ pub static ZH: &[(&str, &str)] = &[
     ("Could not unpack into {dir}: {e}", "无法解压到 {dir}：{e}"),
     ("Unpacked copy of {name} ({size}), read-only. To keep changes, turn off Edit → Read-only and use Save As.", "{name} 的解压副本（{size}），只读。要保留更改，请关闭“编辑 → 只读”并使用“另存为”。"),
     ("{task}: cancelled.", "{task}：已取消。"),
+    ("{task}: the job stopped with an error: {msg}", "{task}：任务因错误中止：{msg}"),
     ("Saving", "正在保存"),
     ("Replacing", "正在替换"),
     ("Rewriting", "正在重写"),

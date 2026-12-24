@@ -26637,6 +26637,44 @@ r-2
                 Step::Next
             }),
         );
+        // The permanent spinner: a worker that dies with a panic without answering leaves its row in the
+        // status bar, and the buttons that gave up on it while it ran stay given up. The task below dies
+        // on purpose, so this is the wait that has to end.
+        s(
+            "a task that dies with a panic still ends its wait",
+            Box::new(|app, c| {
+                if c.first() {
+                    let _ = verilume::jobs::take_worker_panic();
+                    app.spawn_task("panic probe".into(), |_p, _cancel| {
+                        panic!("the probe in the task")
+                    });
+                    return Step::Wait;
+                }
+                if !app.tasks.is_empty() {
+                    return if c.waited() > Duration::from_secs(10) {
+                        Step::Fail("the status bar still shows a job that is gone".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                // Read the record to acknowledge it: the check at the end of the run is for the deaths
+                // nobody arranged.
+                match verilume::jobs::take_worker_panic().unwrap_or_default() {
+                    p if p.contains("task") && p.contains("the probe in the task") => Step::Next,
+                    p => Step::Fail(format!("the task ended, but nothing said how: {p:?}")),
+                }
+            }),
+        );
+        // Last, so that a job which died quietly somewhere in the run is a failure of the run rather
+        // than a spinner nobody questions: the work never answers, no step waits for it, and every
+        // check past it passes because the thing it was checking was never coming.
+        s(
+            "no background job died with a panic",
+            Box::new(|_app, _c| match verilume::jobs::worker_panic() {
+                Some(p) => Step::Fail(format!("a worker stopped: {p}")),
+                None => Step::Next,
+            }),
+        );
         SelfTest::build(steps, report, dir, shot_dir)
     }
 

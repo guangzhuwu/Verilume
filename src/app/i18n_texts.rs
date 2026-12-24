@@ -401,6 +401,7 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Could not unpack into {dir}: {e}", "Не удалось распаковать в {dir}: {e}", "{dir} ga ochib bo'lmadi: {e}"],
     ["Unpacked copy of {name} ({size}), read-only. To keep changes, turn off Edit → Read-only and use Save As.", "Распакованная копия {name} ({size}), только для чтения. Чтобы сохранить правки, снимите Правка → Только чтение и используйте «Сохранить как».", "{name} ning ochilgan nusxasi ({size}), faqat o'qish uchun. O'zgarishlarni saqlash uchun Tahrir → Faqat o'qish ni o'chirib, «Boshqacha saqlash» dan foydalaning."],
     ["{task}: cancelled.", "{task}: отменено.", "{task}: bekor qilindi."],
+    ["{task}: the job stopped with an error: {msg}", "{task}: задача завершилась с ошибкой: {msg}", "{task}: vazifa xato bilan tugadi: {msg}"],
     // Saving and replacing.
     ["Saving", "Сохранение", "Saqlanmoqda"],
     ["Replacing", "Замена", "Almashtirilmoqda"],

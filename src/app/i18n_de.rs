@@ -357,6 +357,7 @@ pub static DE: &[(&str, &str)] = &[
     ("Could not unpack into {dir}: {e}", "Entpacken nach {dir} nicht möglich: {e}"),
     ("Unpacked copy of {name} ({size}), read-only. To keep changes, turn off Edit → Read-only and use Save As.", "Entpackte Kopie von {name} ({size}), schreibgeschützt. Um Änderungen zu behalten, schalten Sie Bearbeiten → Schreibgeschützt aus und verwenden Sie „Speichern unter“."),
     ("{task}: cancelled.", "{task}: abgebrochen."),
+    ("{task}: the job stopped with an error: {msg}", "{task}: der Auftrag wurde mit einem Fehler beendet: {msg}"),
     ("Saving", "Speichern"),
     ("Replacing", "Ersetzen"),
     ("Rewriting", "Neu schreiben"),

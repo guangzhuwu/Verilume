@@ -352,6 +352,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Could not unpack into {dir}: {e}", "無法解壓縮到 {dir}：{e}"),
     ("Unpacked copy of {name} ({size}), read-only. To keep changes, turn off Edit → Read-only and use Save As.", "{name} 的解壓縮副本（{size}），唯讀。若要保留變更，請關閉「編輯 → 唯讀」並使用「另存新檔」。"),
     ("{task}: cancelled.", "{task}：已取消。"),
+    ("{task}: the job stopped with an error: {msg}", "{task}：工作因錯誤中止：{msg}"),
     ("Saving", "正在儲存"),
     ("Replacing", "正在取代"),
     ("Rewriting", "正在重寫"),
