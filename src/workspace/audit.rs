@@ -1,0 +1,769 @@
+//! The audit: one row for every file a manifest names, saying what opening it turned up.
+//!
+//! A search answers "where does this pattern appear". An audit answers the question a folder of
+//! data files is really asked, which is "which of these files can I not trust", and it has to
+//! answer it about every file rather than about the ones that matched. Both walks read the same
+//! index and measure each file with the same [`probe`], so a search and an audit cannot disagree
+//! about what a changed or a binary file was; what differs is only what they do with a file that
+//! opened. A command and a GUI workflow are meant to read this one model rather than each keep
+//! their own answer to the question, so the row and the status words below are the whole contract.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use serde::Serialize;
+
+use crate::csv;
+use crate::csv_check;
+use crate::jobs::CancelToken;
+use crate::json_check;
+use crate::text::TextBuf;
+
+use super::manifest::{Entry, Manifest};
+use super::search::{probe, Turn};
+use super::{default_jobs, MAX_JOBS};
+
+/// What looking at one file came to. The row carries the most severe answer it found, because an
+/// audit is read from the top for the files that need a person: a file that could not be opened,
+/// or is gone at all, says more than one that opened and had a problem, and either says more than
+/// one that is merely stale. Where a file would have counted twice, the details still hold both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuditStatus {
+    /// Opened, and the checker for its format named nothing.
+    Ok,
+    /// Opened, and the checker for its format counted something.
+    Findings,
+    /// Opened and clean, but no longer the file the index described.
+    Changed,
+    /// The name the index holds has no file behind it.
+    Missing,
+    /// There is something there and it would not be read: a permission, or a name that chases its
+    /// own tail. The row keeps what the folder answered in `error`.
+    Unreadable,
+    /// Not looked at, because the run stopped at `max` or the file is over the byte cap.
+    Skipped,
+    /// The bytes are not text, so no text checker has anything to say about them.
+    SkippedBinary,
+}
+
+impl AuditStatus {
+    /// The word the terminal and the JSON both print. There is no default arm: a new status is a
+    /// compile error here rather than a row that silently reports as `ok`.
+    pub fn word(self) -> &'static str {
+        use AuditStatus::*;
+        match self {
+            Ok => "ok",
+            Findings => "findings",
+            Changed => "changed",
+            Missing => "missing",
+            Unreadable => "unreadable",
+            Skipped => "skipped",
+            SkippedBinary => "skipped_binary",
+        }
+    }
+}
+
+/// How many rows fell in each status. Read off the rows, and never stored apart from them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct AuditCounts {
+    pub ok: u64,
+    pub findings: u64,
+    pub changed: u64,
+    pub missing: u64,
+    pub unreadable: u64,
+    pub skipped: u64,
+    pub skipped_binary: u64,
+}
+
+impl AuditCounts {
+    fn add(&mut self, status: AuditStatus) {
+        use AuditStatus::*;
+        let n = match status {
+            Ok => &mut self.ok,
+            Findings => &mut self.findings,
+            Changed => &mut self.changed,
+            Missing => &mut self.missing,
+            Unreadable => &mut self.unreadable,
+            Skipped => &mut self.skipped,
+            SkippedBinary => &mut self.skipped_binary,
+        };
+        *n += 1;
+    }
+}
+
+/// One file of the folder, as the audit saw it.
+#[derive(Clone, Debug, Serialize)]
+pub struct AuditRow {
+    /// The path the index names, relative to the root the manifest was built from.
+    pub path: String,
+    pub status: AuditStatus,
+    /// What the checker counted, which can be more than `details` is allowed to show.
+    pub findings: u64,
+    /// What was found, most frequent kind first up to `limit`. A file no checker covers shows
+    /// nothing here, which is the report saying it did not look rather than that all is well.
+    pub details: Vec<String>,
+    /// What the folder answered, kept in its own words for the rows where nothing was read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mtime_ns: Option<u64>,
+}
+
+/// How much an audit may do.
+pub struct AuditOpts<'a> {
+    pub cancel: &'a CancelToken,
+    /// The most detail lines one row may carry.
+    pub limit: usize,
+    pub jobs: usize,
+    /// How many files to open. Everything past the cut is still a row, marked `skipped`, so the
+    /// counts add up to the whole index rather than to the part that was read.
+    pub max: u64,
+    /// Bytes a file may be and still be taken in. A longer one is `skipped` with the cap named.
+    pub max_file: Option<u64>,
+}
+
+impl<'a> AuditOpts<'a> {
+    /// An audit that stops when told to, opens what the defaults allow and shows a handful of
+    /// lines per file.
+    pub fn new(cancel: &'a CancelToken) -> Self {
+        AuditOpts {
+            cancel,
+            limit: super::DEFAULT_LIMIT,
+            jobs: default_jobs(),
+            max: super::DEFAULT_MAX_FILES,
+            max_file: None,
+        }
+    }
+}
+
+/// What an audit came back with.
+#[derive(Clone, Debug)]
+pub struct AuditRun {
+    pub root: PathBuf,
+    pub rows: Vec<AuditRow>,
+    pub counts: AuditCounts,
+    /// Some file had more to say than `limit` lines, so its `findings` outnumbers its `details`.
+    pub over_limit: bool,
+    /// The index named more files than `max`, so the tail of it was never opened.
+    pub truncated: bool,
+    /// The token was seen before the walk finished. `rows` is what was read by then, and nothing
+    /// is claimed about the rest.
+    pub cancelled: bool,
+}
+
+/// The extensions an audit has a checker for. A file outside this list is reported against the
+/// checks that ran and not against the checks that did not, so a caller can say which is which.
+pub fn checked_formats() -> &'static [&'static str] {
+    &["csv", "tsv", "psv", "json", "jsonl", "ndjson"]
+}
+
+/// The checker a file's name points at. This is the whole of the format decision: the audit reads
+/// the paths the index holds, so a table inside a folder of logs is a table without anyone saying
+/// so, and a file with no name to go by is left to the checks nobody wrote for it.
+enum Format {
+    Table(u8),
+    Json,
+    JsonLines,
+    None,
+}
+
+impl Format {
+    fn of(path: &str) -> Format {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let ext = name
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        match ext.as_str() {
+            "csv" => Format::Table(b','),
+            "tsv" => Format::Table(b'\t'),
+            "psv" => Format::Table(b'|'),
+            "json" => Format::Json,
+            "jsonl" | "ndjson" => Format::JsonLines,
+            _ => Format::None,
+        }
+    }
+}
+
+/// What the checkers saw in one file: how much, and the lines the report is allowed to show.
+struct Report {
+    findings: u64,
+    details: Vec<String>,
+    /// The details were cut at the limit.
+    over: bool,
+}
+
+/// Audits every file the index at `index` names, in index order, with at most `jobs` workers.
+pub fn audit_disk(index: &Path, opts: &AuditOpts) -> io::Result<AuditRun> {
+    let mut manifest = Manifest::open(index)?;
+    let root = manifest.root();
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut stopped = false;
+    while let Some(entry) = manifest.next_entry()? {
+        if opts.cancel.is_cancelled() {
+            stopped = true;
+            break;
+        }
+        entries.push(entry);
+    }
+    let look = (entries.len() as u64).min(opts.max) as usize;
+    let workers = opts.jobs.clamp(1, MAX_JOBS).min(look.max(1));
+    let next = Arc::new(AtomicUsize::new(0));
+    let mut slots: Vec<Option<AuditRow>> = entries.iter().map(|_| None).collect();
+    let mut over_limit = false;
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(workers);
+        for _ in 0..workers {
+            let (entries, root, opts, next) = (entries.as_slice(), &root, opts, next.clone());
+            handles.push(scope.spawn(move || {
+                let mut mine = Vec::new();
+                loop {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    if at >= look || opts.cancel.is_cancelled() {
+                        break;
+                    }
+                    let Some(looked) = audit_entry(root, &entries[at], opts) else {
+                        break;
+                    };
+                    mine.push((at, looked));
+                }
+                mine
+            }));
+        }
+        for handle in handles {
+            for (at, looked) in handle
+                .join()
+                .unwrap_or_else(|p| std::panic::resume_unwind(p))
+            {
+                over_limit |= looked.over;
+                slots[at] = Some(looked.row);
+            }
+        }
+    });
+    let mut rows = Vec::with_capacity(entries.len());
+    let mut counts = AuditCounts::default();
+    for (at, entry) in entries.iter().enumerate() {
+        if at >= look {
+            // Past the cut the file was never opened, so nothing about it is known: not its size,
+            // and certainly not whether it is clean.
+            let row = AuditRow {
+                path: entry.path.clone(),
+                status: AuditStatus::Skipped,
+                findings: 0,
+                details: Vec::new(),
+                error: None,
+                size: None,
+                mtime_ns: None,
+            };
+            counts.add(row.status);
+            rows.push(row);
+            continue;
+        }
+        let Some(row) = slots[at].take() else {
+            // A worker gave up before this one, which is the only way a slot stays empty.
+            return Ok(AuditRun {
+                root,
+                rows,
+                counts,
+                over_limit,
+                truncated: look < entries.len(),
+                cancelled: true,
+            });
+        };
+        counts.add(row.status);
+        rows.push(row);
+    }
+    Ok(AuditRun {
+        truncated: look < entries.len(),
+        cancelled: stopped,
+        over_limit,
+        root,
+        rows,
+        counts,
+    })
+}
+
+/// A row and the one flag about it that the run needs and the row has no place for: whether its
+/// details were cut.
+struct Looked {
+    row: AuditRow,
+    over: bool,
+}
+
+/// One file, opened and looked at. `None` only when the token was seen part way through reading
+/// it, which is the caller's cue to stop rather than a finding about the file.
+fn audit_entry(root: &Path, entry: &Entry, opts: &AuditOpts) -> Option<Looked> {
+    let p = probe(root, entry, opts.max_file);
+    let mut row = AuditRow {
+        path: entry.path.clone(),
+        status: AuditStatus::Ok,
+        findings: 0,
+        details: Vec::new(),
+        error: None,
+        size: p.now.map(|s| s.size),
+        mtime_ns: p.now.and_then(|s| s.mtime_ns),
+    };
+    let mut over = false;
+    let turn = match p.turn {
+        Turn::Missing => AuditStatus::Missing,
+        Turn::Unreadable(why) => {
+            row.error = Some(why);
+            AuditStatus::Unreadable
+        }
+        Turn::TooLarge => {
+            row.error = opts.max_file.map(|max| format!("larger than {max} bytes"));
+            AuditStatus::Skipped
+        }
+        Turn::Binary => AuditStatus::SkippedBinary,
+        Turn::Text(text) => match inspect(&text, &entry.path, opts) {
+            Err(e) => {
+                row.error = Some(format!("{}: {e}", entry.path));
+                AuditStatus::Unreadable
+            }
+            Ok(Some(seen)) => {
+                row.findings = seen.findings;
+                row.details = seen.details;
+                over = seen.over;
+                if seen.findings > 0 {
+                    AuditStatus::Findings
+                } else if p.changed {
+                    AuditStatus::Changed
+                } else {
+                    AuditStatus::Ok
+                }
+            }
+            Ok(None) => return None,
+        },
+    };
+    row.status = turn;
+    Some(Looked { row, over })
+}
+
+/// Runs whatever the format has for the file.
+fn inspect(text: &TextBuf, path: &str, opts: &AuditOpts) -> io::Result<Option<Report>> {
+    match Format::of(path) {
+        Format::Table(preferred) => table(text, preferred, opts),
+        Format::Json => json(text, opts, false),
+        Format::JsonLines => json(text, opts, true),
+        Format::None => Ok(Some(Report {
+            findings: 0,
+            details: Vec::new(),
+            over: false,
+        })),
+    }
+}
+
+/// The kinds a table check names, in the order the report shows them, each with both numbers.
+const TABLE_KINDS: [(&str, &str); 6] = [
+    (
+        "record with the wrong field count",
+        "records with the wrong field count",
+    ),
+    ("stray quote", "stray quotes"),
+    ("unclosed quote", "unclosed quotes"),
+    ("control character", "control characters"),
+    ("value that is not a number", "values that are not a number"),
+    (
+        "record too long to look into",
+        "records too long to look into",
+    ),
+];
+
+fn kind_of(kind: csv_check::Kind) -> usize {
+    use csv_check::Kind::*;
+    match kind {
+        Fields { .. } => 0,
+        StrayQuote { .. } => 1,
+        Unclosed { .. } => 2,
+        Control { .. } => 3,
+        NotNumber { .. } => 4,
+        Huge => 5,
+    }
+}
+
+/// Counts what a table's records are wrong about. The problems are tallied rather than kept: a
+/// folder of broken exports is a folder of a million problems, and a row shows a handful of lines.
+fn table(text: &TextBuf, preferred: u8, opts: &AuditOpts) -> io::Result<Option<Report>> {
+    let bom = text.codec.bom_len as u64;
+    let Some(sample) = text.read(bom..(bom + 64 * 1024).min(text.len())) else {
+        let why = "the bytes could not be read";
+        return Err(io::Error::other(why));
+    };
+    let whole = bom + sample.len() as u64 == text.len();
+    let guess = csv::detect_table(&text.codec, &sample, whole, preferred, bom);
+    let mut tally = [0u64; TABLE_KINDS.len()];
+    let mut found = 0u64;
+    let Some(checked) = csv_check::check(
+        text,
+        guess.dialect,
+        guess.header,
+        &[],
+        opts.cancel,
+        None,
+        |p| {
+            found += 1;
+            tally[kind_of(p.kind)] += 1;
+        },
+    )?
+    else {
+        return Ok(None);
+    };
+    let mut details: Vec<(u64, usize)> = tally
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| **n > 0)
+        .map(|(kind, n)| (*n, kind))
+        .collect();
+    // The most common mistake first, and the kind breaking the tie so two runs say the same thing.
+    details.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let over = details.len() > opts.limit;
+    details.truncate(opts.limit.max(1));
+    let mut lines: Vec<String> = details
+        .iter()
+        .map(|(n, kind)| counted(*n, TABLE_KINDS[*kind].0, TABLE_KINDS[*kind].1))
+        .collect();
+    if checked.capped {
+        lines.push(format!(
+            "the first {} problems only",
+            csv_check::PROBLEMS_MAX
+        ));
+    }
+    Ok(Some(Report {
+        findings: found,
+        details: lines,
+        over,
+    }))
+}
+
+/// "{n} {one}", or "{n} {many}" for everything but the lone case.
+fn counted(n: u64, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("{n} {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+/// Counts what a JSON document or a JSON Lines file is wrong about, by message: the same message
+/// twice is the same mistake in two places, and one line saying so is worth more than two.
+fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Report>> {
+    let mut tally: BTreeMap<String, u64> = BTreeMap::new();
+    let mut found = 0u64;
+    let checked = if lines {
+        // A lines check names each problem as it goes, so every one of them is counted even where
+        // the checker itself stops keeping the list.
+        let mut note = |p: &json_check::JsonProblem| {
+            found += 1;
+            *tally.entry(p.message.clone()).or_insert(0) += 1;
+        };
+        match json_check::check_lines(text, opts.cancel, None, &mut note)? {
+            Some(checked) => checked,
+            None => return Ok(None),
+        }
+    } else {
+        let checked = match json_check::check_document(text, opts.cancel, None) {
+            Some(checked) => checked,
+            None => return Ok(None),
+        };
+        // A document check hands its problems back at the end instead, and holds no more than its
+        // own cap, which the details say out loud rather than letting the count read as total.
+        for p in &checked.problems {
+            found += 1;
+            *tally.entry(p.message.clone()).or_insert(0) += 1;
+        }
+        checked
+    };
+    let mut ranked: Vec<(u64, &String)> = tally.iter().map(|(m, n)| (*n, m)).collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+    let over = ranked.len() > opts.limit;
+    ranked.truncate(opts.limit.max(1));
+    let mut details: Vec<String> = ranked
+        .iter()
+        .map(|(n, message)| {
+            if *n == 1 {
+                (*message).clone()
+            } else {
+                format!("{n} of: {message}")
+            }
+        })
+        .collect();
+    if checked.capped {
+        details.push(format!(
+            "the first {} problems only",
+            json_check::PROBLEMS_MAX
+        ));
+    }
+    Ok(Some(Report {
+        findings: found,
+        details,
+        over,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::{write_index, IndexOpts};
+    use std::fs;
+    use std::path::Path;
+
+    fn put(root: &Path, rel: &str, bytes: &[u8]) {
+        let at = root.join(rel);
+        if let Some(dir) = at.parent() {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(at, bytes).unwrap();
+    }
+
+    /// Indexes `folder` into `at`, outside the folder so that the index never names itself.
+    fn index(folder: &Path, at: &Path) {
+        let cancel = CancelToken::new();
+        let opts = IndexOpts {
+            names: &[],
+            except: &[],
+            hidden: false,
+            max_files: None,
+            cancel: &cancel,
+        };
+        write_index(folder, at, &opts).unwrap();
+    }
+
+    fn opts(cancel: &CancelToken, max: u64) -> AuditOpts<'_> {
+        AuditOpts {
+            cancel,
+            limit: 8,
+            jobs: 2,
+            max,
+            max_file: None,
+        }
+    }
+
+    fn row<'a>(run: &'a AuditRun, path: &str) -> &'a AuditRow {
+        match run.rows.iter().find(|r| r.path == path) {
+            Some(r) => r,
+            None => {
+                let names: Vec<&str> = run.rows.iter().map(|r| r.path.as_str()).collect();
+                panic!("no row for {path}, only {names:?}");
+            }
+        }
+    }
+
+    /// The whole point of the model: one row per file, each carrying the one status that matters,
+    /// and counts that add up to the rows rather than to the files that were easy to read.
+    #[test]
+    fn rows_carry_status_and_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        put(&folder, "good.csv", b"a,b\n1,2\n");
+        put(&folder, "bad.csv", b"a,b\n1,\"2\"x\n");
+        put(&folder, "unclosed.csv", b"a,b\n\"1,2\n3,4\n");
+        put(&folder, "grid.tsv", b"x\ty\n1\t2\n");
+        put(&folder, "blob.bin", b"a,b\nc,d\0\0\x01");
+        put(&folder, "gone.csv", b"a,b\n1,2\n");
+        put(&folder, "plain.txt", b"nothing to check here\n");
+        put(&folder, "stale.csv", b"a,b\n1,2\n");
+        put(&folder, "both.csv", b"a,b\n1,2\n");
+        index(&folder, &at);
+        fs::remove_file(folder.join("gone.csv")).unwrap();
+        put(&folder, "stale.csv", b"a,b,c\n1,2,3\n4,5,6\n");
+        put(&folder, "both.csv", b"a,b\n1,\"2\"x\n");
+
+        let cancel = CancelToken::new();
+        let run = audit_disk(&at, &opts(&cancel, 100)).unwrap();
+        assert_eq!(run.rows.len(), 9);
+        assert_eq!(row(&run, "good.csv").status, AuditStatus::Ok);
+        assert_eq!(row(&run, "grid.tsv").status, AuditStatus::Ok);
+        assert_eq!(row(&run, "plain.txt").status, AuditStatus::Ok);
+        assert_eq!(row(&run, "blob.bin").status, AuditStatus::SkippedBinary);
+        assert_eq!(row(&run, "gone.csv").status, AuditStatus::Missing);
+        assert_eq!(row(&run, "stale.csv").status, AuditStatus::Changed);
+
+        let bad = row(&run, "bad.csv");
+        assert_eq!(bad.status, AuditStatus::Findings);
+        assert!(bad.findings >= 1, "the stray quote was not counted");
+        assert!(
+            bad.details.iter().any(|d| d.contains("stray quote")),
+            "{:?}",
+            bad.details
+        );
+        // Every line leads with the count it stands for, which is what lets a table column hold it.
+        assert!(
+            bad.details
+                .iter()
+                .all(|d| d.chars().next().is_some_and(|c| c.is_ascii_digit())),
+            "{:?}",
+            bad.details
+        );
+        // A quoted field that runs to the end of the file is a real complaint even where the
+        // checker's own first answer is that the record came up short.
+        let open = row(&run, "unclosed.csv");
+        assert_eq!(open.status, AuditStatus::Findings);
+        assert!(
+            open.details.iter().any(|d| d.contains("field count")),
+            "{:?}",
+            open.details
+        );
+        assert!(row(&run, "good.csv").details.is_empty());
+        assert!(row(&run, "gone.csv").size.is_none());
+        assert_eq!(row(&run, "stale.csv").size, Some(18));
+
+        // A file both changed and wrong is reported as wrong first: the finding is what sends a
+        // person to open it, and the change is secondary. Proves the Findings/Changed precedence.
+        let both = row(&run, "both.csv");
+        assert_eq!(both.status, AuditStatus::Findings);
+        assert!(both.details.iter().any(|d| d.contains("stray quote")));
+
+        let total = run.counts.ok
+            + run.counts.findings
+            + run.counts.changed
+            + run.counts.missing
+            + run.counts.unreadable
+            + run.counts.skipped
+            + run.counts.skipped_binary;
+        assert_eq!(total, run.rows.len() as u64);
+        assert_eq!(run.counts.ok, 3);
+        assert_eq!(run.counts.findings, 3);
+        assert_eq!(run.counts.skipped_binary, 1);
+        assert_eq!(run.counts.missing, 1);
+        assert_eq!(run.counts.changed, 1);
+        assert!(!run.cancelled && !run.truncated);
+    }
+
+    /// A name that is there and cannot be read is a different answer from a name that is gone, and
+    /// the row has to carry what the folder actually said, because "permission denied" and "no such
+    /// file" send a person to different places.
+    #[test]
+    #[cfg(unix)]
+    fn an_unreadable_name_keeps_what_the_folder_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        put(&folder, "loop.csv", b"a,b\n1,2\n");
+        index(&folder, &at);
+        // A pair of links chasing each other: the name exists and the metadata call cannot settle
+        // it, which no amount of permission fiddling would show as reliably on a root runner.
+        fs::remove_file(folder.join("loop.csv")).unwrap();
+        std::os::unix::fs::symlink("loop2.csv", folder.join("loop.csv")).unwrap();
+        std::os::unix::fs::symlink("loop.csv", folder.join("loop2.csv")).unwrap();
+
+        let cancel = CancelToken::new();
+        let run = audit_disk(&at, &opts(&cancel, 100)).unwrap();
+        let looped = row(&run, "loop.csv");
+        assert_eq!(looped.status, AuditStatus::Unreadable);
+        assert_eq!(looped.findings, 0);
+        assert!(looped.details.is_empty());
+        let why = looped.error.as_deref().unwrap_or_default();
+        assert!(why.contains("loop.csv"), "{why}");
+        assert!(!why.is_empty());
+    }
+
+    /// The cut is a fact about the report, not a licence to guess: files past `max` are rows saying
+    /// nothing was done, and the counts still cover the index the whole way through.
+    #[test]
+    fn rows_stop_at_max() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        for n in 0..5 {
+            put(&folder, &format!("f{n}.csv"), b"a,b\n1,2\n");
+        }
+        index(&folder, &at);
+
+        let cancel = CancelToken::new();
+        let run = audit_disk(&at, &opts(&cancel, 2)).unwrap();
+        assert_eq!(run.rows.len(), 5);
+        assert_eq!(run.counts.ok, 2);
+        assert_eq!(run.counts.skipped, 3);
+        assert!(run.truncated);
+        assert_eq!(row(&run, "f2.csv").status, AuditStatus::Skipped);
+        assert_eq!(row(&run, "f4.csv").status, AuditStatus::Skipped);
+        // An unopened file is not reported as if it had been measured.
+        assert_eq!(row(&run, "f4.csv").size, None);
+        assert_eq!(row(&run, "f4.csv").mtime_ns, None);
+        assert!(row(&run, "f0.csv").size.is_some());
+    }
+
+    /// Stopping is not the same as finding nothing: a cancelled run says it was cancelled and
+    /// invents no rows for the files it never got to.
+    #[test]
+    fn cancel_leaves_no_invented_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        for n in 0..6 {
+            put(&folder, &format!("f{n}.csv"), b"a,b\n1,2\n");
+        }
+        index(&folder, &at);
+
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let run = audit_disk(&at, &opts(&cancel, 100)).unwrap();
+        assert!(run.cancelled);
+        assert!(run.rows.is_empty(), "{:?}", run.rows);
+        assert_eq!(run.counts, AuditCounts::default());
+        // The same index with the same options and no token says the opposite, which is the only
+        // thing that makes the assertion above about cancelling rather than about reading.
+        let open = CancelToken::new();
+        let done = audit_disk(&at, &opts(&open, 100)).unwrap();
+        assert!(!done.cancelled);
+        assert_eq!(done.rows.len(), 6);
+        assert_eq!(done.counts.ok, 6);
+    }
+
+    /// The dispatcher is the part a caller cannot see, so it is named here: a table by any of three
+    /// extensions, a document, and one record per line, each reporting against its own checker.
+    #[test]
+    fn each_format_is_checked_by_the_engine_that_knows_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        put(&folder, "rows.jsonl", b"{\"a\":1}\n{\"a\":2\n");
+        put(&folder, "doc.json", b"{\"a\": [1, 2}\n");
+        put(&folder, "pipe.psv", b"a|b|c\n1|2|3|4\n");
+        index(&folder, &at);
+
+        let cancel = CancelToken::new();
+        let run = audit_disk(&at, &opts(&cancel, 100)).unwrap();
+        for name in ["rows.jsonl", "doc.json"] {
+            let r = row(&run, name);
+            assert_eq!(r.status, AuditStatus::Findings, "{name}: {:?}", r.details);
+            assert!(!r.details.is_empty(), "{name} said nothing");
+        }
+        // A pipe-separated table is a table: read as commas both rows are a single field each and
+        // nothing is wrong with either, so the finding below only exists if the pipe was honoured.
+        let psv = row(&run, "pipe.psv");
+        assert_eq!(psv.status, AuditStatus::Findings, "{:?}", psv.details);
+        assert!(psv.details.iter().any(|d| d.contains("field count")));
+        assert!(checked_formats().contains(&"psv"));
+    }
+
+    /// When a file has more kinds of problem than the report will show, the row keeps the whole
+    /// count and says the details were cut, so a person knows to widen the limit rather than trust
+    /// the single line as the full story.
+    #[test]
+    fn details_stop_at_the_limit_and_say_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        // Two distinct kinds: a record with the wrong field count and an unclosed quote.
+        put(&folder, "two.csv", b"a,b\nc,d\ne,f,g\nh,\"open\n");
+        index(&folder, &at);
+
+        let cancel = CancelToken::new();
+        let mut tight = opts(&cancel, 100);
+        tight.limit = 1;
+        let run = audit_disk(&at, &tight).unwrap();
+        let two = row(&run, "two.csv");
+        assert_eq!(two.status, AuditStatus::Findings);
+        assert_eq!(two.findings, 2, "the count must survive the cut");
+        assert_eq!(two.details.len(), 1, "{:?}", two.details);
+        assert!(run.over_limit, "the cut was not recorded on the run");
+    }
+}

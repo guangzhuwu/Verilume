@@ -466,8 +466,9 @@ mod tests {
         // Three kinds of file are named out, each for a reason that holds without the guard.
         //
         // The two constructors of the guard itself, and the one temp file that save writes through
-        // a guard it wraps itself. `create_temp` hands its handle back plainly, so the callers
-        // of it that have yet to wrap are a rule of their own, next to this one.
+        // a guard it wraps itself. `create_temp` hands its handle back plainly so it can be moved or
+        // poured into a buffer; every caller that writes through one wraps it, and that is a rule of
+        // its own below, so the exemption here reaches only the constructor that earns it.
         //
         // Files a person's notes make, and files whose whole body is a name or a token: a case's
         // JSON, a session record, a journal, the locks and markers beside them. All kilobytes,

@@ -6,12 +6,16 @@
 //! file's relative path, size and modification time. Search checks each entry against the file
 //! on disk and reports changed, missing, binary and unreadable files rather than hiding them.
 //!
-//! Two files make up the mode: `manifest` owns the format and everything that compares an index
-//! with a folder or with another index, and `search` owns the parallel search over its entries.
+//! Three files make up the mode: `manifest` owns the format and everything that compares an index
+//! with a folder or with another index, `search` owns the parallel search over its entries, and
+//! `audit` asks the other question of the same entries, which files cannot be trusted. Both walks
+//! share one per-file measuring so that they cannot disagree about what a changed or binary file.
 
+mod audit;
 mod manifest;
 mod search;
 
+pub use audit::*;
 pub use manifest::*;
 pub use search::*;
 

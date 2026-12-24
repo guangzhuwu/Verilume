@@ -14,6 +14,7 @@ use crate::encoding::Codec;
 use crate::find_files::{open_text, search_text, wildcard};
 use crate::jobs::CancelToken;
 use crate::search::{Matcher, Query};
+use crate::text::TextBuf;
 
 use super::manifest::{Entry, Manifest, Stamp};
 use super::{DEFAULT_LIMIT, MAX_JOBS};
@@ -301,6 +302,80 @@ fn worker_loop(
     }
 }
 
+/// What measuring one file of the folder came to, before anyone looks inside its text. Every walk
+/// of a manifest owes the same answers, and a search that calls a file "binary" while an audit
+/// calls the same file "unreadable" is a contradiction no later test catches, so the measuring
+/// lives here once and both walks read the same pair.
+pub(crate) struct Probe {
+    /// Whether the file on disk differs from what the index recorded. `false` is a real answer
+    /// only for a name with nothing behind it; the rest of the cases say so by being `None`.
+    pub(crate) changed: bool,
+    /// What the folder says about the file now, when it would say anything at all: the size and
+    /// the modification time an audit row carries.
+    pub(crate) now: Option<Stamp>,
+    pub(crate) turn: Turn,
+}
+
+/// How far getting to a file's text got.
+pub(crate) enum Turn {
+    /// The name the index holds has no file behind it: it was removed, or it is a folder.
+    Missing,
+    /// Something refused to be read, which is a permission, or a name chasing its own tail.
+    /// Says which path and what it answered.
+    Unreadable(String),
+    /// Longer than the byte cap the run was given, so its text was never taken in.
+    TooLarge,
+    /// The bytes are there and are not text.
+    Binary,
+    /// The text, decoded.
+    Text(TextBuf),
+}
+
+/// Measures one entry against the folder: the name, then the size cap, then the codec. A name
+/// that is gone and a name that cannot be told apart are different answers, because one is a
+/// file the person deleted and the other is a file the program was not allowed to see.
+pub(crate) fn probe(root: &Path, entry: &Entry, max_file: Option<u64>) -> Probe {
+    let path = root.join(&entry.path);
+    let unknown = |why: String| Probe {
+        changed: false,
+        now: None,
+        turn: Turn::Unreadable(why),
+    };
+    let md = match fs::metadata(&path) {
+        Ok(md) => md,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Probe {
+                changed: false,
+                now: None,
+                turn: Turn::Missing,
+            }
+        }
+        Err(e) => return unknown(format!("{}: {e}", path.display())),
+    };
+    if !md.is_file() {
+        return Probe {
+            changed: false,
+            now: None,
+            turn: Turn::Missing,
+        };
+    }
+    let now = Stamp::of(&md);
+    let changed = entry.stamp().differs(&now);
+    let told = |turn: Turn| Probe {
+        changed,
+        now: Some(now),
+        turn,
+    };
+    if max_file.is_some_and(|max| now.size > max) {
+        return told(Turn::TooLarge);
+    }
+    match open_text(&path) {
+        Ok(None) => told(Turn::Binary),
+        Ok(Some(text)) => told(Turn::Text(text)),
+        Err(e) => told(Turn::Unreadable(format!("{}: {e}", path.display()))),
+    }
+}
+
 fn search_entry(
     root: &Path,
     entry: &Entry,
@@ -308,48 +383,20 @@ fn search_entry(
     opts: &SearchOpts,
     cancel: &CancelToken,
 ) -> FileOutcome {
-    let skip = |problem: Problem| FileOutcome {
+    let p = probe(root, entry, opts.max_file);
+    let changed = p.changed;
+    let stop = |changed: bool, problem: Problem| FileOutcome {
         matches: Vec::new(),
-        changed: false,
+        changed,
         searched: false,
         problem: Some(problem),
     };
-    let path = root.join(&entry.path);
-    let md = match fs::metadata(&path) {
-        Ok(md) => md,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return skip(Problem::Missing),
-        Err(e) => return skip(Problem::Unreadable(format!("{}: {e}", path.display()))),
-    };
-    if !md.is_file() {
-        return skip(Problem::Missing);
-    }
-    let changed = entry.stamp().differs(&Stamp::of(&md));
-    if opts.max_file.is_some_and(|max| md.len() > max) {
-        return FileOutcome {
-            matches: Vec::new(),
-            changed,
-            searched: false,
-            problem: Some(Problem::TooLarge),
-        };
-    }
-    let buf = match open_text(&path) {
-        Ok(None) => {
-            return FileOutcome {
-                matches: Vec::new(),
-                changed,
-                searched: false,
-                problem: Some(Problem::Binary),
-            }
-        }
-        Ok(Some(buf)) => buf,
-        Err(e) => {
-            return FileOutcome {
-                matches: Vec::new(),
-                changed,
-                searched: false,
-                problem: Some(Problem::Unreadable(format!("{}: {e}", path.display()))),
-            }
-        }
+    let buf = match p.turn {
+        Turn::Missing => return stop(false, Problem::Missing),
+        Turn::Unreadable(why) => return stop(changed, Problem::Unreadable(why)),
+        Turn::TooLarge => return stop(changed, Problem::TooLarge),
+        Turn::Binary => return stop(changed, Problem::Binary),
+        Turn::Text(buf) => buf,
     };
     let m = match Matcher::new(query, buf.codec) {
         Ok(m) => m,

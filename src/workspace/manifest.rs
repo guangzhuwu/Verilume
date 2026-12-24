@@ -409,8 +409,10 @@ impl<'a> Walker<'a> {
     }
 }
 
-/// What one path of a comparison turned out to be. `same` is counted and never listed as a row;
-/// `skipped_binary` joins this model with the audit command, which is the one that opens files.
+/// What one path of a comparison turned out to be. `same` is counted and never listed as a row.
+/// The audit's own vocabulary is separate, in `AuditStatus`, because a comparison of an index with a
+/// folder reports whether each path moved, while an audit opens files and reports what is wrong in
+/// them; `SearchSummary::skipped_binary` is the search-side count of files it declined to open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
