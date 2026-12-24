@@ -87,6 +87,15 @@ Current release notes and downloads live in
   workers, `--limit` the rows a person is shown, and `--quiet` keeps the summary line for the
   did-it-pass form. Exit code 0 means nothing needs attention, 1 means a file has findings, changed,
   missing or unreadable, 2 means the run itself failed.
+- **A folder of exports seen whole in one window**: **File → Workspace / Corpus manifest…** opens a
+  manifest, walks every path it names on a worker, and lists the file with the same status word
+  the CLI comparison prints for it (`same`, `changed`, `missing`, `unreadable`), so the answer a
+  `workspace diff` gives a script is here for a person reading a folder. Counts cover every file
+  while the list itself stays bounded, so a manifest of a million names is browsable without the
+  window waiting on all of them. When the manifest is not there, the window says so and offers to
+  index a folder in its place, writing the fresh manifest through the same atomic path the CLI
+  uses; the walk opens no file and writes none. The refresh, diff and row-open actions in this
+  window, and the batch audit workflow, come next.
 - **A manifest that notices a write inside the same second**: entries now keep `mtime_ns` beside
   `mtime` when the filesystem reports a nanosecond, so a file rewritten to the same length in the
   same second is a change rather than a file the index still believes. Manifests written without it

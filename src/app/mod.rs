@@ -123,6 +123,7 @@ pub mod traces;
 pub mod update;
 pub mod welcome;
 pub mod window_place;
+pub mod workspace_window;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -676,6 +677,10 @@ pub struct VerilumeApp {
     /// File → Find duplicate files…: the names of one folder that hold the same bytes, with the pair
     /// that opens in the comparison and the copy that goes to the trash.
     pub dupes: duplicates::DupesUi,
+    /// File → Workspace / Corpus manifest…: the files a manifest names, each with the word that
+    /// says how it stands against the folder now. Read-only in this slice; refresh, diff and a
+    /// row-open action come in the next.
+    pub ws_win: workspace_window::WorkspaceUi,
     /// File → Reconcile a campaign against its ledgers…: what a campaign's rounds left its records
     /// files saying, and the patches that answer the drift.
     pub ren: rename_all::RenameUi,
@@ -1282,6 +1287,7 @@ impl VerilumeApp {
             pairs_win: replace_pairs::PairsUi::default(),
             cmp: folder_compare::CompareUi::default(),
             dupes: duplicates::DupesUi::default(),
+            ws_win: workspace_window::WorkspaceUi::default(),
             ren: rename_all::RenameUi::default(),
             recon: reconcile::ReconUi::default(),
             json_diff: json_diff_panel::JsonDiffUi::default(),
@@ -3990,6 +3996,7 @@ impl eframe::App for VerilumeApp {
         self.pairs_window(&ctx);
         self.folder_compare_window(&ctx);
         self.duplicates_window(&ctx);
+        self.workspace_window(&ctx);
         self.rename_all_window(&ctx);
         self.switcher_window(&ctx);
         self.portable_window(&ctx);

@@ -13488,6 +13488,143 @@ r-2
             }),
         );
         s(
+            "workspace window: a manifest opens into rows with the status word",
+            Box::new(|app, c| {
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+                let root = c.file("wsrows");
+                let index = c.file("wsrows-index.jsonl");
+                let late = c.waited() > Duration::from_secs(12);
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(root.join("sub"))?;
+                            std::fs::write(root.join("a.csv"), "id,name\n1,x\n")?;
+                            std::fs::write(root.join("b.csv"), "id,name\n2,y\n")?;
+                            std::fs::write(root.join("sub").join("c.jsonl"), "{\"a\":1}\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.loaded = false;
+                        app.ws_win.rows.clear();
+                        app.ws_win.counts = Default::default();
+                        app.ws_win.error = None;
+                        app.ws_win.offer_index = false;
+                        app.ws_win.busy = false;
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    // The reader is on a worker: the row buffer fills when the walk answers.
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                let _ = std::fs::remove_dir_all(&root);
+                                let _ = std::fs::remove_file(&index);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if !app.ws_win.loaded {
+                            let said = app.ws_win.error.clone().unwrap_or_default();
+                            let _ = std::fs::remove_dir_all(&root);
+                            let _ = std::fs::remove_file(&index);
+                            return Step::Fail(format!("the reader stopped short: {said}"));
+                        }
+                        let counts = app.ws_win.counts;
+                        let paths: Vec<String> =
+                            app.ws_win.rows.iter().map(|r| r.path.clone()).collect();
+                        let words: Vec<&'static str> =
+                            app.ws_win.rows.iter().map(|r| r.status).collect();
+                        app.ws_win.open = false;
+                        app.ws_win.rows.clear();
+                        app.ws_win.loaded = false;
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let want_paths = ["a.csv", "b.csv", "sub/c.jsonl"];
+                        let ok = counts.total == 3
+                            && counts.same == 3
+                            && counts.changed == 0
+                            && counts.missing == 0
+                            && counts.unreadable == 0
+                            && paths == want_paths
+                            && words.iter().all(|w| *w == "same")
+                            && !app.ws_win.truncated
+                            && !app.ws_win.note.is_empty()
+                            && app.ws_win.error.is_none();
+                        check(
+                            ok,
+                            format!(
+                                "counts {}/same {} paths {paths:?} words {words:?}",
+                                counts.total, counts.same
+                            ),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
+            "workspace window: a missing manifest says so and offers to index",
+            Box::new(|app, _c| {
+                use crate::app::i18n::trf;
+                // A path that never exists: the state says "not there" without touching a worker.
+                let path = std::env::temp_dir().join(format!(
+                    "verilume-selftest-missing-{}.jsonl",
+                    std::process::id()
+                ));
+                let _ = std::fs::remove_file(&path);
+                app.ws_win.open = true;
+                app.ws_win.loaded = false;
+                app.ws_win.rows.clear();
+                app.ws_win.counts = Default::default();
+                app.ws_win.error = None;
+                app.ws_win.offer_index = false;
+                app.ws_win.busy = false;
+                let shown = verilume::file::display_path(&path);
+                app.ws_win.manifest = shown.clone();
+                app.start_workspace_load();
+                let want = trf("The manifest is not there: {path}", &[("path", &shown)]);
+                let said = app.ws_win.error.clone().unwrap_or_default();
+                let ok = said == want
+                    && app.ws_win.offer_index
+                    && !app.ws_win.busy
+                    && !app.ws_win.loaded
+                    && app.ws_win.rows.is_empty();
+                app.ws_win.open = false;
+                app.ws_win.error = None;
+                app.ws_win.offer_index = false;
+                app.ws_win.manifest.clear();
+                check(
+                    ok,
+                    format!(
+                        "error {said:?} want {want:?}, offer {}",
+                        app.ws_win.offer_index
+                    ),
+                )
+            }),
+        );
+        s(
             "rename files: one rule over the chosen names, with the order the run takes",
             Box::new(|app, c| {
                 let root = c.file("many");

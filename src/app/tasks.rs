@@ -67,6 +67,8 @@ pub enum TaskOutcome {
     /// A batch of names written to a folder by Rename All or by its undo: which names the folder
     /// took, which one it refused, and which tabs the run closed on the way.
     Renamed(Box<super::rename_all::Renaming>),
+    /// The rows a workspace manifest turned into, or the fresh manifest the window just wrote.
+    Workspace(Box<super::workspace_window::Loaded>),
 }
 
 pub struct TempTable {
@@ -214,6 +216,10 @@ impl VerilumeApp {
             self.dupes.busy = false;
             self.dupes.task = None;
         }
+        if self.ws_win.task == Some(id) {
+            self.ws_win.busy = false;
+            self.ws_win.task = None;
+        }
         if self.print.task == Some(id) {
             self.print.busy = false;
             self.print.task = None;
@@ -248,6 +254,7 @@ impl VerilumeApp {
             TaskOutcome::SweepWritten(s) => self.on_sweep_written(*s),
             TaskOutcome::Folders(d) => self.on_folders_done(*d),
             TaskOutcome::Dupes(d) => self.on_dupes_done(*d),
+            TaskOutcome::Workspace(l) => self.on_workspace_done(*l),
         }
     }
 

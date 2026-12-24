@@ -49,6 +49,9 @@ pub enum Cmd {
     CompareBytes,
     CompareFolders,
     FindDuplicates,
+    /// File → Workspace / Corpus manifest…: opens the window that reads one manifest and lists every
+    /// name it holds, with the word that says how the folder stands now.
+    WorkspaceOpen,
     RenameAll,
     UndoRename,
     CompareSideBySide,
@@ -324,7 +327,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 188] = [
+    pub const ALL: [Cmd; 189] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -353,6 +356,7 @@ impl Cmd {
         Cmd::CompareBytes,
         Cmd::CompareFolders,
         Cmd::FindDuplicates,
+        Cmd::WorkspaceOpen,
         Cmd::RenameAll,
         Cmd::UndoRename,
         Cmd::CompareSideBySide,
@@ -586,6 +590,7 @@ impl Cmd {
             Cmd::CompareBytes => "Compare binary files…",
             Cmd::CompareFolders => "Compare folders…",
             Cmd::FindDuplicates => "Find duplicate files…",
+            Cmd::WorkspaceOpen => "Workspace / Corpus manifest…",
             Cmd::RenameAll => "Rename files…",
             Cmd::UndoRename => "Undo the last rename",
             Cmd::CompareSideBySide => "Compare side by side",
@@ -787,6 +792,7 @@ impl Cmd {
             | Cmd::CompareBytes
             | Cmd::CompareFolders
             | Cmd::FindDuplicates
+            | Cmd::WorkspaceOpen
             | Cmd::RenameAll
             | Cmd::UndoRename
             | Cmd::CompareSaved
@@ -1429,6 +1435,7 @@ impl VerilumeApp {
             Cmd::CompareBytes => self.compare_bytes_dialog(),
             Cmd::CompareFolders => self.open_folder_compare(),
             Cmd::FindDuplicates => self.open_duplicates(),
+            Cmd::WorkspaceOpen => self.open_workspace_window(),
             Cmd::RenameAll => {
                 let chosen = self.folder.selected.clone();
                 self.open_rename_all(chosen);
@@ -2336,6 +2343,7 @@ impl VerilumeApp {
                     for c in [
                         Cmd::ApplyPatch,
                         Cmd::FindDuplicates,
+                        Cmd::WorkspaceOpen,
                         Cmd::RepairRecords,
                         Cmd::ReconcileCampaign,
                     ] {

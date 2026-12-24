@@ -204,12 +204,18 @@ scriptable principles.
   shares its per-file measuring with `workspace search` so the two cannot disagree about a changed or
   a binary file. `--limit` caps rows shown, `--max` caps files opened, `--quiet` keeps the summary line
   and `--json` gives one record with the status counts and a rows array.
+- **Corpus manifest in the window:** **File → Workspace / Corpus manifest…** opens a manifest, walks
+  every path it names on a worker and lists each one with the same status word the CLI comparison
+  prints, so the folder a manifest names is readable without a shell. Counts cover every file while
+  the list stays bounded, and a manifest that is not there says so and offers to index a folder in
+  its place through the same atomic writer the CLI uses.
 - **Batch operations across many files:** The existing multi-file tools work on the same folders:
   `grep -r`, `replace -r`, `diff-dir`, `dupes`, `rename -r`, plus root-confined folder tools over MCP.
 - **Current boundary:** The manifest, its incremental refresh, the two comparisons, the parallel search,
-  the stats command and the folder audit are the shipped CLI MVP of Workspace / Corpus mode. A unified
-  GUI workspace view and a batch audit workflow over the same manifest are not implemented yet; the GUI
-  continues to edit single files and the folder sidebar as before.
+  the stats command and the folder audit are the shipped CLI MVP of Workspace / Corpus mode, and the
+  GUI now reads a manifest and lists its rows in the Workspace / Corpus window. The refresh, diff and
+  row-open actions in that window, and a batch audit workflow over the same manifest, are not
+  implemented yet; the GUI continues to edit single files and the folder sidebar as before.
 
 ## The Verilume workbench
 

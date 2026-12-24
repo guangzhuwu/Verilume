@@ -204,6 +204,7 @@ mod tests {
         "app" / "derive_column.rs",
         "app" / "document.rs",
         "app" / "duplicates.rs",
+        "app" / "workspace_window.rs",
         "app" / "export.rs",
         "app" / "extras.rs",
         "app" / "fields_panel.rs",
