@@ -19,6 +19,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::codec::json_escape;
+use crate::encoding::Codec;
 use crate::file::display_path;
 use crate::jobs::{CancelToken, Progress};
 use crate::json::{object_fields, unescape};
@@ -342,6 +343,10 @@ pub struct Outcome {
     pub novel: Vec<Novel>,
     /// Fields refused because the run was told to keep them, which is what [`Rule::keep`] is for.
     pub kept: Vec<Kept>,
+    /// How the records file's bytes read as text, taken from the first record it held. The values a
+    /// run shows were cut from those bytes, so a file in a legacy code page lists the characters the
+    /// editor shows rather than a replacement mark for every one above ASCII.
+    pub codec: Codec,
 }
 
 impl Outcome {
@@ -680,6 +685,18 @@ fn name(s: &str) -> String {
 /// copies the lines it does not correct back byte for byte, and in UTF-16 the newlines it would copy
 /// are not newlines. Other encodings cannot hold JSON text at all, so they fail as a line that is not
 /// an object instead.
+/// The head of the records file, for the run to know what its own output means: the old values
+/// it prints were cut from bytes read in this encoding. A file it cannot open reads as UTF-8,
+/// which is what it read as before it was asked.
+fn head_of(target: &Path) -> Vec<u8> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    if let Ok(mut file) = lines(target) {
+        let _ = file.by_ref().take(64 * 1024).read_to_end(&mut buf);
+    }
+    buf
+}
+
 fn lines(path: &Path) -> Result<Box<dyn BufRead>, String> {
     let open =
         || std::fs::File::open(path).map_err(|e| format!("opening “{}”: {e}", path.display()));
@@ -2674,7 +2691,10 @@ pub fn merge<W: Write>(
     let seen = counts(target, &want, key)?;
     let held: BTreeMap<Vec<String>, &Fix> = fixes.iter().map(|f| (f.key.clone(), f)).collect();
     let mut file = lines(target)?;
-    let mut out = Outcome::default();
+    let mut out = Outcome {
+        codec: crate::encoding::detect(&head_of(target), false).codec,
+        ..Default::default()
+    };
     let mut line = Vec::new();
     let mut at = 0u64;
     loop {
@@ -3301,6 +3321,57 @@ mod tests {
         )
         .unwrap();
         (String::from_utf8(out).unwrap(), o)
+    }
+
+    /// A records file written in a legacy code page. The old values a run prints were cut from those
+    /// bytes, so a run that reads them as UTF-8 reports a corpus as broken because it is Chinese.
+    #[test]
+    fn a_preview_of_a_code_page_shows_the_characters_the_records_hold() {
+        let d = dir();
+        let target = d.path().join("records.jsonl");
+        // "中文" in GBK, three records deep so the head of the file says what the file is.
+        let mut body = Vec::new();
+        for id in 1..=3 {
+            body.extend_from_slice(b"{\"id\":");
+            body.extend_from_slice(id.to_string().as_bytes());
+            body.extend_from_slice(b",\"note\":\"");
+            body.extend([0xD6, 0xD0, 0xCE, 0xC4]);
+            body.extend_from_slice(b"\"}\n");
+        }
+        std::fs::write(&target, &body).unwrap();
+        let patches = d.path().join("fix.jsonl");
+        put(&patches, "{\"id\":2,\"note\":\"repaired\"}\n");
+
+        let mut sink = Vec::new();
+        let o = merge(
+            &target,
+            &fixes(&patches),
+            &[DEFAULT_KEY.into()],
+            Rule::default(),
+            &mut sink,
+        )
+        .unwrap();
+        assert_eq!(
+            o.codec.enc,
+            crate::encoding::Encoding::Gbk,
+            "the records file says what it is"
+        );
+        assert_eq!(o.applied.len(), 1);
+        let before = o.applied[0].edits[0]
+            .before
+            .as_ref()
+            .expect("the record held the field");
+        let shown = o.codec.decode_lossy(before);
+        assert_eq!(
+            shown, "\"中文\"",
+            "a preview of a code page names its characters"
+        );
+        // The reading this replaces: the same four bytes, and a mark for each of them.
+        assert_eq!(
+            String::from_utf8_lossy(before).matches('\u{fffd}').count(),
+            4,
+            "read as UTF-8, the file looks corrupt instead of Chinese"
+        );
     }
 
     fn put_packed(path: &Path, body: &[u8]) {

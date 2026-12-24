@@ -788,7 +788,7 @@ impl VerilumeApp {
                                             let before = e
                                                 .before
                                                 .as_ref()
-                                                .map(|v| String::from_utf8_lossy(v).into_owned())
+                                                .map(|v| p.codec.decode_lossy(v))
                                                 .unwrap_or_else(|| "—".into());
                                             format!(
                                                 "{}: {before} → {}",

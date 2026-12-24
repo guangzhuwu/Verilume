@@ -5387,7 +5387,14 @@ fn repair_one(
                     match &e.before {
                         None => format!("+{}={}", e.field, text(&e.after)),
                         _ if e.after.is_empty() => format!("-{}", e.field),
-                        Some(old) => format!("{}: {} -> {}", e.field, text(old), text(&e.after)),
+                        // The new value comes from the patch file, which a run reads as UTF-8; the old one
+                        // was cut from the records file, which is not always written in that.
+                        Some(held) => format!(
+                            "{}: {} -> {}",
+                            e.field,
+                            outcome.codec.decode_lossy(held),
+                            text(&e.after)
+                        ),
                     }
                 })
                 .collect();

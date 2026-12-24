@@ -152,6 +152,14 @@ pub struct Codec {
     pub bom_len: usize,
 }
 
+/// The reading a result carries when nothing was sniffed: a tool that never opened a file still
+/// names an encoding for the text it prints.
+impl Default for Codec {
+    fn default() -> Codec {
+        Codec::utf8()
+    }
+}
+
 fn single_byte_table(enc: Encoding) -> &'static [char; 256] {
     static T1252: OnceLock<[char; 256]> = OnceLock::new();
     static T1251: OnceLock<[char; 256]> = OnceLock::new();
