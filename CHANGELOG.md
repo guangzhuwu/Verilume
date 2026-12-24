@@ -113,6 +113,22 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **A background job that died left the window waiting for it**: a worker that panicked took its answer
+  with it, and everything that had disabled itself for the run — the task row in the status bar, the
+  buttons of the panel that started it — went on waiting for a thread that no longer existed, which
+  reads as a slow machine rather than as a broken program. A panic now arrives as the failure a job
+  could already report, so the wait ends and the buttons come back; the last one is kept with the name
+  of the job that died, and `verilume --self-test` fails a run in which any worker died.
+- **The keyring was readable while it was written**: the encrypted keyring and the key file beside it
+  share a stem, so both writes renamed from one fixed temporary, and either could move the other's
+  bytes into place; the temporary was created with the machine's usual permissions and tightened
+  afterwards, which leaves a moment in which any local user can read a key. The temporary is now named
+  for the process and the moment, is created readable by its owner alone, and its bytes reach the disk
+  before the name changes; a write that cannot finish removes it.
+- **A name the handover could not carry opened a different file**: a second launch writes its files as
+  tab-split records, one per line, and a POSIX name may hold a tab, so such a path arrived cut short
+  and the running window opened a file nobody asked for. A request whose paths the framing cannot carry
+  is refused now, which is the answer that opens a second window showing the name as it is.
 - **A cut list read like the whole list**: four places answered with part of the file and nothing
   that said so. **Complete word** keeps the 20,000 most used words of the first 16 MB and lists 120
   rows at a time, and the popup now names which of the two cut it — that a rare word is missing

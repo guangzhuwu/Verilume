@@ -173,7 +173,22 @@ enum Reply {
     Other,
 }
 
+/// Whether [`encode`] can carry every path of the request.
+///
+/// The record is line-based and tab-split, and a POSIX name may hold both characters, so such a path
+/// would arrive as a shorter one: the running Verilume opens a file the person did not ask for, which is
+/// worse than the second window [`try_send`]'s answer leads to.
+fn carryable(start: &StartOptions) -> bool {
+    !start
+        .files
+        .iter()
+        .any(|(p, _)| p.to_string_lossy().contains(['\n', '\r', '\t']))
+}
+
 fn send(lock: &Path, start: &StartOptions, activate: bool) -> Reply {
+    if !carryable(start) {
+        return Reply::Other;
+    }
     let Ok(text) = std::fs::read_to_string(lock) else {
         return Reply::Other;
     };
@@ -392,6 +407,48 @@ mod tests {
         drop(server);
         assert!(!lock.exists());
         assert!(!try_send(&lock, &start));
+    }
+
+    /// A POSIX name may hold a tab and a newline, and the record is line-based and tab-split, so such a
+    /// path arrives as a shorter one: the running Verilume opens a file nobody asked for. The request is
+    /// refused instead, which is the answer that leads to a second window showing the real path.
+    #[test]
+    fn a_path_the_framing_cannot_carry_is_not_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join("instance.lock");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handed = tx.clone();
+        let server = serve(lock.clone(), move |s| {
+            let _ = handed.send(s);
+        })
+        .unwrap();
+        for name in ["tab\there.log", "line\nbreak.log", "carriage\rreturn.log"] {
+            let start = StartOptions {
+                files: vec![(PathBuf::from(name), None)],
+                find: None,
+                follow: false,
+                hex: false,
+                stdin: None,
+                activation: None,
+            };
+            assert!(!try_send(&lock, &start), "{name:?} was handed over");
+        }
+        assert!(rx.try_recv().is_err(), "nothing reached the app");
+        // The same request with an ordinary name still hands over, so this is the characters, not the
+        // framing as a whole.
+        let plain = StartOptions {
+            files: vec![(dir.path().join("plain.log"), Some(7))],
+            find: None,
+            follow: false,
+            hex: false,
+            stdin: None,
+            activation: None,
+        };
+        assert!(try_send(&lock, &plain));
+        let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(got.files[0].0.ends_with("plain.log"));
+        assert_eq!(got.files[0].1, Some(7));
+        drop(server);
     }
 
     /// The module says the lock is read only by this user; this is where that is decided.
