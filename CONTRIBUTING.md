@@ -374,7 +374,13 @@ python scripts/make-demo.py
      It runs when the repository variable `CRATES_IO_PUBLISH` is `true`. One-time setup: the
      first version is published by hand (`cargo login`, then `cargo publish`); then on crates.io
      → verilume → Settings → Trusted Publishing add the repository `guangzhuwu/Verilume` with the
-     workflow `build.yml`.
+     workflow `build.yml`. Publishing keeps only what `[package] include` names and drops the
+     `[patch.crates-io]` table, so the crate is built against the published winit without the two
+     macOS fixes (`build.rs` notices the missing `vendor/winit` and prints which ones); a path that
+     the sources `include_bytes!` and forgets to list breaks every install from the archive, and
+     the `crates-io` job builds on Linux, so it is checked by hand before the first version:
+     `cargo package --allow-dirty`, then `cargo check --bins` inside the unpacked
+     `target/package/verilume-*.crate`.
    - **winget** (`winget` job) opens a pull request with the new version at
      [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) through
      [WinGet Releaser](https://github.com/vedantmgoyal9/winget-releaser). It needs the secret

@@ -77,6 +77,7 @@ fn attach_console() {
 fn stay_unseen() {
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
     use objc2_foundation::MainThreadMarker;
+    #[cfg(vendored_winit)]
     winit::platform::macos::claim_activation_policy();
     let Some(mtm) = MainThreadMarker::new() else {
         return;

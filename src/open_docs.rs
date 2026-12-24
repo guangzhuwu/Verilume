@@ -48,12 +48,15 @@ fn arrivals() -> &'static Mutex<Arrivals> {
 }
 
 /// Listens for the files this application is asked to open, until it ends. Called before the
-/// window exists so that the event of a cold launch is not missed.
+/// window exists so that the event of a cold launch is not missed. Without the vendored winit there
+/// is no handler to set, and Finder reports the application as one that cannot open the file.
 pub fn start() {
+    #[cfg(vendored_winit)]
     winit::platform::macos::set_open_documents_handler(Some(arrive));
 }
 
 /// The files the system sent, into the queue of this process.
+#[cfg_attr(not(vendored_winit), allow(dead_code))]
 fn arrive(paths: Vec<PathBuf>) {
     take_from(arrivals(), paths);
 }

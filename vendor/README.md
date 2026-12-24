@@ -30,7 +30,7 @@ not the one winit registered. Nor can the event be taken from `NSAppleEventManag
 a handler for `core`/`odoc` there never fires, because AppKit answers it itself through the
 delegate. The only place left is winit's own delegate, so the hook lives there.
 
-**The desktop a tool run must not touch.** `bigtext --self-test` and `--bench-ui` open real windows
+**The desktop a tool run must not touch.** `verilume --self-test` and `--bench-ui` open real windows
 on a machine whose user is working somewhere else. winit 0.30.13 hands every un-bundled binary a
 regular activation policy at `applicationDidFinishLaunching:` and then asks to be activated, which
 is exactly the moment the test's window arrives in front, the menu bar changes hands and the
@@ -90,10 +90,14 @@ then `src/open_docs.rs` reads that instead of `set_open_documents_handler`. Drop
 part keeps the `view.rs` fix and needs the `NSURL` feature line removed as well.
 
 The activation policy claim goes when winit stops promoting a binary that already chose a policy, or
-when nothing runs the bare `target/release/bigtext` any more: a process launched from inside
-`BigText.app` is bundled, so winit never overwrote its policy and `stay_unseen` stands on its own.
+when nothing runs the bare `target/release/verilume` any more: a process launched from inside
+`Verilume.app` is bundled, so winit never overwrote its policy and `stay_unseen` stands on its own.
 Dropping it takes `claim_activation_policy`, the flag behind it and the `POLICY_CLAIMED` test, and
 leaves the `activateIgnoringOtherApps:` guard, which is right on its own terms.
 
-`[patch]` applies to this repository's builds (the release files, Scoop, Homebrew). A
-`cargo install bigtext` from crates.io builds with the published winit and does not get them.
+`[patch]` applies to this repository's builds (the release files, Scoop, Homebrew), and publishing
+drops the table from the manifest, so `cargo install verilume` from crates.io links the published winit
+and does not get them. Because two calls in our own code name functions only this copy has
+(`set_open_documents_handler`, `claim_activation_policy`), `build.rs` asks whether `vendor/winit` is
+here and `src/open_docs.rs` and `src/main.rs` compile those calls only when it is, so an install without
+the fork builds and prints what it is missing rather than failing to compile.

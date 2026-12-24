@@ -12,7 +12,7 @@ categories = ["text-editors", "gui"]
 license = "MIT"
 default-run = "verilume"
 # Only what `cargo install verilume` needs; the website, test data and CI stay out of the crate.
-include = ["/src/", "/build.rs", "/assets/verilume.ico", "/assets/icon-256.png", "/README.md", "/LICENSE", "/NOTICE", "/CHANGELOG.md", "/tests/compat/", "/tests/columnar/"]
+include = ["/src/", "/build.rs", "/assets/verilume.ico", "/assets/icon-256.png", "/README.md", "/LICENSE", "/NOTICE", "/CHANGELOG.md", "/tests/compat/", "/tests/columnar/", "/tests/sqlite/", "/tests/ai_eval.rs"]
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]
@@ -159,7 +159,9 @@ opt-level = 2
 # and the files the system asks the application to open (Finder, "Open With", a drag onto the Dock
 # icon) reached nothing, because winit's application delegate has no answer for them.
 # src/platform_impl/macos/view.rs, app_state.rs and platform/macos.rs differ from the published
-# crate; vendor/README.md says what changed and when to drop this. [patch] applies to this
-# repository's builds only, not to `cargo install verilume`.
+# crate; vendor/README.md says what changed and when to drop this. Publishing drops the [patch] table
+# from the manifest, so `cargo install verilume` builds stock winit without these two fixes -- the
+# reason `vendor/` is not in `include` below, and the reason the signed binaries are the release
+# channel that carries them.
 [patch.crates-io]
 winit = { path = "vendor/winit" }

@@ -128,6 +128,18 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **`cargo install verilume` from the source archive failed to build**: the published crate carried
+  neither `tests/sqlite` nor `tests/ai_eval.rs`, and the program embeds several of those database files
+  so that `verilume --self-test` can answer questions about SQLite, so the archive a source install
+  downloads stopped at the first compile, on every platform. The list of packaged paths names them now,
+  which also stops packaging from warning about the dropped test in the publish job's log.
+- **A Mac building from the source archive could not link at all**: opening a document from Finder and
+  passing punctuation from a Chinese or Japanese input method go through the two functions the vendored
+  winit adds, and publishing drops the `[patch]` table that selects that copy, so the calls in
+  `src/open_docs.rs` and `src/main.rs` named a function that the published winit does not have. The
+  build script now asks whether the vendored copy is the one being linked and the two calls are built
+  only when it is, with a warning that says which of the two behaviors such a build is missing; the
+  release binaries and an install from the repository keep both.
 - **A decoded payload showed as hex in a file that is not UTF-8**: Base64 decoding or inflating a run
   whose bytes are not UTF-8 fell back to a hex dump, even when the code page the document is shown in
   reads those bytes as ordinary characters, so the answer to a question about the file's contents
@@ -246,6 +258,12 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Documentation
 
+- **Where the two macOS input fixes come from**: `Cargo.toml` and `vendor/README.md` now say what
+  publishing does to the vendored winit. The `[patch]` table is dropped from the published manifest, so
+  an install from the source archive builds stock winit and gets the input-method punctuation and the
+  open-a-file-from-Finder fixes only from the release binaries, until winit merges the backport or the
+  fork is published under its own name. `CONTRIBUTING.md` → Releasing adds the check that found both
+  packaging faults here: package the crate and compile the archive on a Mac.
 - **The ceilings a run stops at are written down with their reach**: Find in Files's two limits, the
   sample marks on the agent's read tools, and the alert learner's 2,000-byte comparison and 200,000
   learned patterns each say what they cut, what the answer looks like when one bites, and what to do
