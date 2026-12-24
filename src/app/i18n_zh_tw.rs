@@ -2561,6 +2561,12 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("After a refresh, only the paths that moved are listed.", "重新整理後僅列出發生變化的路徑。"),
     ("Refresh workspace manifest", "重新整理工作區清單"),
     ("Update the manifest from the folder and list only what moved.", "依資料夾重新整理清單，僅列出發生變化的路徑。"),
+    ("After a diff, only the paths that moved are listed.", "比較後僅列出發生變化的路徑。"),
+    ("Diff workspace manifest", "比較工作區清單"),
+    ("Diff…", "比較…"),
+    ("Newer manifest", "較新的清單"),
+    ("Compare the manifest with another and list only what moved, without writing either file.", "將該清單與另一份比較，僅列出發生變化的路徑，不寫入任何一份檔案。"),
+    ("Against: {path} (the older side is the manifest above)", "比較對象：{path}（較舊的一方為上方的清單）"),
     ("Only the first {n} rows are listed; the counts cover everything.", "僅列出前 {n} 列；統計涵蓋全部記錄。"),
     ("Stopped while it read: the counts cover what it reached.", "讀取過程中已停止：統計僅涵蓋已讀到的部分。"),
 ];

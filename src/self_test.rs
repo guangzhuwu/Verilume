@@ -13662,7 +13662,7 @@ r-2
                         }
                         app.ws_win.open = true;
                         app.ws_win.loaded = false;
-                        app.ws_win.refreshed = false;
+                        app.ws_win.moved_only = false;
                         app.ws_win.rows.clear();
                         app.ws_win.counts = Default::default();
                         app.ws_win.error = None;
@@ -13728,7 +13728,7 @@ r-2
                             app.ws_win.rows.iter().map(|r| r.path.clone()).collect();
                         let words: Vec<&'static str> =
                             app.ws_win.rows.iter().map(|r| r.status).collect();
-                        let refreshed = app.ws_win.refreshed;
+                        let moved_only = app.ws_win.moved_only;
                         // The manifest on disk must hold the new size for a.csv, and the temp that
                         // refresh wrote through must be gone: together they prove the atomic swap
                         // rather than an in-place append that would leave a truncated file on a
@@ -13742,10 +13742,10 @@ r-2
                         app.ws_win.open = false;
                         app.ws_win.rows.clear();
                         app.ws_win.loaded = false;
-                        app.ws_win.refreshed = false;
+                        app.ws_win.moved_only = false;
                         let _ = std::fs::remove_dir_all(&root);
                         let _ = std::fs::remove_file(&index);
-                        let ok = refreshed
+                        let ok = moved_only
                             && counts.changed == 1
                             && counts.same == 2
                             && counts.added == 0
@@ -13759,7 +13759,7 @@ r-2
                             ok,
                             format!(
                                 "changed {} same {} paths {paths:?} words {words:?} \
-                                 rewrote {rewrote} no_temp {no_temp} refreshed {refreshed}",
+                                 rewrote {rewrote} no_temp {no_temp} moved_only {moved_only}",
                                 counts.changed, counts.same
                             ),
                         )
@@ -13863,6 +13863,199 @@ r-2
                         check(
                             hit && got.is_absolute(),
                             format!("row opened {got:?}, want {want:?}"),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
+            "workspace window: diff compares two manifests and writes neither",
+            Box::new(|app, c| {
+                use crate::app::i18n::tr;
+                use crate::app::same_path;
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+                let root = c.file("wsdiff");
+                let older = c.file("wsdiff-old.jsonl");
+                let newer = c.file("wsdiff-new.jsonl");
+                let a = root.join("a.csv");
+                let late = c.waited() > Duration::from_secs(15);
+                // A copy of each manifest taken before the walk, under a name the later mark
+                // re-derives. A diff that secretly refreshed would rewrite the older file through a
+                // temp name and its recorded sizes would move, so byte equality with these copies
+                // is what proves the read-only claim without holding state across frames.
+                let snap = |p: &std::path::Path| -> PathBuf {
+                    let name = p
+                        .file_name()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let to = c.file(&format!("{name}.keep"));
+                    let _ = std::fs::copy(p, &to);
+                    to
+                };
+                let same_as = |p: &std::path::Path, keep: &std::path::Path| -> bool {
+                    match (std::fs::read(p), std::fs::read(keep)) {
+                        (Ok(x), Ok(y)) => x == y,
+                        _ => false,
+                    }
+                };
+                let wipe = || {
+                    let _ = std::fs::remove_dir_all(&root);
+                    for name in [
+                        "wsdiff-old.jsonl",
+                        "wsdiff-new.jsonl",
+                        "wsdiff-old.jsonl.keep",
+                        "wsdiff-new.jsonl.keep",
+                    ] {
+                        let _ = std::fs::remove_file(c.file(name));
+                    }
+                };
+                let index = |dest: &std::path::Path| -> bool {
+                    let cancel = CancelToken::new();
+                    let opts = IndexOpts {
+                        names: &[],
+                        except: &[],
+                        hidden: false,
+                        max_files: None,
+                        cancel: &cancel,
+                    };
+                    write_index(&root, dest, &opts).is_ok()
+                };
+                match c.mark {
+                    0 => {
+                        wipe();
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(&a, "id,name\n1,x\n")?;
+                            std::fs::write(root.join("b.csv"), "id,name\n2,y\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() || !index(&older) {
+                            wipe();
+                            return Step::Fail("could not build the first manifest".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.loaded = false;
+                        app.ws_win.moved_only = false;
+                        app.ws_win.against = None;
+                        app.ws_win.rows.clear();
+                        app.ws_win.counts = Default::default();
+                        app.ws_win.error = None;
+                        app.ws_win.offer_index = false;
+                        app.ws_win.busy = false;
+                        app.ws_win.manifest = verilume::file::display_path(&older);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                wipe();
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if !app.ws_win.loaded {
+                            let said = app.ws_win.error.clone().unwrap_or_default();
+                            wipe();
+                            return Step::Fail(format!("the reader stopped short: {said}"));
+                        }
+                        // Grow one file and add another, then index the same folder a second time.
+                        // The first manifest is left alone on purpose: the diff must read it as the
+                        // older side, which is also the order the CLI's `workspace diff A B` uses.
+                        if std::fs::write(&a, "id,name\n1,x\nZZZ").is_err()
+                            || std::fs::write(root.join("c.jsonl"), "{\"a\":1}\n").is_err()
+                        {
+                            wipe();
+                            return Step::Fail("could not move the fixture".into());
+                        }
+                        if !index(&newer) {
+                            wipe();
+                            return Step::Fail("could not build the second manifest".into());
+                        }
+                        // Both copies are taken after the second index exists, so each file is
+                        // complete on disk before the read-only walk starts.
+                        let _ = snap(&older);
+                        let _ = snap(&newer);
+                        app.ws_win.against = None;
+                        app.workspace_diff_with(newer.clone());
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                wipe();
+                                Step::Fail("the diff did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let counts = app.ws_win.counts;
+                        let paths: Vec<String> =
+                            app.ws_win.rows.iter().map(|r| r.path.clone()).collect();
+                        let words: Vec<&'static str> =
+                            app.ws_win.rows.iter().map(|r| r.status).collect();
+                        let moved_only = app.ws_win.moved_only;
+                        let against = app.ws_win.against.clone();
+                        let root_ok = app
+                            .ws_win
+                            .root
+                            .as_ref()
+                            .map(|r| same_path(r, &root))
+                            .unwrap_or(false);
+                        let note = app.ws_win.note.clone();
+                        // Neither manifest moved: each is still byte-for-byte the copy taken before
+                        // the walk, and no temp sibling appeared on either side.
+                        let untouched = same_as(&older, &c.file("wsdiff-old.jsonl.keep"))
+                            && same_as(&newer, &c.file("wsdiff-new.jsonl.keep"));
+                        // A second, meaning-level reading of the same claim: had this been a
+                        // refresh, the older manifest would now carry the new size and the new
+                        // file that appeared in the folder.
+                        let old_body = std::fs::read_to_string(&older).unwrap_or_default();
+                        let still_old = old_body
+                            .lines()
+                            .any(|l| l.contains("\"path\":\"a.csv\"") && l.contains("\"size\":12"))
+                            && !old_body.contains("\"path\":\"c.jsonl\"");
+                        let no_temp = !verilume::save::temp_path_for(&older).exists()
+                            && !verilume::save::temp_path_for(&newer).exists();
+                        app.ws_win.open = false;
+                        app.ws_win.rows.clear();
+                        app.ws_win.loaded = false;
+                        app.ws_win.moved_only = false;
+                        app.ws_win.against = None;
+                        wipe();
+                        let says_diff = note
+                            .contains(tr("After a diff, only the paths that moved are listed."));
+                        let ok = moved_only
+                            && says_diff
+                            && root_ok
+                            && untouched
+                            && still_old
+                            && no_temp
+                            && against
+                                .as_ref()
+                                .map(|p| same_path(p, &newer))
+                                .unwrap_or(false)
+                            && counts.changed == 1
+                            && counts.added == 1
+                            && counts.same == 1
+                            && counts.removed == 0
+                            && counts.total == 3
+                            && paths == ["a.csv", "c.jsonl"]
+                            && words == ["changed", "added"];
+                        check(
+                            ok,
+                            format!(
+                                "changed {} added {} same {} paths {paths:?} words {words:?} \
+                                 against {against:?} root {root_ok} untouched {untouched} \
+                                 still_old {still_old} no_temp {no_temp} says_diff {says_diff} \
+                                 moved_only {moved_only}",
+                                counts.changed, counts.added, counts.same
+                            ),
                         )
                     }
                     _ => Step::Fail("unreachable".into()),

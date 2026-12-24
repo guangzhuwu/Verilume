@@ -737,11 +737,13 @@ keyboard shortcuts.
   CLI comparison prints (`same`, `changed`, `added`, `removed`, `missing`, `unreadable`), plus counts
   that cover every file while the list stays bounded at 2,000 rows. **Refresh** in the same window
   rewrites the manifest in place from the folder it names, atomically through the same temp path the
-  CLI uses, and then lists only the paths that moved; clicking any row opens the file it names. When
+  CLI uses, and then lists only the paths that moved; **Diff…** picks a second manifest and compares
+  it with the one in the field, writing neither file, so the pair reads the same way and in the same
+  direction as the CLI's `workspace diff A B`; clicking any row opens the file it names. When
   the manifest itself is not there the window says so and offers to index a folder in its place,
   writing a fresh manifest beside the folder through the same atomic path. **Status:** this is the
-  shipped CLI MVP of Workspace / Corpus mode plus the GUI browse, refresh and row-open actions; a
-  second-manifest diff and the batch audit workflow over the manifest are not implemented yet.
+  shipped CLI MVP of Workspace / Corpus mode plus the GUI browse, refresh, second-manifest diff and
+  row-open actions; the batch audit workflow over the manifest is not implemented yet.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other
@@ -1736,8 +1738,9 @@ keyboard shortcuts.
 - Workspace / Corpus mode is CLI-first: the manifest, its refresh, the two comparisons, the parallel
   search, the stats command and the folder audit are available today. The GUI workspace window opens
   a manifest, lists every path it names with its status word, refreshes the manifest in place from
-  the folder (through the same atomic temp path the CLI uses), and opens the file one row names on
-  click; a second-manifest diff and the batch audit workflow over the manifest are not yet
+  the folder (through the same atomic temp path the CLI uses), compares it with a second manifest
+  without writing either file, and opens the file one row names on
+  click; the batch audit workflow over the manifest is not yet
   implemented.
   `workspace index` caps at 1,000,000 files by default
   and reports when the cap is reached; `workspace search` is read-only and does not apply replacements, and

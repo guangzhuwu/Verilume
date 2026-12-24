@@ -2,9 +2,10 @@
 //! says how it stands against the folder now. The reader streams the manifest and stats every
 //! path, so a folder of a million small files costs the walk and not the file opens; nothing
 //! here writes unless the person presses Refresh, which runs the same in-place update the CLI
-//! `workspace refresh` does. A row's path is a link: clicking it opens the file it names, or the
-//! archive it lives in. When the manifest itself is missing, the window offers to build one from
-//! a folder.
+//! `workspace refresh` does. Diff… compares the manifest with a second one, the way the CLI's
+//! `workspace diff A B` does, and writes neither file. A row's path is a link: clicking it opens
+//! the file it names, or the archive it lives in. When the manifest itself is missing, the window
+//! offers to build one from a folder.
 
 use std::fs;
 use std::io;
@@ -15,7 +16,8 @@ use egui::{FontId, TextEdit};
 use verilume::file::display_path;
 use verilume::jobs::{human_bytes, CancelToken};
 use verilume::workspace::{
-    refresh, write_index, Entry, IndexOpts, Manifest, RefreshOpts, Stamp, Status,
+    diff_manifests, refresh, write_index, Diff, Entry, IndexOpts, Manifest, RefreshOpts, Stamp,
+    Status, DEFAULT_LIMIT,
 };
 
 use super::filter_panel::fmt_count;
@@ -60,9 +62,12 @@ pub(crate) struct Loaded {
     pub read_error: Option<String>,
     /// When the worker built a fresh manifest, its destination path; the caller opens it.
     pub wrote_index: Option<PathBuf>,
-    /// Set when the worker ran `workspace::refresh`: the manifest on disk has been replaced and
-    /// the rows are what moved, not the whole folder.
-    pub refreshed: bool,
+    /// Set when the worker rewrote the manifest or compared it with another one, so the rows are
+    /// what moved rather than the whole folder.
+    pub moved_only: bool,
+    /// When the worker compared the current manifest with another, that other path; the window
+    /// shows it beside the root so a person knows which pair the counts describe.
+    pub against: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -83,9 +88,12 @@ pub(crate) struct WorkspaceUi {
     pub focus: bool,
     pub loaded: bool,
     pub truncated: bool,
-    /// True when the list came from a refresh, so only the paths that moved are shown. Cleared by
-    /// any new load or index.
-    pub refreshed: bool,
+    /// True when the list came from a refresh or a diff, so only the paths that moved are shown.
+    /// Cleared by any new load or index.
+    pub moved_only: bool,
+    /// The other manifest the last diff compared with; shown under Root when the list came from
+    /// a diff and cleared on every other action.
+    pub against: Option<PathBuf>,
 }
 
 impl VerilumeApp {
@@ -113,6 +121,8 @@ impl VerilumeApp {
             ));
             self.ws_win.offer_index = true;
             self.ws_win.loaded = false;
+            self.ws_win.moved_only = false;
+            self.ws_win.against = None;
             self.ws_win.rows.clear();
             self.ws_win.counts = RowCounts::default();
             self.ws_win.root = None;
@@ -122,7 +132,8 @@ impl VerilumeApp {
         self.ws_win.error = None;
         self.ws_win.offer_index = false;
         self.ws_win.loaded = false;
-        self.ws_win.refreshed = false;
+        self.ws_win.moved_only = false;
+        self.ws_win.against = None;
         self.ws_win.note = String::new();
         self.ws_win.rows.clear();
         self.ws_win.counts = RowCounts::default();
@@ -148,7 +159,8 @@ impl VerilumeApp {
         if let Some(msg) = l.read_error {
             self.ws_win.error = Some(msg);
             self.ws_win.loaded = false;
-            self.ws_win.refreshed = false;
+            self.ws_win.moved_only = false;
+            self.ws_win.against = None;
             return;
         }
         self.ws_win.manifest = display_path(&l.manifest);
@@ -157,8 +169,15 @@ impl VerilumeApp {
         self.ws_win.counts = l.counts;
         self.ws_win.truncated = l.truncated;
         self.ws_win.loaded = true;
-        self.ws_win.refreshed = l.refreshed;
-        self.ws_win.note = summary(&l.counts, l.truncated, l.cancelled, l.refreshed);
+        self.ws_win.moved_only = l.moved_only;
+        self.ws_win.against = l.against.clone();
+        self.ws_win.note = summary(
+            &l.counts,
+            l.truncated,
+            l.cancelled,
+            l.moved_only,
+            l.against.is_some(),
+        );
     }
 
     /// Native folder picker, then a worker that writes a manifest beside it and reopens the window
@@ -183,7 +202,8 @@ impl VerilumeApp {
         self.ws_win.counts = RowCounts::default();
         self.ws_win.note = String::new();
         self.ws_win.loaded = false;
-        self.ws_win.refreshed = false;
+        self.ws_win.moved_only = false;
+        self.ws_win.against = None;
         let d = dir.clone();
         let t = dest.clone();
         self.ws_win.task = Some(
@@ -191,6 +211,66 @@ impl VerilumeApp {
                 TaskOutcome::Workspace(Box::new(index_folder(&d, &t, cancel)))
             }),
         );
+    }
+
+    /// The manifest named in the field, or the reason the window cannot act on it. Refresh and Diff
+    /// both read it before they spawn, so a blank name and a file that went missing share one
+    /// message and one reset here rather than repeating it in each action.
+    fn workspace_manifest_path(&mut self) -> Option<PathBuf> {
+        let path = PathBuf::from(self.ws_win.manifest.trim());
+        if path.as_os_str().is_empty() {
+            self.ws_win.error = Some(tr("Name a manifest first.").into());
+            self.ws_win.offer_index = false;
+            return None;
+        }
+        if !path.is_file() {
+            self.ws_win.error = Some(trf(
+                "The manifest is not there: {path}",
+                &[("path", &display_path(&path))],
+            ));
+            self.ws_win.offer_index = true;
+            self.ws_win.loaded = false;
+            self.ws_win.moved_only = false;
+            self.ws_win.against = None;
+            self.ws_win.rows.clear();
+            self.ws_win.counts = RowCounts::default();
+            self.ws_win.root = None;
+            self.ws_win.note = String::new();
+            return None;
+        }
+        Some(path)
+    }
+
+    /// Shared tail of Refresh and Diff: drop the old list, then let the worker either rewrite the
+    /// manifest from the folder or compare it with a second one. Both answers list only the paths
+    /// that moved, so the only difference is whether the window names the other manifest.
+    fn start_workspace_compare(&mut self, path: PathBuf, other: Option<PathBuf>) {
+        self.ws_win.error = None;
+        self.ws_win.offer_index = false;
+        self.ws_win.loaded = false;
+        self.ws_win.moved_only = false;
+        self.ws_win.against = None;
+        self.ws_win.note = String::new();
+        self.ws_win.rows.clear();
+        self.ws_win.counts = RowCounts::default();
+        self.ws_win.truncated = false;
+        self.ws_win.busy = true;
+        let p = path.clone();
+        let id = match other {
+            Some(o) => {
+                let label = tr("Diff workspace manifest").into();
+                self.spawn_task(label, move |_progress, cancel| {
+                    TaskOutcome::Workspace(Box::new(diff_against_manifest(&p, &o, cancel)))
+                })
+            }
+            None => {
+                let label = tr("Refresh workspace manifest").into();
+                self.spawn_task(label, move |_progress, cancel| {
+                    TaskOutcome::Workspace(Box::new(refresh_manifest(&p, cancel)))
+                })
+            }
+        };
+        self.ws_win.task = Some(id);
     }
 
     /// Rewrite the manifest to match the folder and list only the paths that moved. A manifest
@@ -201,40 +281,38 @@ impl VerilumeApp {
         if self.ws_win.busy {
             return;
         }
-        let path = PathBuf::from(self.ws_win.manifest.trim());
-        if path.as_os_str().is_empty() {
-            self.ws_win.error = Some(tr("Name a manifest first.").into());
-            self.ws_win.offer_index = false;
+        let Some(path) = self.workspace_manifest_path() else {
+            return;
+        };
+        self.start_workspace_compare(path, None);
+    }
+
+    /// Native file picker for the second manifest, then the read-only comparison. The walk is
+    /// split out so a self-test can diff two manifests it wrote without a dialog on screen.
+    pub(crate) fn workspace_diff_against(&mut self) {
+        if self.ws_win.busy {
             return;
         }
-        if !path.is_file() {
-            self.ws_win.error = Some(trf(
-                "The manifest is not there: {path}",
-                &[("path", &display_path(&path))],
-            ));
-            self.ws_win.offer_index = true;
-            self.ws_win.loaded = false;
-            self.ws_win.refreshed = false;
-            self.ws_win.rows.clear();
-            self.ws_win.counts = RowCounts::default();
-            self.ws_win.root = None;
-            self.ws_win.note = String::new();
+        let Some(path) = self.workspace_manifest_path() else {
+            return;
+        };
+        let dlg = native_dialog::file().set_title(tr("Newer manifest"));
+        let Some(other) = dlg.pick_file() else {
+            return;
+        };
+        self.start_workspace_compare(path, Some(other));
+    }
+
+    /// Compare with a manifest whose path is already known: the same walk the picker starts, for
+    /// the self-test and any caller that resolved the second file elsewhere.
+    pub(crate) fn workspace_diff_with(&mut self, other: PathBuf) {
+        if self.ws_win.busy {
             return;
         }
-        self.ws_win.error = None;
-        self.ws_win.offer_index = false;
-        self.ws_win.loaded = false;
-        self.ws_win.refreshed = false;
-        self.ws_win.note = String::new();
-        self.ws_win.rows.clear();
-        self.ws_win.counts = RowCounts::default();
-        self.ws_win.truncated = false;
-        self.ws_win.busy = true;
-        let p = path.clone();
-        self.ws_win.task = Some(self.spawn_task(
-            tr("Refresh workspace manifest").into(),
-            move |_progress, cancel| TaskOutcome::Workspace(Box::new(refresh_manifest(&p, cancel))),
-        ));
+        let Some(path) = self.workspace_manifest_path() else {
+            return;
+        };
+        self.start_workspace_compare(path, Some(other));
     }
 
     /// Opens the file one row names. The row's path is relative to the manifest's root, and the
@@ -261,6 +339,7 @@ impl VerilumeApp {
         let mut browse = false;
         let mut index = false;
         let mut refresh = false;
+        let mut diff = false;
         let mut pick: Option<usize> = None;
         let font = FontId::monospace(self.settings.font_size.min(14.0));
         egui::Window::new(tr("Workspace / Corpus"))
@@ -314,6 +393,19 @@ impl VerilumeApp {
                     {
                         refresh = true;
                     }
+                    if ui
+                        .add_enabled(
+                            idle && !self.ws_win.manifest.trim().is_empty(),
+                            egui::Button::new(tr("Diff…")),
+                        )
+                        .on_hover_text(tr(
+                            "Compare the manifest with another and list only what moved, \
+                             without writing either file.",
+                        ))
+                        .clicked()
+                    {
+                        diff = true;
+                    }
                     if self.ws_win.busy {
                         if ui.button(tr("Cancel")).clicked() {
                             stop = true;
@@ -335,6 +427,12 @@ impl VerilumeApp {
                 if let Some(root) = &self.ws_win.root {
                     ui.weak(trf("Root: {path}", &[("path", &display_path(root))]));
                 }
+                if let Some(other) = &self.ws_win.against {
+                    ui.weak(trf(
+                        "Against: {path} (the older side is the manifest above)",
+                        &[("path", &display_path(other))],
+                    ));
+                }
                 ui.separator();
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -349,6 +447,12 @@ impl VerilumeApp {
                 self.ws_win.error = None;
                 self.ws_win.offer_index = false;
                 self.ws_win.loaded = false;
+                self.ws_win.moved_only = false;
+                self.ws_win.against = None;
+                self.ws_win.rows.clear();
+                self.ws_win.counts = RowCounts::default();
+                self.ws_win.root = None;
+                self.ws_win.note = String::new();
             }
         }
         if load {
@@ -366,6 +470,9 @@ impl VerilumeApp {
         }
         if refresh {
             self.workspace_refresh();
+        }
+        if diff {
+            self.workspace_diff_against();
         }
         if let Some(i) = pick {
             self.open_workspace_row(i);
@@ -431,7 +538,8 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
         cancelled: false,
         read_error: None,
         wrote_index: None,
-        refreshed: false,
+        moved_only: false,
+        against: None,
     };
     let mut m = match Manifest::open(path) {
         Ok(m) => m,
@@ -483,7 +591,8 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
                     cancelled,
                     manifest: path.to_path_buf(),
                     wrote_index: None,
-                    refreshed: false,
+                    moved_only: false,
+                    against: None,
                 }
             }
         }
@@ -497,7 +606,8 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
         cancelled,
         read_error: None,
         wrote_index: None,
-        refreshed: false,
+        moved_only: false,
+        against: None,
     }
 }
 
@@ -537,61 +647,71 @@ fn status_word(s: Status) -> &'static str {
     }
 }
 
+/// Turn the rows a comparison produced into the window's list. `refresh` and `diff_manifests` both
+/// hand back a `Diff`, and in both cases `rows` holds only the paths that moved, which is why the
+/// caller sets `moved_only`. The size column prefers the newer stamp so a person sees what the
+/// folder or the second manifest now says, falling back to the older one for a removed path.
+fn moved_rows(diff: &Diff) -> (Vec<Row>, RowCounts, bool) {
+    let total = diff
+        .same
+        .saturating_add(diff.changed)
+        .saturating_add(diff.added)
+        .saturating_add(diff.removed)
+        .saturating_add(diff.missing)
+        .saturating_add(diff.unreadable)
+        .saturating_add(diff.over_limit);
+    let counts = RowCounts {
+        same: diff.same,
+        changed: diff.changed,
+        added: diff.added,
+        removed: diff.removed,
+        missing: diff.missing,
+        unreadable: diff.unreadable,
+        total,
+    };
+    let mut rows: Vec<Row> = Vec::new();
+    let mut truncated = diff.truncated;
+    for ch in diff.rows.iter() {
+        if rows.len() >= SHOWN {
+            truncated = true;
+            break;
+        }
+        let size = ch
+            .to
+            .as_ref()
+            .or(ch.from.as_ref())
+            .map(|s| s.size)
+            .unwrap_or(0);
+        rows.push(Row {
+            path: ch.path.clone(),
+            status: status_word(ch.status),
+            size,
+        });
+    }
+    (rows, counts, truncated)
+}
+
 /// Rewrite the manifest in place and describe what the folder did meanwhile. The writer's temp
 /// path is what `workspace::refresh` removes on a cancelled or failed run, so no `.tmp` name
 /// lingers in the folder after the worker returns, and an interrupted refresh leaves the old
-/// manifest usable. Cancelled runs never reach the caller as `refreshed`; the error branch takes
+/// manifest usable. Cancelled runs never reach the caller as `moved_only`; the error branch takes
 /// over and the window keeps showing the previous list.
 fn refresh_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
-    let opts = RefreshOpts::new(cancel);
-    match refresh(path, &opts) {
+    match refresh(path, &RefreshOpts::new(cancel)) {
         Ok(diff) => {
-            let total = diff
-                .same
-                .saturating_add(diff.changed)
-                .saturating_add(diff.added)
-                .saturating_add(diff.removed)
-                .saturating_add(diff.missing)
-                .saturating_add(diff.unreadable)
-                .saturating_add(diff.over_limit);
-            let counts = RowCounts {
-                same: diff.same,
-                changed: diff.changed,
-                added: diff.added,
-                removed: diff.removed,
-                missing: diff.missing,
-                unreadable: diff.unreadable,
-                total,
-            };
-            let mut rows: Vec<Row> = Vec::new();
-            let mut truncated = diff.truncated;
-            for ch in diff.rows.into_iter() {
-                if rows.len() >= SHOWN {
-                    truncated = true;
-                    break;
-                }
-                let size = ch
-                    .to
-                    .as_ref()
-                    .or(ch.from.as_ref())
-                    .map(|s| s.size)
-                    .unwrap_or(0);
-                rows.push(Row {
-                    path: ch.path,
-                    status: status_word(ch.status),
-                    size,
-                });
-            }
+            let (rows, counts, truncated) = moved_rows(&diff);
+            let root = diff.root;
             Loaded {
                 manifest: path.to_path_buf(),
-                root: diff.root,
+                root,
                 rows,
                 counts,
                 truncated,
                 cancelled: false,
                 read_error: None,
                 wrote_index: None,
-                refreshed: true,
+                moved_only: true,
+                against: None,
             }
         }
         Err(e) => Loaded {
@@ -603,7 +723,46 @@ fn refresh_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
             cancelled: e.kind() == io::ErrorKind::Interrupted,
             read_error: Some(e.to_string()),
             wrote_index: None,
-            refreshed: false,
+            moved_only: false,
+            against: None,
+        },
+    }
+}
+
+/// Compare the manifest in the field with a second one and list only the paths that moved between
+/// them. Neither file is opened for writing, so this answers the same questions a refresh does
+/// without touching the folder or the manifest: paths only in the older side are `removed`, paths
+/// only in the newer side are `added`, and a path on both sides with a different stamp is
+/// `changed`. A cancelled walk returns the error and leaves both files as they were.
+fn diff_against_manifest(current: &Path, other: &Path, cancel: &CancelToken) -> Loaded {
+    match diff_manifests(current, other, DEFAULT_LIMIT, cancel) {
+        Ok(diff) => {
+            let (rows, counts, truncated) = moved_rows(&diff);
+            let root = diff.root;
+            Loaded {
+                manifest: current.to_path_buf(),
+                root,
+                rows,
+                counts,
+                truncated,
+                cancelled: false,
+                read_error: None,
+                wrote_index: None,
+                moved_only: true,
+                against: Some(other.to_path_buf()),
+            }
+        }
+        Err(e) => Loaded {
+            manifest: current.to_path_buf(),
+            root: PathBuf::new(),
+            rows: Vec::new(),
+            counts: RowCounts::default(),
+            truncated: false,
+            cancelled: e.kind() == io::ErrorKind::Interrupted,
+            read_error: Some(e.to_string()),
+            wrote_index: None,
+            moved_only: false,
+            against: Some(other.to_path_buf()),
         },
     }
 }
@@ -627,7 +786,8 @@ fn index_folder(dir: &Path, dest: &Path, cancel: &CancelToken) -> Loaded {
             cancelled: false,
             read_error: None,
             wrote_index: Some(dest.to_path_buf()),
-            refreshed: false,
+            moved_only: false,
+            against: None,
         },
         Err(e) => Loaded {
             manifest: dest.to_path_buf(),
@@ -638,16 +798,24 @@ fn index_folder(dir: &Path, dest: &Path, cancel: &CancelToken) -> Loaded {
             cancelled: false,
             read_error: Some(e.to_string()),
             wrote_index: None,
-            refreshed: false,
+            moved_only: false,
+            against: None,
         },
     }
 }
 
 /// One line under the buttons: what the manifest said, and whether the list stopped early. The
 /// words mirror the row column so a person reads them the same way in the CLI and here. A refresh
-/// adds one more sentence, because the rows below show only the paths that moved, not the whole
-/// folder the counts speak for.
-fn summary(counts: &RowCounts, truncated: bool, cancelled: bool, refreshed: bool) -> String {
+/// or a diff adds one more sentence, because the rows below show only the paths that moved, not
+/// the whole folder the counts speak for; the sentence names which action, so the list reads
+/// correctly whether it came from the folder or from a second manifest.
+fn summary(
+    counts: &RowCounts,
+    truncated: bool,
+    cancelled: bool,
+    moved_only: bool,
+    diffed: bool,
+) -> String {
     let mut s = trf(
         "{total} files: {same} same, {changed} changed, {added} added, \
          {removed} removed, {missing} missing, {unreadable} unreadable.",
@@ -661,9 +829,13 @@ fn summary(counts: &RowCounts, truncated: bool, cancelled: bool, refreshed: bool
             ("unreadable", &fmt_count(counts.unreadable)),
         ],
     );
-    if refreshed {
+    if moved_only {
         s.push(' ');
-        s.push_str(tr("After a refresh, only the paths that moved are listed."));
+        if diffed {
+            s.push_str(tr("After a diff, only the paths that moved are listed."));
+        } else {
+            s.push_str(tr("After a refresh, only the paths that moved are listed."));
+        }
     }
     if truncated {
         s.push(' ');

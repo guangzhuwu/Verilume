@@ -2571,6 +2571,12 @@ pub static DE: &[(&str, &str)] = &[
     ("After a refresh, only the paths that moved are listed.", "Nach einer Aktualisierung werden nur die geänderten Pfade aufgelistet."),
     ("Refresh workspace manifest", "Arbeitsverzeichnis-Manifest aktualisieren"),
     ("Update the manifest from the folder and list only what moved.", "Aktualisiert das Manifest anhand des Ordners und listet nur die geänderten Pfade."),
+    ("After a diff, only the paths that moved are listed.", "Nach einem Vergleich werden nur die geänderten Pfade aufgelistet."),
+    ("Diff workspace manifest", "Arbeitsverzeichnis-Manifest vergleichen"),
+    ("Diff…", "Vergleichen…"),
+    ("Newer manifest", "Neueres Manifest"),
+    ("Compare the manifest with another and list only what moved, without writing either file.", "Vergleicht das Manifest mit einem anderen und listet nur die Änderungen, ohne eine der beiden Dateien zu schreiben."),
+    ("Against: {path} (the older side is the manifest above)", "Verglichen mit: {path} (die ältere Seite ist das Manifest oben)"),
     ("Only the first {n} rows are listed; the counts cover everything.", "Nur die ersten {n} Zeilen werden aufgelistet; die Zählungen gelten für alles."),
     ("Stopped while it read: the counts cover what it reached.", "Beim Lesen gestoppt: die Zählungen decken das Erreichte ab."),
 ];

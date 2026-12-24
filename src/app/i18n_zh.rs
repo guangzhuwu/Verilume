@@ -2561,6 +2561,12 @@ pub static ZH: &[(&str, &str)] = &[
     ("After a refresh, only the paths that moved are listed.", "刷新后仅列出发生变化的路径。"),
     ("Refresh workspace manifest", "刷新工作区清单"),
     ("Update the manifest from the folder and list only what moved.", "根据文件夹更新清单，仅列出发生变化的路径。"),
+    ("After a diff, only the paths that moved are listed.", "对比后仅列出发生变化的路径。"),
+    ("Diff workspace manifest", "对比工作区清单"),
+    ("Diff…", "对比…"),
+    ("Newer manifest", "较新的清单"),
+    ("Compare the manifest with another and list only what moved, without writing either file.", "将该清单与另一份对比，仅列出发生变化的路径，不写入任何一份文件。"),
+    ("Against: {path} (the older side is the manifest above)", "对比对象：{path}（较旧的一方为上方的清单）"),
     ("Only the first {n} rows are listed; the counts cover everything.", "仅列出前 {n} 行；统计覆盖全部记录。"),
     ("Stopped while it read: the counts cover what it reached.", "读取过程中已停止：统计仅覆盖已读到的部分。"),
 ];

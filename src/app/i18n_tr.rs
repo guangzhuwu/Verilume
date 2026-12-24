@@ -2570,6 +2570,12 @@ pub static TR: &[(&str, &str)] = &[
     ("After a refresh, only the paths that moved are listed.", "Yeniledikten sonra yalnızca değişen yollar listelenir."),
     ("Refresh workspace manifest", "Çalışma klasörü manifestini yenile"),
     ("Update the manifest from the folder and list only what moved.", "Manifestı klasörden yeniler ve yalnızca değişenleri listeler."),
+    ("After a diff, only the paths that moved are listed.", "Karşılaştırmadan sonra yalnızca değişen yollar listelenir."),
+    ("Diff workspace manifest", "Çalışma alanı manifestini karşılaştır"),
+    ("Diff…", "Karşılaştır…"),
+    ("Newer manifest", "Daha yeni manifest"),
+    ("Compare the manifest with another and list only what moved, without writing either file.", "Manifesti başka bir manifestle karşılaştırır ve hiçbir dosyayı yazmadan yalnızca değişenleri listeler."),
+    ("Against: {path} (the older side is the manifest above)", "Karşılaştırılan: {path} (eski taraf yukarıdaki manifestir)"),
     ("Only the first {n} rows are listed; the counts cover everything.", "Yalnızca ilk {n} satır listeleniyor; sayaçlar hepsini kapsıyor."),
     ("Stopped while it read: the counts cover what it reached.", "Okuma sırasında durdu: sayaçlar erişileni kapsıyor."),
 ];

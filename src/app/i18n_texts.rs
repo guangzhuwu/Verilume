@@ -2942,6 +2942,12 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["After a refresh, only the paths that moved are listed.", "После обновления показаны только изменённые пути.", "Yangilashdan keyin faqat o'zgargan yo'llar ko'rsatiladi."],
     ["Refresh workspace manifest", "Обновить манифест рабочей папки", "Ish papkasi manifestini yangilash"],
     ["Update the manifest from the folder and list only what moved.", "Обновить манифест по папке и показать только изменившиеся пути.", "Manifestni papkadan yangilaydi va faqat o'zgargan yo'llarni ko'rsatadi."],
+    ["After a diff, only the paths that moved are listed.", "После сравнения показаны только изменённые пути.", "Solishtiruvdan keyin faqat o'zgargan yo'llar ko'rsatiladi."],
+    ["Diff workspace manifest", "Сравнить манифест рабочей папки", "Ish papkasi manifestini solishtirish"],
+    ["Diff…", "Сравнить…", "Solishtirish…"],
+    ["Newer manifest", "Более новый манифест", "Yangiroq manifest"],
+    ["Compare the manifest with another and list only what moved, without writing either file.", "Сравнить манифест с другим и показать только изменившиеся пути, не записывая ни одного файла.", "Manifestni boshqasi bilan solishtiradi va hech bir faylni yozmasdan faqat o'zgargan yo'llarni ko'rsatadi."],
+    ["Against: {path} (the older side is the manifest above)", "Сравнение с: {path} (более старая сторона — манифест выше)", "Qarama-qarshi: {path} (eski tomon — yuqoridagi manifest)"],
     ["Only the first {n} rows are listed; the counts cover everything.", "В списке только первые {n} строк; счётчики учитывают всё.", "Ro'yxatda faqat dastlabki {n} qator; hisoblar hammasini qamrab oladi."],
     ["Stopped while it read: the counts cover what it reached.", "Остановлено при чтении: счётчики учитывают прочитанное.", "O'qish paytida to'xtatildi: hisoblar yetib borgan qismini qamrab oladi."],
 ];

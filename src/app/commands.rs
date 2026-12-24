@@ -56,6 +56,10 @@ pub enum Cmd {
     /// folder it names and lists only the paths that moved. The rewrite goes through the same
     /// temp file the CLI uses, so an interrupted refresh leaves the previous manifest usable.
     WorkspaceRefresh,
+    /// File → Workspace / Corpus diff with another manifest: compares the manifest with a second
+    /// one and lists only the paths that moved. Neither file is opened for writing, so the pair
+    /// stays exactly as it was on disk.
+    WorkspaceDiff,
     RenameAll,
     UndoRename,
     CompareSideBySide,
@@ -331,7 +335,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 190] = [
+    pub const ALL: [Cmd; 191] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -362,6 +366,7 @@ impl Cmd {
         Cmd::FindDuplicates,
         Cmd::WorkspaceOpen,
         Cmd::WorkspaceRefresh,
+        Cmd::WorkspaceDiff,
         Cmd::RenameAll,
         Cmd::UndoRename,
         Cmd::CompareSideBySide,
@@ -597,6 +602,7 @@ impl Cmd {
             Cmd::FindDuplicates => "Find duplicate files…",
             Cmd::WorkspaceOpen => "Workspace / Corpus manifest…",
             Cmd::WorkspaceRefresh => "Refresh workspace manifest",
+            Cmd::WorkspaceDiff => "Diff workspace manifest",
             Cmd::RenameAll => "Rename files…",
             Cmd::UndoRename => "Undo the last rename",
             Cmd::CompareSideBySide => "Compare side by side",
@@ -800,6 +806,7 @@ impl Cmd {
             | Cmd::FindDuplicates
             | Cmd::WorkspaceOpen
             | Cmd::WorkspaceRefresh
+            | Cmd::WorkspaceDiff
             | Cmd::RenameAll
             | Cmd::UndoRename
             | Cmd::CompareSaved
@@ -1444,6 +1451,7 @@ impl VerilumeApp {
             Cmd::FindDuplicates => self.open_duplicates(),
             Cmd::WorkspaceOpen => self.open_workspace_window(),
             Cmd::WorkspaceRefresh => self.workspace_refresh(),
+            Cmd::WorkspaceDiff => self.workspace_diff_against(),
             Cmd::RenameAll => {
                 let chosen = self.folder.selected.clone();
                 self.open_rename_all(chosen);
@@ -2353,6 +2361,7 @@ impl VerilumeApp {
                         Cmd::FindDuplicates,
                         Cmd::WorkspaceOpen,
                         Cmd::WorkspaceRefresh,
+                        Cmd::WorkspaceDiff,
                         Cmd::RepairRecords,
                         Cmd::ReconcileCampaign,
                     ] {
