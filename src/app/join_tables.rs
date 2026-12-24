@@ -134,13 +134,7 @@ impl VerilumeApp {
                     if let Some(dir) = target.parent() {
                         std::fs::create_dir_all(dir)?;
                     }
-                    let mut w = std::io::BufWriter::with_capacity(
-                        8 << 20,
-                        std::fs::File::options()
-                            .write(true)
-                            .create_new(true)
-                            .open(&target)?,
-                    );
+                    let mut w = verilume::decompress::create_new_guarded(&target, 8 << 20)?;
                     let st = csv_join::join_to(
                         (&lsnap, ld),
                         (&rsnap, rd),

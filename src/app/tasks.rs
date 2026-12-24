@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use verilume::decompress::Packer;
+use verilume::decompress::{guarded, Packer, SpaceGuard};
 
 use verilume::jobs::{self, CancelToken, Progress};
 use verilume::save;
@@ -87,9 +87,13 @@ pub const NOTICE_TIME: Duration = Duration::from_secs(12);
 /// Streams into a temp file next to `target` and moves it into place when `write` succeeds;
 /// a `.gz`, `.zst`, `.xz` or `.bz2` target is compressed on the way. `write` returns the notice
 /// text, or `None` when it was cancelled.
+///
+/// The writer is a [`SpaceGuard`], so an export of a table larger than the volume stops part way
+/// with the room it left named, instead of filling the disk and taking the machine's own work with
+/// it. The half file goes with the run.
 pub fn write_via_temp(
     target: &Path,
-    write: impl FnOnce(&mut Packer<BufWriter<&File>>) -> io::Result<Option<String>>,
+    write: impl FnOnce(&mut Packer<SpaceGuard<BufWriter<&File>>>) -> io::Result<Option<String>>,
 ) -> TaskOutcome {
     let temp = save::temp_path_for(target);
     let file = match save::create_temp(&temp, target) {
@@ -98,7 +102,10 @@ pub fn write_via_temp(
     };
     let kind = verilume::decompress::target_kind(target);
     let r = (|| {
-        let mut w = Packer::new(BufWriter::with_capacity(8 << 20, &file), kind)?;
+        let mut w = Packer::new(
+            guarded(&temp, BufWriter::with_capacity(8 << 20, &file)),
+            kind,
+        )?;
         let r = write(&mut w)?;
         // The end of the compressed stream must be written before the data is synced.
         let mut w = w.finish()?;
@@ -274,7 +281,11 @@ impl VerilumeApp {
         label: String,
         name: &str,
         title: String,
-        write: impl FnOnce(&mut BufWriter<File>, &Progress, &CancelToken) -> io::Result<Option<String>>
+        write: impl FnOnce(
+                &mut SpaceGuard<BufWriter<File>>,
+                &Progress,
+                &CancelToken,
+            ) -> io::Result<Option<String>>
             + Send
             + 'static,
     ) {
@@ -284,7 +295,7 @@ impl VerilumeApp {
                 if let Some(dir) = target.parent() {
                     std::fs::create_dir_all(dir)?;
                 }
-                let mut w = BufWriter::with_capacity(8 << 20, File::create(&target)?);
+                let mut w = verilume::decompress::create_guarded(&target, 8 << 20)?;
                 let message = write(&mut w, progress, cancel)?;
                 w.flush()?;
                 Ok::<_, io::Error>(message)
@@ -378,6 +389,111 @@ impl VerilumeApp {
             } else {
                 self.open_path(p);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One test at a time may answer for the volume of the whole process, which is what a fake is.
+    static SPACE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Answers that the volume has `free` bytes left while `body` runs, then gives the real answer
+    /// back, even when the run fails. The same knob the library's own tests turn.
+    fn with_free<T>(free: u64, body: impl FnOnce() -> T) -> T {
+        let held = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        let was = std::env::var("VERILUME_FAKE_FREE").ok();
+        std::env::set_var("VERILUME_FAKE_FREE", free.to_string());
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+        match was {
+            Some(v) => std::env::set_var("VERILUME_FAKE_FREE", v),
+            None => std::env::remove_var("VERILUME_FAKE_FREE"),
+        }
+        drop(held);
+        r.unwrap_or_else(|_| panic!("the export under a full volume panicked"))
+    }
+
+    /// The writer every export goes through is the guarded one, so a table larger than the volume
+    /// stops part way, says what was left, and leaves neither a half file nor the temp beside it.
+    #[test]
+    fn an_export_stops_before_it_takes_the_volume() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("export.csv");
+        let line = b"2024-05-01 10:00:00 INFO worker 7 heartbeat ok queue 12 latency 3ms\n";
+        let out = with_free(1, || {
+            write_via_temp(&target, |w| {
+                for _ in 0..300_000 {
+                    std::io::Write::write_all(w, line)?;
+                }
+                Ok(Some("wrote the table".into()))
+            })
+        });
+        match out {
+            TaskOutcome::Failed(said) => {
+                assert!(said.contains("free after"), "{said}");
+                assert!(said.contains("Free some space"), "{said}");
+            }
+            _ => panic!("13 MB reached a volume with a byte free"),
+        }
+        assert!(!target.exists(), "the half export stayed at the target");
+        assert!(
+            dir_read(dir.path()).is_empty(),
+            "the temp the run made stayed behind: {:?}",
+            dir_read(dir.path())
+        );
+    }
+
+    /// The same writer with the room to spare writes the whole export, once, in order: a guard is
+    /// not a refusal to export.
+    #[test]
+    fn an_export_with_room_writes_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("whole.csv");
+        let out = with_free(1 << 40, || {
+            write_via_temp(&target, |w| {
+                std::io::Write::write_all(w, b"a,b\n1,2\n")?;
+                Ok(Some("wrote two rows".into()))
+            })
+        });
+        match out {
+            TaskOutcome::Done { message, open } => {
+                assert_eq!(message, "wrote two rows");
+                assert_eq!(open.as_deref(), Some(target.as_path()));
+            }
+            _ => panic!("a five byte export on a volume with a terabyte left was refused"),
+        }
+        assert_eq!(std::fs::read(&target).unwrap(), b"a,b\n1,2\n");
+    }
+
+    fn dir_read(dir: &Path) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Every export that makes a working file of its own opens it through the guard, so a run whose
+    /// output turns out to be larger than the volume stops with the room named instead of filling
+    /// the disk. The one exemption creates an empty file, which takes nothing; a new hand-opened
+    /// `create_new` is the hole this test exists to catch, so it fails rather than ships.
+    #[test]
+    fn a_working_file_is_never_opened_without_the_guard() {
+        let exempt = ["file_ops.rs"];
+        // Built from two pieces so that this file, which states the rule, is not itself a match.
+        let needle = ["create_new", "(true)"].concat();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/app");
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(e.path()).unwrap_or_default();
+            assert!(
+                !text.contains(&needle) || exempt.contains(&name.as_str()),
+                "src/app/{name} opens a file it writes without verilume::decompress's guard"
+            );
         }
     }
 }

@@ -233,7 +233,7 @@ impl VerilumeApp {
                 if let Some(dir) = target.parent() {
                     std::fs::create_dir_all(dir)?;
                 }
-                let mut w = std::io::BufWriter::new(std::fs::File::options().write(true).create_new(true).open(&target)?);
+                let mut w = verilume::decompress::create_new_guarded(&target, 8 << 13)?;
                 extract::tally_to_csv(&t, &mut w)?;
                 std::io::Write::flush(&mut w)?;
                 Ok::<_, std::io::Error>(Some(t))

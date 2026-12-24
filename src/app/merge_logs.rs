@@ -3,7 +3,7 @@
 //! request can be followed from the application log into the web server's log.
 
 use std::collections::HashSet;
-use std::io::{BufWriter, Write};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -91,11 +91,7 @@ fn merge_job(
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let file = std::fs::File::options()
-            .write(true)
-            .create_new(true)
-            .open(&target)?;
-        let mut w = BufWriter::with_capacity(8 << 20, file);
+        let mut w = verilume::decompress::create_new_guarded(&target, 8 << 20)?;
         let r = merge::merge_to(&inputs, &mut w, cancel, Some(progress))?;
         w.flush()?;
         Ok::<_, std::io::Error>(r)

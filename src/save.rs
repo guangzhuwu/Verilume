@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::csv::{self, Dialect};
+use crate::decompress::guarded;
 use crate::encoding::{Codec, Encoding, LineEnding, NlByte, REPLACEMENT};
 use crate::jobs::{CancelToken, Progress};
 use crate::replace::{self, ReplaceStats, Template};
@@ -374,7 +375,12 @@ pub fn describe(e: &io::Error, path: &Path) -> String {
             io::ErrorKind::NotFound => format!("Folder not found for “{p}”."),
             // The numbers above are the Windows ones; these kinds are how the same three refusals
             // reach the program on Unix, where the disk-full code differs.
-            io::ErrorKind::StorageFull => format!("Not enough disk space to save “{p}”."),
+            io::ErrorKind::StorageFull => match crate::decompress::out_of_room(e) {
+                // The guard that stopped the run knows how much was left and how much was written;
+                // an ordinary full-disk error from the operating system knows neither.
+                Some(said) => format!("Not enough disk space to save “{p}”: {said}"),
+                None => format!("Not enough disk space to save “{p}.”"),
+            },
             io::ErrorKind::ReadOnlyFilesystem => format!(
                 "“{p}” is on a read-only volume, which takes no writes. Save it to a folder you own."
             ),
@@ -498,7 +504,9 @@ pub fn write_temp(
     let temp = temp_path_for(target);
     let file = create_temp(&temp, target).map_err(|e| SaveError::Io(describe(&e, target)))?;
     let result = (|| -> Result<ReplaceStats, SaveError> {
-        let mut w = BufWriter::with_capacity(WRITE_BUF, &file);
+        // The temp file is what takes the room, so the volume is asked as the bytes go by rather
+        // than after a whole document has been written into a folder that could not hold it.
+        let mut w = guarded(&temp, BufWriter::with_capacity(WRITE_BUF, &file));
         let len = buf.len();
         progress.set_total(len);
         let io = |e: io::Error| SaveError::Io(describe(&e, target));

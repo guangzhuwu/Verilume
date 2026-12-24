@@ -146,6 +146,20 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   delivers sixty megabytes onto a volume with a few bytes left, and reads the answer back where a
   person reads it: the banner says how much was free and how much was written, the part already
   unpacked stays readable, and closing the tab takes the copy off the volume.
+- **A save or an export could fill the volume it writes to**: the guard that stops a runaway
+  unpacking now sits on the two writers everything else reaches the disk through. Save, Replace in
+  files, a re-encoding, a sort and a column edit stream their temp file through it, so a document
+  larger than the disk stops part way with its original still on the volume, and every export that
+  makes a table of its own — filter rows, split a log into columns, join two tables, a pivot, a
+  table diff, a SQL or SQLite dump, a log report, merged logs, JSON to CSV, the values of a field,
+  the lines a search found — is opened through the same constructor instead of writing until the
+  operating system refuses. The half file goes with the run, as the half copy does. Where the guard
+  stopped a save, the notice says how much was left and how much had been written, which the
+  operating system's own full-disk sentence cannot; a volume that refused for a different reason
+  keeps the plain message it always gave. A guarded writer can also be seeked through, so an export
+  that comes back to patch a count it wrote at the top works as it did before. A test reads the
+  app's own sources and names the file that opens a working file without the guard, so a new export
+  cannot reopen the hole quietly.
 - **A split into small parts asked the volume nothing**: the guard watches the file it wraps, and
   a part is a file of its own, so cutting a large log into 4 MB parts wrote one part after another
   and each of them ended far before the eight megabytes at which a writer first looks at the disk.

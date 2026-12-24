@@ -802,7 +802,10 @@ const SPACE_FLOOR: u64 = 128 << 20;
 /// finish — it cannot have taken more than the volume had — while a runaway is stopped the moment
 /// it has used as much room as remains, which is the point: the guard reserves space, it does not
 /// decide that a person with 200 MB left may unpack nothing.
-pub(crate) struct SpaceGuard<W> {
+///
+/// [`guarded`] puts a writer the caller opened already inside one; [`create_guarded`] and
+/// [`create_new_guarded`] make the file too.
+pub struct SpaceGuard<W> {
     inner: W,
     /// The folder the file being written lives in, whose volume is the one to ask.
     dir: PathBuf,
@@ -820,6 +823,30 @@ impl<W> SpaceGuard<W> {
     }
 }
 
+/// The refusal a guard raises, carrying the sentence with the numbers in it. An error the operating
+/// system raises for a full volume can name no size, so a caller that wants to say how much was
+/// left asks [`out_of_room`] rather than matching on the words.
+#[derive(Debug)]
+pub struct OutOfRoom {
+    said: String,
+}
+
+impl std::fmt::Display for OutOfRoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.said.fmt(f)
+    }
+}
+
+impl std::error::Error for OutOfRoom {}
+
+/// The sentence a [`SpaceGuard`] raised with `e`, or `None` when the volume filled without one, as
+/// a write to a full disk does. The sentence starts in lower case, to be read after a lead-in.
+pub fn out_of_room(e: &io::Error) -> Option<&str> {
+    e.get_ref()
+        .and_then(|p| p.downcast_ref::<OutOfRoom>())
+        .map(|o| o.said.as_str())
+}
+
 /// The rule and the sentence both guards answer with: a run is asked for `floor` only once it has
 /// itself written that much, so a modest output on a tight volume finishes while a runaway stops
 /// the moment it has used as much room as remains. A volume that cannot be asked (a dead network
@@ -830,12 +857,14 @@ fn room(dir: &Path, written: u64, floor: u64) -> io::Result<()> {
         if free < floor.min(written) {
             return Err(io::Error::new(
                 io::ErrorKind::StorageFull,
-                format!(
-                    "only {} free after {} was written. Free some space, or choose a folder on a \
-                     volume with more of it.",
-                    crate::jobs::human_bytes(free),
-                    crate::jobs::human_bytes(written)
-                ),
+                OutOfRoom {
+                    said: format!(
+                        "only {} free after {} was written. Free some space, or choose a folder on \
+                         a volume with more of it.",
+                        crate::jobs::human_bytes(free),
+                        crate::jobs::human_bytes(written)
+                    ),
+                },
             ));
         }
     }
@@ -865,13 +894,22 @@ impl<W: Write> Write for SpaceGuard<W> {
     }
 }
 
+/// An exporter that has to come back and patch what it wrote (a footer, or a count written at the
+/// top) seeks through the guard, which flushes first so the bytes already handed over cannot land
+/// after the new position. The count of what the run wrote is kept rather than rewound: a run that
+/// writes a block twice has taken the volume's attention twice over, and asking again sooner is the
+/// safe direction to be wrong in.
+impl<W: Write + Seek> Seek for SpaceGuard<W> {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.inner.flush()?;
+        self.inner.seek(pos)
+    }
+}
+
 /// `target`, created, as a buffered file that refuses to fill the volume it sits on. [`crate::spill`]
 /// writes its comparison files through this too, since those run to the size of the data being
 /// compared rather than to the size of anything a header promised.
-pub(crate) fn create_guarded(
-    target: &Path,
-    cap: usize,
-) -> io::Result<SpaceGuard<io::BufWriter<File>>> {
+pub fn create_guarded(target: &Path, cap: usize) -> io::Result<SpaceGuard<io::BufWriter<File>>> {
     Ok(guarded(
         target,
         io::BufWriter::with_capacity(cap, File::create(target)?),
@@ -882,7 +920,7 @@ pub(crate) fn create_guarded(
 /// to fill the volume it sits on. A split writes parts named after the file a person chose, and the
 /// run that finds `app.part001.log` already there must fail rather than truncate it; the plain
 /// constructor above cannot say both, so the two answers are made from the same guard here.
-pub(crate) fn create_new_guarded(
+pub fn create_new_guarded(
     target: &Path,
     cap: usize,
 ) -> io::Result<SpaceGuard<io::BufWriter<File>>> {
@@ -890,9 +928,11 @@ pub(crate) fn create_new_guarded(
     Ok(guarded(target, io::BufWriter::with_capacity(cap, f)))
 }
 
-/// Wraps an opened file in the guard, which asks the volume the file lives in rather than the one
-/// the program was started from.
-fn guarded<W>(target: &Path, inner: W) -> SpaceGuard<W> {
+/// Wraps a writer in the guard, which asks the volume `target` lives on rather than the one the
+/// program was started from. A caller that keeps the file handle for itself, to sync it or to move
+/// the file into place afterwards, wraps it here; one that only means to write uses
+/// [`create_guarded`] or [`create_new_guarded`].
+pub fn guarded<W>(target: &Path, inner: W) -> SpaceGuard<W> {
     let dir = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -1352,6 +1392,90 @@ mod tests {
             "{:?}",
             left_in_temp(&member)
         );
+    }
+
+    /// The constructor the export paths reach for: a name that is already taken is refused with the
+    /// file whole, a runaway is stopped with the room it left named, and a small output never asks.
+    #[test]
+    fn a_create_new_guarded_refuses_a_name_that_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("taken.csv");
+        fs::write(&p, b"keep me").unwrap();
+        let e = create_new_guarded(&p, 8 << 20)
+            .err()
+            .expect("an export may not truncate a file");
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists, "{e}");
+        assert_eq!(
+            fs::read(&p).unwrap(),
+            b"keep me",
+            "the refusal wrote nothing"
+        );
+    }
+
+    #[test]
+    fn a_create_new_guarded_stops_a_runaway_and_says_the_room() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("export.csv");
+        let line = b"2024-05-01 10:00:00 INFO worker 7 heartbeat ok queue 12 latency 3ms\n";
+        let e = with_free(1, || -> io::Result<()> {
+            let mut w = create_new_guarded(&p, 8 << 20)?;
+            for _ in 0..300_000 {
+                w.write_all(line)?;
+            }
+            w.flush()
+        })
+        .expect_err("13 MB reached a volume with 1 byte free");
+        assert_eq!(e.kind(), io::ErrorKind::StorageFull, "{e}");
+        assert!(out_of_room(&e).is_some(), "{e}");
+        assert!(e.to_string().contains("free after"), "{e}");
+    }
+
+    /// An output smaller than the first look at the volume is written without asking it, which is
+    /// what lets a person with 200 MB left export a table of a few kilobytes.
+    #[test]
+    fn a_small_export_through_a_guard_never_asks_the_volume() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("small.csv");
+        with_free(1, || -> io::Result<()> {
+            let mut w = create_new_guarded(&p, 8 << 20)?;
+            w.write_all(b"a,b\n1,2\n")?;
+            w.flush()
+        })
+        .expect("a kilobyte does not need a volume to be asked about");
+        assert_eq!(fs::read(&p).unwrap(), b"a,b\n1,2\n");
+    }
+
+    /// The two refusals a save can meet are told apart: the guard names the room that is left, an
+    /// error from the operating system cannot, and the caller writes its own sentence for that one.
+    #[test]
+    fn an_out_of_room_error_names_which_refusal_it_was() {
+        let said = io::Error::new(
+            io::ErrorKind::StorageFull,
+            OutOfRoom {
+                said: "only 40 MB free".into(),
+            },
+        );
+        assert_eq!(out_of_room(&said), Some("only 40 MB free"));
+        let os = io::Error::from_raw_os_error(28);
+        assert_eq!(out_of_room(&os), None, "the operating system's own: {os}");
+        let other = io::Error::new(io::ErrorKind::PermissionDenied, "no");
+        assert_eq!(out_of_room(&other), None);
+    }
+
+    /// A writer that comes back to patch what it wrote works through the guard, which is what an
+    /// export does with a byte count it can only write once it knows it.
+    #[test]
+    fn a_guard_can_be_seeked_through_to_patch_a_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("patched.bin");
+        {
+            let mut w = create_guarded(&p, 4 << 10).unwrap();
+            w.write_all(b"0000-body").unwrap();
+            w.seek(io::SeekFrom::Start(0)).unwrap();
+            w.write_all(b"1234").unwrap();
+            w.flush().unwrap();
+        }
+        assert_eq!(fs::read(&p).unwrap(), b"1234-body");
     }
 
     fn gz(data: &[u8]) -> Vec<u8> {

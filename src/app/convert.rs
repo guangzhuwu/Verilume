@@ -114,7 +114,7 @@ impl VerilumeApp {
                 if let Some(dir) = target.parent() {
                     std::fs::create_dir_all(dir)?;
                 }
-                let mut w = std::io::BufWriter::with_capacity(8 << 20, std::fs::File::options().write(true).create_new(true).open(&target)?);
+                let mut w = verilume::decompress::create_new_guarded(&target, 8 << 20)?;
                 let st = match &format {
                     Some(f) => logformat::to_csv(&snap, f, &mut w, cancel, Some(progress))?.map(|(rows, other)| (rows, f.columns.len(), other)),
                     None => verilume::fields::logfmt_to_csv(&snap, &mut w, cancel, Some(progress))?,
