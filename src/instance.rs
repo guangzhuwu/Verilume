@@ -40,6 +40,26 @@ fn usable_token(token: &str) -> bool {
 
 /// The request's lines: files with their lines, the search, follow, hex, the activation token.
 /// `activate`: with the activation token, if there is one.
+/// Writes the lock so only this user can read it: it holds the token that lets another Verilume
+/// hand files to this one, beside the paths of everything the person has open. `fs::write` would
+/// leave it world-readable, and the rename below carries this mode to the lock itself.
+#[cfg(unix)]
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    f.write_all(bytes)
+}
+
+#[cfg(not(unix))]
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, bytes)
+}
+
 pub fn encode(start: &StartOptions, token: &str, activate: bool) -> String {
     let mut s = format!("{MAGIC} {token}\n");
     for (p, line) in &start.files {
@@ -244,7 +264,10 @@ pub fn serve(
         std::fs::create_dir_all(dir)?;
     }
     let temp = lock.with_extension("lock.tmp");
-    std::fs::write(&temp, format!("{port} {token} {}\n", std::process::id()))?;
+    write_private(
+        &temp,
+        format!("{port} {token} {}\n", std::process::id()).as_bytes(),
+    )?;
     std::fs::rename(&temp, &lock)?;
     let tok = token.clone();
     let closing = Arc::new(AtomicBool::new(false));
@@ -369,6 +392,21 @@ mod tests {
         drop(server);
         assert!(!lock.exists());
         assert!(!try_send(&lock, &start));
+    }
+
+    /// The module says the lock is read only by this user; this is where that is decided.
+    #[cfg(unix)]
+    #[test]
+    fn the_lock_bytes_are_written_for_one_reader_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("instance.lock");
+        write_private(&p, b"1 tok 42\n").unwrap();
+        assert_eq!(
+            p.metadata().unwrap().permissions().mode() & 0o777,
+            0o600,
+            "the lock carries the token that hands files to a running Verilume"
+        );
     }
 
     #[test]
