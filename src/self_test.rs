@@ -7942,7 +7942,7 @@ impl SelfTest {
                     }
                 };
                 if c.first() {
-                    // Forty megabytes free on the volume the copies go to, against a file that wants
+                    // Forty megabytes free on the volume the copies go to, against a file wanting
                     // sixty unpacked: the door asks, and the writer is what answers after Continue.
                     std::env::set_var("VERILUME_FAKE_FREE", "40000000");
                     app.open_path(c.file(name));

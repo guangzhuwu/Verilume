@@ -132,10 +132,10 @@ struct Parts<'a> {
     made: Vec<PathBuf>,
     bytes: u64,
     lines: u64,
-    /// Bytes of every part written so far, which outlives the part it was written for: the volume is
-    /// asked about the run, because a part is usually far smaller than the file being split. The first
-    /// look is a whole [`crate::decompress::SPACE_CHECK`] in, on the same grace the guard inside one
-    /// writer gives, so splitting a small file never stats the volume.
+    /// Bytes of every part written so far, which outlives the part it was written for: the run,
+    /// not one part, is what adds up to the room that was not there. The first look is a whole
+    /// [`crate::decompress::SPACE_CHECK`] in, the same grace the guard inside one writer gives, so
+    /// splitting a small file never stats the volume.
     taken: u64,
 }
 
@@ -146,8 +146,8 @@ impl Parts<'_> {
         }
         if self.cur.is_none() {
             let p = packed_part_path(self.dir, self.name, self.made.len() + 1, self.pack);
-            // `create_new`, so a part that is already there stops the run instead of being cut down,
-            // and guarded, so a split of a file larger than the volume stops part way with a sentence.
+            // `create_new`, so a part that is already there stops the run instead of being cut
+            // down, and guarded, so a split larger than the volume stops halfway with a sentence.
             let g = create_new_guarded(&p, 8 << 20)?;
             self.made.push(p);
             let mut w = Packer::new(g, self.pack)?;
@@ -171,9 +171,9 @@ impl Parts<'_> {
             let mut w = w.finish()?;
             w.flush()?;
             w.inner().get_ref().sync_all()?;
-            // One part is rarely what took the volume, and the guard inside a writer only ever looks
-            // at the single file it wraps, so the total the run has reached is asked here, at the
-            // moment its part is actually on the volume.
+            // A part is rarely what took the volume, and the guard inside a writer only looks at
+            // the one file it wraps, so the total the run has reached is asked here, at the moment
+            // its part is actually on the volume.
             if self.taken >= SPACE_CHECK {
                 crate::decompress::check_run(self.dir, self.taken)?;
             }
@@ -822,9 +822,9 @@ mod tests {
         );
     }
 
-    /// A split writes parts as large as the file it was handed, which is the one output a person never
-    /// sized: the run stops with the guard's sentence, and the parts it had reached go with it rather
-    /// than staying to hold the room the run could not use.
+    /// A split writes parts as large as the file it was handed, which is the one output nobody
+    /// sized: the run stops with the guard's sentence, and the parts it had reached go with it
+    /// instead of holding the room the run could not use.
     #[test]
     fn a_split_stops_before_it_takes_the_volume() {
         let line = b"2024-05-01 10:00:00 INFO worker 7 heartbeat ok queue 12 latency 3ms\n";

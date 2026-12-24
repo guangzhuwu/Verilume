@@ -821,9 +821,10 @@ impl<W> SpaceGuard<W> {
 }
 
 /// The rule and the sentence both guards answer with: a run is asked for `floor` only once it has
-/// itself written that much, so a modest output on a tight volume finishes while a runaway stops the
-/// moment it has used as much room as remains. A volume that cannot be asked (a dead network share) is
-/// a volume that is not policed; an ordinary full-disk error from the write itself still says so.
+/// itself written that much, so a modest output on a tight volume finishes while a runaway stops
+/// the moment it has used as much room as remains. A volume that cannot be asked (a dead network
+/// share) is a volume that is not policed; an ordinary full-disk error from the write itself
+/// still says so.
 fn room(dir: &Path, written: u64, floor: u64) -> io::Result<()> {
     if let Some(free) = crate::sysinfo::free_space(dir) {
         if free < floor.min(written) {
@@ -842,9 +843,9 @@ fn room(dir: &Path, written: u64, floor: u64) -> io::Result<()> {
 }
 
 /// Asks the volume on behalf of a run that writes several files in turn, none of them large enough
-/// for a [`SpaceGuard`] of its own to look at. A split into 4 MB parts of a 40 GB file takes the disk
-/// one part at a time, and each part ends well before the eight megabytes its own guard first asks
-/// about; the run, not the part, is what added up to the room that was not there.
+/// for a [`SpaceGuard`] of its own to look at. A split of a 40 GB file into parts of 4 MB takes the
+/// disk one part at a time, and each part ends well before the eight megabytes its own guard first
+/// asks about; the run, not the part, is what added up to the room that was not there.
 pub(crate) fn check_run(dir: &Path, written: u64) -> io::Result<()> {
     room(dir, written, SPACE_FLOOR)
 }
@@ -877,10 +878,10 @@ pub(crate) fn create_guarded(
     ))
 }
 
-/// `target`, created only when nothing of that name is there yet, as a buffered file that refuses to
-/// fill the volume it sits on. A split writes parts named after the file a person chose, and the run
-/// that finds `app.part001.log` already there must fail rather than truncate it; the plain constructor
-/// above cannot say both, so the two answers are made from the same guard here.
+/// `target`, created only when nothing of that name is there yet, as a buffered file that refuses
+/// to fill the volume it sits on. A split writes parts named after the file a person chose, and the
+/// run that finds `app.part001.log` already there must fail rather than truncate it; the plain
+/// constructor above cannot say both, so the two answers are made from the same guard here.
 pub(crate) fn create_new_guarded(
     target: &Path,
     cap: usize,
@@ -889,8 +890,8 @@ pub(crate) fn create_new_guarded(
     Ok(guarded(target, io::BufWriter::with_capacity(cap, f)))
 }
 
-/// Wraps an opened file in the guard, which asks the volume it lives in, not the one the program was
-/// started from.
+/// Wraps an opened file in the guard, which asks the volume the file lives in rather than the one
+/// the program was started from.
 fn guarded<W>(target: &Path, inner: W) -> SpaceGuard<W> {
     let dir = target
         .parent()
