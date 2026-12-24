@@ -96,6 +96,7 @@ impl Job {
 }
 
 /// What a text operation came to.
+#[derive(Debug)]
 pub enum Outcome {
     Replace(Vec<u8>),
     Unchanged,
@@ -206,13 +207,35 @@ fn judge(
         }),
         Err(e) => {
             let b = e.into_bytes();
-            Ok(Outcome::Show {
-                text: hex_dump(&b),
-                bytes: b,
-                binary: true,
-            })
+            match page_text(&codec, &b) {
+                Some(s) => Ok(Outcome::Show {
+                    text: s,
+                    bytes: b,
+                    binary: false,
+                }),
+                None => Ok(Outcome::Show {
+                    text: hex_dump(&b),
+                    bytes: b,
+                    binary: true,
+                }),
+            }
         }
     }
+}
+
+/// Bytes that are not UTF-8 as the document's own code page reads them, when it reads every one of
+/// them as ordinary text. A payload that Base64 decoding or inflating produced for a Shift-JIS
+/// document is text the person asked to see, and a hex dump of it answers nothing. `None` keeps the
+/// hex dump, which is the honest answer for bytes that are not text in this page either.
+fn page_text(codec: &verilume::encoding::Codec, b: &[u8]) -> Option<String> {
+    if codec.enc == verilume::encoding::Encoding::Utf8 || codec.undecoded(b) != 0 {
+        return None;
+    }
+    let s = codec.decode_lossy(b);
+    let readable = !s.is_empty()
+        && s.chars()
+            .all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'));
+    readable.then_some(s)
 }
 
 impl VerilumeApp {
@@ -516,11 +539,9 @@ impl VerilumeApp {
                 });
             });
         if copy {
-            ctx.copy_text(if r.binary {
-                r.text.clone()
-            } else {
-                String::from_utf8_lossy(&r.bytes).into_owned()
-            });
+            // What is on screen is what is copied: the bytes of a legacy page would reach the
+            // clipboard as replacement marks if they were read as UTF-8 here.
+            ctx.copy_text(r.text.clone());
         }
         if new_tab {
             if let Some(r) = self.text_result.take() {
@@ -755,5 +776,43 @@ mod tests {
         let desc = Job::Op(Op::SortLenDesc).sort_spec().unwrap();
         assert!(desc.length && desc.reverse);
         assert!(Job::Op(Op::Reverse).sort_spec().is_none());
+    }
+
+    #[test]
+    fn a_legacy_pages_payload_is_shown_as_text_not_as_hex() {
+        // "k/qWe4zq" is Base64 of 日本語 in Shift-JIS (93 fa 96 7b 8c ea), which is not UTF-8. A
+        // document that reads itself as Shift-JIS reads its decoded payload the same way, second
+        // byte `{` included - that byte is a trail here, not a brace.
+        let sjis = verilume::encoding::Codec::new(
+            verilume::encoding::Encoding::ShiftJis,
+            verilume::encoding::NlByte::Lf,
+            0,
+        );
+        let out = Job::Op(Op::B64Decode)
+            .run("k/qWe4zq", sjis, false, b"k/qWe4zq")
+            .unwrap();
+        match out {
+            Outcome::Show {
+                text,
+                bytes,
+                binary,
+            } => {
+                assert_eq!(text, "日本語");
+                assert!(!binary, "shown as hex: {text:?}");
+                assert_eq!(bytes, [0x93, 0xFA, 0x96, 0x7B, 0x8C, 0xEA]);
+            }
+            _ => panic!("the payload was written back: {out:?}"),
+        }
+        // Bytes the page cannot read stay a hex dump: no characters are invented for them.
+        let out = Job::Op(Op::B64Decode)
+            .run("/w==", sjis, false, b"/w==")
+            .unwrap();
+        match out {
+            Outcome::Show { text, binary, .. } => {
+                assert!(binary, "invented text: {text:?}");
+                assert!(text.starts_with("00000000"), "{text:?}");
+            }
+            _ => panic!("shown as text after all: {out:?}"),
+        }
     }
 }

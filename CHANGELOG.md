@@ -128,6 +128,13 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **A decoded payload showed as hex in a file that is not UTF-8**: Base64 decoding or inflating a run
+  whose bytes are not UTF-8 fell back to a hex dump, even when the code page the document is shown in
+  reads those bytes as ordinary characters, so the answer to a question about the file's contents
+  arrived as numbers. The result is now read back through that same code page, the way the file on
+  disk is read, and only a page that cannot hold the bytes either, because one of them has no
+  character or a control character is among them, keeps the hex dump. Copying the result gives what was
+  on screen, where the bytes of such a payload used to reach the clipboard as replacement marks.
 - **A long menu entry folded into two rows**: the text menu's widest entry was drawn over two lines,
   which made the menu look broken and pushed its last entries toward the bottom of the window. Text
   wraps by default in the vertical layout a popup uses, and the pass that sizes a popup measures a
