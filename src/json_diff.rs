@@ -370,10 +370,23 @@ mod tests {
         }
         let e = r.expect_err("a volume with one byte free cannot hold a 12 MB value written whole");
         assert!(e.contains("free"), "{e}");
+        // A test run beside this one in another process writes and cleans its own copy under its
+        // own process id; only a folder this process made can be a leftover of this run.
+        let foreign = crate::decompress::temp_dir().join("0-foreign-0");
+        std::fs::create_dir_all(&foreign).unwrap();
+        std::fs::write(foreign.join("big.flat"), b"x").unwrap();
+        let own = format!("{}-", std::process::id());
         let mut left = Vec::new();
         if let Ok(top) = std::fs::read_dir(crate::decompress::temp_dir()) {
             for e in top.flatten() {
                 let p = e.path();
+                if !p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(&own))
+                {
+                    continue;
+                }
                 if p.file_name().is_some_and(|n| n == "big.flat") {
                     left.push(p.clone());
                 }
@@ -387,6 +400,7 @@ mod tests {
                 }
             }
         }
+        crate::decompress::remove_temp(&foreign.join("big.flat"));
         assert!(
             left.is_empty(),
             "the stopped copy was left behind: {left:?}"
