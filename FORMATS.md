@@ -355,6 +355,55 @@ line breaks and tabs to spaces so a value cannot break the table. Notices are li
 half pass through the settings redactor per value; when no redactor is available, non-empty text is
 written as `<hidden>`.
 
+### Investigation case report
+
+An investigation case (`.verilume-case`, see `verilume::case`) can be saved as the same kind of
+pair: **Save report…** in the case window writes `NAME.md` and `NAME.json` beside each other, and
+`verilume::case::report_pair` returns both texts with one redactor salt so a secret reads the same
+way in each half. The two halves follow the report pair naming rules above. The Markdown half keeps
+the incident report a person reads: the title and summary, a source table (with the check result
+when the case was checked), then each piece of evidence with its note, excerpt and time. Table
+cells escape `|` and flatten line breaks and tabs, as in the shared report table.
+
+The JSON half has these top-level members:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `kind` | string | Always `verilume.case-report`. |
+| `version` | integer | `1`. |
+| `tool` | string | Program name that wrote the report (`verilume`). |
+| `tool_version` | string | Program version, for example `0.27.0`. |
+| `generated` | integer | Unix seconds when the report was made. |
+| `generated_at` | string | The same instant formatted as RFC 3339 UTC. |
+| `checked` | boolean | Whether a check result is included (`true`) or the case alone (`false`). |
+| `title` | string | The case title, or empty when it has none. |
+| `summary` | string | The case summary, or empty. |
+| `created`, `updated` | string | The case's timestamps as stored (RFC 3339 UTC). |
+| `sources` | array | One object per source, in case order. |
+| `evidence` | array | One object per piece of evidence, in case order. |
+
+A source object has `id`, `path`, `size`, `head_sha256`, `head_len` and, when present, `rel`
+(its path from the case folder), `member` (the archive member), `unpacked` (`true` when offsets
+are in unpacked text), `modified` and `encoding`. When `checked` is `true` it also has `state` and
+`state_text` (see below), and a missing source adds `state_detail` with the reason. A source
+`state` is one of `same`, `grown`, `changed`, `replaced`, `missing` or `not_checked`; the Markdown
+table shows the matching `state_text` (`Unchanged`, `Grown (lines added)`, `Changed`,
+`Replaced (another file)`, `Not found`, `Not checked`).
+
+An evidence object has `source`, `line`, `line_exact`, `line_span`, `lines`, `start`, `end`,
+`sha256`, `note`, `text` and `text_cut`; `time`, `zone`, `utc` and `added` appear when the case
+has them. `lines` is `null` when `text_cut` is `true`. It repeats the source's `path` and, when
+present, `rel`, `member` and `unpacked`, so a script can follow the same path reference without
+joining it back to the source list. When `checked` is `true` it also has `state` and `state_text`:
+`ok` (`In place`), `changed` (`Changed since it was added`), `out_of_range` (`Past the end of the
+file`) or `unchecked` (`Not checked`). Without a check, source and evidence objects omit the
+`state` and `state_text` members and `checked` is `false`.
+
+Paths keep their readable local or address spelling; secrets embedded in an address are hidden.
+Every text value read from the case — title, summary, paths, members, notes, excerpts, times and
+encoding names — passes the settings redactor per value. `tests/formats/case-report.json` and
+`tests/formats/case-report.md` show both halves of the same checked case.
+
 ## Command JSON and exit codes
 
 Commands that support `--json` write one JSON value (sometimes JSON Lines: one record per line)

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use verilume::ai::privacy::Privacy;
+use verilume::case::{self, Case, Report as CaseReport, SourceState};
 use verilume::headless;
 use verilume::mcp;
 use verilume::repair::{self, Refusal, Value as PatchValue, Watch};
@@ -27,6 +28,8 @@ const LEDGER: &str = include_str!("formats/ledger.jsonl");
 const LEDGER_ROUND2: &str = include_str!("formats/ledger-round2.jsonl");
 const REPORT_JSON: &str = include_str!("formats/report.json");
 const REPORT_MD: &str = include_str!("formats/report.md");
+const CASE_REPORT_JSON: &str = include_str!("formats/case-report.json");
+const CASE_REPORT_MD: &str = include_str!("formats/case-report.md");
 const MCP_HANDSHAKE: &str = include_str!("formats/mcp-handshake.jsonl");
 
 fn root() -> PathBuf {
@@ -337,6 +340,92 @@ fn report_model_matches_both_fixtures() {
     assert_eq!(md, Path::new("/tmp/audit.md"));
     assert_eq!(json_path, Path::new("/tmp/audit.json"));
     let _ = Status::Ok.word();
+}
+
+#[test]
+fn case_report_model_matches_both_fixtures_and_keeps_paths() {
+    let input = r#"{
+      "format": "verilume-case",
+      "version": 1,
+      "title": "Payment incident",
+      "summary": "Payment timeouts after deploy.",
+      "created": "2026-12-08T04:10:00Z",
+      "updated": "2026-12-08T04:12:00Z",
+      "sources": [
+        {
+          "id": 1,
+          "path": "/data/logs/incident.log",
+          "rel": "incident.log",
+          "size": 85,
+          "modified": "2026-12-08T04:00:00Z",
+          "head_sha256": "15da9a3fd4422d5ae06cc21e0d7d9bc1a9841fec0ad8e0aa71b8e71d21354d19",
+          "head_len": 85,
+          "encoding": "UTF-8"
+        },
+        {
+          "id": 2,
+          "path": "/data/archive.zip",
+          "rel": "archive.zip",
+          "member": "archive/old.log",
+          "unpacked": true,
+          "size": 210,
+          "modified": "2026-12-08T04:05:00Z",
+          "head_sha256": "15da9a3fd4422d5ae06cc21e0d7d9bc1a9841fec0ad8e0aa71b8e71d21354d19",
+          "head_len": 85,
+          "encoding": "UTF-8"
+        }
+      ],
+      "evidence": [
+        {
+          "source": 1,
+          "start": 37,
+          "end": 85,
+          "line": 2,
+          "line_exact": true,
+          "sha256": "e03b75f3ed55db8dd022236d9b20ac89c8d232abaca399a1f5b48927a71b3e95",
+          "text": "2026-12-08T09:01:02+05:00 ERROR pay timeout id=7",
+          "time": "2026-12-08T09:01:02+05:00",
+          "zone": "+05:00",
+          "utc": "2026-12-08T04:01:02Z",
+          "note": "Payment provider stopped responding.",
+          "added": "2026-12-08T04:12:00Z"
+        },
+        {
+          "source": 2,
+          "start": 37,
+          "end": 85,
+          "line": 2,
+          "line_exact": true,
+          "sha256": "e03b75f3ed55db8dd022236d9b20ac89c8d232abaca399a1f5b48927a71b3e95",
+          "text": "2026-12-08T09:01:02+05:00 ERROR pay timeout id=7",
+          "time": "2026-12-08T09:01:02+05:00",
+          "zone": "+05:00",
+          "utc": "2026-12-08T04:01:02Z",
+          "note": "Copy of the timeout kept in the archive.",
+          "added": "2026-12-08T04:13:00Z"
+        }
+      ]
+    }"#;
+    let c = Case::parse(input).unwrap();
+    let r = CaseReport {
+        sources: vec![(1, SourceState::Same), (2, SourceState::NotChecked)],
+        evidence: vec![case::EvidenceState::Ok, case::EvidenceState::Unchecked],
+    };
+    assert_eq!(case::REPORT_KIND, "verilume.case-report");
+    assert_eq!(case::REPORT_VERSION, 1);
+    let json = case::json_at(&c, Some(&r), 1_796_703_600);
+    let fixture: Value = serde_json::from_str(CASE_REPORT_JSON).unwrap();
+    assert_eq!(json, fixture);
+    assert_eq!(
+        case::markdown(&c, Some(&r), &|t| t.to_string()),
+        CASE_REPORT_MD
+    );
+    assert_eq!(fixture["sources"][0]["rel"], "incident.log");
+    assert_eq!(fixture["sources"][1]["member"], "archive/old.log");
+    assert_eq!(fixture["sources"][1]["unpacked"], true);
+    assert_eq!(fixture["evidence"][1]["path"], "/data/archive.zip");
+    assert_eq!(fixture["evidence"][1]["rel"], "archive.zip");
+    assert_eq!(fixture["evidence"][1]["member"], "archive/old.log");
 }
 
 #[test]
@@ -1006,6 +1095,8 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "ledger-round2.jsonl",
         "report.json",
         "report.md",
+        "case-report.json",
+        "case-report.md",
         "mcp-handshake.jsonl",
     ] {
         assert!(

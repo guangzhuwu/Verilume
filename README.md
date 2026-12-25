@@ -109,7 +109,7 @@ Four principles shape the product:
 | **AI data and evaluation teams** | Validate and repair JSONL training or evaluation corpora | Schema and shape checks, keyed diff and patch, selective repair that preserves unrelated bytes, and a repeatable audit ledger |
 | **Data services and annotation teams** | Audit deliverables before handoff and preserve batch provenance | File-scale inspection, batch-aware repair campaigns, redaction and reviewable Markdown evidence |
 | **Data engineers and analysts** | Open CSV, Parquet, Arrow, SQLite and SQL dumps without a warehouse | Local table views with edit, filter, sort, stats, pivot, join and export; no upload or database restore |
-| **SRE, support and incident response** | Investigate multi-GB logs and share findings safely | Time jumps, gaps and bursts, message patterns, time-range comparison, trace analysis, `.verilume-case` evidence packs and Markdown incident reports |
+| **SRE, support and incident response** | Investigate multi-GB logs and share findings safely | Time jumps, gaps and bursts, message patterns, time-range comparison, trace analysis, `.verilume-case` evidence packs and redacted Markdown and JSON incident reports |
 | **AI and agent users** | Give agents a safe view of large local data | Local read-only MCP over stdio, root confinement, redaction, result limits, no whole-file dumping and no write tools by default |
 
 ## The editor foundation
@@ -271,9 +271,10 @@ sort, pivot and join — all locally and on files that do not fit comfortably in
 Follow growing logs, jump by timestamp, filter by level or regex, plot error histograms, detect silences
 and bursts (`gaps`), group messages into patterns, compare two time ranges, summarize web access logs,
 parse traces, merge logs by time, and assemble evidence with notes and excerpts into a `.verilume-case`.
-Export the case as a Markdown incident report. Files accessed over SSH, `https://`, `s3://`, compressed
-archives, containers, Kubernetes and systemd remain local workflows until you choose to share redacted
-findings.
+Export the case as a redacted incident report pair: Markdown for people and JSON for scripts, with
+the same source paths, lines and notes in both. Files accessed over SSH, `https://`, `s3://`,
+compressed archives, containers, Kubernetes and systemd remain local workflows until you share
+redacted findings.
 
 ### Markdown review, reports and safe sharing
 

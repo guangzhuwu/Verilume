@@ -120,7 +120,7 @@ verilume-cli compare-logs BEFORE AFTER [--top N]                 before / after 
 verilume-cli traces FILE [--sort slowest|errors|spans|start] [--top N]  distributed traces (OTLP, Jaeger, Zipkin JSON) as CSV
 verilume-cli traces FILE TRACE_ID                                one trace as a text waterfall
 verilume-cli case CASE add FILE:LINE [--lines N] [--note TEXT]   a line into an investigation case
-verilume-cli case CASE [show | check [--relocate] | report [-o OUT]]  its files and lines, are they in place
+verilume-cli case CASE [show | check [--relocate] | report [-o OUT | --report OUT]]  its files and lines, are they in place
 verilume-cli ask FILE QUESTION... [--plan] [--json]            the AI assistant (AI → AI settings)
 ```
 
@@ -603,6 +603,9 @@ reconciling nothing.
 `case CASE add` creates the case file when it is missing (`--title TEXT` names it) and adds `N`
 lines from `LINE` on; `check` reads only each file's start and the evidence's bytes, and
 `--relocate` moves the lines it finds again to where they are now and saves the case.
+`case CASE report` prints the case as Markdown, `-o OUT` writes it to a file, and
+`--report OUT` writes the Markdown and JSON pair beside each other, OUT naming either half and
+its sibling holding the other, the same pair the case window saves with redaction.
 
 ### Exit codes
 

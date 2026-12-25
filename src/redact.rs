@@ -428,6 +428,47 @@ pub fn redact_to<W: Write + ?Sized>(
     Ok(Some(hidden))
 }
 
+/// Applies the default sharing rules to one value at a time, with one salt for the whole report so
+/// the same secret reads the same way in both forms. If the redactor cannot be built, nothing
+/// dynamic is shown rather than a value that might be secret.
+pub(crate) struct Scrub {
+    redactor: Option<Redactor>,
+}
+
+impl Scrub {
+    pub(crate) fn new() -> Scrub {
+        Scrub {
+            redactor: Redactor::new(&Options::default(), random_salt()).ok(),
+        }
+    }
+
+    pub(crate) fn text(&mut self, text: &str) -> String {
+        let Some(r) = self.redactor.as_mut() else {
+            return if text.is_empty() {
+                String::new()
+            } else {
+                "<hidden>".into()
+            };
+        };
+        let mut out = String::with_capacity(text.len());
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            let mut buf = Vec::new();
+            r.line(line.as_bytes(), &mut buf);
+            out.push_str(&String::from_utf8_lossy(&buf));
+        }
+        out
+    }
+}
+
+impl Default for Scrub {
+    fn default() -> Scrub {
+        Scrub::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

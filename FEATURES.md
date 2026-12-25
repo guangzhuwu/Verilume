@@ -458,7 +458,11 @@ keyboard shortcuts.
   files themselves, and no passwords or signed parameters of an address. **Check** tells which
   files grew, changed or were replaced and which lines are still in place; **Find moved lines**
   finds a line again after lines were written above it. A click on a line opens its file with
-  the lines selected; the case sorts by time and is copied or saved as a Markdown report.
+  the lines selected; the case sorts by time and is copied as Markdown or saved as a report pair:
+  Markdown for people and JSON for scripts, with every value read from the case passed through
+  the sharing redactor first and each source's path, relative path, archive member and line
+  repeated in the JSON so a script follows the same references. The command line writes the same
+  pair with `case CASE report --report OUT`.
   Opening a `.verilume-case` (File → Open, the command line, drag and drop) shows it in the
   window and opens nothing else, and the case has paths and excerpts in it: look before sharing.
 - **Split view** (Ctrl+\\): two panes over one document with independent scrolling.

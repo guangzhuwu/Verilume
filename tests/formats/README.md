@@ -15,6 +15,7 @@ and check the documentation alongside them.
 | `merge-patch.jsonl` | Merge patch using `null` to remove a field |
 | `ledger.jsonl`, `ledger-round2.jsonl` | Two append-only repair rounds of one records file |
 | `report.json`, `report.md` | The shared report in JSON and Markdown |
+| `case-report.json`, `case-report.md` | An investigation case report in JSON and Markdown |
 | `mcp-handshake.jsonl` | Modern MCP requests: discover, tools/list, help and a hidden-tool refusal |
 
 The files are stored byte for byte (LF line endings); `tests/formats/.gitattributes` keeps line

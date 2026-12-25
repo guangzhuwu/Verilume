@@ -86,14 +86,16 @@ COMMAND --help (or -h) prints only that command's part of this help;
         biggest changes in share (--top of each, 20); web server logs also
         4xx and 5xx rates and p50, p95 and p99 request times. N/A where a
         side has no data.
-  case CASE [show | check [--relocate] | report [-o OUT] |
+  case CASE [show | check [--relocate] | report [-o OUT | --report OUT] |
           add FILE:LINE [--lines N] [--note TEXT] [--title TEXT]]
         An investigation case (.verilume-case; older .bigtext-case files still open; File -> Investigation case in
         the app): show (the default) lists its sources and evidence; check
         reads each source again (a file, a web or S3 address, SSH) and says
         which evidence is no longer where it was taken, exit code 1 when any
         (--relocate looks for moved lines and saves the case with their new
-        places); report prints the case as Markdown; add puts line LINE of
+        places); report prints the case as Markdown, -o writes that Markdown
+        to a file and --report OUT writes the Markdown and JSON pair beside
+        each other (OUT naming either half); add puts line LINE of
         FILE (and the N-1 after it) into the case with a note, creating the
         case. The files themselves are never copied into the case.
   traces FILE [TRACE_ID] [--sort slowest|errors|spans|start] [--top N]
@@ -1213,14 +1215,19 @@ fn write_report_file(path: &Path, text: &str) -> Res<()> {
 
 /// Writes a report as the Markdown and JSON pair the chosen name stands for, the same two forms
 /// the window saves. The Markdown is written first and the JSON beside it.
-fn write_report_pair(report: &crate::report::Report, chosen: &Path) -> Res<()> {
+fn write_text_pair(chosen: &Path, md_text: &str, json_text: &str) -> Res<()> {
     let (md, json_path) = crate::report::pair_paths(chosen);
-    write_report_file(&md, &report.markdown())?;
+    write_report_file(&md, md_text)?;
+    write_report_file(&json_path, json_text)
+}
+
+fn write_report_pair(report: &crate::report::Report, chosen: &Path) -> Res<()> {
+    let md_text = report.markdown();
     let json_value = report.json();
     let mut json_text =
         serde_json::to_string_pretty(&json_value).unwrap_or_else(|_| json_value.to_string());
     json_text.push('\n');
-    write_report_file(&json_path, &json_text)
+    write_text_pair(chosen, &md_text, &json_text)
 }
 
 /// Refuses a report name that would write over a file the run is reading or writing.
@@ -9111,7 +9118,7 @@ fn cmd_case(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
         &["--relocate"],
-        &["--lines", "--note", "--title", "-o", "--output"],
+        &["--lines", "--note", "--title", "-o", "--output", "--report"],
     )?;
     let (file, action, more) = match &a.rest[..] {
         [f] => (f, "show", &[][..]),
@@ -9181,6 +9188,16 @@ fn cmd_case(args: &[String], out: &mut dyn Write) -> Res<i32> {
         }
         ("report", []) => {
             let c = load()?;
+            if let Some(chosen) = a.opt(&["--report"]) {
+                if a.opt(&["-o", "--output"]).is_some() {
+                    return fail("use either -o or --report");
+                }
+                let chosen = PathBuf::from(chosen);
+                guard_report_path(&chosen, &[path.as_path()])?;
+                let (md_text, json_text) = case::report_pair(&c, None, &|t| t.to_string());
+                write_text_pair(&chosen, &md_text, &json_text)?;
+                return Ok(0);
+            }
             let md = case::markdown(&c, None, &|t| t.to_string());
             with_output(a.opt(&["-o", "--output"]), out, |w| {
                 Ok(w.write_all(md.as_bytes())?)
@@ -17818,6 +17835,46 @@ mod tests {
         assert!(
             out.contains("### 1. app.log, Line 3 · 10:00:01\n\nfirst\n"),
             "{out}"
+        );
+        // The pair the window saves, named by either half.
+        let pair_md = d.path().join("incident.md");
+        let (code, out, err) = run_args(&[
+            "case",
+            &case,
+            "report",
+            "--report",
+            pair_md.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.is_empty(), "{out}");
+        let md = std::fs::read_to_string(&pair_md).unwrap();
+        assert!(md.starts_with("# c\n\n## Sources\n"), "{md}");
+        assert!(
+            md.contains("### 1. app.log, Line 3 · 10:00:01\n\nfirst\n"),
+            "{md}"
+        );
+        let json_path = d.path().join("incident.json");
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&json_path).unwrap()).unwrap();
+        assert_eq!(v["kind"], crate::case::REPORT_KIND);
+        assert_eq!(v["version"], crate::case::REPORT_VERSION);
+        assert_eq!(v["checked"], false);
+        assert_eq!(v["sources"][0]["rel"], "app.log");
+        assert_eq!(v["evidence"][0]["source"], 1);
+        assert_eq!(v["evidence"][0]["path"], v["sources"][0]["path"]);
+        assert_eq!(v["evidence"][0]["rel"], "app.log");
+        assert_eq!(
+            run_args(&[
+                "case",
+                &case,
+                "report",
+                "-o",
+                pair_md.to_str().unwrap(),
+                "--report",
+                pair_md.to_str().unwrap(),
+            ])
+            .0,
+            2
         );
         // Two files, only the first moved: the second keeps its own identity, and the span of
         // several lines reads 3–4.

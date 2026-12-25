@@ -34,6 +34,16 @@ Current release notes and downloads live in
   stopped says what it did not reach, every value read from a file or a refusal passes the sharing
   redactor first, and a report that would overwrite a file the run is reading or writing is
   refused before anything is written.
+- **An investigation case saved as both a report and a script input**: **Save report…** in the
+  case window and `verilume-cli case CASE report --report OUT` now write a Markdown and JSON pair
+  named by either half (`OUT.md` and `OUT.json`), where the Markdown keeps the incident report a
+  person reads and the JSON carries `kind: "verilume.case-report"`, the checked states, each
+  source's path, relative path, archive member and unpacked marker, and for each piece of evidence
+  its source, line, span, time, note and excerpt. Every value read from the case passes the
+  settings redactor per value with one salt across both halves, and the window refuses to
+  overwrite either half while it is open. The two halves are checked as
+  `tests/formats/case-report.json` and `tests/formats/case-report.md` fixtures by
+  `tests/format_spec.rs`.
 - **A batch rename planned from the workspace choice**: **Rename selection** in the Workspace window
   builds a plan for the chosen rows, says how many files it reaches, and hands them to Rename files
   only when **Apply** is pressed, where the rule is shown as a row per file with any refused row

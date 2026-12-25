@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::file::{OpenMode, Source};
 use crate::filter::{line_end_at, line_start_at};
 use crate::jobs::{human_bytes, CancelToken};
+use crate::redact::Scrub;
 use crate::remote::{self, Address, HttpOpen, HttpRange, SshFile, SshRange};
 use crate::search::{self, Matcher, Query};
 use crate::text::TextBuf;
@@ -29,6 +30,10 @@ use crate::timestamp;
 pub const EXTENSION: &str = "verilume-case";
 /// The extension older releases wrote; still read and opened.
 pub const LEGACY_EXTENSION: &str = "bigtext-case";
+/// What a case report JSON says it is.
+pub const REPORT_KIND: &str = "verilume.case-report";
+/// The case report format version.
+pub const REPORT_VERSION: u64 = 1;
 const FORMAT: &str = "verilume-case";
 const LEGACY_FORMAT: &str = "bigtext-case";
 
@@ -870,21 +875,56 @@ fn fence(text: &str) -> String {
     "`".repeat((longest + 1).max(3))
 }
 
+fn cell(text: &str) -> String {
+    text.replace('|', "\\|").replace(['\n', '\r', '\t'], " ")
+}
+
+fn source_state_word(s: &SourceState) -> &'static str {
+    match s {
+        SourceState::Same => "same",
+        SourceState::Grown => "grown",
+        SourceState::Changed => "changed",
+        SourceState::Replaced => "replaced",
+        SourceState::Missing(_) => "missing",
+        SourceState::NotChecked => "not_checked",
+    }
+}
+
+fn evidence_state_word(s: EvidenceState) -> &'static str {
+    match s {
+        EvidenceState::Ok => "ok",
+        EvidenceState::Changed => "changed",
+        EvidenceState::OutOfRange => "out_of_range",
+        EvidenceState::Unchecked => "unchecked",
+    }
+}
+
 /// The case as a Markdown report: title, summary, the sources and the evidence with notes,
-/// lines and times; with a check's states when given. `tr` translates the headings.
+/// lines and times; with a check's states when given. `tr` translates the headings, and every
+/// value read from the case passes the sharing redactor first.
 pub fn markdown(
     case: &Case,
     report: Option<&Report>,
     tr: &dyn Fn(&'static str) -> String,
 ) -> String {
+    let mut scrub = Scrub::new();
+    markdown_with(case, report, tr, &mut scrub)
+}
+
+fn markdown_with(
+    case: &Case,
+    report: Option<&Report>,
+    tr: &dyn Fn(&'static str) -> String,
+    scrub: &mut Scrub,
+) -> String {
     let title = if case.title.trim().is_empty() {
         tr("Investigation case")
     } else {
-        case.title.trim().to_string()
+        scrub.text(case.title.trim())
     };
     let mut s = format!("# {title}\n\n");
     if !case.summary.trim().is_empty() {
-        s.push_str(case.summary.trim());
+        s.push_str(&scrub.text(case.summary.trim()));
         s.push_str("\n\n");
     }
     s.push_str(&format!("## {}\n\n", tr("Sources")));
@@ -904,15 +944,16 @@ pub fn markdown(
             if report.is_some() { " --- |" } else { "" }
         ));
         for src in &case.sources {
-            let mut file = format!("`{}`", src.path.replace('|', "\\|"));
+            let path = scrub.text(&src.path);
+            let mut file = format!("`{}`", cell(&path));
             if let Some(m) = &src.member {
-                file.push_str(&format!(" › `{}`", m.replace('|', "\\|")));
+                file.push_str(&format!(" › `{}`", cell(&scrub.text(m))));
             }
+            let modified = scrub.text(src.modified.as_deref().unwrap_or(""));
             s.push_str(&format!(
-                "| {} | {file} | {} | {} |",
+                "| {} | {file} | {} | {modified} |",
                 src.id,
                 human_bytes(src.size),
-                src.modified.as_deref().unwrap_or("")
             ));
             if let Some(r) = report {
                 let st = r.source_state(src.id).map(|x| tr(source_state_text(x)));
@@ -934,22 +975,24 @@ pub fn markdown(
             tr("Line {n}")
         }
         .replace("{n}", &span);
-        let mut head = format!("### {}. {}, {line}", i + 1, case.source_name(ev.source));
+        let name = scrub.text(&case.source_name(ev.source));
+        let mut head = format!("### {}. {}, {line}", i + 1, name);
         if let Some(t) = &ev.time {
-            head.push_str(&format!(" · {t}"));
+            head.push_str(&format!(" · {}", scrub.text(t)));
             if let Some(z) = ev.zone.as_deref().filter(|z| !t.ends_with(*z)) {
-                head.push_str(&format!(" {z}"));
+                head.push_str(&format!(" {}", scrub.text(z)));
             }
         }
         s.push_str(&head);
         s.push_str("\n\n");
         if !ev.note.trim().is_empty() {
-            s.push_str(ev.note.trim());
+            s.push_str(&scrub.text(ev.note.trim()));
             s.push_str("\n\n");
         }
-        let f = fence(&ev.text);
+        let text = scrub.text(&ev.text);
+        let f = fence(&text);
         let cut = if ev.text_cut { "…" } else { "" };
-        s.push_str(&format!("{f}text\n{}{cut}\n{f}\n\n", ev.text));
+        s.push_str(&format!("{f}text\n{text}{cut}\n{f}\n\n"));
         if let Some(st) = report
             .and_then(|r| r.evidence.get(i))
             .filter(|st| **st != EvidenceState::Ok)
@@ -960,6 +1003,168 @@ pub fn markdown(
     s.truncate(s.trim_end().len());
     s.push('\n');
     s
+}
+
+/// The case as a JSON report with every value read from the case passed through the sharing
+/// redactor per value. Local and remote paths keep their readable spelling (with embedded secrets
+/// hidden); each source carries its `path` and, when inside the case's folder, its `rel`, and each
+/// piece of evidence names its source, path and line so a script can follow the same references
+/// as the Markdown.
+pub fn json(case: &Case, report: Option<&Report>) -> serde_json::Value {
+    json_at(case, report, crate::report::now())
+}
+
+/// [`json`] with the report's generation time fixed, for tests and fixtures.
+pub fn json_at(case: &Case, report: Option<&Report>, generated: u64) -> serde_json::Value {
+    let mut scrub = Scrub::new();
+    json_with(case, report, generated, &mut scrub)
+}
+
+fn json_with(
+    case: &Case,
+    report: Option<&Report>,
+    generated: u64,
+    scrub: &mut Scrub,
+) -> serde_json::Value {
+    let mut sources = Vec::new();
+    for src in &case.sources {
+        let mut row = serde_json::Map::new();
+        row.insert("id".into(), serde_json::json!(src.id));
+        row.insert("path".into(), serde_json::json!(scrub.text(&src.path)));
+        if let Some(rel) = &src.rel {
+            row.insert("rel".into(), serde_json::json!(scrub.text(rel)));
+        }
+        if let Some(member) = &src.member {
+            row.insert("member".into(), serde_json::json!(scrub.text(member)));
+        }
+        if src.unpacked {
+            row.insert("unpacked".into(), serde_json::json!(true));
+        }
+        row.insert("size".into(), serde_json::json!(src.size));
+        if let Some(modified) = &src.modified {
+            row.insert("modified".into(), serde_json::json!(scrub.text(modified)));
+        }
+        row.insert("head_sha256".into(), serde_json::json!(src.head_sha256));
+        row.insert("head_len".into(), serde_json::json!(src.head_len));
+        if !src.encoding.is_empty() {
+            row.insert(
+                "encoding".into(),
+                serde_json::json!(scrub.text(&src.encoding)),
+            );
+        }
+        if let Some(r) = report {
+            if let Some(st) = r.source_state(src.id) {
+                row.insert("state".into(), serde_json::json!(source_state_word(st)));
+                row.insert(
+                    "state_text".into(),
+                    serde_json::json!(source_state_text(st)),
+                );
+                if let SourceState::Missing(why) = st {
+                    row.insert("state_detail".into(), serde_json::json!(scrub.text(why)));
+                }
+            }
+        }
+        sources.push(serde_json::Value::Object(row));
+    }
+    let mut evidence = Vec::new();
+    for (i, ev) in case.evidence.iter().enumerate() {
+        let (span, _) = ev.line_span();
+        let mut row = serde_json::Map::new();
+        row.insert("source".into(), serde_json::json!(ev.source));
+        if let Some(src) = case.source(ev.source) {
+            row.insert("path".into(), serde_json::json!(scrub.text(&src.path)));
+            if let Some(rel) = &src.rel {
+                row.insert("rel".into(), serde_json::json!(scrub.text(rel)));
+            }
+            if let Some(member) = &src.member {
+                row.insert("member".into(), serde_json::json!(scrub.text(member)));
+            }
+            if src.unpacked {
+                row.insert("unpacked".into(), serde_json::json!(true));
+            }
+        }
+        row.insert("line".into(), serde_json::json!(ev.line));
+        row.insert("line_exact".into(), serde_json::json!(ev.line_exact));
+        row.insert("line_span".into(), serde_json::json!(span));
+        row.insert("lines".into(), serde_json::json!(ev.lines()));
+        row.insert("start".into(), serde_json::json!(ev.start));
+        row.insert("end".into(), serde_json::json!(ev.end));
+        row.insert("sha256".into(), serde_json::json!(ev.sha256));
+        if let Some(t) = &ev.time {
+            row.insert("time".into(), serde_json::json!(scrub.text(t)));
+        }
+        if let Some(z) = &ev.zone {
+            row.insert("zone".into(), serde_json::json!(scrub.text(z)));
+        }
+        if let Some(u) = &ev.utc {
+            row.insert("utc".into(), serde_json::json!(scrub.text(u)));
+        }
+        row.insert("note".into(), serde_json::json!(scrub.text(&ev.note)));
+        if !ev.added.is_empty() {
+            row.insert("added".into(), serde_json::json!(scrub.text(&ev.added)));
+        }
+        row.insert("text".into(), serde_json::json!(scrub.text(&ev.text)));
+        row.insert("text_cut".into(), serde_json::json!(ev.text_cut));
+        if let Some(r) = report {
+            if let Some(st) = r.evidence.get(i) {
+                row.insert("state".into(), serde_json::json!(evidence_state_word(*st)));
+                row.insert(
+                    "state_text".into(),
+                    serde_json::json!(evidence_state_text(*st)),
+                );
+            }
+        }
+        evidence.push(serde_json::Value::Object(row));
+    }
+    let mut out = serde_json::Map::new();
+    out.insert("kind".into(), serde_json::json!(REPORT_KIND));
+    out.insert("version".into(), serde_json::json!(REPORT_VERSION));
+    out.insert("tool".into(), serde_json::json!("verilume"));
+    out.insert(
+        "tool_version".into(),
+        serde_json::json!(env!("CARGO_PKG_VERSION")),
+    );
+    out.insert("generated".into(), serde_json::json!(generated));
+    out.insert(
+        "generated_at".into(),
+        serde_json::json!(crate::report::generated_text(generated)),
+    );
+    out.insert("checked".into(), serde_json::json!(report.is_some()));
+    out.insert(
+        "title".into(),
+        serde_json::json!(scrub.text(case.title.trim())),
+    );
+    out.insert(
+        "summary".into(),
+        serde_json::json!(scrub.text(case.summary.trim())),
+    );
+    out.insert(
+        "created".into(),
+        serde_json::json!(scrub.text(&case.created)),
+    );
+    out.insert(
+        "updated".into(),
+        serde_json::json!(scrub.text(&case.updated)),
+    );
+    out.insert("sources".into(), serde_json::Value::Array(sources));
+    out.insert("evidence".into(), serde_json::Value::Array(evidence));
+    serde_json::Value::Object(out)
+}
+
+/// Both forms of the case report: redacted Markdown for a person and indented JSON ending in a
+/// line break for a script.
+pub fn report_pair(
+    case: &Case,
+    report: Option<&Report>,
+    tr: &dyn Fn(&'static str) -> String,
+) -> (String, String) {
+    let generated = crate::report::now();
+    let mut scrub = Scrub::new();
+    let md = markdown_with(case, report, tr, &mut scrub);
+    let value = json_with(case, report, generated, &mut scrub);
+    let mut json_text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string());
+    json_text.push('\n');
+    (md, json_text)
 }
 
 /// A source for evidence taken from the file at `path` (or archive member, or address), as
@@ -1336,5 +1541,119 @@ mod tests {
         c.evidence = vec![e];
         let md = markdown(&c, None, &|t| t.to_string());
         assert!(md.contains("### 1. app.log, Lines ~1,234–…\n"), "{md}");
+    }
+
+    #[test]
+    fn case_report_keeps_paths_and_redacts_both_forms() {
+        let token = format!("ghp_{}", "A".repeat(36));
+        let bearer = "s3cr3t-value";
+        let dir = tempfile::tempdir().unwrap();
+        let log = write(dir.path(), "secret.log", &format!("{token} pay timeout\n"));
+        let mut c = Case::new("Payment incident");
+        c.summary = format!("seen with {token}");
+        let i = take(&log, &mut c, 0, &format!("Authorization: Bearer {bearer}"));
+        let source_path = c.sources[0].path.clone();
+        let ev = c.evidence[i].clone();
+        c.sources.push(SourceRef {
+            id: 2,
+            path: "https://example.test/log?token=hidden-param".into(),
+            rel: None,
+            member: Some("inner.log".into()),
+            unpacked: true,
+            size: 10,
+            modified: None,
+            head_sha256: "00".into(),
+            head_len: 10,
+            encoding: "UTF-8".into(),
+        });
+        let r = Report {
+            sources: vec![(1, SourceState::Same), (2, SourceState::NotChecked)],
+            evidence: vec![EvidenceState::Ok],
+        };
+        let (md, json_text) = report_pair(&c, Some(&r), &|t| t.to_string());
+        assert!(md.starts_with("# Payment incident\n\n"), "{md}");
+        assert!(md.contains("### 1. secret.log, Line 1"), "{md}");
+        assert!(md.contains(&source_path), "source path missing: {md}");
+        assert!(
+            md.contains("example.test/log?token="),
+            "redacted url lost its path: {md}"
+        );
+        assert!(md.contains("Unchanged"), "source check state missing: {md}");
+        assert!(
+            md.contains("Not checked"),
+            "unchecked source state missing: {md}"
+        );
+        assert!(md.contains("<token-"), "no token label: {md}");
+        assert!(!md.contains(&token), "token leaked: {md}");
+        assert!(!md.contains(bearer), "bearer leaked: {md}");
+        assert!(!md.contains("hidden-param"), "url secret leaked: {md}");
+
+        let v: serde_json::Value = serde_json::from_str(&json_text).expect("case json");
+        assert_eq!(v["kind"], REPORT_KIND);
+        assert_eq!(v["version"], REPORT_VERSION);
+        assert_eq!(v["tool"], "verilume");
+        assert_eq!(v["tool_version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(v["checked"], true);
+        assert_eq!(v["title"], "Payment incident");
+        let summary = v["summary"].as_str().unwrap();
+        assert!(summary.starts_with("seen with <token-"), "{summary}");
+        assert!(!summary.contains(&token), "{summary}");
+        let sources = v["sources"].as_array().expect("sources");
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[0]["id"], 1);
+        assert_eq!(sources[0]["path"], source_path);
+        assert_eq!(sources[0]["rel"], "secret.log");
+        assert_eq!(sources[0]["state"], "same");
+        assert_eq!(sources[0]["state_text"], "Unchanged");
+        assert_eq!(sources[1]["id"], 2);
+        assert_eq!(sources[1]["member"], "inner.log");
+        assert_eq!(sources[1]["unpacked"], true);
+        assert_eq!(sources[1]["state"], "not_checked");
+        let url = sources[1]["path"].as_str().unwrap();
+        assert!(
+            url.starts_with("https://example.test/log?token=<secret-"),
+            "{url}"
+        );
+        assert!(!url.contains("hidden-param"), "{url}");
+        let evidence = v["evidence"].as_array().expect("evidence");
+        assert_eq!(evidence.len(), 1);
+        assert_eq!(evidence[0]["source"], 1);
+        assert_eq!(evidence[0]["path"], source_path);
+        assert_eq!(evidence[0]["rel"], "secret.log");
+        assert_eq!(evidence[0]["line"], 1);
+        assert_eq!(evidence[0]["line_exact"], true);
+        assert_eq!(evidence[0]["line_span"], "1");
+        assert_eq!(evidence[0]["lines"], 1);
+        assert_eq!(evidence[0]["start"], ev.start);
+        assert_eq!(evidence[0]["end"], ev.end);
+        assert_eq!(evidence[0]["state"], "ok");
+        assert_eq!(evidence[0]["state_text"], "In place");
+        let text = evidence[0]["text"].as_str().unwrap();
+        assert!(text.contains("<token-"), "{text}");
+        assert!(!text.contains(&token), "{text}");
+        let note = evidence[0]["note"].as_str().unwrap();
+        assert!(
+            note.contains("<token-") || note.contains("<secret-"),
+            "{note}"
+        );
+        assert!(!note.contains(bearer), "{note}");
+        assert!(
+            !json_text.contains(&token),
+            "token leaked in json: {json_text}"
+        );
+        assert!(
+            !json_text.contains(bearer),
+            "bearer leaked in json: {json_text}"
+        );
+        assert!(
+            !json_text.contains("hidden-param"),
+            "url secret leaked in json: {json_text}"
+        );
+
+        let unchecked = json(&c, None);
+        assert_eq!(unchecked["checked"], false);
+        assert!(unchecked["sources"][0].get("state").is_none());
+        assert!(unchecked["evidence"][0].get("state").is_none());
+        assert_eq!(unchecked["evidence"][0]["rel"], "secret.log");
     }
 }

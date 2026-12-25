@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Map, Value};
 
 use crate::case;
-use crate::redact::{self, Options, Redactor};
+use crate::redact::Scrub;
 
 /// What every JSON report says it is, so a reader can tell it from a case or an audit record.
 pub const KIND: &str = "verilume.report";
@@ -148,7 +148,7 @@ impl Report {
 
     /// The report as Markdown, with every value read from the run redacted first.
     pub fn markdown(&self) -> String {
-        let mut scrub = Scrub::default();
+        let mut scrub = Scrub::new();
         let mut out = String::new();
         let _ = writeln!(out, "# Verilume report\n");
         let _ = writeln!(out, "- tool: {} {}", self.tool, self.version);
@@ -206,7 +206,7 @@ impl Report {
 
     /// The report as JSON, with every value read from the run redacted first.
     pub fn json(&self) -> Value {
-        let mut scrub = Scrub::default();
+        let mut scrub = Scrub::new();
         let rows: Vec<Value> = self
             .rows
             .iter()
@@ -278,47 +278,6 @@ pub fn pair_paths(chosen: &Path) -> (PathBuf, PathBuf) {
     (md, json)
 }
 
-/// Applies the sharing redactor to every value a run read, a field at a time so a secret cannot
-/// cross from one cell into the next. If the redactor cannot be built, nothing dynamic is shown
-/// rather than a value that might be secret.
-struct Scrub {
-    redactor: Option<Redactor>,
-}
-
-impl Scrub {
-    fn new() -> Scrub {
-        Scrub {
-            redactor: Redactor::new(&Options::default(), redact::random_salt()).ok(),
-        }
-    }
-
-    fn text(&mut self, text: &str) -> String {
-        let Some(r) = self.redactor.as_mut() else {
-            return if text.is_empty() {
-                String::new()
-            } else {
-                "<hidden>".into()
-            };
-        };
-        let mut out = String::with_capacity(text.len());
-        for (i, line) in text.split('\n').enumerate() {
-            if i > 0 {
-                out.push('\n');
-            }
-            let mut buf = Vec::new();
-            r.line(line.as_bytes(), &mut buf);
-            out.push_str(&String::from_utf8_lossy(&buf));
-        }
-        out
-    }
-}
-
-impl Default for Scrub {
-    fn default() -> Scrub {
-        Scrub::new()
-    }
-}
-
 fn count_text(n: Option<u64>) -> String {
     n.map(|v| v.to_string()).unwrap_or_else(|| "—".into())
 }
@@ -343,7 +302,7 @@ pub fn now() -> u64 {
         .unwrap_or(0)
 }
 
-fn generated_text(generated: u64) -> String {
+pub(crate) fn generated_text(generated: u64) -> String {
     let at = UNIX_EPOCH
         .checked_add(Duration::from_secs(generated))
         .unwrap_or(UNIX_EPOCH);

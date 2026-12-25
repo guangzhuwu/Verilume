@@ -597,7 +597,7 @@ impl VerilumeApp {
     }
 
     fn save_case_report(&mut self) {
-        let Some(md) = self.case_markdown() else {
+        let Some(c) = self.case.case.clone() else {
             return;
         };
         let stem = self
@@ -608,23 +608,18 @@ impl VerilumeApp {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "investigation".into());
         let mut dlg = super::native_dialog::file()
-            .set_title(tr("Save the case as Markdown"))
+            .set_title(tr("Save report…"))
             .set_file_name(format!("{stem}.md"))
             .add_filter("Markdown", &["md"]);
         if let Some(dir) = self.case.case_dir() {
             dlg = dlg.set_directory(dir);
         }
         let Some(path) = dlg.save_file() else { return };
-        match std::fs::write(&path, md) {
-            Ok(()) => self.notify(
-                trf(
-                    "Report saved to {file}.",
-                    &[("file", &path.display().to_string())],
-                ),
-                Some(path),
-            ),
-            Err(e) => self.case.error = Some(super::friendly_io(&e, &path)),
-        }
+        let report = self.case.report.clone();
+        self.case.error = None;
+        super::report_export::save_pair_to(self, &path, move || {
+            case::report_pair(&c, report.as_ref(), &|t| tr(t).to_string())
+        });
     }
 
     pub(super) fn case_window(&mut self, ctx: &egui::Context) {
