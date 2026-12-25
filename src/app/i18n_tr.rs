@@ -2628,4 +2628,6 @@ pub static TR: &[(&str, &str)] = &[
     ("Audit written to {file}.", "Denetim {file} dosyasına yazıldı."),
     ("Open each chosen file and report what is wrong in it, without changing anything.", "Seçilen her dosyayı aç ve hiçbir şeyi değiştirmeden hatalarını bildir."),
     ("Open the files this manifest names, up to {n}, and report what is wrong in each one.", "Bu listenin adını verdiği dosyaları (en fazla {n}) aç ve her birindeki hataları bildir."),
+    ("Copy diagnostics", "Tanılama bilgilerini kopyala"),
+    ("Diagnostics copied to the clipboard. Nothing was uploaded.", "Tanılama bilgileri panoya kopyalandı. Hiçbir şey yüklenmedi."),
 ];

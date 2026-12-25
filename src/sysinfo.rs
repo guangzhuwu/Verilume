@@ -3,6 +3,11 @@
 
 use std::path::Path;
 
+/// The operating system and machine architecture, named for a diagnostics copy.
+pub fn platform_text() -> String {
+    format!("{} / {}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
 /// The system's locale tag, such as `zh-CN` (Windows) or `zh_CN.UTF-8` (`LC_ALL`, `LC_MESSAGES`
 /// or `LANG` elsewhere).
 #[cfg(windows)]

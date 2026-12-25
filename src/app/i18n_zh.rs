@@ -2619,4 +2619,6 @@ pub static ZH: &[(&str, &str)] = &[
     ("Audit written to {file}.", "审计结果已写入 {file}。"),
     ("Open each chosen file and report what is wrong in it, without changing anything.", "逐个打开所选文件并报告其中的问题，不修改任何内容。"),
     ("Open the files this manifest names, up to {n}, and report what is wrong in each one.", "打开该清单所列的文件（最多 {n} 个），并报告每个文件的问题。"),
+    ("Copy diagnostics", "复制诊断信息"),
+    ("Diagnostics copied to the clipboard. Nothing was uploaded.", "诊断信息已复制到剪贴板，未上传任何内容。"),
 ];

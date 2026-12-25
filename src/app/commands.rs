@@ -223,6 +223,7 @@ pub enum Cmd {
     UnpackDir,
     CheckUpdates,
     About,
+    CopyDiagnostics,
     Text(Op),
     Fullscreen,
     Zen,
@@ -337,7 +338,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 193] = [
+    pub const ALL: [Cmd; 194] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -527,6 +528,7 @@ impl Cmd {
         Cmd::UnpackDir,
         Cmd::CheckUpdates,
         Cmd::About,
+        Cmd::CopyDiagnostics,
         Cmd::AskAi,
         Cmd::AiSettings,
         Cmd::AiExplain,
@@ -762,6 +764,7 @@ impl Cmd {
             Cmd::Portable => "Portable mode…",
             Cmd::CheckUpdates => "Check for updates…",
             Cmd::About => "About Verilume",
+            Cmd::CopyDiagnostics => "Copy diagnostics",
             Cmd::UnpackDir => "Unpacked copies folder…",
             Cmd::AskAi => "Ask Verilume…",
             Cmd::AiSettings => "AI settings…",
@@ -931,7 +934,8 @@ impl Cmd {
             | Cmd::UnpackDir
             | Cmd::CheckUpdates
             | Cmd::PerfOverlay
-            | Cmd::About => "Help",
+            | Cmd::About
+            | Cmd::CopyDiagnostics => "Help",
             Cmd::AskAi | Cmd::AiSettings | Cmd::AiExplain | Cmd::AiReport => "AI",
             _ => "View",
         }
@@ -1799,6 +1803,7 @@ impl VerilumeApp {
             Cmd::Portable => self.portable.open = true,
             Cmd::CheckUpdates => self.check_for_updates(true),
             Cmd::About => self.show_about = true,
+            Cmd::CopyDiagnostics => self.copy_diagnostics(ctx),
             Cmd::UnpackDir => self.unpack_dir_open = true,
             Cmd::MacroRecord => self.toggle_recording(),
             Cmd::MacroPlay => self.play_draft(ctx),
@@ -2640,6 +2645,7 @@ impl VerilumeApp {
                 ui.separator();
                 // The frame-rate and frame-time overlay: a thing to turn on when something is slow.
                 run = run.or(self.item(ui, Cmd::PerfOverlay));
+                run = run.or(self.item(ui, Cmd::CopyDiagnostics));
                 run = run.or(self.item(ui, Cmd::About));
             });
         });

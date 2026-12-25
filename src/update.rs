@@ -289,6 +289,46 @@ fn appimage_of(
     (exe.starts_with(&dir) && !dir.as_os_str().is_empty()).then_some(file)
 }
 
+/// How this copy would install an update, named for a diagnostics copy without
+/// touching the network.
+pub fn local_backend() -> &'static str {
+    let assets = [ARCHIVE_ASSET, Some(INSTALLER_ASSET), Some(APPIMAGE_ASSET)]
+        .into_iter()
+        .flatten()
+        .map(|name| Asset {
+            name: name.to_string(),
+            url: String::new(),
+            size: 0,
+            sha256: None,
+        })
+        .collect();
+    let release = Release {
+        version: Version::current(),
+        notes: String::new(),
+        page: String::new(),
+        assets,
+    };
+    let exe = current_exe().unwrap_or_default();
+    backend_name(&method(&release, &exe))
+}
+
+/// The stable name of one update method for the diagnostics copy.
+fn backend_name(method: &Method) -> &'static str {
+    match method {
+        Method::Replace { asset, .. } if asset.name == APPIMAGE_ASSET => "AppImage replacement",
+        Method::Replace { .. } => "archive replacement",
+        Method::Installer { .. } => "Windows installer",
+        Method::Package(Manager::Cargo) => "package (cargo)",
+        Method::Package(Manager::Scoop) => "package (Scoop)",
+        Method::Package(Manager::Homebrew) => "package (Homebrew)",
+        Method::Package(Manager::HomebrewCask) => "package (Homebrew cask)",
+        Method::Package(Manager::Aur) => "package (AUR)",
+        Method::Package(Manager::Deb) => "package (.deb)",
+        Method::Package(Manager::Rpm | Manager::RpmZypper) => "package (.rpm)",
+        Method::Manual => "manual download",
+    }
+}
+
 /// Picks the update method for the executable at `exe` (reads the file system).
 pub fn method(release: &Release, exe: &Path) -> Method {
     let appimage = std::env::current_exe().is_ok_and(|e| {
@@ -1076,6 +1116,47 @@ mod tests {
             page: String::new(),
             assets,
         }
+    }
+
+    #[test]
+    fn diagnostics_backend_names() {
+        let r = release(&[
+            "verilume-windows-x64.zip",
+            "verilume-setup-windows-x64.exe",
+            "verilume-linux-x64.AppImage",
+        ]);
+        let replace = |name: &str| Method::Replace {
+            asset: r.asset(name).unwrap().clone(),
+            exe: PathBuf::from("verilume"),
+        };
+        assert_eq!(
+            backend_name(&replace("verilume-windows-x64.zip")),
+            "archive replacement"
+        );
+        assert_eq!(
+            backend_name(&replace("verilume-linux-x64.AppImage")),
+            "AppImage replacement"
+        );
+        assert_eq!(
+            backend_name(&Method::Installer {
+                asset: r.asset("verilume-setup-windows-x64.exe").unwrap().clone()
+            }),
+            "Windows installer"
+        );
+        assert_eq!(backend_name(&Method::Manual), "manual download");
+        for (m, want) in [
+            (Manager::Cargo, "package (cargo)"),
+            (Manager::Scoop, "package (Scoop)"),
+            (Manager::Homebrew, "package (Homebrew)"),
+            (Manager::HomebrewCask, "package (Homebrew cask)"),
+            (Manager::Aur, "package (AUR)"),
+            (Manager::Deb, "package (.deb)"),
+            (Manager::Rpm, "package (.rpm)"),
+            (Manager::RpmZypper, "package (.rpm)"),
+        ] {
+            assert_eq!(backend_name(&Method::Package(m)), want);
+        }
+        assert!(!local_backend().is_empty());
     }
 
     #[test]

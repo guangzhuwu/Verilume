@@ -2629,4 +2629,6 @@ pub static DE: &[(&str, &str)] = &[
     ("Audit written to {file}.", "Prüfung nach {file} geschrieben."),
     ("Open each chosen file and report what is wrong in it, without changing anything.", "Jede gewählte Datei öffnen und melden, was falsch ist, ohne etwas zu ändern."),
     ("Open the files this manifest names, up to {n}, and report what is wrong in each one.", "Die Dateien dieses Index öffnen, bis zu {n}, und melden, was an jeder falsch ist."),
+    ("Copy diagnostics", "Diagnose kopieren"),
+    ("Diagnostics copied to the clipboard. Nothing was uploaded.", "Diagnose in die Zwischenablage kopiert. Nichts wurde hochgeladen."),
 ];

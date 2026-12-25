@@ -24,6 +24,7 @@ pub mod convert;
 pub mod copy_as;
 pub mod csv_tools;
 pub mod derive_column;
+pub mod diagnostics;
 pub mod document;
 pub mod duplicates;
 pub mod export;
@@ -560,6 +561,10 @@ pub struct VerilumeApp {
     goto: Option<GotoDialog>,
     confirm: Option<Confirm>,
     error: Option<String>,
+    /// The last error shown, kept so a diagnostics copy can name it after the dialog closed.
+    last_error: Option<String>,
+    /// The last diagnostics copy put on the clipboard, which is what the self-test reads back.
+    last_diagnostics: Option<String>,
     pub frame: FrameStats,
     pub process_start: Instant,
     pub first_frame: Option<Duration>,
@@ -1210,6 +1215,8 @@ impl VerilumeApp {
             goto: None,
             confirm: None,
             error: None,
+            last_error: None,
+            last_diagnostics: None,
             frame: FrameStats::default(),
             process_start,
             first_frame: None,
@@ -2788,12 +2795,24 @@ impl VerilumeApp {
         Some(shown.response.rect)
     }
 
+    /// Puts a diagnostics copy on the clipboard; nothing leaves the machine.
+    pub(crate) fn copy_diagnostics(&mut self, ctx: &egui::Context) {
+        let text = diagnostics::current(self.error.as_deref().or(self.last_error.as_deref()));
+        self.last_diagnostics = Some(text.clone());
+        ctx.copy_text(text);
+        self.notify(
+            i18n::tr("Diagnostics copied to the clipboard. Nothing was uploaded.").into(),
+            None,
+        );
+    }
+
     /// The error, if one is shown; gives the rectangle it took.
     pub(super) fn error_modal(&mut self, ctx: &egui::Context) -> Option<egui::Rect> {
         let Some(e) = self.error.clone() else {
             self.error_seen = ErrorSeen::default();
             return None;
         };
+        self.last_error = Some(e.clone());
         // A refusal names every disputed field with the file, line and value of each side,
         // which runs to dozens of lines: the text scrolls so the buttons stay in reach.
         let mut seen = ErrorSeen::default();
@@ -3268,6 +3287,12 @@ impl VerilumeApp {
     }
     pub(crate) fn test_error(&self) -> Option<String> {
         self.error.clone()
+    }
+    pub(crate) fn test_set_error(&mut self, text: &str) {
+        self.error = Some(text.to_string());
+    }
+    pub(crate) fn test_diagnostics_text(&self) -> Option<String> {
+        self.last_diagnostics.clone()
     }
     /// Takes the notice a step raised on purpose, so that the step after it does not read a refusal
     /// that was the point of the previous one as trouble of its own.

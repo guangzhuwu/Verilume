@@ -216,6 +216,7 @@ mod tests {
         "app" / "convert.rs",
         "app" / "csv_tools.rs",
         "app" / "derive_column.rs",
+        "app" / "diagnostics.rs",
         "app" / "document.rs",
         "app" / "duplicates.rs",
         "app" / "workspace_window.rs",

@@ -3001,4 +3001,6 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Audit written to {file}.", "Проверка записана в {file}.", "Tekshiruv {file} fayliga yozildi."],
     ["Open each chosen file and report what is wrong in it, without changing anything.", "Открыть каждый выбранный файл и рассказать, что в нём не так, ничего не меняя.", "Har bir tanlangan faylni ochib undagi nuqsonlarni bildiring, hech narsa o'zgartirilmaydi."],
     ["Open the files this manifest names, up to {n}, and report what is wrong in each one.", "Открыть файлы из этого индекса, не более {n}, и рассказать, что в каждом не так.", "Ushbu indeksdagi fayllarni (eng ko'pi {n} ta) ochib, har biridagi nuqsonlarni bildiring."],
+    ["Copy diagnostics", "Копировать диагностику", "Diagnostikani nusxalash"],
+    ["Diagnostics copied to the clipboard. Nothing was uploaded.", "Диагностика скопирована в буфер обмена. Ничего не отправлялось.", "Diagnostika buferga nusxalandi. Hech narsa yuborilmadi."],
 ];

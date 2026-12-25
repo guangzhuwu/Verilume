@@ -2619,4 +2619,6 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Audit written to {file}.", "稽核結果已寫入 {file}。"),
     ("Open each chosen file and report what is wrong in it, without changing anything.", "逐一開啟所選檔案並報告其中的問題，不修改任何內容。"),
     ("Open the files this manifest names, up to {n}, and report what is wrong in each one.", "開啟該清單所列的檔案（最多 {n} 個），並報告每個檔案的問題。"),
+    ("Copy diagnostics", "複製診斷資訊"),
+    ("Diagnostics copied to the clipboard. Nothing was uploaded.", "診斷資訊已複製到剪貼簿，未上傳任何內容。"),
 ];

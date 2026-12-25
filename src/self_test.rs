@@ -3709,6 +3709,36 @@ impl SelfTest {
             }),
         );
         s(
+            "diagnostics: copied text names version, os, backend and config path",
+            Box::new(|app, _c| {
+                let token = format!("ghp_{}", "A".repeat(36));
+                app.test_set_error(&format!(
+                    "request failed: Authorization: Bearer secret-value {token}"
+                ));
+                let Some(ctx) = app.ctx_clone() else {
+                    app.test_clear_error();
+                    return Step::Fail("no egui context".into());
+                };
+                app.run(&ctx, Cmd::CopyDiagnostics);
+                let text = app.test_diagnostics_text().unwrap_or_default();
+                app.test_clear_error();
+                let config_ok = match crate::app::extras::state_file() {
+                    Some(p) => text.contains(&verilume::file::display_path(&p)),
+                    None => text.contains("not saved"),
+                };
+                let ok = text.contains(env!("CARGO_PKG_VERSION"))
+                    && text.contains(&verilume::sysinfo::platform_text())
+                    && text.contains(verilume::update::local_backend())
+                    && config_ok
+                    && text.contains("recent error:")
+                    && text.contains("<token-")
+                    && text.contains("not uploaded")
+                    && !text.contains(&token)
+                    && !text.contains("secret-value");
+                check(ok, format!("diagnostics {text:?}"))
+            }),
+        );
+        s(
             "status bar: lines, characters and bytes of the selection",
             Box::new(|app, _c| {
                 doc(app).select(0, 35);
