@@ -1063,6 +1063,20 @@ is read again, and the window asks the walk again when anything moved, so it doe
 just written away. Pressing either button before any ledger is chosen writes nothing and says to choose the
 ledgers of the campaign first, because a run over an empty folder of rounds would report a campaign it never ran.
 
+File → Audit & Repair → Ledger browser… answers the question a folder of rounds cannot answer by
+itself: which round touched this record, and what it wrote over. The same ledgers are picked
+together, and the list holds one field of one record per row, naming the round that wrote it, the
+line the record stood on, the field, and the value before and after. The rows come from the reader
+an undo trusts and in the order the rounds ran rather than the order the files were named, so a list
+saying a field changed cannot disagree with the run that could put the value back; a ledger whose
+rounds find their records by another key is refused by name instead of being mixed into the
+numbering. The line number is the button that opens the records file at that line. **Field** lists
+the changes whose field name holds the word, **Records** the records whose key holds the text, and
+each answers when the word is typed out rather than on every keystroke, because the folder is read
+again after every round that lands. The list holds 400 changes and says how many entries it read to
+reach them, so forty rows are not read as proof that nothing else changed; a walk the status bar
+cancels gives the window back with the list it can stand behind rather than part of one.
+
 File → Print… (Ctrl+Alt+Shift+P) is the `print` command's sheet inside a window: the paper with its
 direction, the margins in millimetres and the type size in points, the line numbers and wrapping,
 and the two bands answering `{file}`, `{page}`, `{pages}`, `{date}` and `{time}` — a tab in a band

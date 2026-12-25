@@ -71,6 +71,7 @@ pub enum Cmd {
     RepairRecords,
     VerifyFile,
     ReconcileCampaign,
+    LedgerBrowser,
     ColumnEditor,
     PasteHistory,
     Registers,
@@ -336,7 +337,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 192] = [
+    pub const ALL: [Cmd; 193] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -379,6 +380,7 @@ impl Cmd {
         Cmd::RepairRecords,
         Cmd::VerifyFile,
         Cmd::ReconcileCampaign,
+        Cmd::LedgerBrowser,
         Cmd::ColumnEditor,
         Cmd::PasteHistory,
         Cmd::Registers,
@@ -616,6 +618,7 @@ impl Cmd {
             Cmd::RepairRecords => "Repair records from a patch file…",
             Cmd::VerifyFile => "Verify file…",
             Cmd::ReconcileCampaign => "Reconcile a campaign against its ledgers…",
+            Cmd::LedgerBrowser => "Ledger browser…",
             Cmd::ColumnEditor => "Column editor…",
             Cmd::PasteHistory => "Paste from history…",
             Cmd::Registers => "Registers…",
@@ -834,7 +837,8 @@ impl Cmd {
             | Cmd::ApplyPatch
             | Cmd::RepairRecords
             | Cmd::VerifyFile
-            | Cmd::ReconcileCampaign => "Audit & Repair",
+            | Cmd::ReconcileCampaign
+            | Cmd::LedgerBrowser => "Audit & Repair",
             Cmd::Undo
             | Cmd::Redo
             | Cmd::Cut
@@ -1479,6 +1483,7 @@ impl VerilumeApp {
             Cmd::RepairRecords => self.repair_records(),
             Cmd::VerifyFile => self.verify_file(),
             Cmd::ReconcileCampaign => self.reconcile_campaign(),
+            Cmd::LedgerBrowser => self.browse_ledgers(),
             Cmd::ColumnEditor => self.open_column_editor(),
             Cmd::PasteHistory => self.open_paste_history(),
             Cmd::Registers => self.open_registers(),
@@ -2381,6 +2386,7 @@ impl VerilumeApp {
                         Cmd::VerifyFile,
                         Cmd::ApplyPatch,
                         Cmd::ReconcileCampaign,
+                        Cmd::LedgerBrowser,
                         Cmd::FindDuplicates,
                         Cmd::WorkspaceOpen,
                         Cmd::WorkspaceRefresh,

@@ -52,6 +52,8 @@ pub enum TaskOutcome {
     Repair(Box<super::repair_window::Run>),
     /// A walk of a campaign's ledgers: what its records files say now, and what patches were cut.
     Reconcile(Box<super::reconcile::Walk>),
+    /// The changes a folder of ledgers recorded, one field of one record per row.
+    Ledger(Box<super::ledger_window::Read>),
     /// A campaign run over every file of its ledgers: what it did to each one, file by file.
     CampaignWritten(Box<super::reconcile::Written>),
     /// The counted files of a folder the Replace in files window was shown, or why it has none.
@@ -210,6 +212,10 @@ impl VerilumeApp {
             self.recon.busy = false;
             self.recon.task = None;
         }
+        if self.ledger.task == Some(id) {
+            self.ledger.busy = false;
+            self.ledger.task = None;
+        }
         if self.repl.task == Some(id) {
             self.repl.busy = super::replace_in_files::Busy::Idle;
             self.repl.task = None;
@@ -253,6 +259,7 @@ impl VerilumeApp {
             TaskOutcome::Remote(r) => self.open_remote_done(*r),
             TaskOutcome::Repair(r) => self.on_repair_done(*r),
             TaskOutcome::Reconcile(w) => self.on_reconcile_done(*w),
+            TaskOutcome::Ledger(r) => self.on_ledger_done(*r),
             TaskOutcome::CampaignWritten(w) => self.on_campaign_written(*w),
             TaskOutcome::FileJob(j) => self.on_file_job(*j),
             TaskOutcome::Renamed(r) => self.on_renamed(*r),

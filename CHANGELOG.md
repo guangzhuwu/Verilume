@@ -162,6 +162,18 @@ Current release notes and downloads live in
   the answer, the key fields and the fields held back, are on screen instead of inside a refusal
   that cannot show them. The run reads the file and writes nothing, so unsaved edits in the tab are
   no reason to withhold an answer about what is on disk.
+- **Which round wrote this record over**: File → Audit & Repair → Ledger browser… reads the ledgers
+  a campaign left behind and lists one field of one record per row, naming the round that wrote it,
+  the line the record stood on, the field, and the value before and after. The rows come from the
+  same reader an undo trusts and in the order the rounds ran rather than the order the files were
+  named, so a list that says a field changed cannot disagree with the run that could put the value
+  back. A line number is the button that opens the records file at that line. The two filters, one
+  on the field's name and one on the record's key, answer when the word is typed out rather than on
+  every keystroke, because the same folder is read again after each round lands. The list holds 400
+  changes and says how many entries it read to reach them, which is the difference between the head
+  of a campaign and a person concluding from forty rows that nothing else changed; a ledger whose
+  rounds find their records by another key is refused by name, because two rounds keyed apart cannot
+  both be undone.
 
 - **A server that says how to be reached**: `verilume-cli mcp --print-config` prints the setup an MCP
   client asks for as JSON — the program to run and the switches that name the folders it may read —

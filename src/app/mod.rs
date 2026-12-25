@@ -60,6 +60,7 @@ pub mod json_validate;
 pub mod keymap_file;
 pub mod keymaps;
 pub mod keynav;
+pub mod ledger_window;
 pub mod levels;
 pub mod lines_edit;
 pub mod log_formats;
@@ -686,6 +687,9 @@ pub struct VerilumeApp {
     /// files saying, and the patches that answer the drift.
     pub ren: rename_all::RenameUi,
     pub recon: reconcile::ReconUi,
+    /// File → Ledger browser…: what a campaign's ledgers recorded, field by field, in the order
+    /// its rounds ran them.
+    pub ledger: ledger_window::LedgerUi,
     pub json_diff: json_diff_panel::JsonDiffUi,
     /// A comparison to start once its document is ready: (document, other file).
     pub diff_pending: Option<(u64, PathBuf)>,
@@ -1291,6 +1295,7 @@ impl VerilumeApp {
             ws_win: workspace_window::WorkspaceUi::default(),
             ren: rename_all::RenameUi::default(),
             recon: reconcile::ReconUi::default(),
+            ledger: ledger_window::LedgerUi::default(),
             json_diff: json_diff_panel::JsonDiffUi::default(),
             diff_pending: None,
             diff_switches: extras::DiffSwitches::default(),
@@ -4022,6 +4027,7 @@ impl eframe::App for VerilumeApp {
         self.json_fields_window(&ctx);
         self.repair_window(&ctx);
         self.reconcile_window(&ctx);
+        self.ledger_window(&ctx);
         self.palette_window(&ctx);
         self.quick_open_window(&ctx);
         self.file_ops_window(&ctx);

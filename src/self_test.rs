@@ -802,16 +802,18 @@ fn leave_md(app: &mut VerilumeApp) {
     }
 }
 
-/// Wraps a step that borrows the reconcile window, so the window comes back however the step
+/// Wraps a step that borrows one of the walk windows, so the window comes back however the step
 /// answered. A step that failed with the panel still open left the steps after it clicking through
 /// it: measured 2026-12-22, one campaign step failing on a cancel that landed too early took a
-/// menu-bar step down with it, and the report blamed two defects for one.
+/// menu-bar step down with it, and the report blamed two defects for one. A text field the step
+/// typed into is left as it was, because the next step that uses the window asks its own question.
 fn released(step: StepFn) -> StepFn {
     let mut step = step;
     Box::new(move |app, c| {
         let r = step(app, c);
         if !matches!(r, Step::Wait) {
             app.recon.open = false;
+            app.ledger.open = false;
         }
         r
     })
@@ -3668,7 +3670,7 @@ impl SelfTest {
             Box::new(|_app, _c| {
                 use crate::app::commands::palette_matches;
                 const GROUP: &str = "Audit & Repair";
-                const AUDIT: [Cmd; 8] = [
+                const AUDIT: [Cmd; 9] = [
                     Cmd::FindDuplicates,
                     Cmd::WorkspaceOpen,
                     Cmd::WorkspaceRefresh,
@@ -3677,8 +3679,9 @@ impl SelfTest {
                     Cmd::RepairRecords,
                     Cmd::VerifyFile,
                     Cmd::ReconcileCampaign,
+                    Cmd::LedgerBrowser,
                 ];
-                // A campaign asks these eight in one order, so they are listed together. Where a
+                // A campaign asks these nine in one order, so they are listed together. Where a
                 // command used to be said to sit is not where it is said to sit now.
                 if let Some(c) = AUDIT.iter().copied().find(|c| c.group() != GROUP) {
                     return Step::Fail(format!("{} sits under {:?}", c.label(), c.group()));
@@ -3687,6 +3690,7 @@ impl SelfTest {
                     ("verify file", Cmd::VerifyFile),
                     ("repair records", Cmd::RepairRecords),
                     ("reconcile", Cmd::ReconcileCampaign),
+                    ("ledger browser", Cmd::LedgerBrowser),
                 ] {
                     if !Cmd::all().any(|c| c == want && palette_matches(query, c)) {
                         return Step::Fail(format!("{query:?} does not find {}", want.label()));
@@ -27415,9 +27419,325 @@ r-2
                 }
             }),
         );
-        // A walk the status bar cancels has to give the window back. The only honest way to ask that of
-        // a real cancellation is to catch a walk in flight, so the wide campaign below is what the cancel
-        // reaches, and an attempt whose walk finished first is tried again rather than passed off.
+        // The changes a campaign's ledgers hold, one field of one record per row. The browser
+        // answers which round touched a record and what it wrote over, from the same reader an undo
+        // trusts and in the order the rounds ran rather than the order a folder named them: a list
+        // that disagrees with the run that could put the value back is worse for a person chasing
+        // one record than none.
+        s(
+            "ledger window: filtering by field lists only that field's changes",
+            released(Box::new(|app, c| {
+                use std::path::Path;
+
+                const RECORDS: &str =
+                    "{\"id\":1,\"q\":\"a\",\"note\":\"keep\"}\n{\"id\":2,\"q\":\"b\"}\n";
+                /// Two corrections to one record, which is what a row of the list is: a field, not
+                /// a record, so a patch of two fields is two rows of the same line.
+                const FIRST: &str = "{\"id\":1,\"q\":\"A\",\"note\":\"one\"}\n";
+                const SECOND: &str = "{\"id\":2,\"q\":\"B\"}\n";
+                /// The most rows the window will hold, repeated here because the test states the
+                /// number it wants the list to stop at. Move the window's cap and move this with
+                /// it.
+                const CAP: usize = 400;
+
+                /// One round, run the way the command line runs it, so the ledgers the window reads
+                /// are the ones a campaign really leaves behind rather than a shape the test
+                /// guessed at.
+                fn round(file: &Path, patch: &Path, ledger: &Path) -> Result<(), String> {
+                    let args: Vec<String> = vec![
+                        "repair".into(),
+                        file.to_string_lossy().into_owned(),
+                        "--patches".into(),
+                        patch.to_string_lossy().into_owned(),
+                        "--ledger".into(),
+                        ledger.to_string_lossy().into_owned(),
+                        "--in-place".into(),
+                    ];
+                    let (mut out, mut err) = (Vec::new(), Vec::new());
+                    match verilume::headless::run(&args, &mut out, &mut err) {
+                        0 => Ok(()),
+                        code => Err(format!(
+                            "the round exited {code}: {}",
+                            String::from_utf8_lossy(&err)
+                        )),
+                    }
+                }
+
+                fn put(path: &Path, text: &str) -> Result<(), String> {
+                    std::fs::write(path, text).map_err(|e| format!("writing {path:?}: {e}"))
+                }
+
+                /// A row as this test names it: the round, the field, and the line the record stood
+                /// on in the file the round read, which is the button the window opens that file
+                /// at.
+                fn name(r: &crate::app::ledger_window::Row) -> String {
+                    format!("{}:{}:{}", r.round, r.field, r.line)
+                }
+
+                /// The rows on screen, sorted, because the order two fields of one record are
+                /// listed in belongs to the patch rather than to the campaign.
+                fn listed(app: &VerilumeApp) -> Result<Vec<String>, String> {
+                    let Some(list) = app.ledger.list.as_ref() else {
+                        return Err(format!("no list: {}", app.ledger.note));
+                    };
+                    match &list.rows {
+                        Ok(rows) => {
+                            let mut got: Vec<String> = rows.iter().map(name).collect();
+                            got.sort();
+                            Ok(got)
+                        }
+                        Err(e) => Err(format!("the ledgers refused: {e}")),
+                    }
+                }
+
+                let dir = c.file("ledger-browse");
+                let (rec, p1, p2) = (
+                    dir.join("rec.jsonl"),
+                    dir.join("p1.jsonl"),
+                    dir.join("p2.jsonl"),
+                );
+                let (l1, l2) = (dir.join("l1.jsonl"), dir.join("l2.jsonl"));
+                if c.first() {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    let made = std::fs::create_dir_all(&dir)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| put(&rec, RECORDS))
+                        .and_then(|()| put(&p1, FIRST))
+                        .and_then(|()| put(&p2, SECOND));
+                    // The gap is for the second round, not the patience of the test: two ledgers
+                    // written in one millisecond say nothing about which ran first, and the walk
+                    // would fall back to the order they were named in, which is the thing to be
+                    // proved here rather than assumed.
+                    let rounds = round(&rec, &p1, &l1).and_then(|()| {
+                        std::thread::sleep(Duration::from_millis(4));
+                        round(&rec, &p2, &l2)
+                    });
+                    if let Err(e) = made.and(rounds) {
+                        return Step::Fail(e);
+                    }
+                    // Named newest first, which is how a folder of rounds arrives from a file
+                    // picker.
+                    app.open_ledger_browser(vec![l2.clone(), l1.clone()]);
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if app.ledger.busy {
+                    return if c.over(Duration::from_secs(20)) {
+                        Step::Fail("the walk neither finished nor answered".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                match c.mark {
+                    0 => {
+                        let got = match listed(app) {
+                            Ok(got) => got,
+                            Err(e) => return Step::Fail(e),
+                        };
+                        // Three changes from two rounds, and the round that ran first is 0 although
+                        // its ledger was named last.
+                        if got != ["0:note:1", "0:q:1", "1:q:2"] {
+                            return Step::Fail(format!("the rows of the rounds: {got:?}"));
+                        }
+                        let list = app.ledger.list.as_ref().expect("a list with rows");
+                        if list.entries != 2 || list.read != 2 || !list.refused.is_empty() {
+                            return Step::Fail(format!(
+                                "the ledgers said {} entries, {} read, {} refused",
+                                list.entries,
+                                list.read,
+                                list.refused.len()
+                            ));
+                        }
+                        // The key the rounds wrote by and the file they wrote it in, read off the
+                        // ledgers rather than typed, because a row with no file of its own is
+                        // opened by this one.
+                        if list.keys != ["id".to_string()] || list.files.len() != 1 {
+                            return Step::Fail(format!("key {:?} of {:?}", list.keys, list.files));
+                        }
+                        if app.ledger.note != "2 entries in the ledgers; 2 read; 3 changes listed."
+                        {
+                            return Step::Fail(format!("the tally: {:?}", app.ledger.note));
+                        }
+                        app.ledger.field = "q".into();
+                        app.ledger_run();
+                        c.mark = 1;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    // The field filter cuts the list and not the reading: the counts still say what
+                    // the ledgers hold, which is how a person knows the field they asked about is
+                    // the only one the campaign left out rather than the only one it has.
+                    1 => {
+                        let got = match listed(app) {
+                            Ok(got) => got,
+                            Err(e) => return Step::Fail(e),
+                        };
+                        if got != ["0:q:1", "1:q:2"] {
+                            return Step::Fail(format!("the field filter left {got:?}"));
+                        }
+                        let list = app.ledger.list.as_ref().expect("a filtered list");
+                        if list.entries != 2 || list.read != 2 {
+                            return Step::Fail(format!("the filter moved the counts: {list:?}"));
+                        }
+                        if app.ledger.note != "2 entries in the ledgers; 2 read; 2 changes listed."
+                        {
+                            return Step::Fail(format!("the tally: {:?}", app.ledger.note));
+                        }
+                        app.ledger.field = String::new();
+                        app.ledger.record = "{\"id\":2}".into();
+                        app.ledger_run();
+                        c.mark = 2;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    2 => {
+                        let got = match listed(app) {
+                            Ok(got) => got,
+                            Err(e) => return Step::Fail(e),
+                        };
+                        if got != ["1:q:2"] {
+                            return Step::Fail(format!("the key filter left {got:?}"));
+                        }
+                        // The answer to a question no record of the campaign is the subject of is
+                        // an empty list with the whole of the ledgers counted, and not a row that
+                        // would have been there.
+                        app.ledger.record = "{\"id\":99}".into();
+                        app.ledger_run();
+                        c.mark = 3;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    3 => {
+                        let got = match listed(app) {
+                            Ok(got) => got,
+                            Err(e) => return Step::Fail(e),
+                        };
+                        if !got.is_empty() {
+                            return Step::Fail(format!("a key of nothing listed {got:?}"));
+                        }
+                        if app.ledger.note != "2 entries in the ledgers; 2 read; 0 changes listed."
+                        {
+                            return Step::Fail(format!(
+                                "the tally of nothing: {:?}",
+                                app.ledger.note
+                            ));
+                        }
+                        // A campaign long enough that the window cannot hold it: the list stops at
+                        // its cap and says there is more, which is the difference between the head
+                        // of a campaign and a person concluding from forty rows that nothing else
+                        // changed.
+                        let wide = dir.join("wide");
+                        let (wr, w1, w2) = (
+                            wide.join("r.jsonl"),
+                            wide.join("p1.jsonl"),
+                            wide.join("p2.jsonl"),
+                        );
+                        let (wl1, wl2) = (wide.join("l1.jsonl"), wide.join("l2.jsonl"));
+                        let (mut base, mut one, mut two) =
+                            (String::new(), String::new(), String::new());
+                        for n in 1..=250 {
+                            base.push_str(&format!("{{\"id\":{n},\"q\":\"{n}\"}}\n"));
+                            one.push_str(&format!("{{\"id\":{n},\"q\":\"x{n}\"}}\n"));
+                            two.push_str(&format!("{{\"id\":{n},\"q\":\"y{n}\"}}\n"));
+                        }
+                        let made = std::fs::create_dir_all(&wide)
+                            .map_err(|e| e.to_string())
+                            .and_then(|()| put(&wr, &base))
+                            .and_then(|()| put(&w1, &one))
+                            .and_then(|()| put(&w2, &two));
+                        let rounds = round(&wr, &w1, &wl1).and_then(|()| round(&wr, &w2, &wl2));
+                        if let Err(e) = made.and(rounds) {
+                            return Step::Fail(e);
+                        }
+                        // The filters are kept by a re-run on purpose, so the wide campaign is
+                        // asked of the ledgers whole rather than of the tail of a question about
+                        // one record.
+                        app.ledger.record = String::new();
+                        app.open_ledger_browser(vec![wl1, wl2]);
+                        c.mark = 4;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    4 => {
+                        let list = match app.ledger.list.as_ref() {
+                            Some(list) => list,
+                            None => return Step::Fail("the wide campaign left no list".into()),
+                        };
+                        let kept = list.rows.as_ref().map(Vec::len).unwrap_or_default();
+                        if (list.entries, list.read, kept, list.part()) != (500, 400, CAP, true) {
+                            return Step::Fail(format!(
+                                "a campaign of 500 entries listed {kept} of {} read {} part {}",
+                                list.entries,
+                                list.read,
+                                list.part()
+                            ));
+                        }
+                        if app.ledger.note
+                            != "500 entries in the ledgers; 400 read; 400 changes listed."
+                        {
+                            return Step::Fail(format!(
+                                "the tally of a cut walk: {:?}",
+                                app.ledger.note
+                            ));
+                        }
+                        // A question asked while a walk holds the window is kept and asked again
+                        // once the walk answers, so the list is read for the words in the boxes
+                        // now. The holding is set rather than caught in flight because a walk of
+                        // five hundred entries answers inside a frame, and a step that raced it
+                        // proves nothing either way. The word is `7}` rather than one whole key
+                        // because a filter holds the keys that carry the text, which is twenty five
+                        // of the two hundred and fifty here.
+                        app.ledger.busy = true;
+                        app.ledger.record = "7}".into();
+                        app.ledger_run();
+                        if !app.ledger.pending {
+                            return Step::Fail("the question asked mid-walk was dropped".into());
+                        }
+                        app.ledger.busy = false;
+                        c.mark = 5;
+                        c.mark_now();
+                        Step::Wait
+                    }
+                    // The kept question is the one the list answers, and the flag that carried it
+                    // went with the answer: 25 of the 250 keys end in 7, and each of two rounds
+                    // wrote it once.
+                    _ => {
+                        if app.ledger.pending {
+                            return Step::Fail("the window kept a question it had answered".into());
+                        }
+                        let got = match listed(app) {
+                            Ok(got) => got,
+                            Err(e) => return Step::Fail(e),
+                        };
+                        let list = app.ledger.list.as_ref().expect("a kept answer");
+                        if got.len() != 50 || list.entries != 500 || list.read != 500 {
+                            return Step::Fail(format!(
+                                "the kept question listed {} rows of {} entries read {}",
+                                got.len(),
+                                list.entries,
+                                list.read
+                            ));
+                        }
+                        if app.ledger.note
+                            != "500 entries in the ledgers; 500 read; 50 changes listed."
+                        {
+                            return Step::Fail(format!(
+                                "the tally of a kept question: {:?}",
+                                app.ledger.note
+                            ));
+                        }
+                        check(
+                            list.files.len() == 1,
+                            "the rounds of one file named several",
+                        )
+                    }
+                }
+            })),
+        );
+        // A walk the status bar cancels has to give the window back. The only honest way to ask
+        // that of a real cancellation is to catch a walk in flight, so the wide campaign below is
+        // what the cancel reaches, and an attempt whose walk finished first is tried again rather
+        // than passed off.
         let mut caught = 0u32;
         let mut walk = 0u64;
         s(

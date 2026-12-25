@@ -1366,6 +1366,23 @@ keyboard shortcuts.
   says it was cut short rather than reporting the whole campaign as done. Afterwards a tab holding a file the
   run moved is re-read and the walk is asked again when anything moved, because the answer the window holds
   from before the run describes the campaign the run just changed.
+- **File → Audit & Repair → Ledger browser…** answers the question a folder of rounds cannot answer
+  about itself: which round touched this record, and what it wrote over. The ledgers are read on a
+  worker and listed one field of one record per row, with the round that wrote it, the line the
+  record stood on in the file that round read, the field's name, and the value before and after, a
+  field that was not there before shown as the dash it is. The rows come from the reader an undo
+  trusts and in the order the rounds ran rather than the order the picker named them, so a list
+  saying a field changed cannot disagree with the run that could put the value back; two ledgers
+  whose rounds key their records apart are refused in the same sentence a revert refuses them.
+  **Field** narrows the list to the changes whose field name holds the word, read without regard to
+  case because a corpus writes a column one way and a person looks for it another, and **Records**
+  to the records whose key holds the text as the ledger spells it; both answer to the finished word
+  rather than to every keystroke, because the same folder is walked again after each round lands.
+  The line number is the button, opening the records file at that line, which is where an answer is
+  checked rather than where it is typed. A list holds 400 changes and says how many of the ledgers'
+  entries it read to reach them, so forty rows are not read as proof that nothing else changed, and
+  a walk the status bar cancels gives the window back rather than leaving a part of a run that
+  cannot be counted.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold
   it, nulls, number ranges and examples; a line saying how many fields the records do not agree on
   with **Show only those** to list just them, plus the same shape check as `verilume-cli schema`
