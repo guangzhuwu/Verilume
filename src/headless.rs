@@ -4482,6 +4482,7 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
     let cancel = CancelToken::new();
     let opts = crate::workspace::AuditOpts {
         cancel: &cancel,
+        progress: None,
         limit: crate::workspace::DEFAULT_LIMIT,
         jobs,
         max,

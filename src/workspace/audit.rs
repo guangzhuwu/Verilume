@@ -1,12 +1,14 @@
-//! The audit: one row for every file a manifest names, saying what opening it turned up.
-//!
-//! A search answers "where does this pattern appear". An audit answers the question a folder of
-//! data files is really asked, which is "which of these files can I not trust", and it has to
-//! answer it about every file rather than about the ones that matched. Both walks read the same
-//! index and measure each file with the same [`probe`], so a search and an audit cannot disagree
-//! about what a changed or a binary file was; what differs is only what they do with a file that
-//! opened. A command and a GUI workflow are meant to read this one model rather than each keep
-//! their own answer to the question, so the row and the status words below are the whole contract.
+//! The audit: one row for every file it was pointed at, saying what opening it turned up. A search
+//! answers "where does this pattern appear". An audit answers the question a folder of data files
+//! is really asked, which is "which of these files can I not trust", and it has to answer it about
+//! every file rather than about the ones that matched. The scope is either an index on disk or a
+//! list of entries a caller already holds, and both roads run over the same rows, so a window that
+//! audits the files it is showing reports exactly what the terminal reports about them. An audit
+//! and a search read the same index and measure each file with the same [`probe`], so they cannot
+//! disagree about what a changed or a binary file was; what differs is only what they do with a
+//! file that opened. A command and a GUI workflow are meant to read this one model rather than each
+//! keep their own answer to the question, so the row and the status words below are the whole
+//! contract.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -18,7 +20,7 @@ use serde::Serialize;
 
 use crate::csv;
 use crate::csv_check;
-use crate::jobs::CancelToken;
+use crate::jobs::{CancelToken, Progress};
 use crate::json_check;
 use crate::text::TextBuf;
 
@@ -118,6 +120,9 @@ pub struct AuditRow {
 /// How much an audit may do.
 pub struct AuditOpts<'a> {
     pub cancel: &'a CancelToken,
+    /// Told once for every file the audit answered for, so a caller with a bar to draw can watch it
+    /// fill. A terminal prints as it goes and passes `None`.
+    pub progress: Option<&'a Progress>,
     /// The most detail lines one row may carry.
     pub limit: usize,
     pub jobs: usize,
@@ -134,6 +139,7 @@ impl<'a> AuditOpts<'a> {
     pub fn new(cancel: &'a CancelToken) -> Self {
         AuditOpts {
             cancel,
+            progress: None,
             limit: super::DEFAULT_LIMIT,
             jobs: default_jobs(),
             max: super::DEFAULT_MAX_FILES,
@@ -212,6 +218,20 @@ pub fn audit_disk(index: &Path, opts: &AuditOpts) -> io::Result<AuditRun> {
         }
         entries.push(entry);
     }
+    let mut run = audit_entries(&root, &entries, opts);
+    // The read gave up before the index was empty, which no row can tell from the inside.
+    run.cancelled |= stopped;
+    Ok(run)
+}
+
+/// Audits the files these entries name, in the order they are given, with no index read at all. A
+/// window that already holds its rows hands them over here rather than writing an index just to
+/// read it back: the list a person chose is the scope, and the same [`probe`], the same checkers
+/// and the same status words answer for it as for [`audit_disk`], so a count in a window and a
+/// count in a terminal cannot drift apart. The entry keeps the stamp the index was built with,
+/// which is what a `changed` row is measured against; a caller that hands over a freshly stat'd
+/// file gets `ok` where it meant "not compared", and says so in its own words.
+pub fn audit_entries(root: &Path, entries: &[Entry], opts: &AuditOpts) -> AuditRun {
     let look = (entries.len() as u64).min(opts.max) as usize;
     let workers = opts.jobs.clamp(1, MAX_JOBS).min(look.max(1));
     let next = Arc::new(AtomicUsize::new(0));
@@ -220,7 +240,7 @@ pub fn audit_disk(index: &Path, opts: &AuditOpts) -> io::Result<AuditRun> {
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(workers);
         for _ in 0..workers {
-            let (entries, root, opts, next) = (entries.as_slice(), &root, opts, next.clone());
+            let (entries, root, opts, next) = (entries, root, opts, next.clone());
             handles.push(scope.spawn(move || {
                 let mut mine = Vec::new();
                 loop {
@@ -231,6 +251,12 @@ pub fn audit_disk(index: &Path, opts: &AuditOpts) -> io::Result<AuditRun> {
                     let Some(looked) = audit_entry(root, &entries[at], opts) else {
                         break;
                     };
+                    // Said per file the audit finished looking at, which is what a bar is for.
+                    // A run cut short keeps fewer rows than this counts, because the assembly
+                    // stops at the first hole the workers left.
+                    if let Some(p) = opts.progress {
+                        p.add(1);
+                    }
                     mine.push((at, looked));
                 }
                 mine
@@ -267,26 +293,26 @@ pub fn audit_disk(index: &Path, opts: &AuditOpts) -> io::Result<AuditRun> {
         }
         let Some(row) = slots[at].take() else {
             // A worker gave up before this one, which is the only way a slot stays empty.
-            return Ok(AuditRun {
-                root,
+            return AuditRun {
+                root: root.to_path_buf(),
                 rows,
                 counts,
                 over_limit,
                 truncated: look < entries.len(),
                 cancelled: true,
-            });
+            };
         };
         counts.add(row.status);
         rows.push(row);
     }
-    Ok(AuditRun {
+    AuditRun {
         truncated: look < entries.len(),
-        cancelled: stopped,
+        cancelled: false,
         over_limit,
-        root,
+        root: root.to_path_buf(),
         rows,
         counts,
-    })
+    }
 }
 
 /// A row and the one flag about it that the run needs and the row has no place for: whether its
@@ -537,6 +563,7 @@ mod tests {
     fn opts(cancel: &CancelToken, max: u64) -> AuditOpts<'_> {
         AuditOpts {
             cancel,
+            progress: None,
             limit: 8,
             jobs: 2,
             max,
@@ -717,6 +744,46 @@ mod tests {
         assert_eq!(done.counts.ok, 6);
     }
 
+    /// The bar a caller draws is filled by this count, so it has to be the files the audit really
+    /// answered for: none when nothing was opened, all of them when the run was left alone.
+    #[test]
+    fn progress_counts_the_files_answered() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        for n in 0..24 {
+            put(&folder, &format!("f{n}.csv"), b"a,b\n1,2\n");
+        }
+        index(&folder, &at);
+
+        let cancel = CancelToken::new();
+        let p = Progress::new(24);
+        let read = AuditOpts {
+            progress: Some(&p),
+            ..opts(&cancel, 100)
+        };
+        let run = audit_disk(&at, &read).unwrap();
+        assert_eq!(p.done(), 24);
+        assert_eq!(p.done(), run.rows.len() as u64);
+
+        // Pre-cancelling proves the empty end of the range: nothing was looked at, so nothing is
+        // claimed for it. The middle of the range belongs to the window, where the cut lands while
+        // files are still being read.
+        let cut = CancelToken::new();
+        cut.cancel();
+        let quiet = Progress::new(24);
+        let stop = audit_disk(
+            &at,
+            &AuditOpts {
+                progress: Some(&quiet),
+                ..opts(&cut, 100)
+            },
+        )
+        .unwrap();
+        assert_eq!(quiet.done(), 0);
+        assert!(stop.cancelled && stop.rows.is_empty(), "{stop:?}");
+    }
+
     /// The dispatcher is the part a caller cannot see, so it is named here: a table by any of three
     /// extensions, a document, and one record per line, each reporting against its own checker.
     #[test]
@@ -765,5 +832,73 @@ mod tests {
         assert_eq!(two.findings, 2, "the count must survive the cut");
         assert_eq!(two.details.len(), 1, "{:?}", two.details);
         assert!(run.over_limit, "the cut was not recorded on the run");
+    }
+
+    fn entries(at: &Path) -> Vec<Entry> {
+        let mut manifest = Manifest::open(at).unwrap();
+        let mut held = Vec::new();
+        while let Some(entry) = manifest.next_entry().unwrap() {
+            held.push(entry);
+        }
+        held
+    }
+
+    /// The two scopes are one judgement. A window hands over the rows it is showing instead of
+    /// writing an index just to read it back, so every file in that list has to answer exactly as
+    /// the terminal answers about it; if it did not, the window would be offering a second opinion
+    /// rather than the same audit over fewer files.
+    #[test]
+    fn a_handed_list_of_entries_answers_like_the_same_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        put(&folder, "good.csv", b"a,b\n1,2\n");
+        put(&folder, "bad.csv", b"a,b\n1,\"2\"x\n");
+        put(&folder, "gone.csv", b"a,b\n1,2\n");
+        put(&folder, "stale.csv", b"a,b\n1,2\n");
+        put(&folder, "blob.bin", b"a,b\nc,d\0\0\x01");
+        put(&folder, "quiet.csv", b"a,b\n1,23\n");
+        index(&folder, &at);
+        fs::remove_file(folder.join("gone.csv")).unwrap();
+        put(&folder, "stale.csv", b"a,b,c\n1,2,3\n");
+        // Same length, so only the stamp the entry carries can tell that this file moved.
+        put(&folder, "quiet.csv", b"a,b\n9,87\n");
+
+        let whole = CancelToken::new();
+        let from_index = audit_disk(&at, &opts(&whole, 100)).unwrap();
+        let held = entries(&at);
+        assert_eq!(held.len(), 6);
+        let cancel = CancelToken::new();
+        let handed = audit_entries(&from_index.root, &held, &opts(&cancel, 100));
+        assert_eq!(handed.rows.len(), from_index.rows.len());
+        for (a, b) in handed.rows.iter().zip(&from_index.rows) {
+            assert_eq!(a.path, b.path);
+            assert_eq!(a.status, b.status, "{}", a.path);
+            assert_eq!(a.findings, b.findings, "{}", a.path);
+            assert_eq!(a.details, b.details, "{}", a.path);
+            assert_eq!(a.error, b.error, "{}", a.path);
+        }
+        assert_eq!(handed.counts, from_index.counts);
+        assert_eq!(handed.root, from_index.root);
+        assert!(!handed.cancelled && !handed.truncated && !handed.over_limit);
+        // A subset holds to the subset and to the order it was given, which is the choice a person
+        // made rather than the order the walk happened to return.
+        let pick = |name: &str| held.iter().find(|e| e.path == name).unwrap().clone();
+        let some = vec![pick("quiet.csv"), pick("bad.csv")];
+        let part = audit_entries(&from_index.root, &some, &opts(&cancel, 100));
+        let names: Vec<&str> = part.rows.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(names, ["quiet.csv", "bad.csv"]);
+        assert_eq!(
+            part.rows[0].status,
+            AuditStatus::Changed,
+            "the entry's stamp was not what it was measured against"
+        );
+        assert_eq!(
+            part.counts.changed, 1,
+            "the stamp the entry carried was not used"
+        );
+        assert_eq!(part.counts.findings, 1);
+        assert_eq!(part.counts.ok, 0, "{:?}", part.rows);
+        assert!(!part.truncated && !part.cancelled);
     }
 }

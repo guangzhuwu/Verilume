@@ -123,6 +123,7 @@ pub mod traces;
 pub mod update;
 pub mod welcome;
 pub mod window_place;
+pub mod workspace_audit;
 pub mod workspace_plan;
 pub mod workspace_window;
 

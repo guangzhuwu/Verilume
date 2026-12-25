@@ -69,6 +69,8 @@ pub enum TaskOutcome {
     Renamed(Box<super::rename_all::Renaming>),
     /// The rows a workspace manifest turned into, or the fresh manifest the window just wrote.
     Workspace(Box<super::workspace_window::Loaded>),
+    /// What an audit of the whole manifest, or of the chosen rows, came back with.
+    WorkspaceAudit(Box<super::workspace_audit::Audited>),
 }
 
 pub struct TempTable {
@@ -255,6 +257,7 @@ impl VerilumeApp {
             TaskOutcome::Folders(d) => self.on_folders_done(*d),
             TaskOutcome::Dupes(d) => self.on_dupes_done(*d),
             TaskOutcome::Workspace(l) => self.on_workspace_done(*l),
+            TaskOutcome::WorkspaceAudit(a) => self.on_audit_done(*a),
         }
     }
 

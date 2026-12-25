@@ -205,6 +205,7 @@ mod tests {
         "app" / "document.rs",
         "app" / "duplicates.rs",
         "app" / "workspace_window.rs",
+        "app" / "workspace_audit.rs",
         "app" / "workspace_plan.rs",
         "app" / "export.rs",
         "app" / "extras.rs",
@@ -463,6 +464,11 @@ mod tests {
         "Only in the second",
         "Folder against a file",
         "Could not be told",
+        // The two chips of the workspace audit that are not one of the library's status words
+        // (`workspace_audit::AuditFilter::label`). The status words themselves stay as the CLI
+        // prints them, because the same word is in the list, the report and the terminal.
+        "All",
+        "Problems",
     ];
 
     /// String literals in `span` (escapes resolved).

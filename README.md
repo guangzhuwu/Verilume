@@ -231,11 +231,11 @@ scriptable principles.
   `grep -r`, `replace -r`, `diff-dir`, `dupes`, `rename -r`, plus root-confined folder tools over MCP.
 - **Current boundary:** The manifest, its incremental refresh, the two comparisons, the parallel search,
   the stats command and the folder audit are the shipped CLI MVP of Workspace / Corpus mode. The GUI
-  workspace window now opens a manifest, lists its rows, refreshes it in place, compares it with a
-  second manifest, opens a row's file
-  on click, and opens, searches or replaces a chosen set of rows through a plan it shows first; a
-  batch audit workflow over the same manifest is
-  not implemented yet, and the GUI continues to edit single files and the folder sidebar as before.
+  workspace window opens a manifest, lists its rows, refreshes it in place, compares it with a
+  second manifest, opens a row's file on click, and opens, searches or replaces a chosen set of rows
+  through a plan it shows first. It also audits the whole manifest, or the chosen rows, on a worker,
+  grouped by the status word the command line prints; the GUI continues to edit single files and the
+  folder sidebar as before.
 
 ## The Verilume workbench
 
@@ -433,7 +433,8 @@ with `workspace search`, reports file count, bytes and extension breakdown with 
 every file the manifest names to say which cannot be trusted with `workspace audit`; existing
 batch tools cover duplicate detection, batch replace and batch rename. The GUI workspace window
 opens a manifest, lists and sorts its rows, refreshes it, diffs a second one and runs a chosen set
-of rows through a plan; the batch audit workflow over a manifest is not in the window yet.
+of rows through a plan, and audits the whole manifest, or the chosen rows, into a list grouped by
+the status word the command line prints for the same condition.
 
 **How is a repair auditable?** A patch targets records by key and leaves unrelated bytes alone. The
 ledger records previous values before each write; you can verify that corrections are present, revert

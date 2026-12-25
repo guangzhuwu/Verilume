@@ -14769,6 +14769,720 @@ r-2
                 }
             }),
         );
+        // The audit the window asks for. The judgement is the library's, which the command line
+        // runs too, so what is proved here is the window: that it holds the same numbers, leaves
+        // the clean files under the chip, opens the file a line names, and says so when it was cut
+        // short.
+        s(
+            "workspace audit: findings group by status and a click opens the line",
+            Box::new(|app, c| {
+                use crate::app::i18n::tr;
+                use crate::app::same_path;
+                use crate::app::workspace_audit::{
+                    audit_line, Audit, AuditFilter, AuditScope, AUDIT_MAX,
+                };
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{
+                    audit_disk, write_index, AuditOpts, AuditStatus, IndexOpts,
+                };
+
+                let root = c.file("wsaudit-kind");
+                let index = c.file("wsaudit-kind-index.jsonl");
+                let late = c.waited() > Duration::from_secs(40);
+                // Every way out leaves the window as it was found: the answer names files the next
+                // step has no business reading, and a busy window disables its own buttons.
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                    app.ws_win.audit = None;
+                    app.ws_win.busy = false;
+                    app.ws_win.task = None;
+                    app.ws_win.sel.clear();
+                    app.ws_win.rows.clear();
+                    app.ws_win.open = false;
+                    app.ws_win.loaded = false;
+                    app.ws_win.error = None;
+                    app.ws_win.manifest.clear();
+                };
+                // Which rows a chip leaves, read the way the list is drawn from them.
+                let left = |a: &mut Audit, f: AuditFilter| -> Vec<String> {
+                    a.filter = f;
+                    a.reveal_rows();
+                    a.shown
+                        .iter()
+                        .filter_map(|i| a.run.rows.get(*i as usize))
+                        .map(|r| r.path.clone())
+                        .collect()
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("good.csv"), "id,name\n1,x\n")?;
+                            std::fs::write(root.join("bad.csv"), "id,name\n2,\"y\"z\n")?;
+                            std::fs::write(root.join("gone.csv"), "id,name\n3,z\n")?;
+                            std::fs::write(root.join("stale.csv"), "id,name\n4,w\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        // The index holds the stamp the audit measures against, so what it is to
+                        // call gone or stale only becomes so after the walk.
+                        let moved = std::fs::remove_file(root.join("gone.csv")).and_then(|()| {
+                            std::fs::write(root.join("stale.csv"), "id,name,more\n4,w,5\n6,x,7\n")
+                        });
+                        if moved.is_err() {
+                            quit(app);
+                            return Step::Fail("could not move the fixture on".into());
+                        }
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        // A choice of nothing is refused rather than answered with everything,
+                        // which is the one way this window can be asked the wrong question by
+                        // accident.
+                        app.workspace_audit(AuditScope::Selection);
+                        let said = app.ws_win.error.clone().unwrap_or_default();
+                        if app.ws_win.busy
+                            || app.ws_win.task.is_some()
+                            || said != tr("Choose the files to audit first.")
+                        {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "an empty choice was answered with {said:?}"
+                            ));
+                        }
+                        app.ws_win.error = None;
+                        app.ws_win.open = true;
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                c.waiting("the manifest list to be read")
+                            };
+                        }
+                        if !app.ws_win.loaded {
+                            let said = app.ws_win.error.clone().unwrap_or_default();
+                            quit(app);
+                            return Step::Fail(format!("the reader stopped short: {said}"));
+                        }
+                        let bad = app.ws_win.rows.iter().position(|r| r.path == "bad.csv");
+                        let good = app.ws_win.rows.iter().position(|r| r.path == "good.csv");
+                        let (Some(bad), Some(good)) = (bad, good) else {
+                            quit(app);
+                            return Step::Fail("the chosen rows were not listed".into());
+                        };
+                        app.ws_win.sel = vec![bad, good];
+                        app.workspace_audit(AuditScope::Selection);
+                        if !app.ws_win.busy || app.ws_win.task.is_none() {
+                            let said = app.ws_win.error.clone().unwrap_or_default();
+                            quit(app);
+                            return Step::Fail(format!(
+                                "a choice of two was not asked for: {said}"
+                            ));
+                        }
+                        c.mark_now();
+                        c.mark = 2;
+                        c.waiting("the chosen files to be opened")
+                    }
+                    2 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the audit of the choice did not answer".into())
+                            } else {
+                                c.waiting("the audit of the choice to answer")
+                            };
+                        }
+                        let (scoped, named, paths) = match app.ws_win.audit.as_ref() {
+                            Some(a) => (
+                                a.scope == AuditScope::Selection,
+                                a.named,
+                                a.run
+                                    .rows
+                                    .iter()
+                                    .map(|r| r.path.clone())
+                                    .collect::<Vec<String>>(),
+                            ),
+                            None => {
+                                quit(app);
+                                return Step::Fail("the choice came back with no answer".into());
+                            }
+                        };
+                        // A choice is answered for the files it named and for nothing beside them.
+                        // The rows come back in the order the index lists them, so the claim is
+                        // about which files are there rather than the order they are held in.
+                        let mut got = paths.clone();
+                        got.sort();
+                        if !scoped || named != Some(2) || got != ["bad.csv", "good.csv"] {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the choice of two answered {paths:?} as {named:?}, scoped {scoped}"
+                            ));
+                        }
+                        app.ws_win.sel.clear();
+                        app.workspace_audit(AuditScope::Everything);
+                        c.mark_now();
+                        c.mark = 3;
+                        c.waiting("the whole workspace to be audited")
+                    }
+                    3 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the audit of the workspace did not answer".into())
+                            } else {
+                                c.waiting("the audit of the workspace to answer")
+                            };
+                        }
+                        let (counts, held, cancelled, attention, not_opened) =
+                            match app.ws_win.audit.as_ref() {
+                                Some(a) => (
+                                    a.run.counts.clone(),
+                                    a.run.rows.clone(),
+                                    a.run.cancelled,
+                                    a.attention(),
+                                    a.not_opened(),
+                                ),
+                                None => {
+                                    quit(app);
+                                    return Step::Fail(
+                                        "the workspace came back with no answer".into(),
+                                    );
+                                }
+                            };
+                        let rows = held.len();
+                        // One index, two callers. The window and the terminal are not allowed two
+                        // opinions about the same folder, so the numbers on screen are read against
+                        // the ones the same build prints in a terminal.
+                        let cancel = CancelToken::new();
+                        let opts = AuditOpts {
+                            max: AUDIT_MAX,
+                            ..AuditOpts::new(&cancel)
+                        };
+                        let lib = match audit_disk(&index, &opts) {
+                            Ok(lib) => lib,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(format!("the terminal read the index as {e}"));
+                            }
+                        };
+                        if lib.counts != counts
+                            || lib.rows.len() != rows
+                            || lib.cancelled != cancelled
+                            || cancelled
+                        {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the terminal reads {:?} over {} rows and the window reads \
+                                 {counts:?} over {rows}, cancelled {cancelled}",
+                                lib.counts,
+                                lib.rows.len()
+                            ));
+                        }
+                        let word = |want: &str| -> String {
+                            held.iter()
+                                .find(|r| r.path == want)
+                                .map(|r| r.status.word().to_string())
+                                .unwrap_or_default()
+                        };
+                        let four = (
+                            word("good.csv"),
+                            word("bad.csv"),
+                            word("gone.csv"),
+                            word("stale.csv"),
+                        );
+                        // The line a person reads leads with the word and ends with the first thing
+                        // the checker said, which is what makes a row worth clicking.
+                        let line = held
+                            .iter()
+                            .find(|r| r.path == "bad.csv")
+                            .map(audit_line)
+                            .unwrap_or_default();
+                        // The three marks below read the rows this answer holds, and the last one
+                        // opens a file named by them, so the fixture waits for `quit`.
+                        if !(four
+                            == (
+                                "ok".into(),
+                                "findings".into(),
+                                "missing".into(),
+                                "changed".into(),
+                            )
+                            && attention == 3
+                            && not_opened == Some(0)
+                            && line.contains("stray quote")
+                            && line.starts_with("findings")
+                            && line.contains("bad.csv"))
+                        {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the four read {four:?}, {attention} needing a look, \
+                                 {not_opened:?} not opened, the line was {line:?}"
+                            ));
+                        }
+                        c.mark = 4;
+                        // A next would end the step, and the chips are what the mark is for.
+                        Step::Wait
+                    }
+                    4 => {
+                        let rows = match app.ws_win.audit.as_ref() {
+                            Some(a) => a.run.rows.clone(),
+                            None => {
+                                quit(app);
+                                return Step::Fail("the workspace answer was not held".into());
+                            }
+                        };
+                        let Some(a) = app.ws_win.audit.as_mut() else {
+                            quit(app);
+                            return Step::Fail("the workspace answer was not held".into());
+                        };
+                        // The chips divide the run: what "Problems" leaves is exactly the rows that
+                        // are not clean, and each narrower chip names one status.
+                        let problems = left(a, AuditFilter::Problems);
+                        let clean_left = a
+                            .shown
+                            .iter()
+                            .filter_map(|i| rows.get(*i as usize))
+                            .any(|r| r.status == AuditStatus::Ok);
+                        let findings = left(a, AuditFilter::Findings);
+                        let missing = left(a, AuditFilter::Missing);
+                        let changed = left(a, AuditFilter::Changed);
+                        let skipped = left(a, AuditFilter::Skipped);
+                        let all = left(a, AuditFilter::All);
+                        let attention = a.attention() as usize;
+                        let wrong = ["bad.csv", "gone.csv", "stale.csv"];
+                        let same = |got: &[String], want: [&str; 3]| {
+                            let mut g = got.to_vec();
+                            g.sort();
+                            g == want
+                        };
+                        if clean_left
+                            || !same(&problems, wrong)
+                            || problems.len() != attention
+                            || findings != ["bad.csv"]
+                            || missing != ["gone.csv"]
+                            || changed != ["stale.csv"]
+                            || !skipped.is_empty()
+                            || all.len() != 4
+                        {
+                            let summary = format!(
+                                "problems {problems:?}, findings {findings:?}, \
+                                 missing {missing:?}, changed {changed:?}, skipped {skipped:?}, \
+                                 all {}",
+                                all.len()
+                            );
+                            quit(app);
+                            return Step::Fail(format!(
+                                "{summary}, {attention} needing a look, clean left: {clean_left}"
+                            ));
+                        }
+                        // The chip left standing is the one a person is looking through, so the
+                        // narrowest useful group is set last and the mark below clicks within it.
+                        a.filter = AuditFilter::Problems;
+                        a.reveal_rows();
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    5 => {
+                        // The chip is left on Problems, which is where a person is when they click.
+                        let Some(at) = app.ws_win.audit.as_ref().and_then(|a| {
+                            a.shown.iter().copied().find(|i| {
+                                a.run
+                                    .rows
+                                    .get(*i as usize)
+                                    .is_some_and(|r| r.path == "bad.csv")
+                            })
+                        }) else {
+                            quit(app);
+                            return Step::Fail("the wrong file was not left under the chip".into());
+                        };
+                        let want = root.join("bad.csv");
+                        app.open_audit_file(at as usize);
+                        let active = app.active;
+                        let got = app
+                            .docs
+                            .get(active)
+                            .and_then(|d| d.path.clone())
+                            .unwrap_or_default();
+                        let id = app.docs.get(active).map(|d| d.id);
+                        let hit = same_path(&got, &want) && got.is_absolute();
+                        quit(app);
+                        if let Some(id) = id {
+                            app.close_tab(id, true);
+                        }
+                        check(hit, format!("the line opened {got:?}, want {want:?}"))
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        // How many times the audit below was asked for before one was caught with files still to
+        // read. A run that finishes first says nothing about a part, so it is not accepted as an
+        // answer.
+        let mut tries = 0u32;
+        s(
+            "workspace audit: cancel mid-run keeps finished rows and says cancelled",
+            Box::new(move |app, c| {
+                use crate::app::i18n::tr;
+                use crate::app::workspace_audit::{audit_json, audit_markdown, AuditScope};
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+
+                /// Enough files that the reading has a middle for the cancel to be caught in, each
+                /// with enough lines that one file is not read in the time it takes to ask again.
+                const WIDE: usize = 900;
+                let root = c.file("wsaudit-cut");
+                let index = c.file("wsaudit-cut-index.jsonl");
+                let late = c.waited() > Duration::from_secs(90);
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                    app.ws_win.audit = None;
+                    app.ws_win.busy = false;
+                    app.ws_win.task = None;
+                    app.ws_win.sel.clear();
+                    app.ws_win.rows.clear();
+                    app.ws_win.open = false;
+                    app.ws_win.loaded = false;
+                    app.ws_win.error = None;
+                    app.ws_win.manifest.clear();
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            for n in 0..WIDE {
+                                let mut body = String::from("id,name\n");
+                                for r in 0..24 {
+                                    body.push_str(&format!("{n},{r}\n"));
+                                }
+                                std::fs::write(root.join(format!("f{n:04}.csv")), body)?;
+                            }
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the wide fixture".into());
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.workspace_audit(AuditScope::Everything);
+                        if !app.ws_win.busy || app.ws_win.task.is_none() {
+                            let said = app.ws_win.error.clone().unwrap_or_default();
+                            quit(app);
+                            return Step::Fail(format!("the workspace was not asked for: {said}"));
+                        }
+                        c.mark_now();
+                        c.mark = 1;
+                        c.waiting("the audit to begin reading files")
+                    }
+                    1 => {
+                        // A run that answered every file before the cancel reached it proves
+                        // nothing about a part, so it is asked for again rather than passed off.
+                        if !app.ws_win.busy {
+                            if tries >= 6 {
+                                quit(app);
+                                return Step::Fail(format!(
+                                    "none of the {} runs was caught with files left to read",
+                                    tries + 1
+                                ));
+                            }
+                            tries += 1;
+                            app.workspace_audit(AuditScope::Everything);
+                            c.mark_now();
+                            return c.waiting("an audit slow enough to cut");
+                        }
+                        let id = match app.ws_win.task {
+                            Some(id) => id,
+                            None => {
+                                quit(app);
+                                return Step::Fail(
+                                    "a run left the window busy with no task".into(),
+                                );
+                            }
+                        };
+                        let Some(task) = app.tasks.iter().find(|t| t.id == id) else {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "run {id} was not in the status bar to cancel"
+                            ));
+                        };
+                        if task.label != tr("Audit workspace") {
+                            let said = task.label.clone();
+                            quit(app);
+                            return Step::Fail(format!("the status bar calls it {said:?}"));
+                        }
+                        // Nothing is cut until the run has answered for a file, which is the
+                        // difference between a cancelled audit and one that never began.
+                        if task.progress.done() == 0 {
+                            return if c.over(Duration::from_secs(30)) {
+                                quit(app);
+                                Step::Fail(format!("a run of {WIDE} files settled none in 30 s"))
+                            } else {
+                                c.waiting("the first file to be answered")
+                            };
+                        }
+                        let settled = task.progress.done();
+                        let total = task.progress.total();
+                        task.cancel.cancel();
+                        c.mark_now();
+                        c.mark = 2;
+                        c.log.push(format!(
+                            "about step audit cut: the run had settled {settled} of {total}"
+                        ));
+                        c.waiting("the cut run to give the window back")
+                    }
+                    2 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the cut run did not give the window back".into())
+                            } else {
+                                c.waiting("the cut run to give the window back")
+                            };
+                        }
+                        let (cancelled, kept, named) = match app.ws_win.audit.as_ref() {
+                            Some(a) => (a.run.cancelled, a.run.rows.len(), a.named),
+                            None => {
+                                quit(app);
+                                return Step::Fail("a cut run left no answer to read".into());
+                            }
+                        };
+                        if !cancelled {
+                            // Every file was read in the time the cancel took to land. The claim
+                            // this step makes is about a part, so the run is cut again rather than
+                            // graded on an answer that was never short.
+                            if tries >= 6 {
+                                quit(app);
+                                return Step::Fail(format!(
+                                    "{tries} cancels all landed after the last file was read"
+                                ));
+                            }
+                            tries += 1;
+                            app.workspace_audit(AuditScope::Everything);
+                            c.mark_now();
+                            return c.waiting("an audit slow enough to cut");
+                        }
+                        let (md, js) = match app.ws_win.audit.as_ref() {
+                            Some(a) => (
+                                audit_markdown(&a.run, a.scope, a.named),
+                                audit_json(&a.run, a.scope, a.named),
+                            ),
+                            None => {
+                                quit(app);
+                                return Step::Fail("a cut run left no answer to read".into());
+                            }
+                        };
+                        let left = named.map(|n| n.saturating_sub(kept as u64)).unwrap_or(0);
+                        // The rows kept are the files answered, and they are fewer than the index
+                        // named. Both reports say the run was cut; neither is allowed to read as
+                        // though the files it never opened had passed.
+                        let says = md.contains("The audit stopped before it finished.")
+                            && js.contains("\"cancelled\":true");
+                        quit(app);
+                        check(
+                            kept > 0 && kept < WIDE && says && left > 0,
+                            format!(
+                                "kept {kept} of {WIDE} files, {left} not opened, the reports said \
+                                 so: {says}"
+                            ),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
+            "workspace audit: an unreadable file shows its error text, not a blank cell",
+            Box::new(|app, c| {
+                use crate::app::workspace_audit::{
+                    audit_line, audit_markdown, AuditFilter, AuditScope,
+                };
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+
+                let root = c.file("wsaudit-locked");
+                let index = c.file("wsaudit-locked-index.jsonl");
+                let late = c.waited() > Duration::from_secs(40);
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                    app.ws_win.audit = None;
+                    app.ws_win.busy = false;
+                    app.ws_win.task = None;
+                    app.ws_win.sel.clear();
+                    app.ws_win.rows.clear();
+                    app.ws_win.open = false;
+                    app.ws_win.loaded = false;
+                    app.ws_win.error = None;
+                    app.ws_win.manifest.clear();
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("good.csv"), "id,name\n1,x\n")?;
+                            std::fs::write(root.join("loop.csv"), "id,name\n2,y\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        // Two names chasing each other: the file the index remembers is there and
+                        // cannot be had, which no amount of permission fiddling shows as reliably,
+                        // and a link is the one call every unix has. The name is taken away first,
+                        // because a link is not laid over a file that is still there.
+                        #[cfg(unix)]
+                        let looped = std::fs::remove_file(root.join("loop.csv"))
+                            .and_then(|()| {
+                                std::os::unix::fs::symlink("loop2.csv", root.join("loop.csv"))
+                            })
+                            .and_then(|()| {
+                                std::os::unix::fs::symlink("loop.csv", root.join("loop2.csv"))
+                            })
+                            .is_ok();
+                        #[cfg(not(unix))]
+                        let looped = false;
+                        if !looped {
+                            quit(app);
+                            return Step::Skip(
+                                "only a unix folder makes a name that chases its own tail".into(),
+                            );
+                        }
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.workspace_audit(AuditScope::Everything);
+                        c.mark_now();
+                        c.mark = 1;
+                        c.waiting("the unreadable name to be answered")
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the audit did not answer".into())
+                            } else {
+                                c.waiting("the audit to answer")
+                            };
+                        }
+                        let row = match app
+                            .ws_win
+                            .audit
+                            .as_ref()
+                            .and_then(|a| a.run.rows.iter().find(|r| r.path == "loop.csv"))
+                        {
+                            Some(row) => row.clone(),
+                            None => {
+                                quit(app);
+                                return Step::Fail(
+                                    "the name that could not be read was not listed".into(),
+                                );
+                            }
+                        };
+                        let md = match app.ws_win.audit.as_ref() {
+                            Some(a) => audit_markdown(&a.run, a.scope, a.named),
+                            None => {
+                                quit(app);
+                                return Step::Fail("no answer was held".into());
+                            }
+                        };
+                        // The chip named for the status leaves exactly the name that could not be
+                        // read, which is how a person finds it in a folder of thousands.
+                        let marked = match app.ws_win.audit.as_mut() {
+                            Some(a) => {
+                                a.filter = AuditFilter::Unreadable;
+                                a.reveal_rows();
+                                a.shown
+                                    .iter()
+                                    .filter_map(|i| a.run.rows.get(*i as usize))
+                                    .map(|r| r.path.clone())
+                                    .collect::<Vec<String>>()
+                            }
+                            None => {
+                                quit(app);
+                                return Step::Fail("no answer was held".into());
+                            }
+                        };
+                        let why = row.error.clone().unwrap_or_default();
+                        let status = row.status.word().to_string();
+                        // The line and the report both carry what the folder said. A cell left
+                        // blank here reads as a file that was fine but quiet, which sends a person
+                        // to the wrong place: the file is there and it is not available.
+                        let line = audit_line(&row);
+                        // The row table, not the count table above it, is where the words go.
+                        let said = md
+                            .lines()
+                            .find(|l| l.starts_with("| unreadable |") && l.contains("| loop.csv |"))
+                            .map(|l| l.rsplit('|').nth(1).unwrap_or_default().trim().to_string())
+                            .unwrap_or_default();
+                        quit(app);
+                        check(
+                            status == "unreadable"
+                                && row.findings == 0
+                                && row.details.is_empty()
+                                && !why.is_empty()
+                                && why.contains("loop.csv")
+                                && line.contains(&why)
+                                && line.contains("loop.csv")
+                                && said == why
+                                && marked == ["loop.csv"],
+                            format!(
+                                "the row read {status} as {why:?}, the line was {line:?}, the \
+                                 report cell was {said:?}, the chip left {marked:?}"
+                            ),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
         s(
             "rename files: one rule over the chosen names, with the order the run takes",
             Box::new(|app, c| {

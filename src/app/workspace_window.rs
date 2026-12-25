@@ -25,6 +25,7 @@ use super::folder_tree::How;
 use super::i18n::{tr, trf};
 use super::native_dialog;
 use super::tasks::TaskOutcome;
+use super::workspace_audit::AuditScope;
 use super::workspace_plan::Pending;
 use super::VerilumeApp;
 
@@ -104,6 +105,9 @@ pub(crate) struct WorkspaceUi {
     pub anchor: Option<usize>,
     /// A plan shown to the person and waiting for Apply or Discard. Nothing happens before it.
     pub plan: Option<Pending>,
+    /// The last audit's answer, with the filter it is being read under. Cleared whenever the list
+    /// it describes is replaced, because its rows name files the window no longer shows.
+    pub audit: Option<super::workspace_audit::Audit>,
 }
 
 impl VerilumeApp {
@@ -229,7 +233,7 @@ impl VerilumeApp {
     /// The manifest named in the field, or the reason the window cannot act on it. Refresh and Diff
     /// both read it before they spawn, so a blank name and a file that went missing share one
     /// message and one reset here rather than repeating it in each action.
-    fn workspace_manifest_path(&mut self) -> Option<PathBuf> {
+    pub(crate) fn workspace_manifest_path(&mut self) -> Option<PathBuf> {
         let path = PathBuf::from(self.ws_win.manifest.trim());
         if path.as_os_str().is_empty() {
             self.ws_win.error = Some(tr("Name a manifest first.").into());
@@ -392,6 +396,7 @@ impl VerilumeApp {
         self.ws_win.sel.clear();
         self.ws_win.anchor = None;
         self.ws_win.plan = None;
+        self.ws_win.audit = None;
     }
 
     pub(super) fn workspace_window(&mut self, ctx: &egui::Context) {
@@ -408,6 +413,8 @@ impl VerilumeApp {
         let mut plan = false;
         let mut seek = false;
         let mut write = false;
+        let mut audit_sel = false;
+        let mut audit_all = false;
         let mut pick: Option<(usize, How)> = None;
         let font = FontId::monospace(self.settings.font_size.min(14.0));
         egui::Window::new(tr("Workspace / Corpus"))
@@ -520,6 +527,35 @@ impl VerilumeApp {
                         ui.spinner();
                         ui.label(tr("Reading the manifest…"));
                     }
+                    // Audits are asked for in the same breath as the plans, because the question
+                    // "what is wrong in these files" is what a person asks after choosing them.
+                    if ui
+                        .add_enabled(
+                            idle && !self.ws_win.sel.is_empty(),
+                            egui::Button::new(tr("Audit selection")),
+                        )
+                        .on_hover_text(tr(
+                            "Open each chosen file and report what is wrong in it, without \
+                             changing anything.",
+                        ))
+                        .clicked()
+                    {
+                        audit_sel = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            idle && !self.ws_win.manifest.trim().is_empty(),
+                            egui::Button::new(tr("Audit workspace")),
+                        )
+                        .on_hover_text(trf(
+                            "Open the files this manifest names, up to {n}, and report what is \
+                             wrong in each one.",
+                            &[("n", &fmt_count(super::workspace_audit::AUDIT_MAX))],
+                        ))
+                        .clicked()
+                    {
+                        audit_all = true;
+                    }
                     if self.ws_win.offer_index && ui.button(tr("Index a folder…")).clicked() {
                         index = true;
                     }
@@ -546,6 +582,9 @@ impl VerilumeApp {
                     ui.weak(note);
                 }
                 self.workspace_plan_block(ui);
+                // The audit comes before the list because it is the shorter answer: a person who
+                // asked what is wrong reads that first, then scrolls for the files themselves.
+                self.workspace_audit_block(ui, &font);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -594,6 +633,12 @@ impl VerilumeApp {
         }
         if write {
             self.plan_workspace_replace();
+        }
+        if audit_sel {
+            self.workspace_audit(AuditScope::Selection);
+        }
+        if audit_all {
+            self.workspace_audit(AuditScope::Everything);
         }
         if let Some((i, how)) = pick {
             self.choose_workspace_row(i, how);
