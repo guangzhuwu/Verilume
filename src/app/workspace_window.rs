@@ -414,6 +414,7 @@ impl VerilumeApp {
         let mut seek = false;
         let mut write = false;
         let mut rename = false;
+        let mut dupes_sel = false;
         let mut audit_sel = false;
         let mut audit_all = false;
         let mut pick: Option<(usize, How)> = None;
@@ -446,7 +447,7 @@ impl VerilumeApp {
                         ui.end_row();
                     });
                 ui.add_space(4.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let idle = !self.ws_win.busy;
                     if ui
                         .add_enabled(
@@ -532,6 +533,19 @@ impl VerilumeApp {
                         .clicked()
                     {
                         rename = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            idle && !self.ws_win.sel.is_empty(),
+                            egui::Button::new(tr("Find duplicates in selection")),
+                        )
+                        .on_hover_text(tr(
+                            "Show which chosen files hold the same bytes, without changing any of \
+                             them.",
+                        ))
+                        .clicked()
+                    {
+                        dupes_sel = true;
                     }
                     if self.ws_win.busy {
                         if ui.button(tr("Cancel")).clicked() {
@@ -649,6 +663,9 @@ impl VerilumeApp {
         }
         if rename {
             self.plan_workspace_rename();
+        }
+        if dupes_sel {
+            self.plan_workspace_duplicates();
         }
         if audit_sel {
             self.workspace_audit(AuditScope::Selection);

@@ -15,7 +15,7 @@
 //! cannot say which bytes a name stands on, every name is taken as its own, which is the answer that
 //! overstates the waste rather than the one that hides it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::hash::{DefaultHasher, Hasher};
 use std::io::{self, Read};
@@ -174,6 +174,30 @@ pub fn find(
     Ok(run.out)
 }
 
+/// Compares only the files in `paths`, with `root` as the folder their relative names are shown
+/// against. The list is the whole scope: hidden names and name masks describe a walk and are not
+/// applied again here, while `min_size` still leaves out files too small to be worth a group.
+pub fn find_list(
+    root: &Path,
+    paths: &[PathBuf],
+    opts: &Opts,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+) -> io::Result<Report> {
+    let mut run = Run {
+        root,
+        opts,
+        cancel,
+        progress,
+        out: Report::default(),
+        stopped: false,
+        files: Vec::new(),
+    };
+    run.list(paths);
+    run.settle();
+    Ok(run.out)
+}
+
 struct Run<'a> {
     /// The folder that was asked about: every name the walk kept is relative to it, so this is what a
     /// later phase adds it back to before it can open the file.
@@ -268,6 +292,57 @@ impl Run<'_> {
                 }
             }
             level = next;
+        }
+    }
+
+    /// The given files, in the order they were handed over: no folder is walked and the walk's
+    /// hidden and name filters are not applied a second time to a list already chosen.
+    fn list(&mut self, paths: &[PathBuf]) {
+        let mut seen: HashSet<&PathBuf> = HashSet::new();
+        for path in paths {
+            if !seen.insert(path) {
+                continue;
+            }
+            if self.cancel.is_cancelled() {
+                self.stop(true);
+                return;
+            }
+            let rel = match path.strip_prefix(self.root) {
+                Ok(r) if r.as_os_str().is_empty() => PathBuf::from("."),
+                Ok(r) => r.to_path_buf(),
+                Err(_) => path.clone(),
+            };
+            let Ok(md) = std::fs::metadata(path) else {
+                self.out
+                    .errors
+                    .push((rel, io::Error::last_os_error().to_string()));
+                continue;
+            };
+            if !md.is_file() {
+                self.out
+                    .errors
+                    .push((rel, format!("{} is not a file", path.display())));
+                continue;
+            }
+            self.out.files += 1;
+            self.out.bytes += md.len();
+            if let Some(p) = self.progress {
+                p.add(1);
+            }
+            if md.len() < self.opts.min_size {
+                self.out.skipped += 1;
+                continue;
+            }
+            if self.files.len() as u64 >= MAX_FILES {
+                self.out.capped = true;
+                self.stopped = true;
+                return;
+            }
+            self.files.push(Found {
+                rel,
+                size: md.len(),
+                id: identity(&md),
+            });
         }
     }
 
@@ -848,5 +923,71 @@ mod tests {
         assert_eq!(r.groups.len(), 1);
         let g = &r.groups[0];
         assert_eq!((g.files.len(), g.unique(), g.wasted()), (2, 1, 0));
+    }
+
+    #[test]
+    fn an_explicit_list_compares_only_the_files_it_was_given() {
+        let d = tempfile::tempdir().unwrap();
+        let a = touch(d.path(), "a.log", b"same bytes\n");
+        let b = touch(d.path(), "sub/b.log", b"same bytes\n");
+        touch(d.path(), "c.log", b"same bytes\n");
+        let s1 = touch(d.path(), "small1.log", b"x");
+        let s2 = touch(d.path(), "small2.log", b"x");
+        let c = CancelToken::new();
+        let opts = Opts {
+            min_size: 2,
+            hidden: false,
+            patterns: Vec::new(),
+        };
+        let r = find_list(d.path(), &[a, b, s1, s2], &opts, &c, None).unwrap();
+        assert_eq!(r.groups.len(), 1, "{:?}", first(&r));
+        let names: Vec<String> = r.groups[0]
+            .files
+            .iter()
+            .map(|f| f.rel.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["a.log", "sub/b.log"]);
+        assert_eq!((r.files, r.skipped, r.dupes), (4, 2, 1));
+        assert!(r
+            .groups
+            .iter()
+            .flat_map(|g| &g.files)
+            .all(|f| f.rel != Path::new("c.log")));
+    }
+
+    #[test]
+    fn an_explicit_list_does_not_apply_the_walk_filters_again() {
+        let d = tempfile::tempdir().unwrap();
+        let a = touch(d.path(), ".a.log", b"hidden copy\n");
+        let b = touch(d.path(), "b.log", b"hidden copy\n");
+        let c = CancelToken::new();
+        let opts = Opts {
+            min_size: 1,
+            hidden: false,
+            patterns: vec!["*.txt".into()],
+        };
+        let r = find_list(d.path(), &[a, b], &opts, &c, None).unwrap();
+        assert_eq!(r.groups.len(), 1);
+        assert_eq!(r.files, 2);
+    }
+
+    #[test]
+    fn an_explicit_list_says_which_entries_could_not_be_used() {
+        let d = tempfile::tempdir().unwrap();
+        let good = touch(d.path(), "a.log", b"copy\n");
+        let missing = d.path().join("gone.log");
+        let c = CancelToken::new();
+        let r = find_list(
+            d.path(),
+            &[good, missing, d.path().to_path_buf()],
+            &Opts::default(),
+            &c,
+            None,
+        )
+        .unwrap();
+        assert_eq!(r.files, 1);
+        assert_eq!(r.errors.len(), 2, "{:?}", r.errors);
+        assert!(r.errors.iter().any(|(p, _)| p == Path::new("gone.log")));
+        assert!(r.errors.iter().any(|(p, _)| p == Path::new(".")));
     }
 }

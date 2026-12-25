@@ -2626,4 +2626,12 @@ pub static ZH: &[(&str, &str)] = &[
     ("Show what renaming would reach, then set the rule in Rename files.", "显示重命名会涉及哪些文件，再在「重命名文件」中设置规则。"),
     ("Plan: rename {n} files.", "计划：重命名 {n} 个文件。"),
     ("Apply opens Rename files with these files already chosen. It shows every new name and writes nothing until you say Rename.", "「应用」会打开「重命名文件」并已选好这些文件；它会显示每个新名称，在你确认重命名之前不写入任何内容。"),
+    ("Find duplicates in selection", "查找所选中的重复文件"),
+    ("Show which chosen files hold the same bytes, without changing any of them.", "显示所选文件中哪些包含相同的字节，不修改任何内容。"),
+    ("Plan: find duplicates among {n} files.", "计划：在 {n} 个文件中查找重复项。"),
+    ("Apply opens Find duplicate files with these files already chosen. It compares their bytes and writes nothing.", "「应用」会打开「查找重复文件」并已选好这些文件；它会比较这些文件的字节，不写入任何内容。"),
+    ("Press Find. Nothing is written: the list is the answer.", "按查找。不会写入任何内容：列表就是结果。"),
+    ("{files} files chosen, {bytes} of them; {read} of them read, {cost} of bytes.", "已选 {files} 个文件，共 {bytes}；读取了其中 {read} 个，{cost} 字节。"),
+    ("Only the {n} files chosen in the workspace window are compared.", "仅比较工作区窗口中所选的 {n} 个文件。"),
+    ("Compare a folder instead", "改为比较文件夹"),
 ];

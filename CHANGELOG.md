@@ -49,6 +49,12 @@ Current release notes and downloads live in
   only when **Apply** is pressed, where the rule is shown as a row per file with any refused row
   named before the batch writes. The batch runs on the rename window's own worker, so a stop leaves
   the names already written and **Undo the last rename** brings the whole batch back.
+- **A duplicate check planned from the workspace choice**: **Find duplicates in selection** in the
+  Workspace window builds a plan for the chosen rows and hands exactly those files to Find duplicate
+  files only when **Apply** is pressed. The panel compares the chosen files by their bytes and says
+  what repeats, without walking a folder or asking the hidden and name filters twice; a chosen file
+  that went missing is named rather than counted as read, and a late answer for a scope already
+  replaced is dropped. Nothing is written, and the existing folder scope remains one button away.
 - **Japanese and Korean files open as themselves**: Shift-JIS and EUC-KR joined the encodings a file
   can be read as, and a log in either is now sniffed from its own bytes instead of landing in a
   Western code page, where every third character is a mark. The two pages trail with bytes the reader

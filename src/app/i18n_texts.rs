@@ -3008,4 +3008,13 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Show what renaming would reach, then set the rule in Rename files.", "Показать, какие файлы затронет переименование, затем задать правило в «Переименовать файлы».", "Qayta nomlash qaysi fayllarga tegishini ko'rsatadi, so'ng qoidani Fayllarni qayta nomlash oynasida belgilaysiz."],
     ["Plan: rename {n} files.", "План: переименовать {n} файлов.", "Reja: {n} faylni qayta nomlash."],
     ["Apply opens Rename files with these files already chosen. It shows every new name and writes nothing until you say Rename.", "«Применить» откроет «Переименовать файлы» с уже выбранными файлами. Оно показывает каждое новое имя и ничего не пишет, пока вы не скажете «Переименовать».", "Qo'llash Fayllarni qayta nomlash oynasini bu fayllar tanlangan holda ochadi. Har bir yangi nomni ko'rsatadi va siz Qayta nomlash demagingizgacha hech narsa yozmaydi."],
+    // Duplicates over the workspace choice: the same plan, handed to Find duplicate files.
+    ["Find duplicates in selection", "Найти дубликаты в выделении", "Tanlovdagi dublikatlarni qidirish"],
+    ["Show which chosen files hold the same bytes, without changing any of them.", "Показать, какие выбранные файлы содержат одинаковые байты, ничего не изменяя.", "Tanlangan fayllardan qaysilari bir xil baytlarni saqlashini, hech narsani o'zgartirmasdan ko'rsatish."],
+    ["Plan: find duplicates among {n} files.", "План: найти дубликаты среди {n} файлов.", "Reja: {n} fayl orasidan dublikatlarni qidirish."],
+    ["Apply opens Find duplicate files with these files already chosen. It compares their bytes and writes nothing.", "«Применить» откроет «Поиск дубликатов файлов» с уже выбранными файлами. Оно сравнивает их байты и ничего не записывает.", "«Qo'llash» Fayl dublikatlarini qidirish oynasini bu fayllar tanlangan holda ochadi. U baytlarini solishtiradi va hech narsa yozmaydi."],
+    ["Press Find. Nothing is written: the list is the answer.", "Нажмите «Найти». Ничего не записывается: список и есть ответ.", "Qidirish'ni bosing. Hech narsa yozilmaydi: javob — ro'yxatning o'zi."],
+    ["{files} files chosen, {bytes} of them; {read} of them read, {cost} of bytes.", "Выбрано файлов: {files}, всего {bytes}; прочитано {read} из них, {cost} байт.", "{files} fayl tanlandi, jami {bytes}; ulardan {read} tasi o'qildi, {cost} bayt."],
+    ["Only the {n} files chosen in the workspace window are compared.", "Сравниваются только {n} файлов, выбранных в окне рабочей папки.", "Faqat ish papkasi oynasida tanlangan {n} fayl solishtiriladi."],
+    ["Compare a folder instead", "Вместо этого сравнить папку", "Buning o'rniga papkani solishtirish"],
 ];

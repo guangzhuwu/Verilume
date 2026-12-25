@@ -31,6 +31,8 @@ const SHOWN_NAMES: usize = 200;
 pub struct Done {
     pub dir: PathBuf,
     pub rep: Report,
+    /// Which run produced this answer, so an answer for a scope already replaced is dropped.
+    token: u64,
 }
 
 /// What a row asks for.
@@ -53,15 +55,25 @@ pub struct DupesUi {
     pub min: String,
     /// Walk into `.git` and the rest.
     pub hidden: bool,
+    /// Files chosen outside this window, which become the whole scope of the next run. The
+    /// workspace plan hands a selection here, so the comparison covers exactly the rows the
+    /// preview listed rather than walking their folder again.
+    pub only: Vec<PathBuf>,
     pub task: Option<u64>,
     pub busy: bool,
     pub note: String,
     pub done: Option<Done>,
-    focus: bool,
+    pub(crate) focus: bool,
+    /// Bumped whenever the scope changes or a new run starts, so a late answer for an old scope
+    /// cannot replace the list that is on screen now.
+    generation: u64,
 }
 
 impl VerilumeApp {
     pub(crate) fn open_duplicates(&mut self) {
+        if !self.dupes.only.is_empty() {
+            self.drop_duplicate_choice();
+        }
         self.dupes.open = true;
         self.dupes.focus = true;
         if self.dupes.dir.is_empty() {
@@ -79,24 +91,83 @@ impl VerilumeApp {
         }
     }
 
+    /// Opens the duplicate window on the files a workspace plan listed, with their folder as the
+    /// display root. Nothing is compared yet: Find in the window asks for that, and the list stays
+    /// the answer.
+    pub(crate) fn open_duplicates_for(&mut self, paths: Vec<PathBuf>) {
+        self.forget_dupes_run();
+        let dir = self
+            .ws_win
+            .root
+            .clone()
+            .or_else(|| {
+                paths
+                    .first()
+                    .and_then(|p| p.parent().map(Path::to_path_buf))
+            })
+            .unwrap_or_default();
+        self.dupes.dir = display_path(&dir);
+        self.dupes.only = paths;
+        self.dupes.done = None;
+        self.dupes.note.clear();
+        self.dupes.open = true;
+        self.dupes.focus = true;
+    }
+
+    /// Gives up the files handed over from outside and the answer taken from them. The next Find
+    /// searches the folder field instead.
+    pub(crate) fn drop_duplicate_choice(&mut self) {
+        self.forget_dupes_run();
+        self.dupes.only.clear();
+        self.dupes.done = None;
+        self.dupes.note.clear();
+    }
+
+    /// Stops waiting on a run whose scope is being replaced. The worker is cancelled and its answer
+    /// is ignored by generation, so a late result cannot land under the new scope.
+    fn forget_dupes_run(&mut self) {
+        if let Some(id) = self.dupes.task.take() {
+            if let Some(t) = self.tasks.iter().find(|t| t.id == id) {
+                t.cancel.cancel();
+            }
+        }
+        self.dupes.busy = false;
+        self.dupes.generation = self.dupes.generation.wrapping_add(1);
+    }
+
     /// Walks the folder on a worker. A file is read once its size has repeated and its front page has
     /// agreed, so the run costs the copies rather than the folder.
     pub(crate) fn start_duplicates(&mut self) {
         if self.dupes.busy {
             return;
         }
-        let dir = PathBuf::from(self.dupes.dir.trim());
-        if dir.as_os_str().is_empty() {
-            self.error = Some(tr("Name a folder first.").into());
-            return;
-        }
-        if !dir.is_dir() {
-            self.error = Some(trf(
-                "“{dir}” is not a folder.",
-                &[("dir", &display_path(&dir))],
-            ));
-            return;
-        }
+        let only = self.dupes.only.clone();
+        let dir = if only.is_empty() {
+            let dir = PathBuf::from(self.dupes.dir.trim());
+            if dir.as_os_str().is_empty() {
+                self.error = Some(tr("Name a folder first.").into());
+                return;
+            }
+            if !dir.is_dir() {
+                self.error = Some(trf(
+                    "“{dir}” is not a folder.",
+                    &[("dir", &display_path(&dir))],
+                ));
+                return;
+            }
+            dir
+        } else {
+            let field = PathBuf::from(self.dupes.dir.trim());
+            if field.is_dir() {
+                field
+            } else {
+                self.ws_win
+                    .root
+                    .clone()
+                    .or_else(|| only.first().and_then(|p| p.parent().map(Path::to_path_buf)))
+                    .unwrap_or_default()
+            }
+        };
         let min_size = match self.dupes.min.trim() {
             "" => 1,
             t => {
@@ -119,20 +190,34 @@ impl VerilumeApp {
         self.dupes.done = None;
         self.dupes.note = String::new();
         self.dupes.busy = true;
+        self.dupes.generation = self.dupes.generation.wrapping_add(1);
+        let token = self.dupes.generation;
         let ask = dir.clone();
+        let list = only;
         self.dupes.task = Some(self.spawn_task(
             tr("Find duplicate files").into(),
-            move |progress, cancel| match duplicates::find(&ask, &opts, cancel, Some(progress)) {
-                Ok(rep) => TaskOutcome::Dupes(Box::new(Done {
-                    dir: ask.clone(),
-                    rep,
-                })),
-                Err(e) => TaskOutcome::Failed(super::friendly_io(&e, &ask)),
+            move |progress, cancel| {
+                let found = if list.is_empty() {
+                    duplicates::find(&ask, &opts, cancel, Some(progress))
+                } else {
+                    duplicates::find_list(&ask, &list, &opts, cancel, Some(progress))
+                };
+                match found {
+                    Ok(rep) => TaskOutcome::Dupes(Box::new(Done {
+                        dir: ask.clone(),
+                        rep,
+                        token,
+                    })),
+                    Err(e) => TaskOutcome::Failed(super::friendly_io(&e, &ask)),
+                }
             },
         ));
     }
 
     pub(crate) fn on_dupes_done(&mut self, d: Done) {
+        if d.token != self.dupes.generation {
+            return;
+        }
         self.dupes.busy = false;
         self.dupes.task = None;
         let r = &d.rep;
@@ -187,6 +272,9 @@ impl VerilumeApp {
         let mut run = false;
         let mut stop = false;
         let mut browse = false;
+        let mut drop_only = false;
+        let scoped = !self.dupes.only.is_empty();
+        let chosen = self.dupes.only.len();
         let font = FontId::monospace(self.settings.font_size.min(14.0));
         // Whether there is a list to copy, which is all the frame needs: the text itself is built when
         // the button is pressed, because tens of thousands of names are not worth a line each frame.
@@ -205,54 +293,86 @@ impl VerilumeApp {
                     .spacing([8.0, 6.0])
                     .show(ui, |ui| {
                         ui.label(tr("Folder"));
-                        let r = ui.add(
+                        let r = ui.add_enabled(
+                            !scoped,
                             TextEdit::singleline(&mut self.dupes.dir)
                                 .desired_width(470.0)
                                 .hint_text(tr("a folder")),
                         );
-                        if self.dupes.focus {
+                        if self.dupes.focus && !scoped {
                             r.request_focus();
                             self.dupes.focus = false;
                         }
-                        if r.lost_focus() && ui.input(|x| x.key_pressed(egui::Key::Enter)) {
+                        if !scoped
+                            && r.lost_focus()
+                            && ui.input(|x| x.key_pressed(egui::Key::Enter))
+                        {
                             run = true;
                         }
-                        if ui.button(tr("Browse…")).clicked() {
+                        if ui
+                            .add_enabled(!scoped, egui::Button::new(tr("Browse…")))
+                            .clicked()
+                        {
                             browse = true;
                         }
                         ui.end_row();
                         ui.label(tr("File names"));
-                        ui.add(
+                        ui.add_enabled(
+                            !scoped,
                             TextEdit::singleline(&mut self.dupes.names)
                                 .desired_width(470.0)
                                 .hint_text(tr("*.log *.txt (empty: all files)")),
                         );
                         ui.end_row();
                         ui.label(tr("Smallest file"));
-                        ui.add(
+                        let smallest = ui.add(
                             TextEdit::singleline(&mut self.dupes.min)
                                 .desired_width(120.0)
                                 .hint_text(tr("1 MB (empty: every file)")),
-                        )
-                        .on_hover_text(tr(
+                        );
+                        if self.dupes.focus && scoped {
+                            smallest.request_focus();
+                            self.dupes.focus = false;
+                        }
+                        smallest.on_hover_text(tr(
                             "Files smaller than this are left out of the answer. A folder is full of empty and one-line files that are copies of nothing anyone cares about.",
                         ));
                         ui.end_row();
                         ui.label("");
-                        ui.checkbox(&mut self.dupes.hidden, tr("Include hidden names"))
-                            .on_hover_text(tr(
-                                "Look inside .git and at names beginning with a dot, which are left out by default.",
-                            ));
+                        ui.add_enabled(
+                            !scoped,
+                            egui::Checkbox::new(&mut self.dupes.hidden, tr("Include hidden names")),
+                        )
+                        .on_hover_text(tr(
+                            "Look inside .git and at names beginning with a dot, which are left \
+                             out by default.",
+                        ));
                         ui.end_row();
                     });
                 ui.add_space(4.0);
+                if scoped {
+                    ui.horizontal(|ui| {
+                        ui.weak(trf(
+                            "Only the {n} files chosen in the workspace window are compared.",
+                            &[("n", &fmt_count(chosen as u64))],
+                        ));
+                        if ui
+                            .add_enabled(
+                                !self.dupes.busy,
+                                egui::Button::new(tr("Compare a folder instead")),
+                            )
+                            .clicked()
+                        {
+                            drop_only = true;
+                        }
+                    });
+                }
                 ui.horizontal(|ui| {
                     let idle = !self.dupes.busy;
+                    let ready = !self.dupes.only.is_empty()
+                        || !self.dupes.dir.trim().is_empty();
                     if ui
-                        .add_enabled(
-                            idle && !self.dupes.dir.trim().is_empty(),
-                            egui::Button::new(tr("Find")),
-                        )
+                        .add_enabled(idle && ready, egui::Button::new(tr("Find")))
                         .clicked()
                     {
                         run = true;
@@ -286,6 +406,9 @@ impl VerilumeApp {
                         self.duplicates_list(ui, &font);
                     });
             });
+        if drop_only {
+            self.drop_duplicate_choice();
+        }
         if browse {
             let mut dlg = crate::app::native_dialog::file().set_title(tr("Folder"));
             if !self.dupes.dir.is_empty() {
@@ -333,10 +456,13 @@ impl VerilumeApp {
 
     /// The counts of an answer and then the groups, the ones that waste most first.
     fn duplicates_list(&mut self, ui: &mut egui::Ui, font: &FontId) {
+        let scoped = !self.dupes.only.is_empty();
         let Some(done) = &self.dupes.done else {
-            ui.weak(tr(
-                "Name a folder and press Find. Nothing is written: the list is the answer.",
-            ));
+            ui.weak(tr(if scoped {
+                "Press Find. Nothing is written: the list is the answer."
+            } else {
+                "Name a folder and press Find. Nothing is written: the list is the answer."
+            }));
             return;
         };
         let r = &done.rep;
@@ -351,15 +477,28 @@ impl VerilumeApp {
                 ("size", &human_bytes(r.wasted)),
             ],
         ));
-        ui.weak(trf(
-            "{files} files in the folder, {bytes} of them; {read} of them read, {cost} of bytes.",
-            &[
-                ("files", &fmt_count(r.files)),
-                ("bytes", &human_bytes(r.bytes)),
-                ("read", &fmt_count(r.hashed)),
-                ("cost", &human_bytes(r.read_bytes)),
-            ],
-        ));
+        if scoped {
+            ui.weak(trf(
+                "{files} files chosen, {bytes} of them; {read} of them read, {cost} of bytes.",
+                &[
+                    ("files", &fmt_count(r.files)),
+                    ("bytes", &human_bytes(r.bytes)),
+                    ("read", &fmt_count(r.hashed)),
+                    ("cost", &human_bytes(r.read_bytes)),
+                ],
+            ));
+        } else {
+            ui.weak(trf(
+                "{files} files in the folder, {bytes} of them; {read} of them read, {cost} of \
+                 bytes.",
+                &[
+                    ("files", &fmt_count(r.files)),
+                    ("bytes", &human_bytes(r.bytes)),
+                    ("read", &fmt_count(r.hashed)),
+                    ("cost", &human_bytes(r.read_bytes)),
+                ],
+            ));
+        }
         if r.groups.len() > SHOWN {
             ui.weak(trf(
                 "The list shows the {n} groups that waste most of the {total}.",

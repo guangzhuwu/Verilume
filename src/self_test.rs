@@ -15120,6 +15120,181 @@ r-2
                 }
             }),
         );
+        s(
+            "workspace plan: the duplicates plan compares only the chosen files and changes none",
+            Box::new(|app, c| {
+                use crate::app::folder_tree::How;
+                use crate::app::workspace_plan::Action;
+                let root = c.file("wsdupes");
+                let index = c.file("wsdupes-index.jsonl");
+                let late = c.waited() > Duration::from_secs(30);
+                let read = |n: &str| std::fs::read_to_string(root.join(n)).unwrap_or_default();
+                let pristine = || {
+                    read("a.txt") == "same bytes\n"
+                        && read("b.txt") == "same bytes\n"
+                        && read("c.txt") == "same bytes\n"
+                        && read("d.txt") == "something else\n"
+                };
+                let quit = |app: &mut crate::app::VerilumeApp| {
+                    if let Some(id) = app.dupes.task {
+                        if let Some(t) = app.tasks.iter().find(|t| t.id == id) {
+                            t.cancel.cancel();
+                        }
+                    }
+                    app.dupes = crate::app::duplicates::DupesUi::default();
+                    app.ws_win.plan = None;
+                    app.ws_win.open = false;
+                    app.ws_win.rows.clear();
+                    app.ws_win.loaded = false;
+                    app.forget_workspace_list();
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("a.txt"), "same bytes\n")?;
+                            std::fs::write(root.join("b.txt"), "same bytes\n")?;
+                            std::fs::write(root.join("c.txt"), "same bytes\n")?;
+                            std::fs::write(root.join("d.txt"), "something else\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = verilume::jobs::CancelToken::new();
+                        let opts = verilume::workspace::IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if verilume::workspace::write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not build the manifest".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let want = ["a.txt", "b.txt", "d.txt"];
+                        let found: Vec<usize> = want
+                            .iter()
+                            .filter_map(|n| app.ws_win.rows.iter().position(|r| r.path == *n))
+                            .collect();
+                        if found.len() != want.len() {
+                            quit(app);
+                            return Step::Fail(format!("the list lacks {want:?}: {found:?}"));
+                        }
+                        for (n, i) in found.iter().enumerate() {
+                            app.choose_workspace_row(*i, if n == 0 { How::One } else { How::Add });
+                        }
+                        app.plan_workspace_duplicates();
+                        let shape =
+                            app.ws_win.plan.as_ref().map(|p| {
+                                (p.action == Action::Duplicates, p.paths.len(), p.left_out)
+                            });
+                        if shape != Some((true, 3, 0)) || app.dupes.open || !pristine() {
+                            let opened = app.dupes.open;
+                            let written = !pristine();
+                            quit(app);
+                            return Step::Fail(format!(
+                                "plan {shape:?}, duplicates open {opened}, written {written}"
+                            ));
+                        }
+                        app.apply_workspace_plan();
+                        let paths: Vec<_> = want.iter().map(|n| root.join(n)).collect();
+                        let handed = app.dupes.open
+                            && app.dupes.focus
+                            && app.dupes.only == paths
+                            && app.dupes.dir == verilume::file::display_path(&root)
+                            && app.dupes.done.is_none()
+                            && app.ws_win.plan.is_none();
+                        if !handed || !pristine() {
+                            let (open, held) = (app.dupes.open, app.dupes.only.len());
+                            let written = !pristine();
+                            quit(app);
+                            return Step::Fail(format!(
+                                "handover open {open} only {held}, written {written}"
+                            ));
+                        }
+                        // The field and the name rule still hold stale values; the handed list is
+                        // the whole scope of the run.
+                        app.dupes.dir = c.file("wsdupes-nowhere").to_string_lossy().into_owned();
+                        app.dupes.names = "*.log".into();
+                        app.start_duplicates();
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 => {
+                        if app.dupes.busy || app.dupes.done.is_none() {
+                            if late {
+                                let (busy, done) = (app.dupes.busy, app.dupes.done.is_some());
+                                quit(app);
+                                return Step::Fail(format!("busy {busy}, done {done}"));
+                            }
+                            return Step::Wait;
+                        }
+                        let Some(done) = app.dupes.done.as_ref() else {
+                            quit(app);
+                            return Step::Fail("no answer".into());
+                        };
+                        let names: Vec<String> = done
+                            .rep
+                            .groups
+                            .iter()
+                            .flat_map(|g| &g.files)
+                            .map(|f| f.rel.to_string_lossy().into_owned())
+                            .collect();
+                        let ok = done.dir == root
+                            && done.rep.files == 3
+                            && done.rep.groups.len() == 1
+                            && names == ["a.txt", "b.txt"]
+                            && app.dupes.only.len() == 3
+                            && pristine();
+                        let said = format!(
+                            "dir {:?}, files {}, groups {}, names {names:?}, only {}, pristine {}",
+                            done.dir,
+                            done.rep.files,
+                            done.rep.groups.len(),
+                            app.dupes.only.len(),
+                            pristine()
+                        );
+                        app.drop_duplicate_choice();
+                        let cleared = app.dupes.only.is_empty()
+                            && app.dupes.done.is_none()
+                            && app.dupes.note.is_empty();
+                        if !ok || !cleared {
+                            quit(app);
+                            return Step::Fail(format!("{said}, cleared {cleared}"));
+                        }
+                        quit(app);
+                        Step::Next
+                    }
+                    _ if late => {
+                        quit(app);
+                        Step::Fail("the duplicates step did not finish".into())
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
         // The audit the window asks for. The judgement is the library's, which the command line
         // runs too, so what is proved here is the window: that it holds the same numbers, leaves
         // the clean files under the chip, opens the file a line names, and says so when it was cut

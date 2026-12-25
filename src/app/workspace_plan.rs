@@ -36,6 +36,9 @@ pub(crate) enum Action {
     /// name and the reason a row is refused before it writes any of them, and keeps the undo list
     /// of the batch after it does.
     Rename,
+    /// Compare the chosen files for copies. Nothing is written: the plan hands the list to Find
+    /// duplicate files, which reads only these files and shows what repeats.
+    Duplicates,
 }
 
 impl Action {
@@ -43,7 +46,7 @@ impl Action {
     fn limit(self) -> usize {
         match self {
             Action::Open => OPEN_CAP,
-            Action::Search | Action::Replace | Action::Rename => usize::MAX,
+            Action::Search | Action::Replace | Action::Rename | Action::Duplicates => usize::MAX,
         }
     }
 }
@@ -128,6 +131,10 @@ impl VerilumeApp {
         self.plan_workspace(Action::Rename);
     }
 
+    pub(crate) fn plan_workspace_duplicates(&mut self) {
+        self.plan_workspace(Action::Duplicates);
+    }
+
     /// Runs the plan the person agreed to, through the app's one entry for a file.
     pub(crate) fn apply_workspace_plan(&mut self) {
         let Some(pending) = self.ws_win.plan.take() else {
@@ -165,6 +172,11 @@ impl VerilumeApp {
             // them again.
             Action::Rename => {
                 self.open_rename_all(pending.taking().to_vec());
+            }
+            // Duplicate detection only reads. The chosen list becomes the whole scope of the next
+            // comparison, so a folder of other copies cannot join the answer.
+            Action::Duplicates => {
+                self.open_duplicates_for(pending.taking().to_vec());
             }
         }
     }
@@ -226,6 +238,15 @@ impl VerilumeApp {
                 ui.weak(tr(
                     "Apply opens Rename files with these files already chosen. It shows every new \
                      name and writes nothing until you say Rename.",
+                ));
+            } else if action == Action::Duplicates {
+                ui.label(trf(
+                    "Plan: find duplicates among {n} files.",
+                    &[("n", &fmt_count(taking as u64))],
+                ));
+                ui.weak(tr(
+                    "Apply opens Find duplicate files with these files already chosen. It compares \
+                     their bytes and writes nothing.",
                 ));
             } else {
                 ui.label(trf(

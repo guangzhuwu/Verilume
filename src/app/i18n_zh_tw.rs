@@ -2626,4 +2626,12 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Show what renaming would reach, then set the rule in Rename files.", "顯示重新命名會涉及哪些檔案，再在「重新命名檔案」中設定規則。"),
     ("Plan: rename {n} files.", "計畫：重新命名 {n} 個檔案。"),
     ("Apply opens Rename files with these files already chosen. It shows every new name and writes nothing until you say Rename.", "「套用」會開啟「重新命名檔案」並已選好這些檔案；它會顯示每個新名稱，在你確認重新命名之前不寫入任何內容。"),
+    ("Find duplicates in selection", "尋找所選中的重複檔案"),
+    ("Show which chosen files hold the same bytes, without changing any of them.", "顯示所選檔案中哪些包含相同的位元組，不修改任何內容。"),
+    ("Plan: find duplicates among {n} files.", "計畫：在 {n} 個檔案中尋找重複項。"),
+    ("Apply opens Find duplicate files with these files already chosen. It compares their bytes and writes nothing.", "「套用」會開啟「尋找重複檔案」並已選好這些檔案；它會比較這些檔案的位元組，不寫入任何內容。"),
+    ("Press Find. Nothing is written: the list is the answer.", "按尋找。不會寫入任何內容：清單就是結果。"),
+    ("{files} files chosen, {bytes} of them; {read} of them read, {cost} of bytes.", "已選 {files} 個檔案，共 {bytes}；讀取了其中 {read} 個，{cost} 位元組。"),
+    ("Only the {n} files chosen in the workspace window are compared.", "僅比較工作區視窗中所選的 {n} 個檔案。"),
+    ("Compare a folder instead", "改為比較資料夾"),
 ];

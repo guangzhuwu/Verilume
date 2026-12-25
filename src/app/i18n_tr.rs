@@ -2635,4 +2635,12 @@ pub static TR: &[(&str, &str)] = &[
     ("Show what renaming would reach, then set the rule in Rename files.", "Yeniden adlandırmanın hangi dosyalara uzanacağını göster, sonra kuralı Dosyaları yeniden adlandır penceresinde ayarla."),
     ("Plan: rename {n} files.", "Plan: {n} dosyayı yeniden adlandır."),
     ("Apply opens Rename files with these files already chosen. It shows every new name and writes nothing until you say Rename.", "Uygula, Dosyaları yeniden adlandır penceresini bu dosyalar seçili olarak açar. Her yeni adı gösterir ve sen Yeniden adlandır demeden hiçbir şey yazmaz."),
+    ("Find duplicates in selection", "Seçimdeki yinelenenleri bul"),
+    ("Show which chosen files hold the same bytes, without changing any of them.", "Seçilen dosyalardan hangilerinin aynı baytları tuttuğunu hiçbir şeyi değiştirmeden gösterir."),
+    ("Plan: find duplicates among {n} files.", "Plan: {n} dosya arasında yinelenenleri bul."),
+    ("Apply opens Find duplicate files with these files already chosen. It compares their bytes and writes nothing.", "Uygula, Yinelenen dosyaları bul penceresini bu dosyalar seçili olarak açar. Baytlarını karşılaştırır ve hiçbir şey yazmaz."),
+    ("Press Find. Nothing is written: the list is the answer.", "Bul'a basın. Hiçbir şey yazılmaz: yanıt, listenin kendisidir."),
+    ("{files} files chosen, {bytes} of them; {read} of them read, {cost} of bytes.", "{files} dosya seçildi, toplam {bytes}; bunlardan {read} tanesi okundu, {cost} bayt."),
+    ("Only the {n} files chosen in the workspace window are compared.", "Yalnızca çalışma alanı penceresinde seçilen {n} dosya karşılaştırılır."),
+    ("Compare a folder instead", "Bunun yerine bir klasörü karşılaştır"),
 ];

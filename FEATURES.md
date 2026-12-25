@@ -669,7 +669,10 @@ keyboard shortcuts.
   by side, **Copy the list** for the digest, size and whole path of every name, and **Move to the
   Recycle Bin** (the Trash on macOS and Linux, after asking) to free a copy and leave the bytes under
   the name the group keeps. A run that reached its group limit, its depth limit or its Cancel says
-  which, and keeps the groups it had already found.
+  which, and keeps the groups it had already found. A scope planned from chosen workspace
+  rows replaces the folder walk: it compares exactly that list, ignores walk-only hidden and name
+  filters, and names a chosen entry that is missing or is not a file rather than counting it as
+  read.
   `verilume-cli dupes DIR` walks the same folder for a script, with the same floor and masks,
   and says on stderr what it could not see; `--csv` gives one row per name with the group's
   digest and size and a `keep` column, which is the row a sweep leaves alone.
@@ -755,7 +758,10 @@ keyboard shortcuts.
   and the pattern is typed once there; a replace plan hands it to Replace in files, which counts the
   matches of every file it was handed before one byte changes and writes only on **Replace in these
   files** — the plan writes nothing itself, and giving up the choice gives up the count made
-  from it.
+  from it. **Find duplicates in selection** plans the same way and, on **Apply**, hands the chosen
+  files to Find duplicate files as its whole scope: no folder is walked, the hidden and name filters
+  are not asked twice, and the comparison reads only the chosen bytes and shows what repeats without
+  writing any of them.
   **Discard** keeps the choice. When
   the manifest itself is not there the window says so and offers to index a folder in its place,
   writing a fresh manifest beside the folder through the same atomic path. **Audit workspace** and
@@ -767,8 +773,8 @@ keyboard shortcuts.
   passed; a run cut short keeps the rows it finished and says so in the Markdown and JSON exports,
   which go through the same temp path and space guard a save uses. **Status:** this is the
   shipped CLI MVP of Workspace / Corpus mode plus the GUI browse, refresh, second-manifest diff,
-  row-open and planned batch actions, which reach opening, searching and replacing, and the audit of
-  a whole manifest or of a chosen set of rows.
+  row-open and planned batch actions, which reach opening, searching, replacing and duplicate
+  comparison, and the audit of a whole manifest or of a chosen set of rows.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other

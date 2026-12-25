@@ -2636,4 +2636,12 @@ pub static ES: &[(&str, &str)] = &[
     ("Show what renaming would reach, then set the rule in Rename files.", "Mostrar qué alcanzaría el renombrado y luego fijar la regla en Renombrar archivos."),
     ("Plan: rename {n} files.", "Plan: renombrar {n} archivos."),
     ("Apply opens Rename files with these files already chosen. It shows every new name and writes nothing until you say Rename.", "Aplicar abre Renombrar archivos con estos archivos ya elegidos. Muestra cada nombre nuevo y no escribe nada hasta que pulses Renombrar."),
+    ("Find duplicates in selection", "Buscar duplicados en la selección"),
+    ("Show which chosen files hold the same bytes, without changing any of them.", "Mostrar qué archivos elegidos contienen los mismos bytes, sin cambiar nada."),
+    ("Plan: find duplicates among {n} files.", "Plan: buscar duplicados entre {n} archivos."),
+    ("Apply opens Find duplicate files with these files already chosen. It compares their bytes and writes nothing.", "Aplicar abre Buscar archivos duplicados con estos archivos ya elegidos. Compara sus bytes y no escribe nada."),
+    ("Press Find. Nothing is written: the list is the answer.", "Pulsa Buscar. No se escribe nada: la lista es la respuesta."),
+    ("{files} files chosen, {bytes} of them; {read} of them read, {cost} of bytes.", "{files} archivos elegidos, {bytes} de ellos; {read} de ellos leídos, {cost} bytes."),
+    ("Only the {n} files chosen in the workspace window are compared.", "Solo se comparan los {n} archivos elegidos en la ventana del espacio de trabajo."),
+    ("Compare a folder instead", "Comparar una carpeta"),
 ];

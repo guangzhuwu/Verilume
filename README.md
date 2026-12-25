@@ -222,8 +222,10 @@ scriptable principles.
   search plan hands the very same list to Find in Files as the whole of its scope, so no folder is
   walked and the pattern is typed once there; the results say which scope ran, a folder, the open
   tabs or this list. A replace plan hands the same list to Replace in files, which counts every file
-  it was given before a byte changes and writes only when you say Replace. Giving up the choice
-  gives up the count taken from it too, so no sweep is offered over files nobody chose.
+  it was given before a byte changes and writes only when you say Replace. **Find duplicates in
+  selection** hands the chosen files to Find duplicate files as its whole scope, comparing only
+  those bytes and writing nothing. Giving up the choice gives up the count taken from it too, so no
+  sweep is offered over files nobody chose.
   **Discard** leaves the choice on screen to be
   changed. Counts cover every
   file while the list stays bounded, and a manifest that is not there says so and offers to index a
@@ -233,8 +235,9 @@ scriptable principles.
 - **Current boundary:** The manifest, its incremental refresh, the two comparisons, the parallel search,
   the stats command and the folder audit are the shipped CLI MVP of Workspace / Corpus mode. The GUI
   workspace window opens a manifest, lists its rows, refreshes it in place, compares it with a
-  second manifest, opens a row's file on click, and opens, searches or replaces a chosen set of rows
-  through a plan it shows first. It also audits the whole manifest, or the chosen rows, on a worker,
+  second manifest, opens a row's file on click, and opens, searches, replaces or checks duplicates
+  among a chosen set of rows through a plan it shows first. It also audits the whole manifest, or
+  the chosen rows, on a worker,
   grouped by the status word the command line prints; the GUI continues to edit single files and the
   folder sidebar as before.
 
