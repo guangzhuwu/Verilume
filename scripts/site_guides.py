@@ -141,6 +141,150 @@ GUIDES = {
                 "To see a table's data, right-click it and choose Show its rows. Save its rows as CSV… (or as JSON Lines…) writes only the rows, with the column names, for a spreadsheet or a script: {{verilume-cli sqldump shop.sql rows orders -o orders.csv}}.",
             ],
         },
+        {
+            "slug": "fix-garbled-gbk-big5-text",
+            "title": "Fix Garbled GBK, Big5 or GB18030 Text in a File — Verilume",
+            "description": "A file saved as GBK, GB18030 or Big5 shows as garbled text (mojibake). Reopen it with the "
+                           "right encoding, search and edit it, then save a UTF-8 copy. Free, for Windows, Linux "
+                           "and macOS.",
+            "h1": "Fix garbled GBK, Big5 or GB18030 text in a file",
+            "card": "Garbled Chinese text? Reopen the file with its real encoding, search and edit it, then save a "
+                    "UTF-8 copy.",
+            "intro": [
+                "A file saved in GBK (which also covers GB2312), GB18030 or Big5 — a download from a Chinese site, "
+                "a log from a Windows server, a CSV exported by an old tool — opens as garbled text (mojibake) in "
+                "an editor that guesses UTF-8. The bytes are fine; only the encoding the file is read with is "
+                "wrong.",
+                "Verilume detects GBK, GB18030 and Big5 when a file opens and lets you choose the encoding "
+                "yourself. It decodes only what is on screen, so a multi-gigabyte log in GBK opens and searches "
+                "as fast as a UTF-8 one, and a clean UTF-8 copy is saved without loading the file into memory.",
+            ],
+            "steps": [
+                ("Open the file", "Open the .log, .csv, .txt or .sql file with File → Open or drag it onto the "
+                 "window. Look at the encoding name in the status bar at the bottom: when the text looks broken "
+                 "and the bar says UTF-8 or ISO-8859-1, that guess is the problem. A count beside the name warns "
+                 "that some byte sequences do not decode."),
+                ("Choose the real encoding", "Click the encoding name in the status bar and pick GBK (also reads "
+                 "GB2312), GB18030 or Big5 — the same list is under File → Reopen with encoding. The text is "
+                 "decoded again in place, without changing the file. Shift-JIS, EUC-KR, KOI8-R, Windows-1251/1252 "
+                 "and ISO-8859-1 are in the same menu, and Auto-detect (forget) returns to the guess."),
+                ("Search, edit and save", "{{Ctrl+F}}, replace, editing and {{Ctrl+S}} work in the legacy "
+                 "encoding: a search decodes each read window once and maps a match back to its exact source "
+                 "bytes, so a Big5 character whose second byte is an ASCII letter is never matched inside another "
+                 "character. Saving writes the file back in the encoding it was reopened with."),
+                ("Make a UTF-8 copy", "File → Save with encoding → UTF-8 (or UTF-8 with BOM) always goes through "
+                 "Save As and writes a new file in UTF-8, leaving the original as it was. The same menu writes "
+                 "UTF-16 LE/BE or any legacy encoding (GBK, Big5, Shift-JIS…) for a tool that needs it. Characters "
+                 "the target cannot represent become {{?}} and are counted in the message."),
+            ],
+            "tips": [
+                "A file in GBK, GB18030 or Big5 opened over SSH is searched locally rather than asked of the "
+                "server, so the answer matches the same file on disk.",
+                "In a terminal, {{verilume-cli stats FILE}} reports the detected encoding ({{encoding: GBK}}) "
+                "along with the line count and line breaks; {{verilume-cli replace -r DIR --in-place}} reads each "
+                "file in its own encoding.",
+                "Zip archives from a Chinese Windows computer open with their real file names: names stored in "
+                "GBK without the UTF-8 flag are detected, and the unpacked tab takes the right name.",
+            ],
+        },
+        {
+            "slug": "replace-text-in-many-files",
+            "title": "Find and Replace Text Across Many Files — Verilume",
+            "description": "Replace text in many files at once: preview the matching files and counts, filter by "
+                           "name, keep a .bak copy, then write each file through one atomic swap. Free, for "
+                           "Windows, Linux and macOS.",
+            "h1": "Find and replace text across many files",
+            "card": "Preview which files and how many matches a replace reaches, then rewrite only the chosen ones "
+                    "safely.",
+            "intro": [
+                "Fixing an old domain, a misheard name or a renamed package in hundreds of logs, configs or "
+                "source files is tedious with a loop of sed commands: one wrong pattern overwrites every file, "
+                "and nothing lists what will change before it does.",
+                "Verilume's Replace in files window searches a folder with the same options as Find — case, "
+                "regular expression, keep case — counts the matches in every file first, and rewrites only the "
+                "files you leave checked. Each file goes through a temp file beside it and one atomic rename, so "
+                "a run that stops halfway leaves every file either exactly as it was or exactly as written.",
+            ],
+            "steps": [
+                ("Open Replace in files", "Press {{Ctrl+Alt+H}} or choose Search → Replace in files…. With a "
+                 "folder open in the side bar its path is filled in for you; otherwise type it or use Browse…. "
+                 "Type what to find and what to replace it with. Tick Case sensitive or Regular expression "
+                 "(linear time), and Keep case to give the replacement the case its match stood in; in the "
+                 "replacement {{$1}} stands for a group of your pattern."),
+                ("Limit the files", "In File names put a mask ({{*.log *.txt}}, empty means all files), and in "
+                 "Except put names or masks to leave out ({{node_modules; *.min.js}}). Leave Include sub-folders "
+                 "ticked to walk the whole tree, and Keep a .bak copy ticked to leave {{file.bak}} beside each "
+                 "rewritten file; a later run skips those copies."),
+                ("Preview first", "Press Preview. The folder is searched on a worker and the window lists every "
+                 "file with matches and how many each holds: {{12 matches in 3 files}}. Nothing has been written "
+                 "yet. Untick a file to leave it exactly as it is; a file open in a tab with unsaved changes is "
+                 "marked and held out, because saving it would overwrite the sweep."),
+                ("Replace in these files", "Press Replace in these files. Each checked file is read in its own "
+                 "encoding, written to a temp file beside it and swapped in with one rename, and the tabs showing "
+                 "those files are read again. The result names the files written with their match counts, and "
+                 "the files left alone with the reason: not text, an archive such as a rotated .gz, read-only, or "
+                 "changed by another program while the run worked. Cancel stops a long run."),
+            ],
+            "tips": [
+                "A correction kept as a list of pairs goes through Search → Replace with a list of pairs…: each "
+                "line is {{FIND<TAB>WITH}} or {{FIND=>WITH}}, all pairs are found in one pass, and the list is "
+                "read top down.",
+                "For files already open, Search → Replace all in every tab does the same in each editable tab in "
+                "turn, as an undo step of its own per tab.",
+                "In scripts, {{verilume-cli grep -r DIR PATTERN}} finds and {{verilume-cli replace -r DIR "
+                "--in-place --bak}} replaces over a folder with the same rules: masks, skip rules and one atomic "
+                "swap per file.",
+            ],
+        },
+        {
+            "slug": "compare-two-large-files",
+            "title": "Diff Two Large Files Without Loading Them Into Memory — Verilume",
+            "description": "Compare two multi-gigabyte text files with a streaming diff: step through every "
+                           "difference with F7, read them side by side, ignore timestamps, save a unified .diff and "
+                           "apply a patch. Free, for Windows, Linux and macOS.",
+            "h1": "Diff two large files without loading them into memory",
+            "card": "Compare two huge files in seconds, step through every difference and save a standard unified "
+                    "diff.",
+            "intro": [
+                "diff on two multi-gigabyte files can run for hours, and an editor that holds both in memory swaps "
+                "the machine and freezes. Most of the two files is the same; the job is to find the few lines "
+                "that changed.",
+                "Verilume's Compare with… streams both files with bounded memory and skips identical stretches at "
+                "memory speed — 1 GB against 1 GB with two changed lines takes about 0.6 s and 2 MB of memory. "
+                "The differences are listed in a panel, marked on the scroll bar and shown side by side.",
+            ],
+            "steps": [
+                ("Open both files", "Open one file, then choose File → Comparison → Compare with… and pick the "
+                 "other. Compare with tab ▸ in the same menu uses another open tab, and Swap A↔B turns A and B "
+                 "round. With no file open, Compare two texts… lets you paste two texts or choose a file on each "
+                 "side."),
+                ("Step through the differences", "The compare panel lists every difference: click one to jump "
+                 "there, or press {{F7}} / {{Shift+F7}} for the next and previous. Differences are marked on the "
+                 "vertical scroll bar, so you can see where they cluster in a 50 GB file. Turn on Compare side by "
+                 "side (in the panel, or View → Window → Compare side by side) to read the other file beside the "
+                 "document: removed lines red with −, added lines green with +, the changed part of a line "
+                 "brighter, the two panes scrolling together."),
+                ("Ignore noise", "In the panel's Ignore row tick white space, case or timestamps, or enter a mask "
+                 "regular expression for ids and durations, then press Run again. {{verilume-cli diff}} takes the "
+                 "same switches as -w, -i, -t and --mask. Unsaved edits are compared as they stand; Compare with "
+                 "the saved file shows what changed since the last save, Compare with the backup (.bak) what the "
+                 "save changed."),
+                ("Save or apply the result", "Save as .diff… writes a standard unified diff (3 lines of context, "
+                 "streamed, any size) for a review or a patch. To apply one, open the file and choose File → Audit "
+                 "& Repair → Apply patch…: the patch is applied as one undo step, a hunk is found up to 4,096 "
+                 "lines away when it matches only one place there, and hunks that could not be placed are "
+                 "listed."),
+            ],
+            "tips": [
+                "Binary files are compared byte by byte like cmp, side by side in the hex view with the differing "
+                "bytes marked; File → Comparison → Compare binary files… starts it, or Compare with… switches to "
+                "it when a file looks binary. {{verilume-cli diff-bytes A B -l}} lists the offsets.",
+                "{{verilume-cli diff A B -q}} only says whether the files differ, --words marks the words that "
+                "moved inside a changed line, -U N sets the context and -o OUT writes the diff to a file.",
+                "For whole folders, File → Comparison → Compare folders… ({{Ctrl+Alt+D}}) lists the names two "
+                "folders do not agree about, settling sizes before bytes; {{Ctrl+Alt+U}} finds duplicate files.",
+            ],
+        },
     ],
     "ru": [
         {
@@ -250,6 +394,154 @@ GUIDES = {
                 "Так же работают дампы pg_dump в текстовом формате и файлы {{.dump}} из SQLite. В скриптах: "
                 "{{verilume-cli sqldump shop.sql extract orders -o orders.sql}}.",
                 "Чтобы увидеть данные таблицы, щёлкните её правой кнопкой и выберите «Показать её строки». «Сохранить её строки как CSV…» (или как JSON Lines…) записывает только строки с именами столбцов — для электронной таблицы или скрипта: {{verilume-cli sqldump shop.sql rows orders -o orders.csv}}.",
+            ],
+        },
+        {
+            "slug": "fix-garbled-gbk-big5-text",
+            "title": "Исправить кракозябры GBK, Big5 или GB18030 в файле — Verilume",
+            "description": "Файл в GBK, GB18030 или Big5 открывается нечитаемыми символами. Откройте его заново в нужной "
+                           "кодировке, ищите и редактируйте, затем сохраните копию в UTF-8. Бесплатно, для Windows, "
+                           "Linux и macOS.",
+            "h1": "Как исправить кракозябры GBK, Big5 или GB18030 в файле",
+            "card": "Кракозябры вместо китайского текста? Откройте файл заново в его настоящей кодировке, ищите и "
+                    "правьте, затем сохраните копию в UTF-8.",
+            "intro": [
+                "Файл, сохранённый в GBK (она же читает GB2312), GB18030 или Big5 — скачанный с китайского сайта, "
+                "лог с Windows-сервера или CSV из старой программы, — открывается кракозябрами в редакторе, "
+                "который угадывает UTF-8. Байты в порядке; неверна только кодировка, в которой файл читают.",
+                "Verilume при открытии определяет GBK, GB18030 и Big5 и даёт выбрать кодировку вручную. Он "
+                "декодирует только то, что на экране, поэтому многогигабайтный лог в GBK открывается и ищется "
+                "так же быстро, как UTF-8, а чистая копия в UTF-8 сохраняется без загрузки файла в память.",
+            ],
+            "steps": [
+                ("Откройте файл", "Откройте .log, .csv, .txt или .sql через «Файл → Открыть» или перетащите в "
+                 "окно. Посмотрите на название кодировки в строке состояния внизу: если текст выглядит сломанным, "
+                 "а строка говорит UTF-8 или ISO-8859-1, виновата именно эта догадка. Счётчик рядом с названием "
+                 "предупреждает, что часть последовательностей байт не декодируется."),
+                ("Выберите настоящую кодировку", "Щёлкните название кодировки в строке состояния и выберите GBK "
+                 "(она же читает GB2312), GB18030 или Big5 — тот же список есть в «Файл → Открыть заново в "
+                 "кодировке». Текст заново декодируется на месте, файл при этом не меняется. Shift-JIS, EUC-KR, "
+                 "KOI8-R, Windows-1251/1252 и ISO-8859-1 есть в том же меню, а «Определить автоматически (забыть)» "
+                 "возвращает к догадке."),
+                ("Ищите, правьте и сохраняйте", "{{Ctrl+F}}, замена, правка и {{Ctrl+S}} работают в унаследованной "
+                 "кодировке: поиск декодирует каждое прочитанное окно один раз и сопоставляет совпадение с точными "
+                 "исходными байтами, поэтому символ Big5, чей второй байт — латинская буква, никогда не найдётся "
+                 "внутри другого символа. Сохранение записывает файл обратно в той кодировке, в которой его "
+                 "открыли заново."),
+                ("Сделайте копию в UTF-8", "«Файл → Сохранить в кодировке → UTF-8» (или UTF-8 с BOM) всегда "
+                 "открывает «Сохранить как» и пишет новый файл в UTF-8, оставляя исходный нетронутым. Тем же меню "
+                 "можно записать UTF-16 LE/BE или любую унаследованную кодировку (GBK, Big5, Shift-JIS…), если "
+                 "программе нужна она. Символы, которые целевая кодировка не представляет, записываются как {{?}} "
+                 "и подсчитываются в сообщении."),
+            ],
+            "tips": [
+                "Файл в GBK, GB18030 или Big5, открытый по SSH, ищется локально, а не спрашивается у сервера, "
+                "поэтому ответ тот же, что и для файла на диске.",
+                "В терминале {{verilume-cli stats FILE}} показывает определённую кодировку ({{encoding: GBK}}), "
+                "число строк и концы строк; {{verilume-cli replace -r DIR --in-place}} читает каждый файл в его "
+                "собственной кодировке.",
+                "Zip-архивы с китайской Windows открываются с настоящими именами файлов: имена в GBK без флага "
+                "UTF-8 определяются, и вкладка распакованного файла получает верное имя.",
+            ],
+        },
+        {
+            "slug": "replace-text-in-many-files",
+            "title": "Поиск и замена текста сразу во многих файлах — Verilume",
+            "description": "Замените текст во множестве файлов сразу: посмотрите файлы и число совпадений до "
+                           "записи, отфильтруйте по имени, сохраните копию .bak и перепишите каждый файл одной "
+                           "атомарной заменой. Бесплатно, для Windows, Linux и macOS.",
+            "h1": "Как найти и заменить текст сразу во многих файлах",
+            "card": "Посмотрите, какие файлы и сколько совпадений затронет замена, и безопасно перепишите только "
+                    "выбранные.",
+            "intro": [
+                "Исправлять старый домен, ослышанное имя или переименованный пакет в сотнях логов, конфигов или "
+                "исходников утомительно циклом команд sed: одна ошибка в шаблоне перепишет все файлы, а списка "
+                "того, что изменится, до записи нет.",
+                "Окно «Замена в файлах» ищет по папке с теми же возможностями, что и поиск — регистр, регулярное "
+                "выражение, сохранение регистра, — сначала считает совпадения в каждом файле и переписывает только "
+                "те файлы, которые вы оставили отмеченными. Каждый файл проходит через временный файл рядом и одно "
+                "атомарное переименование, поэтому остановленный на полпути прогон оставляет каждый файл либо "
+                "точно таким, как был, либо точно таким, как записан.",
+            ],
+            "steps": [
+                ("Откройте замену в файлах", "Нажмите {{Ctrl+Alt+H}} или выберите «Поиск → Заменить в файлах…». "
+                 "Если в боковой панели открыта папка, её путь подставится сам; иначе введите его или нажмите "
+                 "«Обзор…». Введите, что найти и на что заменить. Отметьте «С учётом регистра» или «Регулярное "
+                 "выражение (линейное время)», а «Сохранять регистр» придаст замене регистр найденного; в замене "
+                 "{{$1}} обозначает группу вашего шаблона."),
+                ("Ограничьте файлы", "В поле «Имена файлов» введите маску ({{*.log *.txt}}, пусто — все файлы), а "
+                 "в «Кроме» — имена или маски, которые пропустить ({{node_modules; *.min.js}}). Оставьте отмеченным "
+                 "«Включая вложенные папки» для обхода всего дерева и «Хранить копию .bak» — чтобы рядом с каждым "
+                 "переписанным файлом остался {{file.bak}}; следующий прогон такие копии пропускает."),
+                ("Сначала предпросмотр", "Нажмите «Предпросмотр». Папка ищется в фоне, и окно перечисляет каждый "
+                 "файл с совпадениями и их числом: {{12 совпадений в 3 файлах}}. До этого момента ничего не "
+                 "записано. Снимите отметку с файла, чтобы оставить его как есть; файл, открытый во вкладке с "
+                 "несохранёнными правками, помечается и исключается, потому что его сохранение перебило бы замену."),
+                ("Заменить в этих файлах", "Нажмите «Заменить в этих файлах». Каждый отмеченный файл читается в "
+                 "своей кодировке, пишется во временный файл рядом и подменяется одним переименованием, а вкладки "
+                 "с этими файлами читаются заново. Итог называет записанные файлы с числом совпадений и файлы, "
+                 "оставленные в покое, с причиной: не текст, архив вроде ротированного .gz, только для чтения или "
+                 "изменён другой программой во время прогона. «Отмена» останавливает долгий прогон."),
+            ],
+            "tips": [
+                "Правка списком пар делается через «Поиск → Заменить списком пар…»: каждая строка — "
+                "{{FIND<TAB>WITH}} или {{FIND=>WITH}}, все пары ищутся за один проход, а список читается сверху вниз.",
+                "Для уже открытых файлов «Поиск → Заменить всё на всех вкладках» делает то же по очереди в каждой "
+                "вкладке, доступной для правки, отдельным шагом отмены для каждой.",
+                "В скриптах {{verilume-cli grep -r DIR PATTERN}} ищет, а {{verilume-cli replace -r DIR --in-place "
+                "--bak}} заменяет по папке с теми же правилами: маски, правила пропуска и одна атомарная замена на "
+                "файл.",
+            ],
+        },
+        {
+            "slug": "compare-two-large-files",
+            "title": "Сравнить два больших файла, не загружая их в память — Verilume",
+            "description": "Сравните два многогигабайтных текстовых файла потоковым diff: переходите по отличиям "
+                           "клавишей F7, читайте их бок о бок, игнорируйте время, сохраните унифицированный .diff и "
+                           "применяйте патч. Бесплатно, для Windows, Linux и macOS.",
+            "h1": "Как сравнить два больших файла, не загружая их в память",
+            "card": "Сравните два огромных файла за секунды, пройдите по каждому отличию и сохраните стандартный "
+                    "унифицированный diff.",
+            "intro": [
+                "diff по двум многогигабайтным файлам может идти часами, а редактор, держащий оба в памяти, "
+                "уходит в своп и замирает. Большая часть файлов одинакова; задача — найти те несколько строк, что "
+                "изменились.",
+                "«Сравнить с…» в Verilume читает оба файла потоком с ограниченной памятью и пропускает одинаковые "
+                "участки со скоростью памяти: 1 ГБ против 1 ГБ с двумя изменёнными строками — около 0,6 с и 2 МБ "
+                "памяти. Отличия перечислены на панели, отмечены на полосе прокрутки и показаны бок о бок.",
+            ],
+            "steps": [
+                ("Откройте оба файла", "Откройте один файл, затем выберите «Файл → Сравнение → Сравнить с…» и "
+                 "укажите второй. «Сравнить с вкладкой ▸» в том же меню берёт другую открытую вкладку, а «Поменять "
+                 "A↔B» меняет их местами. Если файл не открыт, «Сравнить два текста…» позволяет вставить два "
+                 "текста или выбрать файл для каждой стороны."),
+                ("Пройдите по отличиям", "Панель сравнения перечисляет каждое отличие: щёлкните его, чтобы "
+                 "перейти туда, или нажимайте {{F7}} / {{Shift+F7}} для следующего и предыдущего. Отличия "
+                 "отмечены на вертикальной полосе прокрутки, поэтому видно, где они кучкуются в файле на 50 ГБ. "
+                 "Включите «Сравнение бок о бок» (на панели или «Вид → Окно → Сравнение бок о бок»), чтобы читать "
+                 "другой файл рядом с документом: удалённые строки красные с −, добавленные зелёные с +, изменённая "
+                 "часть строки ярче, обе панели прокручиваются вместе."),
+                ("Игнорируйте шум", "В строке «Не учитывать:» на панели отметьте пробелы, регистр или время либо "
+                 "введите регулярное выражение-маску для идентификаторов и длительностей и нажмите «Запустить "
+                 "снова». {{verilume-cli diff}} принимает те же ключи: -w, -i, -t и --mask. Несохранённые правки "
+                 "сравниваются как есть; «Сравнить с сохранённым файлом» показывает изменения с последнего "
+                 "сохранения, «Сравнить с резервной копией (.bak)» — что изменило последнее сохранение."),
+                ("Сохраните или примените результат", "«Сохранить как .diff…» пишет стандартный унифицированный "
+                 "diff (3 строки контекста, потоком, любого размера) для ревью или патча. Чтобы применить его, "
+                 "откройте файл и выберите «Файл → Аудит и восстановление → Применить патч…»: патч применяется одним шагом отмены, блок "
+                 "находится на расстоянии до 4 096 строк, если совпадает лишь в одном месте, а неразмещённые блоки "
+                 "перечисляются."),
+            ],
+            "tips": [
+                "Двоичные файлы сравниваются побайтно, как cmp, бок о бок в hex-виде с отметкой различающихся "
+                "байтов; «Файл → Сравнение → Сравнить двоичные файлы…» запускает это сразу, а «Сравнить с…» "
+                "переключается, когда файл выглядит двоичным. {{verilume-cli diff-bytes A B -l}} перечисляет "
+                "смещения.",
+                "{{verilume-cli diff A B -q}} только сообщает, различаются ли файлы, --words отмечает слова, "
+                "переместившиеся внутри строки, -U N задаёт контекст, а -o OUT пишет diff в файл.",
+                "Для целых папок «Файл → Сравнение → Сравнить папки…» ({{Ctrl+Alt+D}}) перечисляет имена, о "
+                "которых папки не договорились, сначала сравнивая размеры, потом байты; {{Ctrl+Alt+U}} ищет "
+                "файлы-дубликаты.",
             ],
         },
     ],
@@ -367,6 +659,163 @@ GUIDES = {
                 "Matn formatidagi pg_dump va SQLite'ning {{.dump}} fayllari ham xuddi shunday ishlaydi. "
                 "Skriptlarda: {{verilume-cli sqldump shop.sql extract orders -o orders.sql}}.",
                 "Jadval ma'lumotlarini ko'rish uchun uni o'ng tugma bilan bosib, «Qatorlarini ko'rsatish» ni tanlang. «Qatorlarini CSV sifatida saqlash…» (yoki JSON Lines sifatida…) faqat qatorlarni ustun nomlari bilan yozadi — elektron jadval yoki skript uchun: {{verilume-cli sqldump shop.sql rows orders -o orders.csv}}.",
+            ],
+        },
+        {
+            "slug": "fix-garbled-gbk-big5-text",
+            "title": "GBK, Big5 yoki GB18030 buzuq matnni tuzatish — Verilume",
+            "description": "GBK, GB18030 yoki Big5 bilan saqlangan fayl buzuq matn bo'lib ochiladi. Uni to'g'ri "
+                           "kodirovkada qayta oching, qidiring, tahrirlang va UTF-8 nusxasini saqlang. Bepul, "
+                           "Windows, Linux va macOS uchun.",
+            "h1": "Fayldagi buzuq GBK, Big5 yoki GB18030 matnni tuzatish",
+            "card": "Xitoycha matn buzuqmi? Faylni haqiqiy kodirovkasida qayta oching, qidiring va tahrirlang, "
+                    "so'ng UTF-8 nusxasini saqlang.",
+            "intro": [
+                "GBK (GB2312 ni ham o'qiydi), GB18030 yoki Big5 da saqlangan fayl — xitoy saytidan yuklangan, "
+                "Windows serveridagi log yoki eski vositadan eksport qilingan CSV — UTF-8 deb taxmin qiladigan "
+                "muharrirda buzuq matn (mojibake) bo'lib ochiladi. Baytlar joyida; xato faqat fayl o'qilayotgan "
+                "kodirovkada.",
+                "Verilume fayl ochilganda GBK, GB18030 va Big5 ni aniqlaydi va kodirovkani o'zingiz tanlashga "
+                "imkon beradi. U faqat ekrandagini dekodlaydi, shuning uchun GBK dagi bir necha gigabaytli log ham "
+                "UTF-8 kabi tez ochiladi va qidiriladi, toza UTF-8 nusxasi esa faylni xotiraga yuklamasdan "
+                "saqlanadi.",
+            ],
+            "steps": [
+                ("Faylni oching", ".log, .csv, .txt yoki .sql faylni «Fayl → Ochish» bilan yoki oynaga tortib "
+                 "oching. Pastdagi holat satridagi kodirovka nomiga qarang: matn buzilgan ko'rinsa, satr esa UTF-8 "
+                 "yoki ISO-8859-1 desa, aynan shu taxmin aybdor. Nom yonidagi hisob ba'zi bayt ketma-ketliklari "
+                 "dekodlanmasligini ogohlantiradi."),
+                ("Haqiqiy kodirovkani tanlang", "Holat satridagi kodirovka nomini bosing va GBK (GB2312 ni ham "
+                 "o'qiydi), GB18030 yoki Big5 ni tanlang — xuddi shu ro'yxat «Fayl → Boshqa kodirovkada qayta "
+                 "ochish» ostida ham bor. Matn faylni o'zgartirmasdan, joyida qayta dekodlanadi. Shift-JIS, EUC-KR, "
+                 "KOI8-R, Windows-1251/1252 va ISO-8859-1 ham shu menyuda, «Avtomatik aniqlash (unutish)» esa "
+                 "taxminga qaytaradi."),
+                ("Qidiring, tahrirlang va saqlang", "{{Ctrl+F}}, almashtirish, tahrirlash va {{Ctrl+S}} eski "
+                 "kodirovkada ishlaydi: qidiruv har bir o'qilgan oynani bir marta dekodlaydi va moslikni aniq manba "
+                 "baytlariga bog'laydi, shuning uchun ikkinchi bayti ASCII harf bo'lgan Big5 belgisi hech qachon "
+                 "boshqa belgi ichida topilmaydi. Saqlash faylni qayta ochilgan kodirovkada yozadi."),
+                ("UTF-8 nusxasini yarating", "«Fayl → Kodirovka bilan saqlash → UTF-8» (yoki UTF-8 with BOM) doim "
+                 "«Boshqacha saqlash» oynasi orqali yangi UTF-8 fayl yozadi va asl nusxani o'zgartirmaydi. Xuddi "
+                 "shu menyu UTF-16 LE/BE yoki kerakli har qanday eski kodirovkani (GBK, Big5, Shift-JIS…) ham "
+                 "yozadi. Maqsad kodirovka ifodalay olmaydigan belgilar {{?}} bo'lib yoziladi va xabarda sanaladi."),
+            ],
+            "tips": [
+                "SSH orqali ochilgan GBK, GB18030 yoki Big5 fayli serverdan so'ralmay, mahalliy qidiriladi; shuning "
+                "uchun javob diskdagi fayl bilan bir xil.",
+                "Terminalda {{verilume-cli stats FILE}} aniqlangan kodirovkani ({{encoding: GBK}}), qatorlar soni va "
+                "qator oxirlarini ko'rsatadi; {{verilume-cli replace -r DIR --in-place}} har bir faylni o'z "
+                "kodirovkasida o'qiydi.",
+                "Xitoycha Windows'dan kelgan Zip arxivlari haqiqiy fayl nomlari bilan ochiladi: UTF-8 bayrog'isiz "
+                "GBK da saqlangan nomlar aniqlanadi va ochilgan fayl varag'i to'g'ri nom oladi.",
+            ],
+        },
+        {
+            "slug": "replace-text-in-many-files",
+            "title": "Ko'p faylda matnni topish va almashtirish — Verilume",
+            "description": "Matnni bir vaqtda ko'p faylda almashtiring: mos fayllar va sonini oldindan ko'ring, nom "
+                           "bo'yicha filtrlang, .bak nusxasini saqlang va har faylni bitta atom almashtirish bilan "
+                           "yozing. Bepul, Windows, Linux va macOS uchun.",
+            "h1": "Ko'p faylda matnni topish va almashtirish",
+            "card": "Almashtirish qaysi fayllarga va qancha moslikka yetishini oldindan ko'ring, so'ng faqat "
+                    "tanlanganlarini xavfsiz qayta yozing.",
+            "intro": [
+                "Yuzlab log, konfiguratsiya yoki manba faylida eski domenni, noto'g'ri eshitilgan nomni yoki "
+                "o'zgartirilgan paketni tuzatish sed buyruqlari siklida zerikarli: bitta xato naqsh barcha fayllarni "
+                "qayta yozadi va yozishdan oldin nima o'zgarishini ko'rsatadigan ro'yxat yo'q.",
+                "Verilume'ning «Fayllarda almashtirish» oynasi papkani qidiruvdagi kabi variantlar bilan (harf "
+                "kattaligi, muntazam ifoda, harf kattaligini saqlash) qidiradi, avval har bir fayldagi mosliklarni "
+                "sanaydi va faqat belgilangan fayllarni qayta yozadi. Har bir fayl yonidagi vaqtinchalik fayl va "
+                "bitta atom qayta nomlash orqali o'tadi, shuning uchun yarim yo'lda to'xtagan yurish har bir faylni "
+                "yo avvalgidek, yo yozilgandek qoldiradi.",
+            ],
+            "steps": [
+                ("Fayllarda almashtirishni oching", "{{Ctrl+Alt+H}} bosing yoki «Qidiruv → Fayllarda "
+                 "almashtirish…» ni tanlang. Yon panelda papka ochiq bo'lsa, uning yo'li o'zi to'ldiriladi; aks "
+                 "holda yozing yoki «Tanlash…» dan foydalaning. Nimani topish va nimaga almashtirishni yozing. "
+                 "«Harf kattaligini hisobga olish» yoki «Muntazam ifoda (chiziqli vaqt)» ni belgilang, «Registrni "
+                 "saqlash» esa almashtirishga topilganning harf kattaligini beradi; almashtirishda {{$1}} "
+                 "naqshingizning guruhini bildiradi."),
+                ("Fayllarni cheklang", "«Fayl nomlari» maydoniga niqob yozing ({{*.log *.txt}}, bo'sh — barcha "
+                 "fayllar), «Tashqari» maydoniga esa tashlab ketiladigan nomlar yoki niqoblar ({{node_modules; "
+                 "*.min.js}}). Butun daraxtni aylanib chiqish uchun «Ichki papkalar bilan» belgilangan qolsin, har "
+                 "qayta yozilgan fayl yonida {{file.bak}} qolishi uchun esa «.bak nusxasini saqlash» belgilangan "
+                 "qolsin; keyingi yurish bunday nusxalarni o'tkazib yuboradi."),
+                ("Avval ko'rib chiqing", "«Oldindan ko'rish» ni bosing. Papka fonda qidiriladi va oyna har bir mos "
+                 "faylni hamda undagi mosliklar sonini ko'rsatadi: {{3 ta faylda 12 ta moslik}}. Hali hech narsa "
+                 "yozilmagan. Faylni o'zgartirmaslik uchun belgisini yechib qo'ying; saqlanmagan o'zgartirishlari "
+                 "bor varaqda ochilgan fayl belgilanadi va chiqarib tashlanadi, chunki uni saqlash almashtirishni "
+                 "bosib ketadi."),
+                ("Shu fayllarda almashtiring", "«Shu fayllarda almashtirish» ni bosing. Har bir belgilangan fayl "
+                 "o'z kodirovkasida o'qiladi, yonidagi vaqtinchalik faylga yoziladi va bitta qayta nomlash bilan "
+                 "almashtiriladi, bu fayllarni ko'rsatayotgan varaqlar esa qaytadan o'qiladi. Natija yozilgan "
+                 "fayllarni mosliklar soni bilan, qoldirilgan fayllarni esa sababi bilan nomlaydi: matn emas, "
+                 "aylantirilgan .gz kabi arxiv, faqat o'qish uchun yoki yurish paytida boshqa dastur tomonidan "
+                 "o'zgartirilgan. «Bekor qilish» uzoq yurishni to'xtatadi."),
+            ],
+            "tips": [
+                "Juftliklar ro'yxati ko'rinishidagi tuzatish «Qidiruv → Juftliklar ro'yxati bilan almashtirish…» "
+                "orqali ketadi: har bir qator {{FIND<TAB>WITH}} yoki {{FIND=>WITH}}, barcha juftliklar bir o'tishda "
+                "topiladi va ro'yxat yuqoridan pastga o'qiladi.",
+                "Allaqachon ochilgan fayllar uchun «Qidiruv → Barcha yorliqlarda almashtirish» har bir "
+                "tahrirlanadigan varaqda navbatma-navbat shunday qiladi, har bir varaq uchun alohida bekor qilish "
+                "qadamida.",
+                "Skriptlarda {{verilume-cli grep -r DIR PATTERN}} topadi, {{verilume-cli replace -r DIR --in-place "
+                "--bak}} esa xuddi shu qoidalar bilan papkada almashtiradi: niqoblar, o'tkazish qoidalari va har "
+                "fayl uchun bitta atom almashtirish.",
+            ],
+        },
+        {
+            "slug": "compare-two-large-files",
+            "title": "Ikki katta faylni xotiraga yuklamasdan taqqoslash — Verilume",
+            "description": "Ikki bir necha gigabaytli matn faylini oqimli diff bilan taqqoslang: har bir farqni F7 "
+                           "bilan aylanib chiqing, yonma-yon o'qing, vaqt belgilarini hisobga olmang, yagona .diff "
+                           "saqlang va yamani qo'llang. Bepul, Windows, Linux va macOS uchun.",
+            "h1": "Ikki katta faylni xotiraga yuklamasdan taqqoslash",
+            "card": "Ikki ulkan faylni soniyalarda taqqoslang, har bir farqni aylanib chiqing va standart yagona "
+                    "diffni saqlang.",
+            "intro": [
+                "Ikki bir necha gigabaytli faylda diff soatlab davom etishi mumkin, ikkalasini xotirada ushlaydigan "
+                "muharrir esa svapga tushib qotadi. Fayllarning aksariyati bir xil; vazifa — o'zgargan bir necha "
+                "qatorni topish.",
+                "Verilume'ning «Taqqoslash…» oynasi ikkala faylni cheklangan xotira bilan oqimda o'qiydi va bir "
+                "xil qismlarni xotira tezligida o'tkazadi — 1 GB ga 1 GB, ikki o'zgargan qator bilan taxminan 0,6 "
+                "s va 2 MB xotira oladi. Farqlar panelda ro'yxatlanadi, aylantirish chizig'ida belgilanadi va "
+                "yonma-yon ko'rsatiladi.",
+            ],
+            "steps": [
+                ("Ikkala faylni oching", "Bitta faylni oching, so'ng «Fayl → Taqqoslash → Taqqoslash…» ni tanlab, "
+                 "ikkinchisini ko'rsating. Xuddi shu menyudagi «Varaq bilan taqqoslash ▸» boshqa ochiq varaqni "
+                 "oladi, «A↔B almashtirish» esa A va B ni almashtiradi. Fayl ochilmagan bo'lsa, «Ikki matnni "
+                 "taqqoslash…» ikki matnni joylash yoki har tomonga fayl tanlash imkonini beradi."),
+                ("Farqlar bo'ylab yuring", "Taqqoslash paneli har bir farqni ro'yxatlaydi: u yerga o'tish uchun "
+                 "birini bosing yoki keyingi va oldingi uchun {{F7}} / {{Shift+F7}} bosing. Farqlar vertikal "
+                 "aylantirish chizig'ida belgilanadi, shuning uchun 50 GB faylda ular qayerda to'planganini "
+                 "ko'rasiz. Boshqa faylni hujjat yonida o'qish uchun «Yonma-yon taqqoslash» ni yoqing (panelda yoki "
+                 "«Ko'rinish → Oyna → Yonma-yon taqqoslash»): o'chirilgan qatorlar − bilan qizil, qo'shilganlar + "
+                 "bilan yashil, qatorning o'zgargan qismi yorqinroq, ikki panel birga aylanadi."),
+                ("Shovqinni hisobga olmang", "Panelning «Hisobga olmaslik:» qatorida bo'shliqlar, harf kattaligi "
+                 "yoki vaqt belgilarini belgilang yoki identifikator va davomiyliklar uchun maska muntazam ifodasini "
+                 "kiriting va «Qayta ishga tushirish» ni bosing. {{verilume-cli diff}} ham xuddi shu kalitlarni "
+                 "oladi: -w, -i, -t va --mask. Saqlanmagan o'zgartirishlar bor holda taqqoslanadi; «Saqlangan fayl "
+                 "bilan taqqoslash» oxirgi saqlashdan buyon nima o'zgarganini, «Zaxira nusxa (.bak) bilan "
+                 "taqqoslash» esa oxirgi saqlash nimani o'zgartirganini ko'rsatadi."),
+                ("Natijani saqlang yoki qo'llang", "«.diff sifatida saqlash…» ko'rib chiqish yoki yama uchun "
+                 "standart yagona diffni (3 qator kontekst, oqimda, har qanday hajm) yozadi. Uni qo'llash uchun "
+                 "faylni oching va «Fayl → Audit va tiklash → Patchni qo'llash…» ni tanlang: yama bitta bekor "
+                 "qilish qadami sifatida qo'llanadi, blok faqat bitta joyga mos kelsa 4 096 qatorgacha narida ham "
+                 "topiladi, joylashtirilmagan bloklar esa ro'yxatlanadi."),
+            ],
+            "tips": [
+                "Ikkili fayllar cmp kabi bayt-bayt taqqoslanadi, hex ko'rinishida yonma-yon, farq qilgan baytlar "
+                "belgilanadi; «Fayl → Taqqoslash → Ikkili fayllarni taqqoslash…» buni to'g'ridan-to'g'ri boshlaydi, "
+                "fayl ikkili ko'rinsa «Taqqoslash…» unga o'tadi. {{verilume-cli diff-bytes A B -l}} siljishlarni "
+                "ro'yxatlaydi.",
+                "{{verilume-cli diff A B -q}} faqat fayllar farq qiladimi yoki yo'qligini aytadi, --words o'zgargan "
+                "qator ichida ko'chgan so'zlarni belgilaydi, -U N kontekstni beradi, -o OUT esa diffni faylga "
+                "yozadi.",
+                "Butun papkalar uchun «Fayl → Taqqoslash → Papkalarni taqqoslash…» ({{Ctrl+Alt+D}}) ikki papka "
+                "kelishmagan nomlarni ro'yxatlaydi, avval hajmni, keyin baytlarni hal qiladi; {{Ctrl+Alt+U}} bir "
+                "xil baytli fayllarni topadi.",
             ],
         },
     ],

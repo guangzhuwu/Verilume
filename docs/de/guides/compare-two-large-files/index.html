@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zwei große Dateien vergleichen, ohne sie in den Speicher zu laden — Verilume</title>
+  <meta name="description" content="Vergleichen Sie zwei Textdateien von mehreren Gigabyte mit einem Streaming-Diff: springen Sie mit F7 durch jeden Unterschied, lesen Sie sie nebeneinander, ignorieren Sie Zeitstempel, speichern Sie ein Unified-Diff und wenden Sie einen Patch an. Kostenlos, für Windows, Linux und macOS.">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/de/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/compare-two-large-files/">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="color-scheme" content="dark light">
+  <meta name="author" content="Verilume contributors">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Verilume">
+  <meta property="og:title" content="Zwei große Dateien vergleichen, ohne sie in den Speicher zu laden">
+  <meta property="og:description" content="Vergleichen Sie zwei Textdateien von mehreren Gigabyte mit einem Streaming-Diff: springen Sie mit F7 durch jeden Unterschied, lesen Sie sie nebeneinander, ignorieren Sie Zeitstempel, speichern Sie ein Unified-Diff und wenden Sie einen Patch an. Kostenlos, für Windows, Linux und macOS.">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/de/guides/compare-two-large-files/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Zwei große Dateien vergleichen, ohne sie in den Speicher zu laden">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="uz_UZ">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:locale:alternate" content="tr_TR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Zwei große Dateien vergleichen, ohne sie in den Speicher zu laden">
+  <meta name="twitter:description" content="Vergleichen Sie zwei Textdateien von mehreren Gigabyte mit einem Streaming-Diff: springen Sie mit F7 durch jeden Unterschied, lesen Sie sie nebeneinander, ignorieren Sie Zeitstempel, speichern Sie ein Unified-Diff und wenden Sie einen Patch an. Kostenlos, für Windows, Linux und macOS.">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <link rel="icon" href="../../../favicon.ico?v=2026-12-23" sizes="48x48">
+  <link rel="icon" href="../../../img/logo.svg?v=2026-12-23" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png?v=2026-12-23">
+  <link rel="manifest" href="../../../site.webmanifest">
+  <link rel="stylesheet" href="../../../assets/style.css">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "Zwei große Dateien vergleichen, ohne sie in den Speicher zu laden",
+ "description": "Vergleichen Sie zwei Textdateien von mehreren Gigabyte mit einem Streaming-Diff: springen Sie mit F7 durch jeden Unterschied, lesen Sie sie nebeneinander, ignorieren Sie Zeitstempel, speichern Sie ein Unified-Diff und wenden Sie einen Patch an. Kostenlos, für Windows, Linux und macOS.",
+ "inLanguage": "de",
+ "url": "https://guangzhuwu.github.io/Verilume/de/guides/compare-two-large-files/",
+ "dateModified": "2026-12-23",
+ "author": {
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
+ },
+ "about": {
+  "@type": "SoftwareApplication",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/de/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  }
+ }
+}
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Zum Inhalt springen</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="../../../de/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0b1626"/><line x1="166" y1="154" x2="256" y2="354" stroke="#2dd4bf" stroke-width="60" stroke-linecap="round"/><line x1="256" y1="354" x2="366" y2="120" stroke="#f59e0b" stroke-width="60" stroke-linecap="round"/><circle cx="256" cy="354" r="12" fill="#f8fafc"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../de/#features">Arbeitsabläufe</a><a href="../../../de/#performance">Engine</a><a href="../../../de/#download">Erste Schritte</a><a href="../../../de/#faq">Fragen</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
+    <nav class="langs" aria-label="Sprache"><a href="../../../guides/compare-two-large-files/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/compare-two-large-files/" hreflang="ru" lang="ru">RU</a><a href="../../../uz/guides/compare-two-large-files/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/compare-two-large-files/" hreflang="zh" lang="zh">ZH</a><a href="../../../es/guides/compare-two-large-files/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/compare-two-large-files/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/compare-two-large-files/" hreflang="de" lang="de" aria-current="true">DE</a><a href="../../../tr/guides/compare-two-large-files/" hreflang="tr" lang="tr">TR</a></nav>
+  </div>
+</header>
+<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="../../../de/">Verilume-Startseite</a> › <a href="../../../de/#guides">Anleitungen</a></p>
+    <h1>Zwei große Dateien vergleichen, ohne sie in den Speicher zu laden</h1>
+    <p>Ein diff über zwei Dateien von mehreren Gigabyte kann Stunden dauern, und ein Editor, der beide in den Speicher lädt, bringt die Maschine zum Swappen und friert ein. Der größte Teil beider Dateien ist gleich; die Aufgabe ist, die wenigen geänderten Zeilen zu finden.</p><p>Vergleichen mit… in Verilume liest beide Dateien mit begrenztem Speicher im Stream und überspringt gleiche Strecken mit Speichergeschwindigkeit: 1 GB gegen 1 GB mit zwei geänderten Zeilen braucht etwa 0,6 s und 2 MB Speicher. Die Unterschiede stehen in einem Bereich, sind an der Bildlaufleiste markiert und werden nebeneinander gezeigt.</p>
+    <h2>Schritt für Schritt</h2>
+    <ol class="steps"><li><h3>Beide Dateien öffnen</h3><p>Öffnen Sie eine Datei und wählen Sie dann Datei → Vergleich → Vergleichen mit… und die andere. Mit Tab vergleichen ▸ im selben Menü nimmt einen anderen offenen Reiter, und A↔B tauschen vertauscht A und B. Ohne geöffnete Datei erlaubt Zwei Texte vergleichen…, zwei Texte einzufügen oder je Seite eine Datei zu wählen.</p></li><li><h3>Durch die Unterschiede springen</h3><p>Der Vergleichsbereich listet jeden Unterschied: Klicken Sie einen an, um dorthin zu springen, oder drücken Sie <code>F7</code> / <code>Umschalt+F7</code> für den nächsten und vorherigen. Die Unterschiede sind an der senkrechten Bildlaufleiste markiert, sodass Sie sehen, wo sie sich in einer 50-GB-Datei häufen. Schalten Sie Nebeneinander vergleichen ein (im Bereich oder Ansicht → Fenster → Nebeneinander vergleichen), um die andere Datei neben dem Dokument zu lesen: entfernte Zeilen rot mit −, hinzugefügte grün mit +, der geänderte Teil einer Zeile heller, und beide Bereiche scrollen gemeinsam.</p></li><li><h3>Rauschen ignorieren</h3><p>In der Zeile Ignorieren: des Bereichs markieren Sie Leerraum, Groß-/Kleinschreibung oder Zeitstempel oder tippen einen regulären Maskenausdruck für IDs und Dauern, und drücken Erneut ausführen. <code>verilume-cli diff</code> nimmt dieselben Schalter als -w, -i, -t und --mask. Ungespeicherte Änderungen werden so verglichen, wie sie sind; Mit der gespeicherten Datei vergleichen zeigt, was sich seit dem letzten Speichern änderte, und Mit der Sicherung (.bak) vergleichen, was das letzte Speichern änderte.</p></li><li><h3>Ergebnis speichern oder anwenden</h3><p>Als .diff speichern… schreibt ein Standard-Unified-Diff (3 Kontextzeilen, im Stream, in beliebiger Größe) für eine Prüfung oder einen Patch. Zum Anwenden öffnen Sie die Datei und wählen Datei → Prüfung und Reparatur → Patch anwenden…: Der Patch wird als ein einziger Rückgängig-Schritt angewandt, ein Block wird bis zu 4.096 Zeilen entfernt gefunden, wenn er eindeutig passt, und nicht platzierte Blöcke werden aufgelistet.</p></li></ol>
+    <h2>Gut zu wissen</h2>
+    <ul class="tips"><li>Binärdateien werden Byte für Byte wie mit cmp verglichen, nebeneinander in der Hex-Ansicht mit markierten abweichenden Bytes; Datei → Vergleich → Binärdateien vergleichen… startet das, oder Vergleichen mit… wechselt dazu, wenn eine Datei binär aussieht. <code>verilume-cli diff-bytes A B -l</code> listet die Offsets.</li><li><code>verilume-cli diff A B -q</code> sagt nur, ob sich die Dateien unterscheiden, --words markiert die verschobenen Wörter in einer geänderten Zeile, -U N setzt den Kontext und -o OUT schreibt den Diff in eine Datei.</li><li>Für ganze Ordner listet Datei → Vergleich → Ordner vergleichen… (<code>Strg+Alt+D</code>) die Namen, in denen zwei Ordner auseinandergehen, und klärt Größen vor Bytes; <code>Strg+Alt+U</code> findet doppelte Dateien.</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../de/#download">Verilume erhalten</a></p>
+    <h2>Weitere Anleitungen</h2>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Eine CSV-Datei mit mehr als 1.048.576 Excel-Zeilen öffnen</a></li><li><a href="../open-large-log-file/">Eine 10-GB-Logdatei ohne Einfrieren öffnen</a></li><li><a href="../extract-table-from-mysqldump/">Eine Tabelle aus einer mysqldump-Datei herauslösen</a></li><li><a href="../fix-garbled-gbk-big5-text/">Verstümmelten Text in GBK, Big5 oder GB18030 einer Datei reparieren</a></li><li><a href="../replace-text-in-many-files/">Text in vielen Dateien suchen und ersetzen</a></li><li><a href="../intellij-idea-keymap/">IntelliJ-IDEA-Tastenkürzel in Verilume</a></li></ul>
+  </article>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Erstellt von <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">MIT-Lizenz</a> · <a href="../../../de/#privacy">Datenschutz und lokale Grenzen</a> · v0.27.0</p>
+    <p>Verilume ist ein unabhängiger Fork von BigText von Erkin Pardayev; danke an die BigText-Mitwirkenden. MIT-lizenziert.</p>
+    <p class="langs-foot"><a href="../../../guides/compare-two-large-files/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/compare-two-large-files/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/compare-two-large-files/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/compare-two-large-files/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/compare-two-large-files/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/compare-two-large-files/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/compare-two-large-files/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/compare-two-large-files/" hreflang="tr" lang="tr">Türkçe</a></p>
+  </div>
+</footer>
+</body>
+</html>

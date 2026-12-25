@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Поиск и замена текста сразу во многих файлах — Verilume</title>
+  <meta name="description" content="Замените текст во множестве файлов сразу: посмотрите файлы и число совпадений до записи, отфильтруйте по имени, сохраните копию .bak и перепишите каждый файл одной атомарной заменой. Бесплатно, для Windows, Linux и macOS.">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/ru/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/replace-text-in-many-files/">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="color-scheme" content="dark light">
+  <meta name="author" content="Verilume contributors">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Verilume">
+  <meta property="og:title" content="Как найти и заменить текст сразу во многих файлах">
+  <meta property="og:description" content="Замените текст во множестве файлов сразу: посмотрите файлы и число совпадений до записи, отфильтруйте по имени, сохраните копию .bak и перепишите каждый файл одной атомарной заменой. Бесплатно, для Windows, Linux и macOS.">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/ru/guides/replace-text-in-many-files/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Как найти и заменить текст сразу во многих файлах">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="uz_UZ">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:locale:alternate" content="tr_TR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Как найти и заменить текст сразу во многих файлах">
+  <meta name="twitter:description" content="Замените текст во множестве файлов сразу: посмотрите файлы и число совпадений до записи, отфильтруйте по имени, сохраните копию .bak и перепишите каждый файл одной атомарной заменой. Бесплатно, для Windows, Linux и macOS.">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <link rel="icon" href="../../../favicon.ico?v=2026-12-23" sizes="48x48">
+  <link rel="icon" href="../../../img/logo.svg?v=2026-12-23" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png?v=2026-12-23">
+  <link rel="manifest" href="../../../site.webmanifest">
+  <link rel="stylesheet" href="../../../assets/style.css">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "Как найти и заменить текст сразу во многих файлах",
+ "description": "Замените текст во множестве файлов сразу: посмотрите файлы и число совпадений до записи, отфильтруйте по имени, сохраните копию .bak и перепишите каждый файл одной атомарной заменой. Бесплатно, для Windows, Linux и macOS.",
+ "inLanguage": "ru",
+ "url": "https://guangzhuwu.github.io/Verilume/ru/guides/replace-text-in-many-files/",
+ "dateModified": "2026-12-23",
+ "author": {
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
+ },
+ "about": {
+  "@type": "SoftwareApplication",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/ru/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  }
+ }
+}
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Перейти к содержимому</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="../../../ru/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0b1626"/><line x1="166" y1="154" x2="256" y2="354" stroke="#2dd4bf" stroke-width="60" stroke-linecap="round"/><line x1="256" y1="354" x2="366" y2="120" stroke="#f59e0b" stroke-width="60" stroke-linecap="round"/><circle cx="256" cy="354" r="12" fill="#f8fafc"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../ru/#features">Сценарии</a><a href="../../../ru/#performance">Движок</a><a href="../../../ru/#download">Начало работы</a><a href="../../../ru/#faq">Вопросы</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
+    <nav class="langs" aria-label="Язык"><a href="../../../guides/replace-text-in-many-files/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/replace-text-in-many-files/" hreflang="ru" lang="ru" aria-current="true">RU</a><a href="../../../uz/guides/replace-text-in-many-files/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/replace-text-in-many-files/" hreflang="zh" lang="zh">ZH</a><a href="../../../es/guides/replace-text-in-many-files/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/replace-text-in-many-files/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/replace-text-in-many-files/" hreflang="de" lang="de">DE</a><a href="../../../tr/guides/replace-text-in-many-files/" hreflang="tr" lang="tr">TR</a></nav>
+  </div>
+</header>
+<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="../../../ru/">Главная Verilume</a> › <a href="../../../ru/#guides">Руководства</a></p>
+    <h1>Как найти и заменить текст сразу во многих файлах</h1>
+    <p>Исправлять старый домен, ослышанное имя или переименованный пакет в сотнях логов, конфигов или исходников утомительно циклом команд sed: одна ошибка в шаблоне перепишет все файлы, а списка того, что изменится, до записи нет.</p><p>Окно «Замена в файлах» ищет по папке с теми же возможностями, что и поиск — регистр, регулярное выражение, сохранение регистра, — сначала считает совпадения в каждом файле и переписывает только те файлы, которые вы оставили отмеченными. Каждый файл проходит через временный файл рядом и одно атомарное переименование, поэтому остановленный на полпути прогон оставляет каждый файл либо точно таким, как был, либо точно таким, как записан.</p>
+    <h2>По шагам</h2>
+    <ol class="steps"><li><h3>Откройте замену в файлах</h3><p>Нажмите <code>Ctrl+Alt+H</code> или выберите «Поиск → Заменить в файлах…». Если в боковой панели открыта папка, её путь подставится сам; иначе введите его или нажмите «Обзор…». Введите, что найти и на что заменить. Отметьте «С учётом регистра» или «Регулярное выражение (линейное время)», а «Сохранять регистр» придаст замене регистр найденного; в замене <code>$1</code> обозначает группу вашего шаблона.</p></li><li><h3>Ограничьте файлы</h3><p>В поле «Имена файлов» введите маску (<code>*.log *.txt</code>, пусто — все файлы), а в «Кроме» — имена или маски, которые пропустить (<code>node_modules; *.min.js</code>). Оставьте отмеченным «Включая вложенные папки» для обхода всего дерева и «Хранить копию .bak» — чтобы рядом с каждым переписанным файлом остался <code>file.bak</code>; следующий прогон такие копии пропускает.</p></li><li><h3>Сначала предпросмотр</h3><p>Нажмите «Предпросмотр». Папка ищется в фоне, и окно перечисляет каждый файл с совпадениями и их числом: <code>12 совпадений в 3 файлах</code>. До этого момента ничего не записано. Снимите отметку с файла, чтобы оставить его как есть; файл, открытый во вкладке с несохранёнными правками, помечается и исключается, потому что его сохранение перебило бы замену.</p></li><li><h3>Заменить в этих файлах</h3><p>Нажмите «Заменить в этих файлах». Каждый отмеченный файл читается в своей кодировке, пишется во временный файл рядом и подменяется одним переименованием, а вкладки с этими файлами читаются заново. Итог называет записанные файлы с числом совпадений и файлы, оставленные в покое, с причиной: не текст, архив вроде ротированного .gz, только для чтения или изменён другой программой во время прогона. «Отмена» останавливает долгий прогон.</p></li></ol>
+    <h2>Полезно знать</h2>
+    <ul class="tips"><li>Правка списком пар делается через «Поиск → Заменить списком пар…»: каждая строка — <code>FIND&lt;TAB&gt;WITH</code> или <code>FIND=&gt;WITH</code>, все пары ищутся за один проход, а список читается сверху вниз.</li><li>Для уже открытых файлов «Поиск → Заменить всё на всех вкладках» делает то же по очереди в каждой вкладке, доступной для правки, отдельным шагом отмены для каждой.</li><li>В скриптах <code>verilume-cli grep -r DIR PATTERN</code> ищет, а <code>verilume-cli replace -r DIR --in-place --bak</code> заменяет по папке с теми же правилами: маски, правила пропуска и одна атомарная замена на файл.</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../ru/#download">Получить Verilume</a></p>
+    <h2>Другие руководства</h2>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Как открыть CSV-файл больше 1 048 576 строк Excel</a></li><li><a href="../open-large-log-file/">Как открыть лог-файл на 10 ГБ без зависаний</a></li><li><a href="../extract-table-from-mysqldump/">Как извлечь одну таблицу из дампа mysqldump</a></li><li><a href="../fix-garbled-gbk-big5-text/">Как исправить кракозябры GBK, Big5 или GB18030 в файле</a></li><li><a href="../compare-two-large-files/">Как сравнить два больших файла, не загружая их в память</a></li><li><a href="../intellij-idea-keymap/">Сочетания клавиш IntelliJ IDEA в Verilume</a></li></ul>
+  </article>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Автор <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">лицензия MIT</a> · <a href="../../../ru/#privacy">Приватность и локальные границы</a> · v0.27.0</p>
+    <p>Verilume — независимый форк BigText, созданного Erkin Pardayev; спасибо участникам BigText. Лицензия MIT.</p>
+    <p class="langs-foot"><a href="../../../guides/replace-text-in-many-files/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/replace-text-in-many-files/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/replace-text-in-many-files/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/replace-text-in-many-files/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/replace-text-in-many-files/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/replace-text-in-many-files/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/replace-text-in-many-files/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/replace-text-in-many-files/" hreflang="tr" lang="tr">Türkçe</a></p>
+  </div>
+</footer>
+</body>
+</html>

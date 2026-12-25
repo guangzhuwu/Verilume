@@ -122,4 +122,149 @@ GUIDES = [
             "Para ver los datos de una tabla, haz clic derecho en ella y elige «Mostrar sus filas». «Guardar sus filas como CSV…» (o como JSON Lines…) escribe solo las filas, con los nombres de las columnas, para una hoja de cálculo o un script: {{verilume-cli sqldump shop.sql rows orders -o orders.csv}}.",
         ],
     },
+    {
+        "slug": "fix-garbled-gbk-big5-text",
+        "title": "Arreglar texto ilegible en GBK, Big5 o GB18030 de un archivo — Verilume",
+        "description": "Un archivo guardado en GBK, GB18030 o Big5 se abre como texto ilegible (mojibake). Reábrelo con la "
+                       "codificación correcta, búscalo y edítalo, y guarda una copia en UTF-8. Gratis, para Windows, Linux "
+                       "y macOS.",
+        "h1": "Arreglar texto ilegible en GBK, Big5 o GB18030 de un archivo",
+        "card": "¿Texto chino ilegible? Reabre el archivo con su codificación real, búscalo y edítalo, y guarda una copia "
+                "en UTF-8.",
+        "intro": [
+            "Un archivo guardado en GBK (que también cubre GB2312), GB18030 o Big5 —una descarga de un sitio chino, un "
+            "log de un servidor Windows, un CSV exportado por una herramienta antigua— se abre como texto ilegible "
+            "(mojibake) en un editor que adivina UTF-8. Los bytes están bien; solo falla la codificación con la que se "
+            "lee el archivo.",
+            "Verilume detecta GBK, GB18030 y Big5 al abrir un archivo y te deja elegir la codificación a mano. Solo "
+            "decodifica lo que hay en pantalla, así que un log de varios gigabytes en GBK se abre y se busca tan rápido "
+            "como uno UTF-8, y la copia limpia en UTF-8 se guarda sin cargar el archivo en memoria.",
+        ],
+        "steps": [
+            ("Abre el archivo", "Abre el .log, .csv, .txt o .sql con Archivo → Abrir o arrástralo a la ventana. Mira "
+             "el nombre de la codificación en la barra de estado inferior: si el texto se ve roto y la barra dice UTF-8 "
+             "o ISO-8859-1, esa suposición es el problema. Un contador junto al nombre avisa de que algunas secuencias "
+             "de bytes no se decodifican."),
+            ("Elige la codificación real", "Haz clic en el nombre de la codificación en la barra de estado y elige GBK "
+             "(también lee GB2312), GB18030 o Big5 — la misma lista está en Archivo → Reabrir con codificación. El texto "
+             "se vuelve a decodificar en su sitio, sin cambiar el archivo. Shift-JIS, EUC-KR, KOI8-R, Windows-1251/1252 "
+             "e ISO-8859-1 están en el mismo menú, y «Detectar automáticamente (olvidar)» vuelve a la suposición."),
+            ("Busca, edita y guarda", "{{Ctrl+F}}, reemplazar, editar y {{Ctrl+S}} funcionan en la codificación "
+             "antigua: la búsqueda decodifica cada ventana leída una vez y asigna cada coincidencia a sus bytes exactos, "
+             "así que un carácter Big5 cuyo segundo byte es una letra ASCII nunca se busca dentro de otro carácter. Al "
+             "guardar, el archivo se escribe en la codificación con la que se reabrió."),
+            ("Haz una copia en UTF-8", "Archivo → Guardar con codificación → UTF-8 (o UTF-8 with BOM) siempre pasa por "
+             "Guardar como y escribe un archivo nuevo en UTF-8, dejando el original intacto. El mismo menú escribe "
+             "UTF-16 LE/BE o cualquier codificación antigua (GBK, Big5, Shift-JIS…) para una herramienta que la "
+             "necesite. Los caracteres que el destino no puede representar se escriben como {{?}} y se cuentan en el "
+             "mensaje."),
+        ],
+        "tips": [
+            "Un archivo en GBK, GB18030 o Big5 abierto por SSH se busca en local en vez de pedirlo al servidor, así que "
+            "la respuesta coincide con la del mismo archivo en disco.",
+            "En una terminal, {{verilume-cli stats FILE}} informa de la codificación detectada ({{encoding: GBK}}) junto "
+            "con las líneas y los saltos de línea; {{verilume-cli replace -r DIR --in-place}} lee cada archivo en su "
+            "propia codificación.",
+            "Los archivos zip de un Windows chino se abren con sus nombres reales: los nombres guardados en GBK sin la "
+            "marca UTF-8 se detectan y la pestaña desempaquetada toma el nombre correcto.",
+        ],
+    },
+    {
+        "slug": "replace-text-in-many-files",
+        "title": "Buscar y reemplazar texto en muchos archivos — Verilume",
+        "description": "Reemplaza texto en muchos archivos a la vez: previsualiza qué archivos y cuántas coincidencias "
+                       "toca, filtra por nombre, conserva una copia .bak y escribe cada archivo con un reemplazo atómico. "
+                       "Gratis, para Windows, Linux y macOS.",
+        "h1": "Buscar y reemplazar texto en muchos archivos",
+        "card": "Previsualiza a qué archivos y cuántas coincidencias llega un reemplazo y reescribe solo los elegidos "
+                "con seguridad.",
+        "intro": [
+            "Corregir un dominio viejo, un nombre mal oído o un paquete renombrado en cientos de logs, configuraciones "
+            "o fuentes es pesado con un bucle de comandos sed: un patrón mal escrito sobrescribe todos los archivos, y "
+            "nada lista lo que cambiará antes de hacerlo.",
+            "La ventana Reemplazar en archivos de Verilume busca en una carpeta con las mismas opciones que Buscar —"
+            "mayúsculas, expresión regular, conservar mayúsculas—, cuenta primero las coincidencias de cada archivo y "
+            "reescribe solo los que dejas marcados. Cada archivo pasa por un archivo temporal a su lado y un solo "
+            "cambio de nombre atómico, así que una ejecución que se detiene a medias deja cada archivo o exactamente "
+            "como estaba o exactamente como quedó escrito.",
+        ],
+        "steps": [
+            ("Abre Reemplazar en archivos", "Pulsa {{Ctrl+Alt+H}} o elige Buscar → Reemplazar en archivos…. Si hay "
+             "una carpeta abierta en la barra lateral, su ruta se rellena sola; si no, escríbela o usa Examinar…. "
+             "Escribe qué buscar y con qué reemplazarlo. Marca Distinguir mayúsculas y minúsculas o Expresión regular "
+             "(tiempo lineal), y Conservar las mayúsculas para que el reemplazo tenga el mismo estilo de mayúsculas que "
+             "la coincidencia; en el reemplazo, {{$1}} representa un grupo de tu patrón."),
+            ("Limita los archivos", "En Nombres de archivo pon una máscara ({{*.log *.txt}}, vacío significa todos los "
+             "archivos), y en Excluir pon nombres o máscaras que omitir ({{node_modules; *.min.js}}). Deja marcado "
+             "Incluir subcarpetas para recorrer todo el árbol y Conservar copia .bak para dejar {{file.bak}} junto a "
+             "cada archivo reescrito; una ejecución posterior salta esas copias."),
+            ("Previsualiza primero", "Pulsa Vista previa. La carpeta se busca en segundo plano y la ventana lista cada "
+             "archivo con coincidencias y cuántas tiene cada uno: {{12 coincidencias en 3 archivos}}. Todavía no se ha "
+             "escrito nada. Desmarca un archivo para dejarlo tal cual; un archivo abierto en una pestaña con cambios sin "
+             "guardar se marca y se queda fuera, porque guardarlo sobrescribiría el reemplazo."),
+            ("Reemplazar en estos archivos", "Pulsa Reemplazar en estos archivos. Cada archivo marcado se lee en su "
+             "propia codificación, se escribe en un temporal a su lado y se sustituye con un solo cambio de nombre, y "
+             "las pestañas que muestran esos archivos se vuelven a leer. El resultado nombra los archivos escritos con "
+             "sus coincidencias y los que se dejaron igual con el motivo: no es texto, es un archivo como un .gz "
+             "rotado, solo lectura, o cambió otro programa durante la ejecución. Cancelar detiene una ejecución larga."),
+        ],
+        "tips": [
+            "Una corrección guardada como lista de pares va por Buscar → Reemplazar con una lista de pares…: cada línea "
+            "es {{FIND<TAB>WITH}} o {{FIND=>WITH}}, todos los pares se buscan en una sola pasada y la lista se lee de "
+            "arriba abajo.",
+            "Para archivos ya abiertos, Buscar → Reemplazar todo en todas las pestañas hace lo mismo en cada pestaña "
+            "editable por turno, como un paso de deshacer propio por pestaña.",
+            "En scripts, {{verilume-cli grep -r DIR PATTERN}} busca y {{verilume-cli replace -r DIR --in-place --bak}} "
+            "reemplaza en una carpeta con las mismas reglas: máscaras, reglas de exclusión y un reemplazo atómico por "
+            "archivo.",
+        ],
+    },
+    {
+        "slug": "compare-two-large-files",
+        "title": "Comparar dos archivos grandes sin cargarlos en memoria — Verilume",
+        "description": "Compara dos archivos de texto de varios gigabytes con un diff en streaming: recorre cada "
+                       "diferencia con F7, léelas en paralelo, ignora marcas de tiempo, guarda un .diff unificado y "
+                       "aplica un parche. Gratis, para Windows, Linux y macOS.",
+        "h1": "Comparar dos archivos grandes sin cargarlos en memoria",
+        "card": "Compara dos archivos enormes en segundos, recorre las diferencias y guarda un diff unificado estándar.",
+        "intro": [
+            "diff sobre dos archivos de varios gigabytes puede tardar horas, y un editor que guarda ambos en memoria "
+            "lleva la máquina a swap y se congela. La mayor parte de los dos archivos es igual; la tarea es encontrar "
+            "las pocas líneas que cambiaron.",
+            "Comparar con… de Verilume lee ambos archivos en streaming con memoria acotada y salta los tramos idénticos "
+            "a velocidad de memoria: 1 GB contra 1 GB con dos líneas cambiadas tarda unos 0,6 s y usa 2 MB de memoria. "
+            "Las diferencias se listan en un panel, se marcan en la barra de desplazamiento y se muestran en paralelo.",
+        ],
+        "steps": [
+            ("Abre los dos archivos", "Abre un archivo y luego elige Archivo → Comparación → Comparar con… y elige el "
+             "otro. Comparar con pestaña ▸ en el mismo menú usa otra pestaña abierta, e Intercambiar A↔B invierte A y B. "
+             "Sin ningún archivo abierto, Comparar dos textos… permite pegar dos textos o elegir un archivo en cada "
+             "lado."),
+            ("Recorre las diferencias", "El panel de comparación lista cada diferencia: haz clic en una para saltar "
+             "allí, o pulsa {{F7}} / {{Shift+F7}} para la siguiente y la anterior. Las diferencias se marcan en la barra "
+             "de desplazamiento vertical, así que ves dónde se agrupan en un archivo de 50 GB. Activa Comparar en "
+             "paralelo (en el panel, o Ver → Ventana → Comparar en paralelo) para leer el otro archivo junto al "
+             "documento: líneas eliminadas en rojo con −, añadidas en verde con +, la parte cambiada de una línea más "
+             "brillante y los dos paneles desplazándose juntos."),
+            ("Ignora el ruido", "En la fila Ignorar: del panel marca espacios en blanco, mayúsculas/minúsculas o marcas "
+             "de tiempo, o escribe una expresión regular de máscara para ids y duraciones, y pulsa Volver a ejecutar. "
+             "{{verilume-cli diff}} acepta los mismos interruptores como -w, -i, -t y --mask. Los cambios sin guardar se "
+             "comparan tal como están; Comparar con el archivo guardado muestra lo cambiado desde el último guardado, y "
+             "Comparar con la copia de seguridad (.bak) lo que cambió el último guardado."),
+            ("Guarda o aplica el resultado", "Guardar como .diff… escribe un diff unificado estándar (3 líneas de "
+             "contexto, en streaming, de cualquier tamaño) para una revisión o un parche. Para aplicar uno, abre el "
+             "archivo y elige Archivo → Auditoría y reparación → Aplicar parche…: el parche se aplica como un solo paso "
+             "de deshacer, un bloque se encuentra hasta 4.096 líneas de distancia cuando coincide en un único sitio, y "
+             "los bloques que no se pudieron colocar se listan."),
+        ],
+        "tips": [
+            "Los archivos binarios se comparan byte a byte como cmp, en paralelo en la vista hexadecimal con los bytes "
+            "distintos marcados; Archivo → Comparación → Comparar archivos binarios… lo inicia, o Comparar con… cambia "
+            "a él cuando un archivo parece binario. {{verilume-cli diff-bytes A B -l}} lista los desplazamientos.",
+            "{{verilume-cli diff A B -q}} solo dice si los archivos difieren, --words marca las palabras que se movieron "
+            "dentro de una línea cambiada, -U N fija el contexto y -o OUT escribe el diff en un archivo.",
+            "Para carpetas enteras, Archivo → Comparación → Comparar carpetas… ({{Ctrl+Alt+D}}) lista los nombres en que "
+            "dos carpetas no coinciden, resolviendo tamaños antes que bytes; {{Ctrl+Alt+U}} busca archivos duplicados.",
+        ],
+    },
 ]

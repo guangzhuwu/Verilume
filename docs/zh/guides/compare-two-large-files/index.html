@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>对比两个大文件的差异，无需载入内存 — Verilume</title>
+  <meta name="description" content="用流式 diff 对比两个数 GB 的文本文件：按 F7 逐个查看差异、并排阅读、忽略时间戳和空白，保存标准 unified diff，还能应用补丁。免费，支持 Windows、Linux 和 macOS。">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/zh/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/compare-two-large-files/">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="color-scheme" content="dark light">
+  <meta name="author" content="Verilume contributors">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Verilume">
+  <meta property="og:title" content="对比两个大文件，无需载入内存">
+  <meta property="og:description" content="用流式 diff 对比两个数 GB 的文本文件：按 F7 逐个查看差异、并排阅读、忽略时间戳和空白，保存标准 unified diff，还能应用补丁。免费，支持 Windows、Linux 和 macOS。">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/zh/guides/compare-two-large-files/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="对比两个大文件，无需载入内存">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="uz_UZ">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:locale:alternate" content="tr_TR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="对比两个大文件，无需载入内存">
+  <meta name="twitter:description" content="用流式 diff 对比两个数 GB 的文本文件：按 F7 逐个查看差异、并排阅读、忽略时间戳和空白，保存标准 unified diff，还能应用补丁。免费，支持 Windows、Linux 和 macOS。">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <link rel="icon" href="../../../favicon.ico?v=2026-12-23" sizes="48x48">
+  <link rel="icon" href="../../../img/logo.svg?v=2026-12-23" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png?v=2026-12-23">
+  <link rel="manifest" href="../../../site.webmanifest">
+  <link rel="stylesheet" href="../../../assets/style.css">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "对比两个大文件，无需载入内存",
+ "description": "用流式 diff 对比两个数 GB 的文本文件：按 F7 逐个查看差异、并排阅读、忽略时间戳和空白，保存标准 unified diff，还能应用补丁。免费，支持 Windows、Linux 和 macOS。",
+ "inLanguage": "zh",
+ "url": "https://guangzhuwu.github.io/Verilume/zh/guides/compare-two-large-files/",
+ "dateModified": "2026-12-23",
+ "author": {
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
+ },
+ "about": {
+  "@type": "SoftwareApplication",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/zh/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  }
+ }
+}
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="../../../zh/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0b1626"/><line x1="166" y1="154" x2="256" y2="354" stroke="#2dd4bf" stroke-width="60" stroke-linecap="round"/><line x1="256" y1="354" x2="366" y2="120" stroke="#f59e0b" stroke-width="60" stroke-linecap="round"/><circle cx="256" cy="354" r="12" fill="#f8fafc"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../zh/#features">工作流</a><a href="../../../zh/#performance">引擎</a><a href="../../../zh/#download">开始使用</a><a href="../../../zh/#faq">常见问题</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
+    <nav class="langs" aria-label="语言"><a href="../../../guides/compare-two-large-files/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/compare-two-large-files/" hreflang="ru" lang="ru">RU</a><a href="../../../uz/guides/compare-two-large-files/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/compare-two-large-files/" hreflang="zh" lang="zh" aria-current="true">ZH</a><a href="../../../es/guides/compare-two-large-files/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/compare-two-large-files/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/compare-two-large-files/" hreflang="de" lang="de">DE</a><a href="../../../tr/guides/compare-two-large-files/" hreflang="tr" lang="tr">TR</a></nav>
+  </div>
+</header>
+<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="../../../zh/">Verilume 首页</a> › <a href="../../../zh/#guides">使用指南</a></p>
+    <h1>对比两个大文件，无需载入内存</h1>
+    <p>用 diff 对比两个数 GB 的文件可能要跑上几个小时，而把两个文件都放进内存的编辑器会让机器频繁换页甚至卡死。两个文件的大部分内容其实相同，真正要做的是找出变化的那几行。</p><p>Verilume 的“与文件比较…”以有界内存流式读取两个文件，并以内存速度跳过相同的片段：1 GB 对 1 GB 且只有两行不同的文件，大约 0.6 秒、占用约 2 MB 内存。差异会列在面板中、标记在滚动条上，并可以并排对照查看。</p>
+    <h2>操作步骤</h2>
+    <ol class="steps"><li><h3>打开两个文件</h3><p>先打开其中一个文件，然后选择“文件 → 比较 → 与文件比较…”，再选中另一个文件。同一菜单中的“与标签页比较 ▸”可以直接使用另一个已打开的标签页，“交换 A↔B”用来对调两侧。没有打开文件时，“比较两段文本…”可以粘贴两段文本，或分别为两侧选择文件。</p></li><li><h3>逐处查看差异</h3><p>比较面板会列出每一处差异：点击某一处即可跳转过去，按 <code>F7</code> / <code>Shift+F7</code> 切换到下一处或上一处。差异会标记在垂直滚动条上，所以即使在 50 GB 的文件里也能看出差异集中在哪里。打开“并排比较”（面板里的开关，或“视图 → 窗口 → 并排比较”）可以在文档旁阅读另一个文件：删除的行标 − 显示为红色，新增的行标 + 显示为绿色，行内变化的部分更醒目，两侧窗格同步滚动。</p></li><li><h3>忽略无关差异</h3><p>在面板的“忽略：”一行勾选空白、大小写或时间戳，或输入掩码正则表达式来忽略 ID 和时长，然后点击“重新运行”。<code>verilume-cli diff</code> 支持相同的开关：-w、-i、-t 和 --mask。未保存的修改也会按当前内容参与比较；“与已保存的文件比较”显示 Ctrl+S 之前改了哪些内容，“与备份（.bak）比较”显示上一次保存改动了哪些内容。</p></li><li><h3>保存或应用结果</h3><p>“另存为 .diff…”会写出标准的 unified diff（3 行上下文，流式写入，大小不限），可用于代码评审或补丁。应用补丁时，打开目标文件并选择“文件 → 审计与修复 → 应用补丁…”：补丁会作为一步撤销应用，当某个 hunk 只在一处匹配时可以在 4,096 行范围内找到它，无法定位的 hunk 会被列出。</p></li></ol>
+    <h2>小贴士</h2>
+    <ul class="tips"><li>二进制文件会像 cmp 一样逐字节比较，在十六进制视图中并排打开并标记不同的字节；“文件 → 比较 → 比较二进制文件…”可直接开始比较，文件看起来是二进制时“与文件比较…”也会自动切换。<code>verilume-cli diff-bytes A B -l</code> 会列出差异偏移。</li><li><code>verilume-cli diff A B -q</code> 只回答两个文件是否不同，--words 标记一行内移动的词，-U N 设置上下文行数，-o OUT 把 diff 写入文件。</li><li>整个文件夹的差异可用“文件 → 比较 → 比较文件夹…”（<code>Ctrl+Alt+D</code>）查看，它会列出两边不一致的文件名，先比较大小再比较字节；<code>Ctrl+Alt+U</code> 用来查找重复文件。</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../zh/#download">获取 Verilume</a></p>
+    <h2>更多指南</h2>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">打开超过 Excel 1,048,576 行上限的 CSV 文件</a></li><li><a href="../open-large-log-file/">打开 10 GB 的日志文件而不卡顿</a></li><li><a href="../extract-table-from-mysqldump/">从 mysqldump 文件中提取单个表</a></li><li><a href="../fix-garbled-gbk-big5-text/">修复文件乱码：GBK、Big5、GB18030 编码转换</a></li><li><a href="../replace-text-in-many-files/">批量替换多个文件中的内容</a></li><li><a href="../intellij-idea-keymap/">Verilume 中的 IntelliJ IDEA 快捷键</a></li></ul>
+  </article>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>作者 <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">MIT 许可证</a> · <a href="../../../zh/#privacy">隐私与本地边界</a> · v0.27.0</p>
+    <p>Verilume 是 Erkin Pardayev 创建的 BigText 的独立分叉；感谢 BigText 贡献者。MIT 许可证。</p>
+    <p class="langs-foot"><a href="../../../guides/compare-two-large-files/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/compare-two-large-files/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/compare-two-large-files/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/compare-two-large-files/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/compare-two-large-files/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/compare-two-large-files/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/compare-two-large-files/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/compare-two-large-files/" hreflang="tr" lang="tr">Türkçe</a></p>
+  </div>
+</footer>
+</body>
+</html>

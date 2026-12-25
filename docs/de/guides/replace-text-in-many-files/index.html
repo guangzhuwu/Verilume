@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Text in vielen Dateien suchen und ersetzen — Verilume</title>
+  <meta name="description" content="Ersetzen Sie Text in vielen Dateien auf einmal: sehen Sie vorher, welche Dateien und wie viele Treffer berührt werden, filtern Sie nach Namen, behalten Sie eine .bak-Kopie und schreiben Sie jede Datei mit einem atomaren Umbenennen. Kostenlos, für Windows, Linux und macOS.">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/de/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/replace-text-in-many-files/">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="color-scheme" content="dark light">
+  <meta name="author" content="Verilume contributors">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Verilume">
+  <meta property="og:title" content="Text in vielen Dateien suchen und ersetzen">
+  <meta property="og:description" content="Ersetzen Sie Text in vielen Dateien auf einmal: sehen Sie vorher, welche Dateien und wie viele Treffer berührt werden, filtern Sie nach Namen, behalten Sie eine .bak-Kopie und schreiben Sie jede Datei mit einem atomaren Umbenennen. Kostenlos, für Windows, Linux und macOS.">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/de/guides/replace-text-in-many-files/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Text in vielen Dateien suchen und ersetzen">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="uz_UZ">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:locale:alternate" content="tr_TR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Text in vielen Dateien suchen und ersetzen">
+  <meta name="twitter:description" content="Ersetzen Sie Text in vielen Dateien auf einmal: sehen Sie vorher, welche Dateien und wie viele Treffer berührt werden, filtern Sie nach Namen, behalten Sie eine .bak-Kopie und schreiben Sie jede Datei mit einem atomaren Umbenennen. Kostenlos, für Windows, Linux und macOS.">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <link rel="icon" href="../../../favicon.ico?v=2026-12-23" sizes="48x48">
+  <link rel="icon" href="../../../img/logo.svg?v=2026-12-23" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png?v=2026-12-23">
+  <link rel="manifest" href="../../../site.webmanifest">
+  <link rel="stylesheet" href="../../../assets/style.css">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "Text in vielen Dateien suchen und ersetzen",
+ "description": "Ersetzen Sie Text in vielen Dateien auf einmal: sehen Sie vorher, welche Dateien und wie viele Treffer berührt werden, filtern Sie nach Namen, behalten Sie eine .bak-Kopie und schreiben Sie jede Datei mit einem atomaren Umbenennen. Kostenlos, für Windows, Linux und macOS.",
+ "inLanguage": "de",
+ "url": "https://guangzhuwu.github.io/Verilume/de/guides/replace-text-in-many-files/",
+ "dateModified": "2026-12-23",
+ "author": {
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
+ },
+ "about": {
+  "@type": "SoftwareApplication",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/de/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  }
+ }
+}
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Zum Inhalt springen</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="../../../de/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0b1626"/><line x1="166" y1="154" x2="256" y2="354" stroke="#2dd4bf" stroke-width="60" stroke-linecap="round"/><line x1="256" y1="354" x2="366" y2="120" stroke="#f59e0b" stroke-width="60" stroke-linecap="round"/><circle cx="256" cy="354" r="12" fill="#f8fafc"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../de/#features">Arbeitsabläufe</a><a href="../../../de/#performance">Engine</a><a href="../../../de/#download">Erste Schritte</a><a href="../../../de/#faq">Fragen</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
+    <nav class="langs" aria-label="Sprache"><a href="../../../guides/replace-text-in-many-files/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/replace-text-in-many-files/" hreflang="ru" lang="ru">RU</a><a href="../../../uz/guides/replace-text-in-many-files/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/replace-text-in-many-files/" hreflang="zh" lang="zh">ZH</a><a href="../../../es/guides/replace-text-in-many-files/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/replace-text-in-many-files/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/replace-text-in-many-files/" hreflang="de" lang="de" aria-current="true">DE</a><a href="../../../tr/guides/replace-text-in-many-files/" hreflang="tr" lang="tr">TR</a></nav>
+  </div>
+</header>
+<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="../../../de/">Verilume-Startseite</a> › <a href="../../../de/#guides">Anleitungen</a></p>
+    <h1>Text in vielen Dateien suchen und ersetzen</h1>
+    <p>Eine alte Domain, einen falsch gehörten Namen oder ein umbenanntes Paket in Hunderten Logs, Konfigurationen oder Quellen zu korrigieren ist mit einer sed-Schleife mühsam: Ein falsch geschriebenes Muster überschreibt alle Dateien, und nichts listet vorher, was sich ändern wird.</p><p>Das Fenster In Dateien ersetzen von Verilume sucht in einem Ordner mit denselben Optionen wie Suchen — Groß-/Kleinschreibung, regulärer Ausdruck, Großschreibung beibehalten —, zählt zuerst die Treffer jeder Datei und schreibt nur die neu, die Sie markiert lassen. Jede Datei läuft über eine temporäre Datei daneben und ein einziges atomares Umbenennen, sodass ein mittendrin gestoppter Lauf jede Datei entweder genau wie vorher oder genau wie geschrieben hinterlässt.</p>
+    <h2>Schritt für Schritt</h2>
+    <ol class="steps"><li><h3>In Dateien ersetzen öffnen</h3><p>Drücken Sie <code>Strg+Alt+H</code> oder wählen Sie Suchen → In Dateien ersetzen…. Ist in der Seitenleiste ein Ordner geöffnet, wird sein Pfad von selbst eingetragen; sonst tippen Sie ihn ein oder nutzen Durchsuchen…. Geben Sie ein, was gesucht und wodurch es ersetzt wird. Markieren Sie Groß-/Kleinschreibung beachten oder Regulärer Ausdruck (lineare Zeit), und Großschreibung beibehalten, damit der Ersatz die Schreibweise des Treffers übernimmt; im Ersatz steht <code>$1</code> für eine Gruppe Ihres Musters.</p></li><li><h3>Die Dateien eingrenzen</h3><p>In Dateinamen steht eine Maske (<code>*.log *.txt</code>, leer bedeutet alle Dateien), in Außer Namen oder Masken zum Auslassen (<code>node_modules; *.min.js</code>). Lassen Sie Unterordner einbeziehen markiert, um den ganzen Baum zu durchlaufen, und .bak-Kopie behalten, um <code>file.bak</code> neben jeder neu geschriebenen Datei zu lassen; ein späterer Lauf überspringt diese Kopien.</p></li><li><h3>Zuerst die Vorschau</h3><p>Drücken Sie Vorschau. Der Ordner wird im Hintergrund durchsucht und das Fenster listet jede Datei mit Treffern und deren Anzahl: <code>12 Treffer in 3 Dateien</code>. Geschrieben wurde noch nichts. Nehmen Sie eine Datei aus der Liste, um sie unverändert zu lassen; eine hier mit ungespeicherten Änderungen offene Datei wird markiert und bleibt außen vor, weil ihr Speichern das Ersetzen überschreiben würde.</p></li><li><h3>In diesen Dateien ersetzen</h3><p>Drücken Sie In diesen Dateien ersetzen. Jede markierte Datei wird in ihrer eigenen Kodierung gelesen, in eine temporäre Datei daneben geschrieben und mit einem einzigen Umbenennen ersetzt, und Reiter, die diese Dateien zeigen, werden neu geladen. Das Ergebnis nennt die geschriebenen Dateien mit ihren Treffern und die unangetasteten mit dem Grund: kein Text, eine Datei wie ein rotiertes .gz, schreibgeschützt, oder ein anderes Programm hat sie während des Laufs geändert. Abbrechen stoppt einen langen Lauf.</p></li></ol>
+    <h2>Gut zu wissen</h2>
+    <ul class="tips"><li>Eine Korrektur als Paarliste läuft über Suchen → Ersetzen mit einer Paarliste…: Jede Zeile ist <code>FIND&lt;TAB&gt;WITH</code> oder <code>FIND=&gt;WITH</code>, alle Paare werden in einer einzigen Passage gesucht, und die Liste wird von oben nach unten gelesen.</li><li>Für schon geöffnete Dateien macht Suchen → Alle in allen Reitern ersetzen dasselbe nacheinander in jedem bearbeitbaren Reiter, als eigener Rückgängig-Schritt je Reiter.</li><li>In Skripten sucht <code>verilume-cli grep -r DIR PATTERN</code> und <code>verilume-cli replace -r DIR --in-place --bak</code> ersetzt in einem Ordner nach denselben Regeln: Masken, Ausschlussregeln und ein atomares Umbenennen je Datei.</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../de/#download">Verilume erhalten</a></p>
+    <h2>Weitere Anleitungen</h2>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Eine CSV-Datei mit mehr als 1.048.576 Excel-Zeilen öffnen</a></li><li><a href="../open-large-log-file/">Eine 10-GB-Logdatei ohne Einfrieren öffnen</a></li><li><a href="../extract-table-from-mysqldump/">Eine Tabelle aus einer mysqldump-Datei herauslösen</a></li><li><a href="../fix-garbled-gbk-big5-text/">Verstümmelten Text in GBK, Big5 oder GB18030 einer Datei reparieren</a></li><li><a href="../compare-two-large-files/">Zwei große Dateien vergleichen, ohne sie in den Speicher zu laden</a></li><li><a href="../intellij-idea-keymap/">IntelliJ-IDEA-Tastenkürzel in Verilume</a></li></ul>
+  </article>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Erstellt von <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">MIT-Lizenz</a> · <a href="../../../de/#privacy">Datenschutz und lokale Grenzen</a> · v0.27.0</p>
+    <p>Verilume ist ein unabhängiger Fork von BigText von Erkin Pardayev; danke an die BigText-Mitwirkenden. MIT-lizenziert.</p>
+    <p class="langs-foot"><a href="../../../guides/replace-text-in-many-files/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/replace-text-in-many-files/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/replace-text-in-many-files/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/replace-text-in-many-files/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/replace-text-in-many-files/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/replace-text-in-many-files/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/replace-text-in-many-files/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/replace-text-in-many-files/" hreflang="tr" lang="tr">Türkçe</a></p>
+  </div>
+</footer>
+</body>
+</html>

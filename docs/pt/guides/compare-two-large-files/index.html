@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Comparar dois arquivos grandes sem carregá-los na memória — Verilume</title>
+  <meta name="description" content="Compare dois arquivos de texto de vários gigabytes com um diff em streaming: percorra cada diferença com F7, leia-os lado a lado, ignore carimbos de data/hora, salve um .diff unificado e aplique um patch. Grátis, para Windows, Linux e macOS.">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/pt/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/compare-two-large-files/">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="color-scheme" content="dark light">
+  <meta name="author" content="Verilume contributors">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Verilume">
+  <meta property="og:title" content="Comparar dois arquivos grandes sem carregá-los na memória">
+  <meta property="og:description" content="Compare dois arquivos de texto de vários gigabytes com um diff em streaming: percorra cada diferença com F7, leia-os lado a lado, ignore carimbos de data/hora, salve um .diff unificado e aplique um patch. Grátis, para Windows, Linux e macOS.">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/pt/guides/compare-two-large-files/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Comparar dois arquivos grandes sem carregá-los na memória">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="uz_UZ">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:locale:alternate" content="tr_TR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Comparar dois arquivos grandes sem carregá-los na memória">
+  <meta name="twitter:description" content="Compare dois arquivos de texto de vários gigabytes com um diff em streaming: percorra cada diferença com F7, leia-os lado a lado, ignore carimbos de data/hora, salve um .diff unificado e aplique um patch. Grátis, para Windows, Linux e macOS.">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <link rel="icon" href="../../../favicon.ico?v=2026-12-23" sizes="48x48">
+  <link rel="icon" href="../../../img/logo.svg?v=2026-12-23" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png?v=2026-12-23">
+  <link rel="manifest" href="../../../site.webmanifest">
+  <link rel="stylesheet" href="../../../assets/style.css">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "Comparar dois arquivos grandes sem carregá-los na memória",
+ "description": "Compare dois arquivos de texto de vários gigabytes com um diff em streaming: percorra cada diferença com F7, leia-os lado a lado, ignore carimbos de data/hora, salve um .diff unificado e aplique um patch. Grátis, para Windows, Linux e macOS.",
+ "inLanguage": "pt",
+ "url": "https://guangzhuwu.github.io/Verilume/pt/guides/compare-two-large-files/",
+ "dateModified": "2026-12-23",
+ "author": {
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
+ },
+ "about": {
+  "@type": "SoftwareApplication",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/pt/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  }
+ }
+}
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Ir para o conteúdo</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="../../../pt/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0b1626"/><line x1="166" y1="154" x2="256" y2="354" stroke="#2dd4bf" stroke-width="60" stroke-linecap="round"/><line x1="256" y1="354" x2="366" y2="120" stroke="#f59e0b" stroke-width="60" stroke-linecap="round"/><circle cx="256" cy="354" r="12" fill="#f8fafc"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../pt/#features">Fluxos de trabalho</a><a href="../../../pt/#performance">Motor</a><a href="../../../pt/#download">Começar</a><a href="../../../pt/#faq">Perguntas</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
+    <nav class="langs" aria-label="Idioma"><a href="../../../guides/compare-two-large-files/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/compare-two-large-files/" hreflang="ru" lang="ru">RU</a><a href="../../../uz/guides/compare-two-large-files/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/compare-two-large-files/" hreflang="zh" lang="zh">ZH</a><a href="../../../es/guides/compare-two-large-files/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/compare-two-large-files/" hreflang="pt" lang="pt" aria-current="true">PT</a><a href="../../../de/guides/compare-two-large-files/" hreflang="de" lang="de">DE</a><a href="../../../tr/guides/compare-two-large-files/" hreflang="tr" lang="tr">TR</a></nav>
+  </div>
+</header>
+<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="../../../pt/">Início do Verilume</a> › <a href="../../../pt/#guides">Guias</a></p>
+    <h1>Comparar dois arquivos grandes sem carregá-los na memória</h1>
+    <p>Um diff sobre dois arquivos de vários gigabytes pode levar horas, e um editor que guarda ambos na memória joga a máquina em swap e trava. A maior parte dos dois arquivos é igual; a tarefa é achar as poucas linhas que mudaram.</p><p>O Comparar com… do Verilume lê os dois arquivos em streaming com memória limitada e pula os trechos idênticos na velocidade da memória: 1 GB contra 1 GB com duas linhas alteradas leva cerca de 0,6 s e usa 2 MB de memória. As diferenças aparecem num painel, são marcadas na barra de rolagem e são mostradas lado a lado.</p>
+    <h2>Passo a passo</h2>
+    <ol class="steps"><li><h3>Abra os dois arquivos</h3><p>Abra um arquivo e depois escolha Arquivo → Comparação → Comparar com… e escolha o outro. Comparar com aba ▸ no mesmo menu usa outra aba aberta, e Trocar A↔B inverte A e B. Sem nenhum arquivo aberto, Comparar dois textos… permite colar dois textos ou escolher um arquivo de cada lado.</p></li><li><h3>Percorra as diferenças</h3><p>O painel de comparação lista cada diferença: clique nela para saltar até ali, ou pressione <code>F7</code> / <code>Shift+F7</code> para a próxima e a anterior. As diferenças são marcadas na barra de rolagem vertical, então você vê onde se agrupam num arquivo de 50 GB. Ligue Comparar lado a lado (no painel, ou Exibir → Janela → Comparar lado a lado) para ler o outro arquivo junto ao documento: linhas removidas em vermelho com −, adicionadas em verde com +, a parte alterada de uma linha mais clara, e os dois painéis rolando juntos.</p></li><li><h3>Ignore o ruído</h3><p>Na linha Ignorar: do painel marque espaços em branco, maiúsculas/minúsculas ou carimbos de data/hora, ou digite uma expressão regular de máscara para ids e durações, e pressione Executar de novo. <code>verilume-cli diff</code> aceita os mesmos interruptores como -w, -i, -t e --mask. Mudanças não salvas são comparadas como estão; Comparar com o arquivo salvo mostra o que mudou desde o último salvamento, e Comparar com a cópia de segurança (.bak) o que o último salvamento mudou.</p></li><li><h3>Salve ou aplique o resultado</h3><p>Salvar como .diff… grava um diff unificado padrão (3 linhas de contexto, em streaming, de qualquer tamanho) para uma revisão ou um patch. Para aplicar um, abra o arquivo e escolha Arquivo → Auditoria e reparo → Aplicar patch…: o patch é aplicado como um único passo de desfazer, um bloco é encontrado até 4.096 linhas de distância quando combina num único lugar, e os blocos que não puderam ser colocados são listados.</p></li></ol>
+    <h2>Bom saber</h2>
+    <ul class="tips"><li>Arquivos binários são comparados byte a byte como o cmp, lado a lado na visão hexadecimal com os bytes diferentes marcados; Arquivo → Comparação → Comparar arquivos binários… inicia isso, ou Comparar com… muda para ele quando um arquivo parece binário. <code>verilume-cli diff-bytes A B -l</code> lista os deslocamentos.</li><li><code>verilume-cli diff A B -q</code> só diz se os arquivos diferem, --words marca as palavras que se moveram dentro de uma linha alterada, -U N define o contexto e -o OUT grava o diff num arquivo.</li><li>Para pastas inteiras, Arquivo → Comparação → Comparar pastas… (<code>Ctrl+Alt+D</code>) lista os nomes em que duas pastas discordam, resolvendo tamanhos antes de bytes; <code>Ctrl+Alt+U</code> acha arquivos duplicados.</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../pt/#download">Obter o Verilume</a></p>
+    <h2>Mais guias</h2>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Abrir um arquivo CSV com mais linhas que as 1.048.576 do Excel</a></li><li><a href="../open-large-log-file/">Abrir um arquivo de log de 10 GB sem travar</a></li><li><a href="../extract-table-from-mysqldump/">Extrair uma tabela de um arquivo mysqldump</a></li><li><a href="../fix-garbled-gbk-big5-text/">Corrigir texto ilegível em GBK, Big5 ou GB18030 de um arquivo</a></li><li><a href="../replace-text-in-many-files/">Pesquisar e substituir texto em muitos arquivos</a></li><li><a href="../intellij-idea-keymap/">Atalhos do IntelliJ IDEA no Verilume</a></li></ul>
+  </article>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Criado por <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">Licença MIT</a> · <a href="../../../pt/#privacy">Privacidade e limites locais</a> · v0.27.0</p>
+    <p>O Verilume é um fork independente do BigText de Erkin Pardayev; obrigado aos colaboradores do BigText. Licenciado em MIT.</p>
+    <p class="langs-foot"><a href="../../../guides/compare-two-large-files/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/compare-two-large-files/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/compare-two-large-files/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/compare-two-large-files/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/compare-two-large-files/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/compare-two-large-files/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/compare-two-large-files/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/compare-two-large-files/" hreflang="tr" lang="tr">Türkçe</a></p>
+  </div>
+</footer>
+</body>
+</html>

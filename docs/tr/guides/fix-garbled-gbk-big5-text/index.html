@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bir dosyadaki GBK, Big5 veya GB18030 bozuk metni düzeltme — Verilume</title>
+  <meta name="description" content="GBK, GB18030 veya Big5 ile kaydedilmiş bir dosya bozuk metin (mojibake) olarak açılır. Dosyayı doğru kodlamayla yeniden açın, içinde arayın ve düzenleyin, UTF-8 bir kopya kaydedin. Ücretsiz; Windows, Linux ve macOS için.">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/tr/guides/fix-garbled-gbk-big5-text/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/fix-garbled-gbk-big5-text/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/fix-garbled-gbk-big5-text/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/fix-garbled-gbk-big5-text/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/fix-garbled-gbk-big5-text/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/fix-garbled-gbk-big5-text/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/fix-garbled-gbk-big5-text/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/fix-garbled-gbk-big5-text/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/fix-garbled-gbk-big5-text/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/fix-garbled-gbk-big5-text/">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="color-scheme" content="dark light">
+  <meta name="author" content="Verilume contributors">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Verilume">
+  <meta property="og:title" content="Bir dosyadaki GBK, Big5 veya GB18030 bozuk metni düzeltme">
+  <meta property="og:description" content="GBK, GB18030 veya Big5 ile kaydedilmiş bir dosya bozuk metin (mojibake) olarak açılır. Dosyayı doğru kodlamayla yeniden açın, içinde arayın ve düzenleyin, UTF-8 bir kopya kaydedin. Ücretsiz; Windows, Linux ve macOS için.">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/tr/guides/fix-garbled-gbk-big5-text/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Bir dosyadaki GBK, Big5 veya GB18030 bozuk metni düzeltme">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="uz_UZ">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Bir dosyadaki GBK, Big5 veya GB18030 bozuk metni düzeltme">
+  <meta name="twitter:description" content="GBK, GB18030 veya Big5 ile kaydedilmiş bir dosya bozuk metin (mojibake) olarak açılır. Dosyayı doğru kodlamayla yeniden açın, içinde arayın ve düzenleyin, UTF-8 bir kopya kaydedin. Ücretsiz; Windows, Linux ve macOS için.">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <link rel="icon" href="../../../favicon.ico?v=2026-12-23" sizes="48x48">
+  <link rel="icon" href="../../../img/logo.svg?v=2026-12-23" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png?v=2026-12-23">
+  <link rel="manifest" href="../../../site.webmanifest">
+  <link rel="stylesheet" href="../../../assets/style.css">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "Bir dosyadaki GBK, Big5 veya GB18030 bozuk metni düzeltme",
+ "description": "GBK, GB18030 veya Big5 ile kaydedilmiş bir dosya bozuk metin (mojibake) olarak açılır. Dosyayı doğru kodlamayla yeniden açın, içinde arayın ve düzenleyin, UTF-8 bir kopya kaydedin. Ücretsiz; Windows, Linux ve macOS için.",
+ "inLanguage": "tr",
+ "url": "https://guangzhuwu.github.io/Verilume/tr/guides/fix-garbled-gbk-big5-text/",
+ "dateModified": "2026-12-23",
+ "author": {
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
+ },
+ "about": {
+  "@type": "SoftwareApplication",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/tr/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  }
+ }
+}
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">İçeriğe geç</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="../../../tr/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0b1626"/><line x1="166" y1="154" x2="256" y2="354" stroke="#2dd4bf" stroke-width="60" stroke-linecap="round"/><line x1="256" y1="354" x2="366" y2="120" stroke="#f59e0b" stroke-width="60" stroke-linecap="round"/><circle cx="256" cy="354" r="12" fill="#f8fafc"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../tr/#features">İş akışları</a><a href="../../../tr/#performance">Motor</a><a href="../../../tr/#download">Başlangıç</a><a href="../../../tr/#faq">Sorular</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
+    <nav class="langs" aria-label="Dil"><a href="../../../guides/fix-garbled-gbk-big5-text/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/fix-garbled-gbk-big5-text/" hreflang="ru" lang="ru">RU</a><a href="../../../uz/guides/fix-garbled-gbk-big5-text/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/fix-garbled-gbk-big5-text/" hreflang="zh" lang="zh">ZH</a><a href="../../../es/guides/fix-garbled-gbk-big5-text/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/fix-garbled-gbk-big5-text/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/fix-garbled-gbk-big5-text/" hreflang="de" lang="de">DE</a><a href="../../../tr/guides/fix-garbled-gbk-big5-text/" hreflang="tr" lang="tr" aria-current="true">TR</a></nav>
+  </div>
+</header>
+<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="../../../tr/">Verilume ana sayfası</a> › <a href="../../../tr/#guides">Rehberler</a></p>
+    <h1>Bir dosyadaki GBK, Big5 veya GB18030 bozuk metni düzeltme</h1>
+    <p>GBK (GB2312&#x27;yi de kapsar), GB18030 veya Big5 ile kaydedilmiş bir dosya — Çin sitesinden bir indirme, bir Windows sunucusunun logu, eski bir araçtan çıkmış bir CSV — UTF-8 tahmin eden bir düzenleyicide bozuk metin (mojibake) olarak açılır. Baytlar sağlamdır; yalnızca dosyanın okunduğu kodlama yanlıştır.</p><p>Verilume bir dosyayı açarken GBK, GB18030 ve Big5 kodlamalarını algılar ve kodlamayı elle seçmenize izin verir. Yalnızca ekranda görüneni çözer; bu yüzden GBK kodlamalı birkaç gigabaytlık log, UTF-8 olan kadar hızlı açılır ve aranır, temiz UTF-8 kopya ise dosya belleğe yüklenmeden kaydedilir.</p>
+    <h2>Adım adım</h2>
+    <ol class="steps"><li><h3>Dosyayı açın</h3><p>.log, .csv, .txt veya .sql dosyasını Dosya → Aç ile açın ya da pencereye sürükleyin. Alt durum çubuğundaki kodlama adına bakın: metin bozuk görünüyorsa ve çubuk UTF-8 ya da ISO-8859-1 diyorsa, sorun bu varsayımdır. Adın yanındaki sayaç, bazı bayt dizilerinin çözülemediğini bildirir.</p></li><li><h3>Gerçek kodlamayı seçin</h3><p>Durum çubuğundaki kodlama adına tıklayın ve GBK (GB2312&#x27;yi de okur), GB18030 ya da Big5 seçin — aynı liste Dosya → Kodlamayla yeniden aç içindedir. Metin, dosyaya dokunulmadan yerinde yeniden çözülür. Shift-JIS, EUC-KR, KOI8-R, Windows-1251/1252 ve ISO-8859-1 aynı menüdedir; “Otomatik algıla (unut)” varsayıma geri döner.</p></li><li><h3>Arayın, düzenleyin ve kaydedin</h3><p><code>Ctrl+F</code>, değiştirme, düzenleme ve <code>Ctrl+S</code> eski kodlamada çalışır: arama, okunan her pencereyi bir kez çözer ve her eşleşmeyi tam baytlarına geri eşler; böylece ikinci baytı ASCII harfi olan bir Big5 karakteri asla başka bir karakterin içinde aranmaz. Kaydederken dosya, yeniden açıldığı kodlamayla yazılır.</p></li><li><h3>UTF-8 bir kopya çıkarın</h3><p>Dosya → Kodlamayla kaydet → UTF-8 (ya da BOM&#x27;lu UTF-8) her zaman Başka Kaydet üzerinden geçer ve aslı bozulmadan UTF-8 yeni bir dosya yazar. Aynı menü, bir aracın ihtiyaç duyduğu UTF-16 LE/BE ya da herhangi bir eski kodlamayı (GBK, Big5, Shift-JIS…) da yazar. Hedefin gösteremediği karakterler <code>?</code> olarak yazılır ve iletide sayılır.</p></li></ol>
+    <h2>Bilmekte fayda var</h2>
+    <ul class="tips"><li>SSH üzerinden açılan GBK, GB18030 veya Big5 bir dosya sunucudan istenmek yerine yerelde aranır; yanıt diskteki dosyanınkiyle aynıdır.</li><li>Terminalde <code>verilume-cli stats FILE</code> algılanan kodlamayı (<code>encoding: GBK</code>) satırlarla ve satır sonlarıyla birlikte bildirir; <code>verilume-cli replace -r DIR --in-place</code> her dosyayı kendi kodlamasında okur.</li><li>Çince bir Windows&#x27;tan gelen zip dosyaları gerçek adlarıyla açılır: UTF-8 işareti olmadan GBK ile yazılmış adlar algılanır ve açılan sekme doğru adı alır.</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../tr/#download">Verilume&#x27;u edinin</a></p>
+    <h2>Diğer rehberler</h2>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Excel&#x27;in 1.048.576 satırından büyük bir CSV dosyasını açma</a></li><li><a href="../open-large-log-file/">10 GB&#x27;lık bir log dosyasını donmadan açma</a></li><li><a href="../extract-table-from-mysqldump/">mysqldump dosyasından tek bir tabloyu çıkarma</a></li><li><a href="../replace-text-in-many-files/">Birçok dosyada metin arama ve değiştirme</a></li><li><a href="../compare-two-large-files/">İki büyük dosyayı belleğe yüklemeden karşılaştırma</a></li><li><a href="../intellij-idea-keymap/">Verilume&#x27;de IntelliJ IDEA kısayolları</a></li></ul>
+  </article>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Yapan <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">MIT lisansı</a> · <a href="../../../tr/#privacy">Gizlilik ve yerel sınırlar</a> · v0.27.0</p>
+    <p>Verilume, Erkin Pardayev&#x27;in BigText&#x27;inin bağımsız bir çatalıdır; BigText katkıcılarına teşekkürler. MIT lisanslıdır.</p>
+    <p class="langs-foot"><a href="../../../guides/fix-garbled-gbk-big5-text/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/fix-garbled-gbk-big5-text/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/fix-garbled-gbk-big5-text/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/fix-garbled-gbk-big5-text/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/fix-garbled-gbk-big5-text/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/fix-garbled-gbk-big5-text/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/fix-garbled-gbk-big5-text/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/fix-garbled-gbk-big5-text/" hreflang="tr" lang="tr">Türkçe</a></p>
+  </div>
+</footer>
+</body>
+</html>

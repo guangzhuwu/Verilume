@@ -93,7 +93,7 @@
     <ul class="tips"><li>多个表：在列表中勾选它们，然后点击“将勾选的表保存为一个文件…”。“在新标签页中打开此表”可以不保存就查看一个表。</li><li>“按表拆分为多个文件…”为每个表写一个文件，另有一个文件存放表之前的内容，一个存放之后的视图、例程和外键。按文件名顺序执行即可恢复整个转储：<code>for f in shop.*.sql; do mysql shop &lt; &quot;$f&quot;; done</code>。</li><li>纯文本格式的 pg_dump 文件和 SQLite 的 <code>.dump</code> 文件用法相同。在脚本中：<code>verilume-cli sqldump shop.sql extract orders -o orders.sql</code>。</li><li>要查看表中的数据，右键单击该表并选择“显示其行”。“将其行另存为 CSV…”（或另存为 JSON Lines…）只写出数据行和列名，便于电子表格或脚本使用：<code>verilume-cli sqldump shop.sql rows orders -o orders.csv</code>。</li></ul>
     <p class="cta"><a class="btn primary" href="../../../zh/#download">获取 Verilume</a></p>
     <h2>更多指南</h2>
-    <ul class="more"><li><a href="../open-csv-larger-than-excel/">打开超过 Excel 1,048,576 行上限的 CSV 文件</a></li><li><a href="../open-large-log-file/">打开 10 GB 的日志文件而不卡顿</a></li><li><a href="../intellij-idea-keymap/">Verilume 中的 IntelliJ IDEA 快捷键</a></li></ul>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">打开超过 Excel 1,048,576 行上限的 CSV 文件</a></li><li><a href="../open-large-log-file/">打开 10 GB 的日志文件而不卡顿</a></li><li><a href="../fix-garbled-gbk-big5-text/">修复文件乱码：GBK、Big5、GB18030 编码转换</a></li><li><a href="../replace-text-in-many-files/">批量替换多个文件中的内容</a></li><li><a href="../compare-two-large-files/">对比两个大文件，无需载入内存</a></li><li><a href="../intellij-idea-keymap/">Verilume 中的 IntelliJ IDEA 快捷键</a></li></ul>
   </article>
 </main>
 <footer class="foot">

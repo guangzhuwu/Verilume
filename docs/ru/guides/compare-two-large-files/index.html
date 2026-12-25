@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Сравнить два больших файла, не загружая их в память — Verilume</title>
+  <meta name="description" content="Сравните два многогигабайтных текстовых файла потоковым diff: переходите по отличиям клавишей F7, читайте их бок о бок, игнорируйте время, сохраните унифицированный .diff и применяйте патч. Бесплатно, для Windows, Linux и macOS.">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/ru/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/compare-two-large-files/">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="color-scheme" content="dark light">
+  <meta name="author" content="Verilume contributors">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Verilume">
+  <meta property="og:title" content="Как сравнить два больших файла, не загружая их в память">
+  <meta property="og:description" content="Сравните два многогигабайтных текстовых файла потоковым diff: переходите по отличиям клавишей F7, читайте их бок о бок, игнорируйте время, сохраните унифицированный .diff и применяйте патч. Бесплатно, для Windows, Linux и macOS.">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/ru/guides/compare-two-large-files/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Как сравнить два больших файла, не загружая их в память">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="uz_UZ">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:locale:alternate" content="tr_TR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Как сравнить два больших файла, не загружая их в память">
+  <meta name="twitter:description" content="Сравните два многогигабайтных текстовых файла потоковым diff: переходите по отличиям клавишей F7, читайте их бок о бок, игнорируйте время, сохраните унифицированный .diff и применяйте патч. Бесплатно, для Windows, Linux и macOS.">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <link rel="icon" href="../../../favicon.ico?v=2026-12-23" sizes="48x48">
+  <link rel="icon" href="../../../img/logo.svg?v=2026-12-23" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png?v=2026-12-23">
+  <link rel="manifest" href="../../../site.webmanifest">
+  <link rel="stylesheet" href="../../../assets/style.css">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "Как сравнить два больших файла, не загружая их в память",
+ "description": "Сравните два многогигабайтных текстовых файла потоковым diff: переходите по отличиям клавишей F7, читайте их бок о бок, игнорируйте время, сохраните унифицированный .diff и применяйте патч. Бесплатно, для Windows, Linux и macOS.",
+ "inLanguage": "ru",
+ "url": "https://guangzhuwu.github.io/Verilume/ru/guides/compare-two-large-files/",
+ "dateModified": "2026-12-23",
+ "author": {
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
+ },
+ "about": {
+  "@type": "SoftwareApplication",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/ru/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  }
+ }
+}
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Перейти к содержимому</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="../../../ru/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0b1626"/><line x1="166" y1="154" x2="256" y2="354" stroke="#2dd4bf" stroke-width="60" stroke-linecap="round"/><line x1="256" y1="354" x2="366" y2="120" stroke="#f59e0b" stroke-width="60" stroke-linecap="round"/><circle cx="256" cy="354" r="12" fill="#f8fafc"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../ru/#features">Сценарии</a><a href="../../../ru/#performance">Движок</a><a href="../../../ru/#download">Начало работы</a><a href="../../../ru/#faq">Вопросы</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
+    <nav class="langs" aria-label="Язык"><a href="../../../guides/compare-two-large-files/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/compare-two-large-files/" hreflang="ru" lang="ru" aria-current="true">RU</a><a href="../../../uz/guides/compare-two-large-files/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/compare-two-large-files/" hreflang="zh" lang="zh">ZH</a><a href="../../../es/guides/compare-two-large-files/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/compare-two-large-files/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/compare-two-large-files/" hreflang="de" lang="de">DE</a><a href="../../../tr/guides/compare-two-large-files/" hreflang="tr" lang="tr">TR</a></nav>
+  </div>
+</header>
+<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="../../../ru/">Главная Verilume</a> › <a href="../../../ru/#guides">Руководства</a></p>
+    <h1>Как сравнить два больших файла, не загружая их в память</h1>
+    <p>diff по двум многогигабайтным файлам может идти часами, а редактор, держащий оба в памяти, уходит в своп и замирает. Большая часть файлов одинакова; задача — найти те несколько строк, что изменились.</p><p>«Сравнить с…» в Verilume читает оба файла потоком с ограниченной памятью и пропускает одинаковые участки со скоростью памяти: 1 ГБ против 1 ГБ с двумя изменёнными строками — около 0,6 с и 2 МБ памяти. Отличия перечислены на панели, отмечены на полосе прокрутки и показаны бок о бок.</p>
+    <h2>По шагам</h2>
+    <ol class="steps"><li><h3>Откройте оба файла</h3><p>Откройте один файл, затем выберите «Файл → Сравнение → Сравнить с…» и укажите второй. «Сравнить с вкладкой ▸» в том же меню берёт другую открытую вкладку, а «Поменять A↔B» меняет их местами. Если файл не открыт, «Сравнить два текста…» позволяет вставить два текста или выбрать файл для каждой стороны.</p></li><li><h3>Пройдите по отличиям</h3><p>Панель сравнения перечисляет каждое отличие: щёлкните его, чтобы перейти туда, или нажимайте <code>F7</code> / <code>Shift+F7</code> для следующего и предыдущего. Отличия отмечены на вертикальной полосе прокрутки, поэтому видно, где они кучкуются в файле на 50 ГБ. Включите «Сравнение бок о бок» (на панели или «Вид → Окно → Сравнение бок о бок»), чтобы читать другой файл рядом с документом: удалённые строки красные с −, добавленные зелёные с +, изменённая часть строки ярче, обе панели прокручиваются вместе.</p></li><li><h3>Игнорируйте шум</h3><p>В строке «Не учитывать:» на панели отметьте пробелы, регистр или время либо введите регулярное выражение-маску для идентификаторов и длительностей и нажмите «Запустить снова». <code>verilume-cli diff</code> принимает те же ключи: -w, -i, -t и --mask. Несохранённые правки сравниваются как есть; «Сравнить с сохранённым файлом» показывает изменения с последнего сохранения, «Сравнить с резервной копией (.bak)» — что изменило последнее сохранение.</p></li><li><h3>Сохраните или примените результат</h3><p>«Сохранить как .diff…» пишет стандартный унифицированный diff (3 строки контекста, потоком, любого размера) для ревью или патча. Чтобы применить его, откройте файл и выберите «Файл → Аудит и восстановление → Применить патч…»: патч применяется одним шагом отмены, блок находится на расстоянии до 4 096 строк, если совпадает лишь в одном месте, а неразмещённые блоки перечисляются.</p></li></ol>
+    <h2>Полезно знать</h2>
+    <ul class="tips"><li>Двоичные файлы сравниваются побайтно, как cmp, бок о бок в hex-виде с отметкой различающихся байтов; «Файл → Сравнение → Сравнить двоичные файлы…» запускает это сразу, а «Сравнить с…» переключается, когда файл выглядит двоичным. <code>verilume-cli diff-bytes A B -l</code> перечисляет смещения.</li><li><code>verilume-cli diff A B -q</code> только сообщает, различаются ли файлы, --words отмечает слова, переместившиеся внутри строки, -U N задаёт контекст, а -o OUT пишет diff в файл.</li><li>Для целых папок «Файл → Сравнение → Сравнить папки…» (<code>Ctrl+Alt+D</code>) перечисляет имена, о которых папки не договорились, сначала сравнивая размеры, потом байты; <code>Ctrl+Alt+U</code> ищет файлы-дубликаты.</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../ru/#download">Получить Verilume</a></p>
+    <h2>Другие руководства</h2>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Как открыть CSV-файл больше 1 048 576 строк Excel</a></li><li><a href="../open-large-log-file/">Как открыть лог-файл на 10 ГБ без зависаний</a></li><li><a href="../extract-table-from-mysqldump/">Как извлечь одну таблицу из дампа mysqldump</a></li><li><a href="../fix-garbled-gbk-big5-text/">Как исправить кракозябры GBK, Big5 или GB18030 в файле</a></li><li><a href="../replace-text-in-many-files/">Как найти и заменить текст сразу во многих файлах</a></li><li><a href="../intellij-idea-keymap/">Сочетания клавиш IntelliJ IDEA в Verilume</a></li></ul>
+  </article>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Автор <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">лицензия MIT</a> · <a href="../../../ru/#privacy">Приватность и локальные границы</a> · v0.27.0</p>
+    <p>Verilume — независимый форк BigText, созданного Erkin Pardayev; спасибо участникам BigText. Лицензия MIT.</p>
+    <p class="langs-foot"><a href="../../../guides/compare-two-large-files/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/compare-two-large-files/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/compare-two-large-files/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/compare-two-large-files/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/compare-two-large-files/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/compare-two-large-files/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/compare-two-large-files/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/compare-two-large-files/" hreflang="tr" lang="tr">Türkçe</a></p>
+  </div>
+</footer>
+</body>
+</html>

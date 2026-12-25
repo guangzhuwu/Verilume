@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Birçok dosyada metin arama ve değiştirme — Verilume</title>
+  <meta name="description" content="Metni birçok dosyada tek seferde değiştirin: hangi dosyalara ve kaç eşleşmeye dokunulacağını önce görün, adla süzün, bir .bak kopyası tutun ve her dosyayı atomik bir yeniden adlandırmayla yazın. Ücretsiz; Windows, Linux ve macOS için.">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/tr/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/replace-text-in-many-files/">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="color-scheme" content="dark light">
+  <meta name="author" content="Verilume contributors">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Verilume">
+  <meta property="og:title" content="Birçok dosyada metin arama ve değiştirme">
+  <meta property="og:description" content="Metni birçok dosyada tek seferde değiştirin: hangi dosyalara ve kaç eşleşmeye dokunulacağını önce görün, adla süzün, bir .bak kopyası tutun ve her dosyayı atomik bir yeniden adlandırmayla yazın. Ücretsiz; Windows, Linux ve macOS için.">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/tr/guides/replace-text-in-many-files/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Birçok dosyada metin arama ve değiştirme">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="uz_UZ">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Birçok dosyada metin arama ve değiştirme">
+  <meta name="twitter:description" content="Metni birçok dosyada tek seferde değiştirin: hangi dosyalara ve kaç eşleşmeye dokunulacağını önce görün, adla süzün, bir .bak kopyası tutun ve her dosyayı atomik bir yeniden adlandırmayla yazın. Ücretsiz; Windows, Linux ve macOS için.">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <link rel="icon" href="../../../favicon.ico?v=2026-12-23" sizes="48x48">
+  <link rel="icon" href="../../../img/logo.svg?v=2026-12-23" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png?v=2026-12-23">
+  <link rel="manifest" href="../../../site.webmanifest">
+  <link rel="stylesheet" href="../../../assets/style.css">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "Birçok dosyada metin arama ve değiştirme",
+ "description": "Metni birçok dosyada tek seferde değiştirin: hangi dosyalara ve kaç eşleşmeye dokunulacağını önce görün, adla süzün, bir .bak kopyası tutun ve her dosyayı atomik bir yeniden adlandırmayla yazın. Ücretsiz; Windows, Linux ve macOS için.",
+ "inLanguage": "tr",
+ "url": "https://guangzhuwu.github.io/Verilume/tr/guides/replace-text-in-many-files/",
+ "dateModified": "2026-12-23",
+ "author": {
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
+ },
+ "about": {
+  "@type": "SoftwareApplication",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/tr/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  }
+ }
+}
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">İçeriğe geç</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="../../../tr/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0b1626"/><line x1="166" y1="154" x2="256" y2="354" stroke="#2dd4bf" stroke-width="60" stroke-linecap="round"/><line x1="256" y1="354" x2="366" y2="120" stroke="#f59e0b" stroke-width="60" stroke-linecap="round"/><circle cx="256" cy="354" r="12" fill="#f8fafc"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../tr/#features">İş akışları</a><a href="../../../tr/#performance">Motor</a><a href="../../../tr/#download">Başlangıç</a><a href="../../../tr/#faq">Sorular</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
+    <nav class="langs" aria-label="Dil"><a href="../../../guides/replace-text-in-many-files/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/replace-text-in-many-files/" hreflang="ru" lang="ru">RU</a><a href="../../../uz/guides/replace-text-in-many-files/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/replace-text-in-many-files/" hreflang="zh" lang="zh">ZH</a><a href="../../../es/guides/replace-text-in-many-files/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/replace-text-in-many-files/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/replace-text-in-many-files/" hreflang="de" lang="de">DE</a><a href="../../../tr/guides/replace-text-in-many-files/" hreflang="tr" lang="tr" aria-current="true">TR</a></nav>
+  </div>
+</header>
+<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="../../../tr/">Verilume ana sayfası</a> › <a href="../../../tr/#guides">Rehberler</a></p>
+    <h1>Birçok dosyada metin arama ve değiştirme</h1>
+    <p>Eski bir alan adını, yanlış duyulmuş bir adı ya da adı değişen bir paketi yüzlerce log, yapılandırma veya kaynak dosyasında düzeltmek bir sed döngüsüyle zahmetlidir: yanlış yazılmış bir desen tüm dosyaların üzerine yazar ve hiçbir şey önce neyin değişeceğini listelemez.</p><p>Verilume&#x27;un Dosyalarda değiştir penceresi bir klasörde, Ara ile aynı seçeneklerle — büyük/küçük harf, düzenli ifade, harf durumunu koru — arar, önce her dosyanın eşleşmelerini sayar ve yalnızca işaretli bıraktığınız dosyaları yeniden yazar. Her dosya yanında bir geçici dosyadan geçer ve tek bir atomik yeniden adlandırmayla yerine konur; yarıda duran bir çalıştırma her dosyayı ya tam eski haliyle ya da tam yazıldığı haliyle bırakır.</p>
+    <h2>Adım adım</h2>
+    <ol class="steps"><li><h3>Dosyalarda değiştir&#x27;i açın</h3><p><code>Ctrl+Alt+H</code> tuşuna basın ya da Arama → Dosyalarda değiştir… seçin. Kenar çubuğunda bir klasör açıksa yolu kendiliğinden dolar; değilse yazın ya da Gözat… kullanın. Neyin aranacağını ve yerine ne yazılacağını girin. Büyük/küçük harf duyarlı ya da Düzenli ifade (doğrusal zaman) seçin; yeni metnin eşleşmenin büyük/küçük harf düzenini izlemesi için Harf durumunu koru&#x27;yu işaretleyin; yeni metinde <code>$1</code> deseninizdeki bir grubu temsil eder.</p></li><li><h3>Dosyaları sınırlayın</h3><p>Dosya adları alanına bir maske yazın (<code>*.log *.txt</code>, boş her dosya demektir), Hariç alanına atlanacak adları ya da maskeleri yazın (<code>node_modules; *.min.js</code>). Tüm ağacı dolaşmak için Alt klasörleri dahil et&#x27;i, yeniden yazılan her dosyanın yanında <code>file.bak</code> bırakmak için .bak kopyası tut&#x27;u işaretli bırakın; sonraki bir çalıştırma o kopyaları atlar.</p></li><li><h3>Önce önizleyin</h3><p>Önizleme tuşuna basın. Klasör arka planda aranır ve pencere her dosyayı eşleşmeleriyle ve kaç eşleşmesi olduğuyla listeler: <code>3 dosyada 12 eşleşme</code>. Henüz hiçbir şey yazılmadı. Bir dosyayı olduğu gibi bırakmak için işaretini kaldırın; burada kaydedilmemiş değişikliklerle açık olan bir dosya işaretlenir ve dışarıda kalır, çünkü kaydedilmesi değiştirmenin üzerine yazar.</p></li><li><h3>Bu dosyalarda değiştir</h3><p>Bu dosyalarda değiştir tuşuna basın. İşaretli her dosya kendi kodlamasında okunur, yanında geçici bir dosyaya yazılır ve tek bir yeniden adlandırmayla değiştirilir; o dosyaları gösteren sekmeler yeniden yüklenir. Sonuç, yazılan dosyaları eşleşmeleriyle ve değişmeden bırakılanları nedeniyle adlandırır: metin değil, döndürülmüş bir .gz gibi bir arşiv, salt okunur, ya da çalıştırma sırasında başka bir program değiştirdi. İptal, uzun bir çalıştırmayı durdurur.</p></li></ol>
+    <h2>Bilmekte fayda var</h2>
+    <ul class="tips"><li>Çift listesi olarak saklanan bir düzeltme Arama → Çift listesiyle değiştir… üzerinden gider: her satır <code>FIND&lt;TAB&gt;WITH</code> ya da <code>FIND=&gt;WITH</code> biçimindedir, tüm çiftler tek geçişte aranır ve liste yukarıdan aşağıya okunur.</li><li>Zaten açık dosyalar için Arama → Tümünü her sekmede değiştir, düzenlemeye açık her sekmede sırayla aynısını yapar; her sekmede kendi geri alma adımı olur.</li><li>Betiklerde <code>verilume-cli grep -r DIR PATTERN</code> arar, <code>verilume-cli replace -r DIR --in-place --bak</code> bir klasörde aynı kurallarla değiştirir: maskeler, dışlama kuralları ve dosya başına atomik bir yeniden adlandırma.</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../tr/#download">Verilume&#x27;u edinin</a></p>
+    <h2>Diğer rehberler</h2>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Excel&#x27;in 1.048.576 satırından büyük bir CSV dosyasını açma</a></li><li><a href="../open-large-log-file/">10 GB&#x27;lık bir log dosyasını donmadan açma</a></li><li><a href="../extract-table-from-mysqldump/">mysqldump dosyasından tek bir tabloyu çıkarma</a></li><li><a href="../fix-garbled-gbk-big5-text/">Bir dosyadaki GBK, Big5 veya GB18030 bozuk metni düzeltme</a></li><li><a href="../compare-two-large-files/">İki büyük dosyayı belleğe yüklemeden karşılaştırma</a></li><li><a href="../intellij-idea-keymap/">Verilume&#x27;de IntelliJ IDEA kısayolları</a></li></ul>
+  </article>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Yapan <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">MIT lisansı</a> · <a href="../../../tr/#privacy">Gizlilik ve yerel sınırlar</a> · v0.27.0</p>
+    <p>Verilume, Erkin Pardayev&#x27;in BigText&#x27;inin bağımsız bir çatalıdır; BigText katkıcılarına teşekkürler. MIT lisanslıdır.</p>
+    <p class="langs-foot"><a href="../../../guides/replace-text-in-many-files/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/replace-text-in-many-files/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/replace-text-in-many-files/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/replace-text-in-many-files/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/replace-text-in-many-files/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/replace-text-in-many-files/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/replace-text-in-many-files/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/replace-text-in-many-files/" hreflang="tr" lang="tr">Türkçe</a></p>
+  </div>
+</footer>
+</body>
+</html>

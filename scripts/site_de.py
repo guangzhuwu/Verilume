@@ -129,4 +129,158 @@ GUIDES = [
             "Um die Daten einer Tabelle zu sehen, klicken Sie sie mit der rechten Maustaste an und wählen „Ihre Zeilen zeigen“. „Ihre Zeilen als CSV speichern…“ (oder als JSON Lines…) schreibt nur die Zeilen mit den Spaltennamen, für eine Tabellenkalkulation oder ein Skript: {{verilume-cli sqldump shop.sql rows orders -o orders.csv}}.",
         ],
     },
+    {
+        "slug": "fix-garbled-gbk-big5-text",
+        "title": "Verstümmelten Text in GBK, Big5 oder GB18030 einer Datei reparieren — Verilume",
+        "description": "Eine in GBK, GB18030 oder Big5 gespeicherte Datei öffnet sich als verstümmelter Text (Mojibake). Öffnen Sie "
+                       "sie mit der richtigen Kodierung neu, suchen und bearbeiten Sie darin und speichern Sie eine Kopie in "
+                       "UTF-8. Kostenlos, für Windows, Linux und macOS.",
+        "h1": "Verstümmelten Text in GBK, Big5 oder GB18030 einer Datei reparieren",
+        "card": "Chinesischer Text unlesbar? Öffnen Sie die Datei mit ihrer echten Kodierung neu, suchen und bearbeiten Sie "
+                "darin und speichern Sie eine Kopie in UTF-8.",
+        "intro": [
+            "Eine in GBK (das auch GB2312 abdeckt), GB18030 oder Big5 gespeicherte Datei — ein Download von einer "
+            "chinesischen Website, ein Log von einem Windows-Server, eine CSV aus einem alten Werkzeug — öffnet sich in "
+            "einem Editor, der UTF-8 errät, als verstümmelter Text (Mojibake). Die Bytes sind in Ordnung; es ist nur die "
+            "Kodierung falsch, mit der die Datei gelesen wird.",
+            "Verilume erkennt GBK, GB18030 und Big5 beim Öffnen und lässt Sie die Kodierung von Hand wählen. Es "
+            "dekodiert nur, was auf dem Bildschirm steht, deshalb öffnet und durchsucht sich ein Multi-Gigabyte-Log in "
+            "GBK so schnell wie eines in UTF-8, und die saubere UTF-8-Kopie wird gespeichert, ohne die Datei in den "
+            "Speicher zu laden.",
+        ],
+        "steps": [
+            ("Die Datei öffnen", "Öffnen Sie die .log-, .csv-, .txt- oder .sql-Datei mit Datei → Öffnen oder ziehen Sie "
+             "sie auf das Fenster. Sehen Sie den Namen der Kodierung in der unteren Statusleiste an: Sieht der Text "
+             "zerbrochen aus und die Leiste sagt UTF-8 oder ISO-8859-1, ist diese Annahme das Problem. Ein Zähler neben "
+             "dem Namen warnt, dass einige Bytesequenzen nicht dekodieren."),
+            ("Die echte Kodierung wählen", "Klicken Sie in der Statusleiste auf den Namen der Kodierung und wählen Sie "
+             "GBK (liest auch GB2312), GB18030 oder Big5 — dieselbe Liste steht unter Datei → Mit Kodierung neu öffnen. "
+             "Der Text wird an Ort und Stelle neu dekodiert, ohne die Datei zu ändern. Shift-JIS, EUC-KR, KOI8-R, "
+             "Windows-1251/1252 und ISO-8859-1 stehen im selben Menü, und „Automatisch erkennen (vergessen)“ geht zur "
+             "Annahme zurück."),
+            ("Suchen, bearbeiten und speichern", "{{Strg+F}}, Ersetzen, Bearbeiten und {{Strg+S}} funktionieren in der "
+             "alten Kodierung: Die Suche dekodiert jedes gelesene Fenster einmal und ordnet jeden Treffer seinen genauen "
+             "Bytes zu, sodass ein Big5-Zeichen, dessen zweites Byte ein ASCII-Buchstabe ist, nie innerhalb eines "
+             "anderen Zeichens gesucht wird. Beim Speichern wird die Datei in der Kodierung geschrieben, mit der sie neu "
+             "geöffnet wurde."),
+            ("Eine Kopie in UTF-8 anlegen", "Datei → Mit Kodierung speichern → UTF-8 (oder UTF-8 mit BOM) geht immer "
+             "über Speichern unter und schreibt eine neue Datei in UTF-8, während das Original unberührt bleibt. "
+             "Dasselbe Menü schreibt UTF-16 LE/BE oder eine beliebige alte Kodierung (GBK, Big5, Shift-JIS…) für ein "
+             "Werkzeug, das sie braucht. Zeichen, die das Ziel nicht darstellen kann, werden als {{?}} geschrieben und "
+             "in der Meldung gezählt."),
+        ],
+        "tips": [
+            "Eine per SSH geöffnete Datei in GBK, GB18030 oder Big5 wird lokal durchsucht, statt sie beim Server "
+            "anzufragen, sodass die Antwort dieselbe ist wie für die Datei auf der Festplatte.",
+            "Im Terminal meldet {{verilume-cli stats FILE}} die erkannte Kodierung ({{encoding: GBK}}) zusammen mit "
+            "Zeilen und Zeilenumbrüchen; {{verilume-cli replace -r DIR --in-place}} liest jede Datei in ihrer eigenen "
+            "Kodierung.",
+            "Zip-Dateien von einem chinesischen Windows öffnen sich mit ihren echten Namen: In GBK ohne UTF-8-Kennzeichnung "
+            "gespeicherte Namen werden erkannt, und der entpackte Reiter bekommt den richtigen Namen.",
+        ],
+    },
+    {
+        "slug": "replace-text-in-many-files",
+        "title": "Text in vielen Dateien suchen und ersetzen — Verilume",
+        "description": "Ersetzen Sie Text in vielen Dateien auf einmal: sehen Sie vorher, welche Dateien und wie viele "
+                       "Treffer berührt werden, filtern Sie nach Namen, behalten Sie eine .bak-Kopie und schreiben Sie jede "
+                       "Datei mit einem atomaren Umbenennen. Kostenlos, für Windows, Linux und macOS.",
+        "h1": "Text in vielen Dateien suchen und ersetzen",
+        "card": "Sehen Sie vorher, welche Dateien und wie viele Treffer ein Ersetzen erreicht, und schreiben Sie nur die "
+                "gewählten sicher neu.",
+        "intro": [
+            "Eine alte Domain, einen falsch gehörten Namen oder ein umbenanntes Paket in Hunderten Logs, Konfigurationen "
+            "oder Quellen zu korrigieren ist mit einer sed-Schleife mühsam: Ein falsch geschriebenes Muster überschreibt "
+            "alle Dateien, und nichts listet vorher, was sich ändern wird.",
+            "Das Fenster In Dateien ersetzen von Verilume sucht in einem Ordner mit denselben Optionen wie Suchen — "
+            "Groß-/Kleinschreibung, regulärer Ausdruck, Großschreibung beibehalten —, zählt zuerst die Treffer jeder "
+            "Datei und schreibt nur die neu, die Sie markiert lassen. Jede Datei läuft über eine temporäre Datei "
+            "daneben und ein einziges atomares Umbenennen, sodass ein mittendrin gestoppter Lauf jede Datei entweder "
+            "genau wie vorher oder genau wie geschrieben hinterlässt.",
+        ],
+        "steps": [
+            ("In Dateien ersetzen öffnen", "Drücken Sie {{Strg+Alt+H}} oder wählen Sie Suchen → In Dateien ersetzen…. Ist "
+             "in der Seitenleiste ein Ordner geöffnet, wird sein Pfad von selbst eingetragen; sonst tippen Sie ihn ein "
+             "oder nutzen Durchsuchen…. Geben Sie ein, was gesucht und wodurch es ersetzt wird. Markieren Sie "
+             "Groß-/Kleinschreibung beachten oder Regulärer Ausdruck (lineare Zeit), und Großschreibung beibehalten, "
+             "damit der Ersatz die Schreibweise des Treffers übernimmt; im Ersatz steht {{$1}} für eine Gruppe Ihres "
+             "Musters."),
+            ("Die Dateien eingrenzen", "In Dateinamen steht eine Maske ({{*.log *.txt}}, leer bedeutet alle Dateien), in "
+             "Außer Namen oder Masken zum Auslassen ({{node_modules; *.min.js}}). Lassen Sie Unterordner einbeziehen "
+             "markiert, um den ganzen Baum zu durchlaufen, und .bak-Kopie behalten, um {{file.bak}} neben jeder neu "
+             "geschriebenen Datei zu lassen; ein späterer Lauf überspringt diese Kopien."),
+            ("Zuerst die Vorschau", "Drücken Sie Vorschau. Der Ordner wird im Hintergrund durchsucht und das Fenster "
+             "listet jede Datei mit Treffern und deren Anzahl: {{12 Treffer in 3 Dateien}}. Geschrieben wurde noch "
+             "nichts. Nehmen Sie eine Datei aus der Liste, um sie unverändert zu lassen; eine hier mit ungespeicherten "
+             "Änderungen offene Datei wird markiert und bleibt außen vor, weil ihr Speichern das Ersetzen überschreiben "
+             "würde."),
+            ("In diesen Dateien ersetzen", "Drücken Sie In diesen Dateien ersetzen. Jede markierte Datei wird in ihrer "
+             "eigenen Kodierung gelesen, in eine temporäre Datei daneben geschrieben und mit einem einzigen Umbenennen "
+             "ersetzt, und Reiter, die diese Dateien zeigen, werden neu geladen. Das Ergebnis nennt die geschriebenen "
+             "Dateien mit ihren Treffern und die unangetasteten mit dem Grund: kein Text, eine Datei wie ein rotiertes "
+             ".gz, schreibgeschützt, oder ein anderes Programm hat sie während des Laufs geändert. Abbrechen stoppt "
+             "einen langen Lauf."),
+        ],
+        "tips": [
+            "Eine Korrektur als Paarliste läuft über Suchen → Ersetzen mit einer Paarliste…: Jede Zeile ist "
+            "{{FIND<TAB>WITH}} oder {{FIND=>WITH}}, alle Paare werden in einer einzigen Passage gesucht, und die Liste "
+            "wird von oben nach unten gelesen.",
+            "Für schon geöffnete Dateien macht Suchen → Alle in allen Reitern ersetzen dasselbe nacheinander in jedem "
+            "bearbeitbaren Reiter, als eigener Rückgängig-Schritt je Reiter.",
+            "In Skripten sucht {{verilume-cli grep -r DIR PATTERN}} und {{verilume-cli replace -r DIR --in-place --bak}} "
+            "ersetzt in einem Ordner nach denselben Regeln: Masken, Ausschlussregeln und ein atomares Umbenennen je "
+            "Datei.",
+        ],
+    },
+    {
+        "slug": "compare-two-large-files",
+        "title": "Zwei große Dateien vergleichen, ohne sie in den Speicher zu laden — Verilume",
+        "description": "Vergleichen Sie zwei Textdateien von mehreren Gigabyte mit einem Streaming-Diff: springen Sie mit "
+                       "F7 durch jeden Unterschied, lesen Sie sie nebeneinander, ignorieren Sie Zeitstempel, speichern Sie "
+                       "ein Unified-Diff und wenden Sie einen Patch an. Kostenlos, für Windows, Linux und macOS.",
+        "h1": "Zwei große Dateien vergleichen, ohne sie in den Speicher zu laden",
+        "card": "Vergleichen Sie zwei riesige Dateien in Sekunden, springen Sie durch die Unterschiede und speichern Sie "
+                "ein Standard-Unified-Diff.",
+        "intro": [
+            "Ein diff über zwei Dateien von mehreren Gigabyte kann Stunden dauern, und ein Editor, der beide in den "
+            "Speicher lädt, bringt die Maschine zum Swappen und friert ein. Der größte Teil beider Dateien ist gleich; "
+            "die Aufgabe ist, die wenigen geänderten Zeilen zu finden.",
+            "Vergleichen mit… in Verilume liest beide Dateien mit begrenztem Speicher im Stream und überspringt gleiche "
+            "Strecken mit Speichergeschwindigkeit: 1 GB gegen 1 GB mit zwei geänderten Zeilen braucht etwa 0,6 s und "
+            "2 MB Speicher. Die Unterschiede stehen in einem Bereich, sind an der Bildlaufleiste markiert und werden "
+            "nebeneinander gezeigt.",
+        ],
+        "steps": [
+            ("Beide Dateien öffnen", "Öffnen Sie eine Datei und wählen Sie dann Datei → Vergleich → Vergleichen mit… und "
+             "die andere. Mit Tab vergleichen ▸ im selben Menü nimmt einen anderen offenen Reiter, und A↔B tauschen "
+             "vertauscht A und B. Ohne geöffnete Datei erlaubt Zwei Texte vergleichen…, zwei Texte einzufügen oder je "
+             "Seite eine Datei zu wählen."),
+            ("Durch die Unterschiede springen", "Der Vergleichsbereich listet jeden Unterschied: Klicken Sie einen an, um "
+             "dorthin zu springen, oder drücken Sie {{F7}} / {{Umschalt+F7}} für den nächsten und vorherigen. Die "
+             "Unterschiede sind an der senkrechten Bildlaufleiste markiert, sodass Sie sehen, wo sie sich in einer "
+             "50-GB-Datei häufen. Schalten Sie Nebeneinander vergleichen ein (im Bereich oder Ansicht → Fenster → "
+             "Nebeneinander vergleichen), um die andere Datei neben dem Dokument zu lesen: entfernte Zeilen rot mit −, "
+             "hinzugefügte grün mit +, der geänderte Teil einer Zeile heller, und beide Bereiche scrollen gemeinsam."),
+            ("Rauschen ignorieren", "In der Zeile Ignorieren: des Bereichs markieren Sie Leerraum, Groß-/Kleinschreibung "
+             "oder Zeitstempel oder tippen einen regulären Maskenausdruck für IDs und Dauern, und drücken Erneut "
+             "ausführen. {{verilume-cli diff}} nimmt dieselben Schalter als -w, -i, -t und --mask. Ungespeicherte "
+             "Änderungen werden so verglichen, wie sie sind; Mit der gespeicherten Datei vergleichen zeigt, was sich "
+             "seit dem letzten Speichern änderte, und Mit der Sicherung (.bak) vergleichen, was das letzte Speichern "
+             "änderte."),
+            ("Ergebnis speichern oder anwenden", "Als .diff speichern… schreibt ein Standard-Unified-Diff (3 "
+             "Kontextzeilen, im Stream, in beliebiger Größe) für eine Prüfung oder einen Patch. Zum Anwenden öffnen Sie "
+             "die Datei und wählen Datei → Prüfung und Reparatur → Patch anwenden…: Der Patch wird als ein einziger "
+             "Rückgängig-Schritt angewandt, ein Block wird bis zu 4.096 Zeilen entfernt gefunden, wenn er eindeutig "
+             "passt, und nicht platzierte Blöcke werden aufgelistet."),
+        ],
+        "tips": [
+            "Binärdateien werden Byte für Byte wie mit cmp verglichen, nebeneinander in der Hex-Ansicht mit markierten "
+            "abweichenden Bytes; Datei → Vergleich → Binärdateien vergleichen… startet das, oder Vergleichen mit… "
+            "wechselt dazu, wenn eine Datei binär aussieht. {{verilume-cli diff-bytes A B -l}} listet die Offsets.",
+            "{{verilume-cli diff A B -q}} sagt nur, ob sich die Dateien unterscheiden, --words markiert die verschobenen "
+            "Wörter in einer geänderten Zeile, -U N setzt den Kontext und -o OUT schreibt den Diff in eine Datei.",
+            "Für ganze Ordner listet Datei → Vergleich → Ordner vergleichen… ({{Strg+Alt+D}}) die Namen, in denen zwei "
+            "Ordner auseinandergehen, und klärt Größen vor Bytes; {{Strg+Alt+U}} findet doppelte Dateien.",
+        ],
+    },
 ]

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>批量替换多个文件中的内容 — Verilume</title>
+  <meta name="description" content="一次在多文件中查找替换文字：先预览匹配文件和数量、按文件名与文件夹筛选、保留 .bak 备份，再逐个文件原子替换写入。免费，支持 Windows、Linux 和 macOS。">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/zh/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/replace-text-in-many-files/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/replace-text-in-many-files/">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="color-scheme" content="dark light">
+  <meta name="author" content="Verilume contributors">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Verilume">
+  <meta property="og:title" content="批量替换多个文件中的内容">
+  <meta property="og:description" content="一次在多文件中查找替换文字：先预览匹配文件和数量、按文件名与文件夹筛选、保留 .bak 备份，再逐个文件原子替换写入。免费，支持 Windows、Linux 和 macOS。">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/zh/guides/replace-text-in-many-files/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="批量替换多个文件中的内容">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="uz_UZ">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:locale:alternate" content="tr_TR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="批量替换多个文件中的内容">
+  <meta name="twitter:description" content="一次在多文件中查找替换文字：先预览匹配文件和数量、按文件名与文件夹筛选、保留 .bak 备份，再逐个文件原子替换写入。免费，支持 Windows、Linux 和 macOS。">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <link rel="icon" href="../../../favicon.ico?v=2026-12-23" sizes="48x48">
+  <link rel="icon" href="../../../img/logo.svg?v=2026-12-23" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png?v=2026-12-23">
+  <link rel="manifest" href="../../../site.webmanifest">
+  <link rel="stylesheet" href="../../../assets/style.css">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "批量替换多个文件中的内容",
+ "description": "一次在多文件中查找替换文字：先预览匹配文件和数量、按文件名与文件夹筛选、保留 .bak 备份，再逐个文件原子替换写入。免费，支持 Windows、Linux 和 macOS。",
+ "inLanguage": "zh",
+ "url": "https://guangzhuwu.github.io/Verilume/zh/guides/replace-text-in-many-files/",
+ "dateModified": "2026-12-23",
+ "author": {
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
+ },
+ "about": {
+  "@type": "SoftwareApplication",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/zh/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  }
+ }
+}
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="../../../zh/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0b1626"/><line x1="166" y1="154" x2="256" y2="354" stroke="#2dd4bf" stroke-width="60" stroke-linecap="round"/><line x1="256" y1="354" x2="366" y2="120" stroke="#f59e0b" stroke-width="60" stroke-linecap="round"/><circle cx="256" cy="354" r="12" fill="#f8fafc"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../zh/#features">工作流</a><a href="../../../zh/#performance">引擎</a><a href="../../../zh/#download">开始使用</a><a href="../../../zh/#faq">常见问题</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
+    <nav class="langs" aria-label="语言"><a href="../../../guides/replace-text-in-many-files/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/replace-text-in-many-files/" hreflang="ru" lang="ru">RU</a><a href="../../../uz/guides/replace-text-in-many-files/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/replace-text-in-many-files/" hreflang="zh" lang="zh" aria-current="true">ZH</a><a href="../../../es/guides/replace-text-in-many-files/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/replace-text-in-many-files/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/replace-text-in-many-files/" hreflang="de" lang="de">DE</a><a href="../../../tr/guides/replace-text-in-many-files/" hreflang="tr" lang="tr">TR</a></nav>
+  </div>
+</header>
+<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="../../../zh/">Verilume 首页</a> › <a href="../../../zh/#guides">使用指南</a></p>
+    <h1>批量替换多个文件中的内容</h1>
+    <p>要在成百上千个日志、配置或源码文件里修改旧域名、听错的人名或重命名的包，用 sed 循环很麻烦：模式写错一处就会覆盖所有文件，而且写入前没有清单告诉你会发生哪些改动。</p><p>Verilume 的“在文件中替换”窗口用与查找相同的选项（区分大小写、正则表达式、保留大小写）搜索整个文件夹，先统计每个文件里的匹配数，然后只改写你保留勾选的文件。每个文件先写到同目录的临时文件，再用一次原子重命名换上去，因此中途停止时，每个文件要么保持原样，要么已是完整的新内容。</p>
+    <h2>操作步骤</h2>
+    <ol class="steps"><li><h3>打开“在文件中替换”</h3><p>按 <code>Ctrl+Alt+H</code>，或选择“搜索 → 在文件中替换…”。如果侧边栏已经打开某个文件夹，路径会自动填好；否则手动输入或点击“浏览…”。填写要查找的内容和替换后的文字。可以勾选“区分大小写”或“正则表达式（线性时间）”；勾选“保留大小写”会让替换结果沿用匹配文本的大小写形态；替换文字中的 <code>$1</code> 表示正则表达式的一个分组。</p></li><li><h3>限定文件范围</h3><p>在“文件名”中填写文件掩码（<code>*.log *.txt</code>，留空表示所有文件），在“排除”中填写要跳过的名称或掩码（<code>node_modules; *.min.js</code>）。需要遍历整个目录树就保持勾选“包含子文件夹”；勾选“保留 .bak 备份”会在每个被改写的文件旁留下 <code>file.bak</code>，以后再运行时会跳过这些备份文件。</p></li><li><h3>先预览</h3><p>点击“预览”。文件夹会在后台被搜索，窗口列出每个有匹配的文件及其匹配数，例如 <code>12 个匹配，位于 3 个文件</code>，此时还没有写入任何内容。取消勾选某个文件即可让它保持原样；在标签页中打开且存在未保存修改的文件会被标记并排除在外，因为保存它会覆盖掉批量替换的结果。</p></li><li><h3>在选中的文件中替换</h3><p>点击“在这些文件中替换”。每个勾选的文件按各自的编码读取，写入同目录的临时文件，再用一次重命名替换进去，显示这些文件的标签页也会重新读取。结果会列出已写入的文件及匹配数，以及被跳过的文件和原因：不是文本、是轮转的 .gz 等压缩归档、只读，或在运行期间被其他程序修改。长时间运行时可以点击“取消”。</p></li></ol>
+    <h2>小贴士</h2>
+    <ul class="tips"><li>如果修正内容是一份配对清单，可以使用“搜索 → 用配对列表替换…”：每行是 <code>FIND&lt;TAB&gt;WITH</code> 或 <code>FIND=&gt;WITH</code>，所有配对在一次遍历中同时查找，清单按从上到下的顺序生效。</li><li>对于已经打开的文件，可用“搜索 → 在所有标签页中全部替换”逐个处理每个可编辑的标签页，每个标签页各占一步撤销。</li><li>在脚本中，<code>verilume-cli grep -r DIR PATTERN</code> 负责查找，<code>verilume-cli replace -r DIR --in-place --bak</code> 按同样的规则在文件夹中替换：掩码、排除规则以及每个文件一次原子替换。</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../zh/#download">获取 Verilume</a></p>
+    <h2>更多指南</h2>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">打开超过 Excel 1,048,576 行上限的 CSV 文件</a></li><li><a href="../open-large-log-file/">打开 10 GB 的日志文件而不卡顿</a></li><li><a href="../extract-table-from-mysqldump/">从 mysqldump 文件中提取单个表</a></li><li><a href="../fix-garbled-gbk-big5-text/">修复文件乱码：GBK、Big5、GB18030 编码转换</a></li><li><a href="../compare-two-large-files/">对比两个大文件，无需载入内存</a></li><li><a href="../intellij-idea-keymap/">Verilume 中的 IntelliJ IDEA 快捷键</a></li></ul>
+  </article>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>作者 <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">MIT 许可证</a> · <a href="../../../zh/#privacy">隐私与本地边界</a> · v0.27.0</p>
+    <p>Verilume 是 Erkin Pardayev 创建的 BigText 的独立分叉；感谢 BigText 贡献者。MIT 许可证。</p>
+    <p class="langs-foot"><a href="../../../guides/replace-text-in-many-files/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/replace-text-in-many-files/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/replace-text-in-many-files/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/replace-text-in-many-files/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/replace-text-in-many-files/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/replace-text-in-many-files/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/replace-text-in-many-files/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/replace-text-in-many-files/" hreflang="tr" lang="tr">Türkçe</a></p>
+  </div>
+</footer>
+</body>
+</html>

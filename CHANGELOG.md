@@ -496,6 +496,14 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   article HTML for the eight languages now lives in `scripts/site_keymap.py`, which
   `scripts/build-site.py` appends to the guides, and regenerating the site leaves `docs/` as it
   was. `CONTRIBUTING.md` says where the keymap guide's texts are kept.
+- **Three guides for the searches people type**: the website now has a guide for each of three
+  jobs a general-purpose editor makes awkward — repairing garbled GBK, Big5 or GB18030 text by
+  reopening it in its real encoding and saving a UTF-8 copy; finding and replacing across many
+  files with a preview first, a `.bak` copy and an atomic write per file; and diffing two huge
+  files without loading them into memory, with `F7` navigation, a unified diff and patch apply.
+  Each exists in all eight site languages, with the same slugs and the same steps, and the menu
+  paths and key names are the ones the interface actually shows. `scripts/build-site.py` checks
+  that the slug order and each guide's fields match English before writing anything.
 
 ## 0.27.0 — 2026-12-23
 

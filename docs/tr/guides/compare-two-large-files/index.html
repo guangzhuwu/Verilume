@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>İki büyük dosyayı belleğe yüklemeden karşılaştırma — Verilume</title>
+  <meta name="description" content="Birkaç gigabaytlık iki metin dosyasını akışlı bir diff ile karşılaştırın: F7 ile her farkta gezinin, yan yana okuyun, zaman damgalarını yoksayın, unified diff kaydedin ve yama uygulayın. Ücretsiz; Windows, Linux ve macOS için.">
+  <link rel="canonical" href="https://guangzhuwu.github.io/Verilume/tr/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="en" href="https://guangzhuwu.github.io/Verilume/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="ru" href="https://guangzhuwu.github.io/Verilume/ru/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="uz" href="https://guangzhuwu.github.io/Verilume/uz/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="zh" href="https://guangzhuwu.github.io/Verilume/zh/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="es" href="https://guangzhuwu.github.io/Verilume/es/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="pt" href="https://guangzhuwu.github.io/Verilume/pt/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="de" href="https://guangzhuwu.github.io/Verilume/de/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="tr" href="https://guangzhuwu.github.io/Verilume/tr/guides/compare-two-large-files/">
+  <link rel="alternate" hreflang="x-default" href="https://guangzhuwu.github.io/Verilume/guides/compare-two-large-files/">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="color-scheme" content="dark light">
+  <meta name="author" content="Verilume contributors">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Verilume">
+  <meta property="og:title" content="İki büyük dosyayı belleğe yüklemeden karşılaştırma">
+  <meta property="og:description" content="Birkaç gigabaytlık iki metin dosyasını akışlı bir diff ile karşılaştırın: F7 ile her farkta gezinin, yan yana okuyun, zaman damgalarını yoksayın, unified diff kaydedin ve yama uygulayın. Ücretsiz; Windows, Linux ve macOS için.">
+  <meta property="og:url" content="https://guangzhuwu.github.io/Verilume/tr/guides/compare-two-large-files/">
+  <meta property="og:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="İki büyük dosyayı belleğe yüklemeden karşılaştırma">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="uz_UZ">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="İki büyük dosyayı belleğe yüklemeden karşılaştırma">
+  <meta name="twitter:description" content="Birkaç gigabaytlık iki metin dosyasını akışlı bir diff ile karşılaştırın: F7 ile her farkta gezinin, yan yana okuyun, zaman damgalarını yoksayın, unified diff kaydedin ve yama uygulayın. Ücretsiz; Windows, Linux ve macOS için.">
+  <meta name="twitter:image" content="https://guangzhuwu.github.io/Verilume/img/og-image.png?v=2026-12-23">
+  <link rel="icon" href="../../../favicon.ico?v=2026-12-23" sizes="48x48">
+  <link rel="icon" href="../../../img/logo.svg?v=2026-12-23" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../../img/apple-touch-icon.png?v=2026-12-23">
+  <link rel="manifest" href="../../../site.webmanifest">
+  <link rel="stylesheet" href="../../../assets/style.css">
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "İki büyük dosyayı belleğe yüklemeden karşılaştırma",
+ "description": "Birkaç gigabaytlık iki metin dosyasını akışlı bir diff ile karşılaştırın: F7 ile her farkta gezinin, yan yana okuyun, zaman damgalarını yoksayın, unified diff kaydedin ve yama uygulayın. Ücretsiz; Windows, Linux ve macOS için.",
+ "inLanguage": "tr",
+ "url": "https://guangzhuwu.github.io/Verilume/tr/guides/compare-two-large-files/",
+ "dateModified": "2026-12-23",
+ "author": {
+  "@type": "Organization",
+  "name": "Verilume contributors",
+  "url": "https://github.com/guangzhuwu"
+ },
+ "about": {
+  "@type": "SoftwareApplication",
+  "name": "Verilume",
+  "url": "https://guangzhuwu.github.io/Verilume/tr/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  }
+ }
+}
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">İçeriğe geç</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="../../../tr/"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#0b1626"/><line x1="166" y1="154" x2="256" y2="354" stroke="#2dd4bf" stroke-width="60" stroke-linecap="round"/><line x1="256" y1="354" x2="366" y2="120" stroke="#f59e0b" stroke-width="60" stroke-linecap="round"/><circle cx="256" cy="354" r="12" fill="#f8fafc"/></svg><span>Verilume</span></a>
+    <nav class="links" aria-label="Verilume"><a href="../../../tr/#features">İş akışları</a><a href="../../../tr/#performance">Motor</a><a href="../../../tr/#download">Başlangıç</a><a href="../../../tr/#faq">Sorular</a><a href="https://github.com/guangzhuwu/Verilume">GitHub</a></nav>
+    <nav class="langs" aria-label="Dil"><a href="../../../guides/compare-two-large-files/" hreflang="en" lang="en">EN</a><a href="../../../ru/guides/compare-two-large-files/" hreflang="ru" lang="ru">RU</a><a href="../../../uz/guides/compare-two-large-files/" hreflang="uz" lang="uz">UZ</a><a href="../../../zh/guides/compare-two-large-files/" hreflang="zh" lang="zh">ZH</a><a href="../../../es/guides/compare-two-large-files/" hreflang="es" lang="es">ES</a><a href="../../../pt/guides/compare-two-large-files/" hreflang="pt" lang="pt">PT</a><a href="../../../de/guides/compare-two-large-files/" hreflang="de" lang="de">DE</a><a href="../../../tr/guides/compare-two-large-files/" hreflang="tr" lang="tr" aria-current="true">TR</a></nav>
+  </div>
+</header>
+<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="../../../tr/">Verilume ana sayfası</a> › <a href="../../../tr/#guides">Rehberler</a></p>
+    <h1>İki büyük dosyayı belleğe yüklemeden karşılaştırma</h1>
+    <p>Birkaç gigabaytlık iki dosyada diff saatler sürebilir; ikisini de bellekte tutan bir düzenleyici ise makineyi takasa sürükleyip dondurur. İki dosyanın büyük kısmı aynıdır; iş, değişen o birkaç satırı bulmaktır.</p><p>Verilume&#x27;un Şununla karşılaştır… özelliği iki dosyayı sınırlı bellekle akış halinde okur ve aynı bölümleri bellek hızında atlar: iki satırı değişmiş 1 GB ile 1 GB yaklaşık 0,6 s sürer ve 2 MB bellek kullanır. Farklar bir panelde listelenir, kaydırma çubuğunda işaretlenir ve yan yana gösterilir.</p>
+    <h2>Adım adım</h2>
+    <ol class="steps"><li><h3>İki dosyayı açın</h3><p>Bir dosyayı açın, sonra Dosya → Karşılaştırma → Şununla karşılaştır… seçip diğerini seçin. Aynı menüdeki Sekmeyle karşılaştır ▸ başka bir açık sekmeyi kullanır, A↔B değiştir ise A ile B&#x27;yi takas eder. Hiç dosya açık değilse İki metni karşılaştır… iki metin yapıştırmanıza ya da her tarafa bir dosya seçmenize izin verir.</p></li><li><h3>Farklar arasında gezinin</h3><p>Karşılaştırma paneli her farkı listeler: oraya atlamak için birine tıklayın ya da sonraki ve önceki için <code>F7</code> / <code>Shift+F7</code> tuşlarına basın. Farklar dikey kaydırma çubuğunda işaretlenir; böylece 50 GB&#x27;lık bir dosyada nerede yığıldıklarını görürsünüz. Diğer dosyayı belgenin yanında okumak için Yan yana karşılaştır&#x27;ı açın (panelde ya da Görünüm → Pencere → Yan yana karşılaştır): silinen satırlar − ile kırmızı, eklenenler + ile yeşil, bir satırın değişen kısmı daha parlak olur ve iki panel birlikte kayar.</p></li><li><h3>Gürültüyü yoksayın</h3><p>Panelin Yoksay: satırında boşluklar, büyük/küçük harf ya da zaman damgalarını işaretleyin veya kimlikler ve süreler için bir maske düzenli ifadesi yazın, sonra Yeniden çalıştır&#x27;a basın. <code>verilume-cli diff</code> aynı anahtarları -w, -i, -t ve --mask olarak alır. Kaydedilmemiş değişiklikler olduğu gibi karşılaştırılır; Kaydedilmiş dosyayla karşılaştır son kaydetmeden beri neyin değiştiğini, Yedekle (.bak) karşılaştır ise son kaydetmenin neyi değiştirdiğini gösterir.</p></li><li><h3>Sonucu kaydedin ya da uygulayın</h3><p>.diff olarak kaydet… bir inceleme ya da yama için standart bir unified diff yazar (3 satır bağlam, akış halinde, her boyutta). Birini uygulamak için dosyayı açın ve Dosya → Denetim ve onarım → Yama uygula… seçin: yama tek bir geri alma adımı olarak uygulanır, bir blok yalnızca tek bir yerde eşleşiyorsa 4.096 satıra kadar uzakta bulunur ve yerleştirilemeyen bloklar listelenir.</p></li></ol>
+    <h2>Bilmekte fayda var</h2>
+    <ul class="tips"><li>İkili dosyalar cmp gibi bayt bayt karşılaştırılır, hex görünümünde yan yana ve farklı baytlar işaretli olarak; Dosya → Karşılaştırma → İkili dosyaları karşılaştır… bunu başlatır ya da bir dosya ikili göründüğünde Şununla karşılaştır… buna geçer. <code>verilume-cli diff-bytes A B -l</code> konumları listeler.</li><li><code>verilume-cli diff A B -q</code> yalnızca dosyaların farklı olup olmadığını söyler, --words değişen bir satırda yer değiştiren sözcükleri işaretler, -U N bağlamı belirler ve -o OUT diff&#x27;i bir dosyaya yazar.</li><li>Bütün klasörler için Dosya → Karşılaştırma → Klasörleri karşılaştır… (<code>Ctrl+Alt+D</code>) iki klasörün ayrıştığı adları listeler, boyutları baytlardan önce netleştirir; <code>Ctrl+Alt+U</code> yinelenen dosyaları bulur.</li></ul>
+    <p class="cta"><a class="btn primary" href="../../../tr/#download">Verilume&#x27;u edinin</a></p>
+    <h2>Diğer rehberler</h2>
+    <ul class="more"><li><a href="../open-csv-larger-than-excel/">Excel&#x27;in 1.048.576 satırından büyük bir CSV dosyasını açma</a></li><li><a href="../open-large-log-file/">10 GB&#x27;lık bir log dosyasını donmadan açma</a></li><li><a href="../extract-table-from-mysqldump/">mysqldump dosyasından tek bir tabloyu çıkarma</a></li><li><a href="../fix-garbled-gbk-big5-text/">Bir dosyadaki GBK, Big5 veya GB18030 bozuk metni düzeltme</a></li><li><a href="../replace-text-in-many-files/">Birçok dosyada metin arama ve değiştirme</a></li><li><a href="../intellij-idea-keymap/">Verilume&#x27;de IntelliJ IDEA kısayolları</a></li></ul>
+  </article>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Yapan <strong>Verilume contributors</strong> · <a href="https://github.com/guangzhuwu">GitHub</a> · <a href="https://github.com/Erkinbek/bigtext">Upstream BigText</a></p>
+    <p><a href="https://github.com/guangzhuwu/Verilume">github.com/guangzhuwu/Verilume</a> · <a href="https://github.com/guangzhuwu/Verilume/blob/main/LICENSE">MIT lisansı</a> · <a href="../../../tr/#privacy">Gizlilik ve yerel sınırlar</a> · v0.27.0</p>
+    <p>Verilume, Erkin Pardayev&#x27;in BigText&#x27;inin bağımsız bir çatalıdır; BigText katkıcılarına teşekkürler. MIT lisanslıdır.</p>
+    <p class="langs-foot"><a href="../../../guides/compare-two-large-files/" hreflang="en" lang="en">English</a> · <a href="../../../ru/guides/compare-two-large-files/" hreflang="ru" lang="ru">Русский</a> · <a href="../../../uz/guides/compare-two-large-files/" hreflang="uz" lang="uz">O'zbekcha</a> · <a href="../../../zh/guides/compare-two-large-files/" hreflang="zh" lang="zh">简体中文</a> · <a href="../../../es/guides/compare-two-large-files/" hreflang="es" lang="es">Español</a> · <a href="../../../pt/guides/compare-two-large-files/" hreflang="pt" lang="pt">Português</a> · <a href="../../../de/guides/compare-two-large-files/" hreflang="de" lang="de">Deutsch</a> · <a href="../../../tr/guides/compare-two-large-files/" hreflang="tr" lang="tr">Türkçe</a></p>
+  </div>
+</footer>
+</body>
+</html>
