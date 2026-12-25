@@ -1713,6 +1713,36 @@ keyboard shortcuts.
 
 ## Known limitations
 
+Each limitation below is classified by what a user can expect of it, so none is mistaken for a
+complete answer:
+
+- **Fix** — the behaviour is handled in code, with the bound named below; where the bound is
+  reached the result says so instead of looking whole.
+- **Explicit warning** — the interface, result or report states the limit the moment it bites.
+- **Documented** — the behaviour is as described here and in `USAGE.md`; the workaround is named.
+
+A row that names two classes has one half fixed in code and the other half warned or documented.
+
+| Limitation | Class | Where it is seen |
+| --- | --- | --- |
+| Regex matches longer than 1 MB across a window edge; a match needing far-side text (e.g. `"[^"]*"` around a 2 MB field) can be missed | Fix with bound, documented | Truncated matches are reported; **Sel** or the documented field selection gives the exact result |
+| No look-around and no backreferences; remote search uses the server's `grep -P` | Fix (refused with rewrite hint), documented | The error names the construct and points at `$1` / `${name}`; remote difference noted here |
+| **Whole word** on an ASCII pattern is bounded by ASCII | Explicit warning, documented | Tooltip on every **Whole word** switch; this section |
+| Column numbers past 64 KB or 128 KB are byte-based estimates | Explicit warning | Shown as `Col ~N` / ~ count, never as an exact number |
+| A CR-only line break is recognised only without LF; mixed CR is a placeholder | Fix for CR-only files; explicit warning for mixed | Mixed CR is drawn as `←`; **Line endings on save** can turn them into breaks |
+| CSV field with an unclosed quote makes the rest of the file one record | Explicit warning, fix for counting | Panel names the open quote and points at **Check rows…**; CLI writes it on stderr and `csv stats --json` carries `unclosed_quote` |
+| Line sorting, dedup and column "down to the end" handle lines longer than 16 MB as 16 MB pieces | Fix with bound, documented | Exact byte-for-byte pieces with offsets; this section |
+| Right-to-left text lays out row by row, keeps stored order past 4 KB and uses their stored order for arrows and Find All | Documented | This section |
+| Parquet / Arrow opens as a read-only CSV copy of its rows and cannot be saved back as Parquet | Explicit warning, documented | File header says read-only copy; **Parquet / Arrow file info…** shows columns, statistics and row groups |
+| A file truncated while open shows the earlier read; reads past the new end fail | Explicit warning | The file is offered for reloading |
+| A save writes a sibling temp file and a killed process can leave it; nothing sweeps it | Documented | This section; Find in Files can list the leftover |
+| Syntax highlighting of a file over 64 KB starts in the background | Documented | Start of a comment/string may lag until the pass reaches the row; this section |
+| File comparison compares hashes + lengths and re-reads the whole document on each run; it does not follow later edits | Explicit warning, documented | The panel says when the comparison is outdated; a collision is astronomically unlikely |
+| Workspace mode is CLI-first; the window holds 50,000 rows, a writing plan is not implemented; `workspace index` caps at 1,000,000 files; `workspace diff` sees size and nanosecond mtime only | Explicit warning, documented | Header counts and `partial` markers; this section |
+| Find in Files caps at 100,000 hits and 100,000 listed names; Go to file at 200,000 names | Explicit warning | "(stopped at …)" under hits or over the list; narrow the pattern or search a subfolder |
+| Agent read tools answer in samples (`"sampled": true`) and stop on byte budgets | Explicit warning | The result says how many of the asked lines it returned |
+| Smart alerts learn from a line's first 2,000 bytes, cap at 200,000 distinct patterns and keep the last 500 matches | Explicit warning, documented | The alerts list counts the dropped lines; this section |
+
 - Regex matches are exact up to 1 MB of length across window edges; longer matches are found
   by re-searching with a growing window, capped at 256 MB (longer matches are reported
   truncated). A match longer than 1 MB that only ends past the overlap may be reported from a
