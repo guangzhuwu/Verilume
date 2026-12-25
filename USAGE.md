@@ -748,7 +748,7 @@ outline, scroll to a heading and click it to jump to that section.
 View → View mode → Hex view (File → Open in another way → Open in hex view… opens a file in it; there Shift+arrows or a drag
 select bytes and Ctrl+C copies them as hex), View → Follow file → Follow (tail), View → Appearance → Syntax highlighting,
 View → Appearance → ANSI colours, View → Marks → Right-to-left text in reading order, File → Open recent,
-File → Comparison → Compare with…, File → Comparison → Compare folders…, File → Comparison → Find duplicate files…, File → File in the system → Rename files…, File → Comparison → Repair records from a patch file…,
+File → Comparison → Compare with…, File → Comparison → Compare folders…, File → Audit & Repair → Find duplicate files…, File → File in the system → Rename files…, File → Audit & Repair → Repair records from a patch file…,
 File → Reopen with encoding, File → Save options → Line endings on save,
 File → Save options → Keep backup (.bak) on save, Edit → Read-only, Help → About.
 
@@ -1011,7 +1011,7 @@ undo (Ctrl+Z); a bigger file is asked about first and then rewritten as a new fi
 window, asked of a cell's value the same way; the table goes to stdout or to `-o OUT`, and
 nothing matched is the exit code 1 with the column named on stderr.
 
-File → Comparison → Repair records from a patch file… opens the window that answers before it writes (see
+File → Audit & Repair → Repair records from a patch file… opens the window that answers before it writes (see
 [FEATURES.md](FEATURES.md)); its dialog picks several patch files, and **Add files…** joins more
 rounds to the list, which merge into one set of corrections as `--patches` does. **Verify the file**
 is the same question as `repair --verify`: what the records still fail to say, and which corrections
@@ -1035,7 +1035,7 @@ they found, which is the run no patch list can be: a field a round took out of a
 the patches too. It reads the file the ledger box names, so an undo is not where the road ends, and a
 ledger a campaign left behind is enough to put an open document back.
 
-File → Comparison → Reconcile a campaign against its ledgers… asks the campaign, rather than one file, what its
+File → Audit & Repair → Reconcile a campaign against its ledgers… asks the campaign, rather than one file, what its
 files say now: its ledgers are picked together, their rounds fold into one answer per records file, and
 each file is answered as holding what its rounds left, saying otherwise, not being readable, or not
 being there. A file that disagrees names the record, the field and the value on each side, so a hand edit

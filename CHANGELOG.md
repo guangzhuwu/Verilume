@@ -151,6 +151,17 @@ Current release notes and downloads live in
   rows it finished and says so in both exports, which go through the same temp path and space guard a
   save uses. A file the folder refuses to open carries the folder's own words beside its name and in the
   report instead of an empty cell, because a silent row reads as a file that was fine.
+- **One group for the questions about a corpus**: File → Audit & Repair now holds the commands a
+  records campaign asks in order: Find duplicate files, the workspace manifest with its refresh and
+  diff, Apply patch, Repair records from a patch file, and Reconcile a campaign. They sat under
+  "Comparison", where a person looking for the repair would not think to look. The group is a name
+  the command palette answers to too, so typing "audit" lists all of them.
+- **Verify file… asks the question a round leaves behind**: after a patch lands, what a campaign
+  wants to know is whether the file on disk already says what the patches say. File → Verify file…
+  opens the repair window armed for that check rather than for a preview, so the rules that shaped
+  the answer, the key fields and the fields held back, are on screen instead of inside a refusal
+  that cannot show them. The run reads the file and writes nothing, so unsaved edits in the tab are
+  no reason to withhold an answer about what is on disk.
 
 - **A server that says how to be reached**: `verilume-cli mcp --print-config` prints the setup an MCP
   client asks for as JSON — the program to run and the switches that name the folders it may read —

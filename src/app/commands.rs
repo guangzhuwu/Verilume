@@ -69,6 +69,7 @@ pub enum Cmd {
     CompareBackup,
     ApplyPatch,
     RepairRecords,
+    VerifyFile,
     ReconcileCampaign,
     ColumnEditor,
     PasteHistory,
@@ -335,7 +336,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 191] = [
+    pub const ALL: [Cmd; 192] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -376,6 +377,7 @@ impl Cmd {
         Cmd::CompareBackup,
         Cmd::ApplyPatch,
         Cmd::RepairRecords,
+        Cmd::VerifyFile,
         Cmd::ReconcileCampaign,
         Cmd::ColumnEditor,
         Cmd::PasteHistory,
@@ -612,6 +614,7 @@ impl Cmd {
             Cmd::CompareBackup => "Compare with the backup (.bak)",
             Cmd::ApplyPatch => "Apply patch…",
             Cmd::RepairRecords => "Repair records from a patch file…",
+            Cmd::VerifyFile => "Verify file…",
             Cmd::ReconcileCampaign => "Reconcile a campaign against its ledgers…",
             Cmd::ColumnEditor => "Column editor…",
             Cmd::PasteHistory => "Paste from history…",
@@ -803,17 +806,10 @@ impl Cmd {
             | Cmd::CompareTexts
             | Cmd::CompareBytes
             | Cmd::CompareFolders
-            | Cmd::FindDuplicates
-            | Cmd::WorkspaceOpen
-            | Cmd::WorkspaceRefresh
-            | Cmd::WorkspaceDiff
             | Cmd::RenameAll
             | Cmd::UndoRename
             | Cmd::CompareSaved
             | Cmd::CompareBackup
-            | Cmd::ApplyPatch
-            | Cmd::RepairRecords
-            | Cmd::ReconcileCampaign
             | Cmd::Properties
             | Cmd::ColumnarInfo
             | Cmd::RevealFile
@@ -829,6 +825,16 @@ impl Cmd {
             | Cmd::SqlDump
             | Cmd::SqliteBrowse
             | Cmd::Case => "File",
+            // The commands that answer a question about a corpus and can write its records back:
+            // one place to find them, because a campaign asks them in this order.
+            Cmd::FindDuplicates
+            | Cmd::WorkspaceOpen
+            | Cmd::WorkspaceRefresh
+            | Cmd::WorkspaceDiff
+            | Cmd::ApplyPatch
+            | Cmd::RepairRecords
+            | Cmd::VerifyFile
+            | Cmd::ReconcileCampaign => "Audit & Repair",
             Cmd::Undo
             | Cmd::Redo
             | Cmd::Cut
@@ -1386,6 +1392,17 @@ fn matches(query: &str, text: &str) -> bool {
         .all(|w| t.contains(w))
 }
 
+/// Whether the palette lists this command for this query. The words a command answers to are its
+/// label in the language being shown, its English label, and its group, so a person who knows the
+/// English name finds it in a Chinese interface, and a person searching for the group finds the
+/// commands kept together in it.
+pub(crate) fn palette_matches(query: &str, cmd: Cmd) -> bool {
+    matches(
+        query,
+        &format!("{} {} {}", tr(cmd.label()), cmd.label(), tr(cmd.group())),
+    )
+}
+
 impl VerilumeApp {
     pub(crate) fn run(&mut self, ctx: &egui::Context, cmd: Cmd) {
         fn doc(app: &mut VerilumeApp) -> Option<&mut super::document::Document> {
@@ -1460,6 +1477,7 @@ impl VerilumeApp {
             Cmd::CompareSaved => self.start_diff_with(super::extras::DiffOther::Saved),
             Cmd::ApplyPatch => self.apply_patch_dialog(),
             Cmd::RepairRecords => self.repair_records(),
+            Cmd::VerifyFile => self.verify_file(),
             Cmd::ReconcileCampaign => self.reconcile_campaign(),
             Cmd::ColumnEditor => self.open_column_editor(),
             Cmd::PasteHistory => self.open_paste_history(),
@@ -1962,7 +1980,7 @@ impl VerilumeApp {
                 .and_then(|d| d.path.as_deref())
                 .is_some_and(|p| verilume::save::backup_path_for(p).exists()),
             Cmd::ApplyPatch => d.is_some_and(|d| d.is_ready() && d.editable()),
-            Cmd::RepairRecords => {
+            Cmd::RepairRecords | Cmd::VerifyFile => {
                 d.is_some_and(|d| d.is_ready() && d.path.is_some() && !d.temporary)
             }
             Cmd::ColumnEditor => d.is_some_and(|d| d.is_ready() && d.editable() && !d.view.wrap),
@@ -2356,14 +2374,17 @@ impl VerilumeApp {
                             }
                         });
                     });
+                });
+                group(&groups, ui, "Audit & Repair", |ui| {
                     for c in [
+                        Cmd::RepairRecords,
+                        Cmd::VerifyFile,
                         Cmd::ApplyPatch,
+                        Cmd::ReconcileCampaign,
                         Cmd::FindDuplicates,
                         Cmd::WorkspaceOpen,
                         Cmd::WorkspaceRefresh,
                         Cmd::WorkspaceDiff,
-                        Cmd::RepairRecords,
-                        Cmd::ReconcileCampaign,
                     ] {
                         run = run.or(self.item(ui, c));
                     }
@@ -2629,12 +2650,7 @@ impl VerilumeApp {
     pub(super) fn palette_window(&mut self, ctx: &egui::Context) {
         let Some(p) = &mut self.palette else { return };
         let found: Vec<Cmd> = Cmd::all()
-            .filter(|&c| {
-                matches(
-                    &p.query,
-                    &format!("{} {} {}", tr(c.label()), c.label(), tr(c.group())),
-                )
-            })
+            .filter(|&c| palette_matches(&p.query, c))
             .collect();
         p.selected = p.selected.min(found.len().saturating_sub(1));
         let (up, down, enter, esc) = ctx.input_mut(|i| {

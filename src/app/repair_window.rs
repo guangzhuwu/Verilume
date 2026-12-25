@@ -127,6 +127,16 @@ impl RepairUi {
 }
 
 impl VerilumeApp {
+    /// The patch files a question about a records file is asked with: one picker with one set of
+    /// filters, so the doors into the window cannot drift apart.
+    fn patch_picker(&self) -> Option<Vec<PathBuf>> {
+        native_dialog::file()
+            .set_title(tr("Choose the patch file"))
+            .add_filter("JSON Lines, JSON", &["jsonl", "json", "ndjson"])
+            .add_filter("*", &["*"])
+            .pick_files()
+    }
+
     pub(crate) fn repair_records(&mut self) {
         let Some(d) = self.docs.get(self.active) else {
             return;
@@ -146,21 +156,49 @@ impl VerilumeApp {
             .into());
             return;
         }
-        let Some(patches) = native_dialog::file()
-            .set_title(tr("Choose the patch file"))
-            .add_filter("JSON Lines, JSON", &["jsonl", "json", "ndjson"])
-            .add_filter("*", &["*"])
-            .pick_files()
-        else {
+        let Some(patches) = self.patch_picker() else {
             return;
         };
         self.open_repair_all(target, patches);
     }
 
-    /// Opens the window on a records file and the patches that correct it, and asks what they would
-    /// change together. Split from the file picker so a drag, a saved search or a test can reach the
-    /// same place.
+    /// Asks whether the file on disk already says what the patches say, which is the question a
+    /// campaign asks after a round landed rather than before it. Unsaved edits in the tab are no
+    /// reason to refuse it: this run reads the file and writes nothing, and the answer is about the
+    /// file. The window is the repair window, so the rules that shaped the answer (the key, the
+    /// protected fields) are the ones on screen rather than ones a refusal cannot show.
+    pub(crate) fn verify_file(&mut self) {
+        let Some(d) = self.docs.get(self.active) else {
+            return;
+        };
+        if !d.is_ready() || d.temporary {
+            return;
+        }
+        let Some(target) = d.path.clone() else {
+            return;
+        };
+        let Some(patches) = self.patch_picker() else {
+            return;
+        };
+        if patches.is_empty() {
+            return;
+        }
+        self.open_repair_check(target, patches);
+    }
+
+    /// Opens the window on a records file and its patches and asks what the patches would change.
     pub(crate) fn open_repair_all(&mut self, target: PathBuf, patches: Vec<PathBuf>) {
+        self.open_repair_on(target, patches, Kind::Preview);
+    }
+
+    /// The same window, opened on whether the file already says what the patches say.
+    pub(crate) fn open_repair_check(&mut self, target: PathBuf, patches: Vec<PathBuf>) {
+        self.open_repair_on(target, patches, Kind::Checked);
+    }
+
+    /// Opens the window on a records file and its correcting patches, and asks `first` of them.
+    /// Split from the file picker so a drag, a saved search or a test can reach the same place.
+    fn open_repair_on(&mut self, target: PathBuf, patches: Vec<PathBuf>, first: Kind) {
         let stem = target
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -182,7 +220,7 @@ impl VerilumeApp {
         ui.landed = None;
         ui.checked = None;
         ui.note = String::new();
-        self.repair_run(Kind::Preview);
+        self.repair_run(first);
     }
 
     /// Runs one of the four questions the window asks, on a worker with the status bar's Cancel.

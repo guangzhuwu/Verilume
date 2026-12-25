@@ -204,7 +204,7 @@ scriptable principles.
   shares its per-file measuring with `workspace search` so the two cannot disagree about a changed or
   a binary file. `--limit` caps rows shown, `--max` caps files opened, `--quiet` keeps the summary line
   and `--json` gives one record with the status counts and a rows array.
-- **Corpus manifest in the window:** **File → Workspace / Corpus manifest…** opens a manifest, walks
+- **Corpus manifest in the window:** **File → Audit & Repair → Workspace / Corpus manifest…** opens a manifest, walks
   every path it names on a worker and lists each one with the same status word the CLI comparison
   prints, so the folder a manifest names is readable without a shell. **Refresh** rewrites the
   manifest in place from the folder it names, atomically through the same temp path the CLI uses,

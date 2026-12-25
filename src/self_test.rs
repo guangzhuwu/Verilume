@@ -3664,6 +3664,47 @@ impl SelfTest {
             }),
         );
         s(
+            "palette: audit and repair commands are found under one group",
+            Box::new(|_app, _c| {
+                use crate::app::commands::palette_matches;
+                const GROUP: &str = "Audit & Repair";
+                const AUDIT: [Cmd; 8] = [
+                    Cmd::FindDuplicates,
+                    Cmd::WorkspaceOpen,
+                    Cmd::WorkspaceRefresh,
+                    Cmd::WorkspaceDiff,
+                    Cmd::ApplyPatch,
+                    Cmd::RepairRecords,
+                    Cmd::VerifyFile,
+                    Cmd::ReconcileCampaign,
+                ];
+                // A campaign asks these eight in one order, so they are listed together. Where a
+                // command used to be said to sit is not where it is said to sit now.
+                if let Some(c) = AUDIT.iter().copied().find(|c| c.group() != GROUP) {
+                    return Step::Fail(format!("{} sits under {:?}", c.label(), c.group()));
+                }
+                for (query, want) in [
+                    ("verify file", Cmd::VerifyFile),
+                    ("repair records", Cmd::RepairRecords),
+                    ("reconcile", Cmd::ReconcileCampaign),
+                ] {
+                    if !Cmd::all().any(|c| c == want && palette_matches(query, c)) {
+                        return Step::Fail(format!("{query:?} does not find {}", want.label()));
+                    }
+                }
+                // The group is a name a person can search, and it brings the whole of itself,
+                // because the point of one group is that nothing in the set is left elsewhere.
+                let found: Vec<Cmd> = Cmd::all()
+                    .filter(|&c| palette_matches("audit", c))
+                    .collect();
+                if found.len() != AUDIT.len() || AUDIT.iter().any(|c| !found.contains(c)) {
+                    let names: Vec<&str> = found.iter().map(|c| c.label()).collect();
+                    return Step::Fail(format!("“audit” finds [{}]", names.join(", ")));
+                }
+                check(true, "")
+            }),
+        );
+        s(
             "status bar: lines, characters and bytes of the selection",
             Box::new(|app, _c| {
                 doc(app).select(0, 35);
@@ -27296,6 +27337,84 @@ r-2
                 }
             }),
         );
+        // The other door of the same window: a campaign that landed a round asks whether the file
+        // already says what the patches say, and wants an answer rather than a plan. The door opens
+        // on the check, so the proof it is the right door is that no preview was taken and no byte,
+        // of the file or of a ledger, moved.
+        s(
+            "verify file: the door that opens on the check and writes nothing at all",
+            Box::new(|app, c| {
+                const RECORDS: &str = "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 2, \"q\": \"kept\"}\n";
+                const PATCH: &str = "{\"id\": 1, \"q\": \"old\"}\n{\"id\": 9, \"q\": \"absent\"}\n";
+                let rec = c.file("verify-door-records.jsonl");
+                let pat = c.file("verify-door-patch.jsonl");
+                let led = c.file("verify-door-records.verilume-ledger.jsonl");
+                if c.first() {
+                    let _ = std::fs::remove_file(&rec);
+                    let _ = std::fs::remove_file(&pat);
+                    let _ = std::fs::remove_file(&led);
+                    if let Err(e) =
+                        std::fs::write(&rec, RECORDS).and_then(|()| std::fs::write(&pat, PATCH))
+                    {
+                        return Step::Fail(format!("writing the fixtures: {e}"));
+                    }
+                    app.open_path(rec.clone());
+                    return Step::Wait;
+                }
+                if c.mark == 0
+                    && (doc(app).title != "verify-door-records.jsonl" || !wait_ready(app))
+                {
+                    return if c.waited() > Duration::from_secs(10) {
+                        Step::Fail("the records file did not open".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                if app.repair.busy.is_some() {
+                    return Step::Wait;
+                }
+                match c.mark {
+                    0 => {
+                        app.open_repair_check(rec.clone(), vec![pat.clone()]);
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        let Some(k) = app.repair.checked.clone() else {
+                            return Step::Fail(format!("no verdict: {}", app.repair.note));
+                        };
+                        if app.repair.preview.is_some() || app.repair.landed.is_some() {
+                            return Step::Fail("the check door previewed, or wrote".into());
+                        }
+                        // One correction the file agrees with, and one whose record the file does
+                        // not: the check names the second and stays quiet about the first.
+                        let got = (
+                            k.wrong.clone(),
+                            k.absent
+                                .iter()
+                                .map(|f| f.key_json.clone())
+                                .collect::<Vec<_>>(),
+                        );
+                        if got != (Vec::new(), vec![r#"{"id":9}"#.to_string()]) {
+                            return Step::Fail(format!("the verdict: {got:?}"));
+                        }
+                        let id = doc(app).id;
+                        app.close_tab(id, true);
+                        app.repair.open = false;
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    _ => {
+                        let file = std::fs::read_to_string(&rec).unwrap_or_default();
+                        let ledged = std::fs::metadata(&led).is_ok();
+                        check(
+                            file == RECORDS && !ledged && app.repair.busy.is_none(),
+                            "the check left a mark on the disk",
+                        )
+                    }
+                }
+            }),
+        );
         // A walk the status bar cancels has to give the window back. The only honest way to ask that of
         // a real cancellation is to catch a walk in flight, so the wide campaign below is what the cancel
         // reaches, and an attempt whose walk finished first is tried again rather than passed off.
@@ -28691,7 +28810,7 @@ r-2
                                 next(c, 1)
                             }
                             1 => {
-                                const WANT: [&str; 10] = [
+                                const WANT: [&str; 11] = [
                                     "Open in another way",
                                     "Save options",
                                     "Save with encoding",
@@ -28700,6 +28819,7 @@ r-2
                                     "Open recent",
                                     "Export",
                                     "Comparison",
+                                    "Audit & Repair",
                                     "Convert data",
                                     "File in the system",
                                 ];

@@ -604,9 +604,9 @@ keyboard shortcuts.
   stretch between them; a line nothing parts between its changes, or one whose words cost more than
   a frame is paid to line up, keeps the stretch it drew.
   **Save as .diff…** in the compare panel writes a standard unified diff (3 lines of context,
-  streamed, any size); **File → Comparison → Apply patch…** applies a .diff/.patch to the document as one undo
-  step, finding a hunk up to 4,096 lines away when it matches only one place there and listing
-  the hunks it could not place.
+  streamed, any size); **File → Audit & Repair → Apply patch…** applies a .diff/.patch to the
+  document as one undo step, finding a hunk up to 4,096 lines away when it matches only one place
+  there and listing the hunks it could not place.
 - **Which words moved** (`verilume-cli diff A B --words`, or `--word-diff`): a changed line is
   marked word by word — `The [-quick-]{+slow+} brown fox` — with the words the pair shares left
   plain, so a reader sees what moved instead of the whole of both lines. A script written with no
@@ -650,9 +650,10 @@ keyboard shortcuts.
   ask whether a tree drifted. `--by size` is **Sizes only**, and `--csv` gives one row per name as
   `kind,path,size_a,size_b,files,bytes` — a folder leaves both size cells empty and the last two columns
   are what its subtree costs.
-- **Find duplicate files** (File → Comparison → Find duplicate files…, `Ctrl+Alt+U`, or **Find duplicate files
-  here** on a folder in the side bar): one folder and the names inside it that hold the same bytes,
-  the groups that waste most first, each saying what giving the copies up frees. The listing answers
+- **Find duplicate files** (File → Audit & Repair → Find duplicate files…, `Ctrl+Alt+U`, or
+  **Find duplicate files here** on a folder in the side bar): one folder and the names inside it
+  that hold the same bytes, the groups that waste most first, each saying what giving the copies up
+  frees. The listing answers
   what it can: a size that occurs once belongs to a file that is never read, and names whose size
   repeats are settled by their front page before the rest of any of them is looked at, so the run
   costs the copies instead of the folder. The last word is a full SHA-256 of the bytes, so a group is
@@ -733,12 +734,13 @@ keyboard shortcuts.
   json, jsonl, ndjson) are opened, so a clean row is a checked file. Exit code 0 when nothing needs a
   person, 1 when a file has findings, changed, missing or unreadable, 2 for an error. The existing
   `replace -r`, `diff-dir`, `dupes`
-  and `rename -r` tools cover batch operations over the same folders. The **File → Workspace / Corpus
-  manifest…** window reads one manifest and lists every path it names, with the same status word the
-  CLI comparison prints (`same`, `changed`, `added`, `removed`, `missing`, `unreadable`), plus counts
-  that cover every file while the list stays bounded at 2,000 rows. **Refresh** in the same window
-  rewrites the manifest in place from the folder it names, atomically through the same temp path the
-  CLI uses, and then lists only the paths that moved; **Diff…** picks a second manifest and compares
+  and `rename -r` tools cover batch operations over the same folders. The **File → Audit & Repair
+  → Workspace / Corpus manifest…** window reads one manifest and lists every path it names, with
+  the same status word the CLI comparison prints (`same`, `changed`, `added`, `removed`, `missing`,
+  `unreadable`), plus counts that cover every file while the list stays bounded at 2,000 rows.
+  **Refresh** in the same window rewrites the manifest in place from the folder it names,
+  atomically through the same temp path the CLI uses, and then lists only the paths that moved;
+  **Diff…** picks a second manifest and compares
   it with the one in the field, writing neither file, so the pair reads the same way and in the same
   direction as the CLI's `workspace diff A B`; clicking any row opens the file it names, a
   command-click adds a row to the choice and a shift-click takes the run from the last one
@@ -1297,16 +1299,18 @@ keyboard shortcuts.
   read that is not a walk names every line of a ledger it could not parse instead of the first twenty. The
   counts it closes with and the exit code are the sample's own, and a `--patch-dir` cut holds the same patches
   either way, because the rounds carry the records rather than the report having room for them.
-  The window agrees: **File → Comparison → Repair records from a patch file…** runs the same engine on the
-  open document's own file, shows first what the patch would change (which records, which fields,
-  before and after) and writes nothing until asked, then repairs through a temp file with a ledger
-  beside the records and reads the file back. Its dialog picks several files at once, and **Add
-  files…** joins more rounds to the list, which merge into one set of corrections before the file is
-  read, each named where **Remove** takes it out and **Remove all** clears them; two rounds that say
-  different things about one field are refused with both files named, and a round that is the records
-  file is refused with that file named. **Verify the file** asks the question a campaign asks
-  afterwards, the one `--verify` answers: it reads the records against the corrections and writes
-  nothing, naming the records that still disagree and the corrections whose key the file never held.
+  The window agrees: **File → Audit & Repair → Repair records from a patch file…** runs the same
+  engine on the open document's own file, shows first what the patch would change (which records,
+  which fields, before and after) and writes nothing until asked, then repairs through a temp file
+  with a ledger beside the records and reads the file back. Its dialog picks several files at once,
+  and **Add files…** joins more rounds to the list, which merge into one set of corrections before
+  the file is read, each named where **Remove** takes it out and **Remove all** clears them; two
+  rounds that say different things about one field are refused with both files named, and a round
+  that is the records file is refused with that file named. **File → Audit & Repair → Verify file…**
+  opens the window on the question a campaign asks afterwards, the one `--verify` answers, and the
+  **Verify the file** button asks it again once a round has landed: it reads the records against the
+  corrections and writes nothing, naming the records that still disagree and the corrections whose
+  key the file never held.
   **Never add a field the record does not have** is `--no-add`, and it is one rule for the three
   questions: the look, the write and the check afterwards are all asked under it, and each field it
   refused is named with the record it was meant for, the round and line that asked for it, and the
@@ -1330,12 +1334,13 @@ keyboard shortcuts.
   is gone from the patches as well. It takes the file the ledger box names, so an undo is not where the
   road ends, a campaign's own ledger is enough to put an open document back, and the run it writes is
   itself undoable, because the ledger it read still holds what was there before.
-- **File → Comparison → Reconcile a campaign against its ledgers…** is that walk behind a dialog rather than behind a
-  command line: several ledgers are chosen at once, their rounds fold into one answer per records file, and
-  every file the campaign names is given one of the four answers a campaign has — it holds what its rounds
-  left, it says otherwise, it could not be read, it is not there — with the counts above the rows, because
-  the count is what says whether anything is to do, and with the key the rounds used below them, because
-  that is what a repair run has to be told and no patch file says it about itself. A file that disagrees
+- **File → Audit & Repair → Reconcile a campaign against its ledgers…** is that walk behind a
+  dialog rather than behind a command line: several ledgers are chosen at once, their rounds fold
+  into one answer per records file, and every file the campaign names is given one of the four
+  answers a campaign has — it holds what its rounds left, it says otherwise, it could not be read,
+  it is not there — with the counts above the rows, because the count is what says whether anything
+  is to do, and with the key the rounds used below them, because that is what a repair run has to be
+  told and no patch file says it about itself. A file that disagrees
   names each record with the field and the value on each side, and a file saying what the *oldest* round
   found is marked as put back rather than as edited, which is one finding rather than the other. Naming a
   **Patch folder** answers the drift as well as finding it, one patch per drifted file under the name
