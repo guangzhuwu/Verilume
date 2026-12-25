@@ -1753,35 +1753,44 @@ fn rounds(ledgers: &[PathBuf]) -> Result<Vec<Round>, String> {
     let mut rounds = Vec::new();
     for (n, one) in ledgers.iter().enumerate() {
         let round = read_ledger(one)?;
-        rounds.push((
-            round.stamp.unwrap_or(u64::MAX),
-            file_time(one).unwrap_or(u64::MAX),
-            n,
-            round,
-        ));
+        rounds.push((round_key(round.stamp, one, n), n, round));
     }
-    // Oldest round first, and a tie keeps the order the files were named in: nothing on disk says
-    // which of two ledgers written at the same instant came first. The stamp in the entries says
-    // when a round was written, and the file's own timestamp breaks a tie, which is what a campaign
-    // needs when two rounds land in the same tick. A ledger that cannot say either way is taken as
-    // the newest round.
-    rounds.sort_by_key(|(stamp, mtime, at, _)| (*stamp, *mtime, *at));
-    let Some(lead) = rounds.first().map(|(_, _, _, round)| round) else {
+    rounds.sort_by_key(|(order, _, _)| *order);
+    let Some(lead) = rounds.first().map(|(_, _, round)| round) else {
         return Ok(Vec::new());
     };
     // The rounds of a campaign may well speak of several records files, since the ledger is the one
     // a person chose rather than the one a file owns; what no two rounds may disagree about is the
     // key, because a revert finds the records of every round with one list of fields.
-    for (_, _, _, round) in rounds.iter().skip(1) {
+    for (_, _, round) in rounds.iter().skip(1) {
         if round.rows.key != lead.rows.key {
-            return Err(format!(
-                "“{}” was written with another key than “{}”, so neither one's records can be found by both",
-                round.rows.file.display(),
-                lead.rows.file.display()
-            ));
+            return Err(other_key(&round.rows.file, &lead.rows.file));
         }
     }
-    Ok(rounds.into_iter().map(|(_, _, _, round)| round).collect())
+    Ok(rounds.into_iter().map(|(_, _, round)| round).collect())
+}
+
+/// Where a ledger takes its place among a campaign's rounds: oldest round first, and a tie keeps the
+/// order the files were named in, because nothing on disk says which of two ledgers written at the
+/// same instant came first. The stamp the entries carry says when a round was written, and the file's
+/// own timestamp breaks a tie, which is what a campaign needs when two rounds land in the same tick.
+/// A ledger that cannot say either way is taken as the newest round.
+fn round_key(stamp: Option<u64>, ledger: &Path, at: usize) -> (u64, u64, usize) {
+    (
+        stamp.unwrap_or(u64::MAX),
+        file_time(ledger).unwrap_or(u64::MAX),
+        at,
+    )
+}
+
+/// What is said when two ledgers cannot be read as one campaign's rounds, which both a revert and a
+/// browser of the entries has to agree on, since both refuse to mix them.
+fn other_key(have: &Path, want: &Path) -> String {
+    format!(
+        "“{}” was written with another key than “{}”, so neither one's records can be found by both",
+        have.display(),
+        want.display()
+    )
 }
 
 /// What [`merge_ledgers`] wrote: the round the ledgers add up to, counted from the entries they
@@ -2067,10 +2076,11 @@ struct Rows {
     last_at: Option<u64>,
 }
 
-/// Reads a ledger line by line. A line that is not an entry, or that holds no key or no change, is
-/// reported rather than fatal: a campaign wants to know what a round holds even when its file was
-/// truncated, and only the undo itself refuses to go on.
-fn rows(ledger: &Path) -> Result<Rows, String> {
+/// Reads a ledger line by line, handing every readable entry to `keep` and stopping when it says no.
+/// A line that is not an entry, or that holds no key or no change, is reported rather than fatal: a
+/// campaign wants to know what a round holds even when its file was truncated, and only the undo
+/// itself refuses to go on. The second value says the walk ended before the file did.
+fn walk(ledger: &Path, mut keep: impl FnMut(Cell) -> bool) -> Result<(Rows, bool), String> {
     let mut file = lines(ledger)?;
     let mut out = Rows {
         file: ledger.to_path_buf(),
@@ -2197,16 +2207,216 @@ fn rows(ledger: &Path) -> Result<Rows, String> {
                 token(&raw_key[r.clone()])
             })
             .collect();
-        out.cells.push(Cell {
+        if !keep(Cell {
             line: field("line").and_then(time).unwrap_or(at),
             at: stamped,
             key_json: String::from_utf8_lossy(raw_key).into_owned(),
             tokens,
             target: named,
             changes: held,
+        }) {
+            return Ok((out, true));
+        }
+    }
+    Ok((out, false))
+}
+
+/// Everything one ledger holds, with its entries kept. This is what an undo, an audit and a merge
+/// need, and what [`for_each_entry`] does without: a browser of a campaign's rounds is asked about a
+/// screenful of them, not about all of them.
+fn rows(ledger: &Path) -> Result<Rows, String> {
+    let mut held: Vec<Cell> = Vec::new();
+    let (mut out, _) = walk(ledger, |cell| {
+        held.push(cell);
+        true
+    })?;
+    out.cells = held;
+    Ok(out)
+}
+
+/// One field one ledger entry says it changed, with the two ways a change comes about: the record had
+/// no such field before this entry (`added`), or the entry took the field out (`gone`). The values are
+/// the text the ledger wrote for them, so a browser shows what a round recorded rather than a reading
+/// put on top of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerChange {
+    pub field: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub added: bool,
+    pub gone: bool,
+}
+
+/// One ledger entry as a browser of the rounds reads it: the record it speaks for and what it says
+/// happened to that record. `round` is where the ledger that wrote it stands among the campaign's
+/// rounds, oldest first, which is the only place a round number comes from, since a ledger line names
+/// no round of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerEntry {
+    pub round: usize,
+    pub line: u64,
+    pub at: Option<u64>,
+    /// The record's key as the ledger wrote it, which is what a later write matches the record with.
+    pub key: String,
+    /// The records file the entry names, absent when it names none.
+    pub file: Option<PathBuf>,
+    pub changes: Vec<LedgerChange>,
+}
+
+impl LedgerEntry {
+    /// The entry a browser is shown, made from the entry the ledger was read into.
+    fn read(round: usize, cell: Cell) -> LedgerEntry {
+        LedgerEntry {
+            round,
+            line: cell.line,
+            at: cell.at,
+            key: cell.key_json,
+            file: cell.target,
+            changes: cell
+                .changes
+                .into_iter()
+                .map(|c| LedgerChange {
+                    field: c.field,
+                    before: c.before.map(|v| String::from_utf8_lossy(&v).into_owned()),
+                    after: c.after.map(|v| String::from_utf8_lossy(&v).into_owned()),
+                    added: c.added,
+                    gone: c.gone,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// What a walk over a campaign's ledgers counted, whether or not every entry was asked for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EntryWalk {
+    /// Lines holding an entry, blank lines aside, readable or not.
+    pub entries: u64,
+    /// The entries handed over before the walk ended.
+    pub shown: u64,
+    /// Whether the entries ran out before the ledgers did, which is what a window with a bounded
+    /// list needs in order to say "showing 200 of 40,000" rather than "these are all of them".
+    pub stopped: bool,
+    /// The lines that could not be read, each named with the ledger it came from.
+    pub refused: Vec<String>,
+    /// The key fields the rounds agree on, which is what an undo finds the records with.
+    pub key: Vec<String>,
+    /// Every records file the entries named, each spelled once, in the order they were first named.
+    pub files: Vec<PathBuf>,
+    /// The times of the earliest and latest entry the ledgers carry.
+    pub first_at: Option<u64>,
+    pub last_at: Option<u64>,
+}
+
+/// One ledger read for what it says about itself: the counts its lines carry, and the place those
+/// facts give it among the campaign's rounds.
+struct Meta {
+    order: (u64, u64, usize),
+    rows: Rows,
+}
+
+/// Read a campaign's ledgers entry by entry, oldest round first, without holding the entries: a
+/// browser asks for a screenful of a campaign's rounds and stops, and a campaign whose rounds are
+/// counted in the hundreds of thousands has no other shape it can be shown in. `keep` says whether to
+/// go on. The counts come back either way.
+///
+/// The order the rounds take is read before their entries are, from what each ledger says about
+/// itself, which is the same rule [`rounds`] sorts a revert by: a window must not say that the round
+/// which wrote a value is a different one from the round the undo puts back. That costs reading the
+/// bytes twice, since the earliest stamp a ledger holds is a fact about all of its entries rather
+/// than about its first line, and a second read is the cheaper wrong to make. The same agreement a
+/// revert asks for is refused here too: ledgers written with different key fields cannot be one
+/// campaign. Only the ledgers are opened, and nothing is written.
+pub fn for_each_entry(
+    ledgers: &[PathBuf],
+    watch: &Watch,
+    mut keep: impl FnMut(&LedgerEntry) -> bool,
+) -> Result<EntryWalk, String> {
+    let mut out = EntryWalk::default();
+    if ledgers.is_empty() {
+        return Ok(out);
+    }
+    // Each ledger read once for what it says about itself, holding nothing of its entries: the
+    // counts and the order come from this read, and the entries themselves from the next one.
+    let mut meta: Vec<Meta> = Vec::new();
+    for (n, one) in ledgers.iter().enumerate() {
+        if watch.stopped() {
+            return Err("cancelled".into());
+        }
+        // Said yes to every entry and kept none of it: saying no would end the read, and the counts
+        // below are asked of the whole file.
+        let (got, _) = walk(one, |_| true)?;
+        if got.key.is_empty() {
+            return Err(nothing_to_undo(one));
+        }
+        if let Some(lead) = meta.first() {
+            if got.key != lead.rows.key {
+                return Err(other_key(&got.file, &lead.rows.file));
+            }
+        }
+        meta.push(Meta {
+            order: round_key(got.first_at, one, n),
+            rows: got,
         });
     }
+    meta.sort_by_key(|m| m.order);
+    out.key
+        .clone_from(&meta.first().expect("a ledger that says its key").rows.key);
+    // One records file is one row however many ways its rounds spelled it, which is the folding
+    // `Rounds::read` does for the same reason.
+    let mut seen = Seen::default();
+    for Meta { rows: got, .. } in meta.iter() {
+        out.entries += got.entries;
+        let named = got.file.display().to_string();
+        out.refused
+            .extend(got.refused.iter().map(|line| format!("“{named}” {line}")));
+        out.first_at = match (out.first_at, got.first_at) {
+            (Some(have), Some(want)) => Some(have.min(want)),
+            (None, want) => want,
+            (have, None) => have,
+        };
+        out.last_at = match (out.last_at, got.last_at) {
+            (Some(have), Some(want)) => Some(have.max(want)),
+            (None, want) => want,
+            (have, None) => have,
+        };
+        for want in got.targets.iter() {
+            let at = seen.at(Some(want));
+            if at == out.files.len() {
+                out.files.push(want.to_path_buf());
+            }
+        }
+    }
+    // The rounds stream in the order just settled on, so a window's round numbers and an undo's are
+    // the same count of the same files.
+    for (round, Meta { rows: got, .. }) in meta.iter().enumerate() {
+        let ledger = got.file.clone();
+        let mut cut = false;
+        let (_, early) = walk(&ledger, |cell| {
+            if watch.stopped() {
+                cut = true;
+                return false;
+            }
+            let entry = LedgerEntry::read(round, cell);
+            out.shown += 1;
+            keep(&entry)
+        })?;
+        if cut {
+            return Err("cancelled".into());
+        }
+        if early {
+            out.stopped = true;
+            break;
+        }
+    }
     Ok(out)
+}
+
+/// What a ledger is when it says nothing an undo could apply: no entry holds a key, so no record can
+/// be found by it. Both a revert and a browser of the rounds refuse such a file rather than reporting
+/// a round that changed nothing.
+fn nothing_to_undo(ledger: &Path) -> String {
+    format!("“{}” holds nothing to undo", ledger.display())
 }
 
 /// Reads a ledger for what it holds, which is a different question from the one [`from_ledger`]
@@ -2311,7 +2521,7 @@ fn read_ledger(ledger: &Path) -> Result<Round, String> {
             .join("\n"));
     }
     if got.key.is_empty() {
-        return Err(format!("“{}” holds nothing to undo", ledger.display()));
+        return Err(nothing_to_undo(ledger));
     }
     Ok(Round {
         stamp: got.first_at,
@@ -3111,6 +3321,14 @@ pub struct Watch<'a> {
     pub cancel: Option<&'a CancelToken>,
 }
 
+impl Watch<'_> {
+    /// Whether the run holding this watch has been told to stop, which both a write and a read of a
+    /// campaign's rounds ask the same way.
+    pub fn stopped(&self) -> bool {
+        self.cancel.is_some_and(|c| c.is_cancelled())
+    }
+}
+
 /// The temp file with the watching done on the way through: every byte written counts, and a write
 /// that finds the flag set refuses the rest of the file. Nothing has moved when that happens, so
 /// stopping costs the old file nothing.
@@ -3121,7 +3339,7 @@ struct Watched<'a, W> {
 
 impl<W: Write> Watched<'_, W> {
     fn stopped(&self) -> bool {
-        self.watch.cancel.is_some_and(|c| c.is_cancelled())
+        self.watch.stopped()
     }
 }
 
@@ -5990,5 +6208,183 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("no field"));
+    }
+
+    /// A campaign's rounds arrive oldest first, however its ledgers were named, because a browser
+    /// of entries has to say which round wrote a value, and the undo reads the rounds in that
+    /// same order.
+    #[test]
+    fn entries_stream_in_written_order_with_rounds() {
+        let d = dir();
+        let target = d.path().join("rec.jsonl");
+        let mid = d.path().join("mid.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n");
+        let p1 = d.path().join("p1.jsonl");
+        let p2 = d.path().join("p2.jsonl");
+        put(&p1, "{\"id\":1,\"q\":\"b\"}\n");
+        put(&p2, "{\"id\":1,\"q\":\"c\"}\n");
+        let key = vec![DEFAULT_KEY.to_string()];
+
+        // Both rounds are recorded by the writer itself, so the order the reader gives is tested
+        // against the bytes the writer gives rather than against a shape this test invented.
+        let mut once = Vec::new();
+        let first = merge(&target, &fixes(&p1), &key, Rule::default(), &mut once).unwrap();
+        let one = d.path().join("l1.jsonl");
+        put(
+            &one,
+            &format!(
+                "{}\n",
+                ledger_line(&target, &first.applied[0], 1_700_000_000_000)
+            ),
+        );
+        // The second round is asked of the file the first left behind, which is what a campaign
+        // walking its rounds does, so the value it records as `before` is the one round wrote.
+        put(&mid, std::str::from_utf8(&once).unwrap());
+        let mut twice = Vec::new();
+        let second = merge(&mid, &fixes(&p2), &key, Rule::default(), &mut twice).unwrap();
+        let two = d.path().join("l2.jsonl");
+        put(
+            &two,
+            &format!(
+                "{}\n",
+                ledger_line(&target, &second.applied[0], 1_700_000_005_000)
+            ),
+        );
+
+        // Named newest first, which is how a folder of ledgers arrives from a file picker.
+        let cancel = CancelToken::new();
+        let watch = Watch {
+            cancel: Some(&cancel),
+            ..Default::default()
+        };
+        type Flowed = (usize, u64, String, String, Option<String>, Option<String>);
+        let mut got: Vec<Flowed> = Vec::new();
+        let walked = for_each_entry(&[two.clone(), one.clone()], &watch, |e| {
+            let c = &e.changes[0];
+            got.push((
+                e.round,
+                e.line,
+                e.key.clone(),
+                c.field.clone(),
+                c.before.clone(),
+                c.after.clone(),
+            ));
+            true
+        })
+        .unwrap();
+
+        assert_eq!(
+            got,
+            vec![
+                (
+                    0,
+                    1,
+                    "{\"id\":1}".into(),
+                    "q".into(),
+                    Some("\"a\"".into()),
+                    Some("\"b\"".into())
+                ),
+                (
+                    1,
+                    1,
+                    "{\"id\":1}".into(),
+                    "q".into(),
+                    Some("\"b\"".into()),
+                    Some("\"c\"".into())
+                ),
+            ],
+            "{got:?}"
+        );
+        assert_eq!(
+            (walked.entries, walked.shown, walked.stopped),
+            (2, 2, false)
+        );
+        assert_eq!(
+            walked.key, key,
+            "the key the rounds agree on is what a later write matches with"
+        );
+        assert_eq!(
+            walked.files,
+            vec![target.clone()],
+            "both rounds speak of one records file"
+        );
+
+        // A window that has filled its buffer stops the walk rather than reading the rest.
+        let mut seen = 0u64;
+        let short = for_each_entry(&[one, two], &watch, |_| {
+            seen += 1;
+            false
+        })
+        .unwrap();
+        assert_eq!(
+            (short.shown, seen, short.stopped),
+            (1, 1, true),
+            "saying no ends the walk, and the walk says it ended"
+        );
+    }
+
+    /// A ledger whose tail was cut off by a full disk still answers what its whole rounds did. The
+    /// browser reports the unreadable line instead of refusing the file, because a campaign needs
+    /// the rounds that are there, and a half line is the end of the file rather than a crash.
+    #[test]
+    fn entries_survive_blank_lines_and_a_broken_tail() {
+        let d = dir();
+        let target = d.path().join("rec.jsonl");
+        put(&target, "{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n");
+        let patches = d.path().join("p.jsonl");
+        put(&patches, "{\"id\":1,\"q\":\"x\"}\n{\"id\":2,\"q\":\"y\"}\n");
+        let mut out = Vec::new();
+        let o = merge(
+            &target,
+            &fixes(&patches),
+            &[DEFAULT_KEY.into()],
+            Rule::default(),
+            &mut out,
+        )
+        .unwrap();
+        let whole: Vec<String> = o
+            .applied
+            .iter()
+            .map(|a| ledger_line(&target, a, 1_700_000_000_000))
+            .collect();
+        assert_eq!(whole.len(), 2, "the run recorded both records it changed");
+
+        let ledger = d.path().join("l.jsonl");
+        put(
+            &ledger,
+            &format!(
+                "{first}\n\n{second}\n{{\"at\":9,\"key\":{{\"id\":3}},\"changes\":[",
+                first = whole[0],
+                second = whole[1]
+            ),
+        );
+
+        let cancel = CancelToken::new();
+        let watch = Watch {
+            cancel: Some(&cancel),
+            ..Default::default()
+        };
+        let mut keys = Vec::new();
+        let walked = for_each_entry(&[ledger], &watch, |e| {
+            keys.push(e.key.clone());
+            true
+        })
+        .unwrap();
+
+        assert_eq!(
+            keys,
+            vec!["{\"id\":1}".to_string(), "{\"id\":2}".to_string()],
+            "{keys:?}"
+        );
+        assert_eq!(
+            walked.entries, 3,
+            "the blank line is not an entry and the half line is"
+        );
+        assert_eq!(walked.refused.len(), 1, "{:?}", walked.refused);
+        assert!(
+            walked.refused[0].contains("line 4") && walked.refused[0].contains("not a JSON object"),
+            "{}",
+            walked.refused[0]
+        );
     }
 }
