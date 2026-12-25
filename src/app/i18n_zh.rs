@@ -2622,4 +2622,8 @@ pub static ZH: &[(&str, &str)] = &[
     ("Copy diagnostics", "复制诊断信息"),
     ("Diagnostics copied to the clipboard. Nothing was uploaded.", "诊断信息已复制到剪贴板，未上传任何内容。"),
     ("Export audit report…", "导出审计报告…"),
+    ("Rename selection", "重命名所选"),
+    ("Show what renaming would reach, then set the rule in Rename files.", "显示重命名会涉及哪些文件，再在「重命名文件」中设置规则。"),
+    ("Plan: rename {n} files.", "计划：重命名 {n} 个文件。"),
+    ("Apply opens Rename files with these files already chosen. It shows every new name and writes nothing until you say Rename.", "「应用」会打开「重命名文件」并已选好这些文件；它会显示每个新名称，在你确认重命名之前不写入任何内容。"),
 ];

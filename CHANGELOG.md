@@ -20,6 +20,11 @@ Current release notes and downloads live in
   stopped says what it did not reach, every value read from a file or a refusal passes the sharing
   redactor first, and a report that would overwrite a file the run is reading or writing is
   refused before anything is written.
+- **A batch rename planned from the workspace choice**: **Rename selection** in the Workspace window
+  builds a plan for the chosen rows, says how many files it reaches, and hands them to Rename files
+  only when **Apply** is pressed, where the rule is shown as a row per file with any refused row
+  named before the batch writes. The batch runs on the rename window's own worker, so a stop leaves
+  the names already written and **Undo the last rename** brings the whole batch back.
 - **Japanese and Korean files open as themselves**: Shift-JIS and EUC-KR joined the encodings a file
   can be read as, and a log in either is now sniffed from its own bytes instead of landing in a
   Western code page, where every third character is a mark. The two pages trail with bytes the reader

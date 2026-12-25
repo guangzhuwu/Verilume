@@ -413,6 +413,7 @@ impl VerilumeApp {
         let mut plan = false;
         let mut seek = false;
         let mut write = false;
+        let mut rename = false;
         let mut audit_sel = false;
         let mut audit_all = false;
         let mut pick: Option<(usize, How)> = None;
@@ -519,6 +520,18 @@ impl VerilumeApp {
                         .clicked()
                     {
                         write = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            idle && !self.ws_win.sel.is_empty(),
+                            egui::Button::new(tr("Rename selection")),
+                        )
+                        .on_hover_text(tr(
+                            "Show what renaming would reach, then set the rule in Rename files.",
+                        ))
+                        .clicked()
+                    {
+                        rename = true;
                     }
                     if self.ws_win.busy {
                         if ui.button(tr("Cancel")).clicked() {
@@ -633,6 +646,9 @@ impl VerilumeApp {
         }
         if write {
             self.plan_workspace_replace();
+        }
+        if rename {
+            self.plan_workspace_rename();
         }
         if audit_sel {
             self.workspace_audit(AuditScope::Selection);

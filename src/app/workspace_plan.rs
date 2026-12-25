@@ -32,6 +32,10 @@ pub(crate) enum Action {
     /// scope to Replace in files, which counts every one of them before it may write a byte. That
     /// order is the whole reason the write side goes through a plan at all.
     Replace,
+    /// Rename the chosen files. The plan hands the files to Rename files, which shows every new
+    /// name and the reason a row is refused before it writes any of them, and keeps the undo list
+    /// of the batch after it does.
+    Rename,
 }
 
 impl Action {
@@ -39,7 +43,7 @@ impl Action {
     fn limit(self) -> usize {
         match self {
             Action::Open => OPEN_CAP,
-            Action::Search | Action::Replace => usize::MAX,
+            Action::Search | Action::Replace | Action::Rename => usize::MAX,
         }
     }
 }
@@ -120,6 +124,10 @@ impl VerilumeApp {
         self.plan_workspace(Action::Replace);
     }
 
+    pub(crate) fn plan_workspace_rename(&mut self) {
+        self.plan_workspace(Action::Rename);
+    }
+
     /// Runs the plan the person agreed to, through the app's one entry for a file.
     pub(crate) fn apply_workspace_plan(&mut self) {
         let Some(pending) = self.ws_win.plan.take() else {
@@ -151,6 +159,12 @@ impl VerilumeApp {
                 self.repl.note = String::new();
                 self.repl.open = true;
                 self.repl.focus = true;
+            }
+            // The rename window shows the rule's rows before its own Apply writes anything, and
+            // remembers the batch for undo, so the plan hands over the files rather than naming
+            // them again.
+            Action::Rename => {
+                self.open_rename_all(pending.taking().to_vec());
             }
         }
     }
@@ -203,6 +217,15 @@ impl VerilumeApp {
                 ui.weak(tr(
                     "Apply opens Replace in files with these files already chosen. It counts every \
                      one of them first and writes nothing until you say Replace.",
+                ));
+            } else if action == Action::Rename {
+                ui.label(trf(
+                    "Plan: rename {n} files.",
+                    &[("n", &fmt_count(taking as u64))],
+                ));
+                ui.weak(tr(
+                    "Apply opens Rename files with these files already chosen. It shows every new \
+                     name and writes nothing until you say Rename.",
                 ));
             } else {
                 ui.label(trf(

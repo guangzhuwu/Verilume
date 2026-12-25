@@ -2622,4 +2622,8 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Copy diagnostics", "複製診斷資訊"),
     ("Diagnostics copied to the clipboard. Nothing was uploaded.", "診斷資訊已複製到剪貼簿，未上傳任何內容。"),
     ("Export audit report…", "匯出稽核報告…"),
+    ("Rename selection", "重新命名所選"),
+    ("Show what renaming would reach, then set the rule in Rename files.", "顯示重新命名會涉及哪些檔案，再在「重新命名檔案」中設定規則。"),
+    ("Plan: rename {n} files.", "計畫：重新命名 {n} 個檔案。"),
+    ("Apply opens Rename files with these files already chosen. It shows every new name and writes nothing until you say Rename.", "「套用」會開啟「重新命名檔案」並已選好這些檔案；它會顯示每個新名稱，在你確認重新命名之前不寫入任何內容。"),
 ];

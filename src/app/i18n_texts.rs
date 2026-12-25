@@ -3004,4 +3004,8 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Copy diagnostics", "Копировать диагностику", "Diagnostikani nusxalash"],
     ["Diagnostics copied to the clipboard. Nothing was uploaded.", "Диагностика скопирована в буфер обмена. Ничего не отправлялось.", "Diagnostika buferga nusxalandi. Hech narsa yuborilmadi."],
     ["Export audit report…", "Экспортировать отчёт аудита…", "Audit hisobotini eksport qilish…"],
+    ["Rename selection", "Переименовать выделение", "Tanlanganlarni qayta nomlash"],
+    ["Show what renaming would reach, then set the rule in Rename files.", "Показать, какие файлы затронет переименование, затем задать правило в «Переименовать файлы».", "Qayta nomlash qaysi fayllarga tegishini ko'rsatadi, so'ng qoidani Fayllarni qayta nomlash oynasida belgilaysiz."],
+    ["Plan: rename {n} files.", "План: переименовать {n} файлов.", "Reja: {n} faylni qayta nomlash."],
+    ["Apply opens Rename files with these files already chosen. It shows every new name and writes nothing until you say Rename.", "«Применить» откроет «Переименовать файлы» с уже выбранными файлами. Оно показывает каждое новое имя и ничего не пишет, пока вы не скажете «Переименовать».", "Qo'llash Fayllarni qayta nomlash oynasini bu fayllar tanlangan holda ochadi. Har bir yangi nomni ko'rsatadi va siz Qayta nomlash demagingizgacha hech narsa yozmaydi."],
 ];

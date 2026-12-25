@@ -2631,4 +2631,8 @@ pub static TR: &[(&str, &str)] = &[
     ("Copy diagnostics", "Tanılama bilgilerini kopyala"),
     ("Diagnostics copied to the clipboard. Nothing was uploaded.", "Tanılama bilgileri panoya kopyalandı. Hiçbir şey yüklenmedi."),
     ("Export audit report…", "Denetim raporunu dışa aktar…"),
+    ("Rename selection", "Seçimi yeniden adlandır"),
+    ("Show what renaming would reach, then set the rule in Rename files.", "Yeniden adlandırmanın hangi dosyalara uzanacağını göster, sonra kuralı Dosyaları yeniden adlandır penceresinde ayarla."),
+    ("Plan: rename {n} files.", "Plan: {n} dosyayı yeniden adlandır."),
+    ("Apply opens Rename files with these files already chosen. It shows every new name and writes nothing until you say Rename.", "Uygula, Dosyaları yeniden adlandır penceresini bu dosyalar seçili olarak açar. Her yeni adı gösterir ve sen Yeniden adlandır demeden hiçbir şey yazmaz."),
 ];

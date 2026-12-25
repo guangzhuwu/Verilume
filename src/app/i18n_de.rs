@@ -2632,4 +2632,8 @@ pub static DE: &[(&str, &str)] = &[
     ("Copy diagnostics", "Diagnose kopieren"),
     ("Diagnostics copied to the clipboard. Nothing was uploaded.", "Diagnose in die Zwischenablage kopiert. Nichts wurde hochgeladen."),
     ("Export audit report…", "Prüfbericht exportieren…"),
+    ("Rename selection", "Auswahl umbenennen"),
+    ("Show what renaming would reach, then set the rule in Rename files.", "Zeigt, welche Dateien das Umbenennen erreicht; die Regel stellst du in „Dateien umbenennen“ ein."),
+    ("Plan: rename {n} files.", "Plan: {n} Dateien umbenennen."),
+    ("Apply opens Rename files with these files already chosen. It shows every new name and writes nothing until you say Rename.", "„Anwenden“ öffnet „Dateien umbenennen“ mit diesen Dateien bereits gewählt; es zeigt jeden neuen Namen und schreibt nichts, bis du „Umbenennen“ sagst."),
 ];

@@ -14900,6 +14900,226 @@ r-2
                 }
             }),
         );
+        s(
+            "workspace plan: the rename plan hands the chosen files to the rename window and undo restores them",
+            Box::new(|app, c| {
+                use crate::app::commands::Cmd;
+                use crate::app::folder_tree::How;
+                use crate::app::workspace_plan::Action;
+                use verilume::rename::Why;
+                let root = c.file("wsrename");
+                let index = c.file("wsrename-index.jsonl");
+                let late = c.waited() > Duration::from_secs(30);
+                let read = |n: &str| std::fs::read_to_string(root.join(n)).unwrap_or_default();
+                let pristine = || {
+                    read("a.txt") == "one\n"
+                        && read("b.txt") == "two\n"
+                        && read("c.txt") == "three\n"
+                        && !root.join("a-x.txt").exists()
+                        && !root.join("b-x.txt").exists()
+                };
+                let tidy = |app: &mut crate::app::VerilumeApp| {
+                    if let Some(id) = app.ren.task {
+                        if let Some(t) = app.tasks.iter().find(|t| t.id == id) {
+                            t.cancel.cancel();
+                        }
+                    }
+                    app.ren = crate::app::rename_all::RenameUi::default();
+                    app.ws_win.plan = None;
+                    app.ws_win.open = false;
+                    app.ws_win.rows.clear();
+                    app.ws_win.loaded = false;
+                    app.forget_workspace_list();
+                    app.test_clear_error();
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("a.txt"), "one\n")?;
+                            std::fs::write(root.join("b.txt"), "two\n")?;
+                            std::fs::write(root.join("c.txt"), "three\n")?;
+                            Ok(())
+                        })();
+                        if let Err(e) = made {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail(format!("fixture: {e}"));
+                        }
+                        let cancel = verilume::jobs::CancelToken::new();
+                        let opts = verilume::workspace::IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if verilume::workspace::write_index(&root, &index, &opts).is_err() {
+                            let _ = std::fs::remove_dir_all(&root);
+                            return Step::Fail("could not build the manifest".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                tidy(app);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let want = ["a.txt", "b.txt"];
+                        let found: Vec<usize> = want
+                            .iter()
+                            .filter_map(|n| app.ws_win.rows.iter().position(|r| r.path == *n))
+                            .collect();
+                        if found.len() != want.len() {
+                            tidy(app);
+                            return Step::Fail(format!("the list lacks {want:?}: {found:?}"));
+                        }
+                        for (n, i) in found.iter().enumerate() {
+                            app.choose_workspace_row(*i, if n == 0 { How::One } else { How::Add });
+                        }
+                        app.plan_workspace_rename();
+                        let shape = app
+                            .ws_win
+                            .plan
+                            .as_ref()
+                            .map(|p| (p.action == Action::Rename, p.paths.len(), p.left_out));
+                        if shape != Some((true, 2, 0)) || app.ren.open || !pristine() {
+                            let opened = app.ren.open;
+                            let written = !pristine();
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "plan {shape:?}, rename open {opened}, written {written}"
+                            ));
+                        }
+                        // Discarding the plan leaves the window closed and the disk untouched.
+                        app.discard_workspace_plan();
+                        if app.ws_win.plan.is_some() || app.ren.open {
+                            tidy(app);
+                            return Step::Fail("discard left the plan or opened the window".into());
+                        }
+                        app.plan_workspace_rename();
+                        app.apply_workspace_plan();
+                        let handed = app.ren.open
+                            && app.ren.files.as_ref() == [root.join("a.txt"), root.join("b.txt")]
+                            && app.ws_win.plan.is_none();
+                        if !handed || !pristine() {
+                            let files: Vec<_> = app.ren.files.iter().cloned().collect();
+                            let written = !pristine();
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "handover open {} files {files:?}, written {written}",
+                                app.ren.open
+                            ));
+                        }
+                        // Two chosen files ask for one name: the preview refuses one row and
+                        // writes neither.
+                        app.ren.spec.regex = true;
+                        app.ren.spec.find = "^[ab]".into();
+                        app.ren.spec.with = "same".into();
+                        c.mark = 2;
+                        Step::Wait
+                    }
+                    2 if ren_ready(app) && app.ren.plan.rows.len() == 2 => {
+                        let at = app.ren.todo();
+                        let second = app.ren.plan.rows[1].why.clone();
+                        if at != [0] || second != Some(Why::Clashes) || !pristine() {
+                            let written = !pristine();
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "clash order {at:?}, second row {second:?}, written {written}"
+                            ));
+                        }
+                        // A rule that names both files: the preview still writes nothing, and
+                        // Apply hands the two moves to a worker.
+                        app.ren.spec.regex = false;
+                        app.ren.spec.find = String::new();
+                        app.ren.spec.with = String::new();
+                        app.ren.spec.suffix = "-x".into();
+                        c.mark = 3;
+                        Step::Wait
+                    }
+                    3 if ren_ready(app)
+                        && app.ren.plan.rows.len() == 2
+                        && app.ren.plan.rows[0].to == "a-x.txt" =>
+                    {
+                        if app.ren.todo() != [0, 1] || !pristine() || !app.ren.last.is_empty() {
+                            let at = app.ren.todo();
+                            let written = !pristine();
+                            let last = app.ren.last.len();
+                            tidy(app);
+                            return Step::Fail(format!(
+                                "preview order {at:?}, written {written}, undo list {last}"
+                            ));
+                        }
+                        app.apply_rename_all();
+                        c.mark = 4;
+                        Step::Wait
+                    }
+                    4 => {
+                        let wrote = read("a-x.txt") == "one\n"
+                            && read("b-x.txt") == "two\n"
+                            && read("c.txt") == "three\n"
+                            && !root.join("a.txt").exists()
+                            && !root.join("b.txt").exists();
+                        let kept = app.ren.last.len() == 2;
+                        if app.ren.busy.is_some() || !wrote || !kept {
+                            if late {
+                                let (busy, wrote, kept) = (app.ren.busy, wrote, kept);
+                                tidy(app);
+                                return Step::Fail(format!(
+                                    "the batch did not land: wrote {wrote}, list {kept}, \
+                                     busy {busy:?}"
+                                ));
+                            }
+                            return Step::Wait;
+                        }
+                        let Some(ctx) = app.test_ctx() else {
+                            tidy(app);
+                            return Step::Fail("no context".into());
+                        };
+                        app.run(&ctx, Cmd::UndoRename);
+                        c.mark = 5;
+                        Step::Wait
+                    }
+                    5 => {
+                        let back = pristine() && app.ren.last.is_empty() && app.ren.busy.is_none();
+                        if !back {
+                            if late || app.ren.busy.is_none() {
+                                let last = app.ren.last.len();
+                                let written = !pristine();
+                                tidy(app);
+                                return Step::Fail(format!(
+                                    "undo left list {last}, files changed {written}"
+                                ));
+                            }
+                            return Step::Wait;
+                        }
+                        tidy(app);
+                        Step::Next
+                    }
+                    _ if late => {
+                        tidy(app);
+                        Step::Fail(format!(
+                            "step {} rows {}",
+                            c.mark,
+                            app.ren.plan.rows.len()
+                        ))
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
         // The audit the window asks for. The judgement is the library's, which the command line
         // runs too, so what is proved here is the window: that it holds the same numbers, leaves
         // the clean files under the chip, opens the file a line names, and says so when it was cut
