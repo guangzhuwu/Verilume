@@ -2631,4 +2631,5 @@ pub static ES: &[(&str, &str)] = &[
     ("Open the files this manifest names, up to {n}, and report what is wrong in each one.", "Abre los archivos que nombra este índice, hasta {n}, e informa qué tiene de malo cada uno."),
     ("Copy diagnostics", "Copiar diagnóstico"),
     ("Diagnostics copied to the clipboard. Nothing was uploaded.", "Diagnóstico copiado al portapapeles. No se subió nada."),
+    ("Export audit report…", "Exportar el informe de auditoría…"),
 ];

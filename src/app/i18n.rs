@@ -236,6 +236,7 @@ mod tests {
         "app" / "quick_open.rs",
         "app" / "remote.rs",
         "app" / "repair_window.rs",
+        "app" / "report_export.rs",
         "app" / "ledger_window.rs",
         "app" / "reconcile.rs",
         "app" / "rename_all.rs",

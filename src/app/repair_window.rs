@@ -7,14 +7,17 @@
 
 use std::path::PathBuf;
 
+use verilume::file::display_path;
 use verilume::jobs::{CancelToken, Progress};
 use verilume::repair::{self, Outcome};
+use verilume::report::{self, Report, Row as ReportRow, Status};
 use verilume::witness::Witness;
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
 use super::native_dialog;
 use super::ops::stale_words;
+use super::report_export;
 use super::tasks::TaskOutcome;
 use super::{same_path, VerilumeApp};
 
@@ -84,6 +87,10 @@ pub struct RepairUi {
     pub preview: Option<Outcome>,
     /// The ledger of a run that landed, which is all an undo needs.
     pub landed: Option<PathBuf>,
+    /// A report save in flight, which disables the buttons while the pair is written.
+    pub saving: bool,
+    /// The newest run as the shared report, kept until the next run replaces it.
+    pub report: Option<Report>,
     /// What the last check of the file found, which a run that writes takes back.
     pub checked: Option<repair::Check>,
     /// What the last run said, kept on screen while the window is open.
@@ -124,6 +131,127 @@ impl RepairUi {
     fn written_fields(&self) -> Vec<String> {
         field_names(&self.write_only)
     }
+}
+
+/// One finished repair run as the shared report: what it wrote, what it found already in place,
+/// what it did not take, and — for a check — whether the file agreed. A preview writes nothing and
+/// says so in its counts rather than being reported as a repair that landed.
+fn repair_report(run: &Run, ui: &RepairUi) -> Report {
+    let mut report = Report::new("verilume", env!("CARGO_PKG_VERSION"), report::now());
+    let target = display_path(&run.target);
+    let kind_word = match run.kind {
+        Kind::Preview => "preview",
+        Kind::Applied => "repair",
+        Kind::Restored => "undo",
+        Kind::Replayed => "replay",
+        Kind::Checked => "check",
+    };
+    report.notice(format!("run: {kind_word}"));
+    let ledger = run.ledger.clone().unwrap_or_else(|| ui.ledger.clone());
+    let inputs: Vec<String> = if run.kind.reads_ledger() {
+        vec![display_path(&ledger)]
+    } else {
+        ui.patches.iter().map(|p| display_path(p)).collect()
+    };
+    if run.kind.reads_ledger() {
+        report.notice(format!("ledger: {}", display_path(&ledger)));
+    } else if !inputs.is_empty() {
+        report.notice(format!("patches: {}", inputs.join(", ")));
+    }
+    if run.kind == Kind::Applied {
+        report.notice(format!(
+            "undo record: {}",
+            display_path(run.ledger.as_ref().unwrap_or(&ledger))
+        ));
+    }
+    report.notice(format!("key fields: {}", ui.key_fields().join(",")));
+    if ui.no_add {
+        report.notice("rule: never add a field the record does not have");
+    }
+    if !ui.protect.trim().is_empty() {
+        report.notice(format!(
+            "rule: protected fields: {}",
+            ui.protected_fields().join(",")
+        ));
+    }
+    if !ui.write_only.trim().is_empty() {
+        report.notice(format!(
+            "rule: write only fields: {}",
+            ui.written_fields().join(",")
+        ));
+    }
+    match &run.result {
+        Err(e) => {
+            report.push(ReportRow::new(target, Status::Refused, e.clone()).with_inputs(inputs));
+        }
+        Ok(_) if run.kind == Kind::Checked => {
+            let ok = run.check.as_ref().is_some_and(|c| c.is_ok());
+            let absent = run
+                .check
+                .as_ref()
+                .map_or(0, |c| (c.wrong.len() + c.absent.len()) as u64);
+            let reason = match &run.check {
+                Some(c) if c.is_ok() => "the file says what every correction says".to_string(),
+                Some(c) => format!("the file does not hold {absent} corrections: {}", c.words()),
+                None => "the check ended without a verdict".to_string(),
+            };
+            let status = if ok { Status::Ok } else { Status::Findings };
+            report.push(
+                ReportRow::new(target, status, reason)
+                    .with_inputs(inputs)
+                    .with_counts(0, 0, absent)
+                    .with_verified(ok),
+            );
+        }
+        Ok(o) => {
+            let changed = o.applied.len() as u64;
+            let refused = o.unwritten(false) as u64;
+            let held = o.kept.len() as u64;
+            let not_taken = refused + held;
+            let mut reason = if run.kind == Kind::Preview {
+                format!(
+                    "preview only: {changed} of {} records would change, {} already say so",
+                    o.records, o.already
+                )
+            } else {
+                let verb = match run.kind {
+                    Kind::Restored => "restored",
+                    Kind::Replayed => "replayed",
+                    _ => "repaired",
+                };
+                if changed == 0 && o.already == 0 {
+                    "nothing needed changing".to_string()
+                } else {
+                    format!("{verb} {changed} records; {} already agreed", o.already)
+                }
+            };
+            if refused > 0 {
+                reason.push_str(&format!("; {refused} corrections the file would not take"));
+            }
+            if held > 0 {
+                reason.push_str(&format!("; {held} fields held back by the rule"));
+            }
+            if o.untouched > 0 {
+                reason.push_str(&format!("; {} lines left as they were", o.untouched));
+            }
+            let status = match run.kind {
+                Kind::Preview => Status::Findings,
+                _ if (changed == 0 && o.already == 0) || not_taken > 0 => Status::Findings,
+                _ => Status::Ok,
+            };
+            let row = if run.kind == Kind::Preview {
+                ReportRow::new(target, status, reason)
+                    .with_inputs(inputs)
+                    .with_counts(0, o.already, changed + not_taken)
+            } else {
+                ReportRow::new(target, status, reason)
+                    .with_inputs(inputs)
+                    .with_counts(changed, o.already, not_taken)
+            };
+            report.push(row);
+        }
+    }
+    report
 }
 
 impl VerilumeApp {
@@ -219,6 +347,7 @@ impl VerilumeApp {
         ui.preview = None;
         ui.landed = None;
         ui.checked = None;
+        ui.report = None;
         ui.note = String::new();
         self.repair_run(first);
     }
@@ -441,6 +570,11 @@ impl VerilumeApp {
     pub(super) fn on_repair_done(&mut self, run: Run) {
         self.repair.busy = None;
         let target = run.target.clone();
+        // A preview asked for automatically after a write is only refreshing the counts; the report
+        // belongs to the write that landed rather than to the look that follows it.
+        if !(run.kind == Kind::Preview && self.repair.landed.is_some()) {
+            self.repair.report = Some(repair_report(&run, &self.repair));
+        }
         let run_preview;
         match run.result {
             Err(e) => {
@@ -544,6 +678,7 @@ impl VerilumeApp {
         let mut undo = false;
         let mut replay = false;
         let mut ledger_browse = false;
+        let mut save_report = false;
         let ui = &mut self.repair;
         egui::Window::new(tr("Repair records"))
             .open(&mut open)
@@ -654,7 +789,7 @@ impl VerilumeApp {
                     }
                 });
                 w.separator();
-                let busy = ui.busy.is_some();
+                let busy = ui.busy.is_some() || ui.saving;
                 w.horizontal(|w| {
                     w.add_enabled_ui(!busy, |w| {
                         if w.button(tr("Check again")).clicked() {
@@ -886,6 +1021,15 @@ impl VerilumeApp {
                     w.separator();
                     w.label(&ui.note);
                 }
+                if ui.report.is_some() {
+                    w.horizontal(|w| {
+                        w.add_enabled_ui(!busy, |w| {
+                            if w.button(tr("Save report…")).clicked() {
+                                save_report = true;
+                            }
+                        });
+                    });
+                }
             });
         self.repair.open = open;
         if add {
@@ -948,5 +1092,145 @@ impl VerilumeApp {
         if replay {
             self.repair_replay();
         }
+        if save_report {
+            self.export_repair_report();
+        }
+    }
+
+    /// Saves the newest run's report as the Markdown and JSON pair. The report is already built, so
+    /// the save writes what the window showed rather than asking the file a second time.
+    pub(crate) fn export_repair_report(&mut self) {
+        if self.repair.busy.is_some() || self.repair.saving {
+            return;
+        }
+        let Some(report) = self.repair.report.clone() else {
+            return;
+        };
+        let base = self
+            .repair
+            .target
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("records");
+        let stem = format!("{base}-repair-report");
+        let title = tr("Save report…");
+        if let Some(id) = report_export::save_with_dialog(self, title, &stem, move || report) {
+            self.repair.saving = true;
+            self.repair.task = Some(id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn applied(n: usize) -> Vec<repair::Applied> {
+        (0..n)
+            .map(|i| repair::Applied {
+                line: i as u64 + 1,
+                key_json: format!("{{\"id\":{i}}}"),
+                edits: Vec::new(),
+            })
+            .collect()
+    }
+
+    fn ui() -> RepairUi {
+        RepairUi {
+            patches: vec!["/patch/p1.jsonl".into()],
+            ledger: "/records/a.verilume-ledger.jsonl".into(),
+            target: "/records/a.jsonl".into(),
+            ..Default::default()
+        }
+    }
+
+    fn run(kind: Kind, result: Result<Outcome, String>) -> Run {
+        Run {
+            kind,
+            result,
+            check: None,
+            ledger: Some("/records/a.verilume-ledger.jsonl".into()),
+            target: "/records/a.jsonl".into(),
+        }
+    }
+
+    #[test]
+    fn a_preview_counts_nothing_as_done() {
+        let run = run(
+            Kind::Preview,
+            Ok(Outcome {
+                records: 2,
+                applied: applied(1),
+                already: 1,
+                ..Default::default()
+            }),
+        );
+        let j = repair_report(&run, &ui()).json();
+        assert_eq!(j["summary"]["ok"], 0);
+        assert_eq!(j["summary"]["findings"], 1);
+        let row = &j["rows"][0];
+        assert_eq!(row["status"], "findings");
+        assert_eq!(row["changed"].as_u64(), Some(0));
+        assert_eq!(row["already"].as_u64(), Some(1));
+        assert_eq!(row["not_taken"].as_u64(), Some(1));
+        assert!(row["reason"].as_str().unwrap().contains("preview"));
+    }
+
+    #[test]
+    fn a_repair_counts_what_it_wrote_and_what_it_refused() {
+        let run = run(
+            Kind::Applied,
+            Ok(Outcome {
+                records: 3,
+                applied: applied(2),
+                already: 1,
+                novel: vec![repair::Novel {
+                    key_json: "{\"id\":9}".into(),
+                    field: "explaintion".into(),
+                    line: 2,
+                    patch: Some("/patch/p1.jsonl".into()),
+                    near: Some("explanation".into()),
+                }],
+                kept: vec![repair::Kept {
+                    key_json: "{\"id\":8}".into(),
+                    field: "answer".into(),
+                    line: 3,
+                    patch: Some("/patch/p1.jsonl".into()),
+                }],
+                ..Default::default()
+            }),
+        );
+        let j = repair_report(&run, &ui()).json();
+        assert_eq!(j["summary"]["ok"], 0);
+        assert_eq!(j["summary"]["findings"], 1);
+        let row = &j["rows"][0];
+        assert_eq!(row["path"], "/records/a.jsonl");
+        assert_eq!(row["status"], "findings");
+        assert_eq!(row["changed"].as_u64(), Some(2));
+        assert_eq!(row["already"].as_u64(), Some(1));
+        assert_eq!(row["not_taken"].as_u64(), Some(2));
+        assert_eq!(row["inputs"][0], "/patch/p1.jsonl");
+        let notices = j["notices"].as_array().unwrap();
+        assert!(notices
+            .iter()
+            .any(|n| n.as_str().is_some_and(|s| s.contains("undo record"))));
+    }
+
+    #[test]
+    fn a_check_records_its_verdict() {
+        let mut run = run(Kind::Checked, Ok(Outcome::default()));
+        run.ledger = None;
+        run.check = Some(repair::Check {
+            wrong: vec!["{\"id\":2}".into()],
+            ..Default::default()
+        });
+        let j = repair_report(&run, &ui()).json();
+        assert_eq!(j["summary"]["findings"], 1);
+        assert_eq!(j["rows"][0]["verified"], false);
+        assert_eq!(j["rows"][0]["not_taken"].as_u64(), Some(1));
+        run.check = Some(repair::Check::default());
+        let j = repair_report(&run, &ui()).json();
+        assert_eq!(j["summary"]["ok"], 1);
+        assert_eq!(j["rows"][0]["verified"], true);
     }
 }

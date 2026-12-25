@@ -3670,7 +3670,7 @@ impl SelfTest {
             Box::new(|_app, _c| {
                 use crate::app::commands::palette_matches;
                 const GROUP: &str = "Audit & Repair";
-                const AUDIT: [Cmd; 9] = [
+                const AUDIT: [Cmd; 10] = [
                     Cmd::FindDuplicates,
                     Cmd::WorkspaceOpen,
                     Cmd::WorkspaceRefresh,
@@ -3680,8 +3680,9 @@ impl SelfTest {
                     Cmd::VerifyFile,
                     Cmd::ReconcileCampaign,
                     Cmd::LedgerBrowser,
+                    Cmd::ExportAuditReport,
                 ];
-                // A campaign asks these nine in one order, so they are listed together. Where a
+                // A campaign asks these ten in one order, so they are listed together. Where a
                 // command used to be said to sit is not where it is said to sit now.
                 if let Some(c) = AUDIT.iter().copied().find(|c| c.group() != GROUP) {
                     return Step::Fail(format!("{} sits under {:?}", c.label(), c.group()));
@@ -3691,6 +3692,7 @@ impl SelfTest {
                     ("repair records", Cmd::RepairRecords),
                     ("reconcile", Cmd::ReconcileCampaign),
                     ("ledger browser", Cmd::LedgerBrowser),
+                    ("audit report", Cmd::ExportAuditReport),
                 ] {
                     if !Cmd::all().any(|c| c == want && palette_matches(query, c)) {
                         return Step::Fail(format!("{query:?} does not find {}", want.label()));
@@ -15605,6 +15607,176 @@ r-2
                             format!(
                                 "the row read {status} as {why:?}, the line was {line:?}, the \
                                  report cell was {said:?}, the chip left {marked:?}"
+                            ),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
+            "export audit report: markdown and json land where chosen",
+            Box::new(|app, c| {
+                use crate::app::workspace_audit::AuditScope;
+                use verilume::file::display_path;
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+
+                let root = c.file("wsaudit-report");
+                let index = c.file("wsaudit-report-index.jsonl");
+                let md_path = root.join("audit.md");
+                let json_path = root.join("audit.json");
+                let late = c.waited() > Duration::from_secs(40);
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                    app.ws_win.audit = None;
+                    app.ws_win.busy = false;
+                    app.ws_win.task = None;
+                    app.ws_win.sel.clear();
+                    app.ws_win.rows.clear();
+                    app.ws_win.open = false;
+                    app.ws_win.loaded = false;
+                    app.ws_win.error = None;
+                    app.ws_win.manifest.clear();
+                    app.notice = None;
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("good.csv"), "id,name\n1,x\n")?;
+                            std::fs::write(root.join("bad.csv"), "id,name\n2,\"y\"z\n")?;
+                            std::fs::write(root.join("gone.csv"), "id,name\n3,z\n")?;
+                            std::fs::write(root.join("stale.csv"), "id,name\n4,w\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        let moved = std::fs::remove_file(root.join("gone.csv")).and_then(|()| {
+                            std::fs::write(root.join("stale.csv"), "id,name,more\n4,w,5\n6,x,7\n")
+                        });
+                        if moved.is_err() {
+                            quit(app);
+                            return Step::Fail("could not move the fixture on".into());
+                        }
+                        app.ws_win.manifest = display_path(&index);
+                        app.workspace_audit(AuditScope::Everything);
+                        c.mark_now();
+                        c.mark = 1;
+                        c.waiting("the audit to answer before exporting")
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the audit did not answer".into())
+                            } else {
+                                c.waiting("the audit to answer")
+                            };
+                        }
+                        if app.ws_win.audit.is_none() {
+                            quit(app);
+                            return Step::Fail("the audit came back with no answer".into());
+                        }
+                        app.export_audit_report_to(md_path.clone());
+                        if !app.ws_win.busy || app.ws_win.task.is_none() {
+                            let said = app.ws_win.error.clone().unwrap_or_default();
+                            quit(app);
+                            return Step::Fail(format!("the report was not started: {said}"));
+                        }
+                        c.mark_now();
+                        c.mark = 2;
+                        c.waiting("the report pair to land")
+                    }
+                    2 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the report pair did not land".into())
+                            } else {
+                                c.waiting("the report pair to land")
+                            };
+                        }
+                        let md = match std::fs::read_to_string(&md_path) {
+                            Ok(t) => t,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(format!("markdown report: {e}"));
+                            }
+                        };
+                        let js = match std::fs::read_to_string(&json_path) {
+                            Ok(t) => t,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(format!("json report: {e}"));
+                            }
+                        };
+                        let parsed = match serde_json::from_str::<serde_json::Value>(&js) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(format!("json did not parse: {e}"));
+                            }
+                        };
+                        let root_real =
+                            std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+                        let row_status = |name: &str| -> String {
+                            let want = display_path(&root_real.join(name));
+                            parsed["rows"]
+                                .as_array()
+                                .and_then(|rows| {
+                                    rows.iter()
+                                        .find(|r| r["path"].as_str().is_some_and(|p| p == want))
+                                })
+                                .and_then(|r| r["status"].as_str())
+                                .unwrap_or_default()
+                                .to_string()
+                        };
+                        let shape = parsed["kind"].as_str() == Some("verilume.report")
+                            && parsed["version"].as_u64() == Some(1)
+                            && parsed["tool"].as_str() == Some("verilume")
+                            && parsed["tool_version"].as_str() == Some(env!("CARGO_PKG_VERSION"))
+                            && parsed["generated"].as_u64().is_some()
+                            && parsed["generated_at"].is_string();
+                        let summary = parsed["summary"]["ok"].as_u64() == Some(1)
+                            && parsed["summary"]["findings"].as_u64() == Some(2)
+                            && parsed["summary"]["refused"].as_u64() == Some(1)
+                            && parsed["summary"]["cancelled"].as_u64() == Some(0);
+                        let rows = parsed["rows"].as_array().is_some_and(|r| r.len() == 4)
+                            && row_status("good.csv") == "ok"
+                            && row_status("bad.csv") == "findings"
+                            && row_status("gone.csv") == "refused"
+                            && row_status("stale.csv") == "findings";
+                        let words = md.contains("# Verilume report")
+                            && md.contains("1 ok, 2 findings, 1 refused, 0 cancelled")
+                            && md.contains("good.csv")
+                            && md.contains("bad.csv")
+                            && md.contains("gone.csv")
+                            && md.contains("stale.csv");
+                        let landed = md_path.is_file() && json_path.is_file();
+                        quit(app);
+                        check(
+                            landed && shape && summary && rows && words,
+                            format!(
+                                "landed {landed}, shape {shape}, summary {summary}, rows {rows}, \
+                                 words {words}"
                             ),
                         )
                     }

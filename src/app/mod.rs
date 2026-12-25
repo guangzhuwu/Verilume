@@ -98,6 +98,7 @@ pub mod repair_window;
 pub mod replace_column;
 pub mod replace_in_files;
 pub mod replace_pairs;
+pub mod report_export;
 pub mod run_command;
 pub mod saved_searches;
 pub mod search_panel;

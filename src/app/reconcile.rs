@@ -9,14 +9,17 @@
 
 use std::path::PathBuf;
 
+use verilume::file::display_path;
 use verilume::jobs::{CancelToken, Progress};
 use verilume::repair::{self, ReconAsk};
+use verilume::report::{self, Report, Row as ReportRow, Status};
 use verilume::witness::Witness;
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
 use super::native_dialog;
 use super::ops::stale_words;
+use super::report_export;
 use super::shell::ShellAction;
 use super::tasks::TaskOutcome;
 use super::{same_path, theme, VerilumeApp};
@@ -136,8 +139,9 @@ pub struct ReconUi {
     pub doing: String,
     pub rows: Vec<Row>,
     pub totals: Option<Totals>,
-    /// The last campaign run's report, file by file, kept while the window is open: the rows below it
-    /// answer what the files say now, which is a different question from what the run did to them.
+    /// The last campaign run's report, file by file, kept while the window is open: the rows
+    /// below it answer what the files say now, which is a different question from what the run did
+    /// to them.
     pub written: Option<Written>,
     /// The key the rounds used, read off the ledgers rather than typed: a key the window guessed would
     /// answer for the wrong records.
@@ -554,6 +558,148 @@ impl VerilumeApp {
         }
     }
 
+    /// The last campaign run as the shared report, one row per file it was asked about. The counts
+    /// are the file's own from the write that landed, and a file the run did not reach or could not
+    /// correct stays out of the settled count rather than being reported as done.
+    pub(crate) fn reconcile_report(&self) -> Option<Report> {
+        let got = self.recon.written.as_ref()?;
+        let mut report = Report::new("verilume", env!("CARGO_PKG_VERSION"), report::now());
+        let direction = match got.direction {
+            Direction::Back => "put the campaign back",
+            Direction::Forward => "replayed the campaign forward",
+        };
+        report.notice(format!("run: {direction}"));
+        let ledgers: Vec<String> = self.recon.ledgers.iter().map(|p| display_path(p)).collect();
+        if !ledgers.is_empty() {
+            report.notice(format!("ledgers: {}", ledgers.join(", ")));
+        }
+        let patch_dir = if self.recon.into.as_os_str().is_empty() {
+            None
+        } else {
+            Some(display_path(&self.recon.into))
+        };
+        if let Some(dir) = &patch_dir {
+            report.notice(format!("patch folder: {dir}"));
+        }
+        if !self.recon.key.is_empty() {
+            report.notice(format!("key fields: {}", self.recon.key.join(",")));
+        }
+        if got.partial {
+            report.notice(format!(
+                "the run was cancelled after {} files",
+                got.counts.total()
+            ));
+        }
+        let mut inputs = ledgers;
+        if let Some(dir) = patch_dir {
+            inputs.push(dir);
+        }
+        let cancelled = got.partial;
+        match &got.result {
+            Err(e) => {
+                let path = inputs.first().cloned().unwrap_or_default();
+                report.push(
+                    ReportRow::new(path, Status::Refused, e.clone()).with_inputs(inputs.clone()),
+                );
+            }
+            Ok(steps) if steps.is_empty() => {
+                report.notice("the ledgers hold the rounds of no file");
+            }
+            Ok(steps) => {
+                for step in steps {
+                    let path = display_path(step.at.as_deref().unwrap_or(&step.named));
+                    let row = match &step.did {
+                        Did::Missing => {
+                            ReportRow::new(path, Status::Refused, "the file is not there")
+                                .with_inputs(inputs.clone())
+                        }
+                        Did::Refused(why) => ReportRow::new(path, Status::Refused, why.clone())
+                            .with_inputs(inputs.clone()),
+                        Did::Wrote(o) => {
+                            let changed = o.applied.len() as u64;
+                            let not_taken = (o.unwritten(false) + o.kept.len()) as u64;
+                            let verb = match got.direction {
+                                Direction::Back => "put back",
+                                Direction::Forward => "replayed",
+                            };
+                            let mut reason = if changed == 0 && o.already == 0 {
+                                "the file took none of the corrections".to_string()
+                            } else if changed == 0 {
+                                format!("0 records {verb}; {} already agreed", o.already)
+                            } else {
+                                format!("{changed} records {verb}; {} already agreed", o.already)
+                            };
+                            if o.unwritten(false) > 0 {
+                                reason.push_str(&format!(
+                                    "; {} corrections the file would not take",
+                                    o.unwritten(false)
+                                ));
+                            }
+                            if !o.kept.is_empty() {
+                                reason.push_str(&format!(
+                                    "; {} fields held back by the rule",
+                                    o.kept.len()
+                                ));
+                            }
+                            if o.untouched > 0 {
+                                reason.push_str(&format!(
+                                    "; {} lines left as they were",
+                                    o.untouched
+                                ));
+                            }
+                            let status = if (changed == 0 && o.already == 0) || not_taken > 0 {
+                                Status::Findings
+                            } else {
+                                Status::Ok
+                            };
+                            ReportRow::new(path, status, reason)
+                                .with_inputs(inputs.clone())
+                                .with_counts(changed, o.already, not_taken)
+                        }
+                    };
+                    report.push(row);
+                }
+            }
+        }
+        if cancelled {
+            let path = inputs.first().cloned().unwrap_or_default();
+            report.push(
+                ReportRow::new(
+                    path,
+                    Status::Cancelled,
+                    "the run was cancelled before the campaign finished",
+                )
+                .with_inputs(inputs.clone()),
+            );
+        }
+        Some(report)
+    }
+
+    /// Saves the last campaign run's report as the Markdown and JSON pair. The report is built
+    /// before the dialog so a run with nothing to say opens no dialog at all.
+    pub(crate) fn export_reconcile_report(&mut self) {
+        if self.recon.busy {
+            return;
+        }
+        let Some(report) = self.reconcile_report() else {
+            return;
+        };
+        let base = self
+            .recon
+            .ledgers
+            .first()
+            .and_then(|p| p.file_stem())
+            .and_then(|s| s.to_str())
+            .unwrap_or("campaign")
+            .to_string();
+        let stem = format!("{base}-report");
+        let title = tr("Save report…");
+        if let Some(id) = report_export::save_with_dialog(self, title, &stem, move || report) {
+            self.recon.busy = true;
+            self.recon.task = Some(id);
+        }
+    }
+
     pub(super) fn reconcile_window(&mut self, ctx: &egui::Context) {
         if !self.recon.open {
             return;
@@ -571,6 +717,7 @@ impl VerilumeApp {
         // state, which the app cannot borrow twice.
         let mut repair: Option<(PathBuf, Vec<PathBuf>)> = None;
         let mut reveal: Option<PathBuf> = None;
+        let mut save_report = false;
         let mut seen = Seen::default();
         let ui = &mut self.recon;
         egui::Window::new(tr("Reconcile a campaign"))
@@ -702,7 +849,14 @@ impl VerilumeApp {
                     w.strong(which);
                     // The counts line is drawn here as well as being the note, because the run asks the
                     // walk again and the walk's answer takes the note over.
-                    w.label(written_counts(got));
+                    w.horizontal(|w| {
+                        w.label(written_counts(got));
+                        w.add_enabled_ui(!ui.busy, |w| {
+                            if w.button(tr("Save report…")).clicked() {
+                                save_report = true;
+                            }
+                        });
+                    });
                     egui::ScrollArea::vertical()
                         .max_height(200.0)
                         .auto_shrink([false, true])
@@ -858,6 +1012,9 @@ impl VerilumeApp {
         }
         if let Some(forward) = write {
             self.campaign_run(forward);
+        }
+        if save_report {
+            self.export_reconcile_report();
         }
         // The patch folder a campaign chose is where its answers are, so showing one row's patch shows
         // the folder the walk wrote them all into.
@@ -1370,5 +1527,86 @@ mod tests {
             assert!(all.contains(&format!("\"m\":{n}")), "{all}");
         }
         assert!(!all.contains("\"m\":5"), "{all}");
+    }
+
+    /// The exported report is judged from its own summary, not from the counts the window printed:
+    /// a missing file and a refusal are refused rows, and a run Cancel cut short says cancelled
+    /// rather than counting the files it never reached as settled.
+    #[test]
+    fn a_report_keeps_what_did_not_land_out_of_done() {
+        let mut app = crate::app::test_app();
+        app.recon.ledgers = vec!["/somewhere/l1.jsonl".into()];
+        app.recon.written = Some(Written {
+            direction: Direction::Forward,
+            result: Ok(vec![
+                step(wrote(2, 1, 4)),
+                Step {
+                    named: "/somewhere/b.jsonl".into(),
+                    at: None,
+                    did: Did::Missing,
+                },
+                Step {
+                    named: "/somewhere/c.jsonl".into(),
+                    at: None,
+                    did: Did::Refused("cannot write /somewhere/c.jsonl".into()),
+                },
+            ]),
+            counts: repair::CampaignCounts::default(),
+            partial: true,
+        });
+        let report = app.reconcile_report().expect("the run has a report");
+        let j = report.json();
+        assert_eq!(j["summary"]["ok"], 1);
+        assert_eq!(j["summary"]["findings"], 0);
+        assert_eq!(j["summary"]["refused"], 2);
+        assert_eq!(j["summary"]["cancelled"], 1);
+        let rows = j["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 4);
+        let wrote = rows
+            .iter()
+            .find(|r| r["path"] == "/somewhere/a.jsonl")
+            .unwrap();
+        assert_eq!(
+            (wrote["status"].as_str(), wrote["changed"].as_u64()),
+            (Some("ok"), Some(2))
+        );
+        assert_eq!(wrote["already"].as_u64(), Some(1));
+        assert_eq!(wrote["not_taken"].as_u64(), Some(0));
+        let cancelled = rows.iter().find(|r| r["status"] == "cancelled").unwrap();
+        assert!(cancelled["reason"].as_str().unwrap().contains("cancelled"));
+    }
+
+    /// A file that wrote some corrections and refused others is a finding rather than a finished
+    /// row, and the count it did not take is named beside the ones it did.
+    #[test]
+    fn a_report_keeps_unwritten_corrections_as_findings() {
+        let mut app = crate::app::test_app();
+        app.recon.written = Some(Written {
+            direction: Direction::Back,
+            result: Ok(vec![step(Did::Wrote(repair::Outcome {
+                applied: vec![repair::Applied {
+                    line: 1,
+                    key_json: "{\"id\":1}".into(),
+                    edits: Vec::new(),
+                }],
+                novel: vec![repair::Novel {
+                    key_json: "{\"id\":2}".into(),
+                    field: "explaintion".into(),
+                    line: 2,
+                    patch: None,
+                    near: Some("explanation".into()),
+                }],
+                ..Default::default()
+            }))]),
+            counts: repair::CampaignCounts::default(),
+            partial: false,
+        });
+        let j = app.reconcile_report().unwrap().json();
+        assert_eq!(j["summary"]["ok"], 0);
+        assert_eq!(j["summary"]["findings"], 1);
+        let row = &j["rows"][0];
+        assert_eq!(row["changed"].as_u64(), Some(1));
+        assert_eq!(row["not_taken"].as_u64(), Some(1));
+        assert!(row["reason"].as_str().unwrap().contains("would not take"));
     }
 }

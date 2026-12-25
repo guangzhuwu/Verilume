@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **One report a person reads and a script trusts**: a repair, a repair check, a workspace audit and
+  a campaign reconcile now share one answer written two ways, Markdown with a row per file and JSON
+  with each path, count, refusal, verification and unprocessed count as its own field rather than
+  pasted into a sentence. **Export report…** saves the pair from the window, the audit report entry
+  is in the command palette under Audit & Repair, and the command line gains `--report OUT` on
+  `repair` and `workspace audit`, where `OUT` names the pair and a name ending in `.json` picks
+  which half it is. A preview or a check is never written as a repair that happened, a run that
+  stopped says what it did not reach, every value read from a file or a refusal passes the sharing
+  redactor first, and a report that would overwrite a file the run is reading or writing is
+  refused before anything is written.
 - **Japanese and Korean files open as themselves**: Shift-JIS and EUC-KR joined the encodings a file
   can be read as, and a log in either is now sniffed from its own bytes instead of landing in a
   Western code page, where every third character is a mark. The two pages trail with bytes the reader

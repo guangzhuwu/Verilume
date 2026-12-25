@@ -2630,4 +2630,5 @@ pub static TR: &[(&str, &str)] = &[
     ("Open the files this manifest names, up to {n}, and report what is wrong in each one.", "Bu listenin adını verdiği dosyaları (en fazla {n}) aç ve her birindeki hataları bildir."),
     ("Copy diagnostics", "Tanılama bilgilerini kopyala"),
     ("Diagnostics copied to the clipboard. Nothing was uploaded.", "Tanılama bilgileri panoya kopyalandı. Hiçbir şey yüklenmedi."),
+    ("Export audit report…", "Denetim raporunu dışa aktar…"),
 ];

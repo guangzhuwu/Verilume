@@ -18,6 +18,7 @@ use egui::FontId;
 
 use verilume::file::display_path;
 use verilume::jobs::{CancelToken, Progress};
+use verilume::report::Report;
 use verilume::workspace::{
     audit_entries, checked_formats, AuditCounts, AuditOpts, AuditRow, AuditRun, AuditStatus, Entry,
     Manifest,
@@ -25,6 +26,7 @@ use verilume::workspace::{
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
+use super::report_export;
 use super::tasks::{self, TaskOutcome};
 use super::VerilumeApp;
 
@@ -337,6 +339,43 @@ impl VerilumeApp {
         self.ws_win.task = Some(id);
     }
 
+    /// Exports the audit as the shared Markdown and JSON report pair beside each other. The report
+    /// model is built on the worker, so an audit of fifty thousand rows is not shaped between two
+    /// frames.
+    pub(crate) fn export_audit_report(&mut self) {
+        if self.ws_win.busy {
+            return;
+        }
+        let Some(a) = self.ws_win.audit.as_ref() else {
+            return;
+        };
+        let (run, scope, named) = (a.run.clone(), a.scope, a.named);
+        let stem = format!("workspace-audit-{}", scope.key());
+        let title = tr("Export audit report…");
+        let spawned = report_export::save_with_dialog(self, title, &stem, move || {
+            audit_report(&run, scope, named)
+        });
+        if let Some(id) = spawned {
+            self.ws_win.busy = true;
+            self.ws_win.task = Some(id);
+        }
+    }
+
+    /// The same export at a path the caller names, which is how a test reaches the writer without
+    /// the operating system's save dialog.
+    pub(crate) fn export_audit_report_to(&mut self, target: PathBuf) {
+        if self.ws_win.busy {
+            return;
+        }
+        let Some(a) = self.ws_win.audit.as_ref() else {
+            return;
+        };
+        let (run, scope, named) = (a.run.clone(), a.scope, a.named);
+        let id = report_export::spawn_save(self, &target, move || audit_report(&run, scope, named));
+        self.ws_win.busy = true;
+        self.ws_win.task = Some(id);
+    }
+
     /// The audit as it reads: what was asked for, what came back, which rows the chip leaves, and
     /// the two reports. Drawn only while an answer is held, so there is no empty box inviting a
     /// dead click.
@@ -354,6 +393,7 @@ impl VerilumeApp {
         let mut open = None;
         let mut json = false;
         let mut md = false;
+        let mut report = false;
         let files = a.run.rows.len();
         let attention = a.attention();
         let left = a.not_opened();
@@ -464,6 +504,9 @@ impl VerilumeApp {
                 {
                     md = true;
                 }
+                if ui.button(tr("Export audit report…")).clicked() {
+                    report = true;
+                }
             });
         });
         self.ws_win.audit = held;
@@ -481,6 +524,9 @@ impl VerilumeApp {
         }
         if md {
             self.export_audit(true);
+        }
+        if report {
+            self.export_audit_report();
         }
     }
 }
@@ -587,6 +633,13 @@ pub(crate) fn audit_line(r: &AuditRow) -> String {
             note
         )
     }
+}
+
+/// The audit in the shared report model: one row per file the audit opened, with the file's real
+/// readable path and the audit's own words, plus a cancelled row for files the run never reached.
+/// A skipped or missing file is never counted as done.
+pub(crate) fn audit_report(run: &AuditRun, scope: AuditScope, named: Option<u64>) -> Report {
+    verilume::workspace::audit_report(run, scope.key(), named)
 }
 
 /// The audit in the same machine form the CLI writes, with the two facts only a window run knows:

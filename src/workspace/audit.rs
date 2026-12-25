@@ -20,8 +20,10 @@ use serde::Serialize;
 
 use crate::csv;
 use crate::csv_check;
+use crate::file::display_path;
 use crate::jobs::{CancelToken, Progress};
 use crate::json_check;
+use crate::report::{Report as SharedReport, Row as ReportRow, Status};
 use crate::text::TextBuf;
 
 use super::manifest::{Entry, Manifest};
@@ -167,6 +169,75 @@ pub struct AuditRun {
 /// checks that ran and not against the checks that did not, so a caller can say which is which.
 pub fn checked_formats() -> &'static [&'static str] {
     &["csv", "tsv", "psv", "json", "jsonl", "ndjson"]
+}
+
+/// The audit in the shared report model: one row per file the audit opened, with the file's real
+/// readable path and the audit's own words, plus a cancelled row for files the run never reached.
+/// A skipped or missing file is never counted as done. Both the window and the command line build
+/// their exported reports from this one answer.
+pub fn audit_report(run: &AuditRun, scope: &str, named: Option<u64>) -> SharedReport {
+    let mut report = SharedReport::new("verilume", env!("CARGO_PKG_VERSION"), crate::report::now());
+    report.notice(format!("scope: {scope}"));
+    report.notice(format!("workspace root: {}", display_path(&run.root)));
+    report.notice(format!("checked formats: {}", checked_formats().join(", ")));
+    let left = named.map(|n| n.saturating_sub(run.rows.len() as u64));
+    if let Some(n) = left.filter(|&n| n > 0) {
+        report.notice(format!("{n} files this scope names were not opened."));
+    }
+    if run.over_limit {
+        report.notice(format!(
+            "some file had more than {} findings, so its count outruns its details",
+            super::DEFAULT_LIMIT
+        ));
+    }
+    if run.truncated {
+        report.notice("the index named more files than the audit opened".to_string());
+    }
+    if run.cancelled {
+        report.notice("the audit stopped before it finished".to_string());
+    }
+    for r in &run.rows {
+        let status = match r.status {
+            AuditStatus::Ok => Status::Ok,
+            AuditStatus::Findings | AuditStatus::Changed => Status::Findings,
+            AuditStatus::Missing | AuditStatus::Unreadable => Status::Refused,
+            AuditStatus::Skipped | AuditStatus::SkippedBinary => Status::Cancelled,
+        };
+        let mut parts: Vec<String> = Vec::new();
+        if r.findings > 0 {
+            parts.push(format!("{} findings", r.findings));
+        }
+        if let Some(e) = &r.error {
+            parts.push(e.clone());
+        }
+        if !r.details.is_empty() {
+            parts.push(r.details.join("; "));
+        }
+        if parts.is_empty() {
+            parts.push(r.status.word().to_string());
+        }
+        report.push(ReportRow::new(
+            display_path(&run.root.join(&r.path)),
+            status,
+            parts.join("; "),
+        ));
+    }
+    if run.cancelled || left.is_some_and(|n| n > 0) {
+        let reason = match (run.cancelled, left) {
+            (true, Some(n)) if n > 0 => {
+                format!("the audit stopped before it finished; {n} files were not opened")
+            }
+            (true, _) => "the audit stopped before it finished".to_string(),
+            (false, Some(n)) => format!("{n} files this scope names were not opened"),
+            (false, _) => String::new(),
+        };
+        report.push(ReportRow::new(
+            display_path(&run.root),
+            Status::Cancelled,
+            reason,
+        ));
+    }
+    report
 }
 
 /// The checker a file's name points at. This is the whole of the format decision: the audit reads

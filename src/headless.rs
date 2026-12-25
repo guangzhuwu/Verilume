@@ -311,6 +311,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
   workspace stats INDEX [--json]
         Files, bytes and the extension breakdown of a workspace manifest.
   workspace audit INDEX [--limit N] [--max N] [--jobs N] [--quiet] [--json]
+          [--report OUT]
         Opens every file the manifest names and says what is wrong in it, one row per file:
         findings (a CSV record with the wrong field count, an unclosed quote, a JSON line that
         does not parse), changed (the file moved since the index), missing (no file behind the
@@ -320,7 +321,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         shares one per-file measuring with search, so the two cannot disagree about a changed or a
         binary file. --max caps files opened (1,000,000), --jobs workers (CPUs, at most 16),
         --limit rows shown to a person (1000; --json emits every row and --quiet none). The counts
-        cover every file; only the printed rows stop at --limit. Exit code 0 when nothing needs a
+        cover every file; only the printed rows stop at --limit. --report OUT also saves the run
+        as a Markdown and JSON report pair beside each other, the same two forms the window
+        exports; OUT ending in .json names the JSON half. Exit code 0 when nothing needs a
         person, 1 when some file has findings, changed, missing or unreadable, 2 for an error.
   saved [--settings FILE]
         The searches saved in Verilume (the search bar's star menu);
@@ -515,7 +518,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
           [--strict] [--quiet] [--all-findings] [--protect F[,F...]]
           [--write-only F[,F...]] [--ledger FILE]
           [--revert LEDGER [--revert LEDGER...]]
-          [--replay LEDGER [--replay LEDGER...]] [--all-files]
+          [--replay LEDGER [--replay LEDGER...]] [--all-files] [--report OUT]
         Corrects records in a JSON Lines file by key (id, or a comma list
         for a composite key): PATCH holds the records as they should be, and
         each line of the target replaces only the fields its patch names,
@@ -657,7 +660,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         still disagree, the keys not found, the fields refused or held back, and the changes the
         round wrote. --json carries the refusals and the misses of every file in full already, so
         what it adds there is the drift with its values. No exit code moves, because what was
-        found was found either way.
+        found was found either way. --report OUT also saves the run as a Markdown and JSON
+        report pair beside each other, the same two forms the window exports; OUT ending in
+        .json names the JSON half, and a preview or check is never written as a completed
+        repair. The report names the files, patches or ledgers, counts, refusals and what was
+        left unprocessed, and refuses a name that would write over a file the run uses.
         Without -o, --in-place or --dry-run the repaired records are the
         stdout, so the report goes to stderr. Exit code 1 when no key matched, when
         --strict left a correction unwritten, when --verify finds a correction the
@@ -1192,6 +1199,277 @@ fn with_output(
 
 trait WriteSeek: Write + Seek {}
 impl<T: Write + Seek> WriteSeek for T {}
+
+/// Writes one text file through the same temp-and-move path `-o` uses.
+fn write_report_file(path: &Path, text: &str) -> Res<()> {
+    let target = path
+        .to_str()
+        .ok_or_else(|| Fail(format!("report path is not UTF-8: {}", display_path(path))))?;
+    with_output(Some(target), &mut io::sink(), |w| {
+        w.write_all(text.as_bytes())?;
+        Ok(())
+    })
+}
+
+/// Writes a report as the Markdown and JSON pair the chosen name stands for, the same two forms
+/// the window saves. The Markdown is written first and the JSON beside it.
+fn write_report_pair(report: &crate::report::Report, chosen: &Path) -> Res<()> {
+    let (md, json_path) = crate::report::pair_paths(chosen);
+    write_report_file(&md, &report.markdown())?;
+    let json_value = report.json();
+    let mut json_text =
+        serde_json::to_string_pretty(&json_value).unwrap_or_else(|_| json_value.to_string());
+    json_text.push('\n');
+    write_report_file(&json_path, &json_text)
+}
+
+/// Refuses a report name that would write over a file the run is reading or writing.
+fn guard_report_path(chosen: &Path, guarded: &[&Path]) -> Res<()> {
+    let (md, json_path) = crate::report::pair_paths(chosen);
+    for out in [&md, &json_path] {
+        if let Some(at) = guarded.iter().find(|p| crate::repair::same_file(out, p)) {
+            return fail(format!("--report would write over {}", display_path(at)));
+        }
+    }
+    Ok(())
+}
+
+/// The `--report OUT` name from a command's raw arguments, validated the way `Args` reads it.
+fn report_option(args: &[String]) -> Res<Option<PathBuf>> {
+    let mut found = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--report" {
+            let Some(value) = it.next() else {
+                return fail("--report needs a value");
+            };
+            if value.is_empty() {
+                return fail("--report needs a file name");
+            }
+            found = Some(PathBuf::from(value));
+        }
+    }
+    Ok(found)
+}
+
+fn option_values<'a>(args: &'a [String], name: &str) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == name {
+            if let Some(value) = it.next() {
+                out.push(value.as_str());
+            }
+        }
+    }
+    out
+}
+
+fn raw_flag(args: &[String], name: &str) -> bool {
+    args.iter().any(|a| a == name)
+}
+
+fn raw_opt<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    option_values(args, name).into_iter().last()
+}
+
+fn repair_kind_word(args: &[String]) -> &'static str {
+    if raw_flag(args, "--verify") {
+        "check"
+    } else if raw_flag(args, "--dry-run") {
+        "preview"
+    } else if raw_opt(args, "--replay").is_some() {
+        "replay"
+    } else if raw_opt(args, "--revert").is_some() {
+        "undo"
+    } else {
+        "repair"
+    }
+}
+
+fn repair_inputs(patches: &[PathBuf], ledgers: &[PathBuf]) -> Vec<String> {
+    if !ledgers.is_empty() {
+        ledgers.iter().map(|p| display_path(p)).collect()
+    } else {
+        patches.iter().map(|p| display_path(p)).collect()
+    }
+}
+
+fn repair_check_row(
+    target: &Path,
+    check: &crate::repair::Check,
+    misses: usize,
+    inputs: Vec<String>,
+) -> crate::report::Row {
+    let absent = check.wrong.len() + misses;
+    let clean = absent == 0;
+    let reason = if clean {
+        "the file says what every correction says".to_string()
+    } else {
+        format!(
+            "the file does not hold {absent} corrections: {}",
+            check.words()
+        )
+    };
+    crate::report::Row::new(
+        display_path(target),
+        if clean {
+            crate::report::Status::Ok
+        } else {
+            crate::report::Status::Findings
+        },
+        reason,
+    )
+    .with_inputs(inputs)
+    .with_counts(0, 0, absent as u64)
+    .with_verified(clean)
+}
+
+fn repair_outcome_row(
+    target: &Path,
+    outcome: &crate::repair::Outcome,
+    inputs: Vec<String>,
+    verb: &str,
+    preview: bool,
+    handed: bool,
+    verified: bool,
+) -> crate::report::Row {
+    let changed = outcome.applied.len() as u64;
+    let refused = outcome.unwritten(handed) as u64;
+    let held = outcome.kept.len() as u64;
+    let not_taken = refused + held;
+    let mut reason = if preview {
+        format!(
+            "preview only: {changed} of {} records would change, {} already say so",
+            outcome.records, outcome.already
+        )
+    } else if changed == 0 && outcome.already == 0 {
+        "nothing needed changing".to_string()
+    } else {
+        format!(
+            "{verb} {changed} records; {} already agreed",
+            outcome.already
+        )
+    };
+    if refused > 0 {
+        reason.push_str(&format!("; {refused} corrections the file would not take"));
+    }
+    if held > 0 {
+        reason.push_str(&format!("; {held} fields held back by the rule"));
+    }
+    if outcome.untouched > 0 {
+        reason.push_str(&format!("; {} lines left as they were", outcome.untouched));
+    }
+    let status = if preview || (changed == 0 && outcome.already == 0) || not_taken > 0 {
+        crate::report::Status::Findings
+    } else {
+        crate::report::Status::Ok
+    };
+    let row = if preview {
+        crate::report::Row::new(display_path(target), status, reason)
+            .with_inputs(inputs)
+            .with_counts(0, outcome.already, changed + not_taken)
+    } else {
+        crate::report::Row::new(display_path(target), status, reason)
+            .with_inputs(inputs)
+            .with_counts(changed, outcome.already, not_taken)
+    };
+    if verified {
+        row.with_verified(true)
+    } else {
+        row
+    }
+}
+
+/// The report of one repair run, in the same shape the window exports.
+#[allow(clippy::too_many_arguments)]
+fn single_report(
+    kind: &str,
+    key: &[String],
+    rule: crate::repair::Rule<'_>,
+    patches: &[PathBuf],
+    ledgers: &[PathBuf],
+    ledger_written: Option<&Path>,
+    others: &[String],
+    row: crate::report::Row,
+) -> crate::report::Report {
+    let mut report =
+        crate::report::Report::new("verilume", env!("CARGO_PKG_VERSION"), crate::report::now());
+    report.notice(format!("run: {kind}"));
+    if !ledgers.is_empty() {
+        let list: Vec<String> = ledgers.iter().map(|p| display_path(p)).collect();
+        report.notice(format!("ledger: {}", list.join(", ")));
+    }
+    if !patches.is_empty() {
+        let list: Vec<String> = patches.iter().map(|p| display_path(p)).collect();
+        report.notice(format!("patches: {}", list.join(", ")));
+    }
+    if let Some(l) = ledger_written {
+        report.notice(format!("undo record: {}", display_path(l)));
+    }
+    if !key.is_empty() {
+        report.notice(format!("key fields: {}", key.join(",")));
+    }
+    if rule.no_add {
+        report.notice("rule: never add a field the record does not have");
+    }
+    if !rule.keep.is_empty() {
+        report.notice(format!("rule: protected fields: {}", rule.keep.join(",")));
+    }
+    if !rule.only.is_empty() {
+        report.notice(format!("rule: write only fields: {}", rule.only.join(",")));
+    }
+    if !others.is_empty() {
+        report.notice(format!("other files in the ledger: {}", others.join(", ")));
+    }
+    report.push(row);
+    report
+}
+
+/// The report of a run over several records files, from the rows the per-file runs made and the
+/// notices only the whole run can say.
+fn campaign_report(
+    args: &[String],
+    notices: Vec<String>,
+    rows: Vec<crate::report::Row>,
+) -> crate::report::Report {
+    let mut report =
+        crate::report::Report::new("verilume", env!("CARGO_PKG_VERSION"), crate::report::now());
+    report.notice(format!("run: {}", repair_kind_word(args)));
+    let patches = option_values(args, "--patches");
+    if !patches.is_empty() {
+        report.notice(format!("patches: {}", patches.join(", ")));
+    }
+    let mut ledgers = option_values(args, "--revert");
+    ledgers.extend(option_values(args, "--replay"));
+    if !ledgers.is_empty() {
+        report.notice(format!("ledger: {}", ledgers.join(", ")));
+    }
+    if let Some(dir) = raw_opt(args, "--patch-dir") {
+        report.notice(format!("patch folder: {dir}"));
+    }
+    if let Some(key) = raw_opt(args, "--key") {
+        report.notice(format!("key fields: {key}"));
+    }
+    if raw_flag(args, "--no-add") {
+        report.notice("rule: never add a field the record does not have");
+    }
+    let protect = option_values(args, "--protect");
+    if !protect.is_empty() {
+        report.notice(format!("rule: protected fields: {}", protect.join(",")));
+    }
+    let only = option_values(args, "--write-only");
+    if !only.is_empty() {
+        report.notice(format!("rule: write only fields: {}", only.join(",")));
+    }
+    for notice in notices {
+        report.notice(notice);
+    }
+    for row in rows {
+        report.push(row);
+    }
+    report
+}
 
 fn query(a: &Args, pattern: &str) -> Query {
     Query {
@@ -4446,10 +4724,22 @@ fn audit_counts(c: &crate::workspace::AuditCounts) -> String {
 /// question a folder of data files is really asked, and it is answered about every file rather than
 /// about the ones that matched, which is what separates it from `workspace search`.
 fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
-    let a = Args::parse(args, &["--quiet"], &["--limit", "--max", "--jobs"])?;
+    let a = Args::parse(
+        args,
+        &["--quiet"],
+        &["--limit", "--max", "--jobs", "--report"],
+    )?;
     let [index] = &a.rest[..] else {
         return fail("needs INDEX");
     };
+    let report_at = match a.opt(&["--report"]) {
+        Some("") => return fail("--report needs a file name"),
+        Some(t) => Some(PathBuf::from(t)),
+        None => None,
+    };
+    if let Some(out) = &report_at {
+        guard_report_path(out, &[Path::new(index.as_str())])?;
+    }
     let jobs = match a.opt(&["--jobs"]) {
         Some(t) => match t.parse::<usize>() {
             Ok(n) if (1..=crate::workspace::MAX_JOBS).contains(&n) => n,
@@ -4564,6 +4854,10 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
             err,
             "verilume workspace: the audit opened --max {max} files; the rest are counted skipped"
         );
+    }
+    if let Some(out) = &report_at {
+        let report = crate::workspace::audit_report(&run, "workspace", None);
+        write_report_pair(&report, out)?;
     }
     Ok(if attention > 0 { 1 } else { 0 })
 }
@@ -4734,6 +5028,7 @@ struct Run {
     code: i32,
     unwritten: usize,
     nothing: bool,
+    row: Option<crate::report::Row>,
 }
 
 /// Merges corrected records into a records file by key, or undoes a repair from its ledger. The
@@ -4790,6 +5085,7 @@ fn repair_one(
             "--replay",
             "--protect",
             "--write-only",
+            "--report",
         ],
     )?;
     // How much a report names is a property of the run, the way records rather than text is: set from the
@@ -4854,6 +5150,11 @@ fn repair_one(
     // Whether the report of this file is only said when the file has something to say. A machine record
     // is not a report: --json already lists every finding, so quieting it would take the finding away.
     let quiet = a.flag(&["--quiet"]) && !json();
+    let report_at = match a.opt(&["--report"]) {
+        Some("") => return fail("--report needs a file name"),
+        Some(t) => Some(PathBuf::from(t)),
+        None => None,
+    };
     // An undo writes back values the file really did hold, so refusing to add a field says nothing about
     // it; a replay writes what the rounds left, which is the case --no-add exists for — a record the file
     // has since lost its field on should be reported, not quietly grown.
@@ -4914,6 +5215,7 @@ fn repair_one(
             code,
             unwritten: 0,
             nothing: code != 0,
+            row: None,
         });
     }
     // The records files the command names, read the way the patch files of a campaign are read: `*`
@@ -4960,6 +5262,7 @@ fn repair_one(
             code,
             unwritten: 0,
             nothing: code != 0,
+            row: None,
         });
     }
     // One patch set commonly corrects several corpora, and a folder repaired by one command is the
@@ -4992,6 +5295,7 @@ fn repair_one(
             code,
             unwritten: 0,
             nothing: code != 0,
+            row: None,
         });
     }
     // A TARGET on the command line is also what picks the file a shared ledger puts back: a campaign
@@ -5127,6 +5431,18 @@ fn repair_one(
             "--json needs -o OUT or --in-place: the repaired records would mix with the report",
         );
     }
+    if let Some(out) = &report_at {
+        let mut keep: Vec<&Path> = vec![target.as_path()];
+        keep.extend(patches.iter().map(PathBuf::as_path));
+        keep.extend(ledgers.iter().map(PathBuf::as_path));
+        if let Some(p) = &to {
+            keep.push(p.as_path());
+        }
+        if let Some(p) = &ledger {
+            keep.push(p.as_path());
+        }
+        guard_report_path(out, &keep)?;
+    }
     if in_place {
         if let Some(m) = read_only_guard(&target, a.flag(&["--force"])) {
             return fail(m);
@@ -5237,10 +5553,32 @@ fn repair_one(
         }
         // A check has nothing to hold back: every finding a verify run can make is a disagreement that
         // already earns the 1, and --strict asks about corrections a run chose not to write.
+        let row = repair_check_row(
+            &target,
+            &check,
+            misses.len(),
+            repair_inputs(&patches, &ledgers),
+        );
+        if !whole {
+            if let Some(out) = report_at.as_deref() {
+                let report = single_report(
+                    "check",
+                    &key,
+                    rule,
+                    &patches,
+                    &ledgers,
+                    None,
+                    &others,
+                    row.clone(),
+                );
+                write_report_pair(&report, out)?;
+            }
+        }
         return Ok(Run {
             code: if clean { 0 } else { 1 },
             unwritten: 0,
             nothing: !clean,
+            row: Some(row),
         });
     }
     // What the file was before any of this, so the write at the end can be refused if another
@@ -5585,6 +5923,49 @@ fn repair_one(
     // A file whose every line was refused, or that found no key to write, has nothing to show for the
     // run; one that wrote its changes and refused a field has the changes.
     let nothing = outcome.took_nothing();
+    let verb = match (dry, undo.is_some(), forward) {
+        (true, true, false) => "would restore",
+        (true, true, true) => "would replay",
+        (true, false, _) => "would repair",
+        (false, true, false) => "restored",
+        (false, true, true) => "replayed",
+        (false, false, _) => "repaired",
+    };
+    let row = repair_outcome_row(
+        &target,
+        &outcome,
+        repair_inputs(&patches, &ledgers),
+        verb,
+        dry,
+        handed,
+        verified,
+    );
+    if !whole {
+        if let Some(out) = report_at.as_deref() {
+            let kind = if dry {
+                "preview"
+            } else if undo.is_some() {
+                if forward {
+                    "replay"
+                } else {
+                    "undo"
+                }
+            } else {
+                "repair"
+            };
+            let report = single_report(
+                kind,
+                &key,
+                rule,
+                &patches,
+                &ledgers,
+                ledger.as_deref(),
+                &others,
+                row.clone(),
+            );
+            write_report_pair(&report, out)?;
+        }
+    }
     Ok(Run {
         code: if nothing || (strict && unwritten > 0) {
             1
@@ -5593,6 +5974,7 @@ fn repair_one(
         },
         unwritten,
         nothing,
+        row: Some(row),
     })
 }
 
@@ -5612,6 +5994,18 @@ fn repair_targets(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Res<i32> {
+    let report_at = report_option(args)?;
+    if let Some(out) = &report_at {
+        let mut guarded: Vec<&Path> = targets.iter().map(PathBuf::as_path).collect();
+        guarded.extend(ledgers.iter().map(PathBuf::as_path));
+        let extra: Vec<PathBuf> = option_values(args, "--patches")
+            .into_iter()
+            .chain(option_values(args, "--ledger"))
+            .map(PathBuf::from)
+            .collect();
+        guarded.extend(extra.iter().map(PathBuf::as_path));
+        guard_report_path(out, &guarded)?;
+    }
     let each: Vec<String> = args
         .iter()
         .enumerate()
@@ -5642,6 +6036,7 @@ fn repair_targets(
     // The head of every refusal the run has told, so that one patch set handed to every file of a folder
     // is not answered with the same list once per file; the count of files it stopped closes the report.
     let mut told: Vec<String> = Vec::new();
+    let mut report_rows: Vec<crate::report::Row> = Vec::new();
     let mut first = true;
     for named in targets {
         let mut run = each.clone();
@@ -5656,6 +6051,9 @@ fn repair_targets(
             rounds.as_ref(),
         ) {
             Ok(one) => {
+                if let Some(row) = one.row {
+                    report_rows.push(row);
+                }
                 tally.unwritten += one.unwritten;
                 // Sorted by what the file did, not by its code: under --strict a file that wrote its
                 // corrections and refused one of them is not one that took nothing.
@@ -5679,6 +6077,11 @@ fn repair_targets(
                 }
             }
             Err(Fail(m)) => {
+                report_rows.push(crate::report::Row::new(
+                    display_path(named),
+                    crate::report::Status::Refused,
+                    m.clone(),
+                ));
                 // The same sentence from the next file of the run is the same fact: one patch set handed
                 // to every file says why it refused all of them in the same words, and a folder of two
                 // hundred would otherwise print the list of disagreements two hundred times. The count of
@@ -5723,6 +6126,25 @@ fn repair_targets(
         );
     }
     tally.tell(out, checking, targets.len());
+    if let Some(out) = &report_at {
+        let mut notices = Vec::new();
+        if !alone.is_empty() {
+            notices.push(format!("left alone: {}", alone.join(", ")));
+        }
+        if !gaps.is_empty() {
+            let mut names: Vec<String> = gaps.iter().take(20).cloned().collect();
+            if gaps.len() > 20 {
+                names.push(format!("and {} more", gaps.len() - 20));
+            }
+            notices.push(format!(
+                "{} corrections no file of this run holds: {}",
+                gaps.len(),
+                names.join(", ")
+            ));
+        }
+        let report = campaign_report(args, notices, report_rows);
+        write_report_pair(&report, out)?;
+    }
     Ok(if tally.refused > 0 {
         2
     } else if if checking {
@@ -5755,6 +6177,17 @@ fn walk_campaign(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Res<i32> {
+    let report_at = report_option(args)?;
+    if let Some(out) = &report_at {
+        let mut guarded: Vec<&Path> = rounds.files().iter().map(PathBuf::as_path).collect();
+        let extra: Vec<PathBuf> = option_values(args, "--revert")
+            .into_iter()
+            .chain(option_values(args, "--replay"))
+            .map(PathBuf::from)
+            .collect();
+        guarded.extend(extra.iter().map(PathBuf::as_path));
+        guard_report_path(out, &guarded)?;
+    }
     let plan = crate::repair::campaign_plan(rounds);
     let each: Vec<String> = args
         .iter()
@@ -5768,11 +6201,18 @@ fn walk_campaign(
     let checking = each.iter().any(|arg| arg == "--verify");
     let strict = each.iter().any(|arg| arg == "--strict");
     let mut counts = crate::repair::CampaignCounts::default();
+    let mut report_rows: Vec<crate::report::Row> = Vec::new();
+    let notices: Vec<String> = Vec::new();
     for step in &plan {
         let Some(f) = step.at.clone() else {
             // A campaign whose outputs were archived or deleted leaves the ledger standing as the
             // record of what was done there, and which file cannot be reached is its useful half.
             let _ = writeln!(err, "skipped: {} is not there", display_path(&step.named));
+            report_rows.push(crate::report::Row::new(
+                display_path(&step.named),
+                crate::report::Status::Refused,
+                "the file the ledger names is not there",
+            ));
             counts.missing += 1;
             continue;
         };
@@ -5780,6 +6220,9 @@ fn walk_campaign(
         run.push(f.display().to_string());
         match repair_one(&run, out, err, true, None, Some(rounds)) {
             Ok(one) => {
+                if let Some(row) = one.row {
+                    report_rows.push(row);
+                }
                 counts.unwritten += one.unwritten;
                 // Sorted by what the file did, not by its code: under --strict a file that wrote its
                 // corrections and refused one of them is not one that took nothing.
@@ -5790,6 +6233,11 @@ fn walk_campaign(
                 }
             }
             Err(Fail(m)) => {
+                report_rows.push(crate::report::Row::new(
+                    display_path(&f),
+                    crate::report::Status::Refused,
+                    m.clone(),
+                ));
                 let _ = writeln!(err, "verilume repair: {m}");
                 counts.refused += 1;
             }
@@ -5807,6 +6255,10 @@ fn walk_campaign(
         ..Default::default()
     };
     tally.tell(out, checking, plan.len());
+    if let Some(out) = &report_at {
+        let report = campaign_report(args, notices, report_rows);
+        write_report_pair(&report, out)?;
+    }
     Ok(counts.code(checking, strict))
 }
 
@@ -5848,6 +6300,12 @@ fn repair_paired(
         .filter(|p| p.is_file())
         .collect();
     found.sort();
+    let report_at = report_option(args)?;
+    if let Some(out) = &report_at {
+        let mut guarded: Vec<&Path> = targets.iter().map(PathBuf::as_path).collect();
+        guarded.extend(found.iter().map(PathBuf::as_path));
+        guard_report_path(out, &guarded)?;
+    }
     let mut holds: std::collections::HashMap<String, Vec<PathBuf>> =
         std::collections::HashMap::new();
     for p in &found {
@@ -5874,11 +6332,17 @@ fn repair_paired(
     // Every patch the folder was asked about, paired or not, because a patch this run refused is not one
     // that no file wanted — the refusal already said what was wrong with it.
     let mut handed: Vec<PathBuf> = Vec::new();
+    let mut report_rows: Vec<crate::report::Row> = Vec::new();
     for t in targets {
         let stem = crate::repair::patch_stem(t);
         let Some(patches) = holds.get(&stem) else {
             // The folder holds the patches of the files that drifted, and a file that never drifted was
             // never asked about: counting it among the files that took nothing would read as a refusal.
+            report_rows.push(crate::report::Row::new(
+                display_path(t),
+                crate::report::Status::Cancelled,
+                "no patch in this folder answers this file",
+            ));
             tally.unpatched += 1;
             continue;
         };
@@ -5899,6 +6363,11 @@ fn repair_paired(
                 display_path(t),
                 both.join(" and ")
             );
+            report_rows.push(crate::report::Row::new(
+                display_path(t),
+                crate::report::Status::Refused,
+                format!("cannot be paired with {}: {why}", both.join(" and ")),
+            ));
             tally.refused += 1;
             handed.extend(patches.iter().cloned());
             continue;
@@ -5911,6 +6380,9 @@ fn repair_paired(
         run.push(t.display().to_string());
         match repair_one(&run, out, err, true, None, None) {
             Ok(one) => {
+                if let Some(row) = one.row {
+                    report_rows.push(row);
+                }
                 tally.unwritten += one.unwritten;
                 // Sorted by what the file did, not by its code: under --strict a file that wrote its
                 // corrections and refused one of them is not one that took nothing.
@@ -5921,6 +6393,11 @@ fn repair_paired(
                 }
             }
             Err(Fail(m)) => {
+                report_rows.push(crate::report::Row::new(
+                    display_path(t),
+                    crate::report::Status::Refused,
+                    m.clone(),
+                ));
                 let _ = writeln!(err, "verilume repair: {m}");
                 tally.refused += 1;
             }
@@ -5949,6 +6426,20 @@ fn repair_paired(
         );
     }
     tally.tell(out, checking, targets.len());
+    if let Some(out) = &report_at {
+        let mut notices = Vec::new();
+        if !left.is_empty() {
+            notices.push(format!("no file of this run answers: {}", left.join(", ")));
+        }
+        if paired == 0 && tally.refused == 0 {
+            notices.push(format!(
+                "{} holds no patch of a file this run names",
+                display_path(dir)
+            ));
+        }
+        let report = campaign_report(args, notices, report_rows);
+        write_report_pair(&report, out)?;
+    }
     let incomplete = if checking {
         // A check that asked nothing verified nothing, which is not the same answer as a clean folder.
         tally.none > 0 || paired == 0
@@ -18506,6 +18997,170 @@ x,-9
         let (code, _, err) = run_args(&["workspace", "audit", m, "--limit", "0"]);
         assert_eq!(code, 2);
         assert!(err.contains("not a positive row count"), "{err}");
+    }
+
+    /// The command line saves the same report pair the window exports: Markdown for a person and
+    /// the shared JSON model for a script, with an unopened file never counted as done.
+    #[test]
+    fn workspace_audit_report_writes_markdown_and_json() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("corpus");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("good.csv"), b"a,b\n1,2\n").unwrap();
+        std::fs::write(root.join("bad.csv"), b"a,b\n1,\"2\"x\n").unwrap();
+        std::fs::write(root.join("gone.csv"), b"a,b\n1,2\n").unwrap();
+        let index = d.path().join("corpus.jsonl");
+        let index_s = index.to_str().unwrap();
+        assert_eq!(
+            run_args(&[
+                "workspace",
+                "index",
+                root.to_str().unwrap(),
+                "--out",
+                index_s
+            ])
+            .0,
+            0
+        );
+        std::fs::remove_file(root.join("gone.csv")).unwrap();
+        let report = d.path().join("audit.md");
+        let (code, out, err) = run_args(&[
+            "workspace",
+            "audit",
+            index_s,
+            "--report",
+            report.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 1, "{out} {err}");
+        assert!(out.starts_with("workspace audit "), "{out}");
+        let md = std::fs::read_to_string(&report).unwrap();
+        assert!(md.contains("# Verilume report"), "{md}");
+        assert!(md.contains("| refused |"), "{md}");
+        let json_path = d.path().join("audit.json");
+        let rec: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&json_path).unwrap()).unwrap();
+        assert_eq!(rec["kind"], "verilume.report");
+        assert_eq!(rec["version"], 1);
+        assert_eq!(rec["tool"], "verilume");
+        assert_eq!(rec["tool_version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(rec["summary"]["ok"], 1);
+        assert_eq!(rec["summary"]["findings"], 1);
+        assert_eq!(rec["summary"]["refused"], 1);
+        assert_eq!(rec["summary"]["cancelled"], 0);
+        let rows = rec["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 3);
+        let root_real = std::fs::canonicalize(&root).unwrap();
+        let row = |name: &str| {
+            let path = display_path(&root_real.join(name));
+            rows.iter()
+                .find(|r| r["path"] == path)
+                .unwrap_or_else(|| panic!("no row for {name}: {rec}"))
+        };
+        assert_eq!(row("good.csv")["status"], "ok");
+        assert_eq!(row("bad.csv")["status"], "findings");
+        assert_eq!(row("gone.csv")["status"], "refused");
+        let notices = rec["notices"].to_string();
+        assert!(notices.contains("scope: workspace"), "{notices}");
+    }
+
+    /// A repair report says what was written only when it was written: a preview stays a finding
+    /// with nothing changed, while an applied run, a check and a refusal each carry their own
+    /// status.
+    #[test]
+    fn repair_report_keeps_a_preview_out_of_done() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = file(&d, "rec.jsonl", b"{\"id\": 1, \"q\": \"old\"}\n");
+        let patch = file(&d, "p.jsonl", b"{\"id\": 1, \"q\": \"new\"}\n");
+        let dry = d.path().join("dry.md");
+        let (code, out, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--dry-run",
+            "--report",
+            dry.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0, "{out} {err}");
+        let dry_report: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(d.path().join("dry.json")).unwrap())
+                .unwrap();
+        assert_eq!(dry_report["summary"]["ok"], 0);
+        assert_eq!(dry_report["summary"]["findings"], 1);
+        let row = &dry_report["rows"][0];
+        assert_eq!(row["status"], "findings");
+        assert_eq!(row["changed"], 0);
+        assert_eq!(row["not_taken"], 1);
+        assert!(row.get("verified").is_none(), "{row}");
+        assert!(
+            row["reason"].as_str().unwrap().contains("preview only"),
+            "{row}"
+        );
+        assert!(dry_report["notices"].to_string().contains("run: preview"));
+        let dry_md = std::fs::read_to_string(&dry).unwrap();
+        assert!(dry_md.contains("preview only"), "{dry_md}");
+        assert_eq!(
+            std::fs::read_to_string(&rec).unwrap(),
+            "{\"id\": 1, \"q\": \"old\"}\n"
+        );
+
+        let applied = d.path().join("applied.md");
+        let (code, out, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--in-place",
+            "--report",
+            applied.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0, "{out} {err}");
+        let done: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(d.path().join("applied.json")).unwrap())
+                .unwrap();
+        assert_eq!(done["summary"]["ok"], 1);
+        let row = &done["rows"][0];
+        assert_eq!(row["path"], display_path(Path::new(&rec)));
+        assert_eq!(row["status"], "ok");
+        assert_eq!(row["changed"], 1);
+        assert_eq!(row["already"], 0);
+        assert_eq!(row["not_taken"], 0);
+        assert_eq!(row["verified"], true);
+        let inputs = row["inputs"].as_array().unwrap();
+        assert_eq!(inputs.len(), 1);
+        assert_eq!(inputs[0], display_path(Path::new(&patch)));
+        assert!(done["notices"].to_string().contains("run: repair"));
+
+        let checked = d.path().join("checked.md");
+        let (code, out, err) = run_args(&[
+            "repair",
+            &rec,
+            "--patches",
+            &patch,
+            "--verify",
+            "--report",
+            checked.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 0, "{out} {err}");
+        let check: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(d.path().join("checked.json")).unwrap())
+                .unwrap();
+        assert_eq!(check["summary"]["ok"], 1);
+        assert_eq!(check["rows"][0]["verified"], true);
+        assert!(check["notices"].to_string().contains("run: check"));
+
+        let named_md = file(&d, "plain.md", b"{\"id\": 1, \"q\": \"old\"}\n");
+        let clash = run_args(&[
+            "repair",
+            &named_md,
+            "--patches",
+            &patch,
+            "--dry-run",
+            "--report",
+            &named_md,
+        ]);
+        assert_eq!(clash.0, 2, "{}", clash.2);
+        assert!(clash.2.contains("would write over"), "{}", clash.2);
     }
 
     #[test]

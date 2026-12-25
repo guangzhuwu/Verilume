@@ -206,6 +206,7 @@ impl VerilumeApp {
         // cancelled would stay disabled with nothing left to enable it.
         if self.repair.task == Some(id) {
             self.repair.busy = None;
+            self.repair.saving = false;
             self.repair.task = None;
         }
         if self.recon.task == Some(id) {

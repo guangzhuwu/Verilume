@@ -68,6 +68,7 @@ pub mod rename;
 pub mod repair;
 pub mod replace;
 pub mod replace_files;
+pub mod report;
 #[cfg(test)]
 mod robustness;
 pub mod s3;

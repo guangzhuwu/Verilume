@@ -72,6 +72,8 @@ pub enum Cmd {
     VerifyFile,
     ReconcileCampaign,
     LedgerBrowser,
+    /// Saves the current workspace audit as the shared Markdown and JSON report pair.
+    ExportAuditReport,
     ColumnEditor,
     PasteHistory,
     Registers,
@@ -338,7 +340,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 194] = [
+    pub const ALL: [Cmd; 195] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -382,6 +384,7 @@ impl Cmd {
         Cmd::VerifyFile,
         Cmd::ReconcileCampaign,
         Cmd::LedgerBrowser,
+        Cmd::ExportAuditReport,
         Cmd::ColumnEditor,
         Cmd::PasteHistory,
         Cmd::Registers,
@@ -621,6 +624,7 @@ impl Cmd {
             Cmd::VerifyFile => "Verify file…",
             Cmd::ReconcileCampaign => "Reconcile a campaign against its ledgers…",
             Cmd::LedgerBrowser => "Ledger browser…",
+            Cmd::ExportAuditReport => "Export audit report…",
             Cmd::ColumnEditor => "Column editor…",
             Cmd::PasteHistory => "Paste from history…",
             Cmd::Registers => "Registers…",
@@ -841,7 +845,8 @@ impl Cmd {
             | Cmd::RepairRecords
             | Cmd::VerifyFile
             | Cmd::ReconcileCampaign
-            | Cmd::LedgerBrowser => "Audit & Repair",
+            | Cmd::LedgerBrowser
+            | Cmd::ExportAuditReport => "Audit & Repair",
             Cmd::Undo
             | Cmd::Redo
             | Cmd::Cut
@@ -1488,6 +1493,7 @@ impl VerilumeApp {
             Cmd::VerifyFile => self.verify_file(),
             Cmd::ReconcileCampaign => self.reconcile_campaign(),
             Cmd::LedgerBrowser => self.browse_ledgers(),
+            Cmd::ExportAuditReport => self.export_audit_report(),
             Cmd::ColumnEditor => self.open_column_editor(),
             Cmd::PasteHistory => self.open_paste_history(),
             Cmd::Registers => self.open_registers(),
@@ -1993,6 +1999,7 @@ impl VerilumeApp {
             Cmd::RepairRecords | Cmd::VerifyFile => {
                 d.is_some_and(|d| d.is_ready() && d.path.is_some() && !d.temporary)
             }
+            Cmd::ExportAuditReport => self.ws_win.audit.is_some() && !self.ws_win.busy,
             Cmd::ColumnEditor => d.is_some_and(|d| d.is_ready() && d.editable() && !d.view.wrap),
             Cmd::RevealFile | Cmd::OpenTerminal | Cmd::OpenWithDefault => {
                 d.is_some_and(|d| d.path.is_some())
@@ -2392,6 +2399,7 @@ impl VerilumeApp {
                         Cmd::ApplyPatch,
                         Cmd::ReconcileCampaign,
                         Cmd::LedgerBrowser,
+                        Cmd::ExportAuditReport,
                         Cmd::FindDuplicates,
                         Cmd::WorkspaceOpen,
                         Cmd::WorkspaceRefresh,

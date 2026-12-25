@@ -2621,4 +2621,5 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("Open the files this manifest names, up to {n}, and report what is wrong in each one.", "開啟該清單所列的檔案（最多 {n} 個），並報告每個檔案的問題。"),
     ("Copy diagnostics", "複製診斷資訊"),
     ("Diagnostics copied to the clipboard. Nothing was uploaded.", "診斷資訊已複製到剪貼簿，未上傳任何內容。"),
+    ("Export audit report…", "匯出稽核報告…"),
 ];
