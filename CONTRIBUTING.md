@@ -397,7 +397,8 @@ GitHub Pages from the `main` branch. It is generated in the program's eight lang
 `python scripts/build-site.py` (needs Pillow), which also converts the screenshots in
 `target/shots` to WebP and draws the logo, favicons and the social preview image. The guides
 (`docs/guides/…`, step-by-step pages for common searches) have their texts in
-`scripts/site_guides.py`:
+`scripts/site_guides.py`; the IDEA keymap guide, whose tables fit neither the steps nor the tips,
+keeps its article HTML per language in `scripts/site_keymap.py`:
 
 ```
 target/release/verilume --screenshots target/shots testdata/random-lines-10g.txt

@@ -23,6 +23,7 @@ from pathlib import Path
 # Importing the guides would leave a __pycache__ folder in scripts/.
 sys.dont_write_bytecode = True
 from site_guides import GUIDES, LABELS as GUIDE_LABELS  # noqa: E402
+from site_keymap import KEYMAP  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -30,7 +31,7 @@ BASE = "https://guangzhuwu.github.io/Verilume/"
 REPO = "https://github.com/guangzhuwu/Verilume"
 UPSTREAM = "https://github.com/Erkinbek/bigtext"
 RELEASES = REPO + "/releases/latest"
-VERSION = "0.27.2"
+VERSION = "0.27.0"
 # When the demo animation (docs/img/demo.mp4) was last recorded.
 DEMO_DATE = "2026-12-23"
 
@@ -102,6 +103,11 @@ for _code, _m in {
     _a = list(_copy["audience"])
     _copy["audience"] = [_a[3], _a[4]] + _a[:3]
     T[_code] = _copy
+
+# The IDEA keymap guide is one page in every language, with tables that do not fit the
+# intro/steps/tips shape, so it keeps its own article HTML in site_keymap.py.
+for _l in LANGS:
+    GUIDES[_l].append(KEYMAP[_l])
 
 # Every language has every text, with lists as long as the English ones.
 for _l in LANGS:
@@ -393,7 +399,7 @@ cargo build --release</code></pre>
 </section>
 """)
     gl = GUIDE_LABELS[lang]
-    guides = "".join(f'<a class="card guide" href="guides/{g["slug"]}/"><h3>{e(g["h1"])}</h3><p>{e(g["card"])}</p></a>' for g in GUIDES[lang])
+    guides = "".join(f'<a class="card guide" href="guides/{g["slug"]}/"><h3>{e(g.get("card_title", g["h1"]))}</h3><p>{e(g["card"])}</p></a>' for g in GUIDES[lang])
     out.append(f"""<section id="guides" class="section">
   <div class="wrap">
     <h2>{e(gl['guides_h2'])}</h2>
@@ -472,11 +478,19 @@ def guide_page(lang, g):
                   "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}},
     }
     ld = json.dumps(data, ensure_ascii=False, indent=1).replace("</", "<\\/")
-    intro = "".join(f"<p>{rich(x)}</p>" for x in g["intro"])
-    steps = "".join(f"<li><h3>{rich(a)}</h3><p>{rich(b)}</p></li>" for a, b in g["steps"])
-    tips = "".join(f"<li>{rich(x)}</li>" for x in g["tips"])
     others = "".join(f'<li><a href="../{o["slug"]}/">{e(o["h1"])}</a></li>' for o in GUIDES[lang] if o["slug"] != g["slug"])
-    body = f"""<main id="main" class="section guide-page">
+    if "article" in g:
+        body = f"""<main id="main" class="section guide-page">
+  <article class="wrap narrow">
+    <p class="crumb"><a href="{home}">{e(gl['home'])}</a> › <a href="{home}#guides">{e(gl['guides_h2'])}</a></p>
+{g['article']}  </article>
+</main>
+"""
+    else:
+        intro = "".join(f"<p>{rich(x)}</p>" for x in g["intro"])
+        steps = "".join(f"<li><h3>{rich(a)}</h3><p>{rich(b)}</p></li>" for a, b in g["steps"])
+        tips = "".join(f"<li>{rich(x)}</li>" for x in g["tips"])
+        body = f"""<main id="main" class="section guide-page">
   <article class="wrap narrow">
     <p class="crumb"><a href="{home}">{e(gl['home'])}</a> › <a href="{home}#guides">{e(gl['guides_h2'])}</a></p>
     <h1>{e(g['h1'])}</h1>

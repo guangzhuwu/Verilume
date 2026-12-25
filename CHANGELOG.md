@@ -490,6 +490,12 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   runs out of patience. A step that failed part-way through a near-full-disk scenario used to leave
   the borrowed volume set, so every step after it opened its files onto a drive with a few bytes
   free and read the previous step's refusal as its own finding.
+- **The site generator keeps the IDEA keymap guide**: regenerating the website dropped the cards,
+  the "more guides" links and the sitemap entries that pointed at the published keymap guide,
+  because its tables fit neither the step list nor the tips and the generator never knew it. Its
+  article HTML for the eight languages now lives in `scripts/site_keymap.py`, which
+  `scripts/build-site.py` appends to the guides, and regenerating the site leaves `docs/` as it
+  was. `CONTRIBUTING.md` says where the keymap guide's texts are kept.
 
 ## 0.27.0 — 2026-12-23
 
