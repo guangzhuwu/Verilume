@@ -17,6 +17,7 @@ include = [
     "/build.rs",
     "/assets/verilume.ico",
     "/assets/icon-256.png",
+    "/assets/verilume.exe.manifest",
     "/README.md",
     "/FORMATS.md",
     "/LICENSE",

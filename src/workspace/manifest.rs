@@ -1526,4 +1526,53 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
         assert!(err.to_string().contains("not a workspace manifest"));
     }
+
+    #[test]
+    fn long_and_unicode_paths_survive_index_refresh_and_diff() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("corpus");
+        let mut rel = PathBuf::new();
+        for i in 0..15 {
+            rel.push(format!("level-{i:02}-{}", "x".repeat(12)));
+        }
+        let deep_rel = rel.join("日志-café.jsonl");
+        let chars = deep_rel.to_string_lossy().len();
+        assert!(chars > 260, "the nested path is only {chars} bytes");
+        let deep = root.join(&deep_rel);
+        fs::create_dir_all(deep.parent().unwrap()).unwrap();
+        fs::write(&deep, b"{\"id\":1}\n").unwrap();
+        put(&root, "flat.txt", b"flat\n");
+
+        let index = dir.path().join("corpus.workspace.jsonl");
+        let cancel = CancelToken::new();
+        let opts = IndexOpts {
+            names: &[],
+            except: &[],
+            hidden: false,
+            max_files: None,
+            cancel: &cancel,
+        };
+        write_index(&root, &index, &opts).unwrap();
+        let expected = rel_string(&deep_rel);
+        let mut paths = Vec::new();
+        let mut m = Manifest::open(&index).unwrap();
+        while let Some(e) = m.next_entry().unwrap() {
+            paths.push(e.path);
+        }
+        assert_eq!(paths, vec!["flat.txt".to_string(), expected.clone()]);
+        let same = diff_disk(&index, 10, &cancel).unwrap();
+        assert_eq!((same.findings(), same.same), (0, 2));
+
+        fs::write(&deep, b"{\"id\":2}\n").unwrap();
+        let ropts = RefreshOpts {
+            limit: 10,
+            ..RefreshOpts::new(&cancel)
+        };
+        let d = refresh(&index, &ropts).unwrap();
+        assert_eq!((d.changed, d.same), (1, 1));
+        assert_eq!(d.rows[0].path, expected);
+        assert_eq!(d.rows[0].status, Status::Changed);
+        let again = refresh(&index, &ropts).unwrap();
+        assert_eq!((again.findings(), again.same), (0, 2));
+    }
 }

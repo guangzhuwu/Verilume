@@ -129,3 +129,62 @@ pub(crate) mod test_space {
         r.unwrap_or_else(|p| std::panic::resume_unwind(p))
     }
 }
+
+#[cfg(test)]
+mod packaging_tests {
+    const MANIFEST: &str = include_str!("../assets/verilume.exe.manifest");
+    const BUILD_RS: &str = include_str!("../build.rs");
+    const CARGO_TOML: &str = include_str!("../Cargo.toml");
+
+    #[test]
+    fn windows_binaries_embed_a_long_path_aware_manifest() {
+        let compact = MANIFEST.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(compact.contains(
+            "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">"
+        ));
+        assert!(compact.contains(
+            "<longPathAware xmlns=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">\
+             true</longPathAware>"
+        ));
+        assert!(
+            compact.contains("<requestedExecutionLevel level=\"asInvoker\" uiAccess=\"false\"/>")
+        );
+        assert!(compact.contains("<supportedOS Id=\"{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}\"/>"));
+        assert!(BUILD_RS.contains(".set_manifest(include_str!(\"assets/verilume.exe.manifest\"))"));
+        assert!(BUILD_RS.contains("cargo:rerun-if-changed=assets/verilume.exe.manifest"));
+        assert!(CARGO_TOML.contains("\"/assets/verilume.exe.manifest\""));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_resource_tests {
+    use windows_sys::Win32::System::LibraryLoader::{
+        FindResourceW, LoadResource, LockResource, SizeofResource,
+    };
+
+    #[test]
+    fn the_running_windows_binary_embeds_the_long_path_manifest() {
+        const RT_MANIFEST: u16 = 24;
+        let res = unsafe {
+            FindResourceW(
+                std::ptr::null_mut(),
+                1 as *const u16,
+                RT_MANIFEST as *const u16,
+            )
+        };
+        assert!(!res.is_null(), "the executable has no application manifest");
+        let size = unsafe { SizeofResource(std::ptr::null_mut(), res) } as usize;
+        let data = unsafe { LockResource(LoadResource(std::ptr::null_mut(), res)) };
+        assert!(!data.is_null(), "the manifest resource could not be read");
+        let text = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size) };
+        let text = String::from_utf8_lossy(text);
+        let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            compact.contains(
+                "<longPathAware xmlns=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">\
+                 true</longPathAware>"
+            ),
+            "manifest: {compact}"
+        );
+    }
+}

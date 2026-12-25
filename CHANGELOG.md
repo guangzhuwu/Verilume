@@ -10,6 +10,13 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Windows long paths in every Verilume executable**: the application manifest embedded in
+  `verilume.exe`, `verilume-cli.exe`, `verilume-bench.exe` and `gen-testfiles.exe` now declares
+  `longPathAware`, so opening, indexing and saving a file past the old 260-character limit works
+  in the window, the console and every package once Windows has long paths enabled.
+  `assets/verilume.exe.manifest` holds the manifest, `build.rs` embeds it with the icon and
+  version strings through `winresource`, and the crate package includes it. The workspace index,
+  refresh and diff are also covered by a nested path past that limit with a Unicode name.
 - **File formats written down**: `FORMATS.md` documents the workspace manifest versions 1 and 2,
   patch and merge-patch files, the append-only repair ledger, the shared report JSON and Markdown,
   command `--json` fields and exit codes, the MCP handshake and tool schema, and the settings and
