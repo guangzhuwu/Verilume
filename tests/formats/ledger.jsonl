@@ -1,0 +1,2 @@
+{"at":1700000000123,"file":"/data/corpus/records.jsonl","line":1,"key":{"id":1},"changes":[{"field":"answer","before":"A","after":"B","added":false,"gone":false},{"field":"note","before":null,"after":"checked","added":true,"gone":false}]}
+{"at":1700000001456,"file":"/data/corpus/records.jsonl","line":2,"key":{"id":2},"changes":[{"field":"obsolete","before":"old","after":"!","added":false,"gone":true}]}

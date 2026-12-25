@@ -1,0 +1,655 @@
+# Verilume file formats
+
+Verilume writes and reads a small set of line-oriented formats that other tools can produce or
+consume: workspace manifests, patch files, repair ledgers, reports, the MCP interface, and the
+settings and session files the desktop app uses. This document is the public contract for those
+shapes. The executable fixtures in `tests/formats/` and `tests/compat/` show the same shapes, and
+`tests/format_spec.rs` checks this document and the fixtures against the library and command
+entry points.
+
+## Stability rules
+
+- JSON Lines files are UTF-8 text with one JSON object per non-blank line. Line endings may be LF
+  or CRLF; Verilume writes LF. Blank or whitespace-only lines are skipped where a format says so.
+- Readers ignore unknown object members. New optional members may be added without changing the
+  meaning of an existing member. Removing or renaming a documented member, changing its type, or
+  changing how a required member is interpreted requires a new version where the format carries
+  one.
+- Workspace manifests carry `format` and `version`; this release reads version 1 and 2 and writes
+  version 2. A manifest with another format or an unsupported version is refused with an error
+  naming the problem, not guessed at. The report carries `kind` and `version` (currently 1).
+- Patch, ledger, settings and session files do not carry a numeric version. Their documented
+  members and line prefixes remain readable; an older reader can skip a line it does not know (for
+  example an unknown session prefix) or a ledger member it does not need. A record that cannot be
+  interpreted is reported or refused rather than silently rewritten.
+- Paths in manifests and reports are displayed relative to the workspace root where the format
+  says so, using `/`. Ledger `file` values and manifest `root` values are paths on the machine
+  that wrote the file; consumers should treat them as opaque strings.
+
+## Workspace manifest
+
+`verilume workspace index`, `refresh` and `diff` read and write workspace manifests: JSON Lines
+with a header record followed by one entry record per file.
+
+The first non-blank line is the header:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `format` | string | Always `verilume-workspace`. Another value is refused as not a manifest. |
+| `version` | integer | `1` or `2`. This release writes `2` and reads `1..=2`. Version `3` or higher is refused with "version N is not supported". |
+| `root` | string | The folder the manifest describes. The writer canonicalizes it; the reader returns it as recorded. |
+| `created` | integer, optional | Unix seconds when the manifest was written. Omitted when unknown. |
+
+Each following non-blank line is an entry:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `path` | string | Path relative to `root`, using `/` as separator. |
+| `size` | integer | File size in bytes. |
+| `mtime` | integer, optional | Modification time in Unix seconds. |
+| `mtime_ns` | integer, optional | Modification time in Unix nanoseconds. Version 1 manifests do not carry it; version 2 writers include it when the filesystem reports it. |
+
+A malformed entry is reported with its line number. Unknown members are ignored. The reader checks
+the header on open and validates `format` and `version`; it does not require every entry to carry
+both time fields.
+
+Writing an index walks the workspace folder by folder: files first, then subfolders ordered by
+name, recursively (a depth-first walk). Temporary files written by the editor
+(`.verilume.tmp`, `.bigtext.tmp`, `.bak.tmp`) and the manifest destination are excluded. The
+manifest is replaced atomically so a reader never sees a half-written header. `workspace diff` is
+read-only; `workspace refresh` compares against the existing manifest and rewrites it in version
+2. Version 1 manifests compare by `mtime` (seconds); version 2 stamps can use `mtime_ns`.
+
+`tests/formats/manifest-v1.workspace.jsonl`:
+
+```json
+{"format":"verilume-workspace","version":1,"root":"/data/corpus","created":1700000000}
+{"path":"README.md","size":128,"mtime":1700000100}
+{"path":"data/clean.jsonl","size":64,"mtime":1700000200}
+```
+
+`tests/formats/manifest-v2.workspace.jsonl` adds the sub-second stamp:
+
+```json
+{"format":"verilume-workspace","version":2,"root":"/data/corpus","created":1700000000}
+{"path":"README.md","size":128,"mtime":1700000100,"mtime_ns":1700000100123456789}
+{"path":"data/clean.jsonl","size":64,"mtime":1700000200}
+```
+
+The workspace commands also emit JSON summaries (see [Command JSON and exit codes](#command-json-and-exit-codes)).
+`workspace diff` and `refresh` rows use the `stamp` object `{size, mtime, mtime_ns}` where a
+stamp is known, with `null` for the side that has no file.
+
+## Patch files
+
+A patch is JSON Lines read by `repair --patches FILE` (one or more files; the switch is
+`--patches`). Each non-blank line is
+one JSON object. Every field of the object whose name is not a key field is a correction to write
+to the record found by the key fields; the key field names default to `id` and are chosen with
+`--key`:
+
+```
+verilume repair records.jsonl --patches patch.jsonl --key src,id --in-place
+```
+
+- Key fields are matched in the order given to `--key` (default `id`). A line must include every
+  key field and at least one other field; a key-only line, a non-object line, a missing key field
+  or a file that is not UTF-8 JSON is an error and the run writes nothing.
+- Values are raw JSON tokens: strings, numbers, booleans, `null`, arrays and objects are written
+  as they appear, not re-encoded from a string.
+- Two lines for the same key merge field by field. If both lines state the same value for a
+  field, the field is accepted once. If they state different values for one field, loading fails
+  with a `Refusal::Disagree`: every stated side is recorded with its patch file, source line and
+  value, and no file is changed. In `--json` mode the command prints one disagreement record per
+  unsettled field followed by an error record and exits with code 2.
+- An ordinary patch reads a `null` value as the JSON value `null` to write. With
+  `--merge-patch` a `null` value means "remove this field from the record"; a field the record does
+  not have is then nothing to do. The same switch applies to patches produced by `ledger --merge-patch`.
+- `--write-only` restricts a run to fields the record already has; `--protect` refuses protected
+  fields; those are run options, not properties of the patch file.
+
+`tests/formats/patch.jsonl` shows the field-wise merge (the third line adds `explanation` to the
+record already patched by the first):
+
+```json
+{"id":1,"answer":"B"}
+{"id":2,"answer":"C"}
+{"id":1,"explanation":"because B"}
+```
+
+The loaded fixes are keyed by `id`: `1` has `answer` = `"B"` and `explanation` = `"because B"`;
+`2` has `answer` = `"C"`.
+
+`tests/formats/patch-conflict.jsonl` is refused because two lines disagree about `answer`:
+
+```json
+{"id":1,"answer":"B"}
+{"id":1,"answer":"C"}
+```
+
+`tests/formats/patch-composite.jsonl` uses a two-field key when the run passes `--key src,id`:
+
+```json
+{"src":"alpha","id":7,"note":"fixed"}
+```
+
+`tests/formats/merge-patch.jsonl` holds a `null` value that is a value for an ordinary patch and a
+removal for `--merge-patch`:
+
+```json
+{"id":1,"answer":"B","obsolete":null}
+```
+
+In `repair --json`, a disagreement is printed as one line per field before the final error line:
+
+```json
+{"disagree":{"key":{"id":1},"field":"answer","said":[{"patch":"patch-conflict.jsonl","line":1,"value":"\"B\""},{"patch":"patch-conflict.jsonl","line":2,"value":"\"C\""}]}}
+```
+
+A removal side carries `"remove":true` instead of `value`. The final error line has the usual
+`{"error":"..."}` shape and the command exits 2. With no disagreement and a normal run, the `said`
+records are not printed.
+
+## Repair ledger
+
+`repair --ledger FILE` appends one JSON object per repaired record to a ledger. The ledger is
+append-only: an existing line is never edited or removed, and a later repair round adds its lines
+after the earlier rounds, leaving the earlier bytes identical. A line records what changed, the
+file it changed, the record's key and the line of the record file, so an undo or replay can work
+from the ledger alone.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `at` | integer, optional | Unix milliseconds when the round was written. Present on entries this build appends; a merged ledger may omit it when no input entry carried a time. |
+| `file` | string, optional | The records file the round changed, as a path string. A merged ledger may omit it when unknown. |
+| `line` | integer | One-based line number of the record in the records file at the time of the round. |
+| `key` | object | Key field names mapped to their JSON values in the order the run used (default `{"id":...}`). |
+| `changes` | array | The fields changed by this entry; may be empty in a hand-written entry, in which case there is nothing to undo. |
+
+Each element of `changes` contains:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `field` | string | Field name that changed. |
+| `before` | JSON token or `null` | The value the field held before the round. Absent before an addition, written as `null` with `added:true`. |
+| `after` | JSON token or `null` | The value the round wrote. A removal is written as the marker string `"!"` with `gone:true`; an addition is the new value. |
+| `added` | boolean | True when the field was absent before the round. |
+| `gone` | boolean | True when the round removed the field. Legacy entries that predate `gone` are read as removed when `after` is the marker `"!"`; this build writes `gone` explicitly. |
+
+Blank lines are skipped. An unreadable or structurally incomplete line is counted as refused by
+`ledger` / `ledger-entries` rather than treated as a change. Fields named `field`, `before`,
+`after`, `added` and `gone` are the stable members; unknown members are ignored.
+
+Reading rounds (`repair --revert`, `--replay`, `ledger --merge`, `ledger --files`,
+`ledger-entries`) sorts input ledgers by their earliest `at` (ties keep input order), then walks
+entries oldest round first. All ledgers in one walk must use the same key field names. A bounded
+reader can stop early and reports how many entries were read, how many were shown and whether it
+stopped; a refused line is reported with its file and line.
+
+Merging folds entries by `(file, key)`: the oldest entry supplies `before` and `added`, the newest
+supplies `after` and `gone`, and a record changed by more than one round appears once (the folded
+count reports how many records were changed again). The merged line keeps `at` only when known,
+`file` only when known, then writes `line`, `key` and `changes`. A merge with no records to write
+is an error rather than an empty ledger. An existing merge destination is refused unless `--force`
+is given. `ledger-entries` emits one row per change (round, ledger line, key, file, field and both
+values) plus a closing count record; its `--field` and `--record` filters and `--limit N`
+(`0` means all) narrow the list, and it exits 1 when the filters leave nothing.
+
+`tests/formats/ledger.jsonl` shows an ordinary value change, an addition, and a removal:
+
+```json
+{"at":1700000000123,"file":"/data/corpus/records.jsonl","line":1,"key":{"id":1},"changes":[{"field":"answer","before":"A","after":"B","added":false,"gone":false},{"field":"note","before":null,"after":"checked","added":true,"gone":false}]}
+{"at":1700000001456,"file":"/data/corpus/records.jsonl","line":2,"key":{"id":2},"changes":[{"field":"obsolete","before":"old","after":"!","added":false,"gone":true}]}
+```
+
+`tests/formats/ledger-round2.jsonl` is a second round changing the same record's `answer` again:
+
+```json
+{"at":1700000005000,"file":"/data/corpus/records.jsonl","line":1,"key":{"id":1},"changes":[{"field":"answer","before":"B","after":"C","added":false,"gone":false}]}
+```
+
+Merged oldest-to-newest, those two ledgers produce two records and three changes, with the first
+record's `answer` folded from `"A"` to `"C"` and the addition and removal kept:
+
+```json
+{"at":1700000000123,"file":"/data/corpus/records.jsonl","line":1,"key":{"id":1},"changes":[{"field":"answer","before":"A","after":"C","added":false,"gone":false},{"field":"note","before":null,"after":"checked","added":true,"gone":false}]}
+{"at":1700000001456,"file":"/data/corpus/records.jsonl","line":2,"key":{"id":2},"changes":[{"field":"obsolete","before":"old","after":"!","added":false,"gone":true}]}
+```
+
+## Reports
+
+Both repair and workspace audit can write a report pair: a Markdown file for people and a JSON
+file for programs. `--report OUT` picks the names: `OUT` ending in `.json` names the JSON half and
+its sibling `.md` is the Markdown half; `OUT` ending in `.md` names the Markdown half and its
+sibling `.json` is the JSON half; any other `OUT` is treated as a base name with `.md` and `.json`
+added. A report name that would overwrite a file the command reads or writes is refused. The
+Markdown half is written first, then the JSON half. A preview (`--dry-run`) or check (`--verify` or
+`--files`) report never claims a completed repair; its rows use the status of what was found or
+checked.
+
+The JSON report has these top-level members:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `kind` | string | Always `verilume.report`. |
+| `version` | integer | `1`. |
+| `tool` | string | Program name that wrote the report (`verilume`). |
+| `tool_version` | string | Program version, for example `0.27.0`. |
+| `generated` | integer | Unix seconds when the report was made. |
+| `generated_at` | string | The same instant formatted as RFC 3339 UTC (`2025-12-24T22:20:00Z`). |
+| `summary` | object | Counts `{ok, findings, refused, cancelled}`, all integers. |
+| `rows` | array | One row object per file or item, in report order. |
+| `notices` | array of strings | Free-form additions such as `run: repair` or the checked formats. |
+
+A row has required members `path`, `status` and `reason`. `status` is one of `ok`, `findings`,
+`refused` or `cancelled`. Optional members are omitted when not applicable: `inputs` (array of
+input file names), `changed`, `already`, `not_taken` (non-negative integers) and `verified`
+(boolean). `refused` and `cancelled` rows carry no counts or verification result.
+
+| Status | Meaning |
+| --- | --- |
+| `ok` | The item was handled or checked and met the run's expectation. |
+| `findings` | The item was read and differs from what was expected, or holds format findings; the run did not complete it. |
+| `refused` | The item could not be handled because a rule refused it or its input could not be read. |
+| `cancelled` | The run stopped before reaching the item. |
+
+For `workspace audit`, audit statuses map onto report statuses as follows: audit `ok` to `ok`;
+audit `findings` and `changed` to `findings`; audit `missing` and `unreadable` to `refused`; audit
+`skipped` and `skipped_binary` to `cancelled`. A run that was cancelled or did not open its input
+adds a `cancelled` row. Notices include the scope, the workspace root and the checked formats
+(`csv, tsv, psv, json, jsonl, ndjson`).
+
+### Report JSON
+
+`tests/formats/report.json` is the fixture for this shape:
+
+```json
+{
+  "generated": 1766614800,
+  "generated_at": "2025-12-24T22:20:00Z",
+  "kind": "verilume.report",
+  "notices": [
+    "run: repair",
+    "key fields: id"
+  ],
+  "rows": [
+    {
+      "already": 1,
+      "changed": 2,
+      "inputs": [
+        "patch.jsonl"
+      ],
+      "not_taken": 0,
+      "path": "done.log",
+      "reason": "repaired 2 records; 1 already agreed",
+      "status": "ok",
+      "verified": true
+    },
+    {
+      "already": 0,
+      "changed": 0,
+      "inputs": [
+        "patch.jsonl"
+      ],
+      "not_taken": 1,
+      "path": "drift.log",
+      "reason": "the file does not hold 1 corrections: id=7 answer",
+      "status": "findings",
+      "verified": false
+    },
+    {
+      "inputs": [
+        "protected.jsonl"
+      ],
+      "path": "held.log",
+      "reason": "protected field answer",
+      "status": "refused"
+    },
+    {
+      "path": "cut.log",
+      "reason": "stopped before this file",
+      "status": "cancelled"
+    }
+  ],
+  "summary": {
+    "cancelled": 1,
+    "findings": 1,
+    "ok": 1,
+    "refused": 1
+  },
+  "tool": "verilume",
+  "tool_version": "0.27.0",
+  "version": 1
+}
+```
+
+### Report Markdown
+
+`tests/formats/report.md` is the fixture for the Markdown rendering of the same report:
+
+```markdown
+# Verilume report
+
+- tool: verilume 0.27.0
+- generated: 2025-12-24T22:20:00Z
+- summary: 1 ok, 1 findings, 1 refused, 1 cancelled
+
+| status | path | changed | already | not taken | verified | reason | inputs |
+| --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| ok | done.log | 2 | 1 | 0 | yes | repaired 2 records; 1 already agreed | patch.jsonl |
+| findings | drift.log | 0 | 0 | 1 | no | the file does not hold 1 corrections: id=7 answer | patch.jsonl |
+| refused | held.log | — | — | — | — | protected field answer | protected.jsonl |
+| cancelled | cut.log | — | — | — | — | stopped before this file | — |
+
+## Notices
+
+- run: repair
+- key fields: id
+```
+
+The table columns are fixed in the order `status`, `path`, `changed`, `already`, `not taken`,
+`verified`, `reason`, `inputs`. Missing counts and verification render as an em dash (`—`), as
+does an empty `inputs` list. `verified` renders as `yes` or `no`. Cell text escapes `|` and flattens
+line breaks and tabs to spaces so a value cannot break the table. Notices are listed under
+`## Notices` as `- ` bullets; when there are none, the section is omitted. Text values in either
+half pass through the settings redactor per value; when no redactor is available, non-empty text is
+written as `<hidden>`.
+
+## Command JSON and exit codes
+
+Commands that support `--json` write one JSON value (sometimes JSON Lines: one record per line)
+to stdout and keep diagnostics on stderr. An error in JSON mode is written on stdout as
+`{"error":"..."}` and returns exit code 2; in text mode an error is written on stderr as
+`verilume <command>: <message>` and also returns 2. The general convention is:
+
+- `0`: the command completed; for search commands, something matched; for check/diff commands, no
+  findings.
+- `1`: the command completed but found nothing, found findings or differences, or refused to
+  write some or all corrections (per command below).
+- `2`: an error, a refused command, an unreadable input, or a disagreement that stopped a run.
+
+Exit codes are stable; `--json` does not change the code for a given outcome.
+
+### Workspace commands
+
+`workspace index ROOT --out INDEX [--json]` writes a version 2 manifest. Its JSON record has
+`{"index","root","files","bytes","excluded","excluded_by_rule","unreadable","capped"}`: the
+manifest path, workspace root, file and byte counts, excluded counts (total and by `--except`
+rule), unreadable count, and whether the file cap was reached. Errors return 2.
+
+`workspace stats INDEX [--json]` prints
+`{"root","files","bytes","extensions":[{"extension","files","bytes"}]}` and returns 0.
+
+`workspace diff INDEX [--json]` and `workspace refresh INDEX [--json]` share these counts and
+rows:
+
+| Field | Meaning |
+| --- | --- |
+| `command` | `"diff"` or `"refresh"`. |
+| `root` | Workspace root recorded in the manifest. |
+| `added`, `removed`, `changed`, `same` | File counts against the manifest. |
+| `missing`, `unreadable`, `over_limit` | Findings that prevented a normal comparison. |
+| `findings` | Total findings (`missing + unreadable + added + removed + changed + over_limit`). |
+| `capped`, `truncated` | Whether a walk limit or output limit shortened the row list. |
+| `rows` | Change rows `{path, status, from?, to?}`. |
+
+`refresh` adds `index` (the manifest path) and `files` (the number of entries written). A change
+row's `status` is one of `added`, `removed`, `changed`, `same`, `unreadable`, `over_limit` or
+`missing`; `from` and `to` are stamps `{size, mtime, mtime_ns}` or `null`. `diff` does not write
+the manifest. Both return 0 when `findings` is 0, 1 when `findings` is greater than 0, and 2 on an
+error.
+
+`workspace search --json` prints one record per hit, `{"file","line","offset","text"}`, and returns
+0 for at least one hit, 1 for none, 2 on an error.
+
+`workspace audit INDEX [--json]` prints
+`{"command":"workspace audit","root","ok","findings","changed","missing","unreadable","skipped",
+"skipped_binary","over_limit","truncated","cancelled","rows"}`. Each row has `path`, `status`
+(one of `ok`, `findings`, `changed`, `missing`, `unreadable`, `skipped`, `skipped_binary`),
+`findings` (count), `details` (array), and optional `error`, `size`, `mtime_ns`. The command
+returns 0 when no attention is needed (`findings`, `changed`, `missing` and `unreadable` are all
+zero), 1 when any of them is non-zero, and 2 on an error. `--report OUT` writes a report pair in
+addition to stdout.
+
+### Repair and ledger commands
+
+`repair TARGET --patches PATCH... [--json]` (with `-o`, `--in-place`, `--dry-run` or `--verify`)
+prints one JSON object with these members:
+
+| Member | Type | Meaning |
+| --- | --- | --- |
+| `file` | string | Records file repaired or checked. |
+| `key` | array of strings | Key field names in matching order. |
+| `patches` | array | Patch files read. |
+| `revert`, `replay` | boolean | Whether the run undid or replayed from a ledger. |
+| `other_files` | array | Other files the ledger names. |
+| `records` | integer | Records read. |
+| `repaired` | integer | Records changed (or that would change in a dry run). |
+| `already` | integer | Records already holding the requested values. |
+| `untouched` | integer | Records not named by any correction. |
+| `repeated` | integer | Corrections naming the same value again. |
+| `missing`, `ambiguous` | integer | Keys not found or matching more than one record. |
+| `protect`, `write_only` | boolean or list | Protected and write-only options in effect. |
+| `refused`, `protected` | array | Refused corrections and protected fields held back. |
+| `dry_run` | boolean | True when nothing was written. |
+| `verified` | boolean or null | Whether a read-back of the written file matched. |
+| `added_fields`, `removed_fields` | array | `{"field","records"}` counts of fields added or removed. |
+| `ledger` | string or null | Ledger path appended to. |
+| `changes` | array | One `{"line","key","fields":[{"field","before","added","after","removed"}]}` per changed record. |
+
+`missing`, `refused` and `protected` entries include `key`, `patch_line` and `patch`; refused
+entries also include `field` and a `near` hint; protected entries include `field`. `--verify` prints
+`{"file","key","protect","write_only","verify":true,"patches","revert","replay","checked","ok",
+"wrong","drift","absent":[{"key","patch_line","patch","was_there"}]}`. When no disagreement is
+disabled, disagreement records are printed before the error as shown under [Patch files](#patch-files).
+
+For a run over one file, exit code 0 means it completed, 1 means no key matched, `--strict` left a
+correction unwritten, or `--verify` found drift or a missing correction; 2 means an error or a
+refused run. For a run over several files, 2 means a file could not be paired or refused what it
+was handed, 1 means nothing was written or a check found drift, and 0 otherwise.
+
+`ledger LEDGER... [--json]` audits ledgers without touching the records files. Its record has
+`ledger`, `entries`, `records`, `changes`, `key` (array), `file` (first records file or null),
+`there` (whether that file exists), `files` (all records files), `first_at`, `last_at`,
+`from_file_date`, `repeated` (records changed again by a later round), `fields` (array of
+`{"field","changes","added","removed"}`), `refused` and `refused_more`. It returns 1 when no ledger
+holds a record, 0 otherwise, and 2 on an error.
+
+`ledger LEDGER... --merge -o OUT [--force] [--json]` prints a record with `merged` (OUT),
+`records`, `changes`, `folded` (records changed again), `key`, `file`, `there`, `files`, `first_at`,
+`last_at` and `from` (input ledgers). It returns 0 when records were written, 1 when there was
+nothing to write, and 2 on an error or refused destination.
+
+`ledger-entries LEDGER... [--json]` prints change rows `{"round","line","key","file","field",
+"before","after","added","gone"}` and a closing count record; it returns 1 when the filters leave
+nothing and 2 when a ledger cannot be read, disagrees about its key, or holds nothing to undo.
+
+### Other JSON commands
+
+`filter`, `count`, `grep`, `levels` and the other reading commands follow the same error shape and
+exit convention: 0 when something matched, 1 when nothing matched, 2 on an error. Their records
+include `file`, `line`, `offset`, `text` and `context` (where applicable); `count` prints one
+`{"file","count"}` record per file; `stats` prints the detailed statistics object. A command's
+`--json` output is stable in the same additive sense as the files above: existing names, types and
+meanings do not change, and new members may appear.
+
+## MCP interface
+
+`verilume mcp` speaks JSON-RPC 2.0 over stdin/stdout, one JSON object per line. Each response has
+`jsonrpc: "2.0"`, the request `id`, and either `result` or `error`. Notifications (requests without
+an id) get no reply. A line longer than 1 MiB is refused; server messages go to stderr so the
+protocol stream stays clean.
+
+### Protocol versions and handshake
+
+This server supports the modern protocol version `2026-07-28` and the legacy versions
+`2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
+
+- `server/discover` is the modern handshake. Its result carries `supportedVersions` (newest first),
+  `capabilities` (`{"tools":{}}`), `instructions` (including the `verilume_help` tool name),
+  `resultType` `"complete"`, plus `_meta["io.modelcontextprotocol/serverInfo"]` naming the server
+  (`{"name":"verilume","version":"..."}`).
+- `initialize` is the legacy handshake. Its result carries the negotiated `protocolVersion`,
+  `capabilities`, `serverInfo` and `instructions`.
+- `ping` returns `{}`.
+- A modern request must carry the `_meta` object under `params` with both
+  `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`;
+  missing metadata is an invalid-params error.
+  An unsupported version returns JSON-RPC error `-32022` with
+  `data:{"supported":[...],"requested":"..."}`.
+- Every modern response carries `resultType` set to `"complete"` and
+  `_meta["io.modelcontextprotocol/serverInfo"]`.
+
+Errors use JSON-RPC codes `-32700` (parse error), `-32600` (invalid request), `-32601` (unknown
+method) and `-32602` (invalid params).
+
+### Tools
+
+`tools/list` returns `{"tools":[...]}`. Each offered command is exposed as a tool whose name is
+`verilume_<command>`, with `title` (`Verilume ...`), `description`, and an `inputSchema` object of
+type `object` containing the command's named parameters as properties and an `args` property of
+type `array` whose items are strings. A separate `verilume_help` tool takes an optional
+`{"command":{"type":"string"}}` and returns the command's usage text.
+
+Ten commands are not offered over MCP because they change files or spend credits: `replace`,
+`print`, `rename`, `repair`, `ledger`, `case`, `split`, `sqldump`, `ask` and `mcp`. Calling one
+returns a tool result with `isError:true`, no `structuredContent`, and text saying it is "not
+offered here".
+
+The following switches can never be passed through MCP: `--in-place`, `--apply`, `--force`,
+`--bak`, `--revert`, `--replay`, `--merge`, `--merge-patch`, `--all-files` and `--relocate`. The
+server is read-only by default. Output switches `-o`, `--out`, `--output`, `--out-dir`, `--patch`
+and `--patch-dir` write nothing unless `--allow-write` is given, and then only a new file under one
+of the allowed roots and not through a symlink. `--root DIR` may be repeated to set the readable
+folders (the working directory if none is given); a path that escapes every root or follows a link
+out of one is refused. `--settings FILE` chooses the privacy settings, `--no-redact` turns
+redaction off, and `--limit N` caps tool output bytes.
+
+`tools/call` returns
+`{"content":[{"type":"text","text":"..."}],"isError":false|true,"structuredContent":{...}}`. A
+command result's structured content is `{"command","argv","exit","bytes","truncated","hidden"}`;
+`isError` is true when the command exits with code 2 or more. The help tool returns
+`structuredContent` `{"command":"..."}` when a command was named or `{"commands":[...]}` when it
+was not. Hidden-tool calls return only text content.
+
+`--print-config` (and the library `mcp::plan`) prints the client setup as JSON:
+
+```json
+{
+  "mcpServers": {
+    "verilume": {
+      "command": "verilume",
+      "args": ["mcp", "--root", "/data/corpus", "--limit", "16384"]
+    }
+  },
+  "verilume": {
+    "roots": ["/data/corpus"],
+    "write": "refused",
+    "redact": "on",
+    "limit": 16384,
+    "tools": ["verilume_filter", "..."],
+    "notOffered": ["replace", "print", "rename", "repair", "ledger", "case", "split", "sqldump", "ask", "mcp"],
+    "note": "..."
+  }
+}
+```
+
+With `--allow-write` the args include `--allow-write` and the descriptor says
+`"write":"new files only"`; when redaction is off it includes `--no-redact` and the descriptor says
+`"redact":"off"`.
+
+`tests/formats/mcp-handshake.jsonl` is a complete modern exchange: `server/discover`, `tools/list`,
+a `tools/call` to `verilume_help` for `workspace`, and a `tools/call` to the hidden
+`verilume_repair`:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"verilume_help","arguments":{"command":"workspace"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"verilume_repair","arguments":{}}}
+```
+
+## Session and configuration compatibility
+
+Settings and sessions are line-oriented `key=value` text. Both readers tolerate a UTF-8 BOM on
+the first line, CRLF line endings, and lines longer than 4 MiB are skipped. Unknown keys are
+ignored, so a newer file stays usable by an older release.
+
+### Settings
+
+The app's state file and an exported settings file start with a header line:
+
+- `# Verilume session state` — the app's state file (`STATE_HEADER`).
+- `# Verilume settings` — an exported settings file (`SETTINGS_HEADER`).
+
+Older releases wrote `# BigText session state` and `# BigText settings`; both remain readable.
+A file with one of these headers, or one with `saved=` lines, is accepted by
+`saved_searches(path)`; anything else (a log, table or binary file) is rejected as
+`InvalidData` so a wrong path is not mistaken for a settings file with no saved searches.
+
+Saved searches are `saved=name|flags|invert|column|pattern` lines, where `flags` is a string of
+`r` (regex), `c` (case sensitive), `w` (whole word) and `d` (dot matches all); `invert` is `1` for
+inverted matching and `0` otherwise; `column` is a zero-based table column or empty; and `pattern`
+is the query text (the fifth field, so it may itself contain `|`). The compat fixture
+`tests/compat/settings/v0.4.0.txt` starts with the legacy `# BigText settings` header and contains
+saved searches `Timeouts / refused`, `Not healthcheck` (inverted, column 2) and `Ошибки входа`.
+The compatibility tests live under `tests/compat/` and are guarded by
+`cargo test --bin verilume compat_tests`.
+
+### Sessions
+
+A session file starts with `# Verilume session`, or the legacy `# BigText session`, followed by
+one directive per line:
+
+| Line | Meaning |
+| --- | --- |
+| `tab=...` | One open tab and its file (fields include the file path). |
+| `note=...` | A note attached to a tab. |
+| `pinned=INDEX` | The tab at `INDEX` is pinned. |
+| `filter=INDEX|LEVELS|INVERT|FLAGS|PATTERN` | The tab's saved filter. |
+| `filterterm=INDEX|NEGATED|FLAGS|PATTERN` | A Narrow condition added to the filter. |
+| `fileopt=...` | Encoding, view and table layout chosen for a file. |
+| `mark=...` | A highlight or mark definition. |
+| `folder=PATH` | The side bar's folder. |
+| `folder_open=0|1` | Whether the side bar was visible. |
+| `folder_expand=PATH` | A folder expanded in the side bar. |
+| `folder_sort=ID` | The side bar ordering. |
+| `folder_desc=1` | Descending side bar order. |
+| `active=INDEX` | Index of the active tab. |
+
+Lines whose key is not in the table are ignored. `tests/compat/session/v0.4.0.txt` is a legacy
+`# BigText session` fixture with tabs, filters, file options, marks and an `active=` line. A
+project/session file opened by the app is still detected by either header when the first line is
+exactly the header (a trailing CR is accepted).
+
+## Fixtures and guards
+
+`tests/formats/` holds byte-for-byte contract fixtures for everything above, with `.gitattributes`
+turning off line-ending conversion so the files stay as shown:
+
+| Fixture | Format |
+| --- | --- |
+| `manifest-v1.workspace.jsonl` | Version 1 workspace manifest (no `mtime_ns`). |
+| `manifest-v2.workspace.jsonl` | Version 2 workspace manifest (with `mtime_ns`). |
+| `patch.jsonl` | Ordinary patch with duplicate keys merged field-wise. |
+| `patch-conflict.jsonl` | Two patch lines disagreeing about one field. |
+| `patch-composite.jsonl` | Patch keyed by two fields (`src`, `id`). |
+| `merge-patch.jsonl` | Merge patch using `null` to remove a field. |
+| `ledger.jsonl` | First append-only repair round. |
+| `ledger-round2.jsonl` | Second round changing the same records file. |
+| `report.json` | Shared report in JSON. |
+| `report.md` | The same report in Markdown. |
+| `mcp-handshake.jsonl` | Modern MCP discover, tools/list, help and hidden-tool refusal. |
+
+The compatibility fixtures under `tests/compat/` cover older settings, sessions, recovery and
+state files. Run the format guard with:
+
+```
+cargo test --test format_spec
+```
+
+`tests/formats/README.md` lists the same fixtures from the test directory. The format guard checks
+that this document names each fixture and every contract member, that the library reads the
+fixtures and produces the same reports, that the command entry points print the documented JSON
+members and exit codes, that the MCP fixture walks the modern handshake, and that legacy settings
+and session headers still load.

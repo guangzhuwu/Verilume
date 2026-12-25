@@ -1,0 +1,1089 @@
+//! The format contract: every public file shape documented in FORMATS.md is read here from the
+//! fixtures under tests/formats/ or produced by the command and library entry points. A change to
+//! a field name, a version gate, an exit code or a report row fails this test beside the fixture
+//! that shows the shape to a reader.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use verilume::ai::privacy::Privacy;
+use verilume::headless;
+use verilume::mcp;
+use verilume::repair::{self, Refusal, Value as PatchValue, Watch};
+use verilume::report::{self, Report, Row, Status};
+use verilume::settings_file;
+use verilume::workspace::{AuditStatus, Manifest};
+
+const FORMATS: &str = include_str!("../FORMATS.md");
+const MANIFEST_V1: &str = include_str!("formats/manifest-v1.workspace.jsonl");
+const MANIFEST_V2: &str = include_str!("formats/manifest-v2.workspace.jsonl");
+const PATCH: &str = include_str!("formats/patch.jsonl");
+const PATCH_CONFLICT: &str = include_str!("formats/patch-conflict.jsonl");
+const PATCH_COMPOSITE: &str = include_str!("formats/patch-composite.jsonl");
+const MERGE_PATCH: &str = include_str!("formats/merge-patch.jsonl");
+const LEDGER: &str = include_str!("formats/ledger.jsonl");
+const LEDGER_ROUND2: &str = include_str!("formats/ledger-round2.jsonl");
+const REPORT_JSON: &str = include_str!("formats/report.json");
+const REPORT_MD: &str = include_str!("formats/report.md");
+const MCP_HANDSHAKE: &str = include_str!("formats/mcp-handshake.jsonl");
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn put(dir: &Path, name: &str, bytes: impl AsRef<[u8]>) -> String {
+    let path = dir.join(name);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(&path, bytes).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+fn run(args: &[&str]) -> (i32, String, String) {
+    let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = headless::run(&args, &mut out, &mut err);
+    (
+        code,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn one_json(out: &str) -> Value {
+    serde_json::from_str(out.trim()).unwrap_or_else(|e| panic!("not one JSON record: {e}: {out:?}"))
+}
+
+#[test]
+fn manifest_versions_one_and_two_read_from_the_fixtures() {
+    let d = tempfile::tempdir().unwrap();
+    let v1 = PathBuf::from(put(d.path(), "v1.jsonl", MANIFEST_V1));
+    let mut m = Manifest::open(&v1).unwrap();
+    assert_eq!(m.header().format, "verilume-workspace");
+    assert_eq!(m.header().version, 1);
+    assert_eq!(m.header().root, "/data/corpus");
+    assert_eq!(m.header().created, Some(1700000000));
+    assert_eq!(m.root(), PathBuf::from("/data/corpus"));
+    let first = m.next_entry().unwrap().unwrap();
+    assert_eq!(first.path, "README.md");
+    assert_eq!(
+        (first.size, first.mtime, first.mtime_ns),
+        (128, Some(1700000100), None)
+    );
+    let second = m.next_entry().unwrap().unwrap();
+    assert_eq!(second.path, "data/clean.jsonl");
+    assert_eq!((second.size, second.mtime), (64, Some(1700000200)));
+    assert!(m.next_entry().unwrap().is_none());
+
+    let v2 = PathBuf::from(put(d.path(), "v2.jsonl", MANIFEST_V2));
+    let mut m = Manifest::open(&v2).unwrap();
+    assert_eq!(m.header().version, 2);
+    let first = m.next_entry().unwrap().unwrap();
+    assert_eq!(
+        first.mtime_ns,
+        Some(1700000100123456789),
+        "version 2 keeps the sub-second stamp"
+    );
+
+    let future = put(
+        d.path(),
+        "v3.jsonl",
+        "{\"format\":\"verilume-workspace\",\"version\":3,\"root\":\"/data/corpus\"}\n",
+    );
+    let err = match Manifest::open(Path::new(&future)) {
+        Ok(_) => panic!("a version 3 manifest must be refused"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("version 3 is not supported"), "{err}");
+    let other = put(
+        d.path(),
+        "other.jsonl",
+        "{\"format\":\"someone-else\",\"version\":2,\"root\":\"/data/corpus\"}\n",
+    );
+    let err = match Manifest::open(Path::new(&other)) {
+        Ok(_) => panic!("another format must be refused"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("not a workspace manifest"), "{err}");
+}
+
+#[test]
+fn patch_fixtures_merge_by_key_and_refuse_disagreement() {
+    let d = tempfile::tempdir().unwrap();
+    let patch = PathBuf::from(put(d.path(), "patch.jsonl", PATCH));
+    let key = vec!["id".to_string()];
+    let fixes = repair::load(&patch, &key).unwrap();
+    assert_eq!(fixes.len(), 2, "two keys, one of them stated twice");
+    let one = &fixes[0];
+    assert_eq!(one.key, vec!["n1"]);
+    assert_eq!(one.key_json, r#"{"id":1}"#);
+    assert_eq!(
+        one.fields,
+        vec![
+            ("answer".to_string(), PatchValue::Set(b"\"B\"".to_vec())),
+            (
+                "explanation".to_string(),
+                PatchValue::Set(b"\"because B\"".to_vec())
+            ),
+        ]
+    );
+    assert_eq!(fixes[1].key, vec!["n2"]);
+    assert_eq!(
+        fixes[1].fields,
+        vec![("answer".to_string(), PatchValue::Set(b"\"C\"".to_vec()))]
+    );
+
+    let conflict = PathBuf::from(put(d.path(), "conflict.jsonl", PATCH_CONFLICT));
+    match repair::load(&conflict, &key).unwrap_err() {
+        Refusal::Disagree(v) => {
+            assert_eq!(v.len(), 1, "one unsettled field is one disagreement");
+            assert_eq!(v[0].key_json, r#"{"id":1}"#);
+            assert_eq!(v[0].field, "answer");
+            assert_eq!(v[0].sides.len(), 2);
+            assert_eq!(v[0].sides[0].value, "\"B\"");
+            assert_eq!(v[0].sides[1].value, "\"C\"");
+        }
+        other => panic!("expected a disagreement, got {other:?}"),
+    }
+
+    let composite = PathBuf::from(put(d.path(), "composite.jsonl", PATCH_COMPOSITE));
+    let fixes = repair::load(&composite, &["src".into(), "id".into()]).unwrap();
+    assert_eq!(fixes[0].key, vec!["salpha", "n7"]);
+    assert_eq!(fixes[0].key_json, r#"{"src":"alpha","id":7}"#);
+    assert_eq!(
+        fixes[0].fields,
+        vec![("note".to_string(), PatchValue::Set(b"\"fixed\"".to_vec()))]
+    );
+
+    let merge = PathBuf::from(put(d.path(), "merge.jsonl", MERGE_PATCH));
+    let plain = repair::load(&merge, &key).unwrap();
+    assert_eq!(
+        plain[0].fields[1],
+        ("obsolete".to_string(), PatchValue::Set(b"null".to_vec())),
+        "an ordinary patch writes the null as a value"
+    );
+    let removed = repair::load_removals(&merge, &key).unwrap();
+    assert_eq!(
+        removed[0].fields,
+        vec![
+            ("answer".to_string(), PatchValue::Set(b"\"B\"".to_vec())),
+            ("obsolete".to_string(), PatchValue::Remove),
+        ],
+        "a merge patch reads null as a removal"
+    );
+}
+
+#[test]
+fn ledger_fixtures_walk_rounds_and_merge_oldest_to_newest() {
+    let d = tempfile::tempdir().unwrap();
+    let one = PathBuf::from(put(d.path(), "ledger.jsonl", LEDGER));
+    let two = PathBuf::from(put(d.path(), "ledger-round2.jsonl", LEDGER_ROUND2));
+    let watch = Watch {
+        progress: None,
+        cancel: None,
+    };
+    let mut seen = Vec::new();
+    let walked = repair::for_each_entry(&[one.clone(), two.clone()], &watch, |e| {
+        seen.push(e.clone());
+        true
+    })
+    .unwrap();
+    assert_eq!(
+        (walked.entries, walked.shown, walked.stopped),
+        (3, 3, false)
+    );
+    assert!(walked.refused.is_empty(), "{:?}", walked.refused);
+    assert_eq!(walked.key, vec!["id"]);
+    assert_eq!(
+        walked.files,
+        vec![PathBuf::from("/data/corpus/records.jsonl")]
+    );
+    assert_eq!(
+        (walked.first_at, walked.last_at),
+        (Some(1700000000123), Some(1700000005000))
+    );
+    assert_eq!(
+        seen.iter().map(|e| (e.round, e.line)).collect::<Vec<_>>(),
+        vec![(0, 1), (0, 2), (1, 1)],
+        "rounds are ordered by their earliest entry"
+    );
+    let first = &seen[0];
+    assert_eq!(first.key, r#"{"id":1}"#);
+    assert_eq!(
+        first.file,
+        Some(PathBuf::from("/data/corpus/records.jsonl"))
+    );
+    assert_eq!(
+        first.changes[0],
+        repair::LedgerChange {
+            field: "answer".into(),
+            before: Some("\"A\"".into()),
+            after: Some("\"B\"".into()),
+            added: false,
+            gone: false,
+        }
+    );
+    assert_eq!(
+        first.changes[1],
+        repair::LedgerChange {
+            field: "note".into(),
+            before: Some("null".into()),
+            after: Some("\"checked\"".into()),
+            added: true,
+            gone: false,
+        }
+    );
+    let removed = &seen[1].changes[0];
+    assert!(removed.gone && !removed.added);
+    assert_eq!(removed.after.as_deref(), Some("\"!\""));
+    assert_eq!(removed.before.as_deref(), Some("\"old\""));
+
+    // A bounded reader keeps only what it was shown and says that it stopped early.
+    let mut shown = 0;
+    let cut = repair::for_each_entry(&[one.clone(), two.clone()], &watch, |_| {
+        shown += 1;
+        shown < 1
+    })
+    .unwrap();
+    assert_eq!((cut.entries, cut.shown, cut.stopped), (3, 1, true));
+
+    let out = d.path().join("merged.jsonl");
+    let merged = repair::merge_ledgers(&[one.clone(), two.clone()], &out, false).unwrap();
+    assert_eq!((merged.records, merged.changes, merged.folded), (2, 3, 1));
+    assert_eq!(merged.key, vec!["id"]);
+    assert_eq!(
+        merged.target,
+        Some(PathBuf::from("/data/corpus/records.jsonl"))
+    );
+    assert_eq!(
+        merged.files,
+        vec![PathBuf::from("/data/corpus/records.jsonl")]
+    );
+    assert_eq!(merged.from, vec![one.clone(), two.clone()]);
+    assert_eq!(
+        (merged.first_at, merged.last_at),
+        (Some(1700000000123), Some(1700000005000))
+    );
+    let text = fs::read_to_string(&out).unwrap();
+    let expected = concat!(
+        "{\"at\":1700000000123,\"file\":\"/data/corpus/records.jsonl\",\"line\":1,",
+        "\"key\":{\"id\":1},\"changes\":[",
+        "{\"field\":\"answer\",\"before\":\"A\",\"after\":\"C\",\"added\":false,\"gone\":false},",
+        "{\"field\":\"note\",\"before\":null,\"after\":\"checked\",",
+        "\"added\":true,\"gone\":false}]}\n",
+        "{\"at\":1700000001456,\"file\":\"/data/corpus/records.jsonl\",\"line\":2,",
+        "\"key\":{\"id\":2},\"changes\":[",
+        "{\"field\":\"obsolete\",\"before\":\"old\",\"after\":\"!\",",
+        "\"added\":false,\"gone\":true}]}\n",
+    );
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn report_model_matches_both_fixtures() {
+    let mut r = Report::new("verilume", "0.27.0", 1_766_614_800);
+    r.notice("run: repair");
+    r.notice("key fields: id");
+    r.push(
+        Row::new(
+            "done.log",
+            Status::Ok,
+            "repaired 2 records; 1 already agreed",
+        )
+        .with_inputs(vec!["patch.jsonl".into()])
+        .with_counts(2, 1, 0)
+        .with_verified(true),
+    );
+    r.push(
+        Row::new(
+            "drift.log",
+            Status::Findings,
+            "the file does not hold 1 corrections: id=7 answer",
+        )
+        .with_inputs(vec!["patch.jsonl".into()])
+        .with_counts(0, 0, 1)
+        .with_verified(false),
+    );
+    r.push(
+        Row::new("held.log", Status::Refused, "protected field answer")
+            .with_inputs(vec!["protected.jsonl".into()]),
+    );
+    r.push(Row::new(
+        "cut.log",
+        Status::Cancelled,
+        "stopped before this file",
+    ));
+    assert_eq!(r.summary.ok, 1);
+    assert_eq!(r.summary.findings, 1);
+    assert_eq!(r.summary.refused, 1);
+    assert_eq!(r.summary.cancelled, 1);
+    assert_eq!(r.summary.total(), 4);
+    let fixture: Value = serde_json::from_str(REPORT_JSON).unwrap();
+    assert_eq!(r.json(), fixture);
+    assert_eq!(r.markdown(), REPORT_MD);
+    assert_eq!(report::KIND, "verilume.report");
+    assert_eq!(report::VERSION, 1);
+    let (md, json_path) = report::pair_paths(Path::new("/tmp/example.json"));
+    assert_eq!(md, Path::new("/tmp/example.md"));
+    assert_eq!(json_path, Path::new("/tmp/example.json"));
+    let (md, json_path) = report::pair_paths(Path::new("/tmp/audit"));
+    assert_eq!(md, Path::new("/tmp/audit.md"));
+    assert_eq!(json_path, Path::new("/tmp/audit.json"));
+    let _ = Status::Ok.word();
+}
+
+#[test]
+fn workspace_commands_print_the_documented_json_and_exit_codes() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("corpus");
+    fs::create_dir_all(root.join("sub")).unwrap();
+    fs::write(root.join("good.csv"), b"a,b\n1,2\n").unwrap();
+    fs::write(root.join("bad.csv"), b"a,b\n1,\"2\"x\n").unwrap();
+    fs::write(root.join("sub/ok.jsonl"), b"{\"a\":1}\n").unwrap();
+    fs::write(root.join("gone.csv"), b"a,b\n1,2\n").unwrap();
+    let index = d.path().join("corpus.jsonl");
+    let (root_s, index_s) = (root.to_str().unwrap(), index.to_str().unwrap());
+
+    let (code, out, err) = run(&["workspace", "index", root_s, "--out", index_s, "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let got = one_json(&out);
+    for key in [
+        "index",
+        "root",
+        "files",
+        "bytes",
+        "excluded",
+        "excluded_by_rule",
+        "unreadable",
+        "capped",
+    ] {
+        assert!(got.get(key).is_some(), "no {key} in {got}");
+    }
+    assert_eq!(got["index"], index_s);
+    assert_eq!(got["files"], 4);
+    assert_eq!(got["excluded"], 0);
+    assert_eq!(got["capped"], false);
+
+    // The file on disk is the version 2 header followed by one entry per file in walk order.
+    let lines: Vec<Value> = fs::read_to_string(&index)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 5);
+    assert_eq!(lines[0]["format"], "verilume-workspace");
+    assert_eq!(lines[0]["version"], 2);
+    assert_eq!(lines[0]["root"], got["root"]);
+    let paths: Vec<&str> = lines[1..]
+        .iter()
+        .map(|e| e["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        vec!["bad.csv", "gone.csv", "good.csv", "sub/ok.jsonl"]
+    );
+    assert!(lines[1..].iter().all(|e| e.get("size").is_some()));
+
+    let (code, out, err) = run(&["workspace", "stats", index_s, "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let stats = one_json(&out);
+    assert_eq!(stats["root"], got["root"]);
+    assert_eq!(stats["files"], 4);
+    assert!(stats["extensions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["extension"] == "csv" && e["files"] == 3));
+
+    // A removed file shows up in diff without writing, and diff exits 1 for a finding.
+    fs::remove_file(root.join("gone.csv")).unwrap();
+    let before = fs::read(&index).unwrap();
+    let (code, out, err) = run(&["workspace", "diff", index_s, "--json"]);
+    assert_eq!(code, 1, "{err}");
+    let diff = one_json(&out);
+    for key in [
+        "command",
+        "root",
+        "added",
+        "removed",
+        "changed",
+        "same",
+        "missing",
+        "unreadable",
+        "over_limit",
+        "findings",
+        "capped",
+        "truncated",
+        "rows",
+    ] {
+        assert!(diff.get(key).is_some(), "no {key} in {diff}");
+    }
+    assert_eq!(diff["command"], "diff");
+    assert_eq!(
+        (diff["missing"].as_u64(), diff["same"].as_u64()),
+        (Some(1), Some(3))
+    );
+    assert_eq!(diff["findings"], 1);
+    assert!(diff["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["path"] == "gone.csv" && r["status"] == "missing" && r["to"].is_null()));
+    assert_eq!(fs::read(&index).unwrap(), before, "diff is read-only");
+
+    fs::write(root.join("good.csv"), b"a,b\n1,22\n").unwrap();
+    fs::write(root.join("new.txt"), b"three\n").unwrap();
+    let (code, out, err) = run(&["workspace", "refresh", index_s, "--json"]);
+    assert_eq!(code, 1, "{err}");
+    let refreshed = one_json(&out);
+    assert_eq!(refreshed["command"], "refresh");
+    assert_eq!(refreshed["index"], index_s);
+    assert_eq!(
+        (
+            refreshed["added"].as_u64(),
+            refreshed["removed"].as_u64(),
+            refreshed["changed"].as_u64(),
+            refreshed["same"].as_u64(),
+            refreshed["files"].as_u64(),
+            refreshed["findings"].as_u64(),
+        ),
+        (Some(1), Some(1), Some(1), Some(2), Some(4), Some(3))
+    );
+    let row = |path: &str| {
+        refreshed["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["path"] == path)
+            .unwrap_or_else(|| panic!("no row for {path}: {refreshed}"))
+    };
+    assert_eq!(row("new.txt")["status"], "added");
+    assert!(row("new.txt")["from"].is_null());
+    assert_eq!(row("gone.csv")["status"], "removed");
+    assert!(row("gone.csv")["to"].is_null());
+    assert_eq!(row("good.csv")["status"], "changed");
+
+    let (code, out, err) = run(&["workspace", "diff", index_s, "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["findings"], 0);
+
+    let (code, out, err) = run(&["workspace", "audit", index_s, "--json"]);
+    assert_eq!(code, 1, "{err}");
+    let audit = one_json(&out);
+    for key in [
+        "command",
+        "root",
+        "ok",
+        "findings",
+        "changed",
+        "missing",
+        "unreadable",
+        "skipped",
+        "skipped_binary",
+        "over_limit",
+        "truncated",
+        "cancelled",
+        "rows",
+    ] {
+        assert!(audit.get(key).is_some(), "no {key} in {audit}");
+    }
+    assert_eq!(audit["command"], "workspace audit");
+    assert_eq!(audit["findings"], 1);
+    assert_eq!(audit["ok"], 3);
+    let rows = audit["rows"].as_array().unwrap();
+    let bad = rows.iter().find(|r| r["path"] == "bad.csv").unwrap();
+    assert_eq!(bad["status"], AuditStatus::Findings.word());
+    assert!(bad["findings"].as_u64().unwrap() > 0);
+    assert!(bad.get("error").is_none());
+    assert!(bad.get("size").is_some() && bad.get("mtime_ns").is_some());
+    for key in ["path", "status", "findings", "details"] {
+        assert!(rows.iter().all(|r| r.get(key).is_some()), "row lacks {key}");
+    }
+
+    let report_md = d.path().join("audit.md");
+    let (code, _, err) = run(&[
+        "workspace",
+        "audit",
+        index_s,
+        "--report",
+        report_md.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1, "{err}");
+    let md = fs::read_to_string(&report_md).unwrap();
+    assert!(md.starts_with("# Verilume report\n"), "{md}");
+    assert!(md.contains("| findings |"), "{md}");
+    let rec = read_json(&d.path().join("audit.json"));
+    assert_eq!(rec["kind"], report::KIND);
+    assert_eq!(rec["version"], report::VERSION);
+    assert_eq!(rec["summary"]["findings"], 1);
+    assert!(rec["notices"].to_string().contains("scope: workspace"));
+
+    let missing = d.path().join("missing.jsonl");
+    let (code, out, err) = run(&["workspace", "audit", missing.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 2, "{err}");
+    let failure = one_json(&out);
+    assert!(failure["error"]
+        .as_str()
+        .unwrap()
+        .contains("workspace audit"));
+    let (code, out, err) = run(&["workspace", "audit", missing.to_str().unwrap()]);
+    assert_eq!(code, 2);
+    assert_eq!(out, "");
+    assert!(err.contains("workspace audit"), "{err}");
+}
+
+#[test]
+fn repair_and_ledger_commands_keep_their_json_fields_and_append_rounds() {
+    let d = tempfile::tempdir().unwrap();
+    let rec = put(
+        d.path(),
+        "records.jsonl",
+        "{\"id\":1,\"answer\":\"A\",\"note\":\"old\"}\n{\"id\":2,\"answer\":\"C\"}\n",
+    );
+    let patch = put(d.path(), "patch.jsonl", PATCH);
+    let report_md = d.path().join("repair.md");
+    let ledger = d.path().join("ledger.jsonl");
+    let (code, out, err) = run(&["repair", &rec, "--patches", &patch, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let dry = one_json(&out);
+    assert_eq!(
+        (dry["repaired"].as_u64(), dry["already"].as_u64()),
+        (Some(1), Some(1))
+    );
+    assert_eq!(dry["dry_run"], true);
+    assert!(fs::read_to_string(&rec)
+        .unwrap()
+        .contains("\"answer\":\"A\""));
+
+    let (code, out, err) = run(&[
+        "repair",
+        &rec,
+        "--patches",
+        &patch,
+        "--in-place",
+        "--ledger",
+        ledger.to_str().unwrap(),
+        "--report",
+        report_md.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let applied = one_json(&out);
+    for key in [
+        "file",
+        "key",
+        "patches",
+        "revert",
+        "replay",
+        "other_files",
+        "records",
+        "repaired",
+        "already",
+        "untouched",
+        "repeated",
+        "missing",
+        "ambiguous",
+        "protect",
+        "write_only",
+        "refused",
+        "protected",
+        "dry_run",
+        "verified",
+        "added_fields",
+        "removed_fields",
+        "ledger",
+        "changes",
+    ] {
+        assert!(applied.get(key).is_some(), "no {key} in {applied}");
+    }
+    assert_eq!(
+        (
+            applied["records"].as_u64(),
+            applied["repaired"].as_u64(),
+            applied["already"].as_u64(),
+            applied["verified"].as_bool(),
+        ),
+        (Some(2), Some(1), Some(1), Some(true))
+    );
+    assert_eq!(
+        applied["added_fields"],
+        json!([{ "field": "explanation", "records": 1 }])
+    );
+    assert_eq!(applied["removed_fields"], json!([]));
+    let changes = applied["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0]["line"], 1);
+    assert_eq!(changes[0]["key"], json!({ "id": 1 }));
+    let field = |name: &str| {
+        changes[0]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["field"] == name)
+            .unwrap_or_else(|| panic!("no field {name}: {}", changes[0]))
+    };
+    assert_eq!(field("answer")["before"], "A");
+    assert_eq!(field("answer")["after"], "B");
+    assert_eq!(field("answer")["added"], false);
+    assert_eq!(field("explanation")["before"], Value::Null);
+    assert_eq!(field("explanation")["after"], "because B");
+    assert_eq!(field("explanation")["added"], true);
+    assert_eq!(
+        fs::read_to_string(&rec).unwrap(),
+        concat!(
+            "{\"id\":1,\"answer\":\"B\",\"note\":\"old\",",
+            "\"explanation\":\"because B\"}\n",
+            "{\"id\":2,\"answer\":\"C\"}\n"
+        )
+    );
+
+    let report = read_json(&d.path().join("repair.json"));
+    assert_eq!(report["kind"], report::KIND);
+    assert_eq!(report["summary"]["ok"], 1);
+    assert_eq!(report["rows"][0]["verified"], true);
+    assert!(report["notices"].to_string().contains("run: repair"));
+    assert!(fs::read_to_string(&report_md)
+        .unwrap()
+        .contains("# Verilume report"));
+
+    // The ledger is append-only: a second round adds a line and leaves the first one standing.
+    let first_line = fs::read_to_string(&ledger).unwrap();
+    assert_eq!(first_line.lines().count(), 1);
+    let entry: Value = one_json(&first_line);
+    for key in ["at", "file", "line", "key", "changes"] {
+        assert!(entry.get(key).is_some(), "no {key} in {entry}");
+    }
+    assert_eq!(entry["file"], rec);
+    assert_eq!(entry["line"], 1);
+    assert_eq!(entry["key"], json!({ "id": 1 }));
+    let answer = entry["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["field"] == "answer")
+        .unwrap();
+    assert_eq!(
+        (
+            answer["before"].as_str(),
+            answer["after"].as_str(),
+            answer["added"].as_bool(),
+            answer["gone"].as_bool(),
+        ),
+        (Some("A"), Some("B"), Some(false), Some(false))
+    );
+    let added = entry["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["field"] == "explanation")
+        .unwrap();
+    assert_eq!(
+        (
+            added["before"].is_null(),
+            added["after"].as_str(),
+            added["added"].as_bool(),
+            added["gone"].as_bool(),
+        ),
+        (true, Some("because B"), Some(true), Some(false))
+    );
+
+    let second_patch = put(d.path(), "patch2.jsonl", "{\"id\":2,\"answer\":\"D\"}\n");
+    let (code, _, err) = run(&[
+        "repair",
+        &rec,
+        "--patches",
+        &second_patch,
+        "--in-place",
+        "--ledger",
+        ledger.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let lines = fs::read_to_string(&ledger).unwrap();
+    assert_eq!(lines.lines().count(), 2);
+    assert!(
+        lines.starts_with(&first_line),
+        "the first round stays byte for byte"
+    );
+    let second: Value = one_json(lines.lines().nth(1).unwrap());
+    assert_eq!(second["key"], json!({ "id": 2 }));
+    assert_eq!(second["changes"][0]["before"], "C");
+    assert_eq!(second["changes"][0]["after"], "D");
+
+    let (code, out, err) = run(&["ledger", ledger.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let audited = one_json(&out);
+    for key in [
+        "ledger",
+        "entries",
+        "records",
+        "changes",
+        "key",
+        "file",
+        "there",
+        "files",
+        "first_at",
+        "last_at",
+        "from_file_date",
+        "repeated",
+        "fields",
+        "refused",
+        "refused_more",
+    ] {
+        assert!(audited.get(key).is_some(), "no {key} in {audited}");
+    }
+    assert_eq!(
+        (
+            audited["entries"].as_u64(),
+            audited["records"].as_u64(),
+            audited["changes"].as_u64(),
+            audited["there"].as_bool(),
+        ),
+        (Some(2), Some(2), Some(3), Some(true))
+    );
+    assert_eq!(audited["key"], json!(["id"]));
+    assert_eq!(audited["file"], rec);
+    assert_eq!(audited["files"], json!([rec]));
+    assert_eq!(audited["refused"], json!([]));
+
+    // Disagreement is a refusal with one record per unsettled field and exit code 2.
+    let conflict = put(d.path(), "conflict.jsonl", PATCH_CONFLICT);
+    let (code, out, err) = run(&[
+        "repair",
+        &rec,
+        "--patches",
+        &conflict,
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 2, "{err}");
+    let records: Vec<Value> = out.lines().map(one_json).collect();
+    let apart = &records[0]["disagree"];
+    assert_eq!(apart["key"], json!({ "id": 1 }));
+    assert_eq!(apart["field"], "answer");
+    assert_eq!(apart["said"].as_array().unwrap().len(), 2);
+    assert_eq!(apart["said"][0]["value"], "\"B\"");
+    assert_eq!(apart["said"][1]["value"], "\"C\"");
+    assert!(records.last().unwrap()["error"]
+        .as_str()
+        .unwrap()
+        .contains("disagree about 1 field of 1 record"));
+
+    // Merging the two fixture rounds from the CLI reports the fold and writes a ledger that reads
+    // back like any other.
+    let l1 = put(d.path(), "l1.jsonl", LEDGER);
+    let l2 = put(d.path(), "l2.jsonl", LEDGER_ROUND2);
+    let merged_path = d.path().join("merged.jsonl");
+    let (code, out, err) = run(&[
+        "ledger",
+        &l1,
+        &l2,
+        "--merge",
+        "-o",
+        merged_path.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let merged = one_json(&out);
+    for key in [
+        "merged", "records", "changes", "folded", "key", "file", "there", "files", "first_at",
+        "last_at", "from",
+    ] {
+        assert!(merged.get(key).is_some(), "no {key} in {merged}");
+    }
+    assert_eq!(
+        (
+            merged["records"].as_u64(),
+            merged["changes"].as_u64(),
+            merged["folded"].as_u64(),
+            merged["there"].as_bool(),
+        ),
+        (Some(2), Some(3), Some(1), Some(false))
+    );
+    assert_eq!(merged["from"], json!([l1, l2]));
+    assert_eq!(
+        (merged["first_at"].as_u64(), merged["last_at"].as_u64()),
+        (Some(1700000000123), Some(1700000005000))
+    );
+}
+
+#[test]
+fn mcp_fixture_walks_discover_tools_help_and_the_hidden_refusal() {
+    let d = tempfile::tempdir().unwrap();
+    let absent = d.path().join("no-settings.txt");
+    let mut server = mcp::Server::new(vec![d.path().to_path_buf()], Some(&absent), false);
+    let replies: Vec<Value> = MCP_HANDSHAKE
+        .lines()
+        .map(|line| {
+            server
+                .message(line)
+                .unwrap_or_else(|| panic!("no reply to {line}"))
+        })
+        .collect();
+    assert_eq!(replies.len(), 4);
+    assert!(replies.iter().all(|r| r["jsonrpc"] == "2.0"));
+
+    let discover = &replies[0]["result"];
+    assert_eq!(discover["resultType"], "complete");
+    assert_eq!(discover["supportedVersions"][0], "2026-07-28");
+    assert!(discover["supportedVersions"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("2025-11-25")));
+    assert!(discover["capabilities"]["tools"].is_object());
+    assert!(discover["instructions"]
+        .as_str()
+        .unwrap()
+        .contains("verilume_help"));
+    assert_eq!(
+        discover["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "verilume"
+    );
+
+    let tools = replies[1]["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    for offered in [
+        "verilume_stats",
+        "verilume_filter",
+        "verilume_csv",
+        "verilume_help",
+    ] {
+        assert!(names.contains(&offered), "missing {offered}: {names:?}");
+    }
+    for hidden in [
+        "verilume_replace",
+        "verilume_repair",
+        "verilume_ledger",
+        "verilume_ask",
+        "verilume_mcp",
+    ] {
+        assert!(!names.contains(&hidden), "{hidden} must not be offered");
+    }
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap();
+        assert!(name.starts_with("verilume_"), "{name}");
+        assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
+        assert!(tool["title"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("Verilume")));
+        assert!(!tool["description"].as_str().unwrap().is_empty());
+    }
+    let stats = tools
+        .iter()
+        .find(|t| t["name"] == "verilume_stats")
+        .unwrap();
+    assert_eq!(stats["inputSchema"]["properties"]["args"]["type"], "array");
+    assert_eq!(
+        stats["inputSchema"]["properties"]["args"]["items"]["type"],
+        "string"
+    );
+    let help = tools.iter().find(|t| t["name"] == "verilume_help").unwrap();
+    assert_eq!(
+        help["inputSchema"]["properties"]["command"]["type"],
+        "string"
+    );
+
+    let helped = &replies[2]["result"];
+    assert_eq!(helped["isError"], false);
+    assert_eq!(
+        helped["structuredContent"],
+        json!({ "command": "workspace" })
+    );
+    assert_eq!(helped["content"][0]["type"], "text");
+    assert!(helped["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("workspace index"));
+    assert_eq!(helped["resultType"], "complete");
+
+    let held = &replies[3]["result"];
+    assert_eq!(held["isError"], true);
+    assert!(held.get("structuredContent").is_none());
+    assert!(held["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("not offered here"));
+
+    let plan = mcp::plan(&[d.path().to_path_buf()], false, &Privacy::default());
+    let server_plan = &plan["mcpServers"]["verilume"];
+    assert!(server_plan["command"]
+        .as_str()
+        .is_some_and(|c| !c.is_empty()));
+    let argv: Vec<&str> = server_plan["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    assert_eq!(argv[0], "mcp");
+    assert!(argv.contains(&"--root"));
+    assert!(argv.contains(&"--limit"));
+    assert!(!argv.contains(&"--allow-write"));
+    let described = &plan["verilume"];
+    assert_eq!(described["write"], "refused");
+    assert_eq!(described["redact"], "on");
+    assert_eq!(described["limit"], 16 * 1024);
+    let not_offered: Vec<&str> = described["notOffered"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_str().unwrap())
+        .collect();
+    for hidden in [
+        "replace", "print", "rename", "repair", "ledger", "case", "split", "sqldump", "ask", "mcp",
+    ] {
+        assert!(not_offered.contains(&hidden), "notOffered lacks {hidden}");
+    }
+    let offered: Vec<String> = described["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            t.as_str()
+                .unwrap()
+                .strip_prefix("verilume_")
+                .unwrap_or("")
+                .to_string()
+        })
+        .collect();
+    for command in headless::commands() {
+        if *command == "help" {
+            continue;
+        }
+        if not_offered.contains(command) {
+            assert!(!offered.iter().any(|o| o == command), "{command} offered");
+        } else {
+            assert!(
+                offered.iter().any(|o| o == command),
+                "{command} not offered"
+            );
+        }
+    }
+}
+
+#[test]
+fn legacy_settings_fixture_is_still_read_and_headers_are_documented() {
+    let path = root().join("tests/compat/settings/v0.4.0.txt");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(
+        text.starts_with("# BigText settings\n"),
+        "{}",
+        &text[..40.min(text.len())]
+    );
+    let saved = settings_file::saved_searches(&path).unwrap();
+    let names: Vec<&str> = saved.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["Timeouts / refused", "Not healthcheck", "Ошибки входа"]
+    );
+    assert!(saved[1].invert);
+    assert_eq!(saved[1].column, Some(2));
+    assert_eq!(settings_file::STATE_HEADER, "# Verilume session state");
+    assert_eq!(settings_file::SETTINGS_HEADER, "# Verilume settings");
+    let session = fs::read_to_string(root().join("tests/compat/session/v0.4.0.txt")).unwrap();
+    assert!(session.starts_with("# BigText session\n"));
+    assert!(session.lines().any(|l| l.starts_with("tab=")));
+    assert!(session.lines().any(|l| l.starts_with("active=")));
+}
+
+#[test]
+fn formats_document_names_every_fixture_and_the_contract_fields() {
+    assert!(FORMATS.contains("# Verilume file formats"), "title missing");
+    for fixture in [
+        "manifest-v1.workspace.jsonl",
+        "manifest-v2.workspace.jsonl",
+        "patch.jsonl",
+        "patch-conflict.jsonl",
+        "patch-composite.jsonl",
+        "merge-patch.jsonl",
+        "ledger.jsonl",
+        "ledger-round2.jsonl",
+        "report.json",
+        "report.md",
+        "mcp-handshake.jsonl",
+    ] {
+        assert!(
+            FORMATS.contains(fixture),
+            "FORMATS.md does not name {fixture}"
+        );
+    }
+    for word in [
+        "verilume-workspace",
+        "`format`",
+        "`version`",
+        "`root`",
+        "`created`",
+        "`path`",
+        "`size`",
+        "`mtime`",
+        "`mtime_ns`",
+        "`--key`",
+        "`--merge-patch`",
+        "`--patches`",
+        "`at`",
+        "`file`",
+        "`line`",
+        "`key`",
+        "`changes`",
+        "`field`",
+        "`before`",
+        "`after`",
+        "`added`",
+        "`gone`",
+        "`verilume.report`",
+        "`tool_version`",
+        "`generated_at`",
+        "`summary`",
+        "`rows`",
+        "`notices`",
+        "`path`",
+        "`status`",
+        "`reason`",
+        "`inputs`",
+        "`changed`",
+        "`already`",
+        "`not_taken`",
+        "`verified`",
+        "`refused`",
+        "`cancelled`",
+        "`server/discover`",
+        "`initialize`",
+        "`tools/list`",
+        "`tools/call`",
+        "`_meta`",
+        "io.modelcontextprotocol/protocolVersion",
+        "io.modelcontextprotocol/clientCapabilities",
+        "io.modelcontextprotocol/serverInfo",
+        "`resultType`",
+        "-32022",
+        "`verilume_help`",
+        "`--allow-write`",
+        "`# Verilume session state`",
+        "`# Verilume session`",
+        "`# BigText session state`",
+        "`# BigText session`",
+        "tests/formats",
+        "tests/compat",
+        "exit code",
+        "Exit codes",
+    ] {
+        assert!(FORMATS.contains(word), "FORMATS.md does not mention {word}");
+    }
+    // Every example file in the directory is documented somewhere.
+    for e in fs::read_dir(root().join("tests/formats")).unwrap() {
+        let name = e.unwrap().file_name().to_string_lossy().into_owned();
+        if name == "README.md" || name == ".gitattributes" {
+            continue;
+        }
+        assert!(
+            FORMATS.contains(&name),
+            "FORMATS.md does not mention {name}"
+        );
+    }
+}

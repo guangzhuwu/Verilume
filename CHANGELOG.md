@@ -10,6 +10,13 @@ Current release notes and downloads live in
 
 ### Added
 
+- **File formats written down**: `FORMATS.md` documents the workspace manifest versions 1 and 2,
+  patch and merge-patch files, the append-only repair ledger, the shared report JSON and Markdown,
+  command `--json` fields and exit codes, the MCP handshake and tool schema, and the settings and
+  session headers that still read older BigText files. Byte-for-byte fixtures under
+  `tests/formats/` and `tests/compat/` are read through the public library, command and MCP entry
+  points by `tests/format_spec.rs`, which also checks the document names every fixture and every
+  contract field.
 - **One report a person reads and a script trusts**: a repair, a repair check, a workspace audit and
   a campaign reconcile now share one answer written two ways, Markdown with a row per file and JSON
   with each path, count, refusal, verification and unprocessed count as its own field rather than

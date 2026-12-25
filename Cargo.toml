@@ -12,7 +12,23 @@ categories = ["text-editors", "gui"]
 license = "MIT"
 default-run = "verilume"
 # Only what `cargo install verilume` needs; the website, test data and CI stay out of the crate.
-include = ["/src/", "/build.rs", "/assets/verilume.ico", "/assets/icon-256.png", "/README.md", "/LICENSE", "/NOTICE", "/CHANGELOG.md", "/tests/compat/", "/tests/columnar/", "/tests/sqlite/", "/tests/ai_eval.rs"]
+include = [
+    "/src/",
+    "/build.rs",
+    "/assets/verilume.ico",
+    "/assets/icon-256.png",
+    "/README.md",
+    "/FORMATS.md",
+    "/LICENSE",
+    "/NOTICE",
+    "/CHANGELOG.md",
+    "/tests/compat/",
+    "/tests/columnar/",
+    "/tests/sqlite/",
+    "/tests/formats/",
+    "/tests/format_spec.rs",
+    "/tests/ai_eval.rs",
+]
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]

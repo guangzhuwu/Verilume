@@ -1,0 +1,57 @@
+{
+  "generated": 1766614800,
+  "generated_at": "2025-12-24T22:20:00Z",
+  "kind": "verilume.report",
+  "notices": [
+    "run: repair",
+    "key fields: id"
+  ],
+  "rows": [
+    {
+      "already": 1,
+      "changed": 2,
+      "inputs": [
+        "patch.jsonl"
+      ],
+      "not_taken": 0,
+      "path": "done.log",
+      "reason": "repaired 2 records; 1 already agreed",
+      "status": "ok",
+      "verified": true
+    },
+    {
+      "already": 0,
+      "changed": 0,
+      "inputs": [
+        "patch.jsonl"
+      ],
+      "not_taken": 1,
+      "path": "drift.log",
+      "reason": "the file does not hold 1 corrections: id=7 answer",
+      "status": "findings",
+      "verified": false
+    },
+    {
+      "inputs": [
+        "protected.jsonl"
+      ],
+      "path": "held.log",
+      "reason": "protected field answer",
+      "status": "refused"
+    },
+    {
+      "path": "cut.log",
+      "reason": "stopped before this file",
+      "status": "cancelled"
+    }
+  ],
+  "summary": {
+    "cancelled": 1,
+    "findings": 1,
+    "ok": 1,
+    "refused": 1
+  },
+  "tool": "verilume",
+  "tool_version": "0.27.0",
+  "version": 1
+}

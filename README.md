@@ -28,6 +28,7 @@ MIT-licensed open source. See
 Verilume's own direction.
 
 **[Website](https://guangzhuwu.github.io/Verilume/) · [All features](FEATURES.md) · [Usage](USAGE.md) ·
+[File formats](FORMATS.md) ·
 [Русский](https://guangzhuwu.github.io/Verilume/ru/) · [O'zbekcha](https://guangzhuwu.github.io/Verilume/uz/) ·
 [中文](https://guangzhuwu.github.io/Verilume/zh/) · [Español](https://guangzhuwu.github.io/Verilume/es/) ·
 [Português](https://guangzhuwu.github.io/Verilume/pt/) · [Deutsch](https://guangzhuwu.github.io/Verilume/de/) ·
@@ -502,6 +503,7 @@ Licensed under the [MIT license](LICENSE). The original BigText copyright notice
 
 - [FEATURES.md](FEATURES.md): every feature in detail, and the known limitations.
 - [USAGE.md](USAGE.md): the command line, `verilume-cli` and keyboard shortcuts.
+- [FORMATS.md](FORMATS.md): manifest, patch, ledger, report, MCP and session file formats.
 - [BENCHMARKS.md](BENCHMARKS.md): how performance is measured and how to repeat it.
 - [CONTRIBUTING.md](CONTRIBUTING.md): building, architecture, tests, the website and releasing.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release.
