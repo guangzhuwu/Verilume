@@ -4915,6 +4915,57 @@ impl SelfTest {
             }),
         );
         s(
+            "Ctrl+Z after Ctrl+S brings back text that was cut and saved away",
+            Box::new(|app, c| {
+                let file = c.file("undo-saved.txt");
+                if c.first() {
+                    let _ = std::fs::write(&file, "one\ntwo\n");
+                    app.open_path(file);
+                    return Step::Wait;
+                }
+                if c.waited() > Duration::from_secs(20) {
+                    return Step::Fail(format!("timed out at mark {}", c.mark));
+                }
+                if !wait_ready(app) || doc(app).save_job.is_some() {
+                    return Step::Wait;
+                }
+                let disk = std::fs::read_to_string(&file).unwrap_or_default();
+                match c.mark {
+                    0 => {
+                        c.key(Key::A, CTRL);
+                        c.mark = 1;
+                    }
+                    1 if doc(app).has_selection() => {
+                        c.event(Event::Cut, CTRL);
+                        c.mark = 2;
+                    }
+                    2 if text(app).is_empty() => {
+                        c.key(Key::S, CTRL);
+                        c.mark = 3;
+                    }
+                    3 if disk.is_empty() && !doc(app).is_modified() => {
+                        c.key(Key::Z, CTRL);
+                        c.mark = 4;
+                    }
+                    4 if text(app) == "one\ntwo\n" => {
+                        let modified = doc(app).is_modified();
+                        c.key(Key::S, CTRL);
+                        c.mark = 5;
+                        if !modified || !disk.is_empty() {
+                            return Step::Fail(format!("modified {modified}, disk {disk:?}"));
+                        }
+                    }
+                    5 if disk == "one\ntwo\n" && !doc(app).is_modified() => {
+                        let id = doc(app).id;
+                        app.close_tab(id, true);
+                        return Step::Next;
+                    }
+                    _ => {}
+                }
+                Step::Wait
+            }),
+        );
+        s(
             "Save anyway over a file changed on disk takes the change banner away",
             Box::new(|app, c| {
                 if c.first() {
@@ -8779,10 +8830,13 @@ impl SelfTest {
                         return Step::Wait;
                     }
                     let exited = child.as_mut().and_then(|ch| ch.try_wait().ok().flatten());
-                    let opened = app
-                        .docs
-                        .iter()
-                        .position(|d| d.title == "inst.txt" && d.is_ready());
+                    // The caret starts at an estimate and moves to the line once it is indexed.
+                    let opened = app.docs.iter().position(|d| {
+                        d.title == "inst.txt"
+                            && d.is_ready()
+                            && d.buf.index.is_done()
+                            && d.view.pending_goto_line.is_none()
+                    });
                     if exited.is_none() || opened.is_none() {
                         if c.waited() > Duration::from_secs(15) {
                             if let Some(ch) = child.as_mut() {
@@ -28076,8 +28130,8 @@ r-2
                         c.mark_now();
                         c.mark = 8;
                     }
-                    // A refusal is the engine's own sentence, kept whole, and the command line walks the
-                    // same folder in the mark below and prints the same words for the same file.
+                    // A refusal keeps the engine's own words, and the command line below walks the
+                    // same folder and says the same words about the same file.
                     8 => {
                         let (words, steps) = match report(app, Direction::Back) {
                             Ok(got) => got,
@@ -28123,9 +28177,14 @@ r-2
                         );
                         let printed = String::from_utf8_lossy(&err).into_owned();
                         let line = why.lines().next().unwrap_or_default();
-                        if code != 2 || !printed.contains(line) {
+                        // The two walks stop at different steps of one run: the window has the
+                        // file open and refuses the copy it builds, the command line reads first.
+                        // What has to agree is the words about the file: its name and the phrase.
+                        let phrase = line.split_once("”: ").map(|(_, said)| said).unwrap_or(line);
+                        if code != 2 || !printed.contains("a.jsonl") || !printed.contains(phrase) {
                             return Step::Fail(format!(
-                                "the command line walked the refusal as {code}: {printed} / window: {line}"
+                                "the command line walked the refusal as {code}: {printed} / \
+                                 window: {phrase}"
                             ));
                         }
                         let tidy = std::fs::remove_dir(&a)

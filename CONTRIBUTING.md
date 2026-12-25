@@ -96,6 +96,7 @@ src/
   encoding.rs       Encoding, Codec (newline search/count, decode/encode, char boundaries), detection
   index.rs          LineIndex: one u64 per 64 KB, background indexer, estimates
   text/buffer.rs    TextBuf: piece table (original mmap + add buffer), line<->offset mapping, undo swaps
+  text/rebase.rs    undo history carried over a save
   text/tree.rs      the piece list: leaves of up to 512 pieces with prefix sums (edits O(P/512), O(1) clones)
   text/addbuf.rs    the add buffer in append-only chunks, so edits never copy what a snapshot shares
   text/rows.rs      bounded visual segments (64 KB soft breaks), wrap, cell math
@@ -145,8 +146,11 @@ Key decisions (details in [PLAN.md](PLAN.md)):
   writes and fsyncs the temp file from a snapshot, the UI then drops its mapping, and a
   finalize worker waits until no snapshot holds the old file, swaps it in and reopens it. If
   that fails the original (untouched) file is reopened and the edits are re-attached.
-- Undo history is cleared after a save (the old mapping it refers to is released). Undoing
-  back to the last saved state clears the modified marker.
+- Undo history is carried over a save. It refers to the old mapping, which is released, so the
+  save worker rewrites it for the new file and copies the deleted text into memory (up to
+  256 MB, the oldest steps past that are dropped: `text/rebase.rs`). Saving with another
+  encoding or other line breaks, and rewrites on disk, clear it. Undoing or redoing to the last
+  saved state clears the modified marker.
 
 ### Rules for new code
 
@@ -210,6 +214,9 @@ cargo test --release --lib bench_a_batch_of_names_costs -- --ignored --nocapture
                                      # the batch is written in and the rows settled with that order
                                      # against deriving it again, reading a name back through it,
                                      # and the renames the frame hands to a worker
+BIGTEXT_FUZZ_ROUNDS=50 cargo test --release --bin verilume random_work
+                                     # random edits, saves, reopens and crashes against a model
+cargo test --test kill_save          # the command line killed in the middle of a save
 target/release/verilume --self-test --report report.txt [--screenshot shots/x.png]
                                      # GUI checks with synthetic mouse/keyboard/clipboard input; PASS/FAIL per check in the report,
                                      # the count on stdout, and a non-zero exit when any check failed

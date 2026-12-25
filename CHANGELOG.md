@@ -195,8 +195,45 @@ the appearance of the Markdown pane are the ones described under 0.27.0 below. U
 heading, table and outline menus belong to a formatting toolbar that the Verilume pane does not
 have, so that file stays removed, and the bullet above covers the menus our own pane does draw.
 
+### Inherited from BigText 0.27.1 and 0.27.2
+
+- **Undo works across a save**: Ctrl+Z after a save goes on to the edits from before it, so text
+  cut and saved away comes back, and nothing is written until the next save. Deleted text up to 256
+  MB is kept for this in memory, the status bar says when older steps were dropped, and a save under
+  another encoding or line ending still clears the history (upstream #48, #49, by @Bountyacaunt).
+- **A save cut off at its last moment on Windows leaves the file there**: the replace now runs on a
+  second name of the old file and one atomic rename puts the result in place, so a process killed
+  between the two renames of `ReplaceFileW` no longer leaves no file under the name. Disks without
+  hard links, such as FAT, keep the older path.
+- **A saved file keeps its owner, group and mode on Linux and macOS**: a service's file saved by
+  root stayed the service's instead of becoming root's, and a group-shared file kept its group.
+  Where the set-user-ID or set-group-ID bits cannot be carried over they are dropped rather than
+  widened, and a file system without Unix permissions does not stop the save.
+- **A save target that is a folder or a device is refused**: writing to `/dev/null` as root used to
+  put a file where the device was.
+- **A refusal says which refusal it was**: a full disk, a used-up quota and a read-only volume each
+  get their own sentence, and the Windows error numbers are read as Windows numbers, so a plain I/O
+  error on Linux or macOS is no longer reported as "Access denied".
+- **An emptied untitled tab closes without asking to save it** and does not count as unsaved on
+  exit; an emptied file still asks (upstream #50, by @Bountyacaunt).
+- **In a small window a notice with buttons fits**: the notice after a save or an export no longer
+  covers the line, selection and other fields on the left of the status bar, and its buttons move
+  into an **Open…** menu.
+- Saving through a symbolic link keeps the link, which Verilume already did on every path: the
+  window takes the same route as Ctrl+S here, and this sync adds the case the upstream report named,
+  an export or `verilume -o` onto a link. A file marked read-only is a different choice upstream
+  made and Verilume did not: upstream refuses the write in the save itself, while Verilume refuses
+  it where the user can be asked (the window, and the command line without `--force`), because
+  `--force` has to mean something, and a write that does go through leaves the read-only mark on the
+  file it wrote.
+
 ### Fixed
 
+- **A folder in the way is refused in words**: a repair, a merge or a replace whose file is a folder
+  printed `Is a directory (os error 21)`, the operating system's own text with its capital and its
+  number, while the window named the same thing in a plain phrase. Both now say "is a directory".
+  The same wording covers a file that is not there, one that may not be touched, a full disk and a
+  read-only volume, so the sentence a run stops on reads alike on either side of the interface.
 - **An unpacking could fill the disk on the way in**: the free-space question asked at open is only as
   good as the size the file's header states, and a damaged or hostile one states a small number. The
   writers that produce the temporary copies — opening a compressed file, taking one file out of an

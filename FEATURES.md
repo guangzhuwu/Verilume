@@ -184,8 +184,9 @@ keyboard shortcuts.
   read in its own encoding; `-E`, `-w` and `-i` ask of every line at once, and with `-E` each line's
   writing names its own groups.
 - **Editing**: piece table over the mmap + add buffer; insert/delete, cut/copy/paste (copies
-  above 100 MB ask first and run on a worker), undo/redo, multi-line selection, duplicate line
-  (zero-copy), delete line, auto-indent, large-file-safe Select All.
+  above 100 MB ask first and run on a worker), undo/redo, also past a save (up to 256 MB of
+  deleted text), multi-line selection, duplicate line (zero-copy), delete line, auto-indent,
+  large-file-safe Select All.
 - **Copy as Markdown / HTML** (Edit → Copy as): the selection as a fenced code block with its
   language and a `file:line` caption, or as HTML in the theme's syntax colours (with the plain
   text beside it) for mail, wikis and documents.

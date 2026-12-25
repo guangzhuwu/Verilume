@@ -375,23 +375,29 @@ architecture notes are in [CONTRIBUTING.md](CONTRIBUTING.md#building).
 
 ## Performance context
 
-Verilume inherits BigText's streaming engine, so the inherited measurements give a useful expectation
-while Verilume-specific benchmarks are being prepared. On Windows 11 with 1–50 GB test files in the OS
-cache, the BigText base measured:
+Verilume 0.27.0 was measured on 24 December 2026 on an Apple M5 (16 GB RAM, macOS arm64) with a 1 GB
+and a 10 GB JSON Lines log in the OS cache. The full tables are in
+[BENCHMARKS.md](BENCHMARKS.md#the-jsonl-corpus-0270-macos-arm64):
 
-| Task | Result |
-| --- | --- |
-| Open → first screen of text (1–50 GB) | drawn in 22–26 ms, on screen in about 0.1 s |
-| Jump to a line in a 50 GB file | under 2 ms |
-| Build the line index | 4.4–5.3 GB/s (50 GB in about 10 s) |
-| Plain-text search | 4.4–5.0 GB/s |
-| Regex search | 4.0–4.6 GB/s with a literal part |
-| Replace All in a 10 GB file | 47–63 MB peak memory; time set by the drive |
-| Memory with a 50 GB file open | 108 MB |
-| Start → first frame | 139–157 ms |
+| Task | 1 GB file | 10 GB file |
+| --- | --- | --- |
+| Open + encoding detect | 0.96 ms | 1.39 ms |
+| First screen drawn | 0.12 ms | 0.14 ms |
+| Build the line index | 0.02 s, 48,248 MB/s | 1.81 s, 5,647 MB/s |
+| Index memory | 130 KB | 2.03 MB |
+| Go to line after indexing | 0.11 ms avg | 0.43 ms avg |
+| Literal search | 19,426 MB/s | 6,859 MB/s |
+| Regex search (`id=99\d{4} `) | 19,013 MB/s | 6,604 MB/s |
+| Replace All (836,593 replacements) | 0.26 s, 4,015 MB/s | not run |
+| Private memory, file open and indexed | 67.4 MB | 70.7 MB |
 
-These figures were measured on BigText 0.14.0 and have not been re-run as Verilume benchmarks yet. The
-method, targets, raw reports and comparisons with klogg, Notepad++, VS Code and others are in
+The 10 GB row was partly served from the OS cache on a 16 GB machine, so it is not a cold-read
+number, and the corpus search patterns match nothing there: those rows measure scan throughput
+(only Replace All found lines). The inherited BigText 0.14.0 measurements on Windows 11 with 1–50 GB
+files still give the 50 GB expectation — first screen drawn in 22–26 ms, index at 4.4–5.3 GB/s
+(50 GB in about 10 s), plain-text search at 4.4–5.0 GB/s, regex search at 4.0–4.6 GB/s with a
+literal part, 108 MB memory with a 50 GB file open, start to first frame in 139–157 ms. The method,
+budgets, raw reports and comparisons with klogg, Notepad++, VS Code and others are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Inside the app

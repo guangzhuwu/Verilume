@@ -321,14 +321,29 @@ pub fn temp_path_for(target: &Path) -> PathBuf {
 }
 
 /// Creates `temp` (from [`temp_path_for`]) for writing; it must not exist yet. On Unix, when
-/// `target` exists, the new file takes its permission bits before anything is written, so the
-/// text of a private file is never readable by others while it is saved. (On Windows
-/// `ReplaceFileW` gives the replacement the original's attributes and ACLs.)
+/// `target` exists, the new file takes its owner, group and permission bits before anything is
+/// written, so the text of a private file is never readable by others while it is saved. (On
+/// Windows `ReplaceFileW` gives the replacement the original's attributes and ACLs.)
+///
+/// Fails for a folder or a device: root could replace `/dev/null` with a file. A read-only
+/// `target` does not stop it, because the rename in [`finalize`] asks the folder's permission
+/// only; a caller that means to respect the mark reads [`read_only`] first, which is what the
+/// window and `--in-place` do, and `--force` is the answer they give for it.
 pub fn create_temp(temp: &Path, target: &Path) -> io::Result<File> {
     let mut options = File::options();
     options.write(true).create_new(true);
     #[cfg(unix)]
-    let original = fs::metadata(target).ok().map(|m| m.permissions());
+    let original = fs::metadata(target).ok();
+    #[cfg(unix)]
+    if let Some(m) = original.as_ref().filter(|m| !m.is_file()) {
+        // Fails for a folder or a device: root could replace `/dev/null` with a file. The folder's
+        // own words say what it is, because a person reading the refusal looks for that word.
+        return Err(if m.is_dir() {
+            io::Error::new(io::ErrorKind::IsADirectory, "is a directory")
+        } else {
+            io::Error::other("not a regular file")
+        });
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -342,13 +357,35 @@ pub fn create_temp(temp: &Path, target: &Path) -> io::Result<File> {
     let file = options.open(temp)?;
     #[cfg(unix)]
     {
-        if let Some(perm) = original {
-            // As in `finalize`: a file system without Unix permissions (FAT, some network
-            // shares) does not stop the save.
-            let _ = file.set_permissions(perm);
+        if let Some(original) = original {
+            take_access(&file, &original);
         }
     }
     Ok(file)
+}
+
+/// Gives `file` the owner, group and permission bits of `original`, as far as this process may: a
+/// file saved by root stays its user's, one shared by a group stays the group's. A file system
+/// without Unix permissions (FAT, some network shares) does not stop the save.
+#[cfg(unix)]
+fn take_access(file: &File, original: &fs::Metadata) {
+    use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
+    let mut mode = original.permissions().mode() & 0o7777;
+    if let Ok(m) = file.metadata() {
+        let (uid, gid) = (original.uid(), original.gid());
+        if (m.uid(), m.gid()) != (uid, gid) && fchown(file, Some(uid), Some(gid)).is_err() {
+            // Only root gives a file away; a member of the group may still set the group.
+            let group_kept = m.gid() == gid || fchown(file, None, Some(gid)).is_ok();
+            // Programs that run as the file's owner or group must not get this user's rights.
+            mode &= 0o1777;
+            if !group_kept {
+                // This user's group gets no more than everybody had.
+                mode = mode & !0o070 | (mode & 0o007) << 3;
+            }
+        }
+    }
+    // After the owner: changing it clears the set-user-ID bits.
+    let _ = file.set_permissions(fs::Permissions::from_mode(mode));
 }
 
 /// The backup a save of `target` leaves behind, which is the backup of the file the save wrote —
@@ -363,7 +400,9 @@ pub fn backup_path_for(target: &Path) -> PathBuf {
 /// Human-readable message for an I/O error while saving.
 pub fn describe(e: &io::Error, path: &Path) -> String {
     let p = crate::file::display_path(path);
-    match e.raw_os_error() {
+    // Windows error codes; the same numbers mean other things elsewhere (5 is EIO on Linux).
+    let windows = e.raw_os_error().filter(|_| cfg!(windows));
+    match windows {
         Some(32) | Some(33) => {
             format!("“{p}” is in use by another process. Close it there and try again.")
         }
@@ -371,15 +410,19 @@ pub fn describe(e: &io::Error, path: &Path) -> String {
         Some(112) | Some(39) => format!("Not enough disk space to save “{p}”."),
         Some(1224) => format!("“{p}” is still mapped by another program."),
         _ => match e.kind() {
-            io::ErrorKind::PermissionDenied => format!("Access denied writing “{p}”."),
-            io::ErrorKind::NotFound => format!("Folder not found for “{p}”."),
-            // The numbers above are the Windows ones; these kinds are how the same three refusals
-            // reach the program on Unix, where the disk-full code differs.
+            io::ErrorKind::PermissionDenied => {
+                format!("Access denied writing “{p}”. The file or its folder may be read-only.")
+            }
+            io::ErrorKind::QuotaExceeded => {
+                format!("Could not save “{p}”: your disk quota is used up.")
+            }
+            // The numbers above are the Windows ones; these kinds are how the same refusals reach
+            // the program on Unix, where the disk-full code differs.
             io::ErrorKind::StorageFull => match crate::decompress::out_of_room(e) {
                 // The guard that stopped the run knows how much was left and how much was written;
                 // an ordinary full-disk error from the operating system knows neither.
                 Some(said) => format!("Not enough disk space to save “{p}”: {said}"),
-                None => format!("Not enough disk space to save “{p}.”"),
+                None => format!("Not enough disk space to save “{p}”."),
             },
             io::ErrorKind::ReadOnlyFilesystem => format!(
                 "“{p}” is on a read-only volume, which takes no writes. Save it to a folder you own."
@@ -387,7 +430,37 @@ pub fn describe(e: &io::Error, path: &Path) -> String {
             io::ErrorKind::IsADirectory => format!(
                 "“{p}” is a folder, not a file. Choose a name inside it, or save elsewhere."
             ),
+            io::ErrorKind::NotFound => format!("Folder not found for “{p}”."),
             _ => format!("Could not save “{p}”: {e}"),
+        },
+    }
+}
+
+/// The same refusal in the few words a sentence about a file is built from: the window wraps
+/// [`describe`]'s whole advice around it, the command line puts it after the step that failed, and
+/// neither shows the errno's capitals and number, which a person reading a refusal has no use for.
+/// A failure the program has no words for keeps the text the operating system gave.
+pub fn reason(e: &io::Error) -> String {
+    match e.kind() {
+        io::ErrorKind::IsADirectory => "is a directory".to_string(),
+        io::ErrorKind::NotADirectory => "is not a directory".to_string(),
+        io::ErrorKind::PermissionDenied => "permission denied".to_string(),
+        io::ErrorKind::NotFound => "is not there".to_string(),
+        io::ErrorKind::StorageFull => match crate::decompress::out_of_room(e) {
+            Some(said) => said.to_string(),
+            None => "no space left on the volume".to_string(),
+        },
+        io::ErrorKind::ReadOnlyFilesystem => "is on a read-only volume".to_string(),
+        io::ErrorKind::QuotaExceeded => "the disk quota is used up".to_string(),
+        // Where a read fails rather than an open, the kind can stay Uncategorized while the number
+        // is the C runtime's own, which Linux, macOS and Windows agree on for these five.
+        _ => match e.raw_os_error() {
+            Some(2) => "is not there".to_string(),
+            Some(13) => "permission denied".to_string(),
+            Some(20) => "is not a directory".to_string(),
+            Some(21) => "is a directory".to_string(),
+            Some(28) => "no space left on the volume".to_string(),
+            _ => e.to_string(),
         },
     }
 }
@@ -781,10 +854,41 @@ fn finalize_impl(temp: &Path, target: &Path, backup: bool) -> Result<(), String>
         v.push(0);
         v
     }
-    if !target.exists() {
+    let Ok(meta) = fs::metadata(target) else {
         return rename_retry(temp, target).map_err(|e| describe(&e, target));
+    };
+    let failed = |code: u32| describe(&io::Error::from_raw_os_error(code as i32), target);
+    // ReplaceFileW refuses a read-only target, and a forced save is allowed to replace one, so the
+    // mark is cleared for the swap and put back on whatever the target becomes. A caller that means
+    // to respect it never gets here; the window and `--in-place` ask first.
+    let was_readonly = meta.permissions().readonly();
+    let mark_readonly = |p: &Path, on: bool| {
+        if let Ok(m) = fs::metadata(p) {
+            if m.permissions().readonly() != on {
+                let mut perm = m.permissions();
+                #[allow(clippy::permissions_set_readonly_false)]
+                perm.set_readonly(on);
+                let _ = fs::set_permissions(p, perm);
+            }
+        }
+    };
+    let restore_readonly = |p: &Path| {
+        if was_readonly {
+            mark_readonly(p, true);
+        }
+    };
+    if was_readonly {
+        mark_readonly(target, false);
     }
-    // ReplaceFileW always gets a backup name so a half-finished replace can be undone.
+    // ReplaceFileW gives the new file the attributes, ACLs, streams and creation time of the old
+    // one, but in two renames: between them there is no file under the name, and a process killed
+    // there leaves none. So it works on a second name (a hard link) of the old file, and then one
+    // rename, which is atomic, puts the result in place. FAT and some network shares have no hard
+    // links: there it works on the file itself.
+    let link = temp.with_extension("link.tmp");
+    let linked = fs::hard_link(target, &link).is_ok();
+    let replaced: &Path = if linked { &link } else { target };
+    // It always gets a backup name so a half-finished replace can be undone.
     let user_bak = backup_path_for(target);
     let internal_bak = temp.with_extension("bak.tmp");
     let bak = if backup {
@@ -795,27 +899,7 @@ fn finalize_impl(temp: &Path, target: &Path, backup: bool) -> Result<(), String>
     if backup && bak.exists() {
         let _ = fs::remove_file(&bak);
     }
-    // ReplaceFileW refuses a read-only target, but a forced save is allowed to replace it.
-    // Clear the mark for the swap and put it back on whatever the target becomes.
-    let was_readonly = fs::metadata(target).is_ok_and(|m| m.permissions().readonly());
-    if was_readonly {
-        if let Ok(meta) = fs::metadata(target) {
-            let mut perm = meta.permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
-            perm.set_readonly(false);
-            let _ = fs::set_permissions(target, perm);
-        }
-    }
-    let restore_readonly = |p: &Path| {
-        if was_readonly {
-            if let Ok(meta) = fs::metadata(p) {
-                let mut perm = meta.permissions();
-                perm.set_readonly(true);
-                let _ = fs::set_permissions(p, perm);
-            }
-        }
-    };
-    let (wt, wr, wb) = (wide(target), wide(temp), wide(&bak));
+    let (wt, wr, wb) = (wide(replaced), wide(temp), wide(&bak));
     let mut last = 0u32;
     for attempt in 0..40 {
         // REPLACEFILE_IGNORE_MERGE_ERRORS = 2
@@ -830,20 +914,38 @@ fn finalize_impl(temp: &Path, target: &Path, backup: bool) -> Result<(), String>
             )
         };
         if ok != 0 {
-            if !backup {
+            let moved = if linked {
+                rename_retry(&link, target)
+            } else {
+                Ok(())
+            };
+            if moved.is_err() {
+                // The old file is still in place, under the backup's name too.
+                let _ = fs::remove_file(&link);
+                let _ = fs::remove_file(&bak);
+            } else if !backup {
                 let _ = fs::remove_file(&internal_bak);
             }
+            // The mark belongs to the file, which now has new bytes under it, and a backup is the
+            // file the target was, so both get it back.
             restore_readonly(target);
             if backup {
                 restore_readonly(&user_bak);
             }
-            return Ok(());
+            return moved.map_err(|e| {
+                // A rename onto a file open elsewhere says "access denied"; opening it to be
+                // renamed tells that it is in use.
+                use std::os::windows::fs::OpenOptionsExt;
+                const DELETE: u32 = 0x0001_0000;
+                let open = File::options().access_mode(DELETE).open(target);
+                describe(&open.err().unwrap_or(e), target)
+            });
         }
         last = unsafe { GetLastError() };
         match last {
             // ERROR_UNABLE_TO_MOVE_REPLACEMENT_2: original was moved to the backup name. Restore it.
             1177 => {
-                let _ = fs::rename(&bak, target);
+                let _ = fs::rename(&bak, replaced);
                 break;
             }
             // Sharing violation, access denied (scanners), unable to remove replaced, mapped file.
@@ -854,7 +956,10 @@ fn finalize_impl(temp: &Path, target: &Path, backup: bool) -> Result<(), String>
         }
     }
     restore_readonly(target);
-    Err(describe(&io::Error::from_raw_os_error(last as i32), target))
+    if linked {
+        let _ = fs::remove_file(&link);
+    }
+    Err(failed(last))
 }
 
 #[cfg(windows)]
@@ -876,7 +981,9 @@ fn rename_retry(from: &Path, to: &Path) -> io::Result<()> {
 #[cfg(not(windows))]
 fn finalize_impl(temp: &Path, target: &Path, backup: bool) -> Result<(), String> {
     if let Ok(meta) = fs::metadata(target) {
-        let _ = fs::set_permissions(temp, meta.permissions());
+        if let Ok(f) = File::open(temp) {
+            take_access(&f, &meta);
+        }
         if backup {
             let bak = backup_path_for(target);
             let _ = fs::remove_file(&bak);
@@ -931,6 +1038,29 @@ mod tests {
         assert!(read_only(&locked), "the mark a rename would step over");
     }
 
+    /// A refusal says what the file is in the words a person looks for, and the same words on the
+    /// side of the interface that only has the operating system's number to go on.
+    #[test]
+    fn a_refusal_is_said_in_words_not_in_errno() {
+        for raw in [21, 20, 13, 2, 28] {
+            let said = reason(&io::Error::from_raw_os_error(raw));
+            assert!(!said.contains("os error"), "the number leaked: {said}");
+            assert!(!said.is_empty());
+        }
+        assert_eq!(reason(&io::Error::from_raw_os_error(21)), "is a directory");
+        assert_eq!(
+            reason(&io::Error::from(io::ErrorKind::PermissionDenied)),
+            "permission denied"
+        );
+        assert_eq!(
+            reason(&io::Error::from(io::ErrorKind::NotFound)),
+            "is not there"
+        );
+        // What the program has no words for is not made up: the system's own text stands.
+        let odd = io::Error::other("the drive went away");
+        assert_eq!(reason(&odd), "the drive went away");
+    }
+
     #[test]
     fn save_roundtrip_with_edits_and_backup() {
         let dir = tempfile::tempdir().unwrap();
@@ -980,11 +1110,25 @@ mod tests {
     #[test]
     fn a_volume_that_refuses_says_what_is_out() {
         let path = Path::new("/folder/report.csv");
-        // ENOSPC on Unix, ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL on Windows.
-        for code in [28, 39, 112] {
-            let m = describe(&io::Error::from_raw_os_error(code), path);
-            assert!(m.starts_with("Not enough disk space"), "{code}: {m}");
-            assert!(m.contains("report.csv"), "{code}: {m}");
+        let m = describe(&io::Error::from_raw_os_error(28), path);
+        assert!(m.starts_with("Not enough disk space"), "{m}");
+        assert!(m.contains("report.csv"), "{m}");
+        if cfg!(windows) {
+            // ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL, the two numbers Windows gives for a full
+            // disk. A save asked about them says so whatever the drive's own text was.
+            for code in [39, 112] {
+                let m = describe(&io::Error::from_raw_os_error(code), path);
+                assert!(m.starts_with("Not enough disk space"), "{code}: {m}");
+                assert!(m.contains("report.csv"), "{code}: {m}");
+            }
+        } else {
+            // The same two numbers mean other things here (39 is ENOTCONN on macOS and ENOTEMPTY on
+            // Linux), and reading them as Windows numbers told a person their disk was full when an
+            // unrelated I/O error had happened, which is the mistake this keeps from coming back.
+            for code in [39, 112] {
+                let m = describe(&io::Error::from_raw_os_error(code), path);
+                assert!(!m.starts_with("Not enough disk space"), "{code}: {m}");
+            }
         }
         let m = describe(&io::Error::from_raw_os_error(30), path);
         assert!(
@@ -1042,8 +1186,10 @@ mod tests {
         }
     }
 
-    /// The last step is the one that can still be refused: a folder cannot be replaced by a file,
-    /// and what was there has to be there afterwards, with no temp file of ours beside it.
+    /// A folder is not a file to replace, and the two moments it can be in the way are refused in
+    /// different places: before anything is written when it is there to begin with, and at the
+    /// rename when a folder takes the name while the save is running. Neither leaves a file of ours
+    /// beside it, and neither touches what the folder holds.
     #[test]
     fn a_replace_that_cannot_happen_leaves_the_folder_and_no_temp() {
         let dir = tempfile::tempdir().unwrap();
@@ -1051,7 +1197,29 @@ mod tests {
         fs::create_dir(&path).unwrap();
         fs::write(path.join("inside.txt"), b"keep me\n").unwrap();
         let temp = temp_path_for(&path);
-        create_temp(&temp, &path).unwrap();
+        // The first moment: a folder was there before the save started.
+        let e = create_temp(&temp, &path).expect_err("a folder is not a file to write over");
+        assert!(
+            !temp.exists(),
+            "a temp file was made for a folder: {temp:?}"
+        );
+        // The engine's own words carry the word a person looks for, in the line the repair report
+        // and the command line both print.
+        assert_eq!(e.kind(), io::ErrorKind::IsADirectory, "{e}");
+        assert!(e.to_string().contains("directory"), "{e}");
+        let m = describe(&e, &path);
+        assert!(
+            m.contains("in-the-way") && m.contains("is a folder"),
+            "a folder's refusal names the folder: {m}"
+        );
+        // The second: the name became a folder while the bytes were on their way.
+        fs::remove_dir_all(&path).unwrap();
+        fs::write(&path, b"gone\n").unwrap();
+        let temp = temp_path_for(&path);
+        fs::write(&temp, b"new text\n").unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("inside.txt"), b"keep me\n").unwrap();
         let e = finalize(&temp, &path, false).expect_err("a folder is not a file to replace");
         assert!(e.contains("in-the-way"), "{e}");
         assert!(
@@ -1711,6 +1879,180 @@ mod tests {
         .unwrap();
         assert_eq!(mode(&temp) & 0o111, 0);
         fs::remove_file(&temp).unwrap();
+    }
+
+    /// What a file has besides its text (creation time, attributes, streams) stays, nothing is
+    /// left beside it, and a file that is read-only or open elsewhere is not touched.
+    #[cfg(windows)]
+    #[test]
+    fn windows_replace_keeps_the_rest_of_the_file() {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        let stream = dir.path().join("a.txt:note");
+        let files = || fs::read_dir(dir.path()).unwrap().count();
+        fs::write(&path, b"old").unwrap();
+        let streams = fs::write(&stream, b"kept").is_ok();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let before = fs::metadata(&path).unwrap();
+        let put = |text: &[u8], backup| {
+            let temp = temp_path_for(&path);
+            fs::write(&temp, text).unwrap();
+            finalize(&temp, &path, backup)
+        };
+        put(b"new", false).unwrap();
+        assert_eq!((fs::read(&path).unwrap(), files()), (b"new".to_vec(), 1));
+        let now = fs::metadata(&path).unwrap();
+        assert_eq!(now.creation_time(), before.creation_time());
+        assert_eq!(now.file_attributes(), before.file_attributes());
+        if streams {
+            assert_eq!(fs::read(&stream).unwrap(), b"kept");
+        }
+        // With a backup, twice: the second one replaces the first.
+        put(b"new 2", true).unwrap();
+        put(b"new 3", true).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new 3");
+        assert_eq!(fs::read(backup_path_for(&path)).unwrap(), b"new 2");
+        assert_eq!(files(), 2);
+        // Open in a program that shares it only for reading.
+        let held = File::options()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        let e = put(b"lost", false).unwrap_err();
+        assert!(e.contains("in use"), "{e}");
+        drop(held);
+        // A read-only target is not refused here, because a forced save is what `--force` promises
+        // the user. What the save owes them instead is that the mark outlives the swap.
+        let mut perm = fs::metadata(&path).unwrap().permissions();
+        perm.set_readonly(true);
+        fs::set_permissions(&path, perm).unwrap();
+        put(b"forced", false).unwrap();
+        assert_eq!((fs::read(&path).unwrap(), files()), (b"forced".to_vec(), 2));
+        assert!(
+            fs::metadata(&path).unwrap().permissions().readonly(),
+            "the swap left the file writable"
+        );
+    }
+
+    /// A save through a symbolic link (also a chain, a relative one, one to a missing file)
+    /// writes the linked file, and the link stays.
+    #[test]
+    fn save_through_a_symlink_keeps_the_link() {
+        #[cfg(unix)]
+        use std::os::unix::fs::symlink;
+        #[cfg(windows)]
+        use std::os::windows::fs::symlink_file as symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let at = |n: &str| dir.path().join(n);
+        fs::create_dir(at("real")).unwrap();
+        fs::write(at("real/a.txt"), b"old text\n").unwrap();
+        let rel = Path::new("real").join("a.txt");
+        if symlink(rel, at("link")).is_err() {
+            return; // Windows without the right to make links
+        }
+        symlink(at("link"), at("link2")).unwrap();
+        symlink(Path::new("real").join("new.txt"), at("dangling")).unwrap();
+        let mut t = open(&at("real/a.txt"), Codec::utf8());
+        t.replace(0..3, b"new");
+        // Windows does not replace a file that is mapped.
+        let copy = at("copy");
+        let (c, p) = (CancelToken::new(), Progress::default());
+        let (temp, _) = write_temp(&t, &copy, Transform::Identity, &c, &p).unwrap();
+        finalize(&temp, &copy, false).unwrap();
+        drop(t);
+        let t = open(&copy, Codec::utf8());
+        for (link, file, backup) in [
+            ("link", "real/a.txt", false),
+            ("link2", "real/a.txt", true),
+            ("dangling", "real/new.txt", false),
+        ] {
+            if at(file).exists() {
+                fs::write(at(file), b"old text\n").unwrap();
+            }
+            let (temp, _) = write_temp(&t, &at(link), Transform::Identity, &c, &p).unwrap();
+            assert!(temp.starts_with(at("real")), "{temp:?}");
+            finalize(&temp, &at(link), backup).unwrap();
+            assert!(fs::symlink_metadata(at(link)).unwrap().is_symlink());
+            assert_eq!(fs::read(at(file)).unwrap(), b"new text\n");
+        }
+        assert_eq!(fs::read(at("real/a.txt.bak")).unwrap(), b"old text\n");
+        // The two files and the backup, nothing else.
+        assert_eq!(fs::read_dir(at("real")).unwrap().count(), 3);
+    }
+
+    /// A folder or a device is not replaced by a file.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_regular_file_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        fs::create_dir(&sub).unwrap();
+        for target in [sub.as_path(), Path::new("/dev/null")] {
+            // In the test's folder, should the check fail.
+            let temp = dir.path().join("temp");
+            assert!(create_temp(&temp, target).is_err());
+            assert!(!temp.exists());
+        }
+    }
+
+    /// Saved by root, a file stays its user's. (Runs only as root, as in CI's Linux container.)
+    #[cfg(unix)]
+    #[test]
+    fn root_keeps_the_owner_of_a_file() {
+        use std::os::unix::fs::{chown, MetadataExt};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        fs::write(&path, b"text").unwrap();
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o4640)).unwrap();
+        if chown(&path, Some(1234), Some(2345)).is_err() {
+            return;
+        }
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o4640)).unwrap();
+        let t = open(&path, Codec::utf8());
+        let (c, p) = (CancelToken::new(), Progress::default());
+        let (temp, _) = write_temp(&t, &path, Transform::Identity, &c, &p).unwrap();
+        finalize(&temp, &path, false).unwrap();
+        let m = fs::metadata(&path).unwrap();
+        assert_eq!((m.uid(), m.gid(), m.mode() & 0o7777), (1234, 2345, 0o4640));
+    }
+
+    /// A save that goes ahead with a read-only target leaves the mark where it found it, which is
+    /// the promise the window and `--in-place` make when they ask first and `--force` answers.
+    #[cfg(unix)]
+    #[test]
+    fn a_forced_save_keeps_the_read_only_mark() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ro.txt");
+        fs::write(&path, b"keep me\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        if File::options().write(true).open(&path).is_ok() {
+            return; // root may write to any file
+        }
+        // The refusal a user sees rests on this answer, so it has to be the mark itself.
+        assert!(
+            read_only(&path),
+            "the mark the caller was meant to ask about"
+        );
+        let mut t = open(&path, Codec::utf8());
+        t.replace(0..4, b"LOSE");
+        let (temp, _) = write_temp(
+            &t,
+            &path,
+            Transform::Identity,
+            &CancelToken::new(),
+            &Progress::default(),
+        )
+        .expect("a forced save is what --force means");
+        finalize(&temp, &path, false).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"LOSE me\n");
+        assert!(
+            read_only(&path),
+            "the swap wrote the file writable, which takes protection away"
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

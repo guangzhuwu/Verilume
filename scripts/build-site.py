@@ -30,7 +30,7 @@ BASE = "https://guangzhuwu.github.io/Verilume/"
 REPO = "https://github.com/guangzhuwu/Verilume"
 UPSTREAM = "https://github.com/Erkinbek/bigtext"
 RELEASES = REPO + "/releases/latest"
-VERSION = "0.27.0"
+VERSION = "0.27.2"
 # When the demo animation (docs/img/demo.mp4) was last recorded.
 DEMO_DATE = "2026-12-23"
 

@@ -698,16 +698,19 @@ fn head_of(target: &Path) -> Vec<u8> {
 }
 
 fn lines(path: &Path) -> Result<Box<dyn BufRead>, String> {
-    let open =
-        || std::fs::File::open(path).map_err(|e| format!("opening “{}”: {e}", path.display()));
+    // The file is named as the person named it, and the refusal is the engine's own phrase rather
+    // than the errno's text, so a folder reads as a folder on either side of the interface.
+    let said = |e: &std::io::Error| format!("“{}”: {}", display_path(path), crate::save::reason(e));
+    let open = || std::fs::File::open(path).map_err(|e| format!("opening {}", said(&e)));
     let mut file: Box<dyn BufRead> = match crate::decompress::detect(path) {
-        Some(kind) => crate::decompress::unpacked(path, kind)
-            .map_err(|e| format!("opening “{}”: {e}", path.display()))?,
+        Some(kind) => {
+            crate::decompress::unpacked(path, kind).map_err(|e| format!("opening {}", said(&e)))?
+        }
         None => Box::new(BufReader::new(open()?)),
     };
     let head = file
         .fill_buf()
-        .map_err(|e| format!("reading “{}”: {e}", path.display()))?;
+        .map_err(|e| format!("reading {}", said(&e)))?;
     if utf16(head) {
         return Err(format!(
             "“{}” is UTF-16, whose lines cannot be written back as they stand",
@@ -1892,22 +1895,22 @@ pub fn merge_ledgers(ledgers: &[PathBuf], out: &Path, force: bool) -> Result<Mer
         // finished campaign get archived; nothing appends to it afterwards, which is what a ledger
         // written plain is for.
         let file = crate::save::create_temp(&temp, out)
-            .map_err(|e| format!("creating “{}”: {e}", temp.display()))?;
+            .map_err(|e| format!("creating “{}”: {e}", display_path(out)))?;
         let mut file = crate::decompress::Packer::new(
             std::io::BufWriter::new(crate::decompress::guarded(&temp, file)),
             crate::decompress::target_kind(out),
         )
-        .map_err(|e| format!("creating “{}”: {e}", temp.display()))?;
+        .map_err(|e| format!("creating “{}”: {e}", display_path(out)))?;
         for cell in &cells {
             writeln!(file, "{}", merged_line(target.as_deref(), cell))
-                .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+                .map_err(|e| format!("writing “{}”: {e}", display_path(out)))?;
         }
         file.flush()
-            .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+            .map_err(|e| format!("writing “{}”: {e}", display_path(out)))?;
         let file = file
             .finish()
-            .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
-        sync_temp(file).map_err(|e| format!("writing “{}”: {e}", temp.display()))
+            .map_err(|e| format!("writing “{}”: {e}", display_path(out)))?;
+        sync_temp(file).map_err(|e| format!("writing “{}”: {e}", display_path(out)))
     })();
     let moved = wrote.and_then(|()| crate::save::finalize(&temp, out, false));
     // A merge that stopped has no business leaving a half-written file behind it.
@@ -3261,23 +3264,23 @@ pub fn in_place(
     let temp = crate::save::temp_path_for(target);
     let done = (|| -> Result<Outcome, String> {
         let file = crate::save::create_temp(&temp, target)
-            .map_err(|e| format!("creating “{}”: {e}", temp.display()))?;
+            .map_err(|e| format!("creating “{}”: {e}", display_path(target)))?;
         // A repair writes the whole of the file it corrects rather than only the records it
         // changed, so the copy it builds under the original is as large as that file was.
         let writer = crate::decompress::Packer::new(
             std::io::BufWriter::new(crate::decompress::guarded(&temp, file)),
             kind,
         )
-        .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+        .map_err(|e| format!("writing “{}”: {e}", display_path(target)))?;
         let mut w = Watched { w: writer, watch };
         let outcome = merge(target, fixes, key, rule, &mut w)?;
         w.flush()
-            .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+            .map_err(|e| format!("writing “{}”: {e}", display_path(target)))?;
         // A packed stream is not a file until its trailer is written, and nothing may move before it.
         let file =
             w.w.finish()
-                .map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
-        sync_temp(file).map_err(|e| format!("writing “{}”: {e}", temp.display()))?;
+                .map_err(|e| format!("writing “{}”: {e}", display_path(target)))?;
+        sync_temp(file).map_err(|e| format!("writing “{}”: {e}", display_path(target)))?;
         if outcome.applied.is_empty() {
             return Ok(outcome);
         }
