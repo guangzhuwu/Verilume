@@ -1,6 +1,7 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `#` to the end
 //! of the line and `/* ... */`),
-//! trailing commas, trailing semicolons after a line's JSON value, missing commas between object
+//! trailing commas, repeated commas outside strings, trailing semicolons after a line's JSON
+//! value, missing commas between object
 //! members or array elements and missing colons
 //! after object keys, bare word values
 //! (identifiers, including hyphens, dots, `@` and `+`) inside objects and arrays when the rest of
@@ -47,6 +48,7 @@ pub struct FixOptions {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FixCounts {
     pub trailing_comma: u64,
+    pub duplicate_comma: u64,
     pub trailing_semicolon: u64,
     pub missing_comma: u64,
     pub missing_colon: u64,
@@ -72,6 +74,7 @@ pub struct FixCounts {
 impl FixCounts {
     pub fn total(&self) -> u64 {
         self.trailing_comma
+            + self.duplicate_comma
             + self.trailing_semicolon
             + self.missing_comma
             + self.missing_colon
@@ -98,6 +101,7 @@ impl FixCounts {
     pub fn detail(&self) -> String {
         let kinds = [
             ("trailing comma", self.trailing_comma),
+            ("duplicate comma", self.duplicate_comma),
             ("trailing semicolon", self.trailing_semicolon),
             ("missing comma", self.missing_comma),
             ("missing colon", self.missing_colon),
@@ -130,6 +134,7 @@ impl FixCounts {
     /// Adds another run's counts into this one.
     pub fn add(&mut self, from: &FixCounts) {
         self.trailing_comma += from.trailing_comma;
+        self.duplicate_comma += from.duplicate_comma;
         self.trailing_semicolon += from.trailing_semicolon;
         self.missing_comma += from.missing_comma;
         self.missing_colon += from.missing_colon;
@@ -567,6 +572,26 @@ fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
     }
 }
 
+fn ends_with_comma(out: &[u8]) -> bool {
+    out.iter()
+        .rev()
+        .find(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+        .is_some_and(|b| *b == b',')
+}
+
+fn drop_output_comma(out: &mut Vec<u8>) -> bool {
+    let mut k = out.len();
+    while k > 0 && matches!(out[k - 1], b' ' | b'\t' | b'\r' | b'\n') {
+        k -= 1;
+    }
+    if k > 0 && out[k - 1] == b',' {
+        out.truncate(k - 1);
+        true
+    } else {
+        false
+    }
+}
+
 fn push_comma(
     line: &[u8],
     after: usize,
@@ -577,7 +602,12 @@ fn push_comma(
 ) {
     let j = skip_ws_and_comments(line, after);
     if j < line.len() && matches!(line[j], b'}' | b']') {
+        if drop_output_comma(out) {
+            counts.duplicate_comma += 1;
+        }
         counts.trailing_comma += 1;
+    } else if ends_with_comma(out) {
+        counts.duplicate_comma += 1;
     } else {
         out.push(b',');
     }
@@ -1697,6 +1727,7 @@ mod tests {
             r.fixes,
             FixCounts {
                 trailing_comma: 2,
+                duplicate_comma: 0,
                 trailing_semicolon: 0,
                 missing_comma: 0,
                 missing_colon: 0,
@@ -2471,6 +2502,7 @@ mod tests {
             r.fixes,
             FixCounts {
                 trailing_comma: 1,
+                duplicate_comma: 0,
                 trailing_semicolon: 0,
                 missing_comma: 0,
                 missing_colon: 0,
@@ -2890,6 +2922,59 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (4, 4, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn repeated_commas_outside_strings_are_dropped() {
+        let input = concat!(
+            r#"{"a": 1,, "b": 2}"#,
+            "\n",
+            r#"[1,, 2,,, 3]"#,
+            "\n",
+            r#"{"a": 1,,}"#,
+            "\n",
+            r#"{"s": "a,,b"}"#,
+            "\n",
+            r#"{'a': 1，，“b”： 2}"#,
+            "\n",
+            r#"[1, ,2]"#,
+            "\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                r#"{"a": 1, "b": 2}"#,
+                "\n",
+                r#"[1, 2, 3]"#,
+                "\n",
+                r#"{"a": 1}"#,
+                "\n",
+                r#"{"s": "a,,b"}"#,
+                "\n",
+                r#"{"a": 1,"b": 2}"#,
+                "\n",
+                r#"[1, 2]"#,
+                "\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 5, 0));
+        assert_eq!(r.fixes.duplicate_comma, 7);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert_eq!(r.fixes.full_width, 3);
+        assert_eq!(r.fixes.single_quote, 1);
+        assert!(
+            r.fixes.detail().contains("duplicate comma 7"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (6, 6, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

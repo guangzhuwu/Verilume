@@ -171,10 +171,10 @@ The exit code is 0 when every file is clean, 1 when any file has a problem and 2
 failed to check.
 `jsonl-fix FILE...` repairs the usual syntax dirt in JSON Lines, line by line and streaming:
 comments (`//` and `#` to the end of the line and `/* ... */` on the same line), a
-trailing comma before a closing bracket, a trailing semicolon after a line's JSON value, a missing
-comma between object members or array elements, a missing colon between an object key and
-its value, bare word values (identifiers, including hyphens, dots, `@` and `+`) inside
-objects and arrays
+trailing comma before a closing bracket, repeated commas outside strings, a trailing semicolon
+after a line's JSON value, a missing comma between object members or array elements, a missing
+colon between an object key and its value, bare word values (identifiers, including hyphens,
+dots, `@` and `+`) inside objects and arrays
 (both
 repaired only when the rest of the line is plain JSON, so ambiguous or dirtier lines are left
 alone), Python's `True`, `False` and `None`, Python tuple literals (`()` and `(1, 2)` written

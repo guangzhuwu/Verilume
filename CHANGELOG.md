@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Repeated commas in JSON Lines are dropped**: `verilume-cli jsonl-fix` and **Save fixed
+  copy…** now collapse runs of commas outside strings, turning `{"a": 1,, "b": 2}` and
+  `[1,, 2,,, 3]` into valid JSON, including full-width comma runs; a run before a closing
+  bracket becomes one trailing-comma fix and the extra commas are counted too. The repair
+  has a new `duplicate_comma` / `duplicate comma N` count, and USAGE.md, FEATURES.md,
+  FORMATS.md, the module doc and the embedded help describe the rule. Red: the new unit
+  test failed with repeated commas left unchanged. Reverse mutation: disabling the duplicate
+  branch failed the unit test; restored and green. Green: full gates pass: lib 1268, bins
+  368, self-test 494 passed and 49 skipped.
 - **Byte order marks after leading whitespace in JSON Lines are stripped**: `verilume-cli
   jsonl-fix` and **Save fixed copy…** now drop a UTF-8 BOM at the start of a line or after
   leading spaces or tabs, keeping the indentation and any text after it; BOMs inside strings
