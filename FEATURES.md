@@ -1137,11 +1137,14 @@ keyboard shortcuts.
   the format cannot read back: a quote inside an unquoted field, text after a field's closing
   quote and a quoted field left open at the end of the file; every other byte, line endings,
   the file's encoding and other fields are copied as they are. A record whose field count differs
-  from the table's is counted and listed, not rewritten. `--delimiter`, `--quote`, `--skip`,
-  `--header` and `--no-header` describe the table, and `--dry-run`, guarded `--in-place` (`--bak`,
-  `--force`), batches (`FILE...` or `-r DIR` with `--names` and `--except`) and `--json` records
-  with a closing total follow `jsonl-fix`; exit code 0 means every record has the table's field
-  count afterwards, 1 means any still differs and 2 an error or a failed file. **Save fixed
+  from the table's is counted and listed, not rewritten, and `--quarantine BAD` moves those records
+  to an auditable JSON Lines sidecar naming `line`, `at`, `got`, `want`, `message` and `text`, so
+  the repaired file is clean while the bad records stay inspectable. `--delimiter`, `--quote`,
+  `--skip`, `--header` and `--no-header` describe the table, and `--dry-run`, guarded `--in-place`
+  (`--bak`, `--force`), batches (`FILE...` or `-r DIR` with `--names` and `--except`) and `--json`
+  records with a closing total follow `jsonl-fix`; exit code 0 means every record has the table's
+  field count afterwards or every differing record was quarantined, 1 means any still differs and
+  2 an error or a failed file. **Save fixed
   copy…** in **Check rows…** writes the same repaired copy from the window for the CSV / TSV
   document being checked, refusing to overwrite a file that is open.
 - **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL`

@@ -88,6 +88,36 @@ pub fn fix_to<W: Write>(
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Option<FixReport>> {
+    fix_to_into(buf, d, header, out, None, cancel, progress)
+}
+
+/// Streams `buf` to `out` with stray and unclosed quotes rewritten, writing every record whose
+/// field count differs from the table's to `quarantine` as a JSON Lines record instead of copying
+/// it to `out`. Each record names its 1-based starting `line`, starting byte `at`, its `got` and
+/// `want` field counts, the `message` and the record's `text` (line breaks inside it kept, the
+/// trailing one dropped), decoded as UTF-8 with invalid bytes replaced. Returns `None` when
+/// cancelled.
+pub fn fix_to_with_quarantine<W: Write>(
+    buf: &TextBuf,
+    d: Dialect,
+    header: bool,
+    out: &mut W,
+    quarantine: &mut dyn Write,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+) -> io::Result<Option<FixReport>> {
+    fix_to_into(buf, d, header, out, Some(quarantine), cancel, progress)
+}
+
+fn fix_to_into<W: Write>(
+    buf: &TextBuf,
+    d: Dialect,
+    header: bool,
+    out: &mut W,
+    mut quarantine: Option<&mut dyn Write>,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+) -> io::Result<Option<FixReport>> {
     let codec = buf.codec;
     let want = crate::csv_check::expected_fields(buf, d, header, cancel).unwrap_or(0);
     let read_err = || io::Error::other("could not read the document");
@@ -98,12 +128,13 @@ pub fn fix_to<W: Write>(
     let end = csv::for_each_record(buf, d, cancel, progress, |r| {
         let res = (|| -> io::Result<()> {
             report.records += 1;
-            if want > 0 && r.fields.len() != want {
+            let bad = want > 0 && r.fields.len() != want;
+            if bad {
                 report.unrepaired += 1;
+                let line = buf.line_of(r.content.start).0 + 1;
                 if report.problems.len() < PROBLEMS_MAX {
-                    let (line, _) = buf.line_of(r.content.start);
                     report.problems.push(Problem {
-                        line: line + 1,
+                        line,
                         at: r.content.start,
                         got: r.fields.len(),
                         want,
@@ -111,25 +142,48 @@ pub fn fix_to<W: Write>(
                 } else {
                     report.capped = true;
                 }
+                if let Some(q) = quarantine.as_deref_mut() {
+                    let raw = buf.read(r.content.clone()).ok_or_else(read_err)?;
+                    let text = codec.decode_lossy(&raw);
+                    let message = format!("{} fields instead of {}", r.fields.len(), want);
+                    let rec = serde_json::json!({
+                        "line": line,
+                        "at": r.content.start,
+                        "got": r.fields.len(),
+                        "want": want,
+                        "message": message,
+                        "text": text.as_str(),
+                    });
+                    q.write_all(
+                        serde_json::to_string(&rec)
+                            .map_err(io::Error::other)?
+                            .as_bytes(),
+                    )?;
+                    q.write_all(b"\n")?;
+                }
             }
             let mut pos = r.content.start;
-            for (i, f) in r.fields.iter().enumerate() {
-                let last = i + 1 == r.fields.len();
-                let raw = buf.read(f.clone()).ok_or_else(read_err)?;
-                if let Some(closed) =
-                    wrong_quotes(&codec, d, &raw, r.unclosed && last && f.end >= buf.len())
-                {
-                    out.write_all(&buf.read(pos..f.start).ok_or_else(read_err)?)?;
-                    let value = csv::field_value(&codec, d, &raw);
-                    let fixed = codec.encode(&csv::quote_field(&value, d));
-                    out.write_all(&fixed)?;
-                    report.repaired += 1;
-                    if closed {
-                        report.unclosed += 1;
-                    } else {
-                        report.stray += 1;
+            if quarantine.is_some() && bad {
+                pos = r.next;
+            } else {
+                for (i, f) in r.fields.iter().enumerate() {
+                    let last = i + 1 == r.fields.len();
+                    let raw = buf.read(f.clone()).ok_or_else(read_err)?;
+                    if let Some(closed) =
+                        wrong_quotes(&codec, d, &raw, r.unclosed && last && f.end >= buf.len())
+                    {
+                        out.write_all(&buf.read(pos..f.start).ok_or_else(read_err)?)?;
+                        let value = csv::field_value(&codec, d, &raw);
+                        let fixed = codec.encode(&csv::quote_field(&value, d));
+                        out.write_all(&fixed)?;
+                        report.repaired += 1;
+                        if closed {
+                            report.unclosed += 1;
+                        } else {
+                            report.stray += 1;
+                        }
+                        pos = f.end;
                     }
-                    pos = f.end;
                 }
             }
             out.write_all(&buf.read(pos..r.next).ok_or_else(read_err)?)?;
@@ -234,6 +288,72 @@ mod tests {
                 want: 2
             }]
         );
+    }
+
+    #[test]
+    fn quarantines_wrong_count_records_and_keeps_the_repaired_copy_clean() {
+        let data = b"id,name\n1\n2,c\"d\n3,e\n4\"f\n";
+        let t = buf_with(data, Codec::utf8());
+        let (mut out, mut bad) = (Vec::new(), Vec::new());
+        let r = fix_to_with_quarantine(
+            &t,
+            Dialect::new(b','),
+            true,
+            &mut out,
+            &mut bad,
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, b"id,name\n2,\"c\"\"d\"\n3,e\n");
+        let records: Vec<serde_json::Value> = std::str::from_utf8(&bad)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(records.len(), 2, "{}", String::from_utf8_lossy(&bad));
+        assert_eq!(
+            (
+                records[0]["line"].clone(),
+                records[0]["at"].clone(),
+                records[0]["got"].clone(),
+                records[0]["want"].clone()
+            ),
+            (
+                serde_json::json!(2),
+                serde_json::json!(8),
+                serde_json::json!(1),
+                serde_json::json!(2)
+            )
+        );
+        assert_eq!(records[0]["text"], "1");
+        assert_eq!(records[0]["message"], "1 fields instead of 2");
+        assert_eq!(
+            (records[1]["line"].clone(), records[1]["at"].clone()),
+            (serde_json::json!(5), serde_json::json!(20))
+        );
+        assert_eq!(records[1]["text"], "4\"f");
+        assert_eq!(records[1]["message"], "1 fields instead of 2");
+        assert_eq!((r.records, r.repaired, r.unrepaired, r.stray), (5, 1, 2, 1));
+        assert_eq!(r.problems.len(), 2);
+        // A file whose records all hold the wrong count leaves only its header.
+        let t = buf_with(b"a,b\n1\n2\n", Codec::utf8());
+        let (mut out, mut bad) = (Vec::new(), Vec::new());
+        let r = fix_to_with_quarantine(
+            &t,
+            Dialect::new(b','),
+            true,
+            &mut out,
+            &mut bad,
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(out, b"a,b\n");
+        assert_eq!((r.records, r.repaired, r.unrepaired), (3, 0, 2));
+        assert_eq!(bad.iter().filter(|b| **b == b'\n').count(), 2);
     }
 
     #[test]

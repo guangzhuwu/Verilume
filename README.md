@@ -277,9 +277,9 @@ data, investigate logs, and give agents a bounded view. Markdown review and safe
 - **Fix syntax:** `jsonl-fix` repairs the usual JSON Lines dirt line by line and `csv-fix` repairs
   stray and unclosed CSV/TSV quotes record by record, copying every valid line, field and byte
   ending untouched; both support `-o`, guarded `--in-place`, `--dry-run`, batch folders and
-  `--json`. `jsonl-fix --quarantine BAD` moves unfixable lines into an auditable JSON Lines sidecar
-  with their line, offset and message, so the repaired file is clean while the bad lines stay
-  inspectable.
+  `--json`. `--quarantine BAD` moves unfixable lines (JSON Lines) or wrong-field-count records
+  (CSV/TSV) into an auditable JSON Lines sidecar with their line, offset and message, so the
+  repaired file is clean while the bad records stay inspectable.
 - **Audit:** Every write stores previous values in an append-only ledger. `ledger --files` detects drift
   or missing files; `ledger --merge` folds campaign rounds; verify/revert/replay flows let you prove,
   undo or reproduce changes. The same repair and reconcile engine is available in the GUI repair window

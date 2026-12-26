@@ -1669,6 +1669,65 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &qin, "--dry-run", "--quarantine", &qbad_s]);
     assert_eq!((code, out.as_str()), (2, ""), "{err}");
     assert!(!err.is_empty());
+    let cqin = put(d.path(), "cqin.csv", "id,name\n1\n2,c\"d\n");
+    let cqclean = d.path().join("cqclean.csv");
+    let cqbad = d.path().join("cqbad.jsonl");
+    let cqclean_s = cqclean.to_string_lossy().into_owned();
+    let cqbad_s = cqbad.to_string_lossy().into_owned();
+    let (code, out, err) = run(&[
+        "csv-fix",
+        &cqin,
+        "-o",
+        &cqclean_s,
+        "--quarantine",
+        &cqbad_s,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    let v = one_json(&out);
+    assert_eq!(
+        (
+            v["file"].clone(),
+            v["mode"].clone(),
+            v["changed"].clone(),
+            v["records"].clone(),
+            v["repaired"].clone(),
+            v["unrepaired"].clone()
+        ),
+        (
+            json!(cqin),
+            json!("copy"),
+            json!(true),
+            json!(3),
+            json!(1),
+            json!(1)
+        )
+    );
+    assert_eq!(v["fixes"], json!({"stray_quote": 1, "unclosed_quote": 0}));
+    assert_eq!(
+        v["problems"],
+        json!([{"line": 2, "at": 8, "got": 1, "want": 2}])
+    );
+    assert_eq!(v["quarantine"], cqbad_s);
+    assert_eq!(v["quarantined"], 1);
+    assert_eq!(v["capped"], false);
+    assert_eq!(fs::read(&cqclean).unwrap(), b"id,name\n2,\"c\"\"d\"\n");
+    let side: Vec<Value> = fs::read_to_string(&cqbad)
+        .unwrap()
+        .lines()
+        .map(one_json)
+        .collect();
+    assert_eq!(side.len(), 1);
+    assert_eq!(
+        side[0],
+        json!({
+            "line": 2, "at": 8, "got": 1, "want": 2,
+            "message": "1 fields instead of 2", "text": "1",
+        })
+    );
+    let (code, out, err) = run(&["csv-fix", &cqin, "--dry-run", "--quarantine", &cqbad_s]);
+    assert_eq!((code, out.as_str()), (2, ""), "{err}");
+    assert!(!err.is_empty());
 }
 
 #[test]
@@ -1903,6 +1962,14 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`bad_escape`",
         "`bom`",
         "`problems`",
+        "`quarantine`",
+        "`quarantined`",
+        "`stray_quote`",
+        "`unclosed_quote`",
+        "`got`",
+        "`want`",
+        "`message`",
+        "`text`",
         "`files`",
         "`clean`",
         "`with_findings`",

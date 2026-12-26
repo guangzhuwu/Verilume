@@ -10,6 +10,23 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Wrong-count CSV records moved to an auditable sidecar**: `verilume-cli csv-fix` now takes
+  `--quarantine BAD` on one file repaired with `-o OUT` or `--in-place`. Every record whose field
+  count differs from the table's is left out of the cleaned output and written to `BAD` as a JSON
+  Lines record `{"line","at","got","want","message","text"}` with its 1-based line, starting byte,
+  counts, message and text without the trailing line break, so a table is clean while each bad
+  record stays inspectable; a clean file still writes an empty sidecar, replacing a stale one. The
+  switch refuses a batch, `--dry-run`, a `BAD` naming the input or output, and a read-only sidecar
+  unless `--force` goes with `--in-place`; both temporaries are staged atomically, so a sidecar
+  that cannot be written leaves the input and output untouched. With `--quarantine`, exit code 0
+  means every differing record was quarantined, the text report prints `quarantined: N record(s)
+  to BAD`, and `--json` adds `quarantine` and `quarantined`. FORMATS.md, USAGE.md, FEATURES.md
+  and the READMEs document the record, switch and exit code, and the format contract test holds
+  them. Red before the wiring: the unit test saw bad records still in `out` and the CLI tests
+  failed on the unknown option. Reverse mutation: changing the quarantine branch to copy the bad
+  record instead of dropping it made `csv_fix_quarantine_moves_bad_records_to_a_sidecar` fail after
+  a successful build. Green: full gates pass: lib 1230, bins 368, self-test 494 passed and 49
+  skipped.
 - **Malformed JSON Lines lines moved to an auditable sidecar**: `verilume-cli jsonl-fix` now
   takes `--quarantine BAD` on one file repaired with `-o OUT` or `--in-place`. Every line that
   cannot be repaired is left out of the cleaned output and written to `BAD` as a JSON Lines record

@@ -116,7 +116,9 @@ verilume-cli jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-ru
                                                                 JSON Lines repaired line by line
 verilume-cli jsonl-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run] [--json]
                                                                 JSON Lines batch repaired in place or previewed
-verilume-cli csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]  stray and unclosed CSV / TSV quotes repaired
+verilume-cli csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]
+                                [--json] [--quarantine BAD]
+                                                                stray and unclosed CSV / TSV quotes repaired
 verilume-cli csv-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run] [--json]
                                                                 CSV / TSV batch repaired in place or previewed
 verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
@@ -214,7 +216,15 @@ The table is guessed as in `csv`; `--delimiter`, `--quote`, `--skip`, `--header`
 describe it when guessing is not wanted. Output modes, guarded `--in-place` (`--bak`, `--force`),
 `--dry-run`, batches (`FILE...` or `-r DIR [--names PAT] [--except PAT]`) and `--json` records and
 their closing total follow `jsonl-fix`; a batch needs `--in-place` or `--dry-run` and refuses `-o`
-and compressed files. The exit code is 0 when every record has the table's field count after the
+and compressed files. With `--quarantine BAD` on one `FILE` repaired with `-o OUT` or `--in-place`,
+every record whose field count differs is written to `BAD` as a JSON Lines record naming its 1-based
+`line`, starting byte `at`, `got` and `want` field counts, `message` and its `text` without the
+trailing line break, and is left out of the repaired output with its line ending; a clean file
+still writes an empty `BAD`, replacing a stale one. `BAD` may not name the input or output and
+refuses a read-only file; writing the sidecar is atomic with the repaired file, so if `BAD` cannot
+be written neither is written. A batch and `--dry-run` refuse `--quarantine`. With it the exit code
+is 0 when every record that differs was quarantined, and the JSON record also carries `quarantine`
+and `quarantined`. The exit code is 0 when every record has the table's field count after the
 run, 1 when any record still differs, and 2 for an error or a failed file.
 `eval-check EVAL` reads an evaluation set in JSON Lines and names records that repeat or nearly
 repeat an earlier record; with `--against TRAIN` it names evaluation records that also appear in
@@ -253,8 +263,9 @@ file and, for a batch, a closing total record, on `shapediff` one record for the
 batch, one per comparison and a closing total record, on `keydiff` one record for each finding
 and then the totals, and for a batch a closing total record after each pair's totals;
 on `jsonl-fix` one record per file and, for a batch, a closing total record;
-on `csv-fix` the same per-file records and closing batch total, with record and field counts and
-`fixes` split into `stray_quote` and `unclosed_quote`;
+on `csv-fix` the same per-file records and closing batch total, with record and field counts,
+`fixes` split into `stray_quote` and `unclosed_quote`, and `quarantine` and `quarantined` when a
+sidecar was named;
 on `eval-check` one record for each matching pair and then the totals (with `--keep` or
 `--keep-train`, the totals carry a `clean` or `clean_train` object naming the output and its
 kept lines and dropped records), and for a batch a closing batch total after the per-file totals;

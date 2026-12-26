@@ -632,12 +632,18 @@ quote syntax reads back cleanly; `unrepaired` counts records whose field count d
 table's; `fixes` has one count per quote fault (`stray_quote`, `unclosed_quote`); `problems`
 lists at most 10000 unrepaired records as `{"line","at","got","want"}`, with 1-based line and the
 record's starting byte offset, its field count and the table's, and `capped` says whether that
-list was cut. A batch (several files or `-r DIR`, with `--dry-run` or `--in-place`) writes a
-record for every file read and then `{"status":"total","files","changed","unchanged","skipped",
-"failed","records","repaired","unrepaired","fixes"}`; a file that could not be read is named on
-stderr and counted only in `failed`, and a Verilume work file in `skipped`. The exit code is 0
-when every record has the table's field count afterwards, 1 when any record still differs, and 2
-on an error or a failed file.
+list was cut. With `--quarantine BAD` (one file with `-o OUT` or `--in-place`), records whose field
+count differs are left out of the repaired output and written to `BAD` as JSON Lines records
+`{"line","at","got","want","message","text"}`, where `text` is the record without its trailing
+line break; the record also carries `quarantine` (the displayed path) and `quarantined` (the
+count), and `changed` is true when a field was repaired or a record was quarantined. A batch and
+`--dry-run` refuse `--quarantine`, and `BAD` may not name the input or output. A batch (several
+files or `-r DIR`, with `--dry-run` or `--in-place`) writes a record for every file read and then
+`{"status":"total","files","changed","unchanged","skipped","failed","records","repaired",
+"unrepaired","fixes"}`; a file that could not be read is named on stderr and counted only in
+`failed`, and a Verilume work file in `skipped`. The exit code is 0 when every record has the
+table's field count afterwards (or every record that still differs was quarantined), 1 when any
+record still differs, and 2 on an error or a failed file.
 
 ### Evaluation checks
 

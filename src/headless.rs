@@ -502,6 +502,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         line that stays invalid went to --quarantine, 1 when any line is still
         invalid, 2 an error or a failed file.
   csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]
+          [--quarantine BAD]
   csv-fix -r DIR [--names PAT] [--except PAT]
           [--in-place [--bak] [--force] | --dry-run] [--json]
         Repairs the quote syntax of a CSV / TSV file, record by record and
@@ -512,9 +513,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         whose field count differs from the table's is counted and listed, not
         rewritten. Output modes, guarded --in-place, --dry-run, batches and
         --json records follow jsonl-fix; --no-header, --header, --skip, --quote
-        and --delimiter describe the table as in csv. Exit code 0 when every
-        record has the table's field count and no quote is wrong after the
-        run, 1 when any record still differs, 2 an error or a failed file.
+        and --delimiter describe the table as in csv. --quarantine BAD, over one
+        FILE with -o or --in-place, writes every record whose field count
+        differs to BAD as JSON Lines records naming line, at, got, want, message
+        and text, and leaves those records out of the repaired output, so the
+        clean part can be written while bad records stay auditable in one file;
+        a clean input still writes an empty BAD. It cannot be combined with
+        --dry-run or a batch, BAD may not name the input or output file, and if
+        BAD cannot be written nothing else is written. Exit code 0 when every
+        remaining record has the table's field count or every record that
+        differs went to --quarantine, 1 when any record still differs, 2 an
+        error or a failed file.
   eval-check EVAL... [-r DIR [--names PAT] [--except PAT]]
           [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
           [--keep OUT] [--keep-train OUT] [-o OUT]
@@ -9217,7 +9226,7 @@ fn cmd_pivot(args: &[String], out: &mut dyn Write) -> Res<i32> {
 }
 
 /// The refusal a read-only quarantine sidecar brings, which `--force` with `--in-place` answers.
-fn jsonl_fix_quarantine_guard(path: &Path, force: bool) -> Option<String> {
+fn quarantine_guard(path: &Path, force: bool) -> Option<String> {
     (!force && crate::save::read_only(path)).then(|| {
         format!(
             concat!(
@@ -9230,7 +9239,7 @@ fn jsonl_fix_quarantine_guard(path: &Path, force: bool) -> Option<String> {
 }
 
 /// A new repaired copy of `target` at `temp`, buffered and guarded by the volume it will fill.
-fn jsonl_fix_temp(
+fn repair_temp(
     temp: &Path,
     target: &Path,
 ) -> Res<crate::decompress::SpaceGuard<io::BufWriter<std::fs::File>>> {
@@ -9244,7 +9253,7 @@ fn jsonl_fix_temp(
 
 /// A new quarantine sidecar for `target` at `temp`, packed as `target`'s name asks and guarded by
 /// the volume it will fill.
-fn jsonl_fix_quarantine_temp(
+fn quarantine_temp(
     temp: &Path,
     target: &Path,
 ) -> Res<crate::decompress::Packer<crate::decompress::SpaceGuard<io::BufWriter<std::fs::File>>>> {
@@ -9338,7 +9347,7 @@ fn jsonl_fix_in_place(
     }
     let q_target = quarantine.map(Path::new);
     if let Some(q) = q_target {
-        if let Some(m) = jsonl_fix_quarantine_guard(q, force) {
+        if let Some(m) = quarantine_guard(q, force) {
             return fail(m);
         }
     }
@@ -9346,9 +9355,9 @@ fn jsonl_fix_in_place(
     let temp = crate::save::temp_path_for(path);
     let q_temp = q_target.map(crate::save::temp_path_for);
     let written = (|| -> Res<crate::json_fix::FixReport> {
-        let mut w = jsonl_fix_temp(&temp, path)?;
+        let mut w = repair_temp(&temp, path)?;
         let mut qw = match (q_target, q_temp.as_deref()) {
-            (Some(q), Some(qt)) => Some(jsonl_fix_quarantine_temp(qt, q)?),
+            (Some(q), Some(qt)) => Some(quarantine_temp(qt, q)?),
             _ => None,
         };
         let r = match qw.as_mut() {
@@ -9531,7 +9540,7 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
                 ));
             }
         }
-        if let Some(m) = jsonl_fix_quarantine_guard(q, force && in_place) {
+        if let Some(m) = quarantine_guard(q, force && in_place) {
             return fail(m);
         }
     }
@@ -9712,6 +9721,7 @@ fn csv_fix_say(
     r: &crate::csv_fix::FixReport,
     lead: &str,
     name: Option<&str>,
+    quarantine: Option<&Path>,
 ) -> io::Result<()> {
     if let Some(n) = name {
         writeln!(err, "{n}:")?;
@@ -9722,6 +9732,15 @@ fn csv_fix_say(
             err,
             "{lead}fixed: stray quote {}, unclosed quote {}",
             r.stray, r.unclosed
+        )?;
+    }
+    if let Some(q) = quarantine {
+        writeln!(
+            err,
+            "{lead}quarantined: {} record{} to {}",
+            r.unrepaired,
+            if r.unrepaired == 1 { "" } else { "s" },
+            display_path(q)
         )?;
     }
     if !r.problems.is_empty() {
@@ -9757,7 +9776,13 @@ fn csv_fix_table(buf: &TextBuf, path: &Path, a: &Args) -> Res<csv::TableGuess> {
     Ok(g)
 }
 
-fn csv_fix_in_place(path: &Path, a: &Args, backup: bool, force: bool) -> Res<CsvFixed> {
+fn csv_fix_in_place(
+    path: &Path,
+    a: &Args,
+    backup: bool,
+    force: bool,
+    quarantine: Option<&str>,
+) -> Res<CsvFixed> {
     if crate::decompress::detect(path).is_some() {
         return fail(format!(
             "{}: a compressed file cannot be rewritten in place; give -o OUT",
@@ -9769,43 +9794,87 @@ fn csv_fix_in_place(path: &Path, a: &Args, backup: bool, force: bool) -> Res<Csv
     }
     let (buf, _) = open(path)?;
     let g = csv_fix_table(&buf, path, a)?;
+    let q_target = quarantine.map(Path::new);
+    if let Some(q) = q_target {
+        if let Some(m) = quarantine_guard(q, force) {
+            return fail(m);
+        }
+    }
     let was = Witness::at(path);
     let temp = crate::save::temp_path_for(path);
-    let temp_file =
-        crate::save::create_temp(&temp, path).map_err(|e| Fail(crate::save::describe(&e, path)))?;
+    let q_temp = q_target.map(crate::save::temp_path_for);
     let written = (|| -> Res<crate::csv_fix::FixReport> {
-        let mut w =
-            crate::decompress::guarded(&temp, io::BufWriter::with_capacity(8 << 20, &temp_file));
-        let r =
-            crate::csv_fix::fix_to(&buf, g.dialect, g.header, &mut w, &CancelToken::new(), None)
-                .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
-                .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?;
+        let mut w = repair_temp(&temp, path)?;
+        let mut qw = match (q_target, q_temp.as_deref()) {
+            (Some(q), Some(qt)) => Some(quarantine_temp(qt, q)?),
+            _ => None,
+        };
+        let r = match qw.as_mut() {
+            Some(qw) => crate::csv_fix::fix_to_with_quarantine(
+                &buf,
+                g.dialect,
+                g.header,
+                &mut w,
+                qw,
+                &CancelToken::new(),
+                None,
+            )
+            .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
+            .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?,
+            None => {
+                crate::csv_fix::fix_to(&buf, g.dialect, g.header, &mut w, &CancelToken::new(), None)
+                    .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
+                    .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?
+            }
+        };
         w.flush()
             .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?;
-        drop(w);
-        temp_file
+        w.inner()
+            .get_ref()
             .sync_all()
             .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?;
+        if let (Some(q), Some(qw)) = (q_target, qw) {
+            let mut done = qw.finish()?;
+            done.flush()
+                .map_err(|e| Fail(format!("{}: {e}", display_path(q))))?;
+            done.inner()
+                .get_ref()
+                .sync_all()
+                .map_err(|e| Fail(format!("{}: {e}", display_path(q))))?;
+        }
         Ok(r)
     })();
-    drop(temp_file);
     let r = match written {
         Ok(r) => r,
         Err(e) => {
             let _ = std::fs::remove_file(&temp);
+            if let Some(qt) = &q_temp {
+                let _ = std::fs::remove_file(qt);
+            }
             return Err(e);
         }
     };
     drop(buf);
-    let changed = r.repaired > 0;
-    if changed {
+    let changed = r.repaired > 0 || (q_target.is_some() && r.unrepaired > 0);
+    if changed || q_target.is_some() {
         if let Some(stale) = in_place_stale(was.as_ref(), path, force) {
             let _ = std::fs::remove_file(&temp);
+            if let Some(qt) = &q_temp {
+                let _ = std::fs::remove_file(qt);
+            }
             return fail(in_place_words(stale, path));
+        }
+    }
+    if changed {
+        if let (Some(q), Some(qt)) = (q_target, &q_temp) {
+            crate::save::finalize(qt, q, false).map_err(Fail)?;
         }
         crate::save::finalize(&temp, path, backup).map_err(Fail)?;
     } else {
         let _ = std::fs::remove_file(&temp);
+        if let (Some(q), Some(qt)) = (q_target, &q_temp) {
+            crate::save::finalize(qt, q, false).map_err(Fail)?;
+        }
     }
     Ok(CsvFixed { report: r, changed })
 }
@@ -9853,12 +9922,14 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
             "--skip",
             "--quote",
             "--delimiter",
+            "--quarantine",
         ],
     )?;
     let output = a.opt(&["-o", "--output"]);
     let recursive = a.opt(&["-r", "--recursive"]);
     let names = a.opt(&["--names"]);
     let except = a.opt(&["--except"]);
+    let quarantine = a.opt(&["--quarantine"]);
     if (names.is_some() || except.is_some()) && recursive.is_none() {
         return fail("--names and --except go with -r DIR");
     }
@@ -9896,6 +9967,35 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
     if !in_place && (backup || force) {
         return fail("--bak and --force only go with --in-place");
     }
+    let quarantine_path = quarantine.map(Path::new);
+    if let Some(q) = quarantine_path {
+        if batch {
+            return fail("--quarantine names one file: repair one FILE at a time");
+        }
+        if dry_run {
+            return fail("--dry-run writes nothing: drop --quarantine");
+        }
+        if !in_place && output.is_none() {
+            return fail("--quarantine needs -o OUT or --in-place");
+        }
+        if crate::repair::same_file(q, &files[0]) {
+            return fail(format!(
+                "--quarantine {} names the file being repaired",
+                display_path(q)
+            ));
+        }
+        if let Some(o) = output {
+            if crate::repair::same_file(q, Path::new(o)) {
+                return fail(format!(
+                    "--quarantine {} names the output file",
+                    display_path(q)
+                ));
+            }
+        }
+        if let Some(m) = quarantine_guard(q, force && in_place) {
+            return fail(m);
+        }
+    }
     if batch {
         let mut totals = crate::csv_fix::FixReport::default();
         let (mut changed, mut unchanged, mut skipped, mut failed) = (0u64, 0, 0, 0);
@@ -9910,7 +10010,7 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
                     report,
                 })
             } else {
-                csv_fix_in_place(path, &a, backup, force)
+                csv_fix_in_place(path, &a, backup, force, None)
             };
             match outcome {
                 Ok(done) => {
@@ -9929,12 +10029,13 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
                                 path,
                                 mode,
                                 done.changed,
-                                &done.report
+                                &done.report,
+                                None
                             )
                         )?;
                     } else if done.changed || !done.report.problems.is_empty() {
                         let name = display_path(path);
-                        csv_fix_say(err, &done.report, "  ", Some(&name))?;
+                        csv_fix_say(err, &done.report, "  ", Some(&name), None)?;
                     }
                 }
                 Err(Fail(m)) => {
@@ -9984,17 +10085,27 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
     }
     let path = &files[0];
     if in_place {
-        let done = csv_fix_in_place(path, &a, backup, force)?;
+        let done = csv_fix_in_place(path, &a, backup, force, quarantine)?;
         if json() {
             writeln!(
                 out,
                 "{}",
-                crate::json_findings::csv_fix_record(path, "in-place", done.changed, &done.report)
+                crate::json_findings::csv_fix_record(
+                    path,
+                    "in-place",
+                    done.changed,
+                    &done.report,
+                    quarantine_path
+                )
             )?;
         } else {
-            csv_fix_say(err, &done.report, "", None)?;
+            csv_fix_say(err, &done.report, "", None, quarantine_path)?;
         }
-        return Ok(if done.report.unrepaired > 0 { 1 } else { 0 });
+        return Ok(if done.report.unrepaired > 0 && quarantine_path.is_none() {
+            1
+        } else {
+            0
+        });
     }
     if dry_run {
         let r = csv_fix_preview(path, &a, false)?;
@@ -10002,10 +10113,10 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
             writeln!(
                 out,
                 "{}",
-                crate::json_findings::csv_fix_record(path, "preview", r.repaired > 0, &r)
+                crate::json_findings::csv_fix_record(path, "preview", r.repaired > 0, &r, None)
             )?;
         } else {
-            csv_fix_say(err, &r, "", None)?;
+            csv_fix_say(err, &r, "", None, None)?;
         }
         return Ok(if r.unrepaired > 0 { 1 } else { 0 });
     }
@@ -10013,21 +10124,42 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
     let g = csv_fix_table(&buf, path, &a)?;
     let cancel = CancelToken::new();
     let mut got = None;
-    with_output(output, out, |w| {
-        got = crate::csv_fix::fix_to(&buf, g.dialect, g.header, &mut &mut *w, &cancel, None)?;
-        Ok(())
-    })?;
+    match quarantine {
+        Some(q) => with_output(output, out, |w| {
+            with_output(Some(q), &mut io::sink(), |qw| {
+                got = crate::csv_fix::fix_to_with_quarantine(
+                    &buf,
+                    g.dialect,
+                    g.header,
+                    &mut &mut *w,
+                    qw,
+                    &cancel,
+                    None,
+                )?;
+                Ok(())
+            })
+        })?,
+        None => with_output(output, out, |w| {
+            got = crate::csv_fix::fix_to(&buf, g.dialect, g.header, &mut &mut *w, &cancel, None)?;
+            Ok(())
+        })?,
+    }
     let r = got.ok_or_else(|| Fail("cancelled".into()))?;
+    let changed = r.repaired > 0 || (quarantine.is_some() && r.unrepaired > 0);
     if json() {
         writeln!(
             out,
             "{}",
-            crate::json_findings::csv_fix_record(path, "copy", r.repaired > 0, &r)
+            crate::json_findings::csv_fix_record(path, "copy", changed, &r, quarantine_path)
         )?;
     } else {
-        csv_fix_say(err, &r, "", None)?;
+        csv_fix_say(err, &r, "", None, quarantine_path)?;
     }
-    Ok(if r.unrepaired > 0 { 1 } else { 0 })
+    Ok(if r.unrepaired > 0 && quarantine.is_none() {
+        1
+    } else {
+        0
+    })
 }
 
 /// Checks one file and writes its problems to `out`. `label`, when given, prefixes every problem
@@ -16491,6 +16623,236 @@ mod tests {
         assert_eq!(std::fs::read(&a).unwrap(), b"a,b\n1,c\"d\n");
         assert_eq!(std::fs::read(&clean).unwrap(), b"a,b\n1,2\n");
         assert_eq!(std::fs::read(&temp).unwrap(), b"a,b\n1,c\"d\n");
+    }
+
+    #[test]
+    fn csv_fix_quarantine_moves_bad_records_to_a_sidecar() {
+        let d = tempfile::tempdir().unwrap();
+        let original: &[u8] = b"id,name\n1\n2,c\"d\n3,e\n";
+        let dirty = file(&d, "dirty.csv", original);
+        let clean = d.path().join("clean.csv");
+        let bad = d.path().join("bad.jsonl");
+        let clean_s = clean.to_string_lossy().into_owned();
+        let bad_s = bad.to_string_lossy().into_owned();
+        let bad_shown = display_path(Path::new(&bad_s));
+        let (code, out, err) = run_args(&[
+            "csv-fix",
+            &dirty,
+            "-o",
+            &clean_s,
+            "--quarantine",
+            &bad_s,
+            "--json",
+        ]);
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(v["file"], display_path(Path::new(&dirty)));
+        assert_eq!(v["mode"], "copy");
+        assert_eq!(v["changed"], true);
+        assert_eq!(
+            (
+                v["records"].clone(),
+                v["repaired"].clone(),
+                v["unrepaired"].clone()
+            ),
+            (
+                serde_json::json!(4),
+                serde_json::json!(1),
+                serde_json::json!(1)
+            )
+        );
+        assert_eq!(v["fixes"]["stray_quote"], 1);
+        assert_eq!(v["fixes"]["unclosed_quote"], 0);
+        assert_eq!(v["quarantine"], serde_json::json!(bad_shown));
+        assert_eq!(v["quarantined"], 1);
+        assert_eq!(
+            v["problems"],
+            serde_json::json!([{"line": 2, "at": 8, "got": 1, "want": 2}])
+        );
+        assert_eq!(std::fs::read(&dirty).unwrap(), original);
+        assert_eq!(
+            std::fs::read(&clean).unwrap(),
+            b"id,name\n2,\"c\"\"d\"\n3,e\n"
+        );
+        let records: Vec<serde_json::Value> = std::fs::read_to_string(&bad)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            (
+                records[0]["line"].clone(),
+                records[0]["at"].clone(),
+                records[0]["got"].clone(),
+                records[0]["want"].clone()
+            ),
+            (
+                serde_json::json!(2),
+                serde_json::json!(8),
+                serde_json::json!(1),
+                serde_json::json!(2)
+            )
+        );
+        assert_eq!(records[0]["text"], "1");
+        assert_eq!(records[0]["message"], "1 fields instead of 2");
+
+        // In place, the original is backed up and the bad record lives only in the sidecar.
+        let partial = file(&d, "partial.csv", b"a,b\n1\n2,c\"d\n");
+        let bad2 = d.path().join("partial.bad.jsonl");
+        let bad2_s = bad2.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "csv-fix",
+            &partial,
+            "--in-place",
+            "--bak",
+            "--quarantine",
+            &bad2_s,
+        ]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(
+            err.contains(&format!(
+                "quarantined: 1 record to {}",
+                display_path(Path::new(&bad2_s))
+            )),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&partial).unwrap(), b"a,b\n2,\"c\"\"d\"\n");
+        assert_eq!(
+            std::fs::read(format!("{partial}.bak")).unwrap(),
+            b"a,b\n1\n2,c\"d\n"
+        );
+        let records: Vec<serde_json::Value> = std::fs::read_to_string(&bad2)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            (records[0]["line"].clone(), records[0]["at"].clone()),
+            (serde_json::json!(2), serde_json::json!(4))
+        );
+        assert_eq!(records[0]["text"], "1");
+
+        // A clean file leaves its bytes alone and still writes an empty sidecar, so a stale one
+        // cannot outlive the run that checked the file.
+        let ok = file(&d, "ok.csv", b"a,b\n1,2\n");
+        let bad3 = d.path().join("ok.bad.jsonl");
+        let bad3_s = bad3.to_string_lossy().into_owned();
+        std::fs::write(&bad3, b"stale\n").unwrap();
+        let (code, _, err) = run_args(&["csv-fix", &ok, "--in-place", "--quarantine", &bad3_s]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(std::fs::read(&ok).unwrap(), b"a,b\n1,2\n");
+        assert_eq!(std::fs::read(&bad3).unwrap(), b"");
+
+        // A file whose records all hold the wrong count leaves only its header.
+        let only_bad = file(&d, "only-bad.csv", b"a,b\n1\n2\n");
+        let bad4 = d.path().join("only-bad.bad.jsonl");
+        let bad4_s = bad4.to_string_lossy().into_owned();
+        let (code, out, err) =
+            run_args(&["csv-fix", &only_bad, "--in-place", "--quarantine", &bad4_s]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(
+            err.contains(&format!(
+                "quarantined: 2 records to {}",
+                display_path(Path::new(&bad4_s))
+            )),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&only_bad).unwrap(), b"a,b\n");
+        let records: Vec<serde_json::Value> = std::fs::read_to_string(&bad4)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0]["text"], "1");
+        assert_eq!(records[1]["text"], "2");
+    }
+
+    #[test]
+    #[allow(clippy::permissions_set_readonly_false)]
+    fn csv_fix_quarantine_refuses_unsafe_combinations_and_leaves_input_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let original: &[u8] = b"a,b\n1\n2,c\"d\n";
+        let dirty = file(&d, "dirty.csv", original);
+        let other = file(&d, "other.csv", b"a,b\n1,2\n");
+        let bad = d.path().join("bad.jsonl");
+        let bad_s = bad.to_string_lossy().into_owned();
+        let clean = d.path().join("clean.csv");
+        let clean_s = clean.to_string_lossy().into_owned();
+        let missing = d.path().join("no-such-dir/bad.jsonl");
+        let missing_s = missing.to_string_lossy().into_owned();
+        for args in [
+            vec!["csv-fix", &dirty, "--quarantine", &bad_s],
+            vec!["csv-fix", &dirty, "--dry-run", "--quarantine", &bad_s],
+            vec![
+                "csv-fix",
+                &dirty,
+                &other,
+                "--in-place",
+                "--quarantine",
+                &bad_s,
+            ],
+            vec!["csv-fix", &dirty, "--in-place", "--quarantine", &dirty],
+            vec!["csv-fix", &dirty, "-o", &clean_s, "--quarantine", &clean_s],
+            vec![
+                "csv-fix",
+                &dirty,
+                "-o",
+                &clean_s,
+                "--quarantine",
+                &missing_s,
+            ],
+            vec!["csv-fix", &dirty, "--in-place", "--quarantine", &missing_s],
+        ] {
+            let (code, out, err) = run_args(&args);
+            assert_eq!((code, out.as_str()), (2, ""), "{args:?}: {err}");
+            assert!(!err.is_empty(), "{args:?}");
+            assert_eq!(std::fs::read(&dirty).unwrap(), original, "{args:?}");
+            assert_eq!(std::fs::read(&other).unwrap(), b"a,b\n1,2\n", "{args:?}");
+            assert!(!bad.exists(), "{args:?}");
+            assert!(!clean.exists(), "{args:?}");
+        }
+        assert!(std::fs::read_dir(d.path()).unwrap().all(|e| {
+            !e.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains(".verilume.tmp")
+        }));
+        // A read-only sidecar is not replaced behind its mark either.
+        let ro_bad = file(&d, "ro-bad.jsonl", b"old\n");
+        let mut perms = std::fs::metadata(&ro_bad).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&ro_bad, perms).unwrap();
+        let ro_bad_s = ro_bad.clone();
+        let (code, out, err) =
+            run_args(&["csv-fix", &dirty, "-o", &clean_s, "--quarantine", &ro_bad_s]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("marked read-only"), "{err}");
+        assert_eq!(std::fs::read(&dirty).unwrap(), original);
+        assert_eq!(std::fs::read(&ro_bad).unwrap(), b"old\n");
+        assert!(!clean.exists());
+        let (code, out, err) = run_args(&[
+            "csv-fix",
+            &dirty,
+            "--in-place",
+            "--force",
+            "--quarantine",
+            &ro_bad_s,
+        ]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert_eq!(std::fs::read(&dirty).unwrap(), b"a,b\n2,\"c\"\"d\"\n");
+        let records: Vec<serde_json::Value> = std::fs::read_to_string(&ro_bad)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["text"], "1");
+        let mut perms = std::fs::metadata(&ro_bad).unwrap().permissions();
+        perms.set_readonly(false);
+        std::fs::set_permissions(&ro_bad, perms).unwrap();
     }
 
     #[test]

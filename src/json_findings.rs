@@ -280,9 +280,16 @@ fn csv_fix_counts(r: &CsvFixReport) -> Value {
     })
 }
 
-/// One `csv-fix --json` record: what the repair found and did to one file.
-pub fn csv_fix_record(path: &Path, mode: &str, changed: bool, report: &CsvFixReport) -> Value {
-    json!({
+/// One `csv-fix --json` record: what the repair found and did to one file. With `quarantine`, the
+/// record also names the sidecar and how many records went there.
+pub fn csv_fix_record(
+    path: &Path,
+    mode: &str,
+    changed: bool,
+    report: &CsvFixReport,
+    quarantine: Option<&Path>,
+) -> Value {
+    let mut rec = json!({
         "file": display_path(path),
         "mode": mode,
         "changed": changed,
@@ -293,7 +300,12 @@ pub fn csv_fix_record(path: &Path, mode: &str, changed: bool, report: &CsvFixRep
         "problems": report.problems.iter().map(|p| json!({
             "line": p.line, "at": p.at, "got": p.got, "want": p.want })).collect::<Vec<_>>(),
         "capped": report.capped,
-    })
+    });
+    if let Some(q) = quarantine {
+        rec["quarantine"] = json!(display_path(q));
+        rec["quarantined"] = json!(report.unrepaired);
+    }
+    rec
 }
 
 /// The closing `csv-fix --json` record of a batch: the file counts and the totals of the files
