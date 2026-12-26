@@ -280,22 +280,17 @@ impl VerilumeApp {
             .collect()
     }
 
-    /// Opens the file one audit row names. The path is relative to the root the manifest was built
-    /// from, and the run carries that root with it, so the join needs nothing from the list.
+    /// Opens the file one audit row names at the line its first finding sits on. The path is
+    /// relative to the root the manifest was built from, and the run carries that root with it, so
+    /// the join needs nothing from the list.
     pub(crate) fn open_audit_file(&mut self, at: usize) {
-        let Some(root) = self.ws_win.audit.as_ref().map(|a| a.run.root.clone()) else {
+        let Some((path, line)) = self.ws_win.audit.as_ref().and_then(|a| {
+            let row = a.run.rows.get(at)?;
+            Some((a.run.root.join(&row.path), row.first_line))
+        }) else {
             return;
         };
-        let Some(path) = self
-            .ws_win
-            .audit
-            .as_ref()
-            .and_then(|a| a.run.rows.get(at))
-            .map(|r| root.join(&r.path))
-        else {
-            return;
-        };
-        self.open_path(path);
+        self.open_path_at(path, line);
     }
 
     /// Writes the audit somewhere the person chose. The text is built in the worker, because a
@@ -612,16 +607,26 @@ fn read_audit(
     }
 }
 
+/// The first thing a row has to say, with the line it sits on when the checker gave one.
+fn problem_note(r: &AuditRow) -> String {
+    let said = r
+        .error
+        .as_deref()
+        .or_else(|| r.details.first().map(|d| d.as_str()))
+        .unwrap_or("");
+    match (r.first_line, said.is_empty()) {
+        (Some(line), false) => format!("line {line}: {said}"),
+        (Some(line), true) => format!("line {line}"),
+        (None, _) => said.to_string(),
+    }
+}
+
 /// One row of the list: the word the CLI prints for the same condition, how much the checker
 /// counted, the name, and the first thing said about it. A row with nothing to say shows its
 /// word and its name, which is the audit reporting that it looked and found nothing rather than
 /// an empty cell.
 pub(crate) fn audit_line(r: &AuditRow) -> String {
-    let note = r
-        .error
-        .as_deref()
-        .or_else(|| r.details.first().map(|d| d.as_str()))
-        .unwrap_or("");
+    let note = problem_note(r);
     if note.is_empty() {
         format!("{:<12}{:>6}  {}", r.status.word(), r.findings, r.path)
     } else {
@@ -746,18 +751,14 @@ pub(crate) fn audit_markdown(run: &AuditRun, scope: AuditScope, named: Option<u6
         if r.status == AuditStatus::Ok {
             continue;
         }
-        let note = r
-            .error
-            .as_deref()
-            .or_else(|| r.details.first().map(|d| d.as_str()))
-            .unwrap_or("");
+        let note = problem_note(r);
         let _ = writeln!(
             out,
             "| {} | {} | {} | {} |",
             r.status.word(),
             fmt_count(r.findings),
             cell(&r.path),
-            cell(note)
+            cell(&note)
         );
         shown += 1;
     }

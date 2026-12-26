@@ -735,8 +735,10 @@ keyboard shortcuts.
   reports file count, bytes and the extension breakdown. `verilume-cli workspace audit INDEX [--limit N]
   [--max N] [--jobs N] [--quiet] [--json]` opens every file the manifest names and prints one row per file
   saying what is wrong in it (`findings`, `changed`, `missing`, `unreadable`, `skipped` and
-  `skipped_binary`), with the details kept as short descriptions; the counts cover every file and the
-  printed rows stop at `--limit`. It shares one per-file measuring with `search`, so a search and an audit
+  `skipped_binary`), with the details kept as short descriptions and each finding row naming the
+  line its first complaint sits on as `first_line` and in the exported report; the counts cover
+  every file and the printed rows stop at `--limit`. It shares one per-file measuring with `search`,
+  so a search and an audit
   cannot disagree about a changed or a binary file, and only the extensions with a checker (csv, tsv, psv,
   json, jsonl, ndjson) are opened, so a clean row is a checked file. Exit code 0 when nothing needs a
   person, 1 when a file has findings, changed, missing or unreadable, 2 for an error. The existing
@@ -780,7 +782,9 @@ keyboard shortcuts.
   **Audit selection** open the files on a worker, with a bar that fills as each file is answered,
   and list each one under the status word the CLI prints for the same condition. The chips above
   the list group the answer into the files that need a look, then one group per status, and a click
-  on a line opens that file through the manifest's own root. A run holds 50,000 rows and counts the
+  on a line opens that file through the manifest's own root, at the line its first finding sits on
+  when the checker gave one, with the same line in the row and the Markdown and JSON exports. A run
+  holds 50,000 rows and counts the
   index past them, so the header says how many files were never opened rather than implying they
   passed; a run cut short keeps the rows it finished and says so in the Markdown and JSON exports,
   which go through the same temp path and space guard a save uses. **Status:** this is the

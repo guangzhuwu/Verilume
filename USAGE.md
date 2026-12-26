@@ -223,7 +223,9 @@ wrong field count, an unclosed quote, a JSON line that does not parse), `changed
 since the index), `missing` (no file behind the name), `unreadable` (there and not readable, with
 what the folder answered kept in `error`), `skipped` (past `--max`) and `skipped_binary` (bytes no
 text checker reads). Only the extensions a checker exists for are opened, so a clean row is a checked
-file rather than an unchecked one, and `checked_formats()` names them. The audit shares one per-file
+file rather than an unchecked one, and `checked_formats()` names them. A row with findings carries
+`first_line` (counted from one), the line its first complaint sits on, in `--json` and the exported
+report; clicking a finding in the window opens the file at that line. The audit shares one per-file
 measuring with `search`, so the two cannot disagree about a changed or a binary file. `--max` caps
 files opened (1,000,000), `--jobs` workers (default available CPUs at most 16), `--limit` rows shown
 to a person (1,000) while the counts still cover every file; `--json` emits every row and `--quiet`

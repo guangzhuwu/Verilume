@@ -203,7 +203,9 @@ scriptable principles.
   `unreadable`, `skipped` and `skipped_binary` — so a script can gate on exit `1` where any file needs
   attention. Only the extensions with a checker are opened, so a clean row is a checked file, and it
   shares its per-file measuring with `workspace search` so the two cannot disagree about a changed or
-  a binary file. `--limit` caps rows shown, `--max` caps files opened, `--quiet` keeps the summary line
+  a binary file. A finding row carries `first_line`, the line its first complaint sits on, and a
+  click on a finding in the window opens the file there. `--limit` caps rows shown, `--max` caps
+  files opened, `--quiet` keeps the summary line
   and `--json` gives one record with the status counts and a rows array.
 - **Corpus manifest in the window:** **File → Audit & Repair → Workspace / Corpus manifest…** opens a manifest, walks
   every path it names on a worker and lists each one with the same status word the CLI comparison

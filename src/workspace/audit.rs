@@ -110,6 +110,10 @@ pub struct AuditRow {
     /// What was found, most frequent kind first up to `limit`. A file no checker covers shows
     /// nothing here, which is the report saying it did not look rather than that all is well.
     pub details: Vec<String>,
+    /// The line the first finding sits on, counted from one. A clean or unread file has none, and
+    /// the window uses it to open a row at the problem rather than at the top of the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_line: Option<u64>,
     /// What the folder answered, kept in its own words for the rows where nothing was read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -207,6 +211,9 @@ pub fn audit_report(run: &AuditRun, scope: &str, named: Option<u64>) -> SharedRe
         if r.findings > 0 {
             parts.push(format!("{} findings", r.findings));
         }
+        if let Some(line) = r.first_line {
+            parts.push(format!("line {line}"));
+        }
         if let Some(e) = &r.error {
             parts.push(e.clone());
         }
@@ -272,8 +279,16 @@ impl Format {
 struct Report {
     findings: u64,
     details: Vec<String>,
+    /// The line the first complaint sits on, counted from one, when the checker gave positions.
+    first_line: Option<u64>,
     /// The details were cut at the limit.
     over: bool,
+}
+
+/// The one-based line a byte offset falls on. A checker reports positions inside the same buffer
+/// the file was read into, so this is the position a person sees in an editor.
+fn line_at(text: &TextBuf, at: u64) -> u64 {
+    text.line_of(at).0 + 1
 }
 
 /// Audits every file the index at `index` names, in index order, with at most `jobs` workers.
@@ -354,6 +369,7 @@ pub fn audit_entries(root: &Path, entries: &[Entry], opts: &AuditOpts) -> AuditR
                 status: AuditStatus::Skipped,
                 findings: 0,
                 details: Vec::new(),
+                first_line: None,
                 error: None,
                 size: None,
                 mtime_ns: None,
@@ -402,6 +418,7 @@ fn audit_entry(root: &Path, entry: &Entry, opts: &AuditOpts) -> Option<Looked> {
         status: AuditStatus::Ok,
         findings: 0,
         details: Vec::new(),
+        first_line: None,
         error: None,
         size: p.now.map(|s| s.size),
         mtime_ns: p.now.and_then(|s| s.mtime_ns),
@@ -426,6 +443,7 @@ fn audit_entry(root: &Path, entry: &Entry, opts: &AuditOpts) -> Option<Looked> {
             Ok(Some(seen)) => {
                 row.findings = seen.findings;
                 row.details = seen.details;
+                row.first_line = seen.first_line;
                 over = seen.over;
                 if seen.findings > 0 {
                     AuditStatus::Findings
@@ -451,6 +469,7 @@ fn inspect(text: &TextBuf, path: &str, opts: &AuditOpts) -> io::Result<Option<Re
         Format::None => Ok(Some(Report {
             findings: 0,
             details: Vec::new(),
+            first_line: None,
             over: false,
         })),
     }
@@ -496,6 +515,7 @@ fn table(text: &TextBuf, preferred: u8, opts: &AuditOpts) -> io::Result<Option<R
     let guess = csv::detect_table(&text.codec, &sample, whole, preferred, bom);
     let mut tally = [0u64; TABLE_KINDS.len()];
     let mut found = 0u64;
+    let mut first_at: Option<u64> = None;
     let Some(checked) = csv_check::check(
         text,
         guess.dialect,
@@ -505,6 +525,9 @@ fn table(text: &TextBuf, preferred: u8, opts: &AuditOpts) -> io::Result<Option<R
         None,
         |p| {
             found += 1;
+            if first_at.is_none() {
+                first_at = Some(p.start);
+            }
             tally[kind_of(p.kind)] += 1;
         },
     )?
@@ -534,6 +557,7 @@ fn table(text: &TextBuf, preferred: u8, opts: &AuditOpts) -> io::Result<Option<R
     Ok(Some(Report {
         findings: found,
         details: lines,
+        first_line: first_at.map(|at| line_at(text, at)),
         over,
     }))
 }
@@ -552,11 +576,15 @@ fn counted(n: u64, one: &str, many: &str) -> String {
 fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Report>> {
     let mut tally: BTreeMap<String, u64> = BTreeMap::new();
     let mut found = 0u64;
+    let mut first_at: Option<u64> = None;
     let checked = if lines {
         // A lines check names each problem as it goes, so every one of them is counted even where
         // the checker itself stops keeping the list.
         let mut note = |p: &json_check::JsonProblem| {
             found += 1;
+            if first_at.is_none() {
+                first_at = Some(p.at);
+            }
             *tally.entry(p.message.clone()).or_insert(0) += 1;
         };
         match json_check::check_lines(text, opts.cancel, None, &mut note)? {
@@ -568,6 +596,7 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
             Some(checked) => checked,
             None => return Ok(None),
         };
+        first_at = checked.problems.first().map(|p| p.at);
         // A document check hands its problems back at the end instead, and holds no more than its
         // own cap, which the details say out loud rather than letting the count read as total.
         for p in &checked.problems {
@@ -599,6 +628,7 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
     Ok(Some(Report {
         findings: found,
         details,
+        first_line: first_at.map(|at| line_at(text, at)),
         over,
     }))
 }
@@ -880,6 +910,27 @@ mod tests {
         assert_eq!(psv.status, AuditStatus::Findings, "{:?}", psv.details);
         assert!(psv.details.iter().any(|d| d.contains("field count")));
         assert!(checked_formats().contains(&"psv"));
+    }
+
+    /// A finding keeps the line it sits on, because a window that opens a file at its top for a
+    /// fault on line forty thousand has only half answered where the fault is.
+    #[test]
+    fn a_finding_names_the_line_it_sits_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        put(&folder, "three.csv", b"a,b\n1,2\n3,4,5\n");
+        put(&folder, "lines.jsonl", b"{\"a\":1}\n{\"a\":\n");
+        put(&folder, "doc.json", b"{\"a\": [1, 2}\n");
+        put(&folder, "good.csv", b"a,b\n1,2\n");
+        index(&folder, &at);
+
+        let cancel = CancelToken::new();
+        let run = audit_disk(&at, &opts(&cancel, 100)).unwrap();
+        assert_eq!(row(&run, "three.csv").first_line, Some(3));
+        assert_eq!(row(&run, "lines.jsonl").first_line, Some(2));
+        assert_eq!(row(&run, "doc.json").first_line, Some(1));
+        assert_eq!(row(&run, "good.csv").first_line, None);
     }
 
     /// When a file has more kinds of problem than the report will show, the row keeps the whole

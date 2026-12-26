@@ -208,8 +208,11 @@ Current release notes and downloads live in
   manifest names, or only the rows chosen, on a worker with a bar that fills as files are answered,
   and groups the answer by the status word the command line prints for the same condition. Chips
   narrow the list to the files that need a look, and clicking a line opens that file through the
-  manifest's own root. A run holds 50,000 rows and counts the index past them, so the header
-  says how many files were never opened rather than implying they passed; a run cut short keeps the
+  manifest's own root. A row with findings carries `first_line`, the line where its first complaint
+  sits, and clicking it opens the file there rather than at the top; the Markdown and JSON exports
+  and the CLI's `--json` rows carry the same line. A run holds 50,000 rows and counts the index past
+  them, so the header says how many files were never opened rather than implying they passed; a run
+  cut short keeps the
   rows it finished and says so in both exports, which go through the same temp path and space guard a
   save uses. A file the folder refuses to open carries the folder's own words beside its name and in the
   report instead of an empty cell, because a silent row reads as a file that was fine.

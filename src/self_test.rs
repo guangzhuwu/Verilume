@@ -15965,11 +15965,9 @@ r-2
                         );
                         // The line a person reads leads with the word and ends with the first thing
                         // the checker said, which is what makes a row worth clicking.
-                        let line = held
-                            .iter()
-                            .find(|r| r.path == "bad.csv")
-                            .map(audit_line)
-                            .unwrap_or_default();
+                        let bad_row = held.iter().find(|r| r.path == "bad.csv");
+                        let bad_line = bad_row.and_then(|r| r.first_line);
+                        let line = bad_row.map(audit_line).unwrap_or_default();
                         // The three marks below read the rows this answer holds, and the last one
                         // opens a file named by them, so the fixture waits for `quit`.
                         if !(four
@@ -15981,6 +15979,8 @@ r-2
                             )
                             && attention == 3
                             && not_opened == Some(0)
+                            && bad_line == Some(2)
+                            && line.contains("line 2")
                             && line.contains("stray quote")
                             && line.starts_with("findings")
                             && line.contains("bad.csv"))
@@ -15988,7 +15988,8 @@ r-2
                             quit(app);
                             return Step::Fail(format!(
                                 "the four read {four:?}, {attention} needing a look, \
-                                 {not_opened:?} not opened, the line was {line:?}"
+                                 {not_opened:?} not opened, the first line was {bad_line:?} \
+                                 and the line was {line:?}"
                             ));
                         }
                         c.mark = 4;
@@ -16075,13 +16076,52 @@ r-2
                             .get(active)
                             .and_then(|d| d.path.clone())
                             .unwrap_or_default();
-                        let id = app.docs.get(active).map(|d| d.id);
-                        let hit = same_path(&got, &want) && got.is_absolute();
-                        quit(app);
-                        if let Some(id) = id {
-                            app.close_tab(id, true);
+                        if !same_path(&got, &want) || !got.is_absolute() {
+                            let id = app.docs.get(active).map(|d| d.id);
+                            quit(app);
+                            if let Some(id) = id {
+                                app.close_tab(id, true);
+                            }
+                            return Step::Fail(format!("the line opened {got:?}, want {want:?}"));
                         }
-                        check(hit, format!("the line opened {got:?}, want {want:?}"))
+                        c.mark = 6;
+                        Step::Wait
+                    }
+                    6 => {
+                        let want = root.join("bad.csv");
+                        let Some(i) = app
+                            .docs
+                            .iter()
+                            .position(|d| d.path.as_deref().is_some_and(|p| same_path(p, &want)))
+                        else {
+                            quit(app);
+                            return Step::Fail("the opened file left its tab".into());
+                        };
+                        let ready = {
+                            let d = &app.docs[i];
+                            d.is_ready()
+                                && d.buf.index.is_done()
+                                && d.view.pending_goto_line.is_none()
+                        };
+                        if !ready {
+                            if c.waited() > Duration::from_secs(5) {
+                                let id = app.docs[i].id;
+                                quit(app);
+                                app.close_tab(id, true);
+                                return Step::Fail("the file never settled on its line".into());
+                            }
+                            return Step::Wait;
+                        }
+                        app.active = i;
+                        let d = &app.docs[i];
+                        let line = d.buf.line_of(d.view.caret).0;
+                        let id = d.id;
+                        quit(app);
+                        app.close_tab(id, true);
+                        check(
+                            line == 1,
+                            format!("the line opened on line {line}, want 1 (zero based)"),
+                        )
                     }
                     _ => Step::Fail("unreachable".into()),
                 }
