@@ -11,11 +11,11 @@ Current release notes and downloads live in
 ### Added
 
 - **Deterministic JSON Lines syntax repair**:
-  `verilume-cli jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force]]` streams a JSON Lines file
-  line by line and repairs its usual syntax dirt: a trailing comma before a closing bracket,
-  Python's `True`, `False` and `None`, JavaScript's `undefined` (written as `null`), `NaN`,
-  `Infinity`, `-Infinity` and `+Infinity` (written as `null`), single-quoted strings and objects
-  whose bare keys are identifiers, raw control characters inside strings, `\'` and `\xHH`
+  `verilume-cli jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]` streams a
+  JSON Lines file line by line and repairs its usual syntax dirt: a trailing comma before a closing
+  bracket, Python's `True`, `False` and `None`, JavaScript's `undefined` (written as `null`),
+  `NaN`, `Infinity`, `-Infinity` and `+Infinity` (written as `null`), single-quoted strings and
+  objects whose bare keys are identifiers, raw control characters inside strings, `\'` and `\xHH`
   escapes, and a byte order mark at the start of a line. A line that is already valid, and every
   blank line, is copied byte for byte with its own line ending, and the file's own byte order mark
   is kept. A line is rewritten only when the repaired bytes pass strict JSON validation again; a
@@ -24,13 +24,14 @@ Current release notes and downloads live in
   counts and the fixes by kind; `-o OUT` writes the result to `OUT`; naming `FILE` itself or
   giving `--in-place` rewrites it through a temporary copy, refusing a file marked read-only or
   one another program wrote while the run worked (`--bak` keeps the old copy, `--force` goes past
-  both checks), and a compressed file cannot be rewritten in place. Several files, or every file
-  `-r DIR` reaches (limited by `--names`, cleared by `--except`), are repaired in place in one
-  run: `--in-place` is required, `-o` has no meaning for a batch, Verilume's own work files
-  (`.verilume.tmp`, `.bigtext.tmp`, `.bak.tmp`, `.bak`) are skipped, a file that fails is reported
-  while the rest continue, and each changed or still-invalid file is named before the totals. The
-  exit code is 0 when every line is valid after the run, 1 when any line remains invalid and 2
-  for an error or a failed file.
+  both checks), and a compressed file cannot be rewritten in place. `--dry-run` reports the same
+  counts and lists without writing anything or printing repaired lines, over one file or a whole
+  folder (`-r DIR --dry-run`). Several files, or every file `-r DIR` reaches (limited by `--names`,
+  cleared by `--except`), are repaired in place in one run: `--in-place` is required to write,
+  `-o` has no meaning for a batch, Verilume's own work files (`.verilume.tmp`, `.bigtext.tmp`,
+  `.bak.tmp`, `.bak`) are skipped, a file that fails is reported while the rest continue, and each
+  changed or still-invalid file is named before the totals. The exit code is 0 when every line is
+  valid after the run, 1 when any line remains invalid and 2 for an error or a failed file.
   **Save fixed copy…** in **Check JSON** writes the same result from the window for the JSON Lines
   document being checked, refusing to overwrite a file that is open.
 - **A folder checked file by file**: `verilume-cli validate FILE... [-r DIR [--names PAT]

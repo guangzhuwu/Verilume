@@ -447,8 +447,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         stderr say how many files were clean, had problems, were skipped or
         failed, with the total problems listed. Exit code 2 means a file
         failed.
-  jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force]]
-  jsonl-fix -r DIR [--names PAT] [--except PAT] --in-place [--bak] [--force]
+  jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]
+  jsonl-fix -r DIR [--names PAT] [--except PAT]
+          [--in-place [--bak] [--force] | --dry-run]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         a trailing comma before a closing bracket, Python's True, False and None,
         JavaScript's undefined (written as null), NaN, Infinity, -Infinity and
@@ -462,14 +463,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         (--bak keeps the old copy, --force goes past both checks), which cannot
         be given with -o and refuses a file marked read-only or one another
         program wrote while the run worked. A compressed file cannot be rewritten
-        in place. Several FILEs, or every file -r DIR reaches (limited by --names
-        and cleared by --except; --names and --except need -r), are repaired in
-        place together: --in-place is required, -o has no meaning for a batch,
-        files of Verilume's own work (.verilume.tmp, .bigtext.tmp, .bak) are
-        skipped, and a file that fails is reported while the run goes on. The
-        report goes to stderr: each changed or still-invalid file by name, then
-        the totals; exit code 0 when every line is valid after the run, 1 when
-        any line is still invalid, 2 an error or a failed file.
+        in place. --dry-run reports the same counts and lists without writing
+        anything or printing repaired lines, and cannot be given with -o or
+        --in-place. Several FILEs, or every file -r DIR reaches (limited by
+        --names and cleared by --except; --names and --except need -r), are
+        repaired in place together: --in-place is required to write and
+        --dry-run previews the batch without touching a file; -o has no meaning
+        for a batch, files of Verilume's own work (.verilume.tmp, .bigtext.tmp,
+        .bak) are skipped, and a file that fails is reported while the run goes
+        on. The report goes to stderr: each changed or still-invalid file by
+        name, then the totals; exit code 0 when every line is valid after the
+        run, 1 when any line is still invalid, 2 an error or a failed file.
   eval-check EVAL... [-r DIR [--names PAT] [--except PAT]]
           [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
           [--keep OUT] [--keep-train OUT] [-o OUT]
@@ -9013,10 +9017,41 @@ fn jsonl_fix_in_place(path: &Path, backup: bool, force: bool) -> Res<JsonlFixed>
     Ok(JsonlFixed { report: r, changed })
 }
 
+/// What repairing one file would do, without writing anything. In a batch a compressed file is
+/// refused as in-place repair refuses it, because that is what the run would meet.
+fn jsonl_fix_preview(path: &Path, batch: bool) -> Res<crate::json_fix::FixReport> {
+    if batch && crate::decompress::detect(path).is_some() {
+        return fail(format!(
+            "{}: a compressed file cannot be rewritten in place; give -o OUT",
+            display_path(path)
+        ));
+    }
+    let (buf, _) = open(path)?;
+    if buf.codec.enc != encoding::Encoding::Utf8 {
+        return fail(if batch {
+            format!(
+                "{}: fixing JSON Lines needs a UTF-8 file (it is {})",
+                display_path(path),
+                buf.codec.enc.name()
+            )
+        } else {
+            format!(
+                "fixing JSON Lines needs a UTF-8 file ({} is {})",
+                display_path(path),
+                buf.codec.enc.name()
+            )
+        });
+    }
+    let r = crate::json_fix::fix_lines(&buf, &mut io::sink(), &CancelToken::new(), None)
+        .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
+        .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?;
+    Ok(r)
+}
+
 fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--in-place", "--bak", "--force"],
+        &["--in-place", "--bak", "--force", "--dry-run"],
         &["-o", "--output", "-r", "--recursive", "--names", "--except"],
     )?;
     let output = a.opt(&["-o", "--output"]);
@@ -9027,8 +9062,12 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         return fail("--names and --except go with -r DIR");
     }
     let flag_in_place = a.flag(&["--in-place"]);
+    let dry_run = a.flag(&["--dry-run"]);
     if flag_in_place && output.is_some() {
         return fail("--in-place and -o OUT cannot be used together");
+    }
+    if dry_run && (flag_in_place || output.is_some()) {
+        return fail("--dry-run writes nothing: drop --in-place or -o");
     }
     let files = file_list(&a.rest, recursive, names, except, err)?;
     if files.is_empty() {
@@ -9038,11 +9077,11 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         });
     }
     let batch = recursive.is_some() || files.len() > 1;
-    if batch && !flag_in_place {
+    if batch && !flag_in_place && !dry_run {
         return fail(if recursive.is_some() {
-            "-r repairs the files it finds: add --in-place, or give one FILE with -o OUT"
+            "-r repairs the files it finds: add --in-place, or --dry-run to report"
         } else {
-            "repairing several files needs --in-place"
+            "repairing several files needs --in-place or --dry-run"
         });
     }
     if batch && output.is_some() {
@@ -9064,7 +9103,15 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
                 skipped += 1;
                 continue;
             }
-            match jsonl_fix_in_place(path, backup, force) {
+            let outcome = if dry_run {
+                jsonl_fix_preview(path, true).map(|report| JsonlFixed {
+                    changed: report.fixes.total() > 0,
+                    report,
+                })
+            } else {
+                jsonl_fix_in_place(path, backup, force)
+            };
+            match outcome {
                 Ok(done) => {
                     totals.add(&done.report);
                     if done.changed {
@@ -9106,6 +9153,11 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         let done = jsonl_fix_in_place(path, backup, force)?;
         jsonl_fix_say(err, &done.report, "", None)?;
         return Ok(if done.report.unrepaired > 0 { 1 } else { 0 });
+    }
+    if dry_run {
+        let r = jsonl_fix_preview(path, false)?;
+        jsonl_fix_say(err, &r, "", None)?;
+        return Ok(if r.unrepaired > 0 { 1 } else { 0 });
     }
     let (buf, _) = open(path)?;
     if buf.codec.enc != encoding::Encoding::Utf8 {
@@ -14397,6 +14449,138 @@ mod tests {
             )),
             "{err}"
         );
+    }
+
+    #[test]
+    fn jsonl_fix_dry_run_reports_without_writing() {
+        let d = tempfile::tempdir().unwrap();
+        let original: &[u8] = b"{\"a\":1,}\n[1, 2,]\n{\"ok\":true}\n{\"a\":}\n{\"b\":\"x\ty\"}\n";
+        let dirty = file(&d, "dirty.jsonl", original);
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--dry-run"]);
+        assert_eq!((code, out.as_str()), (1, ""), "{err}");
+        assert_eq!(
+            err,
+            concat!(
+                "lines: 5 (already valid 1, repaired 3, unrepaired 1)\n",
+                "fixed: trailing comma 2, control character 1\n",
+                "unrepaired:\n",
+                "  4: a value is missing after the key\n",
+            )
+        );
+        assert_eq!(std::fs::read(&dirty).unwrap(), original);
+        assert!(!Path::new(&format!("{dirty}.bak")).exists());
+        // A clean file has nothing to write and still says what it holds.
+        let ok = file(&d, "ok.jsonl", b"{\"a\":1}\r\n");
+        let (code, out, err) = run_args(&["jsonl-fix", &ok, "--dry-run"]);
+        assert_eq!(
+            (code, out.as_str(), err.as_str()),
+            (
+                0,
+                "",
+                "lines: 1 (already valid 1, repaired 0, unrepaired 0)\n"
+            )
+        );
+        assert_eq!(std::fs::read(&ok).unwrap(), b"{\"a\":1}\r\n");
+        // A dry run writes nothing, so it cannot be told to write a copy or the file itself.
+        let copy = d.path().join("copy.jsonl");
+        let copy_s = copy.to_string_lossy().into_owned();
+        for args in [
+            vec!["jsonl-fix", &dirty, "--dry-run", "-o", &copy_s],
+            vec!["jsonl-fix", &dirty, "--dry-run", "--in-place"],
+            vec!["jsonl-fix", &dirty, "--dry-run", "--bak"],
+            vec!["jsonl-fix", &dirty, "--dry-run", "--force"],
+        ] {
+            let (code, out, err) = run_args(&args);
+            assert_eq!((code, out.as_str()), (2, ""), "{args:?}: {err}");
+        }
+        assert!(!copy.exists());
+        assert_eq!(std::fs::read(&dirty).unwrap(), original);
+        // Another encoding is refused without writing too.
+        let latin = file(&d, "latin.jsonl", b"{\"s\":\"caf\xe9\"}\n");
+        let (code, out, err) = run_args(&["jsonl-fix", &latin, "--dry-run"]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("needs a UTF-8 file"), "{err}");
+        assert_eq!(std::fs::read(&latin).unwrap(), b"{\"s\":\"caf\xe9\"}\n");
+    }
+
+    #[test]
+    fn jsonl_fix_dry_run_previews_a_folder_without_writing() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("corpus");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let a = file(&d, "corpus/a.jsonl", b"{'a': 1,}\n{\"ok\": true}\n");
+        let b = file(&d, "corpus/sub/b.jsonl", b"{'b': True}\n");
+        let clean = file(&d, "corpus/clean.jsonl", b"{\"c\":3}\n");
+        let skip = file(&d, "corpus/sub/skip.jsonl", b"{'d': 4,}\n");
+        let temp = file(&d, "corpus/sub/w.jsonl.verilume.tmp", b"{'t': 1}\n");
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "jsonl-fix",
+            "-r",
+            &dir_s,
+            "--names",
+            "*.jsonl*",
+            "--except",
+            "skip.jsonl",
+            "--dry-run",
+        ]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert_eq!(std::fs::read(&a).unwrap(), b"{'a': 1,}\n{\"ok\": true}\n");
+        assert_eq!(std::fs::read(&b).unwrap(), b"{'b': True}\n");
+        assert_eq!(std::fs::read(&clean).unwrap(), b"{\"c\":3}\n");
+        assert_eq!(std::fs::read(&skip).unwrap(), b"{'d': 4,}\n");
+        assert_eq!(std::fs::read(&temp).unwrap(), b"{'t': 1}\n");
+        for p in [&a, &b, &clean, &skip, &temp] {
+            assert!(!Path::new(&format!("{p}.bak")).exists());
+        }
+        assert!(
+            err.contains(&format!(
+                "{}:\n  lines: 2 (already valid 1, repaired 1, unrepaired 0)\n  \
+                 fixed: trailing comma 1, single-quoted string 1\n",
+                display_path(Path::new(&a))
+            )),
+            "{err}"
+        );
+        assert!(
+            err.contains(&format!(
+                "{}:\n  lines: 1 (already valid 0, repaired 1, unrepaired 0)\n  \
+                 fixed: python literal 1, single-quoted string 1\n",
+                display_path(Path::new(&b))
+            )),
+            "{err}"
+        );
+        assert!(
+            err.ends_with(concat!(
+                "files: 4 (changed 2, unchanged 1, skipped 1, failed 0)\n",
+                "lines: 4 (already valid 2, repaired 2, unrepaired 0)\n",
+                "fixed: trailing comma 1, python literal 1, single-quoted string 2\n",
+            )),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn jsonl_fix_dry_run_counts_a_folder_failure_and_keeps_going() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("corpus");
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = file(&d, "corpus/a.jsonl", b"{'a': 1}\n");
+        let latin = file(&d, "corpus/latin.jsonl", b"{\"s\":\"caf\xe9\"}\n");
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (code, out, err) =
+            run_args(&["jsonl-fix", "-r", &dir_s, "--names", "*.jsonl", "--dry-run"]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("needs a UTF-8 file"), "{err}");
+        assert!(
+            err.ends_with(concat!(
+                "files: 2 (changed 1, unchanged 0, skipped 0, failed 1)\n",
+                "lines: 1 (already valid 0, repaired 1, unrepaired 0)\n",
+                "fixed: single-quoted string 1\n",
+            )),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&a).unwrap(), b"{'a': 1}\n");
+        assert_eq!(std::fs::read(&latin).unwrap(), b"{\"s\":\"caf\xe9\"}\n");
     }
 
     #[test]
