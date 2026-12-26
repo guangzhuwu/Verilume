@@ -172,10 +172,14 @@ failed to check.
 `jsonl-fix FILE...` repairs the usual syntax dirt in JSON Lines, line by line and streaming: a
 trailing comma before a closing bracket, Python's `True`, `False` and `None`, JavaScript's
 `undefined` (written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity` (written as
-`null`), single-quoted strings and objects whose bare keys are identifiers, raw control
+`null`), single-quoted strings, smart-quoted strings (`“…”` and `‘…’`, written with ASCII
+double quotes), objects whose bare keys are identifiers, raw control
 characters inside strings, `\'` and `\xHH` escapes, and a byte order mark at the start of a
 line. A line that is already valid, and every blank line, is copied byte for byte with its own
-line ending, and the file's own byte order mark is kept. A line is repaired only when the
+line ending, and the file's own byte order mark is kept. A typographic quote pair is read as a
+string delimiter only outside an ASCII-quoted string, so curly quotation marks inside a valid
+value stay as content; an unmatched typographic quote is not guessed at and leaves the line
+unrepaired. A line is repaired only when the
 repaired bytes are valid JSON again; a line that cannot be made valid is left exactly as it was
 and listed on stderr, and none of its tentative repairs are counted. `-o OUT` writes the result
 to `OUT` instead of the console; naming `FILE` itself or giving `--in-place` rewrites it through a

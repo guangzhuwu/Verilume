@@ -211,6 +211,7 @@ fn fix_counts(f: &FixCounts) -> Value {
         "js_literal": f.js_literal,
         "non_finite": f.non_finite,
         "single_quote": f.single_quote,
+        "smart_quote": f.smart_quote,
         "unquoted_key": f.unquoted_key,
         "control_char": f.control_char,
         "bad_escape": f.bad_escape,

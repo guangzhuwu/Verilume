@@ -22,6 +22,7 @@ pub struct FixCounts {
     pub js_literal: u64,
     pub non_finite: u64,
     pub single_quote: u64,
+    pub smart_quote: u64,
     pub unquoted_key: u64,
     pub control_char: u64,
     pub bad_escape: u64,
@@ -35,6 +36,7 @@ impl FixCounts {
             + self.js_literal
             + self.non_finite
             + self.single_quote
+            + self.smart_quote
             + self.unquoted_key
             + self.control_char
             + self.bad_escape
@@ -49,6 +51,7 @@ impl FixCounts {
             ("JS literal", self.js_literal),
             ("non-finite", self.non_finite),
             ("single-quoted string", self.single_quote),
+            ("smart-quoted string", self.smart_quote),
             ("unquoted key", self.unquoted_key),
             ("control character", self.control_char),
             ("bad escape", self.bad_escape),
@@ -69,6 +72,7 @@ impl FixCounts {
         self.js_literal += from.js_literal;
         self.non_finite += from.non_finite;
         self.single_quote += from.single_quote;
+        self.smart_quote += from.smart_quote;
         self.unquoted_key += from.unquoted_key;
         self.control_char += from.control_char;
         self.bad_escape += from.bad_escape;
@@ -363,11 +367,40 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
         counts.bom += 1;
     }
     let mut quote: Option<u8> = None;
+    // 1 when the open string was started by “ or ”, 2 by ‘ or ’; it closes on the matching curly
+    // quote and writes ASCII double-quoted JSON.
+    let mut smart: u8 = 0;
     let mut stack: Vec<u8> = Vec::new();
     let mut expect_key = false;
     while i < n {
         let b = line[i];
         if let Some(q) = quote {
+            if smart == 1 && line[i..].starts_with("”".as_bytes()) {
+                out.push(b'"');
+                quote = None;
+                smart = 0;
+                expect_key = false;
+                i += 3;
+                continue;
+            }
+            if smart == 2 && line[i..].starts_with("’".as_bytes()) {
+                out.push(b'"');
+                quote = None;
+                smart = 0;
+                expect_key = false;
+                i += 3;
+                continue;
+            }
+            if smart == 1 && b == b'"' {
+                out.extend_from_slice(b"\\\"");
+                i += 1;
+                continue;
+            }
+            if smart == 2 && b == b'\'' {
+                out.push(b'\'');
+                i += 1;
+                continue;
+            }
             if b == b'\\' {
                 let Some(&e) = line.get(i + 1) else {
                     out.push(b);
@@ -559,6 +592,22 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.js_literal += 1;
                 i += 9;
             }
+            _ if line[i..].starts_with("“".as_bytes()) || line[i..].starts_with("”".as_bytes()) =>
+            {
+                out.push(b'"');
+                quote = Some(b'"');
+                smart = 1;
+                counts.smart_quote += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with("‘".as_bytes()) || line[i..].starts_with("’".as_bytes()) =>
+            {
+                out.push(b'"');
+                quote = Some(b'\'');
+                smart = 2;
+                counts.smart_quote += 1;
+                i += 3;
+            }
             _ => {
                 out.push(b);
                 i += 1;
@@ -681,6 +730,7 @@ mod tests {
                 js_literal: 0,
                 non_finite: 3,
                 single_quote: 0,
+                smart_quote: 0,
                 unquoted_key: 0,
                 control_char: 1,
                 bad_escape: 3,
@@ -804,6 +854,7 @@ mod tests {
                 js_literal: 1,
                 non_finite: 0,
                 single_quote: 9,
+                smart_quote: 0,
                 unquoted_key: 6,
                 control_char: 1,
                 bad_escape: 0,
@@ -843,5 +894,41 @@ mod tests {
             (r.lines, r.valid, r.repaired, r.fixes.total()),
             (2, 2, 0, 0)
         );
+    }
+
+    #[test]
+    fn smart_quotes_become_json_string_delimiters() {
+        let input = concat!(
+            "{“name”: “Alice”, “n”: 1}\n",
+            "{‘a’: ‘b’}\n",
+            "{“k”: 1,}\n",
+            "{\"text\": \"他说“你好”\"}\n",
+            "{\"text\": \"他说“你好”\",}\n",
+            "{“quote”: “she said \"hi\"”}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "{\"name\": \"Alice\", \"n\": 1}\n",
+                "{\"a\": \"b\"}\n",
+                "{\"k\": 1}\n",
+                "{\"text\": \"他说“你好”\"}\n",
+                "{\"text\": \"他说“你好”\"}\n",
+                "{\"quote\": \"she said \\\"hi\\\"\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 5, 0));
+        assert_eq!(r.fixes.trailing_comma, 2);
+        assert!(
+            r.fixes.detail().contains("smart-quoted string 8"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert!(r.problems.is_empty());
+        // An unmatched smart quote is not guessed at: the line stays as it was.
+        let (out, r) = run("{“bad”: “unterminated}\n".as_bytes());
+        assert_eq!(out, "{“bad”: “unterminated}\n".as_bytes());
+        assert_eq!((r.lines, r.repaired, r.unrepaired), (1, 0, 1));
     }
 }

@@ -468,9 +468,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         a trailing comma before a closing bracket, Python's True, False and None,
         JavaScript's undefined (written as null), NaN, Infinity, -Infinity and
-        +Infinity (written as null), single-quoted strings and objects whose bare
-        keys are identifiers, raw control characters inside strings, \\' and
-        \\xHH escapes, and a byte order mark at the start of a line. A line that
+        +Infinity (written as null), single-quoted strings, smart-quoted strings and
+        objects whose bare keys are identifiers, raw control characters inside
+        strings, \\' and \\xHH escapes, and a byte order mark at the start of a line. A line that
         is already valid, and a blank line, is copied byte for byte; a line that
         cannot be made valid is left as it was and listed on stderr, and none of
         its tentative repairs are counted. -o writes the result to OUT instead of
@@ -16073,6 +16073,7 @@ mod tests {
                     "js_literal": 0,
                     "non_finite": 0,
                     "single_quote": 0,
+                    "smart_quote": 0,
                     "unquoted_key": 0,
                     "control_char": 0,
                     "bad_escape": 0,
@@ -16140,6 +16141,32 @@ mod tests {
     }
 
     #[test]
+    fn jsonl_fix_repairs_smart_quotes_and_reports_the_kind() {
+        let d = tempfile::tempdir().unwrap();
+        let dirty = file(
+            &d,
+            "smart.jsonl",
+            "{“name”: “Alice”}\n{“k”: 1,}\n".as_bytes(),
+        );
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--dry-run", "--json"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(v["repaired"], 2);
+        assert_eq!(v["fixes"]["smart_quote"], 3);
+        assert_eq!(v["fixes"]["trailing_comma"], 1);
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--in-place"]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(
+            err.contains("smart-quoted string 3"),
+            "missing smart-quote count: {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&dirty).unwrap(),
+            "{\"name\": \"Alice\"}\n{\"k\": 1}\n"
+        );
+    }
+
+    #[test]
     fn jsonl_fix_json_a_folder_writes_records_and_a_total() {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path().join("corpus");
@@ -16199,6 +16226,7 @@ mod tests {
                     "js_literal": 0,
                     "non_finite": 0,
                     "single_quote": 1,
+                    "smart_quote": 0,
                     "unquoted_key": 0,
                     "control_char": 0,
                     "bad_escape": 0,

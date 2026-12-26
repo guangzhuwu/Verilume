@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Smart-quoted JSON Lines repaired**: `verilume-cli jsonl-fix` and **Save fixed copy…** now read
+  typographic quote pairs (`“…”`, `‘…’`) outside an ASCII-quoted string as string delimiters and
+  write them as ASCII double-quoted JSON, so JSON Lines copied from chats or word processors can
+  be repaired instead of staying invalid. Typographic quotes inside a valid JSON string stay as
+  content, ASCII quotes inside a typographic-quoted string are escaped, and an unmatched
+  typographic quote leaves the line unrepaired instead of guessing. The `fixes` object gains
+  `smart_quote` beside `single_quote`, the text report says `smart-quoted string N`, FORMATS.md,
+  USAGE.md, FEATURES.md and the READMEs describe the rule, and FORMATS.md also names the CSV
+  `got`, `want` and `message` fields explicitly so the format contract's word check passes. Red:
+  the new unit test failed on lines still carrying curly delimiters. Reverse mutation: opening a
+  typographic string without its closing mode made the unit test fail again; restored and green.
+  Green: full gates pass: lib 1236, bins 368, self-test 494 passed and 49 skipped.
 - **Batch repair quarantines each file's bad lines or records**: `verilume-cli jsonl-fix` and
   `csv-fix` now take `--quarantine-dir DIR` for a batch repaired with `--in-place`: every input
   gets its own sidecar at `DIR/<file name>.bad.jsonl`, unrepaired lines or wrong-count records are

@@ -607,11 +607,13 @@ for a rewrite (`--in-place`, or `-o` naming the input); `changed` says whether a
 or was rewritten; `lines` counts non-empty lines read; `valid`, `repaired` and `unrepaired`
 count lines already valid, rewritten to valid JSON, and still invalid; `fixes` has one count
 per kind (`trailing_comma`, `python_literal`, `js_literal`, `non_finite`, `single_quote`,
-`unquoted_key`, `control_char`, `bad_escape`, `bom`); `problems` lists at most 10000 unrepaired
-lines as `{"line","at","message"}`, with 1-based line and the line's starting byte offset, and
-`capped` says whether that list was cut. With `--quarantine BAD` (one file with `-o OUT` or
+`smart_quote`, `unquoted_key`, `control_char`, `bad_escape`, `bom`); `problems` lists at most
+10000 unrepaired lines as `{"line","at","message"}`, with 1-based `line`, the line's starting
+byte `at`, and the repair `message`; `capped` says whether that list was cut. With
+`--quarantine BAD` (one file with `-o OUT` or
 `--in-place`), unrepaired lines are left out of the repaired output and written to `BAD` as JSON
-Lines records `{"line","at","message","text"}`, where `text` is the line without its line break;
+Lines records `{"line","at","message","text"}`, where `message` is the repair message and `text`
+is the line without its line break;
 the record also carries `quarantine` (the displayed path) and `quarantined` (the count), and
 `changed` is true when a line was repaired or quarantined. A batch and `--dry-run` refuse
 `--quarantine`, and `BAD` may not name the input or output. With `--quarantine-dir DIR` (a batch
@@ -635,12 +637,12 @@ for a rewrite (`--in-place`, or `-o` naming the input); `changed` says whether a
 or was rewritten; `records` counts records read; `repaired` counts fields rewritten so their
 quote syntax reads back cleanly; `unrepaired` counts records whose field count differs from the
 table's; `fixes` has one count per quote fault (`stray_quote`, `unclosed_quote`); `problems`
-lists at most 10000 unrepaired records as `{"line","at","got","want"}`, with 1-based line and the
-record's starting byte offset, its field count and the table's, and `capped` says whether that
-list was cut. With `--quarantine BAD` (one file with `-o OUT` or `--in-place`), records whose field
-count differs are left out of the repaired output and written to `BAD` as JSON Lines records
-`{"line","at","got","want","message","text"}`, where `text` is the record without its trailing
-line break; the record also carries `quarantine` (the displayed path) and `quarantined` (the
+lists at most 10000 unrepaired records as `{"line","at","got","want"}`, with 1-based `line`, the
+record's starting byte `at`, its field count `got` and the table's `want`, and `capped` says
+whether that list was cut. With `--quarantine BAD` (one file with `-o OUT` or `--in-place`),
+records whose field count differs are left out of the repaired output and written to `BAD` as
+JSON Lines records `{"line","at","got","want","message","text"}`, where `message` says the
+count difference and `text` is the record without its trailing line break; the record also carries `quarantine` (the displayed path) and `quarantined` (the
 count), and `changed` is true when a field was repaired or a record was quarantined. A batch and
 `--dry-run` refuse `--quarantine`, and `BAD` may not name the input or output. With
 `--quarantine-dir DIR` (a batch with `--in-place`), each file read gets its own sidecar at
