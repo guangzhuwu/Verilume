@@ -469,7 +469,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         comments (// to the end of the line and /* ... */ on the same line), a
         trailing comma before a closing bracket, a missing comma between object
-        members or array elements when the rest of the line is plain JSON,
+        members or array elements and bare identifier values inside objects and
+        arrays when the rest of the line is plain JSON,
         Python's True, False and None,
         JavaScript's undefined (written as null), NaN, Infinity, -Infinity and
         +Infinity (written as null), single-quoted strings, smart-quoted strings,
@@ -16101,6 +16102,7 @@ mod tests {
                     "comment": 0,
                     "unwrapped": 0,
                     "unquoted_key": 0,
+                    "unquoted_value": 0,
                     "control_char": 0,
                     "bad_escape": 0,
                     "bom": 0
@@ -16268,6 +16270,31 @@ mod tests {
     }
 
     #[test]
+    fn jsonl_fix_quotes_bare_word_values_and_reports_the_kind() {
+        let d = tempfile::tempdir().unwrap();
+        let dirty = file(
+            &d,
+            "bare.jsonl",
+            b"{\"role\": assistant, \"status\": active}\n[foo, bar]\n{\"ok\":1}\n",
+        );
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--dry-run", "--json"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(v["repaired"], 2);
+        assert_eq!(v["fixes"]["unquoted_value"], 4);
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--in-place"]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(
+            err.contains("unquoted value 4"),
+            "missing unquoted-value count: {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&dirty).unwrap(),
+            "{\"role\": \"assistant\", \"status\": \"active\"}\n[\"foo\", \"bar\"]\n{\"ok\":1}\n"
+        );
+    }
+
+    #[test]
     fn jsonl_fix_repairs_comments_and_reports_the_kind() {
         let d = tempfile::tempdir().unwrap();
         let dirty = file(
@@ -16387,6 +16414,7 @@ mod tests {
                     "comment": 0,
                     "unwrapped": 0,
                     "unquoted_key": 0,
+                    "unquoted_value": 0,
                     "control_char": 0,
                     "bad_escape": 0,
                     "bom": 0

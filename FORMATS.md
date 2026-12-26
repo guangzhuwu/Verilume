@@ -609,7 +609,7 @@ count lines already valid, rewritten to valid JSON (a comment-only line that was
 double-encoded line unwrapped with `--unwrap` counts here), and still invalid; `fixes` has one count
 per kind (`trailing_comma`, `missing_comma`, `python_literal`, `js_literal`, `non_finite`,
 `single_quote`, `smart_quote`, `unescaped_quote`, `comment`, `unwrapped`, `unquoted_key`,
-`control_char`, `bad_escape`, `bom`);
+`unquoted_value`, `control_char`, `bad_escape`, `bom`);
 `problems` lists at most
 10000 unrepaired lines as `{"line","at","message"}`, with 1-based `line`, the line's starting
 byte `at`, and the repair `message`; `capped` says whether that list was cut. With

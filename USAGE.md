@@ -171,9 +171,10 @@ The exit code is 0 when every file is clean, 1 when any file has a problem and 2
 failed to check.
 `jsonl-fix FILE...` repairs the usual syntax dirt in JSON Lines, line by line and streaming:
 comments (`//` to the end of the line and `/* ... */` on the same line), a
-trailing comma before a closing bracket, a missing comma between object members or array elements
-(inserted only when the rest of the line is plain JSON, so ambiguous or dirtier lines are left
-alone), Python's `True`, `False` and `None`, JavaScript's
+trailing comma before a closing bracket, a missing comma between object members or array elements,
+bare identifier values inside objects and arrays (both repaired only when the rest of the
+line is plain JSON, so ambiguous or dirtier lines are left alone), Python's `True`, `False` and
+`None`, JavaScript's
 `undefined` (written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity` (written as
 `null`), single-quoted strings, smart-quoted strings (`“…”` and `‘…’`, written with ASCII
 double quotes), unescaped double quotes inside double-quoted strings, objects whose bare keys are

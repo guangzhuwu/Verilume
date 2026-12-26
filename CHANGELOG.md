@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Bare word values in JSON Lines quoted**: `verilume-cli jsonl-fix` and **Save fixed copy…**
+  now quote bare identifier values inside objects and arrays (`{"role": assistant}` becomes
+  `{"role": "assistant"}`, `[foo, bar]` becomes `["foo", "bar"]`) when the rest of the line is
+  plain JSON, combining with missing-comma insertion. Exact `true`, `false` and `null` stay
+  literals; identifier tokens that begin with those words and top-level bare words are left as
+  they were, so ambiguous or dirtier lines stay unrepaired. The repair is counted as
+  `unquoted_value` / `unquoted value N`, and FORMATS.md, USAGE.md, FEATURES.md, the READMEs and
+  the embedded help describe the rule. Red: the new unit test failed with bare values left
+  unchanged. Reverse mutation: disabling the quoting branch dropped every bare value back to
+  unrepaired and failed the unit test; restored and green. Green: full gates pass: lib 1248,
+  bins 368, self-test 494 passed and 49 skipped.
 - **Missing commas in JSON Lines inserted**: `verilume-cli jsonl-fix` and **Save fixed copy…**
   now insert a missing comma between two object members (`{"a": 1 "b": 2}`) or two array
   elements (`[1 2 3]`, `["a" "b"]`) when the rest of the line is plain JSON, so the common

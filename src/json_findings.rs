@@ -217,6 +217,7 @@ fn fix_counts(f: &FixCounts) -> Value {
         "comment": f.comment,
         "unwrapped": f.unwrapped,
         "unquoted_key": f.unquoted_key,
+        "unquoted_value": f.unquoted_value,
         "control_char": f.control_char,
         "bad_escape": f.bad_escape,
         "bom": f.bom,

@@ -1103,8 +1103,9 @@ keyboard shortcuts.
   content parts, assistant `tool_calls` and `tool_call_id`, ShareGPT `conversations`, or the legacy
   `prompt`/`completion` pair, and `verilume-cli validate FILE --chat` does the same from the
   console. **Save fixed copy…** writes a JSON Lines document with its usual syntax dirt repaired
-  line by line: comments, trailing commas, missing commas between members or elements when the
-  rest of the line is plain JSON, Python `True`/`False`/`None`, JavaScript `undefined`, `NaN` and
+  line by line: comments, trailing commas, missing commas between members or elements and bare
+  identifier values inside objects or arrays when the rest of the line is plain JSON, Python
+  `True`/`False`/`None`, JavaScript `undefined`, `NaN` and
   infinities, single-quoted strings, smart-quoted strings (`“…”` / `‘…’`), unescaped double
   quotes inside double-quoted strings, objects whose bare
   keys are identifiers, raw control
