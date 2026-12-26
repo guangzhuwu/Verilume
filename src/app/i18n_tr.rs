@@ -984,6 +984,12 @@ pub static TR: &[(&str, &str)] = &[
         "The clean copy would overwrite a file it was read from. Choose another file.",
         "Temiz kopya okunan bir dosyanın üzerine yazacak. Başka bir dosya seçin.",
     ),
+    ("Save clean training copy…", "Temiz eğitim kopyayı kaydet…"),
+    (
+        "Clean training copy written to {file}: {kept} lines kept, {dropped} records dropped.",
+        "Temiz eğitim kopya {file} dosyasına yazıldı: {kept} satır tutuldu, \
+         {dropped} kayıt atıldı.",
+    ),
     ("Text field", "Metin alanı"),
     ("Similarity", "Benzerlik"),
     (

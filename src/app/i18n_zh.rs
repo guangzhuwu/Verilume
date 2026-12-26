@@ -978,6 +978,11 @@ pub static ZH: &[(&str, &str)] = &[
         "The clean copy would overwrite a file it was read from. Choose another file.",
         "清理副本会覆盖读取过的文件，请选择其他文件。",
     ),
+    ("Save clean training copy…", "保存清理训练副本…"),
+    (
+        "Clean training copy written to {file}: {kept} lines kept, {dropped} records dropped.",
+        "已写入清理训练副本 {file}：保留 {kept} 行，去除 {dropped} 条记录。",
+    ),
     ("Text field", "文本字段"),
     ("Similarity", "相似度"),
     (

@@ -1107,6 +1107,9 @@ keyboard shortcuts.
   closing total. `--keep OUT` writes the evaluation file again with matched records left out and
   every other line copied byte for byte; a record is compared only with earlier kept records (or
   with the training records under `--against`), and the report names the lines kept and records
+  dropped. `--keep-train OUT`, which needs `--against TRAIN`, does the symmetric job on the training
+  side: it indexes `EVAL`, streams `TRAIN`, writes the training file without the records that match
+  `EVAL`, copies every other line byte for byte, and counts the training lines kept and records
   dropped. It exits 1 when any pair is found and 2 when no record held text to compare.
 - **Repair records in bulk**: `verilume-cli repair TARGET --patches PATCH --in-place --key id`
   writes corrected records back into a JSON Lines file by key. Each line of the patch replaces
@@ -1468,7 +1471,9 @@ keyboard shortcuts.
   **Export eval JSON…** write JSON Lines equal to the same command's `--json`, built by the
   shared library code, and neither input file is written. **Save clean copy…** writes the
   evaluation file without the matched records, copying every other line byte for byte and
-  leaving both inputs untouched. Notes above the findings say when
+  leaving both inputs untouched. With a second file chosen, **Save clean training copy…** writes
+  that training file without the records that match the evaluation file, with the same
+  byte-for-byte copy and neither input changed. Notes above the findings say when
   parse problems, fields or pairs were capped and when lines that are not JSON objects were
   left out of the schema census or read as no JSON in the duplicate check.
 - **`verilume-cli schema FILE…`** asks the same census the question a campaign needs: where the

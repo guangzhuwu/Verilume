@@ -428,7 +428,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         so a file with more problems than the list holds is never read as
         nearly clean.
   eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
-          [--keep OUT] [-o OUT]
+          [--keep OUT] [--keep-train OUT] [-o OUT]
         Checks an evaluation set in JSON Lines for records that repeat or nearly
         repeat an earlier record, and with --against, for evaluation records
         that also appear in a training file. Text is taken from messages,
@@ -439,8 +439,12 @@ COMMAND --help (or -h) prints only that command's part of this help;
         pairs the text report lists (10; JSON lists all unless --top is given).
         With --keep OUT, the evaluation file is written again without the
         records that match an earlier kept record, or with --against, a record
-        in the training file; every other line is copied as it is. Exit code 1
-        when any pair is found, and 2 when no record held text.
+        in the training file; every other line is copied as it is. With
+        --keep-train OUT (needs --against), the training file is written again
+        without the records that match EVAL; the counts are its lines. --keep
+        and --keep-train refuse to write over EVAL, TRAIN or the report, and
+        cannot be used together. Exit code 1 when any pair is found, and 2 when
+        no record held text.
   schema FILE... [--top N] [-o OUT]
         What the records of a JSON Lines file, or of a JSON array, disagree
         about their shape being: the fields not every record has, the fields
@@ -8820,6 +8824,7 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
             "--threshold",
             "--top",
             "--keep",
+            "--keep-train",
             "-o",
             "--output",
         ],
@@ -8850,6 +8855,10 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
         Some("") => return fail("--keep needs a file name"),
         other => other,
     };
+    let keep_train_arg = match a.opt(&["--keep-train"]) {
+        Some("") => return fail("--keep-train needs a file name"),
+        other => other,
+    };
     let opts = crate::near_dup::Options {
         field: field.clone(),
         threshold,
@@ -8857,12 +8866,29 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
     let eval = Path::new(file);
     let train = a.opt(&["--against"]).map(Path::new);
     let keep = keep_arg.map(Path::new);
+    let keep_train = keep_train_arg.map(Path::new);
+    if keep.is_some() && keep_train.is_some() {
+        return fail("--keep and --keep-train cannot be used together");
+    }
+    if keep_train.is_some() && train.is_none() {
+        return fail("--keep-train needs --against TRAIN");
+    }
     let report_target = a.opt(&["-o", "--output"]);
     let report_path = report_target.map(Path::new);
     if let Some(keep) = keep {
         for other in [Some(eval), train, report_path].into_iter().flatten() {
             if crate::repair::same_file(keep, other) {
                 return fail(format!("--keep would write over {}", display_path(other)));
+            }
+        }
+    }
+    if let Some(keep_train) = keep_train {
+        for other in [Some(eval), train, report_path].into_iter().flatten() {
+            if crate::repair::same_file(keep_train, other) {
+                return fail(format!(
+                    "--keep-train would write over {}",
+                    display_path(other)
+                ));
             }
         }
     }
@@ -8906,9 +8932,14 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
         }
         Ok(())
     };
+    #[derive(Clone, Copy)]
+    enum CleanSide {
+        Eval,
+        Train,
+    }
     let render = |w: &mut dyn WriteSeek,
                   report: &crate::near_dup::Report,
-                  clean: Option<(&Path, u64, u64)>|
+                  clean: Option<(CleanSide, &Path, u64, u64)>|
      -> Res<()> {
         if as_json {
             for f in report.findings.iter().take(shown) {
@@ -8916,8 +8947,12 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
                 writeln!(w, "{rec}")?;
             }
             let mut rec = crate::json_findings::eval_check_total_record(eval, train, &opts, report);
-            if let Some((path, kept, dropped)) = clean {
-                rec["clean"] = serde_json::json!({
+            if let Some((side, path, kept, dropped)) = clean {
+                let key = match side {
+                    CleanSide::Eval => "clean",
+                    CleanSide::Train => "clean_train",
+                };
+                rec[key] = serde_json::json!({
                     "out": display_path(path),
                     "kept": kept,
                     "dropped": dropped,
@@ -8971,26 +9006,46 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
         if total > shown {
             writeln!(w, "  (+{} more; raise --top to list them)", total - shown)?;
         }
-        if let Some((path, kept, dropped)) = clean {
+        if let Some((side, path, kept, dropped)) = clean {
+            let label = match side {
+                CleanSide::Eval => "clean",
+                CleanSide::Train => "clean train",
+            };
             let lines = if kept == 1 { "line" } else { "lines" };
             let records = if dropped == 1 { "record" } else { "records" };
             writeln!(
                 w,
-                "clean: {} ({kept} {lines} kept, {dropped} {records} dropped)",
+                "{label}: {} ({kept} {lines} kept, {dropped} {records} dropped)",
                 display_path(path)
             )?;
         }
         Ok(())
     };
     let mut report = None;
-    if let Some(keep) = keep {
-        with_output(Some(keep_arg.unwrap()), &mut io::sink(), |w| {
-            let cleaned = match train {
-                Some(train) => {
+    let clean_copy = match (keep, keep_train) {
+        (Some(path), _) => Some((keep_arg.unwrap(), path, CleanSide::Eval)),
+        (_, Some(path)) => Some((keep_train_arg.unwrap(), path, CleanSide::Train)),
+        _ => None,
+    };
+    if let Some((target_s, target, side)) = clean_copy {
+        with_output(Some(target_s), &mut io::sink(), |w| {
+            let cleaned = match side {
+                CleanSide::Eval => match train {
+                    Some(train) => {
+                        let (train_buf, _) = open(train)?;
+                        crate::near_dup::clean_against(
+                            &eval_buf, &train_buf, w, &opts, &cancel, None,
+                        )
+                    }
+                    None => crate::near_dup::clean_within(&eval_buf, w, &opts, &cancel, None),
+                },
+                CleanSide::Train => {
+                    let Some(train) = train else {
+                        return Err(Fail("--keep-train needs --against TRAIN".into()));
+                    };
                     let (train_buf, _) = open(train)?;
-                    crate::near_dup::clean_against(&eval_buf, &train_buf, w, &opts, &cancel, None)
+                    crate::near_dup::clean_train(&eval_buf, &train_buf, w, &opts, &cancel, None)
                 }
-                None => crate::near_dup::clean_within(&eval_buf, w, &opts, &cancel, None),
             }
             .map_err(|e| Fail(e.to_string()))?
             .ok_or_else(|| Fail("cancelled".into()))?;
@@ -8999,7 +9054,7 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
                 render(
                     rw,
                     &cleaned.report,
-                    Some((keep, cleaned.kept, cleaned.dropped)),
+                    Some((side, target, cleaned.kept, cleaned.dropped)),
                 )
             })?;
             report = Some(cleaned.report);
@@ -13349,6 +13404,277 @@ mod tests {
         assert_eq!(code, 2);
         assert!(err.contains("no JSON Lines records"), "{err}");
         assert!(!none.exists());
+    }
+
+    #[test]
+    fn eval_check_keep_train_cleans_the_training_copy_without_touching_the_inputs() {
+        let d = tempfile::tempdir().unwrap();
+        let eval_text = concat!(
+            "{\"question\":\"What is the capital of France?\",\"answer\":\"Paris\"}\n",
+            "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Banana\"}\n",
+        );
+        let train_text = concat!(
+            "{\"question\":\"What is the capital of France?\",\"answer\":\"Lyon\"}\n",
+            "{\"question\":\"How many legs does a spider have?\",\"answer\":\"Eight\"}\n",
+            "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Mango\"}\n",
+            "{\"question\":\"What is the tallest mountain?\",\"answer\":\"Everest\"}\n",
+        );
+        let clean_text = concat!(
+            "{\"question\":\"How many legs does a spider have?\",\"answer\":\"Eight\"}\n",
+            "{\"question\":\"What is the tallest mountain?\",\"answer\":\"Everest\"}\n",
+        );
+        let eval = file(&d, "eval.jsonl", eval_text.as_bytes());
+        let train = file(&d, "train.jsonl", train_text.as_bytes());
+        let clean = d.path().join("clean-train.jsonl");
+        let clean_s = clean.to_str().unwrap();
+
+        let (code, out, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            &train,
+            "--keep-train",
+            clean_s,
+        ]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(err, "");
+        assert_eq!(
+            out,
+            format!(
+                concat!(
+                    "eval: {eval}\n",
+                    "against: {train}\n",
+                    "against records: 4 (used 4, without text 0, not JSON 0)\n",
+                    "records: 2 (used 2, without text 0, not JSON 0)\n",
+                    "threshold: 0.8\n2 matches\n",
+                    "  eval line 1 ~ train line 1: similarity 1.00\n",
+                    "  eval line 2 ~ train line 3: similarity 1.00\n",
+                    "clean train: {clean} (2 lines kept, 2 records dropped)\n"
+                ),
+                eval = eval,
+                train = train,
+                clean = clean_s
+            )
+        );
+        assert_eq!(std::fs::read_to_string(&clean).unwrap(), clean_text);
+        assert_eq!(std::fs::read_to_string(&eval).unwrap(), eval_text);
+        assert_eq!(std::fs::read_to_string(&train).unwrap(), train_text);
+
+        let json_out = d.path().join("clean-train-json.jsonl");
+        let json_s = json_out.to_str().unwrap();
+        let (code, out, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            &train,
+            "--keep-train",
+            json_s,
+            "--json",
+        ]);
+        assert_eq!(code, 1, "{err}");
+        let recs: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 3, "{out}");
+        assert_eq!(
+            (
+                recs[0]["status"].as_str(),
+                recs[0]["eval_line"].as_u64(),
+                recs[0]["match_line"].as_u64(),
+                recs[0]["eval_at"].as_u64(),
+                recs[0]["match_at"].as_u64(),
+            ),
+            (Some("leak"), Some(1), Some(1), Some(0), Some(0))
+        );
+        assert_eq!(
+            (
+                recs[1]["eval_line"].as_u64(),
+                recs[1]["match_line"].as_u64()
+            ),
+            (Some(2), Some(3))
+        );
+        assert_eq!(recs[2]["records"]["eval"]["records"], 2);
+        assert_eq!(recs[2]["records"]["against"]["records"], 4);
+        assert_eq!(
+            recs[2]["clean_train"],
+            serde_json::json!({"out": json_s, "kept": 2, "dropped": 2})
+        );
+        assert!(recs[2].get("clean").is_none(), "{}", recs[2]);
+        assert_eq!(std::fs::read_to_string(&json_out).unwrap(), clean_text);
+
+        let report = d.path().join("report.txt");
+        let nested = d.path().join("nested-train.jsonl");
+        let nested_s = nested.to_str().unwrap();
+        let (code, out, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            &train,
+            "--keep-train",
+            nested_s,
+            "-o",
+            report.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 1, "{err}");
+        assert!(out.is_empty(), "{out}");
+        let text = std::fs::read_to_string(&report).unwrap();
+        assert!(
+            text.ends_with(&format!(
+                "clean train: {nested_s} (2 lines kept, 2 records dropped)\n"
+            )),
+            "{text}"
+        );
+        assert_eq!(std::fs::read_to_string(&nested).unwrap(), clean_text);
+
+        let all = d.path().join("all-train.jsonl");
+        let all_s = all.to_str().unwrap();
+        let (code, out, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            &train,
+            "--field",
+            "answer",
+            "--keep-train",
+            all_s,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.ends_with(&format!(
+            "clean train: {all_s} (4 lines kept, 0 records dropped)\n"
+        )));
+        assert_eq!(std::fs::read_to_string(&all).unwrap(), train_text);
+
+        let bom_train = d.path().join("bom-train.jsonl");
+        let bom_text: &[u8] = b"\xEF\xBB\xBF\
+            {\"question\":\"What is the capital of France?\",\"answer\":\"Lyon\"}\r\n\
+            {\"question\":\"What is the tallest mountain?\",\"answer\":\"Everest\"}\r\n";
+        std::fs::write(&bom_train, bom_text).unwrap();
+        let bom_clean = d.path().join("bom-clean-train.jsonl");
+        let (code, out, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            bom_train.to_str().unwrap(),
+            "--keep-train",
+            bom_clean.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 1, "{err}");
+        assert!(
+            out.ends_with(&format!(
+                "clean train: {} (1 line kept, 1 record dropped)\n",
+                bom_clean.to_str().unwrap()
+            )),
+            "{out}"
+        );
+        assert_eq!(
+            std::fs::read(&bom_clean).unwrap(),
+            b"\xEF\xBB\xBF\
+              {\"question\":\"What is the tallest mountain?\",\"answer\":\"Everest\"}\r\n"
+        );
+
+        let both = d.path().join("both.jsonl");
+        let both_s = both.to_str().unwrap();
+        let (code, _, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            &train,
+            "--keep",
+            both_s,
+            "--keep-train",
+            both_s,
+        ]);
+        assert_eq!(code, 2);
+        assert!(
+            err.contains("--keep and --keep-train cannot be used together"),
+            "{err}"
+        );
+        assert!(!both.exists());
+
+        let alone = d.path().join("alone.jsonl");
+        let alone_s = alone.to_str().unwrap();
+        let (code, _, err) = run_args(&["eval-check", &eval, "--keep-train", alone_s]);
+        assert_eq!(code, 2);
+        assert!(err.contains("--keep-train needs --against TRAIN"), "{err}");
+        assert!(!alone.exists());
+
+        let (code, _, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            &train,
+            "--keep-train",
+            &eval,
+        ]);
+        assert_eq!(code, 2);
+        assert!(
+            err.contains(&format!("--keep-train would write over {eval}")),
+            "{err}"
+        );
+        let (code, _, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            &train,
+            "--keep-train",
+            &train,
+        ]);
+        assert_eq!(code, 2);
+        assert!(
+            err.contains(&format!("--keep-train would write over {train}")),
+            "{err}"
+        );
+        let sentinel = d.path().join("sentinel.jsonl");
+        let sentinel_s = sentinel.to_str().unwrap();
+        let (code, _, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            &train,
+            "--keep-train",
+            sentinel_s,
+            "-o",
+            sentinel_s,
+        ]);
+        assert_eq!(code, 2);
+        assert!(err.contains("--keep-train would write over"), "{err}");
+        let other = d.path().join("other-train.jsonl");
+        let (code, _, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            &train,
+            "--keep-train",
+            other.to_str().unwrap(),
+            "-o",
+            &eval,
+        ]);
+        assert_eq!(code, 2);
+        assert!(err.contains("--output would write over"), "{err}");
+        assert!(!sentinel.exists());
+        assert!(!other.exists());
+        assert_eq!(
+            run_args(&["eval-check", &eval, "--against", &train, "--keep-train", ""]).0,
+            2
+        );
+
+        let empty = file(&d, "empty.jsonl", b"");
+        let unwanted = d.path().join("unwanted.jsonl");
+        let (code, _, err) = run_args(&[
+            "eval-check",
+            &eval,
+            "--against",
+            &empty,
+            "--keep-train",
+            unwanted.to_str().unwrap(),
+        ]);
+        assert_eq!(code, 2);
+        assert!(err.contains("no JSON Lines records"), "{err}");
+        assert!(err.contains(&empty), "{err}");
+        assert!(!unwanted.exists());
+        assert_eq!(std::fs::read_to_string(&eval).unwrap(), eval_text);
+        assert_eq!(std::fs::read_to_string(&train).unwrap(), train_text);
     }
 
     /// The list has a limit, and a file that reached it has more to fix than the report can hold:

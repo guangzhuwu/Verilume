@@ -771,6 +771,57 @@ pub fn clean_against(
     }))
 }
 
+/// Writes `train` without the records that appear in `eval`; every other line is copied byte for
+/// byte. The evaluation file is the indexed side, so a large training file streams past in one
+/// pass.
+pub fn clean_train(
+    eval: &TextBuf,
+    train: &TextBuf,
+    out: &mut dyn io::Write,
+    opts: &Options,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+) -> io::Result<Option<Cleaned>> {
+    validate_options(opts)?;
+    if let Some(p) = progress {
+        p.set_total(eval.len() + train.len());
+    }
+    let mut index = CleanIndex {
+        index: Index::new(),
+        insert_kept: false,
+    };
+    let Some(scanned) = scan_file(eval, opts, cancel, progress, 0, |line, at, sketch| {
+        index.index.insert(line, at, sketch.sig);
+    })?
+    else {
+        return Ok(None);
+    };
+    let Some(run) = index.clean_file(train, out, opts, cancel, progress, eval.len())? else {
+        return Ok(None);
+    };
+    let findings = run
+        .findings
+        .into_iter()
+        .map(|f| Finding {
+            left: f.right,
+            left_at: f.right_at,
+            right: f.left,
+            right_at: f.left_at,
+            similarity: f.similarity,
+        })
+        .collect();
+    Ok(Some(Cleaned {
+        report: Report {
+            scanned,
+            corpus: Some(run.scanned),
+            findings,
+            capped: run.capped,
+        },
+        kept: run.kept,
+        dropped: run.dropped,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -916,6 +967,8 @@ mod tests {
         };
         assert!(check_within(&t, &bad, &CancelToken::new(), None).is_err());
         assert!(clean_within(&t, &mut Vec::new(), &bad, &CancelToken::new(), None).is_err());
+        let (_e, e) = buf(b"{\"text\":\"hello\"}\n");
+        assert!(clean_train(&e, &t, &mut Vec::new(), &bad, &CancelToken::new(), None).is_err());
         let cancel = CancelToken::new();
         cancel.cancel();
         let (_g, t) = buf(&b"{\"text\":\"x\"}\n".repeat(5000));
@@ -924,6 +977,11 @@ mod tests {
             .is_none());
         assert!(
             clean_within(&t, &mut Vec::new(), &Options::default(), &cancel, None)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            clean_train(&e, &t, &mut Vec::new(), &Options::default(), &cancel, None)
                 .unwrap()
                 .is_none()
         );
@@ -1001,6 +1059,63 @@ mod tests {
                 "{\"id\":2,\"text\":\"What is the capital of Japan?\"}\n",
             )
         );
+    }
+
+    #[test]
+    fn cleaning_a_training_corpus_drops_the_records_the_eval_file_holds() {
+        let eval = concat!(
+            "{\"id\":1,\"text\":\"Explain the water cycle in detail.\"}\n",
+            "{\"id\":2,\"text\":\"What is the capital of Japan?\"}\n",
+        );
+        let train = concat!(
+            "{\"text\":\"Explain the water cycle in detail.\"}\r\n",
+            "not json\r\n",
+            "{\"text\":\"Unrelated training example about baking bread.\"}\r\n",
+            "{\"text\":\"What is the capital of Japan?\"}\r\n",
+        );
+        let (_fe, eval_buf) = buf(eval.as_bytes());
+        let (_ft, train_buf) = buf(train.as_bytes());
+        let mut out = Vec::new();
+        let c = clean_train(
+            &eval_buf,
+            &train_buf,
+            &mut out,
+            &Options::default(),
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(c.report.scanned.records, 2);
+        assert_eq!(c.report.scanned.used, 2);
+        assert_eq!(c.report.scanned.missing, 0);
+        assert_eq!(c.report.scanned.bad, 0);
+        let corpus = c.report.corpus.as_ref().unwrap();
+        assert_eq!(corpus.records, 4);
+        assert_eq!(corpus.used, 3);
+        assert_eq!(corpus.missing, 0);
+        assert_eq!(corpus.bad, 1);
+        assert_eq!(c.report.findings.len(), 2);
+        assert_eq!(
+            (c.report.findings[0].left, c.report.findings[0].right),
+            (1, 1)
+        );
+        assert_eq!(c.report.findings[0].left_at, 0);
+        assert_eq!(c.report.findings[0].right_at, 0);
+        assert_eq!(c.report.findings[0].similarity, 1.0);
+        assert_eq!(
+            (c.report.findings[1].left, c.report.findings[1].right),
+            (2, 4)
+        );
+        assert!(c.report.findings[1].left_at < c.report.findings[1].right_at);
+        assert!(!c.report.capped);
+        assert_eq!(c.dropped, 2);
+        assert_eq!(c.kept, 2);
+        let want = concat!(
+            "not json\r\n",
+            "{\"text\":\"Unrelated training example about baking bread.\"}\r\n",
+        );
+        assert_eq!(String::from_utf8(out).unwrap(), want);
     }
 
     fn chain() -> (String, String, String) {

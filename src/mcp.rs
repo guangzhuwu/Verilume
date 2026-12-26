@@ -97,7 +97,7 @@ const NEVER: [&str; 10] = [
 ];
 
 /// Switches whose value is a file or folder the command writes.
-const WRITE: [&str; 7] = [
+const WRITE: [&str; 8] = [
     "-o",
     "--out",
     "--output",
@@ -105,6 +105,7 @@ const WRITE: [&str; 7] = [
     "--patch",
     "--patch-dir",
     "--keep",
+    "--keep-train",
 ];
 
 /// The placeholders in a synopsis that stand for something on disk, which is what a root is
@@ -1797,7 +1798,9 @@ mod tests {
     fn eval_check_keep_is_a_write_and_only_makes_a_new_file_inside_the_roots() {
         let d = tempfile::tempdir().unwrap();
         let record = "{\"question\":\"What is the capital of France?\"}\n";
+        let unique = "{\"question\":\"Name a river in Egypt.\"}\n";
         let _eval = file(&d, "eval.jsonl", &format!("{record}{record}"));
+        let _train = file(&d, "train.jsonl", &format!("{record}{unique}"));
         let call = req(
             json!(1),
             "tools/call",
@@ -1817,6 +1820,25 @@ mod tests {
         );
         assert!(!d.path().join("kept.jsonl").exists());
 
+        let train_call = req(
+            json!(3),
+            "tools/call",
+            json!({"name": "verilume_eval-check", "arguments": {
+                "eval": "eval.jsonl", "against": "train.jsonl",
+                "keep_train": "kept-train.jsonl"}}),
+        );
+        let r = results(&mut s, &train_call);
+        assert_eq!(r["isError"], json!(true), "{:?}", r["content"]);
+        assert!(
+            r["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("--allow-write"),
+            "{:?}",
+            r["content"]
+        );
+        assert!(!d.path().join("kept-train.jsonl").exists());
+
         let mut w = Server::new(vec![d.path().to_path_buf()], None, true);
         let r = results(&mut w, &call);
         assert_eq!(r["isError"], json!(false), "{:?}", r["content"]);
@@ -1825,6 +1847,19 @@ mod tests {
             record
         );
         let again = results(&mut w, &call);
+        assert_eq!(again["isError"], json!(true), "{:?}", again["content"]);
+        assert!(again["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("does not overwrite"));
+
+        let r = results(&mut w, &train_call);
+        assert_eq!(r["isError"], json!(false), "{:?}", r["content"]);
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("kept-train.jsonl")).unwrap(),
+            unique
+        );
+        let again = results(&mut w, &train_call);
         assert_eq!(again["isError"], json!(true), "{:?}", again["content"]);
         assert!(again["content"][0]["text"]
             .as_str()
@@ -1842,6 +1877,17 @@ mod tests {
         let r = results(&mut w, &away);
         assert_eq!(r["isError"], json!(true), "{:?}", r["content"]);
         assert!(!escaped.exists());
+        let escaped_train = outside.path().join("kept-train.jsonl");
+        let away_train = req(
+            json!(4),
+            "tools/call",
+            json!({"name": "verilume_eval-check", "arguments": {
+                "eval": "eval.jsonl", "against": "train.jsonl",
+                "keep_train": escaped_train}}),
+        );
+        let r = results(&mut w, &away_train);
+        assert_eq!(r["isError"], json!(true), "{:?}", r["content"]);
+        assert!(!escaped_train.exists());
     }
 
     #[test]

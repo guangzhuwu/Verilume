@@ -21041,8 +21041,10 @@ r-2
                 let export_dup = c.file("json-findings-dup.jsonl");
                 let clean_dup = c.file("json-findings-clean-dup.jsonl");
                 let clean_leak = c.file("json-findings-clean-leak.jsonl");
+                let clean_train = c.file("json-findings-clean-train.jsonl");
                 let cli_dup = c.file("json-findings-cli-dup.jsonl");
                 let cli_leak = c.file("json-findings-cli-leak.jsonl");
+                let cli_train = c.file("json-findings-cli-train.jsonl");
                 let eval_text = concat!(
                     "{\"question\":\"What is the capital of France?\",\"answer\":\"Paris\"}\n",
                     "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Banana\"}\n",
@@ -21085,8 +21087,10 @@ r-2
                         &export_dup,
                         &clean_dup,
                         &clean_leak,
+                        &clean_train,
                         &cli_dup,
                         &cli_leak,
+                        &cli_train,
                     ] {
                         let _ = std::fs::remove_file(p);
                     }
@@ -21373,8 +21377,51 @@ r-2
                             }
                         };
                         let got = std::fs::read(&clean_leak).unwrap_or_default();
-                        let leak_ok = !want.is_empty() && got == want;
-                        app.clean_eval_to(eval.clone());
+                        if want.is_empty() || got != want {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the clean leak copy differs from the CLI: got {got:?}, \
+                                 want {want:?}"
+                            ));
+                        }
+                        app.clean_train_to(clean_train.clone());
+                        c.mark_now();
+                        c.mark = 8;
+                        c.waiting("the clean training copy to finish")
+                    }
+                    8 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the clean training copy did not finish".into())
+                            } else {
+                                c.waiting("the clean training copy to finish")
+                            };
+                        }
+                        if let Some(e) = app.json_findings.error.clone() {
+                            quit(app);
+                            return Step::Fail(format!("the clean training copy failed: {e}"));
+                        }
+                        let args = vec![
+                            "eval-check".to_string(),
+                            eval.to_string_lossy().into_owned(),
+                            "--against".to_string(),
+                            train.to_string_lossy().into_owned(),
+                            "--field".to_string(),
+                            "question".to_string(),
+                            "--keep-train".to_string(),
+                            cli_train.to_string_lossy().into_owned(),
+                        ];
+                        let want = match cli_keep(&args, &cli_train) {
+                            Ok(b) => b,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(e);
+                            }
+                        };
+                        let got = std::fs::read(&clean_train).unwrap_or_default();
+                        let train_ok = !want.is_empty() && got == want;
+                        app.clean_train_to(train.clone());
                         let guard_ok = app.json_findings.error.is_some()
                             && !app.json_findings.busy
                             && app.json_findings.task.is_none();
@@ -21389,10 +21436,10 @@ r-2
                             && std::fs::read_to_string(&train).is_ok_and(|t| t == train_text);
                         quit(app);
                         check(
-                            leak_ok && guard_ok && invalid_ok && unchanged,
+                            train_ok && guard_ok && invalid_ok && unchanged,
                             format!(
-                                "clean leak copy matches CLI {leak_ok}, overwrite refused \
-                                 {guard_ok}, invalid similarity refused {invalid_ok}, \
+                                "clean training copy matches CLI {train_ok}, overwrite \
+                                 refused {guard_ok}, invalid similarity refused {invalid_ok}, \
                                  inputs unchanged {unchanged}"
                             ),
                         )

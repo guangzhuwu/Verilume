@@ -1211,6 +1211,8 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Save clean copy…", "Сохранить очищенную копию…", "Tozalangan nusxani saqlash…"],
     ["Clean copy written to {file}: {kept} lines kept, {dropped} records dropped.", "Очищенная копия записана в {file}: оставлено строк {kept}, удалено записей {dropped}.", "Tozalangan nusxa {file} fayliga yozildi: {kept} qator saqlandi, {dropped} yozuv olib tashlandi."],
     ["The clean copy would overwrite a file it was read from. Choose another file.", "Очищенная копия перезаписала бы файл, из которого читалась. Выберите другой файл.", "Tozalangan nusxa o'qilgan faylni ustiga yozadi. Boshqa fayl tanlang."],
+    ["Save clean training copy…", "Сохранить очищенную копию обучения…", "Tozalangan o'quv nusxasini saqlash…"],
+    ["Clean training copy written to {file}: {kept} lines kept, {dropped} records dropped.", "Очищенная копия обучения записана в {file}: оставлено строк {kept}, удалено записей {dropped}.", "Tozalangan o'quv nusxasi {file} fayliga yozildi: {kept} qator saqlandi, {dropped} yozuv olib tashlandi."],
     ["Text field", "Текстовое поле", "Matn maydoni"],
     ["Similarity", "Сходство", "O'xshashlik"],
     [

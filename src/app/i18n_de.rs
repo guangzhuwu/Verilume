@@ -985,6 +985,12 @@ pub static DE: &[(&str, &str)] = &[
         "The clean copy would overwrite a file it was read from. Choose another file.",
         "Die bereinigte Kopie würde eine gelesene Datei überschreiben. Wählen Sie eine andere Datei.",
     ),
+    ("Save clean training copy…", "Bereinigte Trainingskopie speichern…"),
+    (
+        "Clean training copy written to {file}: {kept} lines kept, {dropped} records dropped.",
+        "Bereinigte Trainingskopie nach {file} geschrieben: {kept} Zeilen behalten, \
+         {dropped} Datensätze verworfen.",
+    ),
     ("Text field", "Textfeld"),
     ("Similarity", "Ähnlichkeit"),
     (

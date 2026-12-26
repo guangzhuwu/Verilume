@@ -138,6 +138,7 @@ enum Action {
     Check,
     Export(Export),
     Clean,
+    CleanTrain,
     Open(usize),
 }
 
@@ -705,6 +706,16 @@ impl VerilumeApp {
     /// Writes the evaluation file without its matches at a path the caller names, which is how a
     /// test reaches the writer without the operating system's save dialog.
     pub(crate) fn clean_eval_to(&mut self, target: PathBuf) {
+        self.clean_copy_to(target, false);
+    }
+
+    /// Writes the training file without the records that appear in the evaluation file at a path
+    /// the caller names, which is how a test reaches the writer without the save dialog.
+    pub(crate) fn clean_train_to(&mut self, target: PathBuf) {
+        self.clean_copy_to(target, true);
+    }
+
+    fn clean_copy_to(&mut self, target: PathBuf, train_copy: bool) {
         if self.json_findings.busy {
             return;
         }
@@ -718,6 +729,9 @@ impl VerilumeApp {
             return;
         };
         let second = self.json_findings.second.clone();
+        if train_copy && second.is_none() {
+            return;
+        }
         if super::same_path(&first, &target)
             || second
                 .as_deref()
@@ -738,34 +752,56 @@ impl VerilumeApp {
                 tasks::write_via_temp(&target, |w| {
                     let buf =
                         super::json_diff_panel::open_text(&first).map_err(io::Error::other)?;
-                    let cleaned = match second.as_deref() {
-                        Some(train) => {
-                            let train_buf = super::json_diff_panel::open_text(train)
-                                .map_err(io::Error::other)?;
-                            near_dup::clean_against(
-                                &buf,
-                                &train_buf,
-                                w,
-                                &near,
-                                cancel,
-                                Some(progress),
-                            )
+                    let cleaned = if train_copy {
+                        let Some(train) = second.as_deref() else {
+                            return Ok(None);
+                        };
+                        let train_buf =
+                            super::json_diff_panel::open_text(train).map_err(io::Error::other)?;
+                        near_dup::clean_train(&buf, &train_buf, w, &near, cancel, Some(progress))
+                    } else {
+                        match second.as_deref() {
+                            Some(train) => {
+                                let train_buf = super::json_diff_panel::open_text(train)
+                                    .map_err(io::Error::other)?;
+                                near_dup::clean_against(
+                                    &buf,
+                                    &train_buf,
+                                    w,
+                                    &near,
+                                    cancel,
+                                    Some(progress),
+                                )
+                            }
+                            None => near_dup::clean_within(&buf, w, &near, cancel, Some(progress)),
                         }
-                        None => near_dup::clean_within(&buf, w, &near, cancel, Some(progress)),
                     }
                     .map_err(io::Error::other)?;
                     let Some(cleaned) = cleaned else {
                         return Ok(None);
                     };
-                    Ok(Some(trf(
-                        "Clean copy written to {file}: {kept} lines kept, \
-                         {dropped} records dropped.",
-                        &[
-                            ("file", &file_name(&target)),
-                            ("kept", &fmt_count(cleaned.kept)),
-                            ("dropped", &fmt_count(cleaned.dropped)),
-                        ],
-                    )))
+                    let msg = if train_copy {
+                        trf(
+                            "Clean training copy written to {file}: {kept} lines kept, \
+                             {dropped} records dropped.",
+                            &[
+                                ("file", &file_name(&target)),
+                                ("kept", &fmt_count(cleaned.kept)),
+                                ("dropped", &fmt_count(cleaned.dropped)),
+                            ],
+                        )
+                    } else {
+                        trf(
+                            "Clean copy written to {file}: {kept} lines kept, \
+                             {dropped} records dropped.",
+                            &[
+                                ("file", &file_name(&target)),
+                                ("kept", &fmt_count(cleaned.kept)),
+                                ("dropped", &fmt_count(cleaned.dropped)),
+                            ],
+                        )
+                    };
+                    Ok(Some(msg))
                 })
             },
         );
@@ -785,6 +821,21 @@ impl VerilumeApp {
             return;
         };
         self.clean_eval_to(target);
+    }
+
+    fn clean_train(&mut self) {
+        let name = self
+            .json_findings
+            .second
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .map(|n| format!("clean-train-{n}"))
+            .unwrap_or_else(|| "clean-train.jsonl".to_string());
+        let Some(target) = self.pick_output_file(tr("Save clean training copy…"), &name) else {
+            return;
+        };
+        self.clean_train_to(target);
     }
 
     fn write_json_findings(&mut self, target: PathBuf, lines: Vec<Value>) {
@@ -952,6 +1003,13 @@ impl VerilumeApp {
                         if ui.add_enabled(!*busy && eval, clean_btn).clicked() {
                             actions.push(Action::Clean);
                         }
+                        let clean_train_btn = egui::Button::new(tr("Save clean training copy…"));
+                        if ui
+                            .add_enabled(!*busy && eval && second.is_some(), clean_train_btn)
+                            .clicked()
+                        {
+                            actions.push(Action::CleanTrain);
+                        }
                     });
                     if let Some(r) = run.as_ref() {
                         ui.separator();
@@ -1059,6 +1117,7 @@ impl VerilumeApp {
                 Action::Check => self.check_json_findings(),
                 Action::Export(kind) => self.export_json_findings(kind),
                 Action::Clean => self.clean_eval(),
+                Action::CleanTrain => self.clean_train(),
                 Action::Open(i) => self.open_json_findings_row(i),
             }
         }

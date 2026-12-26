@@ -106,7 +106,7 @@ verilume-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  it
 verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5] [--chat]  malformed CSV / TSV rows, JSON
                                                                 --chat: JSON Lines as chat records
 verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
-                                                                [--keep OUT] [-o OUT]
+                                                                [--keep OUT] [--keep-train OUT] [-o OUT]
                                                                 near-duplicate or shared
                                                                 evaluation records
 verilume-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
@@ -149,8 +149,11 @@ from 0 to 1) with both lines, offsets and its estimated similarity. Text lists t
 `--top N` says otherwise, and `--json` lists every pair unless `--top` is given. With `--keep OUT`,
 the evaluation file is written again without the records that matched an earlier kept record (or,
 with `--against`, a record of `TRAIN`), while every other line is copied byte for byte; the report
-keeps the matches and names the lines kept and records dropped. `--keep` refuses to write over
-`EVAL`, `TRAIN` or the report output, and the report output refuses to write over `EVAL` or
+keeps the matches and names the lines kept and records dropped. With `--keep-train OUT`, which
+needs `--against TRAIN`, the training file is written again without the records that match `EVAL`
+(`EVAL` is indexed and `TRAIN` is streamed), and the kept lines and dropped records count
+`TRAIN`'s lines. `--keep` and `--keep-train` cannot be used together, and both refuse to write
+over `EVAL`, `TRAIN` or the report output; the report output refuses to write over `EVAL` or
 `TRAIN`. Exit code 1 when any pair is found, and 2 when no record held text to compare.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
 (`{file, line, offset, text}`, errors as `{"error": …}`); `replace --in-place` instead gives
@@ -161,8 +164,9 @@ repair refused by rounds that disagree writes one `{"disagree": …}` record for
 said differently, its `said` array naming each round's file, line and value (a round that takes the
 field out says `remove`), and then the error that counts them; on `schema` it is one record per file, on
 `shapediff` one record for the pair, on `keydiff` one record for each finding and then the totals;
-on `eval-check` one record for each matching pair and then the totals (with `--keep`, the totals
-carry a `clean` object naming the output and its kept lines and dropped records);
+on `eval-check` one record for each matching pair and then the totals (with `--keep` or
+`--keep-train`, the totals carry a `clean` or `clean_train` object naming the output and its
+kept lines and dropped records);
 `workspace index` prints one summary record, `workspace search` one `{file, line, offset, text}` record per
 match, and `workspace stats` one summary record with the extension breakdown. `workspace refresh` and
 `workspace diff` each print one record with the counts and a `rows` array of `{path, status, from, to}`, where
@@ -387,7 +391,9 @@ without one it finds records that repeat an earlier record in the same file. Cli
 the file a finding names, and a parse or duplicate finding goes to its line; exporting schema,
 shapediff, keydiff or eval writes JSON Lines equal to the matching command's `--json` without
 changing either input, and **Save clean copy…** writes the evaluation file without its matched
-records, copying every other line byte for byte, without changing either input.
+records, copying every other line byte for byte, without changing either input. With a second
+file chosen, **Save clean training copy…** writes that training file without the records that
+match the evaluation file, with the same byte-for-byte copy and neither input changed.
 Read-only tabs say why they are held read-only when the status bar's READ-ONLY field is hovered:
 a Parquet / Arrow row copy or an unpacked temporary copy writes nothing back to its source and
 saves only as a separate file; a remote file writes nothing back to its server or URL; a
