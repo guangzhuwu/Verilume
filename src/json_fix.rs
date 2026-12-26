@@ -8,6 +8,7 @@
 //! the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
 //! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
+//! SQL's uppercase `TRUE` / `FALSE` / `NULL`,
 //! non-finite
 //! numbers (`NaN`, `+NaN`, `-NaN`, `Infinity`, `-Infinity`, `+Infinity`, lowercase `nan`,
 //! `inf`, `-inf`, `+inf`), loose numbers (`+1`,
@@ -54,6 +55,7 @@ pub struct FixCounts {
     pub missing_colon: u64,
     pub python_literal: u64,
     pub js_literal: u64,
+    pub sql_literal: u64,
     pub non_finite: u64,
     pub number_syntax: u64,
     pub single_quote: u64,
@@ -80,6 +82,7 @@ impl FixCounts {
             + self.missing_colon
             + self.python_literal
             + self.js_literal
+            + self.sql_literal
             + self.non_finite
             + self.number_syntax
             + self.single_quote
@@ -107,6 +110,7 @@ impl FixCounts {
             ("missing colon", self.missing_colon),
             ("python literal", self.python_literal),
             ("JS literal", self.js_literal),
+            ("SQL literal", self.sql_literal),
             ("non-finite", self.non_finite),
             ("number syntax", self.number_syntax),
             ("single-quoted string", self.single_quote),
@@ -140,6 +144,7 @@ impl FixCounts {
         self.missing_colon += from.missing_colon;
         self.python_literal += from.python_literal;
         self.js_literal += from.js_literal;
+        self.sql_literal += from.sql_literal;
         self.non_finite += from.non_finite;
         self.number_syntax += from.number_syntax;
         self.single_quote += from.single_quote;
@@ -1496,6 +1501,30 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.non_finite += 1;
                 i += 3;
             }
+            b'T' if line[i..].starts_with(b"TRUE")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 4) =>
+            {
+                out.extend_from_slice(b"true");
+                counts.sql_literal += 1;
+                i += 4;
+            }
+            b'F' if line[i..].starts_with(b"FALSE")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 5) =>
+            {
+                out.extend_from_slice(b"false");
+                counts.sql_literal += 1;
+                i += 5;
+            }
+            b'N' if line[i..].starts_with(b"NULL")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 4) =>
+            {
+                out.extend_from_slice(b"null");
+                counts.sql_literal += 1;
+                i += 4;
+            }
             b'T' if line[i..].starts_with(b"True")
                 && boundary_before(line, i)
                 && boundary_after(line, i + 4) =>
@@ -1730,6 +1759,7 @@ mod tests {
                 missing_colon: 0,
                 python_literal: 3,
                 js_literal: 0,
+                sql_literal: 0,
                 non_finite: 3,
                 number_syntax: 0,
                 single_quote: 0,
@@ -2541,6 +2571,7 @@ mod tests {
                 missing_colon: 0,
                 python_literal: 2,
                 js_literal: 1,
+                sql_literal: 0,
                 non_finite: 0,
                 number_syntax: 0,
                 single_quote: 9,
@@ -2950,6 +2981,41 @@ mod tests {
         assert_eq!(r.fixes.single_quote, 1);
         assert_eq!(r.fixes.trailing_comma, 1);
         assert!(r.fixes.detail().contains("BOM 2"), "{}", r.fixes.detail());
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (4, 4, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn uppercase_sql_literals_become_json_values() {
+        let input = concat!(
+            "{\"a\": TRUE, \"b\": FALSE, \"c\": NULL}\n",
+            "[TRUE, FALSE, NULL]\n",
+            "{\"s\": \"TRUE FALSE NULL\"}\n",
+            "{\"a\": True, \"b\": None}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": true, \"b\": false, \"c\": null}\n",
+                "[true, false, null]\n",
+                "{\"s\": \"TRUE FALSE NULL\"}\n",
+                "{\"a\": true, \"b\": null}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 1, 3, 0));
+        assert_eq!(r.fixes.sql_literal, 6);
+        assert_eq!(r.fixes.python_literal, 2);
+        assert!(
+            r.fixes.detail().contains("SQL literal 6"),
+            "{}",
+            r.fixes.detail()
+        );
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!(

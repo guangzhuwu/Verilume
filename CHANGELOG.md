@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Uppercase SQL literals in JSON Lines become JSON values**: `verilume-cli jsonl-fix`
+  and **Save fixed copy…** now rewrite bare uppercase `TRUE`, `FALSE` and `NULL` as `true`,
+  `false` and `null`, so `{"a": TRUE, "b": FALSE, "c": NULL}` and `[TRUE, FALSE, NULL]`
+  become valid JSON while quoted `"TRUE"` and Python `True`/`False`/`None` keep their own
+  handling; a name with letters around it stays untouched. The repair has a new
+  `sql_literal` / `SQL literal N` count, and USAGE.md, FEATURES.md, the READMEs, FORMATS.md,
+  the module doc and the embedded help describe the rule. Red: the new unit test failed with
+  uppercase literals quoted as strings. Reverse mutation: removing the three scanner arms
+  failed the unit test; restored and green. Green: full gates pass: lib 1270, bins 368,
+  self-test 494 passed and 49 skipped.
 - **Runs of trailing semicolons in JSON Lines are removed**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now strip a run of trailing semicolons after a JSON value, so
   `{"a": 1};;`, `{"a": 1}; ;` and `[1, 2];;;` become valid JSON while `{"a": 1}; {"b": 2}`
