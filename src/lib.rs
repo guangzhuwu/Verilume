@@ -48,6 +48,7 @@ pub mod json_check;
 pub mod json_diff;
 pub mod json_fields;
 pub mod json_findings;
+pub mod json_fix;
 pub mod jsonq;
 pub mod keydiff;
 pub mod lines;

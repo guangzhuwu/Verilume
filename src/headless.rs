@@ -431,6 +431,19 @@ COMMAND --help (or -h) prints only that command's part of this help;
         1 when any. A run that stops listing at its limit says so on stderr,
         so a file with more problems than the list holds is never read as
         nearly clean.
+  jsonl-fix FILE [-o OUT]
+        Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
+        a trailing comma before a closing bracket, Python's True, False and None,
+        NaN, Infinity, -Infinity and +Infinity (written as null), raw control
+        characters inside strings, \\' and \\xHH escapes, and a byte order mark
+        at the start of a line. A line that is already valid, and a blank line,
+        is copied byte for byte; a line that cannot be made valid is left as
+        it was and listed on stderr, and none of its tentative repairs are
+        counted. -o writes the result to OUT (which may name FILE, rewritten
+        through a temporary copy) instead of the console. The report goes to
+        stderr: the line counts, the fixes by kind, and the lines still invalid.
+        Exit code 0 when every line is valid after the run, 1 when any line is
+        still invalid, 2 an error.
   eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
           [--keep OUT] [--keep-train OUT] [-o OUT]
         Checks an evaluation set in JSON Lines for records that repeat or nearly
@@ -824,7 +837,7 @@ Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 56] = [
+const COMMANDS: [&str; 57] = [
     "filter",
     "levels",
     "count",
@@ -846,6 +859,7 @@ const COMMANDS: [&str; 56] = [
     "parquet",
     "extract",
     "validate",
+    "jsonl-fix",
     "eval-check",
     "schema",
     "shapediff",
@@ -8688,6 +8702,48 @@ fn cmd_pivot(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(0)
 }
 
+fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &[], &["-o", "--output"])?;
+    let [file] = &a.rest[..] else {
+        return fail("needs FILE");
+    };
+    let (buf, _) = open(Path::new(file))?;
+    if buf.codec.enc != encoding::Encoding::Utf8 {
+        return fail(format!(
+            "fixing JSON Lines needs a UTF-8 file ({} is {})",
+            file,
+            buf.codec.enc.name()
+        ));
+    }
+    let cancel = CancelToken::new();
+    let mut report = None;
+    with_output(a.opt(&["-o", "--output"]), out, |w| {
+        report = crate::json_fix::fix_lines(&buf, w, &cancel, None)?;
+        Ok(())
+    })?;
+    let Some(r) = report else {
+        return fail("cancelled");
+    };
+    writeln!(err, "{}", r.summary())?;
+    if r.fixes.total() > 0 {
+        writeln!(err, "fixed: {}", r.fixes.detail())?;
+    }
+    if !r.problems.is_empty() {
+        writeln!(err, "unrepaired:")?;
+        for p in &r.problems {
+            writeln!(err, "  {}: {}", p.line, p.message)?;
+        }
+        if r.capped {
+            writeln!(
+                err,
+                "  (the list stops at {} lines)",
+                crate::json_fix::PROBLEMS_MAX
+            )?;
+        }
+    }
+    Ok(if r.unrepaired > 0 { 1 } else { 0 })
+}
+
 fn cmd_validate(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     // `--json` and `--lines` are the names before 0.15 (`--as json`, `--as jsonl`), kept until
     // 2.0.
@@ -10436,6 +10492,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "case" => cmd_case(rest, out),
         "extract" => cmd_extract(rest, out),
         "validate" => cmd_validate(rest, out, err),
+        "jsonl-fix" => cmd_jsonl_fix(rest, out, err),
         "eval-check" => cmd_eval_check(rest, out, err),
         "schema" => cmd_schema(rest, out),
         "shapediff" => cmd_shapediff(rest, out),
@@ -13077,6 +13134,54 @@ mod tests {
         assert_eq!(run_args(&["validate", &braces]).0, 1);
         assert_eq!(run_args(&["validate", &braces, "--as", "csv"]).0, 0);
         assert_eq!(run_args(&["validate", &ok, "--as", "xml"]).0, 2);
+    }
+
+    #[test]
+    fn jsonl_fix_repairs_dirt_and_lists_unrepaired_lines() {
+        let d = tempfile::tempdir().unwrap();
+        let original: &[u8] = b"{\"a\":1,}\n[1, 2,]\n{\"ok\":true}\n{\"a\":}\n{\"b\":\"x\ty\"}\n";
+        let dirty = file(&d, "dirty.jsonl", original);
+        let fixed: &[u8] = b"{\"a\":1}\n[1, 2]\n{\"ok\":true}\n{\"a\":}\n{\"b\":\"x\\ty\"}\n";
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty]);
+        assert_eq!(code, 1);
+        assert_eq!(out.as_bytes(), fixed);
+        assert_eq!(
+            err,
+            concat!(
+                "lines: 5 (already valid 1, repaired 3, unrepaired 1)\n",
+                "fixed: trailing comma 2, control character 1\n",
+                "unrepaired:\n",
+                "  4: a value is missing after the key\n",
+            )
+        );
+        assert_eq!(std::fs::read(&dirty).unwrap(), original);
+        // -o writes the repaired copy; stdout keeps only the JSON Lines.
+        let clean = d.path().join("clean.jsonl");
+        let clean_s = clean.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "-o", &clean_s]);
+        assert_eq!((code, out.as_str()), (1, ""));
+        assert_eq!(std::fs::read(&clean).unwrap(), fixed);
+        assert!(err.starts_with("lines: 5"), "{err}");
+        // A clean file passes bytes through, CRLF and all, and exits 0.
+        let ok = file(&d, "ok.jsonl", b"{\"a\":1}\r\n[2]\r\n");
+        let (code, out, err) = run_args(&["jsonl-fix", &ok]);
+        assert_eq!(
+            (code, out.as_str(), err.as_str()),
+            (
+                0,
+                "{\"a\":1}\r\n[2]\r\n",
+                "lines: 2 (already valid 2, repaired 0, unrepaired 0)\n"
+            )
+        );
+        // Rewriting the file in place is allowed and goes through a temporary copy.
+        let (code, out, _) = run_args(&["jsonl-fix", &dirty, "-o", &dirty]);
+        assert_eq!((code, out.as_str()), (1, ""));
+        assert_eq!(std::fs::read(&dirty).unwrap(), fixed);
+        // JSON Lines are UTF-8; another encoding is refused rather than half repaired.
+        let latin = file(&d, "latin.jsonl", b"{\"s\":\"caf\xe9\"}\n");
+        let (code, _, err) = run_args(&["jsonl-fix", &latin]);
+        assert_eq!(code, 2);
+        assert!(err.contains("needs a UTF-8 file"), "{err}");
     }
 
     #[test]

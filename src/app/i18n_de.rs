@@ -980,6 +980,11 @@ pub static DE: &[(&str, &str)] = &[
     ),
     ("Duplicates", "Duplikate"),
     ("Export eval JSON…", "Eval-JSON exportieren…"),
+    ("Save fixed copy…", "Korrigierte Kopie speichern…"),
+    (
+        "Fixed copy written to {file}: {valid} already valid, {repaired} repaired, {unrepaired} unrepaired.",
+        "Korrigierte Kopie in {file} geschrieben: {valid} bereits gültig, {repaired} korrigiert, {unrepaired} unkorrigiert.",
+    ),
     ("Save clean copy…", "Bereinigte Kopie speichern…"),
     (
         "Clean copy written to {file}: {kept} lines kept, {dropped} records dropped.",

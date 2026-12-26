@@ -31,7 +31,7 @@ pub struct JsonChecked {
 
 /// The bytes of `buf` from `at` to `end`, one at a time.
 struct Src<'a> {
-    buf: &'a TextBuf,
+    buf: Option<&'a TextBuf>,
     data: Vec<u8>,
     start: u64,
     i: usize,
@@ -55,9 +55,11 @@ impl<'a> Src<'a> {
             if self.cancel.is_cancelled() {
                 return Err((at, String::new()));
             }
+            let Some(buf) = self.buf else {
+                return Ok(None);
+            };
             let to = (at + CHUNK).min(self.end);
-            self.data = self
-                .buf
+            self.data = buf
                 .read(at..to)
                 .ok_or((at, "could not read the file".to_string()))?
                 .to_vec();
@@ -333,6 +335,28 @@ impl<'a> Src<'a> {
     }
 }
 
+/// Checks one JSON Lines line (without its line break) as a single strict JSON value.
+pub fn check_line_bytes(line: &[u8]) -> Result<(), String> {
+    let cancel = CancelToken::new();
+    let mut src = Src {
+        buf: None,
+        data: line.to_vec(),
+        start: 0,
+        i: 0,
+        end: line.len() as u64,
+        cancel: &cancel,
+    };
+    let res = (|| -> Res<u64> {
+        let v = src.value()?;
+        src.ws()?;
+        if src.peek()?.is_some() {
+            return src.fail(src.pos(), "more text after the line's JSON value");
+        }
+        Ok(v)
+    })();
+    res.map(|_| ()).map_err(|(_, message)| message)
+}
+
 /// Checks the document as one JSON value. Returns `None` when cancelled.
 pub fn check_document(
     buf: &TextBuf,
@@ -344,7 +368,7 @@ pub fn check_document(
     }
     let start = buf.codec.bom_len as u64;
     let mut src = Src {
-        buf,
+        buf: Some(buf),
         data: Vec::new(),
         start,
         i: 0,
@@ -404,7 +428,7 @@ pub fn check_lines(
         out.lines += 1;
         let end = off + line.len() as u64;
         let mut src = Src {
-            buf,
+            buf: Some(buf),
             data: line.to_vec(),
             start: off,
             i: 0,
@@ -509,6 +533,20 @@ mod tests {
             .problems[0]
             .message
             .contains("UTF-8"));
+    }
+
+    #[test]
+    fn one_line_checked_strictly() {
+        assert_eq!(check_line_bytes(br#"{"a": [1, "x"]}"#), Ok(()));
+        assert_eq!(
+            check_line_bytes(br#"  {"a": 1,}  "#).unwrap_err(),
+            "a comma before a closing bracket (a trailing comma)"
+        );
+        assert_eq!(
+            check_line_bytes(br#"{"a": 1} x"#).unwrap_err(),
+            "more text after the line's JSON value"
+        );
+        assert!(check_line_bytes(b"[1,").is_err());
     }
 
     #[test]

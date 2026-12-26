@@ -1097,7 +1097,12 @@ keyboard shortcuts.
   JSON Lines record as a conversation: `messages` with known roles and well-formed content, array
   content parts, assistant `tool_calls` and `tool_call_id`, ShareGPT `conversations`, or the legacy
   `prompt`/`completion` pair, and `verilume-cli validate FILE --chat` does the same from the
-  console.
+  console. **Save fixed copy…** writes a JSON Lines document with its usual syntax dirt repaired
+  line by line: trailing commas, Python `True`/`False`/`None`, `NaN` and infinities, raw control
+  characters, `\'` and `\xHH` escapes and per-line byte order marks, while valid and blank lines
+  are copied byte for byte and an unfixable line stays as it was; `verilume-cli jsonl-fix FILE
+  [-o OUT]` does the same in the console, reports the fixes and lines still invalid on stderr, and
+  exits 1 when any line remains invalid.
 - **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL`
   checks JSON Lines evaluation records for near-duplicates, and `--against TRAIN` names the
   evaluation records that also appear in a training file. The text is read from `messages`,

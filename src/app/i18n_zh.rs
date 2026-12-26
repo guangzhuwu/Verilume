@@ -970,6 +970,11 @@ pub static ZH: &[(&str, &str)] = &[
     ("JSON Lines were checked as chat records.", "已按聊天记录检查 JSON Lines。"),
     ("Duplicates", "重复项"),
     ("Export eval JSON…", "导出评测 JSON…"),
+    ("Save fixed copy…", "保存修复副本…"),
+    (
+        "Fixed copy written to {file}: {valid} already valid, {repaired} repaired, {unrepaired} unrepaired.",
+        "已写入修复副本 {file}：{valid} 行原本有效，修复 {repaired} 行，未修复 {unrepaired} 行。",
+    ),
     ("Save clean copy…", "保存清理副本…"),
     (
         "Clean copy written to {file}: {kept} lines kept, {dropped} records dropped.",

@@ -237,6 +237,9 @@ impl VerilumeApp {
             self.json_findings.busy = false;
             self.json_findings.task = None;
         }
+        if self.json_check.task == Some(id) {
+            self.json_check.task = None;
+        }
         if self.ws_win.task == Some(id) {
             self.ws_win.busy = false;
             self.ws_win.task = None;

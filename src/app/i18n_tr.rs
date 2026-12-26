@@ -979,6 +979,11 @@ pub static TR: &[(&str, &str)] = &[
     ),
     ("Duplicates", "Yinelenenler"),
     ("Export eval JSON…", "Değerlendirme JSON'unu dışa aktar…"),
+    ("Save fixed copy…", "Düzeltilmiş kopyayı kaydet…"),
+    (
+        "Fixed copy written to {file}: {valid} already valid, {repaired} repaired, {unrepaired} unrepaired.",
+        "Düzeltilmiş kopya {file} konumuna yazıldı: {valid} zaten geçerli, {repaired} düzeltildi, {unrepaired} düzeltilmedi.",
+    ),
     ("Save clean copy…", "Temiz kopyayı kaydet…"),
     (
         "Clean copy written to {file}: {kept} lines kept, {dropped} records dropped.",

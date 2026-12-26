@@ -20720,6 +20720,146 @@ r-2
                 )
             }),
         );
+        // A dirty JSON Lines file with problems listed in Check JSON can be written out again
+        // with the usual syntax dirt repaired, and a valid line and a blank line come through
+        // byte for byte. The save dialog is bypassed, as it is for a cleaned evaluation copy.
+        s(
+            "check JSON: a fixed copy repairs dirty JSON Lines and keeps the rest",
+            Box::new(|app, c| {
+                let source = c.file("check-json-fix.jsonl");
+                let target = c.file("check-json-fix-copy.jsonl");
+                let fixture = concat!(
+                    "{\"a\":1,}\n",
+                    "{\"b\": True, \"c\": NaN}\n",
+                    "{\"ok\": \"fine\"}\n",
+                    "\n",
+                    "{\"bad\": }\n",
+                    "[1, 2,]\n",
+                    "{\"s\": \"x\ty\"}\n",
+                );
+                let want = concat!(
+                    "{\"a\":1}\n",
+                    "{\"b\": true, \"c\": null}\n",
+                    "{\"ok\": \"fine\"}\n",
+                    "\n",
+                    "{\"bad\": }\n",
+                    "[1, 2]\n",
+                    "{\"s\": \"x\\ty\"}\n",
+                );
+                let late = c.waited() > Duration::from_secs(15);
+                let leave = |app: &mut VerilumeApp| {
+                    if let Some(id) = app.json_check.task.take() {
+                        if let Some(t) = app.tasks.iter().find(|t| t.id == id) {
+                            t.cancel.cancel();
+                        }
+                    }
+                    let ids: Vec<u64> = app
+                        .docs
+                        .iter()
+                        .filter(|d| {
+                            d.path.as_deref().is_some_and(|p| {
+                                crate::app::same_path(p, &source)
+                                    || crate::app::same_path(p, &target)
+                            })
+                        })
+                        .map(|d| d.id)
+                        .collect();
+                    for id in ids {
+                        app.close_tab(id, true);
+                    }
+                    app.json_check.open = false;
+                    let _ = std::fs::remove_file(&target);
+                };
+                if c.first() {
+                    let _ = std::fs::remove_file(&target);
+                    if std::fs::write(&source, fixture).is_err() {
+                        return Step::Fail("the fixture could not be written".into());
+                    }
+                    app.open_path(source.clone());
+                    c.mark = 1;
+                    return Step::Wait;
+                }
+                if c.mark == 1 {
+                    if !wait_ready(app) {
+                        return if late {
+                            leave(app);
+                            Step::Fail("the JSON Lines fixture never came ready".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    app.check_json_mode(Some(true), false);
+                    c.mark = 2;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if c.mark == 2 {
+                    let Some(r) = doc(app).json_check.as_ref() else {
+                        return if late {
+                            leave(app);
+                            Step::Fail("no check".into())
+                        } else {
+                            Step::Wait
+                        };
+                    };
+                    let g = r.data.lock().unwrap();
+                    if !g.done {
+                        return if late {
+                            drop(g);
+                            leave(app);
+                            Step::Fail("the check did not answer".into())
+                        } else {
+                            Step::Wait
+                        };
+                    }
+                    let problems = g.checked.problems.len();
+                    let lines = r.lines;
+                    drop(g);
+                    if !lines || problems == 0 {
+                        leave(app);
+                        return Step::Fail(format!(
+                            "the dirty fixture read as lines {lines} with {problems} problems"
+                        ));
+                    }
+                    app.save_fixed_jsonl_copy_to(source.clone());
+                    let refused = app.test_take_error().is_some()
+                        && app.json_check.task.is_none()
+                        && doc(app)
+                            .path
+                            .as_deref()
+                            .is_some_and(|p| crate::app::same_path(p, &source));
+                    if !refused {
+                        leave(app);
+                        return Step::Fail(
+                            "saving the fixed copy over its source was not refused".into(),
+                        );
+                    }
+                    app.save_fixed_jsonl_copy_to(target.clone());
+                    c.mark = 3;
+                    c.mark_now();
+                    return Step::Wait;
+                }
+                if app.json_check.task.is_some() {
+                    return if late {
+                        leave(app);
+                        Step::Fail("the fixed copy did not finish".into())
+                    } else {
+                        Step::Wait
+                    };
+                }
+                if let Some(e) = app.test_take_error() {
+                    leave(app);
+                    return Step::Fail(format!("the fixed copy failed: {e}"));
+                }
+                let got = std::fs::read(&target).unwrap_or_default();
+                let unchanged = std::fs::read(&source).is_ok_and(|b| b == fixture.as_bytes());
+                leave(app);
+                check(
+                    got == want.as_bytes() && unchanged,
+                    format!("fixed copy matches {got:?}, source unchanged {unchanged}"),
+                )
+            }),
+        );
         s(
             "JSON fields: every key with its counts",
             Box::new(|app, c| {

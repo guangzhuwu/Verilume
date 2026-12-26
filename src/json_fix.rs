@@ -1,0 +1,587 @@
+//! Repairing the usual syntax dirt in JSON Lines, line by line: trailing commas, Python's
+//! `True` / `False` / `None`, non-finite numbers (`NaN`, `Infinity`, `-Infinity`), raw control
+//! characters inside strings, `\'` and `\xHH` escapes, and a byte order mark at the start of a
+//! line. A line that is already valid, and every blank line, is copied unchanged; a line that
+//! cannot be made valid is kept as it was and reported.
+
+use std::io;
+
+use crate::jobs::{CancelToken, Progress};
+use crate::lines::LineReader;
+use crate::text::TextBuf;
+
+/// Most unrepaired lines listed.
+pub const PROBLEMS_MAX: usize = 10_000;
+
+/// What was fixed, by kind.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FixCounts {
+    pub trailing_comma: u64,
+    pub python_literal: u64,
+    pub non_finite: u64,
+    pub control_char: u64,
+    pub bad_escape: u64,
+    pub bom: u64,
+}
+
+impl FixCounts {
+    pub fn total(&self) -> u64 {
+        self.trailing_comma
+            + self.python_literal
+            + self.non_finite
+            + self.control_char
+            + self.bad_escape
+            + self.bom
+    }
+
+    /// The kinds with at least one fix, in the order the docs name them.
+    pub fn detail(&self) -> String {
+        let kinds = [
+            ("trailing comma", self.trailing_comma),
+            ("python literal", self.python_literal),
+            ("non-finite", self.non_finite),
+            ("control character", self.control_char),
+            ("bad escape", self.bad_escape),
+            ("BOM", self.bom),
+        ];
+        kinds
+            .iter()
+            .filter(|(_, n)| *n > 0)
+            .map(|(name, n)| format!("{name} {n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// A line that is still not valid JSON after the repairs it allowed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FixProblem {
+    /// 1-based line in the file, as `validate` names it.
+    pub line: u64,
+    /// Byte offset of the line's start in the file.
+    pub at: u64,
+    pub message: String,
+}
+
+/// What a repair run did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FixReport {
+    /// Non-empty lines read.
+    pub lines: u64,
+    /// Lines that were already valid.
+    pub valid: u64,
+    /// Lines rewritten and valid afterwards.
+    pub repaired: u64,
+    /// Lines still invalid (written as they were).
+    pub unrepaired: u64,
+    pub fixes: FixCounts,
+    /// Unrepaired lines, up to [`PROBLEMS_MAX`].
+    pub problems: Vec<FixProblem>,
+    pub capped: bool,
+}
+
+impl FixReport {
+    /// The one-line summary the console prints.
+    pub fn summary(&self) -> String {
+        format!(
+            "lines: {} (already valid {}, repaired {}, unrepaired {})",
+            self.lines, self.valid, self.repaired, self.unrepaired
+        )
+    }
+}
+
+/// Repairs `buf` line by line into `out`. Returns `None` when cancelled.
+pub fn fix_lines(
+    buf: &TextBuf,
+    out: &mut dyn io::Write,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+) -> io::Result<Option<FixReport>> {
+    if let Some(p) = progress {
+        p.set_total(buf.len());
+    }
+    let mut report = FixReport::default();
+    let bom_len = buf.codec.bom_len as u64;
+    if bom_len > 0 {
+        let bom = buf
+            .read(0..bom_len)
+            .ok_or_else(|| io::Error::other("could not read the file"))?;
+        out.write_all(&bom)?;
+    }
+    let mut r = LineReader::new(buf);
+    let mut fixed = Vec::new();
+    let mut pending: Option<(u64, Pending)> = None;
+    let mut n = 0u32;
+    loop {
+        n += 1;
+        if n.is_multiple_of(4096) {
+            if cancel.is_cancelled() {
+                return Ok(None);
+            }
+            if let Some(p) = progress {
+                p.set_done(r.taken());
+            }
+        }
+        let Some((off, line)) = r.next()? else { break };
+        flush_pending(buf, out, pending.take(), off)?;
+        let end = off + line.len() as u64;
+        let copy = (
+            end,
+            Pending::Copy {
+                start: off,
+                len: line.len(),
+            },
+        );
+        if line.trim_ascii().is_empty() {
+            pending = Some(copy);
+            continue;
+        }
+        report.lines += 1;
+        let outcome = match crate::json_check::check_line_bytes(line) {
+            Ok(()) => Outcome::Valid,
+            Err(original) => {
+                let counts = repair_line(line, &mut fixed);
+                if fixed.as_slice() == line {
+                    Outcome::Unrepaired(original)
+                } else {
+                    match crate::json_check::check_line_bytes(&fixed) {
+                        Ok(()) => Outcome::Repaired(counts, fixed.clone()),
+                        Err(after) => {
+                            Outcome::Unrepaired(format!("still invalid after fixes: {after}"))
+                        }
+                    }
+                }
+            }
+        };
+        match outcome {
+            Outcome::Valid => {
+                report.valid += 1;
+                pending = Some(copy);
+            }
+            Outcome::Repaired(counts, bytes) => {
+                report.repaired += 1;
+                add_counts(&mut report.fixes, &counts);
+                pending = Some((end, Pending::Bytes(bytes)));
+            }
+            Outcome::Unrepaired(message) => {
+                report.unrepaired += 1;
+                if report.problems.len() < PROBLEMS_MAX {
+                    report.problems.push(FixProblem {
+                        line: buf.line_of(off).0 + 1,
+                        at: off,
+                        message,
+                    });
+                } else {
+                    report.capped = true;
+                }
+                pending = Some(copy);
+            }
+        }
+    }
+    flush_pending(buf, out, pending.take(), buf.len())?;
+    if let Some(p) = progress {
+        p.set_done(buf.len());
+    }
+    Ok(Some(report))
+}
+
+enum Pending {
+    Copy { start: u64, len: usize },
+    Bytes(Vec<u8>),
+}
+
+enum Outcome {
+    Valid,
+    Repaired(FixCounts, Vec<u8>),
+    Unrepaired(String),
+}
+
+fn flush_pending(
+    buf: &TextBuf,
+    out: &mut dyn io::Write,
+    pending: Option<(u64, Pending)>,
+    end: u64,
+) -> io::Result<()> {
+    let Some((at, kind)) = pending else {
+        return Ok(());
+    };
+    match kind {
+        Pending::Copy { start, len } => {
+            if len > 0 {
+                let bytes = buf
+                    .read(start..start + len as u64)
+                    .ok_or_else(|| io::Error::other("could not read the file"))?;
+                out.write_all(&bytes)?;
+            }
+        }
+        Pending::Bytes(bytes) => out.write_all(&bytes)?,
+    }
+    if at < end {
+        let gap = buf
+            .read(at..end)
+            .ok_or_else(|| io::Error::other("could not read the file"))?;
+        out.write_all(&gap)?;
+    }
+    Ok(())
+}
+
+fn is_word(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'.'
+}
+
+fn boundary_before(line: &[u8], at: usize) -> bool {
+    at == 0 || !is_word(line[at - 1])
+}
+
+fn boundary_after(line: &[u8], end: usize) -> bool {
+    end >= line.len() || !is_word(line[end])
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn push_control(out: &mut Vec<u8>, b: u8) {
+    match b {
+        b'\n' => out.extend_from_slice(b"\\n"),
+        b'\r' => out.extend_from_slice(b"\\r"),
+        b'\t' => out.extend_from_slice(b"\\t"),
+        0x08 => out.extend_from_slice(b"\\b"),
+        0x0c => out.extend_from_slice(b"\\f"),
+        other => out.extend_from_slice(format!("\\u{other:04x}").as_bytes()),
+    }
+}
+
+fn push_hex_escape(out: &mut Vec<u8>, v: u8) {
+    match v {
+        b'"' => out.extend_from_slice(b"\\\""),
+        b'\\' => out.extend_from_slice(b"\\\\"),
+        b'\n' | b'\r' | b'\t' | 0x08 | 0x0c => push_control(out, v),
+        0x20..=0x7e => out.push(v),
+        other => out.extend_from_slice(format!("\\u{other:04x}").as_bytes()),
+    }
+}
+
+/// Repairs one line's bytes into `out` and says what was done.
+fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
+    out.clear();
+    let mut counts = FixCounts::default();
+    let mut i = 0;
+    let n = line.len();
+    if line.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        i = 3;
+        counts.bom += 1;
+    }
+    let mut in_string = false;
+    while i < n {
+        let b = line[i];
+        if in_string {
+            if b == b'\\' {
+                let Some(&e) = line.get(i + 1) else {
+                    out.push(b);
+                    i += 1;
+                    continue;
+                };
+                match e {
+                    b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {
+                        out.push(b);
+                        out.push(e);
+                        i += 2;
+                    }
+                    b'u' => {
+                        if i + 6 <= n && line[i + 2..i + 6].iter().all(|x| x.is_ascii_hexdigit()) {
+                            out.extend_from_slice(&line[i..i + 6]);
+                            i += 6;
+                        } else {
+                            out.push(b);
+                            i += 1;
+                        }
+                    }
+                    b'\'' => {
+                        out.push(b'\'');
+                        counts.bad_escape += 1;
+                        i += 2;
+                    }
+                    b'x' => {
+                        let hi = line.get(i + 2).copied().and_then(hex_val);
+                        let lo = line.get(i + 3).copied().and_then(hex_val);
+                        if let (Some(hi), Some(lo)) = (hi, lo) {
+                            push_hex_escape(out, (hi << 4) | lo);
+                            counts.bad_escape += 1;
+                            i += 4;
+                        } else {
+                            out.push(b);
+                            i += 1;
+                        }
+                    }
+                    _ => {
+                        out.push(b);
+                        i += 1;
+                    }
+                }
+            } else if b == b'"' {
+                out.push(b);
+                in_string = false;
+                i += 1;
+            } else if b < 0x20 {
+                push_control(out, b);
+                counts.control_char += 1;
+                i += 1;
+            } else {
+                out.push(b);
+                i += 1;
+            }
+            continue;
+        }
+        match b {
+            b'"' => {
+                out.push(b);
+                in_string = true;
+                i += 1;
+            }
+            b',' => {
+                let mut j = i + 1;
+                while j < n && matches!(line[j], b' ' | b'\t' | b'\r' | b'\n') {
+                    j += 1;
+                }
+                if j < n && matches!(line[j], b'}' | b']') {
+                    counts.trailing_comma += 1;
+                } else {
+                    out.push(b);
+                }
+                i += 1;
+            }
+            b'-' | b'+'
+                if line[i + 1..].starts_with(b"Infinity")
+                    && boundary_before(line, i)
+                    && boundary_after(line, i + 9) =>
+            {
+                out.extend_from_slice(b"null");
+                counts.non_finite += 1;
+                i += 9;
+            }
+            _ if line[i..].starts_with(b"Infinity")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 8) =>
+            {
+                out.extend_from_slice(b"null");
+                counts.non_finite += 1;
+                i += 8;
+            }
+            _ if line[i..].starts_with(b"NaN")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 3) =>
+            {
+                out.extend_from_slice(b"null");
+                counts.non_finite += 1;
+                i += 3;
+            }
+            b'T' if line[i..].starts_with(b"True")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 4) =>
+            {
+                out.extend_from_slice(b"true");
+                counts.python_literal += 1;
+                i += 4;
+            }
+            b'F' if line[i..].starts_with(b"False")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 5) =>
+            {
+                out.extend_from_slice(b"false");
+                counts.python_literal += 1;
+                i += 5;
+            }
+            b'N' if line[i..].starts_with(b"None")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 4) =>
+            {
+                out.extend_from_slice(b"null");
+                counts.python_literal += 1;
+                i += 4;
+            }
+            _ => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    counts
+}
+
+fn add_counts(to: &mut FixCounts, from: &FixCounts) {
+    to.trailing_comma += from.trailing_comma;
+    to.python_literal += from.python_literal;
+    to.non_finite += from.non_finite;
+    to.control_char += from.control_char;
+    to.bad_escape += from.bad_escape;
+    to.bom += from.bom;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encoding;
+    use crate::file::{OpenMode, Source};
+    use crate::index;
+    use crate::jobs::CancelToken;
+    use crate::text::TextBuf;
+    use std::io::Write;
+    use std::sync::Arc;
+
+    fn buf(data: &[u8]) -> (tempfile::NamedTempFile, TextBuf) {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(data).unwrap();
+        f.flush().unwrap();
+        let src = Arc::new(Source::open(f.path(), OpenMode::Auto).unwrap());
+        let det = encoding::detect(&src.read(0..src.len()).unwrap(), true);
+        let idx = index::build_blocking(&src, det.codec);
+        let mut t = TextBuf::new(src, idx, det.codec);
+        t.blocking = true;
+        (f, t)
+    }
+
+    fn run(data: &[u8]) -> (Vec<u8>, FixReport) {
+        let (_f, t) = buf(data);
+        let mut out = Vec::new();
+        let r = fix_lines(&t, &mut out, &CancelToken::new(), None)
+            .unwrap()
+            .unwrap();
+        (out, r)
+    }
+
+    #[test]
+    fn fixes_common_dirt_and_reports_counts() {
+        let input = concat!(
+            "{\"a\":1,}\n",
+            "[1, 2,]\n",
+            "{\"a\": True, \"b\": False, \"c\": None, \"d\": NaN, \"e\": Infinity, \
+             \"f\": -Infinity}\n",
+            "{\"s\": \"raw\ttab \\x41 and \\'q\\'\"}\n",
+            "{\"ok\": \"already fine\"}\n",
+            "\n",
+            "\u{feff}{\"k\":1}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "{\"a\":1}\n",
+                "[1, 2]\n",
+                "{\"a\": true, \"b\": false, \"c\": null, \"d\": null, \"e\": null, \
+                 \"f\": null}\n",
+                "{\"s\": \"raw\\ttab A and 'q'\"}\n",
+                "{\"ok\": \"already fine\"}\n",
+                "\n",
+                "{\"k\":1}\n",
+            )
+        );
+        assert_eq!(r.lines, 6);
+        assert_eq!(r.valid, 1);
+        assert_eq!(r.repaired, 5);
+        assert_eq!(r.unrepaired, 0);
+        assert_eq!(
+            r.fixes,
+            FixCounts {
+                trailing_comma: 2,
+                python_literal: 3,
+                non_finite: 3,
+                control_char: 1,
+                bad_escape: 3,
+                bom: 1,
+            }
+        );
+        assert!(r.problems.is_empty());
+        assert_eq!(
+            r.summary(),
+            "lines: 6 (already valid 1, repaired 5, unrepaired 0)"
+        );
+        assert_eq!(
+            r.fixes.detail(),
+            "trailing comma 2, python literal 3, non-finite 3, control character 1, \
+             bad escape 3, BOM 1"
+        );
+    }
+
+    #[test]
+    fn hex_escapes_become_json_escapes_or_characters() {
+        let (out, r) = run(br#"{"s":"\x27 \x0a \xff"}"#);
+        assert_eq!(String::from_utf8(out).unwrap(), r#"{"s":"' \n \u00ff"}"#);
+        assert_eq!(
+            (
+                r.repaired,
+                r.unrepaired,
+                r.fixes.bad_escape,
+                r.fixes.total()
+            ),
+            (1, 0, 3, 3)
+        );
+        let (out, r) = run(br#"{"s":"\x22\x5c"}"#);
+        assert_eq!(String::from_utf8(out).unwrap(), r#"{"s":"\"\\"}"#);
+        assert_eq!(r.fixes.bad_escape, 2);
+    }
+
+    #[test]
+    fn unfixable_lines_are_left_alone_and_counts_are_not_claimed() {
+        let input = b"{\"a\":}\n{\"a\":1,} junk\n";
+        let (out, r) = run(input);
+        assert_eq!(out, input);
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (2, 0, 0, 2));
+        assert_eq!(r.fixes, FixCounts::default());
+        assert_eq!(r.problems.len(), 2);
+        assert_eq!(r.problems[0].line, 1);
+        assert_eq!(r.problems[0].at, 0);
+        assert!(
+            r.problems[0]
+                .message
+                .contains("a value is missing after the key"),
+            "{}",
+            r.problems[0].message
+        );
+        assert_eq!(r.problems[1].line, 2);
+        assert_eq!(r.problems[1].at, 7);
+        assert!(
+            r.problems[1].message.contains("still invalid after fixes")
+                && r.problems[1]
+                    .message
+                    .contains("more text after the line's JSON value"),
+            "{}",
+            r.problems[1].message
+        );
+    }
+
+    #[test]
+    fn valid_lines_blank_lines_and_file_bom_are_copied_byte_for_byte() {
+        for input in [
+            b"  {\"a\": 1}  \r\n\r\n{\"b\":2}".as_slice(),
+            b"\xEF\xBB\xBF{\"a\":1}\n".as_slice(),
+        ] {
+            let (out, r) = run(input);
+            assert_eq!(out, input);
+            assert_eq!((r.repaired, r.unrepaired), (0, 0));
+        }
+    }
+
+    #[test]
+    fn crlf_and_lines_without_a_break_keep_their_endings() {
+        let (out, r) = run(b"{\"a\":1,}\r\n{\"b\":2}\r\n[1,]");
+        assert_eq!(out, b"{\"a\":1}\r\n{\"b\":2}\r\n[1]");
+        assert_eq!((r.lines, r.valid, r.repaired), (3, 1, 2));
+    }
+
+    #[test]
+    fn words_and_punctuation_inside_strings_are_untouched() {
+        let input = b"{\"s\":\"True False None NaN Infinity -Infinity ,]} True\"}\n";
+        let (out, r) = run(input);
+        assert_eq!(out, input);
+        assert_eq!(
+            (r.lines, r.valid, r.repaired, r.fixes.total()),
+            (1, 1, 0, 0)
+        );
+    }
+}

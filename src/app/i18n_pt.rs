@@ -978,6 +978,11 @@ pub static PT: &[(&str, &str)] = &[
     ),
     ("Duplicates", "Duplicados"),
     ("Export eval JSON…", "Exportar JSON de avaliação…"),
+    ("Save fixed copy…", "Salvar cópia corrigida…"),
+    (
+        "Fixed copy written to {file}: {valid} already valid, {repaired} repaired, {unrepaired} unrepaired.",
+        "Cópia corrigida salva em {file}: {valid} já válidas, {repaired} corrigidas, {unrepaired} não corrigidas.",
+    ),
     ("Save clean copy…", "Salvar cópia limpa…"),
     (
         "Clean copy written to {file}: {kept} lines kept, {dropped} records dropped.",

@@ -1,15 +1,20 @@
 //! Search → Check JSON: the document checked strictly in the background, as one JSON value or
-//! as JSON Lines, with the problems listed under the text; click one to go there.
+//! as JSON Lines, with the problems listed under the text; click one to go there. A JSON Lines
+//! file with problems can also be written out again with the usual syntax dirt repaired.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use verilume::chat_check;
+use verilume::encoding::Encoding;
 use verilume::jobs::{self, CancelToken, Progress, Throttle};
 use verilume::json_check::{self, JsonChecked, JsonProblem};
+use verilume::json_fix;
 
-use super::filter_panel::fmt_count;
+use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
+use super::tasks;
 use super::VerilumeApp;
 
 #[derive(Default)]
@@ -39,6 +44,8 @@ impl JsonCheckResults {
 #[derive(Default)]
 pub struct JsonCheckUi {
     pub open: bool,
+    /// The save task for a fixed copy, while one is running.
+    pub task: Option<u64>,
 }
 
 /// Whether the document looks like JSON Lines (by its name, or its first lines).
@@ -149,9 +156,84 @@ impl VerilumeApp {
         });
     }
 
+    /// Asks for a destination and saves a fixed copy of the checked JSON Lines document.
+    pub(crate) fn save_fixed_jsonl_copy(&mut self) {
+        if self.json_check.task.is_some() {
+            return;
+        }
+        let name = self
+            .docs
+            .get(self.active)
+            .and_then(|d| d.path.as_ref())
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .map(|n| format!("fixed-{n}"))
+            .unwrap_or_else(|| "fixed.jsonl".to_string());
+        let Some(target) = self.pick_output_file(tr("Save fixed copy…"), &name) else {
+            return;
+        };
+        self.save_fixed_jsonl_copy_to(target);
+    }
+
+    /// Writes a fixed copy of the checked JSON Lines document at a path the caller names, which
+    /// is how a test reaches the writer without the save dialog.
+    pub(crate) fn save_fixed_jsonl_copy_to(&mut self, target: PathBuf) {
+        if self.json_check.task.is_some() {
+            return;
+        }
+        let Some(d) = self.docs.get(self.active) else {
+            return;
+        };
+        let Some(r) = d.json_check.as_ref() else {
+            return;
+        };
+        {
+            let g = r.data.lock().unwrap();
+            if !r.lines || !g.done || g.error.is_some() || r.version != d.version {
+                return;
+            }
+        }
+        if d.buf.codec.enc != Encoding::Utf8 {
+            return;
+        }
+        if self.docs.iter().any(|other| {
+            other
+                .path
+                .as_deref()
+                .is_some_and(|p| super::same_path(p, &target))
+        }) {
+            self.error = Some(tr("That file is open in Verilume. Choose another file.").into());
+            return;
+        }
+        let snap = d.buf.snapshot();
+        let id = self.spawn_task(
+            tr("Saving").into(),
+            move |progress: &Progress, cancel: &CancelToken| {
+                tasks::write_via_temp(&target, |w| {
+                    let Some(report) = json_fix::fix_lines(&snap, w, cancel, Some(progress))?
+                    else {
+                        return Ok(None);
+                    };
+                    Ok(Some(trf(
+                        "Fixed copy written to {file}: {valid} already valid, {repaired} \
+                         repaired, {unrepaired} unrepaired.",
+                        &[
+                            ("file", &file_name(&target)),
+                            ("valid", &fmt_count(report.valid)),
+                            ("repaired", &fmt_count(report.repaired)),
+                            ("unrepaired", &fmt_count(report.unrepaired)),
+                        ],
+                    )))
+                })
+            },
+        );
+        self.json_check.task = Some(id);
+    }
+
     pub(super) fn json_check_panel(&mut self, ui: &mut egui::Ui) {
         let font = egui::FontId::monospace(self.settings.font_size.min(14.0));
-        let (mut close, mut jump, mut rerun) = (false, None, None);
+        let (mut close, mut jump, mut rerun, mut fixed) = (false, None, None, false);
+        let save_busy = self.json_check.task.is_some();
         {
             let Some(d) = self.docs.get(self.active) else {
                 return;
@@ -233,9 +315,21 @@ impl VerilumeApp {
                         rerun = Some((r.lines, r.chat));
                     }
                 }
+                let can_fix = r.lines
+                    && g.done
+                    && !stale
+                    && g.error.is_none()
+                    && n > 0
+                    && d.buf.codec.enc == Encoding::Utf8;
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button("×").clicked() {
                         close = true;
+                    }
+                    if can_fix {
+                        let btn = egui::Button::new(tr("Save fixed copy…"));
+                        if ui.add_enabled(!save_busy, btn).clicked() {
+                            fixed = true;
+                        }
                     }
                 });
             });
@@ -281,6 +375,9 @@ impl VerilumeApp {
         }
         if close {
             self.json_check.open = false;
+        }
+        if fixed {
+            self.save_fixed_jsonl_copy();
         }
         if let Some((lines, chat)) = rerun {
             self.check_json_mode(Some(lines), chat);

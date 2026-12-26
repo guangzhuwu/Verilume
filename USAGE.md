@@ -105,6 +105,7 @@ verilume-cli parquet FILE [--json]                              a Parquet / Arro
 verilume-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
 verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5] [--chat]  malformed CSV / TSV rows, JSON
                                                                 --chat: JSON Lines as chat records
+verilume-cli jsonl-fix FILE [-o OUT]                            dirty JSON Lines syntax repaired line by line
 verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
                                                                 [--keep OUT] [--keep-train OUT] [-o OUT]
                                                                 near-duplicate or shared
@@ -137,6 +138,18 @@ train as written: a record without `messages`, `conversations` or `prompt`/`comp
 with an unknown role or missing content, an empty conversation, or an assistant tool call without
 its `function` name or arguments. The same check is the **Chat records** box in Check JSON, where
 each finding jumps to its line and byte.
+`jsonl-fix FILE` repairs the usual syntax dirt in JSON Lines, line by line and streaming: a trailing
+comma before a closing bracket, Python's `True`, `False` and `None`, `NaN`, `Infinity`, `-Infinity`
+and `+Infinity` (written as `null`), raw control characters inside strings, `\'` and `\xHH`
+escapes, and a byte order mark at the start of a line. A line that is already valid, and every
+blank line, is copied byte for byte with its own line ending, and the file's own byte order mark is
+kept. A line is repaired only when the repaired bytes are valid JSON again; a line that cannot be
+made valid is left exactly as it was and listed on stderr, and none of its tentative repairs are
+counted. `-o OUT` writes the result to `OUT` (which may name `FILE`, rewritten through a temporary
+copy) instead of the console, and the report goes to stderr: the line counts, the fixes by kind,
+and each line still invalid. The exit code is 0 when every line is valid after the run, 1 when any
+line is still invalid, and 2 for an error. **Save fixed copy…** in Check JSON writes the same
+result from the window for the JSON Lines document being checked.
 `eval-check EVAL` reads an evaluation set in JSON Lines and names records that repeat or nearly
 repeat an earlier record; with `--against TRAIN` it names evaluation records that also appear in
 the training file, which is the leakage a benchmark must not have. The text is read from
@@ -689,7 +702,7 @@ its sibling holding the other, the same pair the case window saves with redactio
 | 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `diff-dir` (the folders do not agree),
 `workspace refresh` (a path added, removed, changed or unreadable), `workspace diff` (the sides do not agree),
 `workspace audit` (a file with findings, changed, missing or unreadable),
-`only-in` (lines only in A), `jsondiff`, `diff-table`, `keydiff` (a record whose fields differ, or one that came or went), `validate`, `eval-check` (a record repeats or leaks), `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
+`only-in` (lines only in A), `jsondiff`, `diff-table`, `keydiff` (a record whose fields differ, or one that came or went), `validate`, `jsonl-fix` (a line still invalid), `eval-check` (a record repeats or leaks), `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
 The commands that write a converted or reordered file (`convert`, `sort`, `uniq`, `transform`,
