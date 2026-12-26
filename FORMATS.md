@@ -614,7 +614,12 @@ lines as `{"line","at","message"}`, with 1-based line and the line's starting by
 Lines records `{"line","at","message","text"}`, where `text` is the line without its line break;
 the record also carries `quarantine` (the displayed path) and `quarantined` (the count), and
 `changed` is true when a line was repaired or quarantined. A batch and `--dry-run` refuse
-`--quarantine`, and `BAD` may not name the input or output. A batch (several files or
+`--quarantine`, and `BAD` may not name the input or output. With `--quarantine-dir DIR` (a batch
+with `--in-place`), each file read gets its own sidecar at `DIR/<file name>.bad.jsonl`, written
+like `BAD` above, and every file record carries `quarantine` and `quarantined`; a clean file still
+writes an empty sidecar, replacing a stale one. `DIR` is created if missing, may not be a file,
+and refuses `--quarantine`, `--dry-run`, two inputs with the same file name or a sidecar that
+would land on an input; a recursive run skips files inside `DIR`. A batch (several files or
 `-r DIR`, with `--dry-run` or `--in-place`) writes a record for every file read and then
 `{"status":"total","files","changed","unchanged","skipped","failed","lines","valid","repaired",
 "unrepaired","fixes"}`; a file that could not be read is named on stderr and counted only in
@@ -637,8 +642,14 @@ count differs are left out of the repaired output and written to `BAD` as JSON L
 `{"line","at","got","want","message","text"}`, where `text` is the record without its trailing
 line break; the record also carries `quarantine` (the displayed path) and `quarantined` (the
 count), and `changed` is true when a field was repaired or a record was quarantined. A batch and
-`--dry-run` refuse `--quarantine`, and `BAD` may not name the input or output. A batch (several
-files or `-r DIR`, with `--dry-run` or `--in-place`) writes a record for every file read and then
+`--dry-run` refuse `--quarantine`, and `BAD` may not name the input or output. With
+`--quarantine-dir DIR` (a batch with `--in-place`), each file read gets its own sidecar at
+`DIR/<file name>.bad.jsonl`, written like `BAD` above, and every file record carries `quarantine`
+and `quarantined`; a clean file still writes an empty sidecar, replacing a stale one. `DIR` is
+created if missing, may not be a file, and refuses `--quarantine`, `--dry-run`, two inputs with
+the same file name or a sidecar that would land on an input; a recursive run skips files inside
+`DIR`. A batch (several files or `-r DIR`, with `--dry-run` or `--in-place`) writes a record for
+every file read and then
 `{"status":"total","files","changed","unchanged","skipped","failed","records","repaired",
 "unrepaired","fixes"}`; a file that could not be read is named on stderr and counted only in
 `failed`, and a Verilume work file in `skipped`. The exit code is 0 when every record has the

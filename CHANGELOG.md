@@ -10,6 +10,22 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Batch repair quarantines each file's bad lines or records**: `verilume-cli jsonl-fix` and
+  `csv-fix` now take `--quarantine-dir DIR` for a batch repaired with `--in-place`: every input
+  gets its own sidecar at `DIR/<file name>.bad.jsonl`, unrepaired lines or wrong-count records are
+  left out of the repaired file, and a clean input still writes an empty sidecar replacing a stale
+  one. `DIR` is created if missing, may not be a file, and refuses two inputs with the same file
+  name, a sidecar that would land on an input, `--quarantine` or `--dry-run`. A recursive run
+  skips files discovered inside `DIR`, so sidecars are not ingested as new inputs. The batch
+  report names `DIR` once as `quarantined: N line(s)/record(s) to DIR`, every per-file JSON record
+  carries `quarantine` and `quarantined`, and the exit code is 0 when every invalid line or
+  differing record went to its sidecar. FORMATS.md, USAGE.md, FEATURES.md and the READMEs describe
+  the mode, and the format contract test holds its JSON records and exit codes. Red before the
+  batch wiring: the new CLI tests failed on the unknown option and, after the first draft, the
+  read-only sidecar case; green: all quarantine tests pass. Reverse mutation: passing no sidecar
+  to the batch in-place rewrite left the bad line in the repaired file and failed the batch
+  quarantine CLI test after a clean build. Green: full gates pass: lib 1234, bins 368, self-test
+  494 passed and 49 skipped.
 - **Wrong-count CSV records moved to an auditable sidecar**: `verilume-cli csv-fix` now takes
   `--quarantine BAD` on one file repaired with `-o OUT` or `--in-place`. Every record whose field
   count differs from the table's is left out of the cleaned output and written to `BAD` as a JSON

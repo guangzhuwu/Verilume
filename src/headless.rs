@@ -462,9 +462,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         failed, with the total problems listed. Exit code 2 means a file
         failed.
   jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]
-          [--quarantine BAD]
+          [--quarantine BAD | --quarantine-dir DIR]
   jsonl-fix -r DIR [--names PAT] [--except PAT]
-          [--in-place [--bak] [--force] | --dry-run] [--json]
+          [--in-place [--bak] [--force] | --dry-run] [--json] [--quarantine-dir DIR]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         a trailing comma before a closing bracket, Python's True, False and None,
         JavaScript's undefined (written as null), NaN, Infinity, -Infinity and
@@ -486,7 +486,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         so the clean part can be written while the bad lines stay auditable in
         one file; a clean input still writes an empty BAD. It cannot be combined
         with --dry-run or a batch, BAD may not name the input or output file,
-        and if BAD cannot be written nothing else is written. Several FILEs, or
+        and if BAD cannot be written nothing else is written. Over several FILEs
+        or -r DIR with --in-place, --quarantine-dir DIR writes one sidecar per
+        file into DIR, named after the input with .bad.jsonl added, and leaves
+        every line that stays invalid out of its repaired file; a clean file
+        still writes an empty sidecar, replacing a stale one, and a recursive
+        run does not ingest sidecars in DIR. DIR is created if missing, may not
+        be a file, and refuses two inputs with the same file name or a sidecar
+        that would land on an input; it cannot be combined with --quarantine or
+        --dry-run. The batch report names DIR once, each per-file JSON record
+        carries quarantine and quarantined, and the exit code is 0 when every
+        invalid line went to its sidecar. Several FILEs, or
         every file -r DIR reaches (limited by --names and cleared by --except;
         --names and --except need -r), are
         repaired in place together: --in-place is required to write and
@@ -499,12 +509,12 @@ COMMAND --help (or -h) prints only that command's part of this help;
         for a batch, a closing total record; it goes with --dry-run, -o OUT or
         --in-place, because repaired lines written to stdout leave no room for
         the report. Exit code 0 when every line is valid after the run or every
-        line that stays invalid went to --quarantine, 1 when any line is still
-        invalid, 2 an error or a failed file.
+        line that stays invalid went to a quarantine sidecar, 1 when any line is
+        still invalid, 2 an error or a failed file.
   csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]
-          [--quarantine BAD]
+          [--quarantine BAD | --quarantine-dir DIR]
   csv-fix -r DIR [--names PAT] [--except PAT]
-          [--in-place [--bak] [--force] | --dry-run] [--json]
+          [--in-place [--bak] [--force] | --dry-run] [--json] [--quarantine-dir DIR]
         Repairs the quote syntax of a CSV / TSV file, record by record and
         streaming: a quote inside an unquoted field, text after a field's
         closing quote, and an unclosed quoted field at the end of the file are
@@ -520,10 +530,20 @@ COMMAND --help (or -h) prints only that command's part of this help;
         clean part can be written while bad records stay auditable in one file;
         a clean input still writes an empty BAD. It cannot be combined with
         --dry-run or a batch, BAD may not name the input or output file, and if
-        BAD cannot be written nothing else is written. Exit code 0 when every
-        remaining record has the table's field count or every record that
-        differs went to --quarantine, 1 when any record still differs, 2 an
-        error or a failed file.
+        BAD cannot be written nothing else is written. Over several FILEs or
+        -r DIR with --in-place, --quarantine-dir DIR writes one sidecar per file
+        into DIR, named after the input with .bad.jsonl added, and leaves every
+        record whose field count differs out of its repaired file; a clean file
+        still writes an empty sidecar, replacing a stale one, and a recursive
+        run does not ingest sidecars in DIR. DIR is created if missing, may not
+        be a file, and refuses two inputs with the same file name or a sidecar
+        that would land on an input; it cannot be combined with --quarantine or
+        --dry-run. The batch report names DIR once, each per-file JSON record
+        carries quarantine and quarantined, and the exit code is 0 when every
+        differing record went to its sidecar. Exit code 0 when every remaining
+        record has the table's field count or every record that differs went to
+        --quarantine, 1 when any record still differs, 2 an error or a failed
+        file.
   eval-check EVAL... [-r DIR [--names PAT] [--except PAT]]
           [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
           [--keep OUT] [--keep-train OUT] [-o OUT]
@@ -9225,6 +9245,42 @@ fn cmd_pivot(args: &[String], out: &mut dyn Write) -> Res<i32> {
     Ok(0)
 }
 
+/// Named after each input with `.bad.jsonl` added, inside the folder a batch quarantine names:
+/// every input in the batch gets one sidecar, so two inputs with the same file name would collide
+/// and a sidecar that would land on an input is refused.
+fn batch_quarantine_paths(files: &[PathBuf], dir: &Path) -> Res<Vec<PathBuf>> {
+    if dir.exists() && !dir.is_dir() {
+        return fail(format!(
+            "--quarantine-dir {} is not a folder",
+            display_path(dir)
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(files.len());
+    for path in files {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !seen.insert(name.to_lowercase()) {
+            return fail(format!(
+                "--quarantine-dir {}: two files would write {}.bad.jsonl; give them different names",
+                display_path(dir),
+                name
+            ));
+        }
+        let q = dir.join(format!("{name}.bad.jsonl"));
+        if files.iter().any(|f| crate::repair::same_file(&q, f)) {
+            return fail(format!(
+                "--quarantine {} names the file being repaired",
+                display_path(&q)
+            ));
+        }
+        out.push(q);
+    }
+    Ok(out)
+}
+
 /// The refusal a read-only quarantine sidecar brings, which `--force` with `--in-place` answers.
 fn quarantine_guard(path: &Path, force: bool) -> Option<String> {
     (!force && crate::save::read_only(path)).then(|| {
@@ -9326,7 +9382,7 @@ fn jsonl_fix_in_place(
     path: &Path,
     backup: bool,
     force: bool,
-    quarantine: Option<&str>,
+    quarantine: Option<&Path>,
 ) -> Res<JsonlFixed> {
     if crate::decompress::detect(path).is_some() {
         return fail(format!(
@@ -9345,7 +9401,7 @@ fn jsonl_fix_in_place(
             buf.codec.enc.name()
         ));
     }
-    let q_target = quarantine.map(Path::new);
+    let q_target = quarantine;
     if let Some(q) = q_target {
         if let Some(m) = quarantine_guard(q, force) {
             return fail(m);
@@ -9471,6 +9527,7 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
             "--names",
             "--except",
             "--quarantine",
+            "--quarantine-dir",
         ],
     )?;
     let output = a.opt(&["-o", "--output"]);
@@ -9478,6 +9535,7 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     let names = a.opt(&["--names"]);
     let except = a.opt(&["--except"]);
     let quarantine = a.opt(&["--quarantine"]);
+    let quarantine_dir = a.opt(&["--quarantine-dir"]);
     if (names.is_some() || except.is_some()) && recursive.is_none() {
         return fail("--names and --except go with -r DIR");
     }
@@ -9489,7 +9547,12 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     if dry_run && (flag_in_place || output.is_some()) {
         return fail("--dry-run writes nothing: drop --in-place or -o");
     }
-    let files = file_list(&a.rest, recursive, names, except, err)?;
+    let mut files = file_list(&a.rest, recursive, names, except, err)?;
+    if let (Some(qd), Some(_)) = (quarantine_dir, recursive) {
+        if let Ok(root) = std::fs::canonicalize(qd) {
+            files.retain(|f| !std::fs::canonicalize(f).is_ok_and(|p| p.starts_with(&root)));
+        }
+    }
     if files.is_empty() {
         return fail(match recursive {
             Some(d) => format!("{d} holds no file to repair"),
@@ -9516,6 +9579,9 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         return fail("--bak and --force only go with --in-place");
     }
     let quarantine_path = quarantine.map(Path::new);
+    if quarantine_path.is_some() && quarantine_dir.is_some() {
+        return fail("--quarantine and --quarantine-dir cannot be used together");
+    }
     if let Some(q) = quarantine_path {
         if batch {
             return fail("--quarantine names one file: repair one FILE at a time");
@@ -9544,21 +9610,42 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
             return fail(m);
         }
     }
+    let batch_quarantine = match quarantine_dir {
+        Some(dir_s) => {
+            if dry_run {
+                return fail("--dry-run writes nothing: drop --quarantine-dir");
+            }
+            if !batch {
+                return fail(
+                    "--quarantine-dir writes one sidecar per file: name one sidecar with --quarantine",
+                );
+            }
+            let dir = PathBuf::from(dir_s);
+            let paths = batch_quarantine_paths(&files, &dir)?;
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| Fail(format!("{}: {e}", display_path(&dir))))?;
+            Some((dir, paths))
+        }
+        None => None,
+    };
     if batch {
         let mut totals = crate::json_fix::FixReport::default();
         let (mut changed, mut unchanged, mut skipped, mut failed) = (0u64, 0, 0, 0);
-        for path in &files {
+        for (i, path) in files.iter().enumerate() {
             if crate::replace_files::ours(path) {
                 skipped += 1;
                 continue;
             }
+            let q = batch_quarantine
+                .as_ref()
+                .map(|(_, paths)| paths[i].as_path());
             let outcome = if dry_run {
                 jsonl_fix_preview(path, true).map(|report| JsonlFixed {
                     changed: report.fixes.total() > 0,
                     report,
                 })
             } else {
-                jsonl_fix_in_place(path, backup, force, None)
+                jsonl_fix_in_place(path, backup, force, q)
             };
             match outcome {
                 Ok(done) => {
@@ -9578,12 +9665,12 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
                                 mode,
                                 done.changed,
                                 &done.report,
-                                None
+                                q
                             )
                         )?;
                     } else if done.changed || !done.report.problems.is_empty() {
                         let name = display_path(path);
-                        jsonl_fix_say(err, &done.report, "  ", Some(&name), None)?;
+                        jsonl_fix_say(err, &done.report, "  ", Some(&name), q)?;
                     }
                 }
                 Err(Fail(m)) => {
@@ -9616,9 +9703,18 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         if totals.fixes.total() > 0 {
             writeln!(err, "fixed: {}", totals.fixes.detail())?;
         }
+        if let Some((dir, _)) = &batch_quarantine {
+            writeln!(
+                err,
+                "quarantined: {} line{} to {}",
+                totals.unrepaired,
+                if totals.unrepaired == 1 { "" } else { "s" },
+                display_path(dir)
+            )?;
+        }
         return Ok(if failed > 0 {
             2
-        } else if totals.unrepaired > 0 {
+        } else if totals.unrepaired > 0 && batch_quarantine.is_none() {
             1
         } else {
             0
@@ -9629,7 +9725,7 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     }
     let path = &files[0];
     if in_place {
-        let done = jsonl_fix_in_place(path, backup, force, quarantine)?;
+        let done = jsonl_fix_in_place(path, backup, force, quarantine_path)?;
         if json() {
             writeln!(
                 out,
@@ -9781,7 +9877,7 @@ fn csv_fix_in_place(
     a: &Args,
     backup: bool,
     force: bool,
-    quarantine: Option<&str>,
+    quarantine: Option<&Path>,
 ) -> Res<CsvFixed> {
     if crate::decompress::detect(path).is_some() {
         return fail(format!(
@@ -9794,7 +9890,7 @@ fn csv_fix_in_place(
     }
     let (buf, _) = open(path)?;
     let g = csv_fix_table(&buf, path, a)?;
-    let q_target = quarantine.map(Path::new);
+    let q_target = quarantine;
     if let Some(q) = q_target {
         if let Some(m) = quarantine_guard(q, force) {
             return fail(m);
@@ -9923,6 +10019,7 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
             "--quote",
             "--delimiter",
             "--quarantine",
+            "--quarantine-dir",
         ],
     )?;
     let output = a.opt(&["-o", "--output"]);
@@ -9930,6 +10027,7 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
     let names = a.opt(&["--names"]);
     let except = a.opt(&["--except"]);
     let quarantine = a.opt(&["--quarantine"]);
+    let quarantine_dir = a.opt(&["--quarantine-dir"]);
     if (names.is_some() || except.is_some()) && recursive.is_none() {
         return fail("--names and --except go with -r DIR");
     }
@@ -9941,7 +10039,12 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
     if dry_run && (flag_in_place || output.is_some()) {
         return fail("--dry-run writes nothing: drop --in-place or -o");
     }
-    let files = file_list(&a.rest, recursive, names, except, err)?;
+    let mut files = file_list(&a.rest, recursive, names, except, err)?;
+    if let (Some(qd), Some(_)) = (quarantine_dir, recursive) {
+        if let Ok(root) = std::fs::canonicalize(qd) {
+            files.retain(|f| !std::fs::canonicalize(f).is_ok_and(|p| p.starts_with(&root)));
+        }
+    }
     if files.is_empty() {
         return fail(match recursive {
             Some(d) => format!("{d} holds no file to repair"),
@@ -9968,6 +10071,9 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
         return fail("--bak and --force only go with --in-place");
     }
     let quarantine_path = quarantine.map(Path::new);
+    if quarantine_path.is_some() && quarantine_dir.is_some() {
+        return fail("--quarantine and --quarantine-dir cannot be used together");
+    }
     if let Some(q) = quarantine_path {
         if batch {
             return fail("--quarantine names one file: repair one FILE at a time");
@@ -9996,21 +10102,42 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
             return fail(m);
         }
     }
+    let batch_quarantine = match quarantine_dir {
+        Some(dir_s) => {
+            if dry_run {
+                return fail("--dry-run writes nothing: drop --quarantine-dir");
+            }
+            if !batch {
+                return fail(
+                    "--quarantine-dir writes one sidecar per file: name one sidecar with --quarantine",
+                );
+            }
+            let dir = PathBuf::from(dir_s);
+            let paths = batch_quarantine_paths(&files, &dir)?;
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| Fail(format!("{}: {e}", display_path(&dir))))?;
+            Some((dir, paths))
+        }
+        None => None,
+    };
     if batch {
         let mut totals = crate::csv_fix::FixReport::default();
         let (mut changed, mut unchanged, mut skipped, mut failed) = (0u64, 0, 0, 0);
-        for path in &files {
+        for (i, path) in files.iter().enumerate() {
             if crate::replace_files::ours(path) {
                 skipped += 1;
                 continue;
             }
+            let q = batch_quarantine
+                .as_ref()
+                .map(|(_, paths)| paths[i].as_path());
             let outcome = if dry_run {
                 csv_fix_preview(path, &a, true).map(|report| CsvFixed {
                     changed: report.repaired > 0,
                     report,
                 })
             } else {
-                csv_fix_in_place(path, &a, backup, force, None)
+                csv_fix_in_place(path, &a, backup, force, q)
             };
             match outcome {
                 Ok(done) => {
@@ -10030,12 +10157,12 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
                                 mode,
                                 done.changed,
                                 &done.report,
-                                None
+                                q
                             )
                         )?;
                     } else if done.changed || !done.report.problems.is_empty() {
                         let name = display_path(path);
-                        csv_fix_say(err, &done.report, "  ", Some(&name), None)?;
+                        csv_fix_say(err, &done.report, "  ", Some(&name), q)?;
                     }
                 }
                 Err(Fail(m)) => {
@@ -10072,9 +10199,18 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
                 totals.stray, totals.unclosed
             )?;
         }
+        if let Some((dir, _)) = &batch_quarantine {
+            writeln!(
+                err,
+                "quarantined: {} record{} to {}",
+                totals.unrepaired,
+                if totals.unrepaired == 1 { "" } else { "s" },
+                display_path(dir)
+            )?;
+        }
         return Ok(if failed > 0 {
             2
-        } else if totals.unrepaired > 0 {
+        } else if totals.unrepaired > 0 && batch_quarantine.is_none() {
             1
         } else {
             0
@@ -10085,7 +10221,7 @@ fn cmd_csv_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res
     }
     let path = &files[0];
     if in_place {
-        let done = csv_fix_in_place(path, &a, backup, force, quarantine)?;
+        let done = csv_fix_in_place(path, &a, backup, force, quarantine_path)?;
         if json() {
             writeln!(
                 out,
@@ -16326,6 +16462,292 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::permissions_set_readonly_false)]
+    fn jsonl_fix_batch_quarantine_writes_one_sidecar_per_file() {
+        let d = tempfile::tempdir().unwrap();
+        let dirty = file(&d, "dirty.jsonl", b"{'a': 1,}\n{\"bad\": }\n");
+        let clean = file(&d, "clean.jsonl", b"{\"ok\": true}\n");
+        let qdir = d.path().join("sidecars");
+        let qdir_s = qdir.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "jsonl-fix",
+            &dirty,
+            &clean,
+            "--in-place",
+            "--quarantine-dir",
+            &qdir_s,
+            "--json",
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let recs: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 3, "{out}");
+        let dirty_side = qdir.join("dirty.jsonl.bad.jsonl");
+        let clean_side = qdir.join("clean.jsonl.bad.jsonl");
+        assert_eq!(recs[0]["file"], display_path(Path::new(&dirty)));
+        assert_eq!(recs[0]["mode"], "in-place");
+        assert_eq!(recs[0]["changed"], true);
+        assert_eq!(recs[0]["lines"], 2);
+        assert_eq!(recs[0]["repaired"], 1);
+        assert_eq!(recs[0]["unrepaired"], 1);
+        assert_eq!(recs[0]["quarantine"], display_path(&dirty_side));
+        assert_eq!(recs[0]["quarantined"], 1);
+        assert_eq!(recs[0]["problems"][0]["line"], 2);
+        assert_eq!(recs[0]["problems"][0]["at"], 10);
+        assert_eq!(recs[1]["file"], display_path(Path::new(&clean)));
+        assert_eq!(recs[1]["changed"], false);
+        assert_eq!(recs[1]["quarantine"], display_path(&clean_side));
+        assert_eq!(recs[1]["quarantined"], 0);
+        assert_eq!(recs[2]["status"], "total");
+        assert_eq!(recs[2]["files"], 2);
+        assert_eq!(recs[2]["changed"], 1);
+        assert_eq!(recs[2]["unchanged"], 1);
+        assert_eq!(recs[2]["failed"], 0);
+        assert_eq!(recs[2]["repaired"], 1);
+        assert_eq!(recs[2]["unrepaired"], 1);
+        assert!(
+            err.contains(&format!("quarantined: 1 line to {}", display_path(&qdir))),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&dirty).unwrap(), b"{\"a\": 1}\n");
+        assert_eq!(std::fs::read(&clean).unwrap(), b"{\"ok\": true}\n");
+        let records: Vec<serde_json::Value> = std::fs::read_to_string(&dirty_side)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["line"], 2);
+        assert_eq!(records[0]["at"], 10);
+        assert_eq!(records[0]["text"], "{\"bad\": }");
+        assert_eq!(std::fs::read(&clean_side).unwrap(), b"");
+
+        // A stale sidecar for a clean file is replaced by an empty one.
+        let d2 = tempfile::tempdir().unwrap();
+        let m = file(&d2, "m.jsonl", b"{\"bad\": }\n");
+        let n = file(&d2, "n.jsonl", b"{\"ok\": 1}\n");
+        let q2 = d2.path().join("q2");
+        std::fs::create_dir_all(&q2).unwrap();
+        std::fs::write(q2.join("n.jsonl.bad.jsonl"), b"stale\n").unwrap();
+        let q2_s = q2.to_string_lossy().into_owned();
+        let (code, out, err) =
+            run_args(&["jsonl-fix", &m, &n, "--in-place", "--quarantine-dir", &q2_s]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(
+            err.contains(&format!(
+                "quarantined: 1 line to {}",
+                display_path(&q2.join("m.jsonl.bad.jsonl"))
+            )),
+            "{err}"
+        );
+        assert!(
+            err.contains(&format!("quarantined: 1 line to {}", display_path(&q2))),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&m).unwrap(), b"");
+        assert_eq!(std::fs::read(&n).unwrap(), b"{\"ok\": 1}\n");
+        assert_eq!(std::fs::read(q2.join("n.jsonl.bad.jsonl")).unwrap(), b"");
+
+        // A recursive run does not ingest the sidecars it wrote into its own folder.
+        let d3 = tempfile::tempdir().unwrap();
+        let root = d3.path().join("root");
+        let q3 = root.join("bad");
+        std::fs::create_dir_all(&root).unwrap();
+        let root_file = file(&d3, "root/root.jsonl", b"{\"bad\": }\n");
+        let q3_s = q3.to_string_lossy().into_owned();
+        let root_s = root.to_string_lossy().into_owned();
+        for _ in 0..2 {
+            let (code, out, err) = run_args(&[
+                "jsonl-fix",
+                "-r",
+                &root_s,
+                "--in-place",
+                "--quarantine-dir",
+                &q3_s,
+                "--json",
+            ]);
+            assert_eq!(code, 0, "{out}\n{err}");
+            let recs: Vec<serde_json::Value> = out
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect();
+            assert_eq!(recs.len(), 2, "{out}");
+            assert_eq!(recs[1]["files"], 1, "{out}");
+            assert_eq!(std::fs::read(&root_file).unwrap(), b"");
+        }
+        assert_eq!(std::fs::read(q3.join("root.jsonl.bad.jsonl")).unwrap(), b"");
+        assert!(!q3.join("root.jsonl.bad.jsonl.bad.jsonl").exists());
+
+        // A read-only sidecar refuses the batch unless --force goes with --in-place.
+        let d4 = tempfile::tempdir().unwrap();
+        let r = file(&d4, "r.jsonl", b"{\"bad\": }\n");
+        let r2 = file(&d4, "r2.jsonl", b"{\"ok\": 1}\n");
+        let q4 = d4.path().join("side");
+        std::fs::create_dir_all(&q4).unwrap();
+        let ro = q4.join("r.jsonl.bad.jsonl");
+        std::fs::write(&ro, b"old\n").unwrap();
+        let mut perms = std::fs::metadata(&ro).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&ro, perms).unwrap();
+        let q4_s = q4.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "jsonl-fix",
+            &r,
+            &r2,
+            "--in-place",
+            "--quarantine-dir",
+            &q4_s,
+        ]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("marked read-only"), "{err}");
+        assert_eq!(std::fs::read(&r).unwrap(), b"{\"bad\": }\n");
+        let (code, out, err) = run_args(&[
+            "jsonl-fix",
+            &r,
+            &r2,
+            "--in-place",
+            "--force",
+            "--quarantine-dir",
+            &q4_s,
+        ]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert_eq!(std::fs::read(&r).unwrap(), b"");
+        assert!(!std::fs::read(&ro).unwrap().is_empty());
+        let mut perms = std::fs::metadata(&ro).unwrap().permissions();
+        perms.set_readonly(false);
+        std::fs::set_permissions(&ro, perms).unwrap();
+    }
+
+    #[test]
+    fn jsonl_fix_quarantine_dir_refuses_unsafe_combinations() {
+        let d = tempfile::tempdir().unwrap();
+        let original: &[u8] = b"{\"bad\": }\n{'a': 1}\n";
+        let dirty = file(&d, "dirty.jsonl", original);
+        let other = file(&d, "other.jsonl", b"{'b': 2}\n");
+        let qdir = d.path().join("qdir");
+        let qdir_s = qdir.to_string_lossy().into_owned();
+        let bad = d.path().join("bad.jsonl");
+        let bad_s = bad.to_string_lossy().into_owned();
+        let clean = d.path().join("clean.jsonl");
+        let clean_s = clean.to_string_lossy().into_owned();
+        let as_file = file(&d, "as-file", b"x\n");
+        let sub1 = d.path().join("sub1");
+        let sub2 = d.path().join("sub2");
+        std::fs::create_dir_all(&sub1).unwrap();
+        std::fs::create_dir_all(&sub2).unwrap();
+        let same1 = file(&d, "sub1/same.jsonl", b"{'b': 2}\n");
+        let same2 = file(&d, "sub2/same.jsonl", b"{'b': 2}\n");
+        let clash_dir = d.path().join("clash");
+        std::fs::create_dir_all(&clash_dir).unwrap();
+        let clash_in = file(&d, "clash/dirty.jsonl.bad.jsonl", b"{'c': 3}\n");
+        let clash_dir_s = clash_dir.to_string_lossy().into_owned();
+        for (args, needle) in [
+            (
+                vec![
+                    "jsonl-fix",
+                    &dirty,
+                    "--in-place",
+                    "--quarantine-dir",
+                    &qdir_s,
+                ],
+                "name one sidecar",
+            ),
+            (
+                vec![
+                    "jsonl-fix",
+                    &dirty,
+                    "-o",
+                    &clean_s,
+                    "--quarantine-dir",
+                    &qdir_s,
+                ],
+                "name one sidecar",
+            ),
+            (
+                vec![
+                    "jsonl-fix",
+                    &dirty,
+                    "--dry-run",
+                    "--quarantine-dir",
+                    &qdir_s,
+                ],
+                "drop --quarantine-dir",
+            ),
+            (
+                vec![
+                    "jsonl-fix",
+                    &dirty,
+                    &other,
+                    "--dry-run",
+                    "--quarantine-dir",
+                    &qdir_s,
+                ],
+                "drop --quarantine-dir",
+            ),
+            (
+                vec![
+                    "jsonl-fix",
+                    &dirty,
+                    &other,
+                    "--in-place",
+                    "--quarantine",
+                    &bad_s,
+                    "--quarantine-dir",
+                    &qdir_s,
+                ],
+                "cannot be used together",
+            ),
+            (
+                vec![
+                    "jsonl-fix",
+                    &dirty,
+                    &other,
+                    "--in-place",
+                    "--quarantine-dir",
+                    &as_file,
+                ],
+                "not a folder",
+            ),
+            (
+                vec![
+                    "jsonl-fix",
+                    &same1,
+                    &same2,
+                    "--in-place",
+                    "--quarantine-dir",
+                    &qdir_s,
+                ],
+                "two files would write",
+            ),
+            (
+                vec![
+                    "jsonl-fix",
+                    &dirty,
+                    &clash_in,
+                    "--in-place",
+                    "--quarantine-dir",
+                    &clash_dir_s,
+                ],
+                "names the file being repaired",
+            ),
+        ] {
+            let (code, out, err) = run_args(&args);
+            assert_eq!((code, out.as_str()), (2, ""), "{args:?}: {err}");
+            assert!(err.contains(needle), "{args:?}: {err}");
+            assert_eq!(std::fs::read(&dirty).unwrap(), original, "{args:?}");
+            assert_eq!(std::fs::read(&other).unwrap(), b"{'b': 2}\n", "{args:?}");
+            assert_eq!(std::fs::read(&same1).unwrap(), b"{'b': 2}\n", "{args:?}");
+            assert_eq!(std::fs::read(&same2).unwrap(), b"{'b': 2}\n", "{args:?}");
+            assert_eq!(std::fs::read(&clash_in).unwrap(), b"{'c': 3}\n", "{args:?}");
+            assert!(!qdir.exists(), "{args:?}");
+            assert!(!bad.exists(), "{args:?}");
+            assert!(!clean.exists(), "{args:?}");
+        }
+    }
+
+    #[test]
     fn csv_fix_repairs_quote_dirt_and_copies_every_other_byte() {
         let d = tempfile::tempdir().unwrap();
         let original: &[u8] =
@@ -16853,6 +17275,208 @@ mod tests {
         let mut perms = std::fs::metadata(&ro_bad).unwrap().permissions();
         perms.set_readonly(false);
         std::fs::set_permissions(&ro_bad, perms).unwrap();
+    }
+
+    #[test]
+    fn csv_fix_batch_quarantine_writes_one_sidecar_per_file() {
+        let d = tempfile::tempdir().unwrap();
+        let dirty = file(&d, "dirty.csv", b"a,b\n1\n2,c\"d\n");
+        let clean = file(&d, "clean.csv", b"a,b\n1,2\n");
+        let qdir = d.path().join("sidecars");
+        let qdir_s = qdir.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "csv-fix",
+            &dirty,
+            &clean,
+            "--in-place",
+            "--quarantine-dir",
+            &qdir_s,
+            "--json",
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let recs: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 3, "{out}");
+        let dirty_side = qdir.join("dirty.csv.bad.jsonl");
+        let clean_side = qdir.join("clean.csv.bad.jsonl");
+        assert_eq!(recs[0]["file"], display_path(Path::new(&dirty)));
+        assert_eq!(recs[0]["mode"], "in-place");
+        assert_eq!(recs[0]["changed"], true);
+        assert_eq!(recs[0]["records"], 3);
+        assert_eq!(recs[0]["repaired"], 1);
+        assert_eq!(recs[0]["unrepaired"], 1);
+        assert_eq!(recs[0]["quarantine"], display_path(&dirty_side));
+        assert_eq!(recs[0]["quarantined"], 1);
+        assert_eq!(
+            recs[0]["problems"],
+            serde_json::json!([{"line": 2, "at": 4, "got": 1, "want": 2}])
+        );
+        assert_eq!(recs[1]["file"], display_path(Path::new(&clean)));
+        assert_eq!(recs[1]["changed"], false);
+        assert_eq!(recs[1]["quarantine"], display_path(&clean_side));
+        assert_eq!(recs[1]["quarantined"], 0);
+        assert_eq!(recs[2]["status"], "total");
+        assert_eq!(recs[2]["files"], 2);
+        assert_eq!(recs[2]["changed"], 1);
+        assert_eq!(recs[2]["unchanged"], 1);
+        assert_eq!(recs[2]["failed"], 0);
+        assert_eq!(recs[2]["repaired"], 1);
+        assert_eq!(recs[2]["unrepaired"], 1);
+        assert!(
+            err.contains(&format!("quarantined: 1 record to {}", display_path(&qdir))),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&dirty).unwrap(), b"a,b\n2,\"c\"\"d\"\n");
+        assert_eq!(std::fs::read(&clean).unwrap(), b"a,b\n1,2\n");
+        let records: Vec<serde_json::Value> = std::fs::read_to_string(&dirty_side)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            (
+                records[0]["line"].clone(),
+                records[0]["at"].clone(),
+                records[0]["got"].clone(),
+                records[0]["want"].clone()
+            ),
+            (
+                serde_json::json!(2),
+                serde_json::json!(4),
+                serde_json::json!(1),
+                serde_json::json!(2)
+            )
+        );
+        assert_eq!(records[0]["text"], "1");
+        assert_eq!(std::fs::read(&clean_side).unwrap(), b"");
+
+        // A stale sidecar for a clean file is replaced by an empty one.
+        let d2 = tempfile::tempdir().unwrap();
+        let m = file(&d2, "m.csv", b"a,b\n1\n");
+        let n = file(&d2, "n.csv", b"a,b\n1,2\n");
+        let q2 = d2.path().join("q2");
+        std::fs::create_dir_all(&q2).unwrap();
+        std::fs::write(q2.join("n.csv.bad.jsonl"), b"stale\n").unwrap();
+        let q2_s = q2.to_string_lossy().into_owned();
+        let (code, out, err) =
+            run_args(&["csv-fix", &m, &n, "--in-place", "--quarantine-dir", &q2_s]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(
+            err.contains(&format!(
+                "quarantined: 1 record to {}",
+                display_path(&q2.join("m.csv.bad.jsonl"))
+            )),
+            "{err}"
+        );
+        assert!(
+            err.contains(&format!("quarantined: 1 record to {}", display_path(&q2))),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&m).unwrap(), b"a,b\n");
+        assert_eq!(std::fs::read(&n).unwrap(), b"a,b\n1,2\n");
+        assert_eq!(std::fs::read(q2.join("n.csv.bad.jsonl")).unwrap(), b"");
+    }
+
+    #[test]
+    fn csv_fix_quarantine_dir_refuses_unsafe_combinations() {
+        let d = tempfile::tempdir().unwrap();
+        let original: &[u8] = b"a,b\n1\n2,c\"d\n";
+        let dirty = file(&d, "dirty.csv", original);
+        let other = file(&d, "other.csv", b"a,b\n1,2\n");
+        let qdir = d.path().join("qdir");
+        let qdir_s = qdir.to_string_lossy().into_owned();
+        let bad = d.path().join("bad.jsonl");
+        let bad_s = bad.to_string_lossy().into_owned();
+        let clean = d.path().join("clean.csv");
+        let clean_s = clean.to_string_lossy().into_owned();
+        let as_file = file(&d, "as-file", b"x\n");
+        let sub1 = d.path().join("sub1");
+        let sub2 = d.path().join("sub2");
+        std::fs::create_dir_all(&sub1).unwrap();
+        std::fs::create_dir_all(&sub2).unwrap();
+        let same1 = file(&d, "sub1/same.csv", b"a,b\n1,2\n");
+        let same2 = file(&d, "sub2/same.csv", b"a,b\n1,2\n");
+        for (args, needle) in [
+            (
+                vec!["csv-fix", &dirty, "--in-place", "--quarantine-dir", &qdir_s],
+                "name one sidecar",
+            ),
+            (
+                vec![
+                    "csv-fix",
+                    &dirty,
+                    "-o",
+                    &clean_s,
+                    "--quarantine-dir",
+                    &qdir_s,
+                ],
+                "name one sidecar",
+            ),
+            (
+                vec!["csv-fix", &dirty, "--dry-run", "--quarantine-dir", &qdir_s],
+                "drop --quarantine-dir",
+            ),
+            (
+                vec![
+                    "csv-fix",
+                    &dirty,
+                    &other,
+                    "--dry-run",
+                    "--quarantine-dir",
+                    &qdir_s,
+                ],
+                "drop --quarantine-dir",
+            ),
+            (
+                vec![
+                    "csv-fix",
+                    &dirty,
+                    &other,
+                    "--in-place",
+                    "--quarantine",
+                    &bad_s,
+                    "--quarantine-dir",
+                    &qdir_s,
+                ],
+                "cannot be used together",
+            ),
+            (
+                vec![
+                    "csv-fix",
+                    &dirty,
+                    &other,
+                    "--in-place",
+                    "--quarantine-dir",
+                    &as_file,
+                ],
+                "not a folder",
+            ),
+            (
+                vec![
+                    "csv-fix",
+                    &same1,
+                    &same2,
+                    "--in-place",
+                    "--quarantine-dir",
+                    &qdir_s,
+                ],
+                "two files would write",
+            ),
+        ] {
+            let (code, out, err) = run_args(&args);
+            assert_eq!((code, out.as_str()), (2, ""), "{args:?}: {err}");
+            assert!(err.contains(needle), "{args:?}: {err}");
+            assert_eq!(std::fs::read(&dirty).unwrap(), original, "{args:?}");
+            assert_eq!(std::fs::read(&other).unwrap(), b"a,b\n1,2\n", "{args:?}");
+            assert_eq!(std::fs::read(&same1).unwrap(), b"a,b\n1,2\n", "{args:?}");
+            assert_eq!(std::fs::read(&same2).unwrap(), b"a,b\n1,2\n", "{args:?}");
+            assert!(!qdir.exists(), "{args:?}");
+            assert!(!bad.exists(), "{args:?}");
+            assert!(!clean.exists(), "{args:?}");
+        }
     }
 
     #[test]

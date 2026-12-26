@@ -231,7 +231,8 @@ Verilume 自身的能力围绕四条工作流组织：修复数据集、检查�
 - **语法修复：** `jsonl-fix` 逐行修复 JSON Lines 常见语法脏数据，`csv-fix` 逐条修复 CSV/TSV
   游离或未闭合引号，原样复制所有有效行、字段与换行；两者都支持 `-o`、带守卫的 `--in-place`、
   `--dry-run`、批量目录与 `--json`。`--quarantine BAD` 将无法修复的行（JSON Lines）或字段数不符的记录
-  （CSV/TSV）连同行号、偏移和原因写入可审计的 JSON Lines 旁路文件，修复后的文件保持干净，脏记录仍可逐条查验。
+  （CSV/TSV）连同行号、偏移和原因写入可审计的 JSON Lines 旁路文件，修复后的文件保持干净，脏记录仍可逐条查验；
+  带 `--in-place` 的批处理可用 `--quarantine-dir DIR` 为每个文件各写一个 `<文件名>.bad.jsonl` 旁路文件。
 - **审计：** 每次写入都把旧值存入只追加台账。`ledger --files` 检测漂移或缺失文件；`ledger --merge`
   合并多轮战役台账；校验/回滚/重放流程让你能证明、撤销或复现改动。同一套修复与对账引擎也出现在 GUI
   修复窗口与 CLI 中。

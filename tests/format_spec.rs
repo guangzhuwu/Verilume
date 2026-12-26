@@ -1728,6 +1728,79 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["csv-fix", &cqin, "--dry-run", "--quarantine", &cqbad_s]);
     assert_eq!((code, out.as_str()), (2, ""), "{err}");
     assert!(!err.is_empty());
+    let qbdir = d.path().join("qbatch");
+    let qbdir_s = qbdir.to_string_lossy().into_owned();
+    let qb1 = put(d.path(), "qb1.jsonl", "{\"bad\": }\n");
+    let qb2 = put(d.path(), "qb2.jsonl", "{\"ok\": 1}\n");
+    let (code, out, err) = run(&[
+        "jsonl-fix",
+        &qb1,
+        &qb2,
+        "--in-place",
+        "--quarantine-dir",
+        &qbdir_s,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let recs: Vec<Value> = out.lines().map(one_json).collect();
+    assert_eq!(recs.len(), 3, "{out}");
+    assert_eq!(recs[0]["changed"], true);
+    assert_eq!(
+        recs[0]["quarantine"],
+        json!(qbdir.join("qb1.jsonl.bad.jsonl").to_string_lossy())
+    );
+    assert_eq!(recs[0]["quarantined"], 1);
+    assert_eq!(recs[1]["changed"], false);
+    assert_eq!(
+        recs[1]["quarantine"],
+        json!(qbdir.join("qb2.jsonl.bad.jsonl").to_string_lossy())
+    );
+    assert_eq!(recs[1]["quarantined"], 0);
+    assert_eq!(recs[2]["status"], "total");
+    assert_eq!(
+        (
+            recs[2]["files"].clone(),
+            recs[2]["changed"].clone(),
+            recs[2]["unchanged"].clone()
+        ),
+        (json!(2), json!(1), json!(1))
+    );
+    assert_eq!(fs::read(&qb1).unwrap(), b"");
+    assert_eq!(fs::read(&qb2).unwrap(), b"{\"ok\": 1}\n");
+    assert_eq!(fs::read(qbdir.join("qb2.jsonl.bad.jsonl")).unwrap(), b"");
+    let cqbdir = d.path().join("cqbatch");
+    let cqbdir_s = cqbdir.to_string_lossy().into_owned();
+    let cqb1 = put(d.path(), "cqb1.csv", "id,name\n1\n2,c\"d\n");
+    let cqb2 = put(d.path(), "cqb2.csv", "id,name\n1,2\n");
+    let (code, out, err) = run(&[
+        "csv-fix",
+        &cqb1,
+        &cqb2,
+        "--in-place",
+        "--quarantine-dir",
+        &cqbdir_s,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let recs: Vec<Value> = out.lines().map(one_json).collect();
+    assert_eq!(recs.len(), 3, "{out}");
+    assert_eq!(recs[0]["changed"], true);
+    assert_eq!(
+        recs[0]["quarantine"],
+        json!(cqbdir.join("cqb1.csv.bad.jsonl").to_string_lossy())
+    );
+    assert_eq!(recs[0]["quarantined"], 1);
+    assert_eq!(
+        recs[0]["problems"],
+        json!([{"line": 2, "at": 8, "got": 1, "want": 2}])
+    );
+    assert_eq!(recs[1]["changed"], false);
+    assert_eq!(recs[1]["quarantined"], 0);
+    assert_eq!(recs[2]["status"], "total");
+    assert_eq!(recs[2]["files"], 2);
+    assert_eq!(fs::read(&cqb1).unwrap(), b"id,name\n2,\"c\"\"d\"\n");
+    assert_eq!(fs::read(&cqb2).unwrap(), b"id,name\n1,2\n");
+    assert_eq!(fs::read(cqbdir.join("cqb2.csv.bad.jsonl")).unwrap(), b"");
 }
 
 #[test]
@@ -1964,6 +2037,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`problems`",
         "`quarantine`",
         "`quarantined`",
+        "`--quarantine-dir DIR`",
         "`stray_quote`",
         "`unclosed_quote`",
         "`got`",

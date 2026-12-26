@@ -112,14 +112,16 @@ verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5] [--chat]  malfo
 verilume-cli validate -r DIR [--names PAT] [--except PAT] [--as csv|json|jsonl] [--numeric 3,5] [--chat]
                                                                 a folder checked file by file, with totals
 verilume-cli jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]
-                                [--json] [--quarantine BAD]
+                                [--json] [--quarantine BAD | --quarantine-dir DIR]
                                                                 JSON Lines repaired line by line
-verilume-cli jsonl-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run] [--json]
+verilume-cli jsonl-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run]
+                                [--json] [--quarantine-dir DIR]
                                                                 JSON Lines batch repaired in place or previewed
 verilume-cli csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]
-                                [--json] [--quarantine BAD]
+                                [--json] [--quarantine BAD | --quarantine-dir DIR]
                                                                 stray and unclosed CSV / TSV quotes repaired
-verilume-cli csv-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run] [--json]
+verilume-cli csv-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run]
+                                [--json] [--quarantine-dir DIR]
                                                                 CSV / TSV batch repaired in place or previewed
 verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
                                                                 [--keep OUT] [--keep-train OUT] [-o OUT] [--json]
@@ -195,9 +197,15 @@ on one `FILE` repaired with `-o OUT` or `--in-place`, every line that stays inva
 `text` without the line break, and is left out of the repaired output with its line ending; a clean
 file still writes an empty `BAD`, replacing a stale one. `BAD` may not name the input or output and
 refuses a read-only file; writing the sidecar is atomic with the repaired file, so if `BAD` cannot
-be written neither is written. A batch and `--dry-run` refuse `--quarantine`. With it the exit code
-is 0 when every line that stays invalid was quarantined, and the JSON record also carries
-`quarantine` and `quarantined`. `--json` writes the
+be written neither is written. A batch and `--dry-run` refuse `--quarantine`. In a batch repaired
+with `--in-place`, `--quarantine-dir DIR` writes one sidecar per file into `DIR`, named after the
+input with `.bad.jsonl` added, and leaves every line that stays invalid out of its repaired file; a
+clean file still writes an empty sidecar, replacing a stale one, and a recursive run does not
+ingest sidecars in `DIR`. `DIR` is created if missing, may not be a file, and refuses two inputs
+with the same file name or a sidecar that would land on an input; it cannot be combined with
+`--quarantine` or `--dry-run`. The batch report names `DIR` once, each per-file JSON record carries
+`quarantine` and `quarantined`, and with either switch the exit code is 0 when every line that
+stays invalid was quarantined. `--json` writes the
 report as JSON records on stdout instead of text on stderr: one record per file naming its file,
 `mode` (`preview`, `copy` or `in-place`), whether it `changed`, line counts, `fixes` by kind and
 `problems`, and for a batch a closing `{"status":"total",...}` record with the file counts and
@@ -222,10 +230,16 @@ every record whose field count differs is written to `BAD` as a JSON Lines recor
 trailing line break, and is left out of the repaired output with its line ending; a clean file
 still writes an empty `BAD`, replacing a stale one. `BAD` may not name the input or output and
 refuses a read-only file; writing the sidecar is atomic with the repaired file, so if `BAD` cannot
-be written neither is written. A batch and `--dry-run` refuse `--quarantine`. With it the exit code
-is 0 when every record that differs was quarantined, and the JSON record also carries `quarantine`
-and `quarantined`. The exit code is 0 when every record has the table's field count after the
-run, 1 when any record still differs, and 2 for an error or a failed file.
+be written neither is written. A batch and `--dry-run` refuse `--quarantine`. In a batch repaired
+with `--in-place`, `--quarantine-dir DIR` writes one sidecar per file into `DIR`, named after the
+input with `.bad.jsonl` added, and leaves every record whose field count differs out of its
+repaired file; a clean file still writes an empty sidecar, replacing a stale one, and a recursive
+run does not ingest sidecars in `DIR`. `DIR` is created if missing, may not be a file, and refuses
+two inputs with the same file name or a sidecar that would land on an input; it cannot be combined
+with `--quarantine` or `--dry-run`. The batch report names `DIR` once, each per-file JSON record
+carries `quarantine` and `quarantined`, and with either switch the exit code is 0 when every record
+that differs was quarantined. The exit code is 0 when every record has the table's field count
+after the run, 1 when any record still differs, and 2 for an error or a failed file.
 `eval-check EVAL` reads an evaluation set in JSON Lines and names records that repeat or nearly
 repeat an earlier record; with `--against TRAIN` it names evaluation records that also appear in
 the training file, which is the leakage a benchmark must not have. The text is read from

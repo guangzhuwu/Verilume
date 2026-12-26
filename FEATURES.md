@@ -1122,8 +1122,12 @@ keyboard shortcuts.
   JSON Lines records of `line`, `at`, `message` and `text` and left out of the repaired output, so
   the clean part is usable while the bad lines stay auditable with their source position; a clean
   file still writes an empty sidecar, a batch or `--dry-run` refuses the switch, the sidecar refuses
-  a read-only file, and the exit code is 0 when every invalid line was quarantined. `--json` adds
-  `quarantine` and `quarantined` to the record. `--json` writes the same counts as one record per
+  a read-only file, and the exit code is 0 when every invalid line was quarantined. In a batch
+  with `--in-place`, `--quarantine-dir DIR` writes one `<file name>.bad.jsonl` sidecar per file
+  into `DIR`, replacing stale sidecars (a clean file gets an empty one), skips `DIR` when a
+  recursive run discovers files, and refuses duplicate file names, a sidecar that would land on an
+  input, `--quarantine` or `--dry-run`. `--json` adds `quarantine` and `quarantined` to the
+  record. `--json` writes the same counts as one record per
   file and, for a batch, a closing total record on stdout, and goes with `--dry-run`, `-o OUT` or
   `--in-place`.
   `verilume-cli validate FILE...` or `validate -r DIR [--names PAT] [--except PAT]` checks a batch
@@ -1139,7 +1143,9 @@ keyboard shortcuts.
   the file's encoding and other fields are copied as they are. A record whose field count differs
   from the table's is counted and listed, not rewritten, and `--quarantine BAD` moves those records
   to an auditable JSON Lines sidecar naming `line`, `at`, `got`, `want`, `message` and `text`, so
-  the repaired file is clean while the bad records stay inspectable. `--delimiter`, `--quote`,
+  the repaired file is clean while the bad records stay inspectable; in a batch with `--in-place`,
+  `--quarantine-dir DIR` gives every file its own `<file name>.bad.jsonl` sidecar under the same
+  rules as `jsonl-fix`. `--delimiter`, `--quote`,
   `--skip`, `--header` and `--no-header` describe the table, and `--dry-run`, guarded `--in-place`
   (`--bak`, `--force`), batches (`FILE...` or `-r DIR` with `--names` and `--except`) and `--json`
   records with a closing total follow `jsonl-fix`; exit code 0 means every record has the table's
