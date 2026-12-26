@@ -4,8 +4,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use verilume::chat_check;
 use verilume::jobs::{self, CancelToken, Progress, Throttle};
-use verilume::json_check::{self, JsonChecked};
+use verilume::json_check::{self, JsonChecked, JsonProblem};
 
 use super::filter_panel::fmt_count;
 use super::i18n::{tr, trf};
@@ -21,6 +22,8 @@ pub struct JsonCheckData {
 pub struct JsonCheckResults {
     /// Checked as JSON Lines.
     pub lines: bool,
+    /// Each line was asked whether it can be read as a chat record.
+    pub chat: bool,
     pub version: u64,
     pub data: Arc<Mutex<JsonCheckData>>,
     pub cancel: CancelToken,
@@ -64,6 +67,11 @@ impl VerilumeApp {
     /// Checks the active document (as JSON Lines when `lines`, otherwise as one value; `None`:
     /// as it looks).
     pub(crate) fn check_json(&mut self, lines: Option<bool>) {
+        self.check_json_mode(lines, false);
+    }
+
+    /// Checks JSON syntax, or chat record shape when `chat` is asked for on JSON Lines.
+    pub(crate) fn check_json_mode(&mut self, lines: Option<bool>, chat: bool) {
         let Some(d) = self.docs.get_mut(self.active).filter(|d| d.is_ready()) else {
             return;
         };
@@ -72,6 +80,7 @@ impl VerilumeApp {
             return;
         }
         let lines = lines.unwrap_or_else(|| looks_like_lines(d));
+        let chat = lines && chat;
         if let Some(r) = d.json_check.take() {
             r.cancel.cancel();
         }
@@ -79,6 +88,7 @@ impl VerilumeApp {
         let (cancel, progress) = (CancelToken::new(), Progress::new(d.buf.len()));
         d.json_check = Some(JsonCheckResults {
             lines,
+            chat,
             version: d.version,
             data: data.clone(),
             cancel: cancel.clone(),
@@ -88,7 +98,32 @@ impl VerilumeApp {
         let snap = d.buf.snapshot();
         let waker = self.waker.clone();
         jobs::spawn("check-json", move || {
-            let res = if lines {
+            let res = if lines && chat {
+                let mut throttle = Throttle::new(Duration::from_millis(100));
+                let mut batch = Vec::new();
+                let r = chat_check::check_lines(&snap, &cancel, Some(&progress), |p| {
+                    batch.push(JsonProblem {
+                        at: p.at,
+                        message: p.message.clone(),
+                    });
+                    if throttle.ready() {
+                        data.lock().unwrap().checked.problems.append(&mut batch);
+                        waker();
+                    }
+                });
+                match r {
+                    Ok(Some(c)) => {
+                        let mut g = data.lock().unwrap();
+                        g.checked.problems.append(&mut batch);
+                        g.checked.lines = c.records;
+                        g.checked.values = c.messages;
+                        g.checked.capped = c.capped;
+                        Ok(None)
+                    }
+                    Ok(None) => Ok(None),
+                    Err(e) => Err(e.to_string()),
+                }
+            } else if lines {
                 let mut throttle = Throttle::new(Duration::from_millis(100));
                 let mut batch = Vec::new();
                 let r = json_check::check_lines(&snap, &cancel, Some(&progress), |p| {
@@ -127,15 +162,27 @@ impl VerilumeApp {
             let stale = r.version != d.version;
             ui.horizontal(|ui| {
                 if g.done && n == 0 && g.error.is_none() {
-                    let what = if r.lines {
-                        trf("{lines} lines", &[("lines", &fmt_count(g.checked.lines))])
+                    if r.chat {
+                        ui.colored_label(
+                            super::theme::ok_text(ui),
+                            trf(
+                                "Valid chat records: {n} records",
+                                &[("n", &fmt_count(g.checked.lines))],
+                            ),
+                        );
                     } else {
-                        trf("{n} values", &[("n", &fmt_count(g.checked.values))])
-                    };
-                    ui.colored_label(
-                        super::theme::ok_text(ui),
-                        trf("Valid JSON: {what}", &[("what", &what)]),
-                    );
+                        let what = if r.lines {
+                            trf("{lines} lines", &[("lines", &fmt_count(g.checked.lines))])
+                        } else {
+                            trf("{n} values", &[("n", &fmt_count(g.checked.values))])
+                        };
+                        ui.colored_label(
+                            super::theme::ok_text(ui),
+                            trf("Valid JSON: {what}", &[("what", &what)]),
+                        );
+                    }
+                } else if r.chat {
+                    ui.strong(trf("{n} chat problems", &[("n", &fmt_count(n as u64))]));
                 } else {
                     ui.strong(trf("{n} JSON problems", &[("n", &fmt_count(n as u64))]));
                     if !r.lines && n > 0 {
@@ -143,16 +190,30 @@ impl VerilumeApp {
                     }
                 }
                 if g.checked.capped {
+                    let max = if r.chat {
+                        chat_check::PROBLEMS_MAX
+                    } else {
+                        json_check::PROBLEMS_MAX
+                    };
                     ui.label(trf(
                         "(list capped at {n})",
-                        &[("n", &fmt_count(json_check::PROBLEMS_MAX as u64))],
+                        &[("n", &fmt_count(max as u64))],
                     ));
                 }
                 let mut lines = r.lines;
+                let mut chat = r.chat;
                 ui.radio_value(&mut lines, false, tr("One document"));
                 ui.radio_value(&mut lines, true, tr("JSON Lines"));
-                if lines != r.lines {
-                    rerun = Some(lines);
+                if !lines {
+                    chat = false;
+                }
+                ui.add_enabled(lines, egui::Checkbox::new(&mut chat, tr("Chat records")))
+                    .on_hover_text(tr(
+                        "Check each JSON Lines record as chat messages: roles, content, tool \
+                     calls and prompt/completion.",
+                    ));
+                if lines != r.lines || chat != r.chat {
+                    rerun = Some((lines, chat));
                 }
                 if !g.done {
                     let f = r.progress.fraction();
@@ -169,7 +230,7 @@ impl VerilumeApp {
                 if stale {
                     ui.colored_label(super::theme::warn_text(ui), tr("stale (document changed)"));
                     if ui.small_button(tr("Run again")).clicked() {
-                        rerun = Some(r.lines);
+                        rerun = Some((r.lines, r.chat));
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -221,8 +282,8 @@ impl VerilumeApp {
         if close {
             self.json_check.open = false;
         }
-        if let Some(lines) = rerun {
-            self.check_json(Some(lines));
+        if let Some((lines, chat)) = rerun {
+            self.check_json_mode(Some(lines), chat);
         }
     }
 }

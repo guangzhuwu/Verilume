@@ -10,6 +10,13 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Chat dataset validation**: Check JSON gains a **Chat records** box and
+  `verilume-cli validate FILE --chat` checks each JSON Lines record as a conversation instead of
+  only as JSON. It accepts `messages` with known roles (`system`, `developer`, `user`, `assistant`,
+  `tool`, `function`) and string or part-array content, assistant `tool_calls` with a `function`
+  name and arguments, `tool_call_id` on tool messages, ShareGPT `conversations`, and the legacy
+  `prompt`/`completion` pair; a record missing both sides of the dialogue, carrying an unknown
+  role or malformed content, is named with its line and offset and jumps there from the window.
 - **A gate on the public materials**: `scripts/check_public_materials.py` scans README.md,
   README.zh.md, FEATURES.md, USAGE.md, CHANGELOG.md, FORMATS.md, CONTRIBUTING.md, SECURITY.md,
   BENCHMARKS.md, PLAN.md, prompt.md, the site builders and pages under `docs/`, and the GitHub

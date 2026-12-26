@@ -416,14 +416,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         A pivot table as CSV: a row per value of --rows (or per hour, day or
         month of a time column), a column per value of --cols, row counts or
         the aggregated --value in the cells, and a total column.
-  validate FILE [--as csv|json|jsonl] [--no-header] [--numeric 3,5]
+  validate FILE [--as csv|json|jsonl] [--no-header] [--numeric 3,5] [--chat]
         Checks a CSV / TSV table: rows with another field count, stray or
         unclosed quotes, control characters, and (--numeric) text in number
         columns (1-based). A JSON file is checked strictly as one value, a
         JSON Lines file line by line; --as gives the kind when the file does
-        not look like it. Prints line: problem; exit code 1 when any. A run
-        that stops listing at its limit says so on stderr, so a file with
-        more problems than the list holds is never read as nearly clean.
+        not look like it. With --chat, JSON Lines records are checked as chat
+        conversations: message roles and content, tool calls, ShareGPT
+        conversations, and prompt/completion. Prints line: problem; exit code
+        1 when any. A run that stops listing at its limit says so on stderr,
+        so a file with more problems than the list holds is never read as
+        nearly clean.
   schema FILE... [--top N] [-o OUT]
         What the records of a JSON Lines file, or of a JSON array, disagree
         about their shape being: the fields not every record has, the fields
@@ -8661,7 +8664,7 @@ fn cmd_validate(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Re
     // 2.0.
     let a = Args::parse(
         args,
-        &["--no-header", "--header", "--json", "--lines"],
+        &["--no-header", "--header", "--json", "--lines", "--chat"],
         &["--as", "--numeric", "--skip", "--quote"],
     )?;
     let [file] = &a.rest[..] else {
@@ -8678,6 +8681,25 @@ fn cmd_validate(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Re
         None if a.flag(&["--json"]) => "json",
         None => sniff_kind(&jbuf),
     };
+    if a.flag(&["--chat"]) {
+        if kind != "jsonl" {
+            return fail("--chat checks JSON Lines; pass --as jsonl or convert the document first");
+        }
+        let c = crate::chat_check::check_lines(&jbuf, &CancelToken::new(), None, |_| {})?
+            .unwrap_or_default();
+        for p in &c.problems {
+            let (line, _) = jbuf.line_of(p.at);
+            writeln!(out, "{}: {}", line + 1, p.message)?;
+        }
+        if c.capped {
+            writeln!(
+                err,
+                "verilume validate: the list stops at {} problems, so the file has more than that",
+                crate::chat_check::PROBLEMS_MAX
+            )?;
+        }
+        return Ok(if c.problems.is_empty() { 0 } else { 1 });
+    }
     if kind == "json" || kind == "jsonl" {
         let cancel = CancelToken::new();
         let c = if kind == "jsonl" {
@@ -12750,6 +12772,40 @@ mod tests {
         assert_eq!(run_args(&["validate", &braces]).0, 1);
         assert_eq!(run_args(&["validate", &braces, "--as", "csv"]).0, 0);
         assert_eq!(run_args(&["validate", &ok, "--as", "xml"]).0, 2);
+    }
+
+    #[test]
+    fn validate_chat_records() {
+        let d = tempfile::tempdir().unwrap();
+        let good = concat!(
+            "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"},",
+            "{\"role\":\"assistant\",\"content\":\"hello\"}]}\n",
+            "{\"prompt\":\"q\",\"completion\":\"a\"}\n",
+        );
+        let path = file(&d, "good.jsonl", good.as_bytes());
+        let (code, out, err) = run_args(&["validate", &path, "--chat"]);
+        assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""));
+        let bad = concat!(
+            "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}\n",
+            "{\"messages\":[{\"role\":\"wizard\",\"content\":\"x\"}]}\n",
+        );
+        let path = file(&d, "bad.jsonl", bad.as_bytes());
+        let (code, out, _) = run_args(&["validate", &path, "--chat"]);
+        assert_eq!(code, 1);
+        assert!(
+            out.contains("1: messages has no assistant message"),
+            "{out}"
+        );
+        assert!(
+            out.contains("2: messages[0].role has unknown role"),
+            "{out}"
+        );
+        let array = file(
+            &d,
+            "array.json",
+            b"[{\"prompt\":\"q\",\"completion\":\"a\"}]",
+        );
+        assert_eq!(run_args(&["validate", &array, "--chat"]).0, 2);
     }
 
     /// The list has a limit, and a file that reached it has more to fix than the report can hold:

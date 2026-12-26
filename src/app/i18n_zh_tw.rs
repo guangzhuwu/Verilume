@@ -960,6 +960,13 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("{n} JSON problems", "{n} 個 JSON 問題"),
     ("(the check stops at the first problem of a document)", "（每份文件在遇到第一個問題時停止檢查）"),
     ("One document", "單一文件"),
+    ("Chat records", "聊天記錄"),
+    (
+        "Check each JSON Lines record as chat messages: roles, content, tool calls and prompt/completion.",
+        "將每條 JSON Lines 記錄按聊天訊息檢查：角色、內容、工具呼叫和 prompt/completion。",
+    ),
+    ("Valid chat records: {n} records", "有效的聊天記錄：{n} 筆記錄"),
+    ("{n} chat problems", "{n} 個聊天記錄問題"),
     ("byte {n}", "第 {n} 位元組"),
     ("Structure (JSON / XML)", "結構（JSON / XML）"),
     ("Markdown preview", "Markdown 預覽"),

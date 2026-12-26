@@ -1091,7 +1091,11 @@ keyboard shortcuts.
 - **Convert**: a JSON array to JSON Lines and back, and logfmt (`key=value`) logs to a table
   (File → Convert data → Open log as table, `verilume-cli convert`).
 - **Check JSON** (Search): strict checking of a JSON document or of JSON Lines line by line, with
-  the problems listed and clickable (`verilume-cli validate`).
+  the problems listed and clickable (`verilume-cli validate`). A **Chat records** box checks each
+  JSON Lines record as a conversation: `messages` with known roles and well-formed content, array
+  content parts, assistant `tool_calls` and `tool_call_id`, ShareGPT `conversations`, or the legacy
+  `prompt`/`completion` pair, and `verilume-cli validate FILE --chat` does the same from the
+  console.
 - **Repair records in bulk**: `verilume-cli repair TARGET --patches PATCH --in-place --key id`
   writes corrected records back into a JSON Lines file by key. Each line of the patch replaces
   only the fields it names in the record it names, so key order, escapes, numbers, the other

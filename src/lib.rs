@@ -12,6 +12,7 @@ pub mod bench_report;
 pub mod bindiff;
 pub mod brackets;
 pub mod case;
+pub mod chat_check;
 pub mod codec;
 pub mod column_edit;
 pub mod columnar;

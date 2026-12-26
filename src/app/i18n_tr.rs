@@ -966,6 +966,13 @@ pub static TR: &[(&str, &str)] = &[
     ("{n} JSON problems", "{n} JSON sorunu"),
     ("(the check stops at the first problem of a document)", "(denetim bir belgenin ilk sorununda durur)"),
     ("One document", "Tek belge"),
+    ("Chat records", "Sohbet kayıtları"),
+    (
+        "Check each JSON Lines record as chat messages: roles, content, tool calls and prompt/completion.",
+        "Her JSON Lines kaydını sohbet iletisi olarak denetle: roller, içerik, araç çağrıları ve prompt/completion.",
+    ),
+    ("Valid chat records: {n} records", "Geçerli sohbet kayıtları: {n} kayıt"),
+    ("{n} chat problems", "{n} sohbet sorunu"),
     ("byte {n}", "bayt {n}"),
     ("Structure (JSON / XML)", "Yapı (JSON / XML)"),
     ("Markdown preview", "Markdown önizleme"),

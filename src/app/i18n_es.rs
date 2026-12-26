@@ -967,6 +967,13 @@ pub static ES: &[(&str, &str)] = &[
     ("{n} JSON problems", "{n} problemas de JSON"),
     ("(the check stops at the first problem of a document)", "(la comprobación se detiene en el primer problema de cada documento)"),
     ("One document", "Un documento"),
+    ("Chat records", "Registros de chat"),
+    (
+        "Check each JSON Lines record as chat messages: roles, content, tool calls and prompt/completion.",
+        "Comprobar cada registro JSON Lines como mensajes de chat: roles, contenido, llamadas a herramientas y prompt/completion.",
+    ),
+    ("Valid chat records: {n} records", "Registros de chat válidos: {n} registros"),
+    ("{n} chat problems", "{n} problemas de chat"),
     ("byte {n}", "byte {n}"),
     ("Structure (JSON / XML)", "Estructura (JSON / XML)"),
     ("Markdown preview", "Vista previa de Markdown"),

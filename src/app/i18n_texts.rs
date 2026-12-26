@@ -1194,6 +1194,18 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["{n} JSON problems", "Проблем JSON: {n}", "{n} ta JSON muammosi"],
     ["(the check stops at the first problem of a document)", "(проверка документа останавливается на первой проблеме)", "(hujjat tekshiruvi birinchi muammoda to'xtaydi)"],
     ["One document", "Один документ", "Bitta hujjat"],
+    ["Chat records", "Записи чата", "Chat yozuvlari"],
+    [
+        "Check each JSON Lines record as chat messages: roles, content, tool calls and prompt/completion.",
+        "Проверять каждую запись JSON Lines как сообщения чата: роли, содержимое, вызовы инструментов и prompt/completion.",
+        "Har bir JSON Lines yozuvini chat xabarlari sifatida tekshirish: rollar, kontent, vosita chaqiruvlari va prompt/completion.",
+    ],
+    [
+        "Valid chat records: {n} records",
+        "Записи чата без ошибок: {n} записей",
+        "Chat yozuvlari to'g'ri: {n} ta yozuv",
+    ],
+    ["{n} chat problems", "Проблем чата: {n}", "{n} ta chat muammosi"],
     ["byte {n}", "байт {n}", "{n}-bayt"],
     // XML structure.
     ["Structure (JSON / XML)", "Структура (JSON / XML)", "Tuzilma (JSON / XML)"],

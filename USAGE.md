@@ -103,7 +103,8 @@ verilume-cli sqldump FILE [tables | extract TABLE[,TABLE] | rows TABLE | split] 
 verilume-cli sqlite FILE [info | tables | rows TABLE] [-o OUT] [--format csv|jsonl] [--limit N]  a SQLite database and the -wal beside it, read without SQLite
 verilume-cli parquet FILE [--json]                              a Parquet / Arrow file's columns, statistics, row groups
 verilume-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
-verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5]  malformed CSV / TSV rows, JSON
+verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5] [--chat]  malformed CSV / TSV rows, JSON
+                                                                --chat: JSON Lines as chat records
 verilume-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 verilume-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
 verilume-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--merge-patch] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
@@ -127,6 +128,11 @@ verilume-cli ask FILE QUESTION... [--plan] [--json]            the AI assistant 
 
 `verilume-cli --help` lists every command; `verilume-cli COMMAND --help` (or `-h`) prints only that
 command's part.
+`validate FILE --chat` reads JSON Lines as chat training data and names each record that cannot
+train as written: a record without `messages`, `conversations` or `prompt`/`completion`, a message
+with an unknown role or missing content, an empty conversation, or an assistant tool call without
+its `function` name or arguments. The same check is the **Chat records** box in Check JSON, where
+each finding jumps to its line and byte.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
 (`{file, line, offset, text}`, errors as `{"error": …}`); `replace --in-place` instead gives
 `{file, replaced}`, and with `-r` one record for each file it passed over too, its `passed` naming why
