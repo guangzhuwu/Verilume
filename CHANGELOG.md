@@ -164,6 +164,12 @@ Current release notes and downloads live in
   are opt-in and write nothing; `--json` carries `schema` and `shape`, the exported report notices
   name them, and the workspace window offers **JSON schema findings** and **Use shape reference…**
   with **Clear** above the rows.
+- **JSON findings in one window**: **View → JSON findings…** runs parse, schema drift, shape
+  difference and key difference over a chosen file and an optional second, lists every finding with
+  its kind, file and line, and lets chips and a text filter cut the list. Clicking a row opens the
+  file the finding names, at the line a parse finding gives; each check exports JSON Lines that
+  match the same command line `--json` byte for byte, built by the same library code rather than a
+  second writer. Nothing is written to the checked files, and an export writes only the file picked.
 - **A folder of exports seen whole in one window**: **File → Workspace / Corpus manifest…** opens a
   manifest, walks every path it names on a worker, and lists the file with the same status word
   the CLI comparison prints for it (`same`, `changed`, `missing`, `unreadable`), so the answer a

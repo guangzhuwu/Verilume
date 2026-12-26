@@ -20497,6 +20497,387 @@ r-2
                 )
             }),
         );
+        // View → JSON findings…: a schema finding names the file it belongs to and a click opens
+        // it, a parse finding opens the exact line, the chips and the filter cut the list, and
+        // each export writes the same JSON lines as the command line's `--json`.
+        s(
+            "JSON findings: a schema click opens the file and exports match the CLI JSON",
+            Box::new(|app, c| {
+                use crate::app::json_findings_window::{shown_findings, Export, Kind};
+                use crate::app::same_path;
+                use verilume::repair::DEFAULT_KEY;
+
+                let dir = c.file("json-findings");
+                let before = dir.join("before.jsonl");
+                let after = dir.join("after.jsonl");
+                let export_schema = c.file("json-findings-schema.jsonl");
+                let export_shape = c.file("json-findings-shape.jsonl");
+                let export_key = c.file("json-findings-key.jsonl");
+                let before_text = concat!(
+                    "{\"id\":1,\"answer\":\"a\",\"score\":1,\"user\":{\"name\":\"n\"}}\n",
+                    "{\"id\":2,\"answer\":\"b\",\"score\":\"high\",\"user\":{\"name\":\"m\"}}\n",
+                    "{\"id\":3,\"answe\":\"c\",\"score\":3}\n",
+                    "not json\n"
+                );
+                let after_text = concat!(
+                    "{\"id\":1,\"answer\":\"A\",\"score\":1,\"user\":{\"name\":\"n\"}}\n",
+                    "{\"id\":2,\"answer\":\"b\",\"score\":2,\"user\":{\"name\":\"m\"},",
+                    "\"extra\":true}\n",
+                    "{\"id\":3,\"answer\":\"c\",\"score\":3}\n"
+                );
+                let late = c.waited() > Duration::from_secs(40);
+                let quit = |app: &mut VerilumeApp| {
+                    let ids: Vec<u64> = app
+                        .docs
+                        .iter()
+                        .filter(|d| {
+                            d.path
+                                .as_deref()
+                                .is_some_and(|p| same_path(p, &before) || same_path(p, &after))
+                        })
+                        .map(|d| d.id)
+                        .collect();
+                    for id in ids {
+                        app.close_tab(id, true);
+                    }
+                    let jf = &mut app.json_findings;
+                    jf.open = false;
+                    jf.first = None;
+                    jf.second = None;
+                    jf.keys = DEFAULT_KEY.to_string();
+                    jf.filter.clear();
+                    jf.kind = None;
+                    jf.run = None;
+                    jf.busy = false;
+                    jf.task = None;
+                    jf.error = None;
+                    for p in [&export_schema, &export_shape, &export_key] {
+                        let _ = std::fs::remove_file(p);
+                    }
+                    let _ = std::fs::remove_dir_all(&dir);
+                };
+                let cli_json = |args: &[String]| -> Result<String, String> {
+                    let (mut out, mut err) = (Vec::new(), Vec::new());
+                    match verilume::headless::run(args, &mut out, &mut err) {
+                        1 => Ok(String::from_utf8_lossy(&out).into_owned()),
+                        code => Err(format!(
+                            "the command exited {code}: {}",
+                            String::from_utf8_lossy(&err)
+                        )),
+                    }
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&dir);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&dir)?;
+                            std::fs::write(&before, before_text)?;
+                            std::fs::write(&after, after_text)
+                        })();
+                        if let Err(e) = made {
+                            quit(app);
+                            return Step::Fail(format!("fixture: {e}"));
+                        }
+                        app.json_findings.open = true;
+                        app.json_findings.first = Some(before.clone());
+                        app.json_findings.second = Some(after.clone());
+                        app.json_findings.keys = "id".into();
+                        app.check_json_findings();
+                        c.mark_now();
+                        c.mark = 1;
+                        c.waiting("the JSON findings run to answer")
+                    }
+                    1 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the JSON findings run did not answer".into())
+                            } else {
+                                c.waiting("the JSON findings run to answer")
+                            };
+                        }
+                        if let Some(e) = app.json_findings.error.clone() {
+                            quit(app);
+                            return Step::Fail(format!("the run failed: {e}"));
+                        }
+                        let info = {
+                            let Some(run) = app.json_findings.run.as_ref() else {
+                                quit(app);
+                                return Step::Fail("the run came back with no findings".into());
+                            };
+                            let count =
+                                |k: Kind| run.findings.iter().filter(|f| f.kind == k).count();
+                            let has = |k: Kind, detail: &str| {
+                                run.findings
+                                    .iter()
+                                    .any(|f| f.kind == k && f.detail == detail)
+                            };
+                            let counts = (
+                                count(Kind::Parse),
+                                count(Kind::Schema),
+                                count(Kind::Shape),
+                                count(Kind::Key),
+                            );
+                            let details = has(
+                                Kind::Schema,
+                                "schema: not in every record: answe (1 of 3)",
+                            ) && has(
+                                Kind::Schema,
+                                "schema: more than one kind of value: score (string | number)",
+                            ) && has(
+                                Kind::Schema,
+                                concat!(
+                                    "schema: names that read as each other misspelled: ",
+                                    "answer, answe (1 edits)"
+                                ),
+                            ) && has(
+                                Kind::Shape,
+                                "shape: only in the first file: answe (1 of 3)",
+                            ) && has(
+                                Kind::Shape,
+                                "shape: only in the second file: extra (1 of 3)",
+                            ) && has(
+                                Kind::Shape,
+                                "shape: kind changed: score: string | number -> number",
+                            ) && has(
+                                Kind::Shape,
+                                concat!(
+                                    "shape: held by every record in one file only: ",
+                                    "answer: 2 of 3, 3 of 3"
+                                ),
+                            ) && has(
+                                Kind::Key,
+                                "key: changed  {\"id\":1}  answer: \"a\" -> \"A\"",
+                            );
+                            let files = run
+                                .findings
+                                .iter()
+                                .filter(|f| f.kind == Kind::Schema)
+                                .all(|f| f.file == before && f.line.is_none())
+                                && run
+                                    .findings
+                                    .iter()
+                                    .filter(|f| f.kind == Kind::Parse)
+                                    .all(|f| {
+                                        f.file == before
+                                            && f.line == Some(4)
+                                            && f.detail.starts_with("parse:")
+                                    })
+                                && run
+                                    .findings
+                                    .iter()
+                                    .filter(|f| f.kind == Kind::Shape)
+                                    .all(|f| {
+                                        let first = f.detail.contains("only in the first file");
+                                        f.file == if first { before.clone() } else { after.clone() }
+                                    })
+                                && run
+                                    .findings
+                                    .iter()
+                                    .filter(|f| f.kind == Kind::Key)
+                                    .all(|f| f.file == after && f.line.is_none());
+                            let filter_ok = shown_findings(run, Some(Kind::Schema), "").len() == 5
+                                && shown_findings(run, Some(Kind::Shape), "kind changed").len()
+                                    == 1
+                                && shown_findings(run, None, "only in the second file").len() == 1
+                                && shown_findings(run, Some(Kind::Parse), "").len() == 1;
+                            let notes_ok = run
+                                .notes
+                                .iter()
+                                .any(|n| n == "keydiff: 1 line(s) read as no JSON object");
+                            let schema_row = run.findings.iter().position(|f| {
+                                f.kind == Kind::Schema
+                                    && f.detail == "schema: not in every record: answe (1 of 3)"
+                            });
+                            let parse_row = run
+                                .findings
+                                .iter()
+                                .position(|f| f.kind == Kind::Parse && f.line == Some(4));
+                            (
+                                counts, details, files, filter_ok, notes_ok, schema_row, parse_row,
+                            )
+                        };
+                        let (counts, details, files, filter_ok, notes_ok, schema_row, parse_row) =
+                            info;
+                        let counts_ok = counts == (1, 5, 4, 3);
+                        let source_ok = std::fs::read_to_string(&before)
+                            .is_ok_and(|t| t == before_text)
+                            && std::fs::read_to_string(&after).is_ok_and(|t| t == after_text);
+                        if !(counts_ok && details && files && filter_ok && notes_ok && source_ok) {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "counts {counts:?}, details {details}, files {files}, \
+                                 filter {filter_ok}, notes {notes_ok}, source {source_ok}"
+                            ));
+                        }
+                        let (Some(schema_row), Some(parse_row)) = (schema_row, parse_row) else {
+                            quit(app);
+                            return Step::Fail("no schema or parse row to click".into());
+                        };
+                        app.open_path(after.clone());
+                        app.open_json_findings_row(schema_row);
+                        let opened = app
+                            .docs
+                            .get(app.active)
+                            .and_then(|d| d.path.clone())
+                            .unwrap_or_default();
+                        if !opened.is_absolute() || !same_path(&opened, &before) {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the schema row opened {opened:?}, want {before:?}"
+                            ));
+                        }
+                        app.open_json_findings_row(parse_row);
+                        c.mark_now();
+                        c.mark = 2;
+                        c.waiting("the clicked line to settle")
+                    }
+                    2 => {
+                        let Some(i) = app
+                            .docs
+                            .iter()
+                            .position(|d| d.path.as_deref().is_some_and(|p| same_path(p, &before)))
+                        else {
+                            quit(app);
+                            return Step::Fail("the clicked file left its tab".into());
+                        };
+                        let ready = {
+                            let d = &app.docs[i];
+                            d.is_ready()
+                                && d.buf.index.is_done()
+                                && d.view.pending_goto_line.is_none()
+                        };
+                        if !ready {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the clicked file never settled on its line".into())
+                            } else {
+                                c.waiting("the clicked file to settle")
+                            };
+                        }
+                        app.active = i;
+                        let line = {
+                            let d = &app.docs[i];
+                            d.buf.line_of(d.view.caret).0
+                        };
+                        if line != 3 {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the parse row opened line {line}, want 3 (zero based)"
+                            ));
+                        }
+                        app.export_json_findings_to(export_schema.clone(), Export::Schema);
+                        c.mark_now();
+                        c.mark = 3;
+                        c.waiting("the schema export to finish")
+                    }
+                    3 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the schema export did not finish".into())
+                            } else {
+                                c.waiting("the schema export to finish")
+                            };
+                        }
+                        let args = vec![
+                            "schema".to_string(),
+                            before.to_string_lossy().into_owned(),
+                            "--json".to_string(),
+                        ];
+                        let want = match cli_json(&args) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(e);
+                            }
+                        };
+                        let got = std::fs::read_to_string(&export_schema).unwrap_or_default();
+                        if want.is_empty() || got != want {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the schema export differs from the CLI: got {got:?}, want {want:?}"
+                            ));
+                        }
+                        app.export_json_findings_to(export_shape.clone(), Export::Shape);
+                        c.mark_now();
+                        c.mark = 4;
+                        c.waiting("the shapediff export to finish")
+                    }
+                    4 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the shapediff export did not finish".into())
+                            } else {
+                                c.waiting("the shapediff export to finish")
+                            };
+                        }
+                        let args = vec![
+                            "shapediff".to_string(),
+                            before.to_string_lossy().into_owned(),
+                            after.to_string_lossy().into_owned(),
+                            "--json".to_string(),
+                        ];
+                        let want = match cli_json(&args) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(e);
+                            }
+                        };
+                        let got = std::fs::read_to_string(&export_shape).unwrap_or_default();
+                        if want.is_empty() || got != want {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the shapediff export differs from the CLI: got {got:?}, \
+                                 want {want:?}"
+                            ));
+                        }
+                        app.export_json_findings_to(export_key.clone(), Export::Key);
+                        c.mark_now();
+                        c.mark = 5;
+                        c.waiting("the keydiff export to finish")
+                    }
+                    5 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the keydiff export did not finish".into())
+                            } else {
+                                c.waiting("the keydiff export to finish")
+                            };
+                        }
+                        let args = vec![
+                            "keydiff".to_string(),
+                            before.to_string_lossy().into_owned(),
+                            after.to_string_lossy().into_owned(),
+                            "--json".to_string(),
+                        ];
+                        let want = match cli_json(&args) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(e);
+                            }
+                        };
+                        let got = std::fs::read_to_string(&export_key).unwrap_or_default();
+                        let key_ok = !want.is_empty() && got == want;
+                        let unchanged = std::fs::read_to_string(&before)
+                            .is_ok_and(|t| t == before_text)
+                            && std::fs::read_to_string(&after).is_ok_and(|t| t == after_text);
+                        quit(app);
+                        check(
+                            key_ok && unchanged,
+                            format!(
+                                "keydiff export matches CLI {key_ok}, inputs unchanged {unchanged}"
+                            ),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
         s(
             "filter JSON Lines by a field query",
             Box::new(|app, c| {

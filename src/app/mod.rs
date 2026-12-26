@@ -56,6 +56,7 @@ pub mod join_tables;
 pub mod json_crumb;
 pub mod json_diff_panel;
 pub mod json_fields_window;
+pub mod json_findings_window;
 pub mod json_panel;
 pub mod json_validate;
 pub mod keymap_file;
@@ -673,6 +674,7 @@ pub struct VerilumeApp {
     pub chart: column_chart::ChartUi,
     pub json_check: json_validate::JsonCheckUi,
     pub json_fields: json_fields_window::JsonFieldsUi,
+    pub json_findings: json_findings_window::JsonFindingsUi,
     pub repair: repair_window::RepairUi,
     /// Search → Replace in files…: the files a folder sweep would write, counted before it does, so
     /// the count is what a person agrees to.
@@ -1296,6 +1298,7 @@ impl VerilumeApp {
             chart: column_chart::ChartUi::default(),
             json_check: json_validate::JsonCheckUi::default(),
             json_fields: json_fields_window::JsonFieldsUi::default(),
+            json_findings: json_findings_window::JsonFindingsUi::default(),
             repair: repair_window::RepairUi::default(),
             repl: replace_in_files::ReplaceUi::default(),
             pairs_win: replace_pairs::PairsUi::default(),
@@ -4052,6 +4055,7 @@ impl eframe::App for VerilumeApp {
         self.derive_window(&ctx);
         self.replace_col_window(&ctx);
         self.json_fields_window(&ctx);
+        self.json_findings_window(&ctx);
         self.repair_window(&ctx);
         self.reconcile_window(&ctx);
         self.ledger_window(&ctx);

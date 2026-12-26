@@ -351,6 +351,11 @@ records that came or went, which no patch can say. The buckets live on disk, so 
 diffs; lines that are no JSON object, records that hold no key, and keys that more than one record
 holds are counted and said rather than guessed with. The exit code is 0 when the records agree and
 1 when one differs.
+`JSON findings…` (View) answers the parse, schema, shape and key questions in the window: choose
+the first file and an optional second, set the key fields, and **Check** lists the findings with
+kind chips and a text filter. Clicking a row opens the file a finding names, and a parse finding
+goes to its line; exporting schema, shapediff or keydiff writes JSON Lines equal to the matching
+command's `--json` without changing either input.
 `repair` writes corrected records back into a JSON Lines file by key (`--key a,b`, or `id` when
 nothing says otherwise): the patch file has the same shape as the records file, and each of its
 lines rewrites only the fields it names in the record it matches, adding one at the end when the

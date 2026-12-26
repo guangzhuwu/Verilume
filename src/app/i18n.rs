@@ -253,6 +253,7 @@ mod tests {
         "app" / "json_crumb.rs",
         "app" / "json_diff_panel.rs",
         "app" / "json_fields_window.rs",
+        "app" / "json_findings_window.rs",
         "app" / "json_panel.rs",
         "app" / "json_validate.rs",
         "app" / "keynav.rs",

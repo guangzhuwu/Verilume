@@ -1429,6 +1429,13 @@ keyboard shortcuts.
   (below); **Compare shapes with…** censuses another JSON file and lists the four ways it differs,
   the way `verilume-cli shapediff` does; copy as a JSON Schema sketch
   (`verilume-cli stats --fields`) or export the table as CSV.
+- **JSON findings…** (View): one window for the findings of JSON parse, `schema`, `shapediff` and
+  `keydiff`, with the first file, an optional second file and the key fields to compare on. Each
+  row names its kind, file and line; chips filter by kind and the text box filters by text, and a
+  row click opens the file — at the line for a parse finding — so a schema finding lands on the
+  file it belongs to. **Export schema JSON…**, **Export shapediff JSON…** and **Export keydiff
+  JSON…** write JSON Lines equal to the same command's `--json`, built by the shared library code,
+  and neither input file is written.
 - **`verilume-cli schema FILE…`** asks the same census the question a campaign needs: where the
   records stop agreeing about their shape. It names the fields not every record has (rarest first,
   with how many held them), the fields seen as more than one kind of value, and the fields of one

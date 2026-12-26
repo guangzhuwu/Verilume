@@ -7764,43 +7764,6 @@ fn said(f: &crate::keydiff::Finding) -> String {
     }
 }
 
-/// One record of a keydiff as JSON: the key, what each field did, and the patch that says the same
-/// thing the way `repair --merge-patch` reads it.
-fn said_as_json(f: &crate::keydiff::Finding) -> serde_json::Value {
-    let value = |v: &str| {
-        serde_json::from_str::<serde_json::Value>(v)
-            .unwrap_or_else(|_| serde_json::Value::String(v.to_string()))
-    };
-    let changes = f
-        .fields
-        .iter()
-        .map(|(name, was, now)| {
-            let op = match (was.is_empty(), now.is_empty()) {
-                (true, false) => "added",
-                (false, true) => "dropped",
-                _ => "changed",
-            };
-            let mut c = serde_json::json!({"field": name, "op": op});
-            if op != "added" {
-                c["from"] = value(was);
-            }
-            if op != "dropped" {
-                c["to"] = value(now);
-            }
-            c
-        })
-        .collect::<Vec<_>>();
-    serde_json::json!({
-        "status": f.status.as_str(),
-        "key": serde_json::from_str(&f.key).unwrap_or_else(|_| serde_json::Value::String(f.key.clone())),
-        "changes": changes,
-        "patch": match f.status {
-            crate::keydiff::Status::Changed => serde_json::Value::String(f.merge_patch()),
-            _ => serde_json::Value::Null,
-        },
-    })
-}
-
 fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
@@ -7856,7 +7819,7 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
             crate::keydiff::compare(&ta, &tb, (pa, pb), &key, all, &CancelToken::new(), |f| {
                 let k = kind(f.status);
                 if as_json {
-                    listed.push(said_as_json(&f).to_string());
+                    listed.push(crate::json_findings::keydiff_finding_record(&f).to_string());
                 } else if shown[k] < named_limit() {
                     shown[k] += 1;
                     listed.push(said(&f));
@@ -7900,28 +7863,16 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
             for line in &listed {
                 writeln!(w, "{line}")?;
             }
-            let pairs = |a: u64, b: u64| serde_json::json!({"before": a, "after": b});
             writeln!(
                 w,
                 "{}",
-                serde_json::json!({
-                    "status": "total",
-                    "first": display_path(pa),
-                    "second": display_path(pb),
-                    "keyed_on": key,
-                    "records": pairs(stats.records_before, stats.records_after),
-                    "same": stats.same,
-                    "changed": stats.changed,
-                    "field_changes": stats.field_changes,
-                    "removed": stats.removed,
-                    "added": stats.added,
-                    "keys_repeated": pairs(stats.dup_before, stats.dup_after),
-                    "not_records": pairs(stats.unparsed_before, stats.unparsed_after),
-                    "without_key": pairs(stats.keyless_before, stats.keyless_after),
-                    "gained_nulls": stats.gained_nulls,
-                    "patched": patch.as_ref().map(|_| patched),
-                    "findings": stats.findings(),
-                })
+                crate::json_findings::keydiff_total_record(
+                    pa,
+                    pb,
+                    &key,
+                    &stats,
+                    patch.as_ref().map(|_| patched),
+                )
             )?;
             return Ok(());
         }
@@ -8860,17 +8811,7 @@ fn cmd_schema(args: &[String], out: &mut dyn Write) -> Res<i32> {
             let d = f.drift();
             found += d.findings();
             if as_json {
-                let rec = serde_json::json!({
-                    "file": display_path(path), "records": f.records, "fields": f.stats.len(),
-                    "skipped": f.skipped, "capped": f.capped,
-                    "missing": d.missing.iter().take(top).map(|(p, seen)| serde_json::json!({
-                        "path": p, "records": seen })).collect::<Vec<_>>(),
-                    "mixed": d.mixed.iter().take(top).map(|(p, t)| serde_json::json!({
-                        "path": p, "types": t })).collect::<Vec<_>>(),
-                    "clashes": d.clashes.iter().take(top).map(|(a, b, e)| serde_json::json!({
-                        "a": a, "b": b, "edits": e })).collect::<Vec<_>>(),
-                    "findings": d.findings(),
-                });
+                let rec = crate::json_findings::schema_record(path, &f, &d, top);
                 writeln!(w, "{rec}")?;
                 continue;
             }
@@ -8948,20 +8889,7 @@ fn cmd_shapediff(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let as_json = json();
     with_output(a.opt(&["-o", "--output"]), out, |w| {
         if as_json {
-            let rec = serde_json::json!({
-                "first": display_path(&pa), "second": display_path(&pb),
-                "records": {"first": before.records, "second": after.records},
-                "fields": {"first": before.stats.len(), "second": after.stats.len()},
-                "dropped": d.dropped.iter().take(top).map(|(p, (s, r))| serde_json::json!({
-                    "path": p, "seen": s, "records": r })).collect::<Vec<_>>(),
-                "added": d.added.iter().take(top).map(|(p, (s, r))| serde_json::json!({
-                    "path": p, "seen": s, "records": r })).collect::<Vec<_>>(),
-                "kinds": d.kinds.iter().take(top).map(|(p, x, y)| serde_json::json!({
-                    "path": p, "from": x, "to": y })).collect::<Vec<_>>(),
-                "optional": d.optional.iter().take(top).map(|(p, x, y)| serde_json::json!({
-                    "path": p, "from": [x.0, x.1], "to": [y.0, y.1] })).collect::<Vec<_>>(),
-                "findings": d.findings(),
-            });
+            let rec = crate::json_findings::shapediff_record(&pa, &pb, &before, &after, &d, top);
             writeln!(w, "{rec}")?;
             return Ok(());
         }

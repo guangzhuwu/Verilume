@@ -42,6 +42,8 @@ pub enum TaskOutcome {
     JsonFields(Box<(String, verilume::json_fields::Fields)>),
     /// The fields of another JSON file, to compare the fields window's reading against.
     ShapeAgainst(Box<(String, verilume::json_fields::Fields)>),
+    /// One run of the JSON findings window, or why it could not run.
+    JsonFindings(Box<Result<super::json_findings_window::Run, String>>),
     /// Where a patch's hunks go, to apply to the document.
     Patch(Box<super::extras::PatchDone>),
     /// A remote file or web address downloaded into a temporary copy, to open.
@@ -231,6 +233,10 @@ impl VerilumeApp {
             self.dupes.busy = false;
             self.dupes.task = None;
         }
+        if self.json_findings.task == Some(id) {
+            self.json_findings.busy = false;
+            self.json_findings.task = None;
+        }
         if self.ws_win.task == Some(id) {
             self.ws_win.busy = false;
             self.ws_win.task = None;
@@ -259,6 +265,7 @@ impl VerilumeApp {
             TaskOutcome::Groups(g) => self.csv.groups = Some(*g),
             TaskOutcome::JsonFields(f) => self.on_json_fields(*f),
             TaskOutcome::ShapeAgainst(f) => self.on_shape_against(*f),
+            TaskOutcome::JsonFindings(r) => self.on_json_findings_done(*r),
             TaskOutcome::Patch(p) => self.on_patch_done(*p),
             TaskOutcome::Remote(r) => self.open_remote_done(*r),
             TaskOutcome::Repair(r) => self.on_repair_done(*r),

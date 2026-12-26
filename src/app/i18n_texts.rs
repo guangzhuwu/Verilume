@@ -3050,4 +3050,22 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Search the files this manifest names.", "Искать в файлах, названных этим манифестом.", "Ushbu manifest ko'rsatgan fayllarda qidirish."],
     ["Changed: {changed}; missing: {missing}; unreadable: {unreadable}; binary: {binary}; too large: {large}.", "Изменено: {changed}; отсутствует: {missing}; нечитаемых: {unreadable}; двоичных: {binary}; слишком больших: {large}.", "O'zgargan: {changed}; yo'q: {missing}; o'qib bo'lmaydigan: {unreadable}; ikkilik: {binary}; juda katta: {large}."],
     ["First unreadable file: {why}", "Первый нечитаемый файл: {why}", "Birinchi o'qib bo'lmaydigan fayl: {why}"],
+
+    // View → JSON findings: parse, schema, shape and key findings in one list.
+    ["JSON findings…", "Находки JSON…", "JSON topilmalari…"],
+    ["JSON findings", "Находки JSON", "JSON topilmalari"],
+    ["No JSON file chosen.", "Файл JSON не выбран.", "JSON fayl tanlanmagan."],
+    ["Choose file…", "Выбрать файл…", "Fayl tanlash…"],
+    ["Filter findings", "Фильтр находок", "Topilmalarni filtrlash"],
+    ["{n} findings", "Находок: {n}", "{n} ta topilma"],
+    ["No findings.", "Находок нет.", "Topilmalar yo'q."],
+    ["Parse", "Разбор", "Tahlil"],
+    ["Shape", "Форма", "Shakl"],
+    ["Key", "Ключ", "Kalit"],
+    ["Export schema JSON…", "Экспорт JSON схемы…", "Sxema JSON eksporti…"],
+    ["Export shapediff JSON…", "Экспорт JSON различий формы…", "Shakl farqi JSON eksporti…"],
+    ["Export keydiff JSON…", "Экспорт JSON различий ключей…", "Kalit farqi JSON eksporti…"],
+    ["JSON findings written to {file}.", "Находки JSON записаны в {file}.", "JSON topilmalari {file} fayliga yozildi."],
+    ["Key fields are empty.", "Поля ключа пусты.", "Kalit maydonlari bo'sh."],
+    ["Checking JSON findings", "Проверка находок JSON", "JSON topilmalari tekshirilmoqda"],
 ];

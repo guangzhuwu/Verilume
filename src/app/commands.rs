@@ -197,6 +197,7 @@ pub enum Cmd {
     MarkdownSplit,
     LogFields,
     JsonFields,
+    JsonFindings,
     CheckRows,
     JsonlTable,
     Follow,
@@ -340,7 +341,7 @@ impl Cmd {
         Cmd::UnfoldAll,
     ];
 
-    pub const ALL: [Cmd; 195] = [
+    pub const ALL: [Cmd; 196] = [
         Cmd::New,
         Cmd::Open,
         Cmd::OpenHex,
@@ -482,6 +483,7 @@ impl Cmd {
         Cmd::MarkdownSplit,
         Cmd::LogFields,
         Cmd::JsonFields,
+        Cmd::JsonFindings,
         Cmd::CheckRows,
         Cmd::JsonlTable,
         Cmd::Follow,
@@ -733,6 +735,7 @@ impl Cmd {
             Cmd::MarkdownSplit => "Markdown preview beside the text",
             Cmd::LogFields => "Log fields",
             Cmd::JsonFields => "JSON fields…",
+            Cmd::JsonFindings => "JSON findings…",
             Cmd::CheckRows => "Check table rows…",
             Cmd::JsonlTable => "Open JSON Lines as table",
             Cmd::Follow => "Follow (tail) file changes",
@@ -1681,6 +1684,7 @@ impl VerilumeApp {
             Cmd::MarkdownSplit => self.toggle_md(true),
             Cmd::LogFields => self.fields.open = !self.fields.open,
             Cmd::JsonFields => self.start_json_fields(),
+            Cmd::JsonFindings => self.start_json_findings(),
             Cmd::CheckRows => self.check_rows(),
             Cmd::JsonlTable => self.open_jsonl_table(),
             Cmd::Follow => {
@@ -2525,6 +2529,7 @@ impl VerilumeApp {
                         Cmd::MarkdownPreview,
                         Cmd::MarkdownSplit,
                         Cmd::JsonFields,
+                        Cmd::JsonFindings,
                         Cmd::LogFields,
                         Cmd::JsonlTable,
                     ] {
