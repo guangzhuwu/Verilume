@@ -18,7 +18,8 @@
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
 //! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
 //! full-width commas, colons and semicolons outside strings (`，`, `：`, `；` written as
-//! ASCII), full-width and no-break spaces (`U+3000`, `U+00A0` written as ASCII spaces),
+//! ASCII), horizontal Unicode spaces (`U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+202F`,
+//! `U+205F`, `U+3000` written as ASCII spaces),
 //! unescaped double quotes
 //! inside double-quoted strings, unescaped apostrophes between letters inside single-quoted
 //! strings, and objects whose bare keys are identifiers, numbers or signed
@@ -607,14 +608,24 @@ fn bare_word_end(input: &[u8], start: usize) -> usize {
     end
 }
 
+fn unicode_space_len(input: &[u8], i: usize) -> Option<usize> {
+    let c = utf8_char(input, i)?;
+    match c {
+        '\u{00a0}' | '\u{1680}' | '\u{202f}' | '\u{205f}' | '\u{3000}' => Some(c.len_utf8()),
+        '\u{2000}'..='\u{200a}' => Some(c.len_utf8()),
+        _ => None,
+    }
+}
+
 fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
     loop {
         while j < line.len() {
-            match line[j] {
-                b' ' | b'\t' | b'\r' | b'\n' => j += 1,
-                0xE3 if line[j..].starts_with("\u{3000}".as_bytes()) => j += 3,
-                0xC2 if line[j..].starts_with("\u{00a0}".as_bytes()) => j += 2,
-                _ => break,
+            if matches!(line[j], b' ' | b'\t' | b'\r' | b'\n') {
+                j += 1;
+            } else if let Some(len) = unicode_space_len(line, j) {
+                j += len;
+            } else {
+                break;
             }
         }
         if line[j..].starts_with(b"/*") {
@@ -1418,6 +1429,12 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             i += len + 1;
             continue;
         }
+        if let Some(len) = unicode_space_len(line, i) {
+            out.push(b' ');
+            counts.unicode_space += 1;
+            i += len;
+            continue;
+        }
         match b {
             b'"' => {
                 out.push(b);
@@ -1651,18 +1668,6 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 out.push(b';');
                 counts.full_width += 1;
                 i += 3;
-            }
-            _ if line[i..].starts_with("\u{3000}".as_bytes())
-                || line[i..].starts_with("\u{00a0}".as_bytes()) =>
-            {
-                let len = if line[i..].starts_with("\u{3000}".as_bytes()) {
-                    3
-                } else {
-                    2
-                };
-                out.push(b' ');
-                counts.unicode_space += 1;
-                i += len;
             }
             _ if line[i..].starts_with("“".as_bytes()) || line[i..].starts_with("”".as_bytes()) =>
             {
@@ -3078,6 +3083,41 @@ mod tests {
                 "{ \"a\": 1, \"b\": 2}\n",
                 "[1, 2, 3]\n",
                 "{\"s\": \"keep\u{3000}\u{00a0}inside\"}\n",
+                "{\"a\": 1 }\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 1, 3, 0));
+        assert_eq!(r.fixes.unicode_space, 6);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("Unicode space 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (4, 4, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn other_horizontal_unicode_spaces_become_ascii_spaces() {
+        let input = concat!(
+            "{\u{2003}\"a\":\u{2009}1, \"b\":\u{202f}2}\n",
+            "[1,\u{205f}2,\u{1680}3]\n",
+            "{\"s\": \"keep\u{2003}\u{2009}\u{202f}inside\"}\n",
+            "{\"a\": 1,\u{2000}}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{ \"a\": 1, \"b\": 2}\n",
+                "[1, 2, 3]\n",
+                "{\"s\": \"keep\u{2003}\u{2009}\u{202f}inside\"}\n",
                 "{\"a\": 1 }\n",
             )
         );

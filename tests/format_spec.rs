@@ -1691,10 +1691,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let v = one_json(&out);
     assert_eq!(v["fixes"]["unquoted_key"], 1, "{out}");
     assert_eq!(v["fixes"]["unquoted_value"], 1, "{out}");
-    let wspace = put(d.path(), "wspace.jsonl", "{\u{3000}\"a\":\u{00a0}1}\n");
+    let wspace = put(
+        d.path(),
+        "wspace.jsonl",
+        "{\u{3000}\"a\":\u{00a0}1, \u{2009}\"b\":\u{202f}2}\n",
+    );
     let (code, out, err) = run(&["jsonl-fix", &wspace, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unicode_space"], 2, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unicode_space"], 4, "{out}");
     let wrapped = put(d.path(), "wrapped.jsonl", "\"{\\\"a\\\":1}\"\n");
     let (code, out, err) = run(&["jsonl-fix", &wrapped, "--unwrap", "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

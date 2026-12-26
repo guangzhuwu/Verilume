@@ -1118,8 +1118,8 @@ keyboard shortcuts.
   strings, Python-prefixed strings (`b`, `u`, `f`, `r`, `rb`/`br`, `fr`/`rf`; raw strings keep
   backslashes literal), backtick template strings (written as JSON strings), smart-quoted
   strings (`“…”` / `‘…’`), full-width commas, colons and semicolons outside strings
-  (`，`, `：`, `；` written as ASCII), full-width and no-break spaces (`U+3000`, `U+00A0`
-  written as ASCII spaces),
+  (`，`, `：`, `；` written as ASCII), horizontal Unicode spaces (`U+00A0`, `U+1680`,
+  `U+2000`–`U+200A`, `U+202F`, `U+205F`, `U+3000` written as ASCII spaces),
   unescaped double quotes inside double-quoted strings, unescaped apostrophes between letters
   inside single-quoted strings, objects whose bare keys are identifiers, numbers or
   signed numbers (letters from other scripts, hyphens, dots, `@` and `+` allowed), raw control

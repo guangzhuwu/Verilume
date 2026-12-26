@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **All horizontal Unicode spaces in JSON Lines become ASCII spaces**: `verilume-cli
+  jsonl-fix` and **Save fixed copy…** now also rewrite no-break, Ogham, en/em/thin/hair and
+  related spaces, narrow no-break, medium mathematical and ideographic spaces (`U+00A0`,
+  `U+1680`, `U+2000`–`U+200A`, `U+202F`, `U+205F`, `U+3000`) outside strings as ASCII
+  spaces, while spaces inside strings stay untouched. It reuses the `unicode_space` /
+  `Unicode space N` count, and USAGE.md, FEATURES.md, the READMEs, the module doc and the
+  embedded help describe the rule. Red: the new unit test failed with the extra spaces left
+  unchanged. Reverse mutation: disabling the shared Unicode-space helper failed the unit
+  test; restored and green. Green: full gates pass: lib 1273, bins 368, self-test 494
+  passed and 49 skipped.
 - **Full-width and no-break spaces in JSON Lines become ASCII spaces**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now rewrite `U+3000` (ideographic space)
   and `U+00A0` (no-break space) outside strings as ASCII spaces, so `{　"a":　1}` and
