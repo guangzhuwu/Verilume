@@ -485,8 +485,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         digit separators (1_000, 0xFF_FF, written without underscores),
         single-quoted strings, Python string prefixes (b, u, f and r, or rb/br and
         fr/rf; raw strings keep backslashes literal), backtick template strings
-        (written as JSON strings), smart-quoted strings, full-width commas, colons
-        and semicolons outside strings (，, ：, ； written as ASCII), horizontal
+        (written as JSON strings), smart-quoted strings, full-width commas, colons,
+        semicolons, braces, brackets and parentheses outside strings
+        (，, ：, ；, ｛, ｝, ［, ］, （, ） written as ASCII), horizontal
         Unicode spaces (U+00A0, U+1680, U+2000–U+200A, U+202F, U+205F and U+3000
         written as ASCII spaces),
         unescaped double quotes inside double-quoted strings, unescaped apostrophes

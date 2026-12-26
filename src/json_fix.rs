@@ -17,9 +17,10 @@
 //! without underscores), single-quoted, Python string prefixes (`b`, `u`, `f`, `r`, `rb`/`br`
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
 //! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
-//! full-width commas, colons and semicolons outside strings (`，`, `：`, `；` written as
-//! ASCII), horizontal Unicode spaces (`U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+202F`,
-//! `U+205F`, `U+3000` written as ASCII spaces),
+//! full-width commas, colons, semicolons, braces, brackets and parentheses outside strings
+//! (`，`, `：`, `；`, `｛`, `｝`, `［`, `］`, `（`, `）` written as ASCII), horizontal
+//! Unicode spaces (`U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+202F`, `U+205F`, `U+3000`
+//! written as ASCII spaces),
 //! unescaped double quotes
 //! inside double-quoted strings, unescaped apostrophes between letters inside single-quoted
 //! strings, and objects whose bare keys are identifiers, numbers or signed
@@ -667,7 +668,11 @@ fn push_comma(
     expect_key: &mut bool,
 ) {
     let j = skip_ws_and_comments(line, after);
-    if j < line.len() && matches!(line[j], b'}' | b']') {
+    if j < line.len()
+        && (matches!(line[j], b'}' | b']')
+            || line[j..].starts_with("｝".as_bytes())
+            || line[j..].starts_with("］".as_bytes()))
+    {
         if drop_output_comma(out) {
             counts.duplicate_comma += 1;
         }
@@ -754,6 +759,9 @@ fn quote_ends_string(line: &[u8], i: usize, stack: &[u8], expect_key: bool) -> b
     matches!(line[j], b',' | b'}' | b']' | b')')
         || line[j..].starts_with("，".as_bytes())
         || line[j..].starts_with("；".as_bytes())
+        || line[j..].starts_with("｝".as_bytes())
+        || line[j..].starts_with("］".as_bytes())
+        || line[j..].starts_with("）".as_bytes())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1666,6 +1674,48 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             }
             _ if line[i..].starts_with("；".as_bytes()) => {
                 out.push(b';');
+                counts.full_width += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with("｛".as_bytes()) => {
+                out.push(b'{');
+                stack.push(b'{');
+                expect_key = true;
+                counts.full_width += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with("｝".as_bytes()) => {
+                out.push(b'}');
+                stack.pop();
+                expect_key = false;
+                counts.full_width += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with("［".as_bytes()) => {
+                out.push(b'[');
+                stack.push(b'[');
+                expect_key = false;
+                counts.full_width += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with("］".as_bytes()) => {
+                out.push(b']');
+                stack.pop();
+                expect_key = false;
+                counts.full_width += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with("（".as_bytes()) => {
+                out.push(b'(');
+                stack.push(b'(');
+                expect_key = false;
+                counts.full_width += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with("）".as_bytes()) => {
+                out.push(b')');
+                stack.pop();
+                expect_key = false;
                 counts.full_width += 1;
                 i += 3;
             }
@@ -3064,6 +3114,50 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (6, 6, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn full_width_brackets_and_parens_outside_strings_become_ascii() {
+        let input = concat!(
+            "｛\"a\": 1｝\n",
+            "［1， 2］\n",
+            "（1, 2）\n",
+            "{\"p\": （3, 4）}\n",
+            "｛\"s\": \"（1，2）\"｝\n",
+            "｛\"a\": 1，｝\n",
+            "｛\"a\": \"x\"｝\n",
+            "｛\"n\": ［1， 2］｝\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1}\n",
+                "[1, 2]\n",
+                "[1, 2]\n",
+                "{\"p\": [3, 4]}\n",
+                "{\"s\": \"（1，2）\"}\n",
+                "{\"a\": 1}\n",
+                "{\"a\": \"x\"}\n",
+                "{\"n\": [1, 2]}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.full_width, 21);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert_eq!(r.fixes.python_literal, 2);
+        assert!(
+            r.fixes.detail().contains("full-width punctuation 21"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (8, 8, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

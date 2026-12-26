@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Full-width braces, brackets and parentheses in JSON Lines become ASCII**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now rewrite `｛`, `｝`, `［`, `］`, `（`
+  and `）` outside strings as ASCII `{`, `}`, `[`, `]`, `(` and `)`, so `｛"a": 1｝`,
+  `［1， 2］` and `（1, 2）` become valid JSON while the same characters inside strings
+  stay untouched; commas before full-width closers are seen as trailing or repeated. The
+  repair reuses the `full_width` / `full-width punctuation N` count, and USAGE.md,
+  FEATURES.md, the module doc and the embedded help describe the rule. Red: the new unit
+  test failed with the full-width forms left unchanged. Reverse mutation: disabling the
+  full-width brace arm failed the unit test; restored and green. Green: full gates pass:
+  lib 1274, bins 368, self-test 494 passed and 49 skipped.
 - **All horizontal Unicode spaces in JSON Lines become ASCII spaces**: `verilume-cli
   jsonl-fix` and **Save fixed copy…** now also rewrite no-break, Ogham, en/em/thin/hair and
   related spaces, narrow no-break, medium mathematical and ideographic spaces (`U+00A0`,

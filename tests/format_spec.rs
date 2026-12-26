@@ -1665,10 +1665,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let v = one_json(&out);
     assert_eq!(v["fixes"]["smart_quote"], 2, "{out}");
     assert_eq!(fs::read(&smart).unwrap(), "{“a”: “b”}\n".as_bytes());
-    let full = put(d.path(), "fullwidth.jsonl", "{\"a\"： 1， \"b\"： 2}\n");
+    let full = put(
+        d.path(),
+        "fullwidth.jsonl",
+        "｛\"a\"： 1， \"b\"： ［2， 3］｝\n",
+    );
     let (code, out, err) = run(&["jsonl-fix", &full, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["full_width"], 3, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["full_width"], 8, "{out}");
     let bomws = put(d.path(), "bomws.jsonl", "  \u{feff}{\"a\": 1}\n");
     let (code, out, err) = run(&["jsonl-fix", &bomws, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
