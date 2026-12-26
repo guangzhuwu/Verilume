@@ -972,6 +972,10 @@ pub static PT: &[(&str, &str)] = &[
     ),
     ("Valid chat records: {n} records", "Registros de chat válidos: {n} registros"),
     ("{n} chat problems", "{n} problemas de chat"),
+    (
+        "JSON Lines were checked as chat records.",
+        "JSON Lines foram verificados como registros de chat.",
+    ),
     ("Duplicates", "Duplicados"),
     ("Export eval JSON…", "Exportar JSON de avaliação…"),
     ("Save clean copy…", "Salvar cópia limpa…"),

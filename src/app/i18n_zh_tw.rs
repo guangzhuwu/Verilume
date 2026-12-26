@@ -967,6 +967,7 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ),
     ("Valid chat records: {n} records", "有效的聊天記錄：{n} 筆記錄"),
     ("{n} chat problems", "{n} 個聊天記錄問題"),
+    ("JSON Lines were checked as chat records.", "已按聊天記錄檢查 JSON Lines。"),
     ("Duplicates", "重複項"),
     ("Export eval JSON…", "匯出評測 JSON…"),
     ("Save clean copy…", "儲存清理副本…"),

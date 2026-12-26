@@ -167,6 +167,7 @@ impl Audited {
                 ledgers: Vec::new(),
                 schema: false,
                 shape: None,
+                chat: false,
             },
             named: None,
             error: Some(error),
@@ -240,6 +241,7 @@ impl VerilumeApp {
         let ledgers = self.ws_win.audit_ledgers.clone();
         let schema = self.ws_win.audit_schema;
         let shape = self.ws_win.audit_shape.clone();
+        let chat = self.ws_win.audit_chat;
         self.ws_win.error = None;
         // The answer on screen is about files this scope named. A new scope, or a list that has
         // since been replaced, makes those rows mean something else.
@@ -256,6 +258,7 @@ impl VerilumeApp {
             ledgers,
             schema,
             shape,
+            chat,
         };
         let id = self.spawn_task(label, move |progress: &Progress, cancel| {
             TaskOutcome::WorkspaceAudit(Box::new(read_audit(request, progress, cancel)))
@@ -318,6 +321,17 @@ impl VerilumeApp {
             return;
         }
         self.ws_win.audit_schema = on;
+        self.ws_win.audit = None;
+        self.ws_win.error = None;
+    }
+
+    /// Turns chat-record checking on or off for the next audit. A changed answer clears the audit
+    /// on screen, because those rows answered a different question.
+    pub(crate) fn set_audit_chat(&mut self, on: bool) {
+        if self.ws_win.busy || self.ws_win.audit_chat == on {
+            return;
+        }
+        self.ws_win.audit_chat = on;
         self.ws_win.audit = None;
         self.ws_win.error = None;
     }
@@ -537,6 +551,9 @@ impl VerilumeApp {
             if a.run.schema {
                 ui.weak(tr("JSON schema findings were counted."));
             }
+            if a.run.chat {
+                ui.weak(tr("JSON Lines were checked as chat records."));
+            }
             if let Some(shape) = &a.run.shape {
                 ui.weak(trf(
                     "Shape reference: {name}",
@@ -667,6 +684,7 @@ struct AuditRequest {
     ledgers: Vec<PathBuf>,
     schema: bool,
     shape: Option<PathBuf>,
+    chat: bool,
 }
 
 /// Opens the index and audits the files this scope covers, in a worker thread. A selection is
@@ -681,6 +699,7 @@ fn read_audit(request: AuditRequest, progress: &Progress, cancel: &CancelToken) 
         ledgers,
         schema,
         shape,
+        chat,
     } = request;
     // The reason the index failed is shown in the folder's own words, the way a failed read of the
     // manifest reports it everywhere else in this window.
@@ -740,6 +759,7 @@ fn read_audit(request: AuditRequest, progress: &Progress, cancel: &CancelToken) 
         max: AUDIT_MAX,
         schema,
         shape: shape_reference.as_ref(),
+        chat,
         ..AuditOpts::new(cancel)
     };
     // The bar covers the reading rather than the walk, because a manifest header does not say how
@@ -824,6 +844,7 @@ pub(crate) fn audit_json(run: &AuditRun, scope: AuditScope, named: Option<u64>) 
             .collect::<Vec<String>>(),
         "schema": run.schema,
         "shape": run.shape.as_ref().map(|p| display_path(p)),
+        "chat": run.chat,
         "ok": c.ok,
         "findings": c.findings,
         "changed": c.changed,
@@ -857,6 +878,9 @@ pub(crate) fn audit_markdown(run: &AuditRun, scope: AuditScope, named: Option<u6
     let _ = writeln!(out, "root: {}", display_path(&run.root));
     if run.schema {
         let _ = writeln!(out, "JSON schema findings were counted");
+    }
+    if run.chat {
+        let _ = writeln!(out, "JSON Lines checked as chat records");
     }
     if let Some(shape) = &run.shape {
         let _ = writeln!(out, "JSON shape reference: {}", display_path(shape));

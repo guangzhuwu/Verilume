@@ -75,7 +75,7 @@ verilume-cli workspace diff A B | INDEX [--limit N] [--json]   compare two manif
 verilume-cli workspace search INDEX PATTERN [-i] [-w] [-E] [--names LIST] [--except LIST] [--jobs N] [--limit N] [--max-file SIZE] [--json]
                                                                 search the manifest's files in parallel, in manifest order
 verilume-cli workspace stats INDEX [--json]                     files, bytes and the extension breakdown of a manifest
-verilume-cli workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF]
+verilume-cli workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat]
                                 [--limit N] [--max N] [--jobs N] [--quiet] [--json]
                                                                 open every file the manifest names and say which cannot be trusted
 verilume-cli saved / filter --saved NAME [--settings FILE]     searches saved in the app
@@ -249,7 +249,7 @@ A path with no file there is `missing` when entries are checked one by one and `
 comparison no longer names it. Neither form opens a file, so nothing is counted as binary. `--limit` caps the
 rows printed (1,000) while the counts still cover the comparison, and `truncated` says rows were left out.
 `workspace stats INDEX` reports files, bytes and the extension breakdown.
-`workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--limit N] [--max N]
+`workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat] [--limit N] [--max N]
 [--jobs N] [--quiet] [--json]`
 opens every file the manifest names and says what is wrong in it, one row per file: `findings` (a
 CSV record with the wrong field count, an unclosed quote, a JSON line that does not parse),
@@ -266,8 +266,11 @@ so the audit reports drift, missing records and an undone file without repairing
 records, fields holding more than one kind of value, and close names that read as each other
 misspelled. `--shape REF` compares each JSON or JSON Lines file's shape with the JSON records of
 the reference file, naming fields dropped, added, changed in kind and held by every record on only
-one side; a reference with no JSON records is refused. Both are opt-in and write nothing, and
-`--json` carries `schema` and `shape`. The audit shares one per-file
+one side; a reference with no JSON records is refused. `--chat` checks each JSON Lines record as a
+chat conversation instead of only as JSON: message roles and content, tool calls, ShareGPT
+`conversations` or the legacy `prompt`/`completion` pair, while JSON documents keep the document
+check. All three are opt-in and write nothing, and `--json` carries `schema`, `shape` and `chat`.
+The audit shares one per-file
 measuring with `search`, so the two cannot disagree about a changed or a binary file. `--max` caps
 files opened (1,000,000), `--jobs` workers (default available CPUs at most 16), `--limit` rows shown
 to a person (1,000) while the counts still cover every file; `--json` emits every row and `--quiet`
@@ -277,7 +280,8 @@ repair ledgers…**; the chosen ledgers show as `Checked against ledgers:` above
 exported JSON carries `ledgers` while the Markdown report names them in its notices. **JSON schema
 findings** and **Use shape reference…** with **Clear** choose the same schema and shape checks in
 the window, show the shape reference above the rows, and carry `schema` and `shape` in the exported
-JSON while the Markdown report names them.
+JSON while the Markdown report names them. **Chat records** chooses the chat check for JSON Lines,
+carries `chat` in the exported JSON and names it in the Markdown report.
 `ask` uses the provider set up in the app (or `--provider ID --model M --url URL`, the key from
 the provider's environment variable such as `ANTHROPIC_API_KEY`, or the keychain; `--workspace ID`
 or `ANTHROPIC_WORKSPACE_ID` for an Anthropic organization key not scoped to a workspace). The

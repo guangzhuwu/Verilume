@@ -17057,6 +17057,174 @@ r-2
             }),
         );
         s(
+            "workspace audit: chat records check conversations without writing",
+            Box::new(|app, c| {
+                use crate::app::workspace_audit::{
+                    audit_json, audit_line, audit_markdown, audit_report, AuditScope,
+                };
+                use verilume::file::display_path;
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+
+                let root = c.file("wsaudit-chat");
+                let index = c.file("wsaudit-chat-index.jsonl");
+                let good_text = concat!(
+                    "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"},",
+                    "{\"role\":\"assistant\",\"content\":\"hello\"}]}\n"
+                );
+                let doc_text = "{\"a\":1}\n";
+                let late = c.waited() > Duration::from_secs(40);
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                    app.ws_win.audit = None;
+                    app.ws_win.audit_chat = false;
+                    app.ws_win.audit_schema = false;
+                    app.ws_win.audit_shape = None;
+                    app.ws_win.busy = false;
+                    app.ws_win.task = None;
+                    app.ws_win.sel.clear();
+                    app.ws_win.rows.clear();
+                    app.ws_win.open = false;
+                    app.ws_win.loaded = false;
+                    app.ws_win.error = None;
+                    app.ws_win.manifest.clear();
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("good.jsonl"), good_text)?;
+                            std::fs::write(root.join("bad.jsonl"), "{\"a\":1}\n")?;
+                            std::fs::write(root.join("doc.json"), doc_text)
+                        })();
+                        if let Err(e) = made {
+                            quit(app);
+                            return Step::Fail(format!("fixture: {e}"));
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        app.ws_win.manifest = display_path(&index);
+                        app.set_audit_chat(true);
+                        app.workspace_audit(AuditScope::Everything);
+                        c.mark_now();
+                        c.mark = 1;
+                        c.waiting("the chat audit to answer")
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the chat audit did not answer".into())
+                            } else {
+                                c.waiting("the chat audit to answer")
+                            };
+                        }
+                        if app.ws_win.audit.is_none() {
+                            quit(app);
+                            return Step::Fail("the chat audit came back with no answer".into());
+                        }
+                        let (ok, said) = {
+                            let Some(a) = app.ws_win.audit.as_ref() else {
+                                unreachable!("checked above");
+                            };
+                            let get =
+                                |name: &str| a.run.rows.iter().find(|r| r.path == name).cloned();
+                            let good = get("good.jsonl");
+                            let bad = get("bad.jsonl");
+                            let doc = get("doc.json");
+                            let good_ok = good.as_ref().is_some_and(|r| {
+                                r.status == verilume::workspace::AuditStatus::Ok
+                                    && r.findings == 0
+                                    && r.details.is_empty()
+                            });
+                            let bad_ok = bad.as_ref().is_some_and(|r| {
+                                r.status == verilume::workspace::AuditStatus::Findings
+                                    && r.findings == 1
+                                    && r.first_line == Some(1)
+                                    && r.details.iter().any(|d| d.contains("no messages"))
+                            });
+                            let doc_ok = doc.as_ref().is_some_and(|r| {
+                                r.status == verilume::workspace::AuditStatus::Ok && r.findings == 0
+                            });
+                            let kept = a.run.chat && !a.run.schema && a.run.shape.is_none();
+                            let lines = bad.as_ref().map(audit_line).unwrap_or_default();
+                            let line_ok = lines.contains("findings")
+                                && lines.contains("bad.jsonl")
+                                && lines.contains("no messages");
+                            let json = audit_json(&a.run, a.scope, a.named);
+                            let md = audit_markdown(&a.run, a.scope, a.named);
+                            let report = audit_report(&a.run, a.scope, a.named);
+                            let reports_ok = json.contains("\"chat\":true")
+                                && json.contains("no messages")
+                                && md.contains("JSON Lines checked as chat records")
+                                && report
+                                    .notices
+                                    .iter()
+                                    .any(|n| n == "JSON Lines checked as chat records");
+                            let unchanged = std::fs::read_to_string(root.join("good.jsonl"))
+                                .is_ok_and(|t| t == good_text)
+                                && std::fs::read_to_string(root.join("bad.jsonl"))
+                                    .is_ok_and(|t| t == "{\"a\":1}\n")
+                                && std::fs::read_to_string(root.join("doc.json"))
+                                    .is_ok_and(|t| t == doc_text);
+                            let counts_ok = a.run.counts.ok == 2 && a.run.counts.findings == 1;
+                            let cancel = CancelToken::new();
+                            let agrees = verilume::workspace::audit_disk(
+                                &index,
+                                &verilume::workspace::AuditOpts {
+                                    chat: true,
+                                    ..verilume::workspace::AuditOpts::new(&cancel)
+                                },
+                            )
+                            .is_ok_and(|r| {
+                                r.counts == a.run.counts
+                                    && r.rows == a.run.rows
+                                    && r.chat == a.run.chat
+                            });
+                            (
+                                good_ok
+                                    && bad_ok
+                                    && doc_ok
+                                    && kept
+                                    && line_ok
+                                    && reports_ok
+                                    && unchanged
+                                    && counts_ok
+                                    && agrees,
+                                format!(
+                                    "good {good_ok}, bad {bad_ok}, doc {doc_ok}, kept {kept}, \
+                                     line {line_ok}, reports {reports_ok}, unchanged {unchanged}, \
+                                     counts {counts_ok}, agrees {agrees}"
+                                ),
+                            )
+                        };
+                        let cleared = {
+                            app.set_audit_chat(false);
+                            app.ws_win.audit.is_none()
+                                && !app.ws_win.audit_chat
+                                && app.ws_win.error.is_none()
+                        };
+                        quit(app);
+                        check(cleared && ok, format!("{said}; cleared {cleared}"))
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
             "export audit report: markdown and json land where chosen",
             Box::new(|app, c| {
                 use crate::app::workspace_audit::AuditScope;

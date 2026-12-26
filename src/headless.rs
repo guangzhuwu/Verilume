@@ -312,7 +312,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Exit code 0 when something matched, 1 when nothing did, 2 for an error.
   workspace stats INDEX [--json]
         Files, bytes and the extension breakdown of a workspace manifest.
-  workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF]
+  workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat]
           [--limit N] [--max N] [--jobs N] [--quiet] [--json] [--report OUT]
         Opens every file the manifest names and says what is wrong in it, one row per file:
         findings (a CSV record with the wrong field count, an unclosed quote, a JSON line that
@@ -327,7 +327,10 @@ COMMAND --help (or -h) prints only that command's part of this help;
         records, fields with more than one kind of value, and close names that read as each other
         misspelled. --shape REF also compares each JSON file's shape with the JSON records of REF,
         naming fields lost or added, kinds that moved and fields no longer held by every record.
-        Neither option writes anything. --max caps files opened (1,000,000), --jobs workers (CPUs,
+        --chat reads each JSON Lines record as a chat conversation, checking message roles,
+        content, tool calls and prompt/completion shapes; JSON documents keep the document check.
+        None of these options writes anything. --max caps files opened (1,000,000),
+        --jobs workers (CPUs,
         at most 16), --limit rows shown to a person (1000; --json emits every row and --quiet
         none). The counts cover every file; only the printed rows stop at --limit. --report OUT
         also saves the run as a Markdown and JSON report pair beside each other, the same two
@@ -345,7 +348,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
     workspace refresh and diff give one record with the counts and a rows array of
     {path, status, from, to}, where from and to are {size, mtime, mtime_ns};
     workspace audit gives one record with the status counts, the ledgers it checked, whether
-    schema findings were counted, the shape reference and a rows array of
+    schema findings were counted, whether JSON Lines were read as chat records, the shape
+    reference and a rows array of
     {path, status, findings, details, ledger?, error?, size?, mtime_ns?};
     errors as {\"error\": …}.
   -- ends the options: a pattern after it may start with a dash.
@@ -4763,7 +4767,7 @@ fn audit_counts(c: &crate::workspace::AuditCounts) -> String {
 fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--quiet", "--schema"],
+        &["--quiet", "--schema", "--chat"],
         &[
             "--limit", "--max", "--jobs", "--report", "--ledger", "--shape",
         ],
@@ -4825,6 +4829,7 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
     // A quiet run keeps its silence out of the machine form: `--json` already lists every row.
     let quiet = a.flag(&["--quiet"]) && !json();
     let schema = a.flag(&["--schema"]);
+    let chat = a.flag(&["--chat"]);
     let cancel = CancelToken::new();
     let shape_reference = match &shape_at {
         Some(path) => Some(
@@ -4842,6 +4847,7 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
         max_file: None,
         schema,
         shape: shape_reference.as_ref(),
+        chat,
     };
     let run = if ledgers.is_empty() {
         crate::workspace::audit_disk(Path::new(index), &opts)
@@ -4870,6 +4876,7 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
             "ledgers": run.ledgers.iter().map(|p| display_path(p)).collect::<Vec<_>>(),
             "schema": run.schema,
             "shape": run.shape.as_ref().map(|p| display_path(p)),
+            "chat": run.chat,
             "rows": run.rows,
         });
         writeln!(out, "{rec}")?;
@@ -4877,6 +4884,9 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
         writeln!(out, "workspace audit {index}: {}", audit_counts(c))?;
         if run.schema {
             writeln!(out, "JSON schema findings were counted")?;
+        }
+        if run.chat {
+            writeln!(out, "JSON Lines checked as chat records")?;
         }
         if let Some(shape) = &run.shape {
             writeln!(out, "checked against JSON shape: {}", display_path(shape))?;
@@ -19873,6 +19883,47 @@ x,-9
         assert_eq!(code, 1);
         assert_eq!(reports(&out).len(), 1, "{out}");
         assert!(err.contains("more to report"), "{err}");
+    }
+
+    /// `--chat` turns JSON Lines auditing into a conversation check while leaving JSON documents
+    /// to the document checker: the flag is carried in JSON, announced in text, and changes exit
+    /// status for a syntactically valid file that holds no dialogue.
+    #[test]
+    fn workspace_audit_chat_reads_json_lines_as_conversations() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("corpus");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("good.jsonl"), b"{\"a\":1}\n").unwrap();
+        std::fs::write(root.join("doc.json"), b"{\"a\":1}\n").unwrap();
+        let index = d.path().join("corpus.jsonl");
+        let (root_s, index_s) = (root.to_str().unwrap(), index.to_str().unwrap());
+        assert_eq!(
+            run_args(&["workspace", "index", root_s, "--out", index_s]).0,
+            0
+        );
+        // Without the flag a well-formed JSON object line is clean.
+        let (code, out, _) = run_args(&["workspace", "audit", index_s]);
+        assert_eq!(code, 0, "{out}");
+        let rec = json_of(&["workspace", "audit", index_s, "--json"]);
+        assert_eq!(rec["chat"], false);
+        // With it the same line is a finding, the document is untouched, and the JSON says why.
+        let (code, out, _) = run_args(&["workspace", "audit", index_s, "--chat"]);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("JSON Lines checked as chat records"), "{out}");
+        assert!(out.contains("good.jsonl"), "{out}");
+        assert!(!out.contains("doc.json"), "{out}");
+        let rec = json_of(&["workspace", "audit", index_s, "--chat", "--json"]);
+        assert_eq!(rec["chat"], true);
+        let rows = rec["rows"].as_array().unwrap();
+        let get = |name: &str| {
+            rows.iter()
+                .find(|r| r["path"] == name)
+                .unwrap_or_else(|| panic!("no row for {name}: {rec}"))
+        };
+        assert_eq!(get("good.jsonl")["status"], "findings");
+        assert_eq!(get("doc.json")["status"], "ok");
+        let details = get("good.jsonl")["details"].to_string();
+        assert!(details.contains("no messages"), "{details}");
     }
 
     /// The JSON shape is a contract: a script counts statuses out of it, so the top-level keys are

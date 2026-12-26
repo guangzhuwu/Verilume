@@ -1206,6 +1206,11 @@ pub static TEXTS: &[[&str; 3]] = &[
         "Chat yozuvlari to'g'ri: {n} ta yozuv",
     ],
     ["{n} chat problems", "Проблем чата: {n}", "{n} ta chat muammosi"],
+    [
+        "JSON Lines were checked as chat records.",
+        "JSON Lines проверены как записи чата.",
+        "JSON Lines chat yozuvlari sifatida tekshirildi.",
+    ],
     ["Duplicates", "Дубликаты", "Dublikatlar"],
     ["Export eval JSON…", "Экспорт JSON оценки…", "Eval JSON ni eksport qilish…"],
     ["Save clean copy…", "Сохранить очищенную копию…", "Tozalangan nusxani saqlash…"],

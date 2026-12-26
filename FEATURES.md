@@ -739,9 +739,9 @@ keyboard shortcuts.
   records, and reports missing, binary, unreadable, over-limit and changed-since-index files on stderr;
   exit code 0 means a match, 1 no match, 2 an error. `verilume-cli workspace stats INDEX [--json]`
   reports file count, bytes and the extension breakdown.
-  `verilume-cli workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--limit N]
-  [--max N] [--jobs N] [--quiet] [--json]` opens every file the manifest names and prints one row
-  per file
+  `verilume-cli workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--chat]
+  [--limit N] [--max N] [--jobs N] [--quiet] [--json]` opens every file the manifest names and
+  prints one row per file
   saying what is wrong in it (`findings`, `changed`, `missing`, `unreadable`, `skipped` and
   `skipped_binary`), with the details kept as short descriptions and each finding row naming the
   line its first complaint sits on as `first_line` and in the exported report; the counts cover
@@ -752,8 +752,10 @@ keyboard shortcuts.
   `--schema` and `--shape REF` are opt-in read-only checks for JSON and JSON Lines files: schema
   drift names fields missing from some records, fields holding more than one kind of value and
   close names that read as each other misspelled; a shape reference names fields only in the
-  reference, only in the file, changed in kind or held by every record on one side only. `--json`
-  adds `schema` and `shape`, and a reference with no JSON records is refused. It
+  reference, only in the file, changed in kind or held by every record on one side only. `--chat`
+  checks each JSON Lines record as a chat conversation (roles and content, tool calls, ShareGPT
+  `conversations`, legacy `prompt`/`completion`) while JSON documents keep the document checker.
+  `--json` adds `schema`, `shape` and `chat`, and a reference with no JSON records is refused. It
   shares one per-file measuring with `search`,
   so a search and an audit
   cannot disagree about a changed or a binary file, and only the extensions with a checker (csv, tsv, psv,

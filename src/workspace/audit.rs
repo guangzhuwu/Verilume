@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::chat_check;
 use crate::csv;
 use crate::csv_check;
 use crate::encoding;
@@ -239,6 +240,8 @@ pub struct AuditOpts<'a> {
     pub schema: bool,
     /// Also compare the shape of each JSON file against this reference corpus.
     pub shape: Option<&'a ShapeReference>,
+    /// Read each JSON Lines record as a chat conversation instead of as arbitrary JSON.
+    pub chat: bool,
 }
 
 impl<'a> AuditOpts<'a> {
@@ -254,6 +257,7 @@ impl<'a> AuditOpts<'a> {
             max_file: None,
             schema: false,
             shape: None,
+            chat: false,
         }
     }
 }
@@ -278,6 +282,8 @@ pub struct AuditRun {
     pub schema: bool,
     /// The corpus JSON shapes were compared against, when one was given.
     pub shape: Option<PathBuf>,
+    /// Whether JSON Lines were read as chat conversations.
+    pub chat: bool,
 }
 
 /// The extensions an audit has a checker for. A file outside this list is reported against the
@@ -303,6 +309,9 @@ pub fn audit_report(run: &AuditRun, scope: &str, named: Option<u64>) -> SharedRe
             "JSON shapes checked against: {}",
             display_path(shape)
         ));
+    }
+    if run.chat {
+        report.notice("JSON Lines checked as chat records".to_string());
     }
     if !run.ledgers.is_empty() {
         let names = run
@@ -566,6 +575,7 @@ fn audit_entries_with(
                 ledgers: ledger_paths,
                 schema: opts.schema,
                 shape: shape_path,
+                chat: opts.chat,
             };
         };
         counts.add(row.status);
@@ -581,6 +591,7 @@ fn audit_entries_with(
         ledgers: ledger_paths,
         schema: opts.schema,
         shape: shape_path,
+        chat: opts.chat,
     }
 }
 
@@ -950,7 +961,20 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
     let mut tally: BTreeMap<String, u64> = BTreeMap::new();
     let mut found = 0u64;
     let mut first_at: Option<u64> = None;
-    let checked = if lines {
+    let as_chat = lines && opts.chat;
+    let capped = if as_chat {
+        let mut note = |p: &chat_check::ChatProblem| {
+            found += 1;
+            if first_at.is_none() {
+                first_at = Some(p.at);
+            }
+            *tally.entry(p.message.clone()).or_insert(0) += 1;
+        };
+        match chat_check::check_lines(text, opts.cancel, None, &mut note)? {
+            Some(checked) => checked.capped,
+            None => return Ok(None),
+        }
+    } else if lines {
         // A lines check names each problem as it goes, so every one of them is counted even where
         // the checker itself stops keeping the list.
         let mut note = |p: &json_check::JsonProblem| {
@@ -961,7 +985,7 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
             *tally.entry(p.message.clone()).or_insert(0) += 1;
         };
         match json_check::check_lines(text, opts.cancel, None, &mut note)? {
-            Some(checked) => checked,
+            Some(checked) => checked.capped,
             None => return Ok(None),
         }
     } else {
@@ -976,7 +1000,7 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
             found += 1;
             *tally.entry(p.message.clone()).or_insert(0) += 1;
         }
-        checked
+        checked.capped
     };
     let mut ranked: Vec<(u64, &String)> = tally.iter().map(|(m, n)| (*n, m)).collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
@@ -1020,11 +1044,13 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
     let max = opts.limit.max(1);
     let over = details.len() > max;
     details.truncate(max);
-    if checked.capped {
-        details.push(format!(
-            "the first {} problems only",
+    if capped {
+        let cap = if as_chat {
+            chat_check::PROBLEMS_MAX
+        } else {
             json_check::PROBLEMS_MAX
-        ));
+        };
+        details.push(format!("the first {cap} problems only"));
     }
     Ok(Some(Report {
         findings: found + extra_findings,
@@ -1120,6 +1146,7 @@ mod tests {
             max_file: None,
             schema: false,
             shape: None,
+            chat: false,
         }
     }
 
@@ -1361,6 +1388,78 @@ mod tests {
         assert_eq!(psv.status, AuditStatus::Findings, "{:?}", psv.details);
         assert!(psv.details.iter().any(|d| d.contains("field count")));
         assert!(checked_formats().contains(&"psv"));
+    }
+
+    /// `--chat` asks the JSON Lines checker to read each record as a conversation: a record that
+    /// parses as JSON but holds no dialogue is a finding, an unknown role is a finding, a valid
+    /// conversation passes, and a JSON document is left to the document checker.
+    #[test]
+    fn chat_option_checks_json_lines_as_conversations() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        put(
+            &folder,
+            "good.jsonl",
+            b"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"},\
+              {\"role\":\"assistant\",\"content\":\"hello\"}]}\n",
+        );
+        put(
+            &folder,
+            "bad.jsonl",
+            b"{\"a\":1}\n{\"messages\":[{\"role\":\"wizard\",\"content\":\"x\"},\
+              {\"role\":\"user\",\"content\":\"q\"},\
+              {\"role\":\"assistant\",\"content\":\"a\"}]}\n",
+        );
+        put(
+            &folder,
+            "broken.jsonl",
+            b"{\"messages\":[{\"role\":\"user\",\"content\":\"q\"},\
+              {\"role\":\"assistant\",\"content\":\"a\"}]}\n{\"a\":1}\n",
+        );
+        put(&folder, "doc.json", b"{\"a\":1}\n");
+        index(&folder, &at);
+
+        let cancel = CancelToken::new();
+        let plain = audit_disk(&at, &opts(&cancel, 100)).unwrap();
+        assert!(!plain.chat);
+        assert_eq!(row(&plain, "bad.jsonl").status, AuditStatus::Ok);
+
+        let chat = audit_disk(
+            &at,
+            &AuditOpts {
+                chat: true,
+                ..opts(&cancel, 100)
+            },
+        )
+        .unwrap();
+        assert!(chat.chat);
+        assert!(audit_report(&chat, "workspace", None)
+            .notices
+            .iter()
+            .any(|n| n == "JSON Lines checked as chat records"));
+        assert_eq!(row(&chat, "good.jsonl").status, AuditStatus::Ok);
+        assert_eq!(row(&chat, "doc.json").status, AuditStatus::Ok);
+
+        let bad = row(&chat, "bad.jsonl");
+        assert_eq!(bad.status, AuditStatus::Findings, "{:?}", bad.details);
+        assert_eq!(bad.findings, 2, "{:?}", bad.details);
+        assert_eq!(bad.first_line, Some(1));
+        assert!(
+            bad.details.iter().any(|d| d.contains("no messages")),
+            "{:?}",
+            bad.details
+        );
+        assert!(
+            bad.details.iter().any(|d| d.contains("unknown role")),
+            "{:?}",
+            bad.details
+        );
+
+        let broken = row(&chat, "broken.jsonl");
+        assert_eq!(broken.status, AuditStatus::Findings, "{:?}", broken.details);
+        assert_eq!(broken.findings, 1, "{:?}", broken.details);
+        assert_eq!(broken.first_line, Some(2));
     }
 
     /// A finding keeps the line it sits on, because a window that opens a file at its top for a

@@ -137,6 +137,8 @@ pub(crate) struct WorkspaceUi {
     pub audit_schema: bool,
     /// A JSON corpus the next audit compares each JSON file's shape against.
     pub audit_shape: Option<PathBuf>,
+    /// Whether the next audit reads JSON Lines as chat conversations.
+    pub audit_chat: bool,
     /// Row filters. Empty fields mean the filter does not narrow that dimension; hidden rows stay
     /// in `sel`, so a filter never silently changes what a plan would act on.
     pub filter_path: String,
@@ -558,6 +560,7 @@ impl VerilumeApp {
         let mut pick_ledgers = false;
         let mut clear_ledgers = false;
         let mut schema_toggle: Option<bool> = None;
+        let mut chat_toggle: Option<bool> = None;
         let mut pick_shape = false;
         let mut clear_shape = false;
         let mut clear_filter = false;
@@ -782,6 +785,17 @@ impl VerilumeApp {
                         .changed()
                     {
                         schema_toggle = Some(on);
+                    }
+                    let mut chat_on = self.ws_win.audit_chat;
+                    if ui
+                        .add_enabled(idle, egui::Checkbox::new(&mut chat_on, tr("Chat records")))
+                        .on_hover_text(tr(
+                            "Check each JSON Lines record as chat messages: roles, content, tool \
+                             calls and prompt/completion.",
+                        ))
+                        .changed()
+                    {
+                        chat_toggle = Some(chat_on);
                     }
                     if ui
                         .add_enabled(idle, egui::Button::new(tr("Use shape reference…")))
@@ -1008,6 +1022,9 @@ impl VerilumeApp {
         }
         if let Some(on) = schema_toggle {
             self.set_audit_schema(on);
+        }
+        if let Some(on) = chat_toggle {
+            self.set_audit_chat(on);
         }
         if pick_shape {
             self.pick_audit_shape();

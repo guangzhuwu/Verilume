@@ -967,6 +967,7 @@ pub static ZH: &[(&str, &str)] = &[
     ),
     ("Valid chat records: {n} records", "有效的聊天记录：{n} 条记录"),
     ("{n} chat problems", "{n} 个聊天记录问题"),
+    ("JSON Lines were checked as chat records.", "已按聊天记录检查 JSON Lines。"),
     ("Duplicates", "重复项"),
     ("Export eval JSON…", "导出评测 JSON…"),
     ("Save clean copy…", "保存清理副本…"),

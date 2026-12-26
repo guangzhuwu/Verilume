@@ -973,6 +973,10 @@ pub static TR: &[(&str, &str)] = &[
     ),
     ("Valid chat records: {n} records", "Geçerli sohbet kayıtları: {n} kayıt"),
     ("{n} chat problems", "{n} sohbet sorunu"),
+    (
+        "JSON Lines were checked as chat records.",
+        "JSON Lines sohbet kayıtları olarak denetlendi.",
+    ),
     ("Duplicates", "Yinelenenler"),
     ("Export eval JSON…", "Değerlendirme JSON'unu dışa aktar…"),
     ("Save clean copy…", "Temiz kopyayı kaydet…"),

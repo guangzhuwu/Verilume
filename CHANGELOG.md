@@ -38,6 +38,8 @@ Current release notes and downloads live in
   name and arguments, `tool_call_id` on tool messages, ShareGPT `conversations`, and the legacy
   `prompt`/`completion` pair; a record missing both sides of the dialogue, carrying an unknown
   role or malformed content, is named with its line and offset and jumps there from the window.
+  `workspace audit --chat` and the workspace window's **Chat records** box run the same check
+  across a manifest or selection, with `chat` in the JSON output and report notices.
 - **A gate on the public materials**: `scripts/check_public_materials.py` scans README.md,
   README.zh.md, FEATURES.md, USAGE.md, CHANGELOG.md, FORMATS.md, CONTRIBUTING.md, SECURITY.md,
   BENCHMARKS.md, PLAN.md, prompt.md, the site builders and pages under `docs/`, and the GitHub
