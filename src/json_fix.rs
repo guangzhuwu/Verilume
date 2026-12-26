@@ -1,4 +1,5 @@
-//! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `/* ... */`),
+//! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `#` to the end
+//! of the line and `/* ... */`),
 //! trailing commas, trailing semicolons after a line's JSON value, missing commas between object
 //! members or array elements and missing colons
 //! after object keys, bare word values
@@ -1365,6 +1366,13 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.comment += 1;
                 i = n;
             }
+            _ if line[i] == b'#' => {
+                while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
+                    out.pop();
+                }
+                counts.comment += 1;
+                i = n;
+            }
             _ if line[i..].starts_with(b"/*") => {
                 if let Some(rel) = line[i + 2..].windows(2).position(|w| w == b"*/") {
                     counts.comment += 1;
@@ -2390,6 +2398,46 @@ mod tests {
         let (out, r) = run(b"{\"a\":1}\r\n// gone\r\n{\"b\":2}\r\n");
         assert_eq!(out, b"{\"a\":1}\r\n{\"b\":2}\r\n");
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 2, 1, 0));
+    }
+
+    #[test]
+    fn hash_comments_are_stripped_and_comment_only_lines_are_removed() {
+        let input = concat!(
+            "{\"a\": 1} # trailing note\n",
+            "# banner\n",
+            "   # indented\n",
+            "{\"b\": 2,} # after comma\n",
+            "{\"s\": \"keep # this\"}\n",
+            "{\"c\": 3}#tight\n",
+            "{\"d\": 4} #\n",
+            "{\"frag\": \"http://example.com/#part\"}\n",
+            "{'a': '#1'}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1}\n",
+                "{\"b\": 2}\n",
+                "{\"s\": \"keep # this\"}\n",
+                "{\"c\": 3}\n",
+                "{\"d\": 4}\n",
+                "{\"frag\": \"http://example.com/#part\"}\n",
+                "{\"a\": \"#1\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (9, 2, 7, 0));
+        assert_eq!(r.fixes.comment, 6);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert_eq!(r.fixes.single_quote, 2);
+        assert!(
+            r.fixes.detail().contains("comment 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
     }
 
     #[test]

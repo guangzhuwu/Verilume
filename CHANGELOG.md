@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Hash comments in JSON Lines are stripped**: `verilume-cli jsonl-fix` and **Save fixed copy…**
+  now strip `#` to the end of the line outside strings, trim spaces before it, and drop a line
+  that held only a comment; `#` inside valid or single-quoted strings stays part of the text.
+  The repair uses the same `comment` / `comment N` count, and USAGE.md, FEATURES.md, the
+  module doc and the embedded help describe the rule. Red: the new unit test failed with hash
+  comments left in place. Reverse mutation: removing the `#` branch failed the unit test;
+  restored and green. Green: full gates pass: lib 1261, bins 368, self-test 494 passed and 49
+  skipped.
 - **Python tuple literals in JSON Lines become arrays**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now rewrite `()` and `(1, 2)` as `[]` and `[1, 2]`, `(1,)` as `[1]`,
   and unwrap grouping `(1)` to `1`, nests included; missing commas or unclosed tuples stay

@@ -467,7 +467,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
           [--in-place [--bak] [--force] | --dry-run] [--json] [--unwrap]
           [--quarantine-dir DIR]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
-        comments (// to the end of the line and /* ... */ on the same line), a
+        comments (// and # to the end of the line and /* ... */ on the same line), a
         trailing comma before a closing bracket, a trailing semicolon after the
         line's JSON value, a missing comma between object
         members or array elements, a missing colon between an object key and
