@@ -4,7 +4,8 @@
 //! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
 //! numbers (`NaN`, `Infinity`, `-Infinity`, `nan`, `inf`, `-inf`, `+inf`), single-quoted,
 //! smart-quoted, unescaped double quotes
-//! inside double-quoted strings, and objects whose bare keys are identifiers, raw control
+//! inside double-quoted strings, and objects whose bare keys are identifiers (including hyphens
+//! and dots), raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
 //! their backslash as a literal, and a byte order mark at the start of a line. A line that is
 //! already valid, and every blank line, is copied unchanged; a line that cannot be made valid is
@@ -485,7 +486,7 @@ fn is_ident_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
 }
 
-fn is_bare_value_char(b: u8) -> bool {
+fn is_bare_word_char(b: u8) -> bool {
     is_ident_char(b) || matches!(b, b'-' | b'.')
 }
 
@@ -625,7 +626,7 @@ fn parse_bare_word(
 ) -> Option<TokenKind> {
     let start = *i;
     let mut end = start + 1;
-    while end < input.len() && is_bare_value_char(input[end]) {
+    while end < input.len() && is_bare_word_char(input[end]) {
         end += 1;
     }
     let word = &input[start..end];
@@ -977,7 +978,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             }
             b if expect_key && stack.last() == Some(&b'{') && is_ident_start(b) => {
                 let mut end = i + 1;
-                while end < n && is_ident_char(line[end]) {
+                while end < n && is_bare_word_char(line[end]) {
                     end += 1;
                 }
                 let mut k = end;
@@ -1442,6 +1443,42 @@ mod tests {
         );
         assert!(
             r.fixes.detail().contains("unquoted value 1"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
+    }
+
+    #[test]
+    fn unquoted_keys_with_hyphens_and_dots_are_quoted() {
+        let input = concat!(
+            "{user-name: alice, user-id: 1}\n",
+            "{user.name: bob, user.age: 30}\n",
+            "{\"user-name\": alice, \"x-y\": 1}\n",
+            "{true: 1, false: 2}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"user-name\": \"alice\", \"user-id\": 1}\n",
+                "{\"user.name\": \"bob\", \"user.age\": 30}\n",
+                "{\"user-name\": \"alice\", \"x-y\": 1}\n",
+                "{\"true\": 1, \"false\": 2}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 0, 4, 0));
+        assert_eq!(r.fixes.unquoted_key, 6);
+        assert_eq!(r.fixes.unquoted_value, 3);
+        assert!(
+            r.fixes.detail().contains("unquoted key 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert!(
+            r.fixes.detail().contains("unquoted value 3"),
             "{}",
             r.fixes.detail()
         );

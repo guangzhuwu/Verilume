@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Hyphens and dots in unquoted JSON Lines keys**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now treat hyphens and dots as part of bare object keys, so
+  `{user-name: alice}` becomes `{"user-name": "alice"}` and `{user.name: bob}` becomes
+  `{"user.name": "bob"}`; keys that were already identifiers keep working. The repair uses the
+  same `unquoted_key` / `unquoted key N` count, and USAGE.md, FEATURES.md, the module doc and
+  the embedded help describe the rule. Red: the new unit test failed with dotted and hyphenated
+  keys left unchanged. Reverse mutation: scanning bare keys with identifier characters again
+  failed the unit test; restored and green. Green: full gates pass: lib 1251, bins 368,
+  self-test 494 passed and 49 skipped.
 - **Lowercase Python non-finite words in JSON Lines become null**: `verilume-cli jsonl-fix`
   and **Save fixed copy…** now map lowercase `nan`, `inf`, `-inf` and `+inf` to `null` like
   `NaN` and `Infinity`, using word boundaries so names such as `info` are still bare words and
