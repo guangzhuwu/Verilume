@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unescaped apostrophes in single-quoted JSON Lines strings stay literal**: `verilume-cli
+  jsonl-fix` and **Save fixed copy…** now keep an apostrophe between letters inside a
+  single-quoted string, so `{'text': 'it's fine'}` becomes `{"text": "it's fine"}`; the same
+  `unescaped_quote` / `unescaped quote N` count covers it, and USAGE.md, FEATURES.md, the
+  module doc and the embedded help describe the rule. Red: the new unit test failed with the
+  apostrophe lines unrepaired. Reverse mutation: disabling the rule failed the unit test;
+  restored and green. Green: full gates pass: lib 1265, bins 368, self-test 494 passed and 49
+  skipped.
 - **Python string prefixes in JSON Lines are dropped**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now turn `b"bytes"`, `u'unicode'`, `f"hello {name}"`, `r"raw\n"` and
   `rb`/`br`/`fr`/`rf` strings into JSON strings; raw strings keep backslashes literal and an

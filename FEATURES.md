@@ -1117,8 +1117,8 @@ keyboard shortcuts.
   backslashes literal), backtick template strings (written as JSON strings), smart-quoted
   strings
   (`“…”` / `‘…’`),
-  unescaped double
-  quotes inside double-quoted strings, objects whose bare keys are identifiers, numbers or
+  unescaped double quotes inside double-quoted strings, unescaped apostrophes between letters
+  inside single-quoted strings, objects whose bare keys are identifiers, numbers or
   signed numbers (hyphens, dots, `@` and `+` allowed), raw control
   characters, `\'` and `\xHH` escapes, unknown escapes keeping their backslash, and per-line
   byte order marks, while valid and blank lines

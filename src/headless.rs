@@ -484,7 +484,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         single-quoted strings, Python string prefixes (b, u, f and r, or rb/br and
         fr/rf; raw strings keep backslashes literal), backtick template strings
         (written as JSON strings), smart-quoted strings,
-        unescaped double quotes inside double-quoted strings and objects whose
+        unescaped double quotes inside double-quoted strings, unescaped apostrophes
+        between letters inside single-quoted strings, and objects whose
         bare keys are identifiers, numbers or signed numbers (hyphens, dots,
         @ and + allowed), raw control characters inside strings, \\' and
         \\xHH escapes, unknown or incomplete escapes that keep their backslash as a

@@ -16,7 +16,8 @@
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
 //! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
 //! unescaped double quotes
-//! inside double-quoted strings, and objects whose bare keys are identifiers, numbers or signed
+//! inside double-quoted strings, unescaped apostrophes between letters inside single-quoted
+//! strings, and objects whose bare keys are identifiers, numbers or signed
 //! numbers (hyphens, dots, `@` and `+` allowed), raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
 //! their backslash as a literal, and a byte order mark at the start of a line. A line that is
@@ -608,6 +609,16 @@ fn push_raw_escape(out: &mut Vec<u8>, b: u8, counts: &mut FixCounts) {
         }
         _ => out.push(b),
     }
+}
+
+fn apostrophe_is_content(line: &[u8], i: usize) -> bool {
+    let Some(&next) = line.get(i + 1) else {
+        return false;
+    };
+    let Some(&prev) = i.checked_sub(1).and_then(|at| line.get(at)) else {
+        return false;
+    };
+    prev.is_ascii_alphabetic() && next.is_ascii_alphabetic()
 }
 
 fn quote_ends_string(line: &[u8], i: usize, stack: &[u8], expect_key: bool) -> bool {
@@ -1233,6 +1244,10 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                         i += 1;
                     }
                 }
+            } else if b == q && q == b'\'' && smart == 0 && apostrophe_is_content(line, i) {
+                out.push(b'\'');
+                counts.unescaped_quote += 1;
+                i += 1;
             } else if b == q {
                 if q == b'"' && smart == 0 {
                     let j = skip_ws_and_comments(line, i + 1);
@@ -2667,6 +2682,73 @@ mod tests {
         assert_eq!(r.fixes.bad_escape, 1);
         assert!(
             r.fixes.detail().contains("string prefix 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (8, 7, 0, 1)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unescaped_apostrophes_between_letters_in_single_quoted_strings_stay_literal() {
+        let input = concat!(
+            r#"{"#,
+            r#"'text': 'it's fine'}"#,
+            "\n",
+            r#"{"#,
+            r#"'it's': 1}"#,
+            "\n",
+            r#"{"#,
+            r#"'words': 'can't won't'}"#,
+            "\n",
+            r#"['x' 1]"#,
+            "\n",
+            r#"{"#,
+            r#"'a': 'it\'s', 'b': 'x'}"#,
+            "\n",
+            r#"{"#,
+            r#"'ok': "it's fine"}"#,
+            "\n",
+            r#"{"plain": "it's fine"}"#,
+            "\n",
+            r#"{"#,
+            r#"'bad': 'unclosed}"#,
+            "\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                r#"{"text": "it's fine"}"#,
+                "\n",
+                r#"{"it's": 1}"#,
+                "\n",
+                r#"{"words": "can't won't"}"#,
+                "\n",
+                r#"["x", 1]"#,
+                "\n",
+                r#"{"a": "it's", "b": "x"}"#,
+                "\n",
+                r#"{"ok": "it's fine"}"#,
+                "\n",
+                r#"{"plain": "it's fine"}"#,
+                "\n",
+                r#"{"#,
+                r#"'bad': 'unclosed}"#,
+                "\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 1, 6, 1));
+        assert_eq!(r.fixes.single_quote, 11);
+        assert_eq!(r.fixes.unescaped_quote, 4);
+        assert_eq!(r.fixes.missing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("unescaped quote 4"),
             "{}",
             r.fixes.detail()
         );
