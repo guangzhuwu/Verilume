@@ -15,7 +15,8 @@
 //! without underscores), single-quoted, Python string prefixes (`b`, `u`, `f`, `r`, `rb`/`br`
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
 //! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
-//! unescaped double quotes
+//! full-width commas, colons and semicolons outside strings (`，`, `：`, `；` written as
+//! ASCII), unescaped double quotes
 //! inside double-quoted strings, unescaped apostrophes between letters inside single-quoted
 //! strings, and objects whose bare keys are identifiers, numbers or signed
 //! numbers (hyphens, dots, `@` and `+` allowed), raw control
@@ -56,6 +57,7 @@ pub struct FixCounts {
     pub template_string: u64,
     pub string_prefix: u64,
     pub smart_quote: u64,
+    pub full_width: u64,
     pub unescaped_quote: u64,
     pub comment: u64,
     pub unwrapped: u64,
@@ -80,6 +82,7 @@ impl FixCounts {
             + self.template_string
             + self.string_prefix
             + self.smart_quote
+            + self.full_width
             + self.unescaped_quote
             + self.comment
             + self.unwrapped
@@ -105,6 +108,7 @@ impl FixCounts {
             ("template string", self.template_string),
             ("string prefix", self.string_prefix),
             ("smart-quoted string", self.smart_quote),
+            ("full-width punctuation", self.full_width),
             ("unescaped quote", self.unescaped_quote),
             ("comment", self.comment),
             ("unwrapped string", self.unwrapped),
@@ -136,6 +140,7 @@ impl FixCounts {
         self.template_string += from.template_string;
         self.string_prefix += from.string_prefix;
         self.smart_quote += from.smart_quote;
+        self.full_width += from.full_width;
         self.unescaped_quote += from.unescaped_quote;
         self.comment += from.comment;
         self.unwrapped += from.unwrapped;
@@ -561,6 +566,23 @@ fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
     }
 }
 
+fn push_comma(
+    line: &[u8],
+    after: usize,
+    out: &mut Vec<u8>,
+    counts: &mut FixCounts,
+    stack: &[u8],
+    expect_key: &mut bool,
+) {
+    let j = skip_ws_and_comments(line, after);
+    if j < line.len() && matches!(line[j], b'}' | b']') {
+        counts.trailing_comma += 1;
+    } else {
+        out.push(b',');
+    }
+    *expect_key = stack.last() == Some(&b'{');
+}
+
 fn string_prefix(line: &[u8], i: usize) -> Option<(usize, bool)> {
     if !boundary_before(line, i) {
         return None;
@@ -627,12 +649,14 @@ fn quote_ends_string(line: &[u8], i: usize, stack: &[u8], expect_key: bool) -> b
         return true;
     }
     if expect_key && stack.last() == Some(&b'{') {
-        return line[j] == b':';
+        return line[j] == b':' || line[j..].starts_with("：".as_bytes());
     }
     if stack.is_empty() {
         return false;
     }
     matches!(line[j], b',' | b'}' | b']' | b')')
+        || line[j..].starts_with("，".as_bytes())
+        || line[j..].starts_with("；".as_bytes())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1352,13 +1376,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 i += 1;
             }
             b',' => {
-                let j = skip_ws_and_comments(line, i + 1);
-                if j < n && matches!(line[j], b'}' | b']') {
-                    counts.trailing_comma += 1;
-                } else {
-                    out.push(b);
-                }
-                expect_key = stack.last() == Some(&b'{');
+                push_comma(line, i + 1, out, &mut counts, &stack, &mut expect_key);
                 i += 1;
             }
             b if expect_key
@@ -1494,6 +1512,22 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                     out.extend_from_slice(b"/*");
                     i += 2;
                 }
+            }
+            _ if line[i..].starts_with("：".as_bytes()) => {
+                out.push(b':');
+                counts.full_width += 1;
+                expect_key = false;
+                i += 3;
+            }
+            _ if line[i..].starts_with("，".as_bytes()) => {
+                counts.full_width += 1;
+                push_comma(line, i + 3, out, &mut counts, &stack, &mut expect_key);
+                i += 3;
+            }
+            _ if line[i..].starts_with("；".as_bytes()) => {
+                out.push(b';');
+                counts.full_width += 1;
+                i += 3;
             }
             _ if line[i..].starts_with("“".as_bytes()) || line[i..].starts_with("”".as_bytes()) =>
             {
@@ -1663,6 +1697,7 @@ mod tests {
                 template_string: 0,
                 string_prefix: 0,
                 smart_quote: 0,
+                full_width: 0,
                 unescaped_quote: 0,
                 comment: 0,
                 unwrapped: 0,
@@ -2436,6 +2471,7 @@ mod tests {
                 template_string: 0,
                 string_prefix: 0,
                 smart_quote: 0,
+                full_width: 0,
                 unescaped_quote: 0,
                 comment: 0,
                 unwrapped: 0,
@@ -2757,6 +2793,60 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (8, 7, 0, 1)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn full_width_colon_comma_and_semicolon_outside_strings_become_ascii() {
+        let input = concat!(
+            r#"{"a"： 1， "b"： 2}"#,
+            "\n",
+            r#"{“c”： 3， "d"： 4}"#,
+            "\n",
+            r#"{"a"： [1， 2，]}"#,
+            "\n",
+            r#"{"s": "1，2：3"}"#,
+            "\n",
+            r#"{'k'： 'v'}"#,
+            "\n",
+            r#"{"a"： 1}；"#,
+            "\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                r#"{"a": 1, "b": 2}"#,
+                "\n",
+                r#"{"c": 3, "d": 4}"#,
+                "\n",
+                r#"{"a": [1, 2]}"#,
+                "\n",
+                r#"{"s": "1，2：3"}"#,
+                "\n",
+                r#"{"k": "v"}"#,
+                "\n",
+                r#"{"a": 1}"#,
+                "\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 5, 0));
+        assert_eq!(r.fixes.full_width, 12);
+        assert_eq!(r.fixes.smart_quote, 1);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert_eq!(r.fixes.single_quote, 2);
+        assert_eq!(r.fixes.trailing_semicolon, 1);
+        assert!(
+            r.fixes.detail().contains("full-width punctuation 12"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (6, 6, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

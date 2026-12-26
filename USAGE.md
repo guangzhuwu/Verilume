@@ -186,10 +186,10 @@ as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's
 `0xFF_FF`, written without underscores), single-quoted strings, Python-prefixed strings
 (`b`, `u`, `f`, `r`, `rb`/`br` and `fr`/`rf`, with raw strings keeping backslashes literal),
 backtick-quoted template strings (written as JSON strings, `${...}` kept as text), smart-quoted
-strings
-(`“…”` and `‘…’`, written with ASCII
-double quotes), unescaped double quotes inside double-quoted strings, unescaped apostrophes
-between letters inside single-quoted strings, objects whose bare keys
+strings (`“…”` and `‘…’`, written with ASCII double quotes), full-width commas, colons and
+semicolons outside strings (`，`, `：`, `；`, written as ASCII `,`, `:` and `;`), unescaped
+double quotes inside double-quoted strings, unescaped apostrophes between letters inside
+single-quoted strings, objects whose bare keys
 are identifiers, numbers or signed numbers (hyphens, dots, `@` and `+` allowed), raw control
 characters inside strings, `\'` and `\xHH` escapes, and unknown or incomplete escapes (`\q`, a
 short `\u`, a malformed `\xHH`), which keep their backslash as a literal, and a byte order mark

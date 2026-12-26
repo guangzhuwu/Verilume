@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Full-width Chinese punctuation in JSON Lines becomes ASCII**: `verilume-cli jsonl-fix`
+  and **Save fixed copy…** now rewrite full-width commas, colons and semicolons outside
+  strings (`，`, `：`, `；`) as `,`, `:`, `;`, including trailing commas and top-level
+  semicolons; text inside strings stays untouched. The repair has a new `full_width` /
+  `full-width punctuation N` count, and USAGE.md, FEATURES.md, the READMEs, FORMATS.md, the
+  module doc and the embedded help describe the rule. Red: the new unit test failed with
+  full-width lines left unchanged. Reverse mutation: disabling the colon branch failed the
+  unit test; restored and green. Green: full gates pass: lib 1266, bins 368, self-test 494
+  passed and 49 skipped.
 - **Unescaped apostrophes in single-quoted JSON Lines strings stay literal**: `verilume-cli
   jsonl-fix` and **Save fixed copy…** now keep an apostrophe between letters inside a
   single-quoted string, so `{'text': 'it's fine'}` becomes `{"text": "it's fine"}`; the same

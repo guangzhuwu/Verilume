@@ -483,7 +483,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         digit separators (1_000, 0xFF_FF, written without underscores),
         single-quoted strings, Python string prefixes (b, u, f and r, or rb/br and
         fr/rf; raw strings keep backslashes literal), backtick template strings
-        (written as JSON strings), smart-quoted strings,
+        (written as JSON strings), smart-quoted strings, full-width commas, colons
+        and semicolons outside strings (，, ：, ； written as ASCII),
         unescaped double quotes inside double-quoted strings, unescaped apostrophes
         between letters inside single-quoted strings, and objects whose
         bare keys are identifiers, numbers or signed numbers (hyphens, dots,
@@ -16115,6 +16116,7 @@ mod tests {
                     "template_string": 0,
                     "string_prefix": 0,
                     "smart_quote": 0,
+                    "full_width": 0,
                     "unescaped_quote": 0,
                     "comment": 0,
                     "unwrapped": 0,
@@ -16443,6 +16445,7 @@ mod tests {
                     "template_string": 0,
                     "string_prefix": 0,
                     "smart_quote": 0,
+                    "full_width": 0,
                     "unescaped_quote": 0,
                     "comment": 0,
                     "unwrapped": 0,
