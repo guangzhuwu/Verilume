@@ -1109,6 +1109,8 @@ keyboard shortcuts.
   characters, `\'` and `\xHH` escapes and per-line byte order marks, while valid and blank lines
   are copied byte for byte, comment-only lines are removed, and an unfixable line stays as it was; `verilume-cli jsonl-fix FILE...
   [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]` does the same in the console,
+  with `--unwrap` also turning a JSON string that wraps a single-line object or array back into
+  that value, and
   reports the fixes and lines still invalid on stderr, and exits 1 when any line remains
   invalid. Writing in
   place goes through a temporary copy and refuses a read-only file or one another program changed

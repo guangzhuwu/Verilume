@@ -1565,8 +1565,8 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     assert_eq!(code, 0, "{err}");
     let fixes = json!({
         "trailing_comma": 1, "python_literal": 0, "js_literal": 0, "non_finite": 0,
-        "single_quote": 1, "smart_quote": 0, "comment": 0, "unquoted_key": 0,
-        "control_char": 0, "bad_escape": 0, "bom": 0,
+        "single_quote": 1, "smart_quote": 0, "comment": 0, "unwrapped": 0,
+        "unquoted_key": 0, "control_char": 0, "bad_escape": 0, "bom": 0,
     });
     assert_eq!(
         one_json(&out),
@@ -1593,6 +1593,11 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let v = one_json(&out);
     assert_eq!(v["fixes"]["smart_quote"], 2, "{out}");
     assert_eq!(fs::read(&smart).unwrap(), "{“a”: “b”}\n".as_bytes());
+    let wrapped = put(d.path(), "wrapped.jsonl", "\"{\\\"a\\\":1}\"\n");
+    let (code, out, err) = run(&["jsonl-fix", &wrapped, "--unwrap", "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let v = one_json(&out);
+    assert_eq!(v["fixes"]["unwrapped"], 1, "{out}");
     let inplace = put(d.path(), "inplace.jsonl", "{'y': 3,}\n");
     let (code, out, err) = run(&["jsonl-fix", &inplace, "--in-place", "--json"]);
     assert_eq!(code, 0, "{err}");
@@ -2038,6 +2043,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`single_quote`",
         "`smart_quote`",
         "`comment`",
+        "`unwrapped`",
         "`unquoted_key`",
         "`control_char`",
         "`bad_escape`",

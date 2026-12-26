@@ -210,7 +210,13 @@ impl VerilumeApp {
             tr("Saving").into(),
             move |progress: &Progress, cancel: &CancelToken| {
                 tasks::write_via_temp(&target, |w| {
-                    let Some(report) = json_fix::fix_lines(&snap, w, cancel, Some(progress))?
+                    let Some(report) = json_fix::fix_lines(
+                        &snap,
+                        w,
+                        json_fix::FixOptions::default(),
+                        cancel,
+                        Some(progress),
+                    )?
                     else {
                         return Ok(None);
                     };

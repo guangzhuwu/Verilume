@@ -462,18 +462,24 @@ COMMAND --help (or -h) prints only that command's part of this help;
         failed, with the total problems listed. Exit code 2 means a file
         failed.
   jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]
-          [--quarantine BAD | --quarantine-dir DIR]
+          [--unwrap] [--quarantine BAD | --quarantine-dir DIR]
   jsonl-fix -r DIR [--names PAT] [--except PAT]
-          [--in-place [--bak] [--force] | --dry-run] [--json] [--quarantine-dir DIR]
+          [--in-place [--bak] [--force] | --dry-run] [--json] [--unwrap]
+          [--quarantine-dir DIR]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
-        a trailing comma before a closing bracket, Python's True, False and None,
+        comments (// to the end of the line and /* ... */ on the same line), a
+        trailing comma before a closing bracket, Python's True, False and None,
         JavaScript's undefined (written as null), NaN, Infinity, -Infinity and
         +Infinity (written as null), single-quoted strings, smart-quoted strings and
         objects whose bare keys are identifiers, raw control characters inside
-        strings, \\' and \\xHH escapes, and a byte order mark at the start of a line. A line that
-        is already valid, and a blank line, is copied byte for byte; a line that
+        strings, \\' and \\xHH escapes, and a byte order mark at the start of a line.
+        Comments inside strings are untouched, a line holding only a comment is
+        removed with its line break, and a line that is already valid, and a blank
+        line, is copied byte for byte; a line that
         cannot be made valid is left as it was and listed on stderr, and none of
-        its tentative repairs are counted. -o writes the result to OUT instead of
+        its tentative repairs are counted. --unwrap turns a valid JSON string whose
+        content is one single-line JSON object or array back into that value, one
+        layer per run. -o writes the result to OUT instead of
         the console; naming FILE itself is the same guarded rewrite as --in-place
         (--bak keeps the old copy, --force goes past both checks), which cannot
         be given with -o and refuses a file marked read-only or one another
@@ -9383,6 +9389,7 @@ fn jsonl_fix_in_place(
     backup: bool,
     force: bool,
     quarantine: Option<&Path>,
+    options: crate::json_fix::FixOptions,
 ) -> Res<JsonlFixed> {
     if crate::decompress::detect(path).is_some() {
         return fail(format!(
@@ -9421,12 +9428,13 @@ fn jsonl_fix_in_place(
                 &buf,
                 &mut w,
                 qw,
+                options,
                 &CancelToken::new(),
                 None,
             )
             .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
             .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?,
-            None => crate::json_fix::fix_lines(&buf, &mut w, &CancelToken::new(), None)
+            None => crate::json_fix::fix_lines(&buf, &mut w, options, &CancelToken::new(), None)
                 .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
                 .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?,
         };
@@ -9486,7 +9494,11 @@ fn jsonl_fix_in_place(
 
 /// What repairing one file would do, without writing anything. In a batch a compressed file is
 /// refused as in-place repair refuses it, because that is what the run would meet.
-fn jsonl_fix_preview(path: &Path, batch: bool) -> Res<crate::json_fix::FixReport> {
+fn jsonl_fix_preview(
+    path: &Path,
+    batch: bool,
+    options: crate::json_fix::FixOptions,
+) -> Res<crate::json_fix::FixReport> {
     if batch && crate::decompress::detect(path).is_some() {
         return fail(format!(
             "{}: a compressed file cannot be rewritten in place; give -o OUT",
@@ -9509,7 +9521,7 @@ fn jsonl_fix_preview(path: &Path, batch: bool) -> Res<crate::json_fix::FixReport
             )
         });
     }
-    let r = crate::json_fix::fix_lines(&buf, &mut io::sink(), &CancelToken::new(), None)
+    let r = crate::json_fix::fix_lines(&buf, &mut io::sink(), options, &CancelToken::new(), None)
         .map_err(|e| Fail(format!("{}: {e}", display_path(path))))?
         .ok_or_else(|| Fail(format!("{}: cancelled", display_path(path))))?;
     Ok(r)
@@ -9518,7 +9530,7 @@ fn jsonl_fix_preview(path: &Path, batch: bool) -> Res<crate::json_fix::FixReport
 fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--in-place", "--bak", "--force", "--dry-run"],
+        &["--in-place", "--bak", "--force", "--dry-run", "--unwrap"],
         &[
             "-o",
             "--output",
@@ -9536,6 +9548,9 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     let except = a.opt(&["--except"]);
     let quarantine = a.opt(&["--quarantine"]);
     let quarantine_dir = a.opt(&["--quarantine-dir"]);
+    let options = crate::json_fix::FixOptions {
+        unwrap: a.flag(&["--unwrap"]),
+    };
     if (names.is_some() || except.is_some()) && recursive.is_none() {
         return fail("--names and --except go with -r DIR");
     }
@@ -9640,12 +9655,12 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
                 .as_ref()
                 .map(|(_, paths)| paths[i].as_path());
             let outcome = if dry_run {
-                jsonl_fix_preview(path, true).map(|report| JsonlFixed {
+                jsonl_fix_preview(path, true, options).map(|report| JsonlFixed {
                     changed: report.fixes.total() > 0,
                     report,
                 })
             } else {
-                jsonl_fix_in_place(path, backup, force, q)
+                jsonl_fix_in_place(path, backup, force, q, options)
             };
             match outcome {
                 Ok(done) => {
@@ -9725,7 +9740,7 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     }
     let path = &files[0];
     if in_place {
-        let done = jsonl_fix_in_place(path, backup, force, quarantine_path)?;
+        let done = jsonl_fix_in_place(path, backup, force, quarantine_path, options)?;
         if json() {
             writeln!(
                 out,
@@ -9748,7 +9763,7 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         });
     }
     if dry_run {
-        let r = jsonl_fix_preview(path, false)?;
+        let r = jsonl_fix_preview(path, false, options)?;
         if json() {
             writeln!(
                 out,
@@ -9779,12 +9794,14 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     match quarantine {
         Some(q) => with_output(output, out, |w| {
             with_output(Some(q), &mut io::sink(), |qw| {
-                got = crate::json_fix::fix_lines_with_quarantine(&buf, w, qw, &cancel, None)?;
+                got = crate::json_fix::fix_lines_with_quarantine(
+                    &buf, w, qw, options, &cancel, None,
+                )?;
                 Ok(())
             })
         })?,
         None => with_output(output, out, |w| {
-            got = crate::json_fix::fix_lines(&buf, w, &cancel, None)?;
+            got = crate::json_fix::fix_lines(&buf, w, options, &cancel, None)?;
             Ok(())
         })?,
     }
@@ -16075,6 +16092,7 @@ mod tests {
                     "single_quote": 0,
                     "smart_quote": 0,
                     "comment": 0,
+                    "unwrapped": 0,
                     "unquoted_key": 0,
                     "control_char": 0,
                     "bad_escape": 0,
@@ -16191,6 +16209,37 @@ mod tests {
     }
 
     #[test]
+    fn jsonl_fix_unwraps_double_encoded_lines_when_asked() {
+        let d = tempfile::tempdir().unwrap();
+        let original: &[u8] = b"\"{\\\"a\\\":1}\"\n{\"b\":2}\n";
+        let dirty = file(&d, "wrapped.jsonl", original);
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--dry-run", "--json"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(v["changed"], false);
+        assert_eq!(v["repaired"], 0);
+        assert_eq!(v["fixes"]["unwrapped"], 0);
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--unwrap", "--dry-run", "--json"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(v["changed"], true);
+        assert_eq!(v["valid"], 1);
+        assert_eq!(v["repaired"], 1);
+        assert_eq!(v["fixes"]["unwrapped"], 1);
+        assert_eq!(std::fs::read(&dirty).unwrap(), original);
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--unwrap", "--in-place"]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(
+            err.contains("unwrapped string 1"),
+            "missing unwrap count: {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&dirty).unwrap(),
+            "{\"a\":1}\n{\"b\":2}\n"
+        );
+    }
+
+    #[test]
     fn jsonl_fix_json_a_folder_writes_records_and_a_total() {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path().join("corpus");
@@ -16252,6 +16301,7 @@ mod tests {
                     "single_quote": 1,
                     "smart_quote": 0,
                     "comment": 0,
+                    "unwrapped": 0,
                     "unquoted_key": 0,
                     "control_char": 0,
                     "bad_escape": 0,

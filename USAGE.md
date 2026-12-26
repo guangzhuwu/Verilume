@@ -112,10 +112,10 @@ verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5] [--chat]  malfo
 verilume-cli validate -r DIR [--names PAT] [--except PAT] [--as csv|json|jsonl] [--numeric 3,5] [--chat]
                                                                 a folder checked file by file, with totals
 verilume-cli jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]
-                                [--json] [--quarantine BAD | --quarantine-dir DIR]
+                                [--json] [--unwrap] [--quarantine BAD | --quarantine-dir DIR]
                                                                 JSON Lines repaired line by line
 verilume-cli jsonl-fix -r DIR [--names PAT] [--except PAT] [--in-place [--bak] [--force] | --dry-run]
-                                [--json] [--quarantine-dir DIR]
+                                [--json] [--unwrap] [--quarantine-dir DIR]
                                                                 JSON Lines batch repaired in place or previewed
 verilume-cli csv-fix FILE... [-o OUT | --in-place [--bak] [--force] | --dry-run]
                                 [--json] [--quarantine BAD | --quarantine-dir DIR]
@@ -184,7 +184,10 @@ string delimiter only outside an ASCII-quoted string, so curly quotation marks i
 value stay as content; an unmatched typographic quote is not guessed at and leaves the line
 unrepaired. A line is repaired only when the
 repaired bytes are valid JSON again; a line that cannot be made valid is left exactly as it was
-and listed on stderr, and none of its tentative repairs are counted. `-o OUT` writes the result
+and listed on stderr, and none of its tentative repairs are counted. With `--unwrap`, a valid
+JSON string whose content is one single-line JSON object or array is rewritten to that inner
+value, one layer per run, and counts under `unwrapped`; a string holding a line break, invalid
+JSON, or any other value is left as it was. `-o OUT` writes the result
 to `OUT` instead of the console; naming `FILE` itself or giving `--in-place` rewrites it through a
 temporary copy, refusing a file marked read-only or one another program wrote while the run
 worked (`--bak` keeps the old copy, `--force` goes past both checks), and `--in-place` cannot be

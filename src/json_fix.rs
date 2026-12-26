@@ -15,6 +15,14 @@ use crate::text::TextBuf;
 /// Most unrepaired lines listed.
 pub const PROBLEMS_MAX: usize = 10_000;
 
+/// Choices that change what a repair run rewrites.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FixOptions {
+    /// Turn a valid JSON string whose content is a single-line object or array back into that
+    /// JSON value.
+    pub unwrap: bool,
+}
+
 /// What was fixed, by kind.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FixCounts {
@@ -25,6 +33,7 @@ pub struct FixCounts {
     pub single_quote: u64,
     pub smart_quote: u64,
     pub comment: u64,
+    pub unwrapped: u64,
     pub unquoted_key: u64,
     pub control_char: u64,
     pub bad_escape: u64,
@@ -40,6 +49,7 @@ impl FixCounts {
             + self.single_quote
             + self.smart_quote
             + self.comment
+            + self.unwrapped
             + self.unquoted_key
             + self.control_char
             + self.bad_escape
@@ -56,6 +66,7 @@ impl FixCounts {
             ("single-quoted string", self.single_quote),
             ("smart-quoted string", self.smart_quote),
             ("comment", self.comment),
+            ("unwrapped string", self.unwrapped),
             ("unquoted key", self.unquoted_key),
             ("control character", self.control_char),
             ("bad escape", self.bad_escape),
@@ -78,6 +89,7 @@ impl FixCounts {
         self.single_quote += from.single_quote;
         self.smart_quote += from.smart_quote;
         self.comment += from.comment;
+        self.unwrapped += from.unwrapped;
         self.unquoted_key += from.unquoted_key;
         self.control_char += from.control_char;
         self.bad_escape += from.bad_escape;
@@ -140,26 +152,29 @@ pub fn fix_lines_with_quarantine(
     buf: &TextBuf,
     out: &mut dyn io::Write,
     quarantine: &mut dyn io::Write,
+    options: FixOptions,
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Option<FixReport>> {
-    fix_lines_into(buf, out, Some(quarantine), cancel, progress)
+    fix_lines_into(buf, out, Some(quarantine), options, cancel, progress)
 }
 
 /// Repairs `buf` line by line into `out`. Returns `None` when cancelled.
 pub fn fix_lines(
     buf: &TextBuf,
     out: &mut dyn io::Write,
+    options: FixOptions,
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Option<FixReport>> {
-    fix_lines_into(buf, out, None, cancel, progress)
+    fix_lines_into(buf, out, None, options, cancel, progress)
 }
 
 fn fix_lines_into(
     buf: &TextBuf,
     out: &mut dyn io::Write,
     mut quarantine: Option<&mut dyn io::Write>,
+    options: FixOptions,
     cancel: &CancelToken,
     progress: Option<&Progress>,
 ) -> io::Result<Option<FixReport>> {
@@ -204,16 +219,41 @@ fn fix_lines_into(
         }
         report.lines += 1;
         let outcome = match crate::json_check::check_line_bytes(line) {
-            Ok(()) => Outcome::Valid,
+            Ok(()) => {
+                if options.unwrap {
+                    if let Some(inner) = unwrap_double_encoded(line) {
+                        let counts = FixCounts {
+                            unwrapped: 1,
+                            ..FixCounts::default()
+                        };
+                        Outcome::Repaired(counts, inner)
+                    } else {
+                        Outcome::Valid
+                    }
+                } else {
+                    Outcome::Valid
+                }
+            }
             Err(original) => {
-                let counts = repair_line(line, &mut fixed);
+                let mut counts = repair_line(line, &mut fixed);
                 if counts.comment > 0 && fixed.is_empty() {
                     Outcome::Dropped(counts)
                 } else if fixed.as_slice() == line {
                     Outcome::Unrepaired(original)
                 } else {
                     match crate::json_check::check_line_bytes(&fixed) {
-                        Ok(()) => Outcome::Repaired(counts, fixed.clone()),
+                        Ok(()) => {
+                            if options.unwrap {
+                                if let Some(inner) = unwrap_double_encoded(&fixed) {
+                                    counts.unwrapped += 1;
+                                    Outcome::Repaired(counts, inner)
+                                } else {
+                                    Outcome::Repaired(counts, fixed.clone())
+                                }
+                            } else {
+                                Outcome::Repaired(counts, fixed.clone())
+                            }
+                        }
                         Err(after) => {
                             Outcome::Unrepaired(format!("still invalid after fixes: {after}"))
                         }
@@ -321,6 +361,27 @@ fn flush_pending(
 
 fn is_word(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'.'
+}
+
+/// A valid JSON string whose decoded content is itself one single-line JSON object or array,
+/// returned as those bytes with surrounding JSON whitespace removed.
+fn unwrap_double_encoded(line: &[u8]) -> Option<Vec<u8>> {
+    let decoded: String = serde_json::from_slice(line).ok()?;
+    let inner = decoded.as_bytes().trim_ascii();
+    if !matches!(inner.first(), Some(b'{' | b'['))
+        || inner.iter().any(|b| matches!(b, b'\n' | b'\r'))
+    {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_slice(inner).ok()?;
+    if matches!(
+        value,
+        serde_json::Value::Object(_) | serde_json::Value::Array(_)
+    ) {
+        Some(inner.to_vec())
+    } else {
+        None
+    }
 }
 
 fn boundary_before(line: &[u8], at: usize) -> bool {
@@ -687,9 +748,13 @@ mod tests {
     }
 
     fn run(data: &[u8]) -> (Vec<u8>, FixReport) {
+        run_opts(data, FixOptions::default())
+    }
+
+    fn run_opts(data: &[u8], options: FixOptions) -> (Vec<u8>, FixReport) {
         let (_f, t) = buf(data);
         let mut out = Vec::new();
-        let r = fix_lines(&t, &mut out, &CancelToken::new(), None)
+        let r = fix_lines(&t, &mut out, options, &CancelToken::new(), None)
             .unwrap()
             .unwrap();
         (out, r)
@@ -700,9 +765,16 @@ mod tests {
         let input = b"{\"a\":1,}\n{\"bad\": }\n{\"b\": True}\nnot json\n";
         let (_f, t) = buf(input);
         let (mut out, mut bad) = (Vec::new(), Vec::new());
-        let r = fix_lines_with_quarantine(&t, &mut out, &mut bad, &CancelToken::new(), None)
-            .unwrap()
-            .unwrap();
+        let r = fix_lines_with_quarantine(
+            &t,
+            &mut out,
+            &mut bad,
+            FixOptions::default(),
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(out, b"{\"a\":1}\n{\"b\": true}\n");
         let records: Vec<serde_json::Value> = std::str::from_utf8(&bad)
             .unwrap()
@@ -730,9 +802,16 @@ mod tests {
         // A file whose only line is bad becomes empty and still leaves that line in quarantine.
         let (_f, t) = buf(b"{\"bad\": }\n");
         let (mut out, mut bad) = (Vec::new(), Vec::new());
-        let r = fix_lines_with_quarantine(&t, &mut out, &mut bad, &CancelToken::new(), None)
-            .unwrap()
-            .unwrap();
+        let r = fix_lines_with_quarantine(
+            &t,
+            &mut out,
+            &mut bad,
+            FixOptions::default(),
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(out, b"");
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (1, 0, 0, 1));
         assert_eq!(bad.iter().filter(|b| **b == b'\n').count(), 1);
@@ -778,6 +857,7 @@ mod tests {
                 single_quote: 0,
                 smart_quote: 0,
                 comment: 0,
+                unwrapped: 0,
                 unquoted_key: 0,
                 control_char: 1,
                 bad_escape: 3,
@@ -903,6 +983,7 @@ mod tests {
                 single_quote: 9,
                 smart_quote: 0,
                 comment: 0,
+                unwrapped: 0,
                 unquoted_key: 6,
                 control_char: 1,
                 bad_escape: 0,
@@ -1013,5 +1094,62 @@ mod tests {
         let (out, r) = run(b"{\"a\":1}\r\n// gone\r\n{\"b\":2}\r\n");
         assert_eq!(out, b"{\"a\":1}\r\n{\"b\":2}\r\n");
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 2, 1, 0));
+    }
+
+    #[test]
+    fn unwrap_option_unpacks_one_layer_of_double_encoded_records() {
+        let input = concat!(
+            "\"{\\\"a\\\":1}\"\n",
+            "\"[\\\"x\\\", {\\\"y\\\":2}]\"\n",
+            "\"hello\"\n",
+            "{\"b\":2}\n",
+            "\"  {\\\"c\\\": 3}  \"\n",
+            "\"{\\n \\\"a\\\":1\\n}\"\n",
+            "\"{\\\"d\\\":4,}\"\n",
+            "\u{feff}\"{\\\"e\\\":5}\"\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "\"{\\\"a\\\":1}\"\n",
+                "\"[\\\"x\\\", {\\\"y\\\":2}]\"\n",
+                "\"hello\"\n",
+                "{\"b\":2}\n",
+                "\"  {\\\"c\\\": 3}  \"\n",
+                "\"{\\n \\\"a\\\":1\\n}\"\n",
+                "\"{\\\"d\\\":4,}\"\n",
+                "\"{\\\"e\\\":5}\"\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired), (8, 7, 1));
+        assert_eq!(r.fixes.total(), 1);
+        assert_eq!(r.fixes.bom, 1);
+        let opts = FixOptions { unwrap: true };
+        let (out, r) = run_opts(input.as_bytes(), opts);
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\":1}\n",
+                "[\"x\", {\"y\":2}]\n",
+                "\"hello\"\n",
+                "{\"b\":2}\n",
+                "{\"c\": 3}\n",
+                "\"{\\n \\\"a\\\":1\\n}\"\n",
+                "\"{\\\"d\\\":4,}\"\n",
+                "{\"e\":5}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 4, 4, 0));
+        assert_eq!(r.fixes.unwrapped, 4);
+        assert_eq!(r.fixes.bom, 1);
+        assert!(
+            r.fixes.detail().contains("unwrapped string 4"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run_opts(&out, opts);
+        assert_eq!(again, out);
+        assert_eq!((r2.repaired, r2.fixes.unwrapped), (0, 0));
     }
 }

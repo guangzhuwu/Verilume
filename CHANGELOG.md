@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Double-encoded JSON Lines unwrapped on request**: `verilume-cli jsonl-fix --unwrap` and a
+  batch run with the flag now rewrite a valid JSON string whose decoded content is one
+  single-line JSON object or array back into that inner value, one layer per run, so datasets
+  where every record was serialized twice can be recovered without touching ordinary JSON
+  Lines or strings holding plain text. The `fixes` object gains `unwrapped`, the text report
+  says `unwrapped string N`, a wrapped line counts as repaired and rewritten, and a string
+  holding a line break, invalid JSON or another value is left as it was. FORMATS.md, USAGE.md,
+  FEATURES.md, the READMEs and the embedded help describe the option, and `--unwrap` works in
+  preview, copy, in-place, quarantine and batch modes. Red: the new unit test failed while the
+  wrapped lines stayed quoted. Reverse mutation: making the unwrap helper return `None` left
+  wrapped lines unchanged and failed the unit test; restored and green. Green: full gates pass:
+  lib 1240, bins 368, self-test 494 passed and 49 skipped.
 - **Comments in JSON Lines stripped and comment-only lines removed**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now remove `//` line comments and same-line `/* ... */` block comments
   outside strings, and drop a line that held only a comment together with its line break, so

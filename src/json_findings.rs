@@ -213,6 +213,7 @@ fn fix_counts(f: &FixCounts) -> Value {
         "single_quote": f.single_quote,
         "smart_quote": f.smart_quote,
         "comment": f.comment,
+        "unwrapped": f.unwrapped,
         "unquoted_key": f.unquoted_key,
         "control_char": f.control_char,
         "bad_escape": f.bad_escape,
