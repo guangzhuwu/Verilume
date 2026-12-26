@@ -448,8 +448,9 @@ python scripts/make-demo.py
      [WinGet Releaser](https://github.com/vedantmgoyal9/winget-releaser). It needs the secret
      `WINGET_TOKEN` (a classic token with the `public_repo` scope) and a fork of winget-pkgs
      under the repository owner, and it only updates a package that is already in winget: the
-     first version is submitted by hand from the manifests in `packaging/winget/`, which pass
-     `winget validate`. Until that submission is merged the job skips itself.
+     first version is submitted by hand as a pull request to
+     [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs), because this repository
+     does not mirror winget manifests. Until that submission is merged the job skips itself.
    - **AUR**: [`verilume-bin`](https://aur.archlinux.org/packages/verilume-bin) picks up the new
      version within a day or two. The `aur` workflow, after the build, builds
      `packaging/aur/PKGBUILD` from the release in an Arch container and checks it; it pushes to
