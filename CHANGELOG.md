@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Hyphens and dots allowed in bare JSON Lines values**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now quote bare word values that contain hyphens or dots inside objects
+  and arrays (`{"model": gpt-4o}` becomes `{"model": "gpt-4o"}`,
+  `{"version": v1.2.3}` becomes `{"version": "v1.2.3"}`), while tokens that begin with a JSON
+  literal (`true-ish`) and numeric tokens with extra dots (`1.2.3`) still stay unrepaired. The
+  repair uses the same `unquoted_value` / `unquoted value N` count, and USAGE.md, FEATURES.md,
+  the module doc and the embedded help describe the rule. Red: the new unit test failed with
+  hyphenated and dotted values left unchanged. Reverse mutation: dropping `-` and `.` from the
+  bare-word scanner failed the unit test; restored and green. Green: full gates pass: lib 1249,
+  bins 368, self-test 494 passed and 49 skipped.
 - **Bare word values in JSON Lines quoted**: `verilume-cli jsonl-fix` and **Save fixed copy…**
   now quote bare identifier values inside objects and arrays (`{"role": assistant}` becomes
   `{"role": "assistant"}`, `[foo, bar]` becomes `["foo", "bar"]`) when the rest of the line is

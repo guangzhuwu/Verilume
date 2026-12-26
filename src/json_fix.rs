@@ -1,7 +1,7 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `/* ... */`),
-//! trailing commas, missing commas between object members or array elements and bare identifier
-//! values inside objects and arrays when the rest of the line is plain JSON, Python's
-//! `True` / `False` / `None`, JavaScript's `undefined`, non-finite
+//! trailing commas, missing commas between object members or array elements and bare word values
+//! (identifiers, including hyphens and dots) inside objects and arrays when the rest of the line
+//! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
 //! numbers (`NaN`, `Infinity`, `-Infinity`), single-quoted, smart-quoted, unescaped double quotes
 //! inside double-quoted strings, and objects whose bare keys are identifiers, raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
@@ -484,6 +484,10 @@ fn is_ident_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
 }
 
+fn is_bare_value_char(b: u8) -> bool {
+    is_ident_char(b) || matches!(b, b'-' | b'.')
+}
+
 fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
     loop {
         while j < line.len() && matches!(line[j], b' ' | b'\t' | b'\r' | b'\n') {
@@ -620,7 +624,7 @@ fn parse_bare_word(
 ) -> Option<TokenKind> {
     let start = *i;
     let mut end = start + 1;
-    while end < input.len() && is_ident_char(input[end]) {
+    while end < input.len() && is_bare_value_char(input[end]) {
         end += 1;
     }
     let word = &input[start..end];
@@ -1346,6 +1350,41 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 2));
+        assert_eq!(r2.fixes.missing_comma, 0);
+    }
+
+    #[test]
+    fn bare_word_values_with_hyphens_and_dots_become_strings() {
+        let input = concat!(
+            "{\"model\": gpt-4o, \"version\": v1.2.3}\n",
+            "{\"name\": claude-3.5-sonnet}\n",
+            "[foo-bar, baz.qux]\n",
+            "{\"a\": hello-world \"b\": 2}\n",
+            "{\"a\": true-ish}\n",
+            "{\"a\": 1.2.3}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"model\": \"gpt-4o\", \"version\": \"v1.2.3\"}\n",
+                "{\"name\": \"claude-3.5-sonnet\"}\n",
+                "[\"foo-bar\", \"baz.qux\"]\n",
+                "{\"a\": \"hello-world\", \"b\": 2}\n",
+                "{\"a\": true-ish}\n",
+                "{\"a\": 1.2.3}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 0, 4, 2));
+        assert_eq!(r.fixes.missing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 2));
         assert_eq!(r2.fixes.missing_comma, 0);
     }
 

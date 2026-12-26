@@ -469,9 +469,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         comments (// to the end of the line and /* ... */ on the same line), a
         trailing comma before a closing bracket, a missing comma between object
-        members or array elements and bare identifier values inside objects and
-        arrays when the rest of the line is plain JSON,
-        Python's True, False and None,
+        members or array elements and bare word values (identifiers, including
+        hyphens and dots) inside objects and arrays when the rest of the line is
+        plain JSON, Python's True, False and None,
         JavaScript's undefined (written as null), NaN, Infinity, -Infinity and
         +Infinity (written as null), single-quoted strings, smart-quoted strings,
         unescaped double quotes inside double-quoted strings and objects whose
@@ -16275,22 +16275,33 @@ mod tests {
         let dirty = file(
             &d,
             "bare.jsonl",
-            b"{\"role\": assistant, \"status\": active}\n[foo, bar]\n{\"ok\":1}\n",
+            concat!(
+                "{\"role\": assistant, \"status\": active}\n",
+                "[foo, bar]\n",
+                "{\"model\": gpt-4o}\n",
+                "{\"ok\":1}\n",
+            )
+            .as_bytes(),
         );
         let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--dry-run", "--json"]);
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
-        assert_eq!(v["repaired"], 2);
-        assert_eq!(v["fixes"]["unquoted_value"], 4);
+        assert_eq!(v["repaired"], 3);
+        assert_eq!(v["fixes"]["unquoted_value"], 5);
         let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--in-place"]);
         assert_eq!((code, out.as_str()), (0, ""), "{err}");
         assert!(
-            err.contains("unquoted value 4"),
+            err.contains("unquoted value 5"),
             "missing unquoted-value count: {err}"
         );
         assert_eq!(
             std::fs::read_to_string(&dirty).unwrap(),
-            "{\"role\": \"assistant\", \"status\": \"active\"}\n[\"foo\", \"bar\"]\n{\"ok\":1}\n"
+            concat!(
+                "{\"role\": \"assistant\", \"status\": \"active\"}\n",
+                "[\"foo\", \"bar\"]\n",
+                "{\"model\": \"gpt-4o\"}\n",
+                "{\"ok\":1}\n",
+            )
         );
     }
 
