@@ -105,7 +105,9 @@ verilume-cli parquet FILE [--json]                              a Parquet / Arro
 verilume-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
 verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5] [--chat]  malformed CSV / TSV rows, JSON
                                                                 --chat: JSON Lines as chat records
-verilume-cli jsonl-fix FILE [-o OUT | --in-place [--bak] [--force]]  dirty JSON Lines syntax repaired line by line
+verilume-cli jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force]]  dirty JSON Lines syntax repaired line by line
+verilume-cli jsonl-fix -r DIR [--names PAT] [--except PAT] --in-place [--bak] [--force]
+                                                                JSON Lines batch repaired in place
 verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
                                                                 [--keep OUT] [--keep-train OUT] [-o OUT]
                                                                 near-duplicate or shared
@@ -138,22 +140,27 @@ train as written: a record without `messages`, `conversations` or `prompt`/`comp
 with an unknown role or missing content, an empty conversation, or an assistant tool call without
 its `function` name or arguments. The same check is the **Chat records** box in Check JSON, where
 each finding jumps to its line and byte.
-`jsonl-fix FILE` repairs the usual syntax dirt in JSON Lines, line by line and streaming: a trailing
-comma before a closing bracket, Python's `True`, `False` and `None`, JavaScript's `undefined`
-(written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity` (written as `null`),
-single-quoted strings and objects whose bare keys are identifiers, raw control characters inside
-strings, `\'` and `\xHH` escapes, and a byte order mark at the start of a line. A line that is
-already valid, and every blank line, is copied byte for byte with its own line ending, and the
-file's own byte order mark is kept. A line is repaired only when the repaired bytes are valid JSON
-again; a line that cannot be made valid is left exactly as it was and listed on stderr, and none of
-its tentative repairs are counted. `-o OUT` writes the result to `OUT` instead of the console;
-naming `FILE` itself or giving `--in-place` rewrites it through a temporary copy, refusing a file
-marked read-only or one another program wrote while the run worked (`--bak` keeps the old copy,
-`--force` goes past both checks), and `--in-place` cannot be given with `-o`. A compressed file
-cannot be rewritten in place; give `-o OUT` with another name. The report goes to stderr: the line
-counts, the fixes by kind, and each line still invalid. The exit code is 0 when every line is valid
-after the run, 1 when any line is still invalid, and 2 for an error. **Save fixed copy…** in Check
-JSON writes the same result from the window for the JSON Lines document being checked.
+`jsonl-fix FILE...` repairs the usual syntax dirt in JSON Lines, line by line and streaming: a
+trailing comma before a closing bracket, Python's `True`, `False` and `None`, JavaScript's
+`undefined` (written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity` (written as
+`null`), single-quoted strings and objects whose bare keys are identifiers, raw control
+characters inside strings, `\'` and `\xHH` escapes, and a byte order mark at the start of a
+line. A line that is already valid, and every blank line, is copied byte for byte with its own
+line ending, and the file's own byte order mark is kept. A line is repaired only when the
+repaired bytes are valid JSON again; a line that cannot be made valid is left exactly as it was
+and listed on stderr, and none of its tentative repairs are counted. `-o OUT` writes the result
+to `OUT` instead of the console; naming `FILE` itself or giving `--in-place` rewrites it through a
+temporary copy, refusing a file marked read-only or one another program wrote while the run
+worked (`--bak` keeps the old copy, `--force` goes past both checks), and `--in-place` cannot be
+given with `-o`. A compressed file cannot be rewritten in place; give `-o OUT` with another
+name. Several `FILE`s, or every file `-r DIR` reaches (limited by `--names` and cleared by
+`--except`, which both need `-r`), are repaired together in place: `--in-place` is required,
+`-o` has no meaning for a batch, files of Verilume's own work (`.verilume.tmp`, `.bigtext.tmp`,
+`.bak.tmp`, `.bak`) are skipped, and a file that cannot be read or written is reported while
+the run goes on. In a batch the report goes to stderr with each changed or still-invalid file by
+name and then the totals; the exit code is 0 when every line is valid after the run, 1 when any
+line is still invalid, and 2 for an error or a failed file. **Save fixed copy…** in Check JSON
+writes the same result from the window for the JSON Lines document being checked.
 `eval-check EVAL` reads an evaluation set in JSON Lines and names records that repeat or nearly
 repeat an earlier record; with `--against TRAIN` it names evaluation records that also appear in
 the training file, which is the leakage a benchmark must not have. The text is read from

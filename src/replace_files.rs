@@ -101,7 +101,7 @@ pub struct Written {
 /// left as its way back. A sweep of `*.tmp` must not rewrite the file that is about to become a log,
 /// and a second sweep must not edit the safety copy the first one made — which is the one file in the
 /// folder whose text a person may still need to read.
-fn ours(path: &Path) -> bool {
+pub(crate) fn ours(path: &Path) -> bool {
     let Some(name) = path.file_name() else {
         return false;
     };

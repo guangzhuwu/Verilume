@@ -61,6 +61,19 @@ impl FixCounts {
             .collect::<Vec<_>>()
             .join(", ")
     }
+
+    /// Adds another run's counts into this one.
+    pub fn add(&mut self, from: &FixCounts) {
+        self.trailing_comma += from.trailing_comma;
+        self.python_literal += from.python_literal;
+        self.js_literal += from.js_literal;
+        self.non_finite += from.non_finite;
+        self.single_quote += from.single_quote;
+        self.unquoted_key += from.unquoted_key;
+        self.control_char += from.control_char;
+        self.bad_escape += from.bad_escape;
+        self.bom += from.bom;
+    }
 }
 
 /// A line that is still not valid JSON after the repairs it allowed.
@@ -97,6 +110,16 @@ impl FixReport {
             "lines: {} (already valid {}, repaired {}, unrepaired {})",
             self.lines, self.valid, self.repaired, self.unrepaired
         )
+    }
+
+    /// Adds another file's numbers to these totals; the unrepaired lines themselves stay with the
+    /// file they came from.
+    pub fn add(&mut self, other: &FixReport) {
+        self.lines += other.lines;
+        self.valid += other.valid;
+        self.repaired += other.repaired;
+        self.unrepaired += other.unrepaired;
+        self.fixes.add(&other.fixes);
     }
 }
 
@@ -170,7 +193,7 @@ pub fn fix_lines(
             }
             Outcome::Repaired(counts, bytes) => {
                 report.repaired += 1;
-                add_counts(&mut report.fixes, &counts);
+                report.fixes.add(&counts);
                 pending = Some((end, Pending::Bytes(bytes)));
             }
             Outcome::Unrepaired(message) => {
@@ -499,18 +522,6 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
         }
     }
     counts
-}
-
-fn add_counts(to: &mut FixCounts, from: &FixCounts) {
-    to.trailing_comma += from.trailing_comma;
-    to.python_literal += from.python_literal;
-    to.js_literal += from.js_literal;
-    to.non_finite += from.non_finite;
-    to.single_quote += from.single_quote;
-    to.unquoted_key += from.unquoted_key;
-    to.control_char += from.control_char;
-    to.bad_escape += from.bad_escape;
-    to.bom += from.bom;
 }
 
 #[cfg(test)]

@@ -1101,11 +1101,15 @@ keyboard shortcuts.
   line by line: trailing commas, Python `True`/`False`/`None`, JavaScript `undefined`, `NaN` and
   infinities, single-quoted strings and objects whose bare keys are identifiers, raw control
   characters, `\'` and `\xHH` escapes and per-line byte order marks, while valid and blank lines
-  are copied byte for byte and an unfixable line stays as it was; `verilume-cli jsonl-fix FILE
+  are copied byte for byte and an unfixable line stays as it was; `verilume-cli jsonl-fix FILE...
   [-o OUT | --in-place [--bak] [--force]]` does the same in the console, reports the fixes and
   lines still invalid on stderr, and exits 1 when any line remains invalid. Writing in place goes
   through a temporary copy and refuses a read-only file or one another program changed during the
-  run unless `--force` is given (`--bak` keeps the old copy).
+  run unless `--force` is given (`--bak` keeps the old copy). A batch of `FILE`s or a folder
+  (`-r DIR` with optional `--names` and `--except`) is repaired in place in one run; Verilume's
+  own work files (`.verilume.tmp`, `.bigtext.tmp`, `.bak.tmp`, `.bak`) are skipped, a file that
+  fails is reported while the rest continue, each changed or still-invalid file is named, and a
+  closing totals line counts files and fixes; exit code 2 means a file failed.
 - **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL`
   checks JSON Lines evaluation records for near-duplicates, and `--against TRAIN` names the
   evaluation records that also appear in a training file. The text is read from `messages`,
