@@ -276,7 +276,8 @@ data, investigate logs, and give agents a bounded view. Markdown review and safe
   and supports dry runs, verification, revert, replay and batch campaigns.
 - **Fix syntax:** `jsonl-fix` repairs the usual JSON Lines dirt (including comments, smart-quoted
   strings, unescaped quotes, missing commas, missing colons, trailing semicolons, loose numbers,
-  radix integers and digit separators, and bare word values, and `--unwrap` for double-encoded
+  radix integers and digit separators, Python tuple literals, and bare word values, and `--unwrap`
+  for double-encoded
   records) line
   by line and
   `csv-fix` repairs

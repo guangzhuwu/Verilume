@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Python tuple literals in JSON Lines become arrays**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now rewrite `()` and `(1, 2)` as `[]` and `[1, 2]`, `(1,)` as `[1]`,
+  and unwrap grouping `(1)` to `1`, nests included; missing commas or unclosed tuples stay
+  unrepaired. The repair is counted as `python_literal` / `python literal N`, and USAGE.md,
+  FEATURES.md, the READMEs, the module doc and the embedded help describe the rule. Red: the
+  new unit test failed with tuples left unchanged. Reverse mutation: disabling the tuple
+  branch failed the unit test; restored and green. Green: full gates pass: lib 1260,
+  bins 368, self-test 494 passed and 49 skipped.
 - **Signed NaN in JSON Lines becomes null**: `verilume-cli jsonl-fix` and **Save fixed copy…**
   now map `+NaN` and `-NaN` to `null` like `NaN`, `+Infinity` and `-Infinity`, keeping quoted
   text and longer words untouched. The repair uses the same `non_finite` / `non-finite N`

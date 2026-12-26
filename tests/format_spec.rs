@@ -1627,6 +1627,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &signed_nan, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["non_finite"], 1, "{out}");
+    let tuples = put(d.path(), "tuples.jsonl", "{\"a\": (1, 2)}\n");
+    let (code, out, err) = run(&["jsonl-fix", &tuples, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["python_literal"], 1, "{out}");
     let bare = put(d.path(), "bare.jsonl", "{\"model\": gpt-4o}\n");
     let (code, out, err) = run(&["jsonl-fix", &bare, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

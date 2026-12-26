@@ -3,7 +3,9 @@
 //! members or array elements and missing colons
 //! after object keys, bare word values
 //! (identifiers, including hyphens and dots) inside objects and arrays when the rest of the line
-//! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
+//! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
+//! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
+//! non-finite
 //! numbers (`NaN`, `+NaN`, `-NaN`, `Infinity`, `-Infinity`, `+Infinity`, lowercase `nan`,
 //! `inf`, `-inf`, `+inf`), loose numbers (`+1`,
 //! `.5`, `1.` and `1.e2`, normalized to plain JSON), radix integers (`0x1F`, `0b101` and `0o17`,
@@ -300,6 +302,7 @@ fn fix_lines_into(
                                 counts.missing_colon += repairs.missing_colons;
                                 counts.unquoted_key += repairs.unquoted_keys;
                                 counts.unquoted_value += repairs.unquoted_values;
+                                counts.python_literal += repairs.python_literals;
                                 counts.number_syntax += repairs.number_syntax;
                                 Outcome::Repaired(counts, comma_fixed.clone())
                             } else if let Some(repairs) = plain_repair(line, &mut comma_fixed) {
@@ -310,6 +313,7 @@ fn fix_lines_into(
                                         missing_colon: repairs.missing_colons,
                                         unquoted_key: repairs.unquoted_keys,
                                         unquoted_value: repairs.unquoted_values,
+                                        python_literal: repairs.python_literals,
                                         number_syntax: repairs.number_syntax,
                                         ..FixCounts::default()
                                     },
@@ -328,6 +332,7 @@ fn fix_lines_into(
                                         missing_colon: repairs.missing_colons,
                                         unquoted_key: repairs.unquoted_keys,
                                         unquoted_value: repairs.unquoted_values,
+                                        python_literal: repairs.python_literals,
                                         number_syntax: repairs.number_syntax,
                                         ..FixCounts::default()
                                     },
@@ -554,7 +559,7 @@ fn quote_ends_string(line: &[u8], i: usize, stack: &[u8], expect_key: bool) -> b
     if stack.is_empty() {
         return false;
     }
-    matches!(line[j], b',' | b'}' | b']')
+    matches!(line[j], b',' | b'}' | b']' | b')')
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -570,6 +575,7 @@ struct PlainRepairs {
     missing_colons: u64,
     unquoted_keys: u64,
     unquoted_values: u64,
+    python_literals: u64,
     number_syntax: u64,
 }
 
@@ -580,6 +586,7 @@ impl PlainRepairs {
             + self.missing_colons
             + self.unquoted_keys
             + self.unquoted_values
+            + self.python_literals
             + self.number_syntax
     }
 }
@@ -591,7 +598,10 @@ fn skip_json_ws(input: &[u8], i: &mut usize) {
 }
 
 fn starts_json_value(b: u8) -> bool {
-    matches!(b, b'"' | b'{' | b'[' | b'-' | b'+' | b'.' | b'0'..=b'9') || is_ident_start(b)
+    matches!(
+        b,
+        b'"' | b'{' | b'[' | b'(' | b'-' | b'+' | b'.' | b'0'..=b'9'
+    ) || is_ident_start(b)
 }
 
 fn parse_json_string(input: &[u8], i: &mut usize, out: &mut Vec<u8>) -> Option<()> {
@@ -804,6 +814,64 @@ fn parse_bare_word(
     None
 }
 
+fn parse_python_parens(
+    input: &[u8],
+    i: &mut usize,
+    out: &mut Vec<u8>,
+    repairs: &mut PlainRepairs,
+    allow_bare: bool,
+) -> Option<()> {
+    *i += 1;
+    let ws_start = *i;
+    skip_json_ws(input, i);
+    let leading = &input[ws_start..*i];
+    if input.get(*i) == Some(&b')') {
+        *i += 1;
+        repairs.python_literals += 1;
+        out.extend_from_slice(b"[]");
+        return Some(());
+    }
+    let mut body = leading.to_vec();
+    let mut elements = 0u64;
+    let mut trailing_comma = false;
+    loop {
+        parse_json_value(input, i, &mut body, repairs, allow_bare)?;
+        elements += 1;
+        let ws_start = *i;
+        skip_json_ws(input, i);
+        match input.get(*i) {
+            Some(b',') => {
+                let comma = *i;
+                *i += 1;
+                let after = *i;
+                skip_json_ws(input, i);
+                if input.get(*i) == Some(&b')') {
+                    trailing_comma = true;
+                    break;
+                }
+                body.extend_from_slice(&input[ws_start..comma]);
+                body.push(b',');
+                body.extend_from_slice(&input[after..*i]);
+            }
+            Some(b')') => {
+                body.extend_from_slice(&input[ws_start..*i]);
+                break;
+            }
+            _ => return None,
+        }
+    }
+    *i += 1;
+    repairs.python_literals += 1;
+    if elements == 1 && !trailing_comma {
+        out.extend_from_slice(&body);
+    } else {
+        out.push(b'[');
+        out.extend_from_slice(&body);
+        out.push(b']');
+    }
+    Some(())
+}
+
 fn parse_json_value(
     input: &[u8],
     i: &mut usize,
@@ -814,6 +882,7 @@ fn parse_json_value(
     match input.get(*i)? {
         b'{' => parse_json_object(input, i, out, repairs).map(|()| TokenKind::Other),
         b'[' => parse_json_array(input, i, out, repairs).map(|()| TokenKind::Other),
+        b'(' => parse_python_parens(input, i, out, repairs, allow_bare).map(|()| TokenKind::Other),
         b'"' => parse_json_string(input, i, out).map(|()| TokenKind::Other),
         b'-' | b'+' | b'.' | b'0'..=b'9' => {
             parse_json_number(input, i, out, repairs).map(|()| TokenKind::Primitive)
@@ -1095,7 +1164,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                     let next_quote_closes = next_quote
                         && matches!(
                             line.get(skip_ws_and_comments(line, j + 1)),
-                            None | Some(b',' | b'}' | b']' | b':')
+                            None | Some(b',' | b'}' | b']' | b')' | b':')
                         );
                     let followed_by_string = next_quote && !next_quote_closes;
                     if !followed_by_string && !quote_ends_string(line, i, &stack, expect_key) {
@@ -1143,6 +1212,18 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             b'[' => {
                 out.push(b);
                 stack.push(b'[');
+                expect_key = false;
+                i += 1;
+            }
+            b'(' => {
+                out.push(b);
+                stack.push(b'(');
+                expect_key = false;
+                i += 1;
+            }
+            b')' => {
+                out.push(b);
+                stack.pop();
                 expect_key = false;
                 i += 1;
             }
@@ -1683,6 +1764,51 @@ mod tests {
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 0));
         assert_eq!(r2.fixes.non_finite, 0);
+    }
+
+    #[test]
+    fn python_tuple_literals_become_arrays() {
+        let input = concat!(
+            "{\"point\": (1, 2)}\n",
+            "{\"empty\": ()}\n",
+            "{\"one\": (1,)}\n",
+            "{\"nested\": ((1, 2), (3, 4))}\n",
+            "{\"group\": (1)}\n",
+            "{'quoted': ('a', 'b')}\n",
+            "(1, 2)\n",
+            "{\"inside\": [(), (1,)]}\n",
+            "{\"valid\": \"(1, 2)\"}\n",
+            "{\"bad\": (1 2)}\n",
+            "{\"cut\": (1, 2}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"point\": [1, 2]}\n",
+                "{\"empty\": []}\n",
+                "{\"one\": [1]}\n",
+                "{\"nested\": [[1, 2], [3, 4]]}\n",
+                "{\"group\": 1}\n",
+                "{\"quoted\": [\"a\", \"b\"]}\n",
+                "[1, 2]\n",
+                "{\"inside\": [[], [1]]}\n",
+                "{\"valid\": \"(1, 2)\"}\n",
+                "{\"bad\": (1 2)}\n",
+                "{\"cut\": (1, 2}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 8, 2));
+        assert_eq!(r.fixes.python_literal, 11);
+        assert_eq!(r.fixes.single_quote, 3);
+        assert!(
+            r.fixes.detail().contains("python literal 11"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 2));
     }
 
     #[test]

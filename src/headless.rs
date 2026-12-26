@@ -473,7 +473,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         members or array elements, a missing colon between an object key and
         its value, and bare word values (identifiers, including
         hyphens and dots) inside objects and arrays when the rest of the line is
-        plain JSON, Python's True, False and None,
+        plain JSON, Python's True, False and None, Python tuple literals (() and
+        (1, 2) as arrays, (1,) as a one-element array, (1) unwrapped),
         JavaScript's undefined (written as null), NaN (also +NaN and -NaN),
         Infinity, -Infinity, +Infinity, nan, inf, -inf and +inf (written as null),
         loose numbers
