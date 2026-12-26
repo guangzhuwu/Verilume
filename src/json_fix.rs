@@ -1,9 +1,10 @@
-//! Repairing the usual syntax dirt in JSON Lines, line by line: trailing commas, Python's
-//! `True` / `False` / `None`, JavaScript's `undefined`, non-finite numbers (`NaN`, `Infinity`,
-//! `-Infinity`), single-quoted strings and objects whose bare keys are identifiers, raw control
-//! characters inside strings, `\'` and `\xHH` escapes, and a byte order mark at the start of a
-//! line. A line that is already valid, and every blank line, is copied unchanged; a line that
-//! cannot be made valid is kept as it was and reported.
+//! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `/* ... */`),
+//! trailing commas, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
+//! numbers (`NaN`, `Infinity`, `-Infinity`), single-quoted, smart-quoted and objects whose bare
+//! keys are identifiers, raw control characters inside strings, `\'` and `\xHH` escapes, and a
+//! byte order mark at the start of a line. A line that is already valid, and every blank line, is
+//! copied unchanged; a line that cannot be made valid is kept as it was and reported, and a line
+//! that held only a comment is removed.
 
 use std::io;
 
@@ -23,6 +24,7 @@ pub struct FixCounts {
     pub non_finite: u64,
     pub single_quote: u64,
     pub smart_quote: u64,
+    pub comment: u64,
     pub unquoted_key: u64,
     pub control_char: u64,
     pub bad_escape: u64,
@@ -37,6 +39,7 @@ impl FixCounts {
             + self.non_finite
             + self.single_quote
             + self.smart_quote
+            + self.comment
             + self.unquoted_key
             + self.control_char
             + self.bad_escape
@@ -52,6 +55,7 @@ impl FixCounts {
             ("non-finite", self.non_finite),
             ("single-quoted string", self.single_quote),
             ("smart-quoted string", self.smart_quote),
+            ("comment", self.comment),
             ("unquoted key", self.unquoted_key),
             ("control character", self.control_char),
             ("bad escape", self.bad_escape),
@@ -73,6 +77,7 @@ impl FixCounts {
         self.non_finite += from.non_finite;
         self.single_quote += from.single_quote;
         self.smart_quote += from.smart_quote;
+        self.comment += from.comment;
         self.unquoted_key += from.unquoted_key;
         self.control_char += from.control_char;
         self.bad_escape += from.bad_escape;
@@ -202,7 +207,9 @@ fn fix_lines_into(
             Ok(()) => Outcome::Valid,
             Err(original) => {
                 let counts = repair_line(line, &mut fixed);
-                if fixed.as_slice() == line {
+                if counts.comment > 0 && fixed.is_empty() {
+                    Outcome::Dropped(counts)
+                } else if fixed.as_slice() == line {
                     Outcome::Unrepaired(original)
                 } else {
                     match crate::json_check::check_line_bytes(&fixed) {
@@ -223,6 +230,11 @@ fn fix_lines_into(
                 report.repaired += 1;
                 report.fixes.add(&counts);
                 pending = Some((end, Pending::Bytes(bytes)));
+            }
+            Outcome::Dropped(counts) => {
+                report.repaired += 1;
+                report.fixes.add(&counts);
+                pending = None;
             }
             Outcome::Unrepaired(message) => {
                 report.unrepaired += 1;
@@ -274,6 +286,7 @@ enum Pending {
 enum Outcome {
     Valid,
     Repaired(FixCounts, Vec<u8>),
+    Dropped(FixCounts),
     Unrepaired(String),
 }
 
@@ -354,6 +367,21 @@ fn is_ident_start(b: u8) -> bool {
 
 fn is_ident_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
+}
+
+fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
+    loop {
+        while j < line.len() && matches!(line[j], b' ' | b'\t' | b'\r' | b'\n') {
+            j += 1;
+        }
+        if line[j..].starts_with(b"/*") {
+            if let Some(rel) = line[j + 2..].windows(2).position(|w| w == b"*/") {
+                j += 2 + rel + 2;
+                continue;
+            }
+        }
+        return j;
+    }
 }
 
 /// Repairs one line's bytes into `out` and says what was done.
@@ -502,10 +530,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 i += 1;
             }
             b',' => {
-                let mut j = i + 1;
-                while j < n && matches!(line[j], b' ' | b'\t' | b'\r' | b'\n') {
-                    j += 1;
-                }
+                let j = skip_ws_and_comments(line, i + 1);
                 if j < n && matches!(line[j], b'}' | b']') {
                     counts.trailing_comma += 1;
                 } else {
@@ -592,6 +617,22 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.js_literal += 1;
                 i += 9;
             }
+            _ if line[i..].starts_with(b"//") => {
+                while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
+                    out.pop();
+                }
+                counts.comment += 1;
+                i = n;
+            }
+            _ if line[i..].starts_with(b"/*") => {
+                if let Some(rel) = line[i + 2..].windows(2).position(|w| w == b"*/") {
+                    counts.comment += 1;
+                    i += 2 + rel + 2;
+                } else {
+                    out.extend_from_slice(b"/*");
+                    i += 2;
+                }
+            }
             _ if line[i..].starts_with("“".as_bytes()) || line[i..].starts_with("”".as_bytes()) =>
             {
                 out.push(b'"');
@@ -612,6 +653,11 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 out.push(b);
                 i += 1;
             }
+        }
+    }
+    if counts.comment > 0 {
+        while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
+            out.pop();
         }
     }
     counts
@@ -731,6 +777,7 @@ mod tests {
                 non_finite: 3,
                 single_quote: 0,
                 smart_quote: 0,
+                comment: 0,
                 unquoted_key: 0,
                 control_char: 1,
                 bad_escape: 3,
@@ -855,6 +902,7 @@ mod tests {
                 non_finite: 0,
                 single_quote: 9,
                 smart_quote: 0,
+                comment: 0,
                 unquoted_key: 6,
                 control_char: 1,
                 bad_escape: 0,
@@ -930,5 +978,40 @@ mod tests {
         let (out, r) = run("{“bad”: “unterminated}\n".as_bytes());
         assert_eq!(out, "{“bad”: “unterminated}\n".as_bytes());
         assert_eq!((r.lines, r.repaired, r.unrepaired), (1, 0, 1));
+    }
+
+    #[test]
+    fn comments_are_stripped_and_comment_only_lines_are_removed() {
+        let input = concat!(
+            "{\"a\":1} // trailing\n",
+            "// banner\n",
+            "  /* lead */{\"b\": [1, 2,]}/* tail */\n",
+            "{\"url\": \"https://example.com/a//b\", \"s\": \"/* not */\"}\n",
+            "{\"d\": 1,/* trailing */} // note\n",
+            "{\"e\": 1} /* unclosed\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "{\"a\":1}\n",
+                "  {\"b\": [1, 2]}\n",
+                "{\"url\": \"https://example.com/a//b\", \"s\": \"/* not */\"}\n",
+                "{\"d\": 1}\n",
+                "{\"e\": 1} /* unclosed\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 4, 1));
+        assert_eq!(r.fixes.trailing_comma, 2);
+        assert!(
+            r.fixes.detail().contains("comment 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert_eq!(r.problems.len(), 1);
+        assert_eq!(r.problems[0].line, 6);
+        let (out, r) = run(b"{\"a\":1}\r\n// gone\r\n{\"b\":2}\r\n");
+        assert_eq!(out, b"{\"a\":1}\r\n{\"b\":2}\r\n");
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 2, 1, 0));
     }
 }

@@ -1565,8 +1565,8 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     assert_eq!(code, 0, "{err}");
     let fixes = json!({
         "trailing_comma": 1, "python_literal": 0, "js_literal": 0, "non_finite": 0,
-        "single_quote": 1, "smart_quote": 0, "unquoted_key": 0, "control_char": 0,
-        "bad_escape": 0, "bom": 0,
+        "single_quote": 1, "smart_quote": 0, "comment": 0, "unquoted_key": 0,
+        "control_char": 0, "bad_escape": 0, "bom": 0,
     });
     assert_eq!(
         one_json(&out),
@@ -2037,6 +2037,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`non_finite`",
         "`single_quote`",
         "`smart_quote`",
+        "`comment`",
         "`unquoted_key`",
         "`control_char`",
         "`bad_escape`",

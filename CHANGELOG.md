@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Comments in JSON Lines stripped and comment-only lines removed**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now remove `//` line comments and same-line `/* ... */` block comments
+  outside strings, and drop a line that held only a comment together with its line break, so
+  JSONC-style annotations no longer leave records invalid. Comment markers inside valid JSON
+  strings stay content, a block comment without a closing `*/` is left alone and leaves the line
+  unrepaired, and trailing-comma detection looks past comments before a closing bracket. The
+  `fixes` object gains `comment`, the text report says `comment N`, and FORMATS.md, USAGE.md,
+  FEATURES.md and the READMEs describe the rule. Red: the new unit test failed on lines still
+  carrying comment text. Reverse mutation: letting the `//` arm advance one byte instead of
+  skipping to the end left comments in the output and failed the unit test; restored and
+  green. Green: full gates pass: lib 1238, bins 368, self-test 494 passed and 49 skipped.
 - **Smart-quoted JSON Lines repaired**: `verilume-cli jsonl-fix` and **Save fixed copy…** now read
   typographic quote pairs (`“…”`, `‘…’`) outside an ASCII-quoted string as string delimiters and
   write them as ASCII double-quoted JSON, so JSON Lines copied from chats or word processors can

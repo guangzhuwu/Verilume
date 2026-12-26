@@ -16074,6 +16074,7 @@ mod tests {
                     "non_finite": 0,
                     "single_quote": 0,
                     "smart_quote": 0,
+                    "comment": 0,
                     "unquoted_key": 0,
                     "control_char": 0,
                     "bad_escape": 0,
@@ -16167,6 +16168,29 @@ mod tests {
     }
 
     #[test]
+    fn jsonl_fix_repairs_comments_and_reports_the_kind() {
+        let d = tempfile::tempdir().unwrap();
+        let dirty = file(
+            &d,
+            "comments.jsonl",
+            b"{\"a\":1} // note\n// banner\n{\"b\":2,}\n",
+        );
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--dry-run", "--json"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(v["repaired"], 3);
+        assert_eq!(v["fixes"]["comment"], 2);
+        assert_eq!(v["fixes"]["trailing_comma"], 1);
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--in-place"]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(err.contains("comment 2"), "missing comment count: {err}");
+        assert_eq!(
+            std::fs::read_to_string(&dirty).unwrap(),
+            "{\"a\":1}\n{\"b\":2}\n"
+        );
+    }
+
+    #[test]
     fn jsonl_fix_json_a_folder_writes_records_and_a_total() {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path().join("corpus");
@@ -16227,6 +16251,7 @@ mod tests {
                     "non_finite": 0,
                     "single_quote": 1,
                     "smart_quote": 0,
+                    "comment": 0,
                     "unquoted_key": 0,
                     "control_char": 0,
                     "bad_escape": 0,

@@ -169,13 +169,16 @@ clean, had problems, were skipped or failed, with the total number of problems l
 Verilume leaves beside a file (`.verilume.tmp`, `.bigtext.tmp`, `.bak.tmp`, `.bak`) are skipped.
 The exit code is 0 when every file is clean, 1 when any file has a problem and 2 when a file
 failed to check.
-`jsonl-fix FILE...` repairs the usual syntax dirt in JSON Lines, line by line and streaming: a
+`jsonl-fix FILE...` repairs the usual syntax dirt in JSON Lines, line by line and streaming:
+comments (`//` to the end of the line and `/* ... */` on the same line), a
 trailing comma before a closing bracket, Python's `True`, `False` and `None`, JavaScript's
 `undefined` (written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity` (written as
 `null`), single-quoted strings, smart-quoted strings (`“…”` and `‘…’`, written with ASCII
 double quotes), objects whose bare keys are identifiers, raw control
 characters inside strings, `\'` and `\xHH` escapes, and a byte order mark at the start of a
-line. A line that is already valid, and every blank line, is copied byte for byte with its own
+line. Comments inside strings are untouched, a block comment without its closing `*/` is not
+stripped, and a line that held only a comment is removed while its line break goes with it. A
+line that is already valid, and every blank line, is copied byte for byte with its own
 line ending, and the file's own byte order mark is kept. A typographic quote pair is read as a
 string delimiter only outside an ASCII-quoted string, so curly quotation marks inside a valid
 value stay as content; an unmatched typographic quote is not guessed at and leaves the line

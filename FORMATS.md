@@ -605,9 +605,10 @@ record per file read: `{"file","mode","changed","lines","valid","repaired","unre
 "problems","capped"}`. `mode` is `preview` for `--dry-run`, `copy` for `-o OUT` and `in-place`
 for a rewrite (`--in-place`, or `-o` naming the input); `changed` says whether any line would be
 or was rewritten; `lines` counts non-empty lines read; `valid`, `repaired` and `unrepaired`
-count lines already valid, rewritten to valid JSON, and still invalid; `fixes` has one count
+count lines already valid, rewritten to valid JSON (a comment-only line that was removed counts
+here), and still invalid; `fixes` has one count
 per kind (`trailing_comma`, `python_literal`, `js_literal`, `non_finite`, `single_quote`,
-`smart_quote`, `unquoted_key`, `control_char`, `bad_escape`, `bom`); `problems` lists at most
+`smart_quote`, `comment`, `unquoted_key`, `control_char`, `bad_escape`, `bom`); `problems` lists at most
 10000 unrepaired lines as `{"line","at","message"}`, with 1-based `line`, the line's starting
 byte `at`, and the repair `message`; `capped` says whether that list was cut. With
 `--quarantine BAD` (one file with `-o OUT` or
