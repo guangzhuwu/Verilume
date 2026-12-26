@@ -183,7 +183,8 @@ as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's
 `+Infinity`, lowercase `nan`, `inf`, `-inf` and `+inf` (written as `null`), loose numbers (`+1`,
 `.5`, `1.` and `1.e2`, normalized to `1`, `0.5`, `1.0` and `1.0e2`), radix integers (`0x1F`,
 `0b101` and `0o17`, written as decimal when they fit in 128 bits), digit separators (`1_000`,
-`0xFF_FF`, written without underscores), single-quoted strings, smart-quoted strings
+`0xFF_FF`, written without underscores), single-quoted strings, backtick-quoted template
+strings (written as JSON strings, `${...}` kept as text), smart-quoted strings
 (`“…”` and `‘…’`, written with ASCII
 double quotes), unescaped double quotes inside double-quoted strings, objects whose bare keys
 are identifiers, numbers or signed numbers (hyphens, dots, `@` and `+` allowed), raw control

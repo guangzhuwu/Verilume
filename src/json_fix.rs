@@ -13,7 +13,8 @@
 //! `.5`, `1.` and `1.e2`, normalized to plain JSON), radix integers (`0x1F`, `0b101` and `0o17`,
 //! written as decimal when they fit in 128 bits), digit separators (`1_000`, `0xFF_FF`, written
 //! without underscores), single-quoted,
-//! smart-quoted, unescaped double quotes
+//! backtick-quoted template strings (written as JSON strings, escapes resolved, `${...}`
+//! kept as text), smart-quoted, unescaped double quotes
 //! inside double-quoted strings, and objects whose bare keys are identifiers, numbers or signed
 //! numbers (hyphens, dots, `@` and `+` allowed), raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
@@ -50,6 +51,7 @@ pub struct FixCounts {
     pub non_finite: u64,
     pub number_syntax: u64,
     pub single_quote: u64,
+    pub template_string: u64,
     pub smart_quote: u64,
     pub unescaped_quote: u64,
     pub comment: u64,
@@ -72,6 +74,7 @@ impl FixCounts {
             + self.non_finite
             + self.number_syntax
             + self.single_quote
+            + self.template_string
             + self.smart_quote
             + self.unescaped_quote
             + self.comment
@@ -95,6 +98,7 @@ impl FixCounts {
             ("non-finite", self.non_finite),
             ("number syntax", self.number_syntax),
             ("single-quoted string", self.single_quote),
+            ("template string", self.template_string),
             ("smart-quoted string", self.smart_quote),
             ("unescaped quote", self.unescaped_quote),
             ("comment", self.comment),
@@ -124,6 +128,7 @@ impl FixCounts {
         self.non_finite += from.non_finite;
         self.number_syntax += from.number_syntax;
         self.single_quote += from.single_quote;
+        self.template_string += from.template_string;
         self.smart_quote += from.smart_quote;
         self.unescaped_quote += from.unescaped_quote;
         self.comment += from.comment;
@@ -1133,8 +1138,12 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                             i += 1;
                         }
                     }
-                    b'\'' if q == b'\'' => {
+                    b'\'' if q == b'\'' || q == b'`' => {
                         out.push(b'\'');
+                        i += 2;
+                    }
+                    b'`' if q == b'`' => {
+                        out.push(b'`');
                         i += 2;
                     }
                     b'\'' => {
@@ -1180,7 +1189,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 quote = None;
                 expect_key = false;
                 i += 1;
-            } else if q == b'\'' && b == b'"' {
+            } else if (q == b'\'' || q == b'`') && b == b'"' {
                 out.extend_from_slice(b"\\\"");
                 i += 1;
             } else if b < 0x20 {
@@ -1203,6 +1212,12 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 out.push(b'"');
                 quote = Some(b'\'');
                 counts.single_quote += 1;
+                i += 1;
+            }
+            b'`' => {
+                out.push(b'"');
+                quote = Some(b'`');
+                counts.template_string += 1;
                 i += 1;
             }
             b'{' => {
@@ -1549,6 +1564,7 @@ mod tests {
                 non_finite: 3,
                 number_syntax: 0,
                 single_quote: 0,
+                template_string: 0,
                 smart_quote: 0,
                 unescaped_quote: 0,
                 comment: 0,
@@ -2320,6 +2336,7 @@ mod tests {
                 non_finite: 0,
                 number_syntax: 0,
                 single_quote: 9,
+                template_string: 0,
                 smart_quote: 0,
                 unescaped_quote: 0,
                 comment: 0,
@@ -2475,6 +2492,48 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
+    }
+
+    #[test]
+    fn backtick_template_strings_become_json_strings() {
+        let input = concat!(
+            "{\"s\": `hello`}\n",
+            "{'s': `say \"hi\"`}\n",
+            "{`key`: `value`}\n",
+            "{\"n\": `line\\nnext`}\n",
+            "{\"tick\": `a \\`b\\` c`}\n",
+            "{\"tpl\": `x=${name}`}\n",
+            "{\"ok\": \"`raw`\"}\n",
+            "{`braces`: `{not json}`}\n",
+            "{\"bad\": `unclosed}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"s\": \"hello\"}\n",
+                "{\"s\": \"say \\\"hi\\\"\"}\n",
+                "{\"key\": \"value\"}\n",
+                "{\"n\": \"line\\nnext\"}\n",
+                "{\"tick\": \"a `b` c\"}\n",
+                "{\"tpl\": \"x=${name}\"}\n",
+                "{\"ok\": \"`raw`\"}\n",
+                "{\"braces\": \"{not json}\"}\n",
+                "{\"bad\": `unclosed}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (9, 1, 7, 1));
+        assert_eq!(r.fixes.template_string, 9);
+        assert_eq!(r.fixes.single_quote, 1);
+        assert!(
+            r.fixes.detail().contains("template string 9"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 1));
+        assert_eq!(r2.fixes.template_string, 0);
     }
 
     #[test]

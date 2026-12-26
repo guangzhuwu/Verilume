@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Backtick template strings in JSON Lines become JSON strings**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now rewrite `` `text` `` as `"text"`, escaping double quotes and
+  backslashes, keeping `${name}` as literal text and leaving an unclosed backtick unchanged.
+  The repair has a new `template_string` / `template string N` count, and USAGE.md, FEATURES.md,
+  the READMEs, FORMATS.md, the module doc and the embedded help describe the rule. Red: the
+  new unit test failed with backticks left unchanged. Reverse mutation: removing the opening
+  backtick branch failed the unit test; restored and green. Green: full gates pass: lib 1263,
+  bins 368, self-test 494 passed and 49 skipped.
 - **Unquoted emails and at-keys in JSON Lines are quoted**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now accept `@` and `+` inside bare word values and bare keys, so
   `{email: alice+tag@example.com}` and `{@type: note}` become valid JSON while strings are

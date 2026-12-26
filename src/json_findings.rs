@@ -215,6 +215,7 @@ fn fix_counts(f: &FixCounts) -> Value {
         "non_finite": f.non_finite,
         "number_syntax": f.number_syntax,
         "single_quote": f.single_quote,
+        "template_string": f.template_string,
         "smart_quote": f.smart_quote,
         "unescaped_quote": f.unescaped_quote,
         "comment": f.comment,
