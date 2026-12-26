@@ -361,10 +361,12 @@ jobs:
       - name: GUI self-test
         run: |
           useradd -m tester
-          mkdir -p /home/tester/run
-          tar -xzf dist/verilume-linux-x64.tar.gz -C /home/tester
-          cp scripts/ci-self-test.sh /home/tester/
-          chown -R tester /home/tester
+          tester_home=$(getent passwd tester | cut -d: -f6)
+          echo "TESTER_HOME=$tester_home" >> "$GITHUB_ENV"
+          mkdir -p "$tester_home/run"
+          tar -xzf dist/verilume-linux-x64.tar.gz -C "$tester_home"
+          cp scripts/ci-self-test.sh "$tester_home/"
+          chown -R tester "$tester_home"
           su tester -c 'cd ~/run && xvfb-run -a -s "-screen 0 1600x1000x24" bash -c "
             ../verilume-linux-x64/verilume --self-test > app.log 2>&1 &
             bash ../ci-self-test.sh \$!"'
@@ -373,7 +375,7 @@ jobs:
         if: always()
         with:
           name: self-test-linux
-          path: /home/tester/run/*.*
+          path: ${{ env.TESTER_HOME }}/run/*.*
           if-no-files-found: ignore
 
   # A pushed tag (v0.1.0, ...) publishes a GitHub release. Asset names carry no version so the

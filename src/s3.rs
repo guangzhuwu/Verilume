@@ -84,7 +84,7 @@ pub struct Credentials {
     pub access_key: String,
     secret_key: String,
     pub session_token: Option<String>,
-    /// For messages: "AWS_ACCESS_KEY_ID", "profile prod in C:\Users\me\.aws\credentials".
+    /// For messages: "AWS_ACCESS_KEY_ID", "profile prod in ~/.aws/credentials".
     pub from: String,
 }
 

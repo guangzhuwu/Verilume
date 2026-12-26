@@ -2788,7 +2788,7 @@ mod tests {
             workspace: Some(PathBuf::from(r"D:\projects\app|x\work.session")),
             workspace_recent: vec![
                 PathBuf::from(r"D:\projects\app|x\work.session"),
-                PathBuf::from("/home/me/old|project.session"),
+                PathBuf::from("old|project.session"),
             ],
             ws_open: Some(true),
             ws_manifest: r"D:\projects\app|c\manifest.jsonl".into(),

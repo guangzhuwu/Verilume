@@ -83,5 +83,7 @@ jobs:
             echo "The AUR already has $VERSION."
             exit 0
           fi
-          git -c user.name="wuguangzhu" -c user.email="guangzhuwu@gmail.com" commit -m "Update to $VERSION"
+          git -c user.name="$GITHUB_ACTOR" \
+            -c user.email="${GITHUB_ACTOR}@users.noreply.github.com" \
+            commit -m "Update to $VERSION"
           git push origin HEAD:master

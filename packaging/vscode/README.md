@@ -27,7 +27,7 @@ extension finds it where its installer, Scoop, Homebrew, the `.deb` package, the
 
 | Setting | Default | |
 | --- | --- | --- |
-| `verilume.path` | empty | The Verilume program, e.g. `C:\Tools\Verilume\verilume.exe` or `~/Apps/verilume.AppImage` |
+| `verilume.path` | empty | The program, e.g. `~/Apps/verilume.AppImage` or a `.exe` path |
 | `verilume.suggestAboveMB` | `50` | Offer Verilume for files larger than this; `0` turns the offer off |
 
 ## About Verilume

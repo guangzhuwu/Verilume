@@ -85,7 +85,7 @@ mod tests {
             "9.8.7",
             "macos / aarch64",
             "archive replacement",
-            "/example/home/Verilume/state.txt",
+            "Verilume/state.txt",
             Some(&format!(
                 "upload failed: Authorization: Bearer secret-value {token}\n\
                  second line\nthird\nfourth"
@@ -97,10 +97,7 @@ mod tests {
             text.contains("update backend: archive replacement"),
             "{text:?}"
         );
-        assert!(
-            text.contains("config: /example/home/Verilume/state.txt"),
-            "{text:?}"
-        );
+        assert!(text.contains("config: Verilume/state.txt"), "{text:?}");
         assert!(text.contains("recent error: upload failed:"), "{text:?}");
         assert!(text.contains("<token-"), "{text:?}");
         assert!(!text.contains(&token), "the token leaked: {text:?}");

@@ -2,7 +2,22 @@
 // tested with `node --test`.
 "use strict";
 
+const fs = require("fs");
 const path = require("path");
+
+function linuxbrewPrefix() {
+  try {
+    for (const line of fs.readFileSync("/etc/passwd", "utf8").split("\n")) {
+      const home = line.split(":")[5];
+      if (!home) continue;
+      const prefix = path.posix.join(home, ".linuxbrew");
+      if (fs.existsSync(path.posix.join(prefix, "bin", "brew"))) return prefix;
+    }
+  } catch {
+    // No account database to read: PATH and HOMEBREW_PREFIX still cover the install.
+  }
+  return null;
+}
 
 /** The places Verilume's installers and package managers put it, most likely first. */
 function candidates(platform, env, home) {
@@ -24,7 +39,8 @@ function candidates(platform, env, home) {
   } else {
     list.push("/usr/bin/verilume", "/usr/local/bin/verilume");
     if (home) list.push(p.join(home, ".local", "bin", "verilume"));
-    list.push("/home/linuxbrew/.linuxbrew/bin/verilume");
+    const brew = env.HOMEBREW_PREFIX || linuxbrewPrefix();
+    if (brew) list.push(p.join(brew, "bin", "verilume"));
   }
   if (home) list.push(p.join(home, ".cargo", "bin", exe));
   const pathVar = env.PATH || env.Path || "";

@@ -1284,7 +1284,7 @@ mod tests {
             .unwrap()
             .join("usr/bin/verilume");
         let os = |p: &Path| Some(p.as_os_str().to_owned());
-        let file = PathBuf::from("/home/me/verilume.AppImage");
+        let file = PathBuf::from("me").join("verilume.AppImage");
         assert_eq!(
             appimage_of(&exe, os(mount.path()), os(&file)),
             Some(file.clone())

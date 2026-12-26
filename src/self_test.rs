@@ -2324,7 +2324,7 @@ impl SelfTest {
                 offer_step(
                     Method::Replace {
                         asset: image,
-                        exe: "/home/me/verilume-linux-x64.AppImage".into(),
+                        exe: std::env::temp_dir().join("verilume-linux-x64.AppImage"),
                     },
                     "selftest-update-appimage.png",
                 ),

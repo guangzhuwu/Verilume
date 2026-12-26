@@ -39,7 +39,20 @@ jobs:
 
       - name: Formula
         run: |
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew_bin=$(command -v brew || true)
+          if [ -z "$brew_bin" ]; then
+            for home in $(getent passwd | cut -d: -f6); do
+              if [ -x "$home/.linuxbrew/bin/brew" ]; then
+                brew_bin="$home/.linuxbrew/bin/brew"
+                break
+              fi
+            done
+          fi
+          if [ -z "$brew_bin" ]; then
+            echo "brew was not found" >&2
+            exit 1
+          fi
+          eval "$("$brew_bin" shellenv)"
           brew tap erkinbek/tap "$GITHUB_WORKSPACE"
           brew install guangzhuwu/tap/verilume
           brew test guangzhuwu/tap/verilume

@@ -1643,7 +1643,7 @@ mod tests {
         assert_eq!(Lang::sniff("#!/usr/bin/perl\n"), Lang::Plain);
         assert_eq!(
             (
-                Lang::from_path(Some(Path::new("/home/a/.bashrc"))),
+                Lang::from_path(Some(Path::new("a/.bashrc"))),
                 Lang::from_path(Some(Path::new("t.pyi")))
             ),
             (Lang::Shell, Lang::Python)
