@@ -3,7 +3,7 @@
 //! line a finding names, and each check exports the same JSON lines as the command line's
 //! `--json`.
 
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use egui::FontId;
@@ -93,6 +93,7 @@ pub struct Run {
     pub shape_json: Option<Value>,
     pub key_json: Vec<Value>,
     pub eval_json: Vec<Value>,
+    pub near: near_dup::Options,
 }
 
 pub struct JsonFindingsUi {
@@ -136,6 +137,7 @@ enum Action {
     ClearSecond,
     Check,
     Export(Export),
+    Clean,
     Open(usize),
 }
 
@@ -533,6 +535,7 @@ pub(crate) fn check_json_findings(
         shape_json,
         key_json,
         eval_json,
+        near: near.clone(),
     }))
 }
 
@@ -699,6 +702,91 @@ impl VerilumeApp {
         self.write_json_findings(target, lines);
     }
 
+    /// Writes the evaluation file without its matches at a path the caller names, which is how a
+    /// test reaches the writer without the operating system's save dialog.
+    pub(crate) fn clean_eval_to(&mut self, target: PathBuf) {
+        if self.json_findings.busy {
+            return;
+        }
+        let Some(run) = self.json_findings.run.as_ref() else {
+            return;
+        };
+        if run.eval_json.is_empty() {
+            return;
+        }
+        let Some(first) = self.json_findings.first.clone() else {
+            return;
+        };
+        let second = self.json_findings.second.clone();
+        if super::same_path(&first, &target)
+            || second
+                .as_deref()
+                .is_some_and(|p| super::same_path(p, &target))
+        {
+            self.json_findings.error = Some(
+                tr("The clean copy would overwrite a file it was read from. Choose another file.")
+                    .into(),
+            );
+            return;
+        }
+        let near = run.near.clone();
+        self.json_findings.error = None;
+        self.json_findings.busy = true;
+        let id = self.spawn_task(
+            tr("Saving").into(),
+            move |progress: &Progress, cancel: &CancelToken| {
+                tasks::write_via_temp(&target, |w| {
+                    let buf =
+                        super::json_diff_panel::open_text(&first).map_err(io::Error::other)?;
+                    let cleaned = match second.as_deref() {
+                        Some(train) => {
+                            let train_buf = super::json_diff_panel::open_text(train)
+                                .map_err(io::Error::other)?;
+                            near_dup::clean_against(
+                                &buf,
+                                &train_buf,
+                                w,
+                                &near,
+                                cancel,
+                                Some(progress),
+                            )
+                        }
+                        None => near_dup::clean_within(&buf, w, &near, cancel, Some(progress)),
+                    }
+                    .map_err(io::Error::other)?;
+                    let Some(cleaned) = cleaned else {
+                        return Ok(None);
+                    };
+                    Ok(Some(trf(
+                        "Clean copy written to {file}: {kept} lines kept, \
+                         {dropped} records dropped.",
+                        &[
+                            ("file", &file_name(&target)),
+                            ("kept", &fmt_count(cleaned.kept)),
+                            ("dropped", &fmt_count(cleaned.dropped)),
+                        ],
+                    )))
+                })
+            },
+        );
+        self.json_findings.task = Some(id);
+    }
+
+    fn clean_eval(&mut self) {
+        let name = self
+            .json_findings
+            .first
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .map(|n| format!("clean-{n}"))
+            .unwrap_or_else(|| "clean.jsonl".to_string());
+        let Some(target) = self.pick_output_file(tr("Save clean copy…"), &name) else {
+            return;
+        };
+        self.clean_eval_to(target);
+    }
+
     fn write_json_findings(&mut self, target: PathBuf, lines: Vec<Value>) {
         self.json_findings.busy = true;
         let id = self.spawn_task(tr("Saving").into(), move |_: &Progress, _: &CancelToken| {
@@ -860,6 +948,10 @@ impl VerilumeApp {
                         if ui.add_enabled(!*busy && eval, eval_btn).clicked() {
                             actions.push(Action::Export(Export::Eval));
                         }
+                        let clean_btn = egui::Button::new(tr("Save clean copy…"));
+                        if ui.add_enabled(!*busy && eval, clean_btn).clicked() {
+                            actions.push(Action::Clean);
+                        }
                     });
                     if let Some(r) = run.as_ref() {
                         ui.separator();
@@ -966,6 +1058,7 @@ impl VerilumeApp {
                 }
                 Action::Check => self.check_json_findings(),
                 Action::Export(kind) => self.export_json_findings(kind),
+                Action::Clean => self.clean_eval(),
                 Action::Open(i) => self.open_json_findings_row(i),
             }
         }

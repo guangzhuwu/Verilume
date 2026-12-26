@@ -1466,7 +1466,9 @@ keyboard shortcuts.
   at the line for a parse or duplicate finding — so a schema finding lands on the file it belongs
   to. **Export schema JSON…**, **Export shapediff JSON…**, **Export keydiff JSON…**, and
   **Export eval JSON…** write JSON Lines equal to the same command's `--json`, built by the
-  shared library code, and neither input file is written. Notes above the findings say when
+  shared library code, and neither input file is written. **Save clean copy…** writes the
+  evaluation file without the matched records, copying every other line byte for byte and
+  leaving both inputs untouched. Notes above the findings say when
   parse problems, fields or pairs were capped and when lines that are not JSON objects were
   left out of the schema census or read as no JSON in the duplicate check.
 - **`verilume-cli schema FILE…`** asks the same census the question a campaign needs: where the

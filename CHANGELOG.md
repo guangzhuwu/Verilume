@@ -25,8 +25,9 @@ Current release notes and downloads live in
   (or with the training records under `--against`); the report names the lines kept and records
   dropped. It leaves its inputs untouched and refuses to write over them or its report, and exits
   1 when a pair is found. **View → JSON findings…**
-  runs the same check as a **Duplicates** kind, with **Text field** and **Similarity** boxes, and
-  **Export eval JSON…** writes the same JSON Lines as `--json`.
+  runs the same check as a **Duplicates** kind, with **Text field** and **Similarity** boxes,
+  **Export eval JSON…** writes the same JSON Lines as `--json`, and **Save clean copy…** writes
+  the cleaned evaluation file that `--keep` makes.
 - **Chat dataset validation**: Check JSON gains a **Chat records** box and
   `verilume-cli validate FILE --chat` checks each JSON Lines record as a conversation instead of
   only as JSON. It accepts `messages` with known roles (`system`, `developer`, `user`, `assistant`,

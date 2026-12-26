@@ -975,6 +975,15 @@ pub static TR: &[(&str, &str)] = &[
     ("{n} chat problems", "{n} sohbet sorunu"),
     ("Duplicates", "Yinelenenler"),
     ("Export eval JSON…", "Değerlendirme JSON'unu dışa aktar…"),
+    ("Save clean copy…", "Temiz kopyayı kaydet…"),
+    (
+        "Clean copy written to {file}: {kept} lines kept, {dropped} records dropped.",
+        "Temiz kopya {file} dosyasına yazıldı: {kept} satır tutuldu, {dropped} kayıt atıldı.",
+    ),
+    (
+        "The clean copy would overwrite a file it was read from. Choose another file.",
+        "Temiz kopya okunan bir dosyanın üzerine yazacak. Başka bir dosya seçin.",
+    ),
     ("Text field", "Metin alanı"),
     ("Similarity", "Benzerlik"),
     (

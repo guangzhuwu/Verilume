@@ -969,6 +969,15 @@ pub static ZH: &[(&str, &str)] = &[
     ("{n} chat problems", "{n} 个聊天记录问题"),
     ("Duplicates", "重复项"),
     ("Export eval JSON…", "导出评测 JSON…"),
+    ("Save clean copy…", "保存清理副本…"),
+    (
+        "Clean copy written to {file}: {kept} lines kept, {dropped} records dropped.",
+        "已写入清理副本 {file}：保留 {kept} 行，去除 {dropped} 条记录。",
+    ),
+    (
+        "The clean copy would overwrite a file it was read from. Choose another file.",
+        "清理副本会覆盖读取过的文件，请选择其他文件。",
+    ),
     ("Text field", "文本字段"),
     ("Similarity", "相似度"),
     (

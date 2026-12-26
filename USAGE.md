@@ -386,7 +386,8 @@ the standard dataset fields or the **Text field** box, reports pairs at or above
 without one it finds records that repeat an earlier record in the same file. Clicking a row opens
 the file a finding names, and a parse or duplicate finding goes to its line; exporting schema,
 shapediff, keydiff or eval writes JSON Lines equal to the matching command's `--json` without
-changing either input.
+changing either input, and **Save clean copy…** writes the evaluation file without its matched
+records, copying every other line byte for byte, without changing either input.
 Read-only tabs say why they are held read-only when the status bar's READ-ONLY field is hovered:
 a Parquet / Arrow row copy or an unpacked temporary copy writes nothing back to its source and
 saves only as a separate file; a remote file writes nothing back to its server or URL; a

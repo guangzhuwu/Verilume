@@ -976,6 +976,15 @@ pub static ES: &[(&str, &str)] = &[
     ("{n} chat problems", "{n} problemas de chat"),
     ("Duplicates", "Duplicados"),
     ("Export eval JSON…", "Exportar JSON de evaluación…"),
+    ("Save clean copy…", "Guardar copia limpia…"),
+    (
+        "Clean copy written to {file}: {kept} lines kept, {dropped} records dropped.",
+        "Copia limpia escrita en {file}: {kept} líneas conservadas, {dropped} registros descartados.",
+    ),
+    (
+        "The clean copy would overwrite a file it was read from. Choose another file.",
+        "La copia limpia sobrescribiría un archivo del que se leyó. Elija otro archivo.",
+    ),
     ("Text field", "Campo de texto"),
     ("Similarity", "Similitud"),
     (

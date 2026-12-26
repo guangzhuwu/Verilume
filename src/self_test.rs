@@ -21039,6 +21039,10 @@ r-2
                 let train = dir.join("train.jsonl");
                 let export_leak = c.file("json-findings-leak.jsonl");
                 let export_dup = c.file("json-findings-dup.jsonl");
+                let clean_dup = c.file("json-findings-clean-dup.jsonl");
+                let clean_leak = c.file("json-findings-clean-leak.jsonl");
+                let cli_dup = c.file("json-findings-cli-dup.jsonl");
+                let cli_leak = c.file("json-findings-cli-leak.jsonl");
                 let eval_text = concat!(
                     "{\"question\":\"What is the capital of France?\",\"answer\":\"Paris\"}\n",
                     "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Banana\"}\n",
@@ -21076,7 +21080,14 @@ r-2
                     jf.busy = false;
                     jf.task = None;
                     jf.error = None;
-                    for p in [&export_leak, &export_dup] {
+                    for p in [
+                        &export_leak,
+                        &export_dup,
+                        &clean_dup,
+                        &clean_leak,
+                        &cli_dup,
+                        &cli_leak,
+                    ] {
                         let _ = std::fs::remove_file(p);
                     }
                     let _ = std::fs::remove_dir_all(&dir);
@@ -21091,6 +21102,17 @@ r-2
                         )),
                     }
                 };
+                let cli_keep =
+                    |args: &[String], path: &std::path::Path| -> Result<Vec<u8>, String> {
+                        let (mut out, mut err) = (Vec::new(), Vec::new());
+                        match verilume::headless::run(args, &mut out, &mut err) {
+                            1 => std::fs::read(path).map_err(|e| e.to_string()),
+                            code => Err(format!(
+                                "the command exited {code}: {}",
+                                String::from_utf8_lossy(&err)
+                            )),
+                        }
+                    };
                 let eval_row = |app: &VerilumeApp, detail: &str, line: u64| {
                     let Some(run) = app.json_findings.run.as_ref() else {
                         return false;
@@ -21241,7 +21263,122 @@ r-2
                             }
                         };
                         let got = std::fs::read_to_string(&export_dup).unwrap_or_default();
-                        let dup_ok = !want.is_empty() && got == want;
+                        if want.is_empty() || got != want {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the duplicate export differs from the CLI: got {got:?}, \
+                                 want {want:?}"
+                            ));
+                        }
+                        app.clean_eval_to(clean_dup.clone());
+                        c.mark_now();
+                        c.mark = 5;
+                        c.waiting("the clean duplicate copy to finish")
+                    }
+                    5 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the clean duplicate copy did not finish".into())
+                            } else {
+                                c.waiting("the clean duplicate copy to finish")
+                            };
+                        }
+                        if let Some(e) = app.json_findings.error.clone() {
+                            quit(app);
+                            return Step::Fail(format!("the clean duplicate copy failed: {e}"));
+                        }
+                        let args = vec![
+                            "eval-check".to_string(),
+                            eval.to_string_lossy().into_owned(),
+                            "--field".to_string(),
+                            "question".to_string(),
+                            "--keep".to_string(),
+                            cli_dup.to_string_lossy().into_owned(),
+                        ];
+                        let want = match cli_keep(&args, &cli_dup) {
+                            Ok(b) => b,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(e);
+                            }
+                        };
+                        let got = std::fs::read(&clean_dup).unwrap_or_default();
+                        if want.is_empty() || got != want {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the clean duplicate copy differs from the CLI: got {got:?}, \
+                                 want {want:?}"
+                            ));
+                        }
+                        app.json_findings.second = Some(train.clone());
+                        app.check_json_findings();
+                        c.mark_now();
+                        c.mark = 6;
+                        c.waiting("the leak findings run again to answer")
+                    }
+                    6 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the leak findings run did not answer".into())
+                            } else {
+                                c.waiting("the leak findings run again to answer")
+                            };
+                        }
+                        if let Some(e) = app.json_findings.error.clone() {
+                            quit(app);
+                            return Step::Fail(format!("the run failed: {e}"));
+                        }
+                        if !eval_row(app, "leak: also in train.jsonl line 1 (similarity 1.00)", 2) {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the leak finding is missing: {:?}",
+                                app.json_findings.run.as_ref().map(|r| &r.findings)
+                            ));
+                        }
+                        app.clean_eval_to(clean_leak.clone());
+                        c.mark_now();
+                        c.mark = 7;
+                        c.waiting("the clean leak copy to finish")
+                    }
+                    7 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the clean leak copy did not finish".into())
+                            } else {
+                                c.waiting("the clean leak copy to finish")
+                            };
+                        }
+                        if let Some(e) = app.json_findings.error.clone() {
+                            quit(app);
+                            return Step::Fail(format!("the clean leak copy failed: {e}"));
+                        }
+                        let args = vec![
+                            "eval-check".to_string(),
+                            eval.to_string_lossy().into_owned(),
+                            "--against".to_string(),
+                            train.to_string_lossy().into_owned(),
+                            "--field".to_string(),
+                            "question".to_string(),
+                            "--keep".to_string(),
+                            cli_leak.to_string_lossy().into_owned(),
+                        ];
+                        let want = match cli_keep(&args, &cli_leak) {
+                            Ok(b) => b,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(e);
+                            }
+                        };
+                        let got = std::fs::read(&clean_leak).unwrap_or_default();
+                        let leak_ok = !want.is_empty() && got == want;
+                        app.clean_eval_to(eval.clone());
+                        let guard_ok = app.json_findings.error.is_some()
+                            && !app.json_findings.busy
+                            && app.json_findings.task.is_none();
+                        app.json_findings.error = None;
                         app.json_findings.threshold = "2".into();
                         app.check_json_findings();
                         let invalid_ok = app.json_findings.error.is_some()
@@ -21252,10 +21389,11 @@ r-2
                             && std::fs::read_to_string(&train).is_ok_and(|t| t == train_text);
                         quit(app);
                         check(
-                            dup_ok && invalid_ok && unchanged,
+                            leak_ok && guard_ok && invalid_ok && unchanged,
                             format!(
-                                "duplicate export matches CLI {dup_ok}, invalid similarity \
-                                 refused {invalid_ok}, inputs unchanged {unchanged}"
+                                "clean leak copy matches CLI {leak_ok}, overwrite refused \
+                                 {guard_ok}, invalid similarity refused {invalid_ok}, \
+                                 inputs unchanged {unchanged}"
                             ),
                         )
                     }

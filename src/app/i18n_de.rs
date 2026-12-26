@@ -976,6 +976,15 @@ pub static DE: &[(&str, &str)] = &[
     ("{n} chat problems", "{n} Chat-Probleme"),
     ("Duplicates", "Duplikate"),
     ("Export eval JSON…", "Eval-JSON exportieren…"),
+    ("Save clean copy…", "Bereinigte Kopie speichern…"),
+    (
+        "Clean copy written to {file}: {kept} lines kept, {dropped} records dropped.",
+        "Bereinigte Kopie nach {file} geschrieben: {kept} Zeilen behalten, {dropped} Datensätze verworfen.",
+    ),
+    (
+        "The clean copy would overwrite a file it was read from. Choose another file.",
+        "Die bereinigte Kopie würde eine gelesene Datei überschreiben. Wählen Sie eine andere Datei.",
+    ),
     ("Text field", "Textfeld"),
     ("Similarity", "Ähnlichkeit"),
     (
