@@ -63,7 +63,11 @@ Current release notes and downloads live in
   dropped. With `--keep-train OUT` (which needs `--against TRAIN`), it indexes `EVAL` and streams
   `TRAIN`, writes the training file without the records that match `EVAL`, and counts the training
   lines kept and records dropped. It leaves its inputs untouched and refuses to write over them or
-  its report, and exits 1 when a pair is found. **View → JSON findings…**
+  its report, and exits 1 when a pair is found. Several `EVAL` files, or every file `-r DIR`
+  reaches (limited by `--names`, cleared by `--except`), are checked in one run: each report is
+  printed in turn, work files are skipped, a file that cannot be read is named while the rest
+  continue, and closing counts on stderr give files and total matches. A batch refuses `--keep`,
+  `--keep-train` and `-o`, and exits 2 when a file failed. **View → JSON findings…**
   runs the same check as a **Duplicates** kind, with **Text field** and **Similarity** boxes,
   **Export eval JSON…** writes the same JSON Lines as `--json`, **Save clean copy…** writes
   the cleaned evaluation file that `--keep` makes, and **Save clean training copy…** writes the

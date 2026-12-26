@@ -461,7 +461,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         report goes to stderr: each changed or still-invalid file by name, then
         the totals; exit code 0 when every line is valid after the run, 1 when
         any line is still invalid, 2 an error or a failed file.
-  eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
+  eval-check EVAL... [-r DIR [--names PAT] [--except PAT]]
+          [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
           [--keep OUT] [--keep-train OUT] [-o OUT]
         Checks an evaluation set in JSON Lines for records that repeat or nearly
         repeat an earlier record, and with --against, for evaluation records
@@ -477,8 +478,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         --keep-train OUT (needs --against), the training file is written again
         without the records that match EVAL; the counts are its lines. --keep
         and --keep-train refuse to write over EVAL, TRAIN or the report, and
-        cannot be used together. Exit code 1 when any pair is found, and 2 when
-        no record held text.
+        cannot be used together. Several EVAL files, or every file -r DIR
+        reaches (limited by --names, cleared by --except), are checked in one
+        run: each report is printed in turn, a file that cannot be read is
+        named while the rest continue, work files are skipped, and closing
+        counts on stderr give files and matches. --keep, --keep-train and -o
+        write one file, so a batch refuses them. Exit code 1 when any pair is
+        found, and 2 when no record held text or a file failed.
   schema FILE... [-r DIR [--names PAT] [--except PAT]] [--top N] [-o OUT]
         What the records of a JSON Lines file, or of a JSON array, disagree
         about their shape being: the fields not every record has, the fields
@@ -9156,8 +9162,107 @@ fn cmd_validate(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Re
 
 /// Near-duplicates inside an evaluation set, or records it shares with a training file. The text is
 /// read from the common dataset fields unless `--field` names one, and a pair is reported with the
-/// estimated similarity of the two records' MinHash sketches.
+/// estimated similarity of the two records' MinHash sketches. A folder or several EVAL files are
+/// each checked in turn, with the totals on the error stream and the exit code taken from all of
+/// them; a run that writes a cleaned copy names one EVAL only.
 fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &["--json"],
+        &[
+            "--against",
+            "--field",
+            "--threshold",
+            "--top",
+            "--keep",
+            "--keep-train",
+            "-o",
+            "--output",
+            "-r",
+            "--recursive",
+            "--names",
+            "--except",
+        ],
+    )?;
+    let recursive = a.opt(&["-r", "--recursive"]);
+    let names = a.opt(&["--names"]);
+    let except = a.opt(&["--except"]);
+    if (names.is_some() || except.is_some()) && recursive.is_none() {
+        return fail("--names and --except go with -r DIR");
+    }
+    let files = file_list(&a.rest, recursive, names, except, err)?;
+    if files.is_empty() {
+        return fail(match recursive {
+            Some(d) => format!("{d} holds no file to check"),
+            None => "needs EVAL".into(),
+        });
+    }
+    let batch = recursive.is_some() || files.len() > 1;
+    if !batch {
+        return eval_check_one(args, out, err).map(|(code, _)| code);
+    }
+    if a.opt(&["--keep"]).is_some()
+        || a.opt(&["--keep-train"]).is_some()
+        || a.opt(&["-o", "--output"]).is_some()
+    {
+        return fail("--keep, --keep-train and -o write one file: give one EVAL, not a folder");
+    }
+    // The options of the run once, without the folder flags or the files they named; each EVAL is
+    // then handed the same options with only its own path on the end.
+    let folder_opts = ["-r", "--recursive", "--names", "--except"];
+    let mut each = Vec::with_capacity(args.len());
+    let mut skip_value = false;
+    for (i, arg) in args.iter().enumerate() {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if a.positions.contains(&i) {
+            continue;
+        }
+        if folder_opts.contains(&arg.as_str()) {
+            skip_value = true;
+            continue;
+        }
+        each.push(arg.clone());
+    }
+    let (mut clean, mut dirty, mut skipped, mut failed, mut matches) = (0u64, 0, 0, 0, 0u64);
+    for path in &files {
+        if crate::replace_files::ours(path) {
+            skipped += 1;
+            continue;
+        }
+        let mut run = each.clone();
+        run.push(path.display().to_string());
+        match eval_check_one(&run, out, err) {
+            Ok((0, _)) => clean += 1,
+            Ok((_, n)) => {
+                dirty += 1;
+                matches += n as u64;
+            }
+            Err(Fail(m)) => {
+                failed += 1;
+                writeln!(err, "{m}")?;
+            }
+        }
+    }
+    writeln!(
+        err,
+        "files: {} (clean {clean}, findings {dirty}, skipped {skipped}, failed {failed})",
+        files.len()
+    )?;
+    writeln!(err, "findings: {matches}")?;
+    Ok(if failed > 0 {
+        2
+    } else if matches > 0 {
+        1
+    } else {
+        0
+    })
+}
+
+/// Checks one EVAL, returning its exit code and how many matches it found.
+fn eval_check_one(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<(i32, usize)> {
     let a = Args::parse(
         args,
         &[],
@@ -9425,7 +9530,8 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
             crate::near_dup::FINDINGS_MAX
         )?;
     }
-    Ok(if report.findings.is_empty() { 0 } else { 1 })
+    let found = report.findings.len();
+    Ok((if found == 0 { 0 } else { 1 }, found))
 }
 
 /// What the records of a JSON file disagree about their shape being: the fields not every record
@@ -13964,6 +14070,184 @@ mod tests {
         assert_eq!(run_args(&["eval-check", &eval, "--top", "x"]).0, 2);
         let log = file(&d, "app.log", b"2024-05-01 10:00:00 INFO start\n");
         assert_eq!(run_args(&["eval-check", &log]).0, 2);
+    }
+
+    #[test]
+    fn eval_check_batch_checks_a_folder_and_reports_totals() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("evals");
+        std::fs::create_dir_all(&dir).unwrap();
+        let dup_text = concat!(
+            "{\"question\":\"What is the capital of France?\",\"answer\":\"Paris\"}\n",
+            "{\"question\":\"What is the capital of France?\",\"answer\":\"Lyon\"}\n",
+            "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Banana\"}\n",
+            "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Mango\"}\n",
+        );
+        let dup = file(&d, "evals/dup.jsonl", dup_text.as_bytes());
+        let clean = file(
+            &d,
+            "evals/clean.jsonl",
+            concat!(
+                "{\"question\":\"How many legs does a spider have?\",",
+                "\"answer\":\"Eight\"}\n",
+                "{\"question\":\"Which gas do plants take in?\",",
+                "\"answer\":\"Carbon dioxide\"}\n",
+            )
+            .as_bytes(),
+        );
+        let bad = file(&d, "evals/bad.jsonl", b"");
+        let skip = file(&d, "evals/skip.jsonl", dup_text.as_bytes());
+        let temp = file(
+            &d,
+            "evals/dup.jsonl.verilume.tmp",
+            b"{\"question\":\"A?\"}\n{\"question\":\"A?\"}\n",
+        );
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "eval-check",
+            "-r",
+            &dir_s,
+            "--names",
+            "*",
+            "--except",
+            "skip.jsonl",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        let dup_s = display_path(Path::new(&dup));
+        let clean_s = display_path(Path::new(&clean));
+        assert!(
+            out.contains(&format!(
+                concat!(
+                    "eval: {}\n",
+                    "records: 4 (used 4, without text 0, not JSON 0)\n",
+                    "threshold: 0.8\n2 matches\n"
+                ),
+                dup_s
+            )),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!(
+                concat!(
+                    "eval: {}\n",
+                    "records: 2 (used 2, without text 0, not JSON 0)\n",
+                    "threshold: 0.8\n0 matches\n"
+                ),
+                clean_s
+            )),
+            "{out}"
+        );
+        assert!(!out.contains(&display_path(Path::new(&skip))), "{out}");
+        assert!(!out.contains(&display_path(Path::new(&temp))), "{out}");
+        assert!(!out.contains(&display_path(Path::new(&bad))), "{out}");
+        assert!(
+            err.contains(&display_path(Path::new(&bad))) && err.contains("no JSON Lines records"),
+            "{err}"
+        );
+        assert!(
+            err.ends_with("files: 4 (clean 1, findings 1, skipped 1, failed 1)\nfindings: 2\n"),
+            "{err}"
+        );
+        let (code, out, err) = run_args(&[
+            "eval-check",
+            "-r",
+            &dir_s,
+            "--names",
+            "*",
+            "--except",
+            "skip.jsonl",
+            "--json",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        let recs: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 4, "{out}");
+        let totals = recs.iter().filter(|r| r["status"] == "total").count();
+        assert_eq!(totals, 2, "{out}");
+        assert!(recs
+            .iter()
+            .any(|r| { r["status"] == "duplicate" && r["eval"] == serde_json::json!(dup_s) }));
+        assert!(recs.iter().all(|r| {
+            r["eval"] == serde_json::json!(dup_s) || r["eval"] == serde_json::json!(clean_s)
+        }));
+        assert!(
+            err.ends_with("files: 4 (clean 1, findings 1, skipped 1, failed 1)\nfindings: 2\n"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&skip).unwrap(), dup_text.as_bytes());
+        assert_eq!(
+            std::fs::read(&temp).unwrap(),
+            b"{\"question\":\"A?\"}\n{\"question\":\"A?\"}\n"
+        );
+    }
+
+    #[test]
+    fn eval_check_batch_guards_folder_options() {
+        let d = tempfile::tempdir().unwrap();
+        let good = file(
+            &d,
+            "good.jsonl",
+            b"{\"question\":\"How many legs does a spider have?\",\"answer\":\"Eight\"}\n",
+        );
+        let dir = d.path().join("evals");
+        std::fs::create_dir_all(&dir).unwrap();
+        let clean = file(
+            &d,
+            "evals/clean.jsonl",
+            b"{\"question\":\"How many legs does a spider have?\",\"answer\":\"Eight\"}\n",
+        );
+        let train = file(
+            &d,
+            "train.jsonl",
+            b"{\"question\":\"How many legs does a spider have?\",\"answer\":\"Eight\"}\n",
+        );
+        let dir_s = dir.to_string_lossy().into_owned();
+        for args in [
+            vec!["eval-check", &good, "--names", "*.jsonl"],
+            vec!["eval-check", &good, "--except", "x.jsonl"],
+        ] {
+            let (code, out, err) = run_args(&args);
+            assert_eq!((code, out.as_str()), (2, ""), "{args:?}: {err}");
+        }
+        let (code, out, err) = run_args(&["eval-check", "-r", &dir_s, "--names", "clean.jsonl"]);
+        assert_eq!(code, 0, "{err}");
+        let clean_s = display_path(Path::new(&clean));
+        assert!(
+            out.starts_with(&format!("eval: {clean_s}\n")) && out.contains("0 matches\n"),
+            "{out}"
+        );
+        assert_eq!(
+            err,
+            "files: 1 (clean 1, findings 0, skipped 0, failed 0)\nfindings: 0\n"
+        );
+        let empty = d.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let empty_s = empty.to_string_lossy().into_owned();
+        let (code, _, err) = run_args(&["eval-check", "-r", &empty_s, "--names", "*.jsonl"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("holds no file"), "{err}");
+        let kept = d.path().join("kept.jsonl");
+        let kept_s = kept.to_string_lossy().into_owned();
+        for args in [
+            vec!["eval-check", "-r", &dir_s, "--keep", &kept_s],
+            vec![
+                "eval-check",
+                "-r",
+                &dir_s,
+                "--against",
+                &train,
+                "--keep-train",
+                &kept_s,
+            ],
+            vec!["eval-check", "-r", &dir_s, "-o", &kept_s],
+        ] {
+            let (code, out, err) = run_args(&args);
+            assert_eq!((code, out.as_str()), (2, ""), "{args:?}: {err}");
+            assert!(err.contains("one EVAL"), "{args:?}: {err}");
+            assert!(!kept.exists(), "{args:?}");
+        }
     }
 
     #[test]

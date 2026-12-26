@@ -1131,6 +1131,11 @@ keyboard shortcuts.
   side: it indexes `EVAL`, streams `TRAIN`, writes the training file without the records that match
   `EVAL`, copies every other line byte for byte, and counts the training lines kept and records
   dropped. It exits 1 when any pair is found and 2 when no record held text to compare.
+  Several `EVAL` files, or every file `-r DIR` reaches (limited by `--names`, cleared by
+  `--except`), are checked in one run: each file's report is printed in turn, work files are
+  skipped, a file that cannot be read is named while the rest continue, and closing counts on
+  stderr give the files and total matches. `--keep`, `--keep-train` and `-o` write one file and
+  are refused for a batch; the exit code is 2 when a file failed.
 - **Repair records in bulk**: `verilume-cli repair TARGET --patches PATCH --in-place --key id`
   writes corrected records back into a JSON Lines file by key. Each line of the patch replaces
   only the fields it names in the record it names, so key order, escapes, numbers, the other

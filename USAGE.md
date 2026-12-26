@@ -114,6 +114,9 @@ verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] 
                                                                 [--keep OUT] [--keep-train OUT] [-o OUT]
                                                                 near-duplicate or shared
                                                                 evaluation records
+verilume-cli eval-check -r DIR [--names PAT] [--except PAT] [--against TRAIN] [--field PATH]
+                                                                [--threshold 0.8] [--top N]
+                                                                a folder checked file by file
 verilume-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 verilume-cli schema -r DIR [--names PAT] [--except PAT] [--top N] [-o OUT]
                                                                 a folder's records checked file by file, with totals
@@ -189,7 +192,12 @@ needs `--against TRAIN`, the training file is written again without the records 
 (`EVAL` is indexed and `TRAIN` is streamed), and the kept lines and dropped records count
 `TRAIN`'s lines. `--keep` and `--keep-train` cannot be used together, and both refuse to write
 over `EVAL`, `TRAIN` or the report output; the report output refuses to write over `EVAL` or
-`TRAIN`. Exit code 1 when any pair is found, and 2 when no record held text to compare.
+`TRAIN`. Exit code 1 when any pair is found, and 2 when no record held text to compare. Several
+`EVAL` files, or every file `-r DIR` reaches (limited by `--names`, cleared by `--except`), are
+checked in one run: each file's report is printed in turn, work files are skipped, a file that
+cannot be read is named on stderr while the rest continue, and closing counts name the clean,
+finding, skipped and failed files and the total matches. `--keep`, `--keep-train` and `-o` write
+one file, so a batch refuses them, and the exit code is 2 when any file failed.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
 (`{file, line, offset, text}`, errors as `{"error": …}`); `replace --in-place` instead gives
 `{file, replaced}`, and with `-r` one record for each file it passed over too, its `passed` naming why
