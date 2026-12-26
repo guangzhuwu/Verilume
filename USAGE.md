@@ -356,6 +356,14 @@ the first file and an optional second, set the key fields, and **Check** lists t
 kind chips and a text filter. Clicking a row opens the file a finding names, and a parse finding
 goes to its line; exporting schema, shapediff or keydiff writes JSON Lines equal to the matching
 command's `--json` without changing either input.
+Read-only tabs say why they are held read-only when the status bar's READ-ONLY field is hovered:
+a Parquet / Arrow row copy or an unpacked temporary copy writes nothing back to its source and
+saves only as a separate file; a remote file writes nothing back to its server or URL; a
+read-only file on disk refuses writes until its mark is cleared. The **Parquet / Arrow file
+info…** window reads only the footer, the **SQLite database…** window parses the database pages
+without writing back, and a grid preview says when it shows only its first 100 rows. A
+before-and-after preview says when only its first lines are shown or a long line was cut for the
+display; the applied change still covers the whole selection and keeps long lines whole.
 `repair` writes corrected records back into a JSON Lines file by key (`--key a,b`, or `id` when
 nothing says otherwise): the patch file has the same shape as the records file, and each of its
 lines rewrites only the fields it names in the record it matches, adding one at the end when the

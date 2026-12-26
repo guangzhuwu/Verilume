@@ -4,7 +4,7 @@
 //! rather than in each dialog.
 
 use super::document::Document;
-use super::i18n::tr;
+use super::i18n::{tr, trf};
 
 /// Lines shown in a preview, which is enough to recognise a listing by.
 const LINES: usize = 12;
@@ -13,14 +13,24 @@ const BYTES: u64 = 64 * 1024;
 /// How much of a line a preview column holds: the dialog is not a horizontal scroller.
 const COL_CHARS: usize = 64;
 
+/// What a preview shows and how much of the change it leaves out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Preview {
+    pub rows: Vec<(String, String)>,
+    /// More lines belong to the change than the preview shows.
+    pub more: bool,
+    /// At least one shown line is longer than the column and cut with an ellipsis.
+    pub cut: bool,
+}
+
 /// The lines the dialog works on, before and after `make` has rewritten them, so that a table can
 /// draw them side by side. Empty when the document has nothing to change or its first bytes are not
 /// loaded yet, which a dialog reads as no button to press.
-pub fn before_after(d: &Document, make: impl FnOnce(&str) -> String) -> Vec<(String, String)> {
+pub fn before_after(d: &Document, make: impl FnOnce(&str) -> String) -> Preview {
     let range = d.selection_or_all();
     let cap = (range.start + BYTES).min(range.end);
     let Some(bytes) = d.buf.read(range.start..cap) else {
-        return Vec::new();
+        return Preview::default();
     };
     let read = d.buf.codec.decode_lossy(&bytes);
     let text = read.as_str();
@@ -33,7 +43,10 @@ pub fn before_after(d: &Document, make: impl FnOnce(&str) -> String) -> Vec<(Str
         text
     };
     let dressed = make(text);
-    pair(text, &dressed)
+    let mut preview = pair(text, &dressed);
+    // The byte window stopped before the range's end: lines past it are part of the change.
+    preview.more |= cap < range.end;
+    preview
 }
 
 /// The front of `text` down to its last whole line, so that the last line shown is not half of a
@@ -49,21 +62,31 @@ fn whole_lines(text: &str) -> &str {
 /// an affix with a break in it, leaves the before column short, and a pass that drops them, such
 /// as a sort that keeps the first of each value, leaves the after column short. Two texts that
 /// simply differ, such as a selection and the register it would be swapped with, line up the same.
-pub fn pair(before: &str, after: &str) -> Vec<(String, String)> {
+pub fn pair(before: &str, after: &str) -> Preview {
+    let more = exceeds(before) || exceeds(after);
     let (before, after) = (head(before), head(after));
-    (0..before.len().max(after.len()))
+    let rows: Vec<(String, String)> = (0..before.len().max(after.len()))
         .map(|i| {
             (
                 before.get(i).copied().unwrap_or("").to_string(),
                 after.get(i).copied().unwrap_or("").to_string(),
             )
         })
-        .collect()
+        .collect();
+    let cut = rows
+        .iter()
+        .any(|(b, a)| b.chars().count() > COL_CHARS || a.chars().count() > COL_CHARS);
+    Preview { rows, more, cut }
 }
 
 /// The lines `text` has, up to what the preview can show.
 fn head(text: &str) -> Vec<&str> {
     text.lines().take(LINES).collect()
+}
+
+/// Whether `text` has more lines than the preview shows.
+fn exceeds(text: &str) -> bool {
+    text.lines().nth(LINES).is_some()
 }
 
 /// A line of the preview, kept to the width of the dialog.
@@ -76,8 +99,9 @@ fn short(s: &str) -> String {
 }
 
 /// The preview itself: which lines the change covers, then the two columns of them, the old drawn
-/// weak and the new strong. `rows` comes from [`before_after`] and is not empty.
-pub fn columns(ui: &mut egui::Ui, id: &str, rows: &[(String, String)], selected: bool) {
+/// weak and the new strong, followed by what the preview leaves out. `preview` comes from
+/// [`before_after`] and its rows are not empty.
+pub fn columns(ui: &mut egui::Ui, id: &str, preview: &Preview, selected: bool) {
     let scope = if selected {
         tr("Selection")
     } else {
@@ -91,12 +115,24 @@ pub fn columns(ui: &mut egui::Ui, id: &str, rows: &[(String, String)], selected:
         .num_columns(2)
         .striped(true)
         .show(ui, |ui| {
-            for (b, a) in rows {
+            for (b, a) in &preview.rows {
                 ui.label(egui::RichText::new(short(b)).monospace().weak());
                 ui.label(egui::RichText::new(short(a)).monospace().strong());
                 ui.end_row();
             }
         });
+    if preview.more {
+        ui.weak(trf(
+            "Only the first {n} lines are shown; the change is not limited to them.",
+            &[("n", &LINES.to_string())],
+        ));
+    }
+    if preview.cut {
+        ui.weak(trf(
+            "Lines longer than {n} characters are cut in this preview; the change keeps them whole.",
+            &[("n", &COL_CHARS.to_string())],
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -122,23 +158,28 @@ mod tests {
         // An affix with a break in it writes more lines than it was given, and the columns are the
         // two lists lined up from the top, so the new one runs past the old one rather than losing
         // its tail.
-        let rows = pair("a\nb\n", "a\nx\nb\ny\n");
-        assert_eq!(rows.len(), 4);
-        assert_eq!(rows[1], ("b".to_string(), "x".to_string()));
-        assert_eq!(rows[3], (String::new(), "y".to_string()));
+        let p = pair("a\nb\n", "a\nx\nb\ny\n");
+        assert_eq!(p.rows.len(), 4);
+        assert_eq!(p.rows[1], ("b".to_string(), "x".to_string()));
+        assert_eq!(p.rows[3], (String::new(), "y".to_string()));
         // And a sort that drops repeats leaves the after column short instead.
-        let rows = pair("a\nb\nc\n", "a\n");
-        assert_eq!(rows.len(), 3);
-        assert_eq!(rows[2], ("c".to_string(), String::new()));
+        let p = pair("a\nb\nc\n", "a\n");
+        assert_eq!(p.rows.len(), 3);
+        assert_eq!(p.rows[2], ("c".to_string(), String::new()));
     }
 
     #[test]
     fn the_preview_stops_at_the_line_budget() {
         let many: String = (0..40).map(|i| format!("line {i}\n")).collect();
-        let rows = pair(&many, &many);
-        assert_eq!(rows.len(), LINES);
-        assert_eq!(rows[0].0, "line 0");
-        assert_eq!(rows[LINES - 1].0, format!("line {}", LINES - 1));
+        let p = pair(&many, &many);
+        assert_eq!(p.rows.len(), LINES);
+        assert_eq!(p.rows[0].0, "line 0");
+        assert_eq!(p.rows[LINES - 1].0, format!("line {}", LINES - 1));
+        assert!(p.more, "a text past the budget says its tail is not shown");
+        assert!(!p.cut, "short lines are shown whole");
+        // Exactly the budget is the whole text, not a cut.
+        let fit: String = (0..LINES).map(|i| format!("line {i}\n")).collect();
+        assert!(!pair(&fit, &fit).more);
     }
 
     #[test]
@@ -149,6 +190,10 @@ mod tests {
         // A line that fits is shown as it is, and a tab is a space wide rather than a caret.
         assert_eq!(short("abc"), "abc");
         assert_eq!(short("a\tb"), "a b");
+        // The preview flags a column that was cut, on either side.
+        assert!(pair(&long, "x").cut);
+        assert!(pair("x", &long).cut);
+        assert!(!pair("x", "y").cut);
     }
 
     #[test]

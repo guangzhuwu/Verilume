@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Read-only boundaries and limits named where they are met**: the READ-ONLY field in the status
+  bar now says why a tab is held read-only — a Parquet / Arrow row copy, an unpacked or downloaded
+  temporary copy, a remote file, a read-only file on disk, a merged log or a copy still being
+  unpacked — and the copy boundaries say nothing is written back to the source; the Parquet /
+  Arrow info window and the SQLite window say they read only the footer or the database pages, and
+  the unpacked, growing and cancelled banners call the view a read-only copy that writes nothing
+  back. Row previews and before-and-after previews now say when only the first rows or lines are
+  shown, when longer lines were cut for the preview, and when non-object lines were left out or the
+  field listing was capped, so a shortened view is never taken for the whole answer.
 - **Windows long paths in every Verilume executable**: the application manifest embedded in
   `verilume.exe`, `verilume-cli.exe`, `verilume-bench.exe` and `gen-testfiles.exe` now declares
   `longPathAware`, so opening, indexing and saving a file past the old 260-character limit works

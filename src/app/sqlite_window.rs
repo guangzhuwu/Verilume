@@ -288,6 +288,13 @@ impl VerilumeApp {
                     ui.weak(tr("This tab's file is not a SQLite database."));
                     return;
                 };
+                ui.colored_label(
+                    super::theme::warn_text(ui),
+                    trf(
+                        "Read-only: this window parses the database pages; nothing is written back to {name}.",
+                        &[("name", &name)],
+                    ),
+                );
                 for line in info.lines() {
                     ui.weak(egui::RichText::new(line).monospace());
                 }
@@ -532,6 +539,15 @@ fn rows_pane(ui: &mut egui::Ui, rv: &RowsPreview, act: &mut Option<Act>) {
             }
         });
     });
+    if rv.more {
+        ui.colored_label(
+            super::theme::warn_text(ui),
+            trf(
+                "Showing only the first {n} rows; the table has more. Open it as a table or save its rows to get all of them.",
+                &[("n", &rv.rows.len().to_string())],
+            ),
+        );
+    }
     if rv.rows.is_empty() {
         ui.weak(tr("The table has no rows."));
         return;

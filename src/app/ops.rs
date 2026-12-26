@@ -404,7 +404,7 @@ impl VerilumeApp {
         // An unpacked copy, standard input or a remote file is a file in the temp folder that
         // goes with its tab: a result written there would be thrown away on close.
         if temporary {
-            self.error = Some(tr("This is a temporary copy (unpacked, standard input or remote). Save it as a file first (File → Save As), then do this in that file.").into());
+            self.error = Some(tr("This is a temporary copy (unpacked, Parquet or Arrow rows, standard input or remote); nothing is written back to its source. Save it as a file first (File → Save As), then do this in that file.").into());
             return;
         }
         let Some(d) = self.docs.iter_mut().find(|d| d.id == id) else {
@@ -626,6 +626,12 @@ impl VerilumeApp {
                 if !same && d.temporary {
                     d.temporary = false;
                     d.unpacked_from = None;
+                    // The saved file is the person's own, not a copy of rows or an archive member:
+                    // the read-only boundary of the copy ends here.
+                    d.columnar = None;
+                    d.columnar_part = false;
+                    d.file_read_only = false;
+                    d.read_only = false;
                     if let Some(temp) = d.path.clone() {
                         jobs::spawn("remove-unpacked", move || {
                             verilume::decompress::remove_temp(&temp)
@@ -1517,6 +1523,45 @@ mod tests {
         app.apply_confirm(&egui::Context::default(), 1, c);
         finish_write(&mut app, id);
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "HELLO WORLD\n");
+    }
+
+    /// Once a copy of a columnar file's rows is saved as the person's own file, the read-only
+    /// boundary of the copy is gone: the new tab edits and saves where it now lives.
+    #[test]
+    fn saving_a_copy_as_a_file_ends_its_read_only_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("copy.tmp");
+        let target = dir.path().join("sales.csv");
+        std::fs::write(&copy, "id,city\n0,Tashkent\n").unwrap();
+        let mut app = crate::app::test_app();
+        let o = open_worker(&copy, None, file::OpenMode::Auto).unwrap();
+        let mut d = Document::loading(97, o.path.clone());
+        d.install(o.source, o.detected, None, app.waker.clone());
+        d.temporary = true;
+        d.read_only = true;
+        d.columnar = Some(verilume::columnar::Kind::Parquet);
+        d.columnar_part = true;
+        d.unpacked_from = Some(dir.path().join("sales.parquet"));
+        assert_eq!(
+            d.read_only_reason(),
+            Some(super::super::document::ReadOnlyReason::ColumnarCopy)
+        );
+        app.docs.push(d);
+        app.active = app.docs.len() - 1;
+        app.start_write(97, target.clone(), WriteSpec::Identity, false);
+        finish_write(&mut app, 97);
+        let d = app.docs.iter().find(|x| x.id == 97).unwrap();
+        assert!(app.error.is_none(), "{:?}", app.error);
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "id,city\n0,Tashkent\n"
+        );
+        assert!(!d.temporary);
+        assert!(d.columnar.is_none());
+        assert!(!d.columnar_part);
+        assert!(!d.read_only);
+        assert!(d.unpacked_from.is_none());
+        assert_eq!(d.read_only_reason(), None);
     }
 
     /// An app whose document is "one two one" with Replace "one" → `with` filled in.

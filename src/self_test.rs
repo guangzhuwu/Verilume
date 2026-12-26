@@ -18434,13 +18434,20 @@ r-2
                     };
                 }
                 let banner = matches!(&d.banner, Some(Banner::Info(b)) if b.contains("(Parquet)"));
-                let flags = (d.table, d.read_only, d.temporary, d.columnar.is_some());
+                let flags = (
+                    d.table,
+                    d.read_only,
+                    d.temporary,
+                    d.columnar.is_some(),
+                    d.read_only_reason()
+                        == Some(crate::app::document::ReadOnlyReason::ColumnarCopy),
+                );
                 let t = text(app);
                 let head: Vec<&str> = t.lines().take(3).collect();
                 let last = t.lines().last().unwrap_or_default().to_string();
                 check(
                     banner
-                        && flags == (true, true, true, true)
+                        && flags == (true, true, true, true, true)
                         && head == ["id,city,at,tags,amount", "0,Tashkent,2026-12-08T00:00:00Z,[0],0.00", "1,Samarkand,2026-12-08T00:00:01Z,[1],0.25"]
                         && last == "29999,Khiva,2026-12-08T08:19:59Z,[9],7499.75",
                     format!("banner {banner} flags {flags:?} head {head:?} last {last:?}"),
@@ -18479,9 +18486,24 @@ r-2
                     Some(("0.00".to_string(), "7499.75".to_string())),
                 );
                 let stored = i.columns.iter().any(|c| c.path == "tags.list.element" && c.compression == "SNAPPY");
+                let boundary = app
+                    .docs
+                    .get(app.active)
+                    .and_then(|d| d.read_only_reason())
+                    == Some(crate::app::document::ReadOnlyReason::ColumnarCopy);
                 check(
-                    col.open && i.rows == Some(30_000) && i.groups.len() == 3 && stats == want && stored && col.checked == [true; 5],
-                    format!("rows {:?} groups {} stats {stats:?} stored {stored}", i.rows, i.groups.len()),
+                    col.open
+                        && i.rows == Some(30_000)
+                        && i.groups.len() == 3
+                        && stats == want
+                        && stored
+                        && col.checked == [true; 5]
+                        && boundary,
+                    format!(
+                        "rows {:?} groups {} stats {stats:?} stored {stored} boundary {boundary}",
+                        i.rows,
+                        i.groups.len()
+                    ),
                 )
             }
         }));
@@ -20684,7 +20706,10 @@ r-2
                             let notes_ok = run
                                 .notes
                                 .iter()
-                                .any(|n| n == "keydiff: 1 line(s) read as no JSON object");
+                                .any(|n| n == "keydiff: 1 line(s) read as no JSON object")
+                                && run.notes.iter().any(|n| {
+                                    n == "schema: 1 line(s) that are not JSON objects were left out"
+                                });
                             let schema_row = run.findings.iter().position(|f| {
                                 f.kind == Kind::Schema
                                     && f.detail == "schema: not in every record: answe (1 of 3)"
@@ -22781,6 +22806,8 @@ r-2
                     let d = doc(app);
                     let temp = d.path.clone().unwrap_or_default();
                     let ok = d.read_only
+                        && d.read_only_reason()
+                            == Some(crate::app::document::ReadOnlyReason::TemporaryCopy)
                         && d.unpacked_from
                             .as_ref()
                             .is_some_and(|p| p.ends_with("packed.log.gz"))
@@ -22815,7 +22842,10 @@ r-2
             "read-only file blocks edits",
             Box::new(|app, c| {
                 if c.first() {
-                    if !doc(app).read_only {
+                    if !doc(app).read_only
+                        || doc(app).read_only_reason()
+                            != Some(crate::app::document::ReadOnlyReason::DiskReadOnly)
+                    {
                         return Step::Fail("read-only attribute not detected".into());
                     }
                     c.typed("Z");
@@ -25836,7 +25866,7 @@ r-2
                     // The preview is the answer rather than a drawing of an answer: the column it
                     // shows on the right is the order the write is about to put in the file.
                     let view = app.sort_preview();
-                    let shown: Vec<&str> = view.iter().map(|(_, a)| a.as_str()).collect();
+                    let shown: Vec<&str> = view.rows.iter().map(|(_, a)| a.as_str()).collect();
                     let want: Vec<&str> = by_size.lines().collect();
                     if shown != want {
                         return Step::Fail(format!("the preview said {shown:?}, the write gives {want:?}"));
@@ -25933,7 +25963,7 @@ r-2
                     app.sort_col.numbers = true;
                     app.sort_col.unique = true;
                     let rows = app.sort_preview();
-                    let mut view: Vec<&str> = rows.iter().map(|(_, a)| a.as_str()).collect();
+                    let mut view: Vec<&str> = rows.rows.iter().map(|(_, a)| a.as_str()).collect();
                     // The preview keeps both columns the height of the taller one, so the lines that
                     // dropped out stand in the right column as the padding the dialog draws.
                     while view.last().is_some_and(|l| l.is_empty()) {
@@ -26034,7 +26064,7 @@ r-2
                     app.affix.before = "\"".into();
                     app.affix.after = "\",".into();
                     let rows = app.affix_preview();
-                    let view: Vec<&str> = rows.iter().map(|(_, a)| a.as_str()).collect();
+                    let view: Vec<&str> = rows.rows.iter().map(|(_, a)| a.as_str()).collect();
                     let want: Vec<&str> = quoted.lines().collect();
                     if view != want {
                         return Step::Fail(format!(
@@ -26112,7 +26142,7 @@ r-2
                     app.affix.every = 1;
                     app.affix.start = 1;
                     let rows = app.affix_preview();
-                    let view: Vec<&str> = rows.iter().map(|(_, a)| a.as_str()).collect();
+                    let view: Vec<&str> = rows.rows.iter().map(|(_, a)| a.as_str()).collect();
                     let want: Vec<&str> = broken.lines().collect();
                     if view != want {
                         return Step::Fail(format!(
@@ -27265,7 +27295,7 @@ r-2
                     }
                     app.sort_col.natural = false;
                     let rows = app.sort_preview();
-                    let mut view: Vec<&str> = rows.iter().map(|(_, a)| a.as_str()).collect();
+                    let mut view: Vec<&str> = rows.rows.iter().map(|(_, a)| a.as_str()).collect();
                     while view.last().is_some_and(|l| l.is_empty()) {
                         view.pop();
                     }
@@ -27274,7 +27304,7 @@ r-2
                     }
                     app.sort_col.natural = true;
                     let rows = app.sort_preview();
-                    let mut view: Vec<&str> = rows.iter().map(|(_, a)| a.as_str()).collect();
+                    let mut view: Vec<&str> = rows.rows.iter().map(|(_, a)| a.as_str()).collect();
                     while view.last().is_some_and(|l| l.is_empty()) {
                         view.pop();
                     }
@@ -27339,10 +27369,15 @@ r-2
                     // in only one of them would show up here as two answers instead of one.
                     (
                         app.affix_preview()
+                            .rows
                             .iter()
                             .map(|(b, _)| b.clone())
                             .collect(),
-                        app.sort_preview().iter().map(|(b, _)| b.clone()).collect(),
+                        app.sort_preview()
+                            .rows
+                            .iter()
+                            .map(|(b, _)| b.clone())
+                            .collect(),
                     )
                 };
                 if c.first() {
@@ -27380,6 +27415,7 @@ r-2
                     }
                     let after = app
                         .affix_preview()
+                        .rows
                         .iter()
                         .map(|(_, a)| a.clone())
                         .collect::<Vec<_>>();
@@ -27444,16 +27480,20 @@ r-2
                     if !wait_ready(app) {
                         return Step::Wait;
                     }
-                    let rows = app.affix_preview().len();
+                    let preview = app.affix_preview();
+                    let (rows, more, cut) = (preview.rows.len(), preview.more, preview.cut);
                     let id = doc(app).id;
                     app.close_tab(id, true);
                     app.affix = Default::default();
                     app.sort_col = Default::default();
                     let (error, confirm) = (app.test_take_error(), app.test_has_confirm());
+                    // Two whole lines are shown, the third is cut off and the long lines are
+                    // shortened for the column: the dialog says both so no one mistakes the
+                    // preview for the whole change.
                     return check(
-                        rows == 2 && error.is_none() && !confirm,
-                        format!("the window left {rows} lines of 3, error {error:?}, confirm \
-                                {confirm}"),
+                        rows == 2 && more && cut && error.is_none() && !confirm,
+                        format!("the window left {rows} lines of 3 (more {more}, cut {cut}), \
+                                error {error:?}, confirm {confirm}"),
                     );
                 }
                 Step::Fail(format!("mark {}", c.mark))
@@ -27480,7 +27520,7 @@ r-2
                     app.registers = Registers::default();
                 };
                 let cols = |app: &VerilumeApp, i: usize| -> (Vec<String>, Vec<String>) {
-                    let rows = app.reg_rows(i).unwrap_or_default();
+                    let rows = app.reg_rows(i).unwrap_or_default().rows;
                     (
                         rows.iter().map(|(b, _)| b.clone()).collect(),
                         rows.iter().map(|(_, a)| a.clone()).collect(),

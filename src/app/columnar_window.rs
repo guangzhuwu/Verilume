@@ -158,6 +158,10 @@ impl VerilumeApp {
             .resizable(true)
             .show(ctx, |ui| {
                 let c = &mut self.columnar;
+                ui.colored_label(
+                    super::theme::warn_text(ui),
+                    tr("Read-only: this window reads the file's footer. Opening columns writes a separate read-only copy; the file is never written back."),
+                );
                 let name = c
                     .file
                     .as_ref()

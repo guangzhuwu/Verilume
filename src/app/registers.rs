@@ -234,7 +234,7 @@ impl VerilumeApp {
     /// The two halves of the exchange the Swap button offers: what the selection is, and what the
     /// slot holds and would give back. Nothing is shown where one side is missing, because there is
     /// no exchange to promise yet.
-    pub(crate) fn reg_rows(&self, sel: usize) -> Option<Vec<(String, String)>> {
+    pub(crate) fn reg_rows(&self, sel: usize) -> Option<preview::Preview> {
         let d = self.docs.get(self.active)?;
         if !d.has_selection() {
             return None;

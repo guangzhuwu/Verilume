@@ -80,9 +80,9 @@ impl VerilumeApp {
 
     /// The lines before and after, of the first bytes of what is being changed, so the text the
     /// dialog will write is the text on the screen when its button is pressed.
-    pub(crate) fn affix_preview(&self) -> Vec<(String, String)> {
+    pub(crate) fn affix_preview(&self) -> preview::Preview {
         let Some(d) = self.docs.get(self.active) else {
-            return Vec::new();
+            return preview::Preview::default();
         };
         let spec = self.affix.spec();
         preview::before_after(d, |text| verilume::textops::affix_lines(text, &spec))
@@ -153,7 +153,7 @@ impl VerilumeApp {
                         ui.end_row();
                     });
                 ui.separator();
-                if rows.is_empty() {
+                if rows.rows.is_empty() {
                     ui.weak(tr("Nothing to change."));
                 } else {
                     preview::columns(ui, "affix-lines-preview", &rows, selected);

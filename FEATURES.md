@@ -70,6 +70,10 @@ keyboard shortcuts.
 - **Status bar you can click**: Ln/Col goes to a line, the offset to a byte offset, the encoding
   reopens in another one, the line ending picks the one to save with, READ-ONLY turns it off (a file
   the system itself marks read-only is still left alone when writing, until the mark is cleared);
+  hovering READ-ONLY says which boundary holds the tab read-only — a Parquet or Arrow row copy, an
+  unpacked or downloaded temporary copy, a remote file, a read-only file on disk, a merged log or a
+  copy still being unpacked — and a copy boundary says nothing is written back to its source; a copy
+  still being unpacked or a merged log keeps the field a fact rather than a switch;
   right-click the bar (or …) to choose its fields, kept with the settings.
 - **Huge lines**: a single 2 GB line, minified JSON, base64 — lines longer than 64 KB are
   soft-broken (`↪` in the gutter) so every row computation is bounded; horizontal
@@ -339,7 +343,9 @@ keyboard shortcuts.
   column is counted from 1 and the separator is clicked (`,` `;` ⇥ `|` ␣) or typed, the **Smart order, 1.2.9
   before 1.2.10** tick brings that reading into the dialog and its preview, and a twelve-line
   before-and-after preview of the order it will write, and a whole document too big for memory is
-  sorted through temporary runs on disk behind the same question the whole-line sorts ask.
+  sorted through temporary runs on disk behind the same question the whole-line sorts ask. When a
+  preview shows only its first lines or cuts a long line for the display, it says so under the
+  columns; the change itself still covers the whole selection and keeps long lines whole.
 - **Run a command on the text** (Edit → Run command on selection…, Ctrl+Shift+R): `sort | uniq
   -c`, `jq .` or `python fix.py` gets the selection or the document on its standard input, and
   its output replaces the selection (one undo step), opens in a new tab or only its exit code is
@@ -1024,7 +1030,9 @@ keyboard shortcuts.
   v2, `ARROW1`) or an Arrow IPC stream (`.arrows`, `.arrow`, `.feather`, `.ipc`) opens as a table
   of its rows: they are written as CSV into a temporary copy (like an unpacked file) that opens
   once its first megabyte is there, the rest appearing as it is read, with progress and Cancel.
-  The copy is read-only, its banner names the format, and the session remembers the file.
+  The copy is read-only, its banner and the READ-ONLY tooltip say nothing is written back to the
+  Parquet or Arrow file, the info window says it reads only the footer, and the session remembers
+  the file.
   Values are written the way Arrow formats them: times in their own zone
   (`2026-12-08T15:00:00+05:00`, `…Z` for UTC), decimals exact, binary as hex, lists, structs
   and maps as text (`[1, 2]`, `{x: 1, y: a}`), NaN and infinities as words (null in JSON Lines,
@@ -1074,8 +1082,9 @@ keyboard shortcuts.
   and the page its b-tree starts at, a log beside the file counted into both. A click shows an
   object's statement; right-click a table for its first 100 rows in a grid, for all of its rows as a
   table of its own, or to save them as CSV or JSON Lines. A WITHOUT ROWID table, an index and a view
-  stay in the list with the reason they have no rows, their row actions greyed rather than hidden,
-  and nothing is written to the file or to its log.
+  stay in the list with the reason they have no rows, their row actions greyed rather than hidden;
+  the window says it parses the database pages and writes nothing back to the file, and a grid that
+  shows only the first 100 rows says so, with the rest one click or one save away.
 - **Convert**: a JSON array to JSON Lines and back, and logfmt (`key=value`) logs to a table
   (File → Convert data → Open log as table, `verilume-cli convert`).
 - **Check JSON** (Search): strict checking of a JSON document or of JSON Lines line by line, with
@@ -1435,7 +1444,8 @@ keyboard shortcuts.
   row click opens the file — at the line for a parse finding — so a schema finding lands on the
   file it belongs to. **Export schema JSON…**, **Export shapediff JSON…** and **Export keydiff
   JSON…** write JSON Lines equal to the same command's `--json`, built by the shared library code,
-  and neither input file is written.
+  and neither input file is written. Notes above the findings say when parse problems or fields
+  were capped and when lines that are not JSON objects were left out of the schema census.
 - **`verilume-cli schema FILE…`** asks the same census the question a campaign needs: where the
   records stop agreeing about their shape. It names the fields not every record has (rarest first,
   with how many held them), the fields seen as more than one kind of value, and the fields of one

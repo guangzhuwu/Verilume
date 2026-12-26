@@ -665,6 +665,15 @@ fn rows_pane(ui: &mut egui::Ui, rv: &RowsPreview, ready: bool, act: &mut Option<
         }
         Some(Ok(p)) => p,
     };
+    if p.more {
+        ui.colored_label(
+            super::theme::warn_text(ui),
+            trf(
+                "Showing only the first {n} rows; the table has more. Open it as a table or save its rows to get all of them.",
+                &[("n", &p.rows.len().to_string())],
+            ),
+        );
+    }
     if p.rows.is_empty() {
         ui.weak(tr("The dump has no rows for this table."));
         if p.columns.is_empty() {

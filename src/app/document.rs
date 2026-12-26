@@ -255,6 +255,34 @@ pub struct HlJob {
     pub cancel: verilume::jobs::CancelToken,
 }
 
+/// Why a document is read-only: the fact the status bar's READ-ONLY field stands for, kept in one
+/// place so the marker, its tip and the save guard describe the same boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadOnlyReason {
+    /// The rest of the file is still being unpacked; the copy cannot be edited yet.
+    Growing,
+    /// A merged log has no file of its own.
+    Merged,
+    /// A copy of a Parquet or Arrow file's rows; the original is never written back.
+    ColumnarCopy,
+    /// An unpacked, standard-input or downloaded temporary copy.
+    TemporaryCopy,
+    /// A file on a server or URL; nothing is written back to it.
+    Remote,
+    /// The file itself carries a read-only mark on disk.
+    DiskReadOnly,
+    /// Read-only by the person's choice.
+    Chosen,
+}
+
+impl ReadOnlyReason {
+    /// Whether the READ-ONLY field is a fact rather than a switch: a merged log has no file to
+    /// write and a copy still being unpacked cannot be edited yet.
+    pub fn locked(self) -> bool {
+        matches!(self, Self::Growing | Self::Merged)
+    }
+}
+
 pub struct Document {
     pub id: u64,
     pub path: Option<PathBuf>,
@@ -859,6 +887,33 @@ impl Document {
 
     pub fn editable(&self) -> bool {
         self.is_ready() && !self.read_only && !self.hex && self.save_job.is_none()
+    }
+
+    /// Why this document is read-only, when it is. Derived from the document's own flags so the
+    /// status bar, the dialogs and the save guard never disagree about the boundary.
+    pub fn read_only_reason(&self) -> Option<ReadOnlyReason> {
+        if !self.read_only {
+            return None;
+        }
+        if self.growing.is_some() {
+            return Some(ReadOnlyReason::Growing);
+        }
+        if self.merged.is_some() {
+            return Some(ReadOnlyReason::Merged);
+        }
+        if self.remote_ssh.is_some() || self.remote_addr.is_some() {
+            return Some(ReadOnlyReason::Remote);
+        }
+        if self.columnar.is_some() && self.temporary {
+            return Some(ReadOnlyReason::ColumnarCopy);
+        }
+        if self.temporary {
+            return Some(ReadOnlyReason::TemporaryCopy);
+        }
+        if self.file_read_only {
+            return Some(ReadOnlyReason::DiskReadOnly);
+        }
+        Some(ReadOnlyReason::Chosen)
     }
 
     /// Whether the hex view may write bytes: the same grounds as [`Self::editable`] without the
@@ -2633,6 +2688,49 @@ mod tests {
         guess_dialect(&mut d);
         assert_eq!(d.table_state.dialect.map(|x| x.delim), Some(b';'));
         assert_eq!(d.table_state.want_delim, None);
+    }
+
+    /// The reason a tab is read-only names the boundary a person is looking at: a copy of a
+    /// columnar file is not the person's choice, and the status field cannot turn it off while the
+    /// copy is still being read or when a merged log has no file at all.
+    #[test]
+    fn a_read_only_tab_says_which_boundary_it_is() {
+        let (_t, mut d) = doc(b"one\n");
+        assert_eq!(d.read_only_reason(), None);
+        d.read_only = true;
+        assert_eq!(d.read_only_reason(), Some(ReadOnlyReason::Chosen));
+        assert!(!ReadOnlyReason::Chosen.locked());
+        d.temporary = true;
+        assert_eq!(d.read_only_reason(), Some(ReadOnlyReason::TemporaryCopy));
+        d.columnar = Some(verilume::columnar::Kind::Parquet);
+        assert_eq!(d.read_only_reason(), Some(ReadOnlyReason::ColumnarCopy));
+        d.unpacked_from = Some(PathBuf::from("sales.parquet"));
+        assert_eq!(d.read_only_reason(), Some(ReadOnlyReason::ColumnarCopy));
+        d.temporary = false;
+        assert_eq!(d.read_only_reason(), Some(ReadOnlyReason::Chosen));
+        d.temporary = true;
+        d.columnar = None;
+        d.file_read_only = true;
+        d.remote_addr = Some("https://example.test/a".into());
+        assert_eq!(d.read_only_reason(), Some(ReadOnlyReason::Remote));
+        d.remote_addr = None;
+        assert_eq!(d.read_only_reason(), Some(ReadOnlyReason::TemporaryCopy));
+        d.temporary = false;
+        assert_eq!(d.read_only_reason(), Some(ReadOnlyReason::DiskReadOnly));
+        d.file_read_only = false;
+        d.merged = Some(super::super::merge_logs::MergeTags {
+            labels: Vec::new(),
+            matchers: Vec::new(),
+        });
+        assert_eq!(d.read_only_reason(), Some(ReadOnlyReason::Merged));
+        assert!(ReadOnlyReason::Merged.locked());
+        d.merged = None;
+        d.growing = Some((
+            verilume::jobs::Progress::new(10),
+            verilume::jobs::CancelToken::new(),
+        ));
+        assert_eq!(d.read_only_reason(), Some(ReadOnlyReason::Growing));
+        assert!(ReadOnlyReason::Growing.locked());
     }
 
     /// The byte order mark is not part of line 1: line commands leave it where it is.

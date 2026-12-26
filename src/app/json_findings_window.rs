@@ -326,6 +326,18 @@ pub(crate) fn check_json_findings(
         return Ok(None);
     };
     let mut schema_json = None;
+    if fields.skipped > 0 {
+        notes.push(format!(
+            "schema: {} line(s) that are not JSON objects were left out",
+            fields.skipped
+        ));
+    }
+    if fields.capped {
+        notes.push(format!(
+            "schema: only the first {} fields are listed",
+            json_fields::PATHS_MAX
+        ));
+    }
     if fields.records == 0 {
         notes.push("schema: no JSON records".into());
     } else {

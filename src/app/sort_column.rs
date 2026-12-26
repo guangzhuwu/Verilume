@@ -103,9 +103,9 @@ impl VerilumeApp {
 
     /// The lines before and after, of the first bytes of what is being sorted, so that the order the
     /// dialog will write is the order on the screen when Apply is pressed.
-    pub(crate) fn sort_preview(&self) -> Vec<(String, String)> {
+    pub(crate) fn sort_preview(&self) -> preview::Preview {
         let Some(d) = self.docs.get(self.active) else {
-            return Vec::new();
+            return preview::Preview::default();
         };
         let spec = self.sort_col.spec();
         preview::before_after(d, |text| verilume::textops::sort_lines_by(text, &spec))
@@ -185,7 +185,7 @@ impl VerilumeApp {
                 ui.checkbox(&mut self.sort_col.match_case, tr("Match case"));
                 ui.checkbox(&mut self.sort_col.reverse, tr("Reverse the order"));
                 ui.separator();
-                if rows.is_empty() {
+                if rows.rows.is_empty() {
                     ui.weak(tr("Nothing to sort."));
                 } else {
                     preview::columns(ui, "sort-column-preview", &rows, selected);

@@ -1114,7 +1114,7 @@ fn open_or_unpack(
 /// What a tab with the rows of a Parquet or Arrow file says about them.
 fn columnar_banner(name: &str, kind: verilume::columnar::Kind) -> String {
     i18n::trf(
-        "A read-only copy of the rows of {name} ({format}). File → Parquet / Arrow file info… shows its columns, statistics and row groups.",
+        "A read-only copy of the rows of {name} ({format}); nothing is written back to the file. File → Parquet / Arrow file info… shows its columns, statistics and row groups.",
         &[("name", name), ("format", kind.name())],
     )
 }
@@ -1967,7 +1967,7 @@ impl VerilumeApp {
                                         .unwrap_or_default();
                                     d.banner = Some(Banner::Info(if o.growing {
                                         d.growing = unpacking.clone();
-                                        i18n::trf("Reading {name}: its first rows are shown and the rest appear as they are read (read-only).", &[("name", &name)])
+                                        i18n::trf("Reading {name}: its first rows are shown and the rest appear as they are read. This is a read-only copy; nothing is written back to the file.", &[("name", &name)])
                                     } else {
                                         columnar_banner(&name, kind)
                                     }));
@@ -1979,10 +1979,10 @@ impl VerilumeApp {
                                     d.read_only = true;
                                     d.banner = Some(Banner::Info(if o.growing {
                                         d.growing = unpacking;
-                                        i18n::trf("Unpacking {name}: the start is shown and the rest appears as it is unpacked (read-only).", &[("name", &d.title)])
+                                        i18n::trf("Unpacking {name}: the start is shown and the rest appears as it is unpacked. This is a read-only copy; nothing is written back to {name}.", &[("name", &d.title)])
                                     } else {
                                         i18n::trf(
-                                            "Unpacked copy of {name} ({size}), read-only. To keep changes, turn off Edit → Read-only and use Save As.",
+                                            "Unpacked copy of {name} ({size}), read-only; nothing is written back to {name}. To keep changes, turn off Edit → Read-only and use Save As.",
                                             &[("name", &d.title), ("size", &human_bytes(o.source.len()))],
                                         )
                                     }));
@@ -2242,15 +2242,15 @@ impl VerilumeApp {
                 }
                 match d.columnar {
                     Some(kind) => columnar_banner(&name, kind),
-                    None => i18n::trf("Unpacked copy of {name} ({size}), read-only. To keep changes, turn off Edit → Read-only and use Save As.", &[("name", &name), ("size", &human_bytes(n))]),
+                    None => i18n::trf("Unpacked copy of {name} ({size}), read-only; nothing is written back to {name}. To keep changes, turn off Edit → Read-only and use Save As.", &[("name", &name), ("size", &human_bytes(n))]),
                 }
             }
             Ok(None) if d.columnar.is_some() => i18n::trf(
-                "Reading was cancelled; the first {size} of the rows of {name} are shown.",
+                "Reading was cancelled; the first {size} of the rows of {name} are shown in a read-only copy; nothing is written back to {name}.",
                 &[("size", &human_bytes(d.buf.len())), ("name", &name)],
             ),
             Ok(None) => i18n::trf(
-                "Unpacking was cancelled; the first {size} of {name} are shown.",
+                "Unpacking was cancelled; the first {size} of {name} are shown in a read-only copy; nothing is written back to {name}.",
                 &[("size", &human_bytes(d.buf.len())), ("name", &name)],
             ),
             Err(e) => e,

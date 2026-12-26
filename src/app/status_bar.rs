@@ -213,6 +213,20 @@ fn crumb(
     }
 }
 
+/// What the READ-ONLY marker means for the boundary this tab is held behind.
+fn read_only_tip(reason: super::document::ReadOnlyReason) -> &'static str {
+    use super::document::ReadOnlyReason as R;
+    match reason {
+        R::Growing => tr("The rest of this file is still being unpacked; it stays read-only until the copy is complete."),
+        R::Merged => tr("A merged log has no file of its own to edit."),
+        R::ColumnarCopy => tr("Read-only copy of a Parquet or Arrow file's rows; nothing is written back to the original. Save As writes a separate file."),
+        R::TemporaryCopy => tr("Read-only temporary copy (unpacked, standard input or remote); nothing is written back to its source. Save As writes a separate file."),
+        R::Remote => tr("Read-only remote file; nothing is written back to the server or URL. Save As keeps a copy."),
+        R::DiskReadOnly => tr("Read-only on disk; saving over it is refused until its read-only mark is cleared. Click to allow editing in memory."),
+        R::Chosen => tr("Click to allow editing"),
+    }
+}
+
 /// A field that does something when clicked.
 fn field(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>, tip: &str) -> egui::Response {
     ui.add(egui::Button::new(text).frame(false))
@@ -415,10 +429,15 @@ impl VerilumeApp {
                     }
                     if d.read_only {
                         let text = RichText::new(tr("READ-ONLY")).color(super::theme::warn_text(ui));
-                        // A merged log has no file of its own to edit.
-                        if d.merged.is_some() || d.growing.is_some() {
-                            ui.label(text);
-                        } else if field(ui, text, tr("Click to allow editing")).clicked() {
+                        let reason = d
+                            .read_only_reason()
+                            .unwrap_or(super::document::ReadOnlyReason::Chosen);
+                        let tip = read_only_tip(reason);
+                        // A merged log has no file to edit and a copy still being read cannot be
+                        // edited yet: the marker says so and is not a switch.
+                        if reason.locked() {
+                            ui.label(text).on_hover_text(tip);
+                        } else if field(ui, text, tip).clicked() {
                             acts.push(StatusAct::ToggleReadOnly);
                         }
                         ui.separator();
