@@ -478,6 +478,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         +Infinity, nan, inf, -inf and +inf (written as null), loose numbers
         (+1, .5, 1. and 1.e2, normalized to plain JSON), radix integers
         (0x1F, 0b101 and 0o17, written as decimal when they fit in 128 bits),
+        digit separators (1_000, 0xFF_FF, written without underscores),
         single-quoted strings,
         smart-quoted strings,
         unescaped double quotes inside double-quoted strings and objects whose

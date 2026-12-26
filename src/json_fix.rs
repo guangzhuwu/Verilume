@@ -6,7 +6,8 @@
 //! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
 //! numbers (`NaN`, `Infinity`, `-Infinity`, `nan`, `inf`, `-inf`, `+inf`), loose numbers (`+1`,
 //! `.5`, `1.` and `1.e2`, normalized to plain JSON), radix integers (`0x1F`, `0b101` and `0o17`,
-//! written as decimal when they fit in 128 bits), single-quoted,
+//! written as decimal when they fit in 128 bits), digit separators (`1_000`, `0xFF_FF`, written
+//! without underscores), single-quoted,
 //! smart-quoted, unescaped double quotes
 //! inside double-quoted strings, and objects whose bare keys are identifiers, numbers or signed
 //! numbers (hyphens and dots allowed), raw control
@@ -619,6 +620,44 @@ fn parse_json_string(input: &[u8], i: &mut usize, out: &mut Vec<u8>) -> Option<(
     None
 }
 
+fn digit_value(b: u8, radix: u32) -> Option<u8> {
+    let digit = match b {
+        b'0'..=b'9' => b - b'0',
+        b'a'..=b'f' => b - b'a' + 10,
+        b'A'..=b'F' => b - b'A' + 10,
+        _ => return None,
+    };
+    if u32::from(digit) < radix {
+        Some(digit)
+    } else {
+        None
+    }
+}
+
+fn scan_number_digits(input: &[u8], i: &mut usize, radix: u32) -> (Vec<u8>, bool) {
+    let mut digits = Vec::new();
+    let mut underscored = false;
+    let mut last_was_digit = false;
+    while let Some(&b) = input.get(*i) {
+        if let Some(digit) = digit_value(b, radix) {
+            digits.push(digit);
+            last_was_digit = true;
+            *i += 1;
+        } else if b == b'_'
+            && last_was_digit
+            && input
+                .get(*i + 1)
+                .is_some_and(|&next| digit_value(next, radix).is_some())
+        {
+            underscored = true;
+            *i += 1;
+        } else {
+            break;
+        }
+    }
+    (digits, underscored)
+}
+
 fn parse_json_number(
     input: &[u8],
     i: &mut usize,
@@ -645,26 +684,15 @@ fn parse_json_number(
     };
     if let Some(radix) = radix {
         *i += 2;
-        let mut digits = 0usize;
+        let (digits, _) = scan_number_digits(input, i, radix);
+        if digits.is_empty() {
+            return None;
+        }
         let mut value: u128 = 0;
-        while let Some(&b) = input.get(*i) {
-            let digit = match b {
-                b'0'..=b'9' => u32::from(b - b'0'),
-                b'a'..=b'f' => u32::from(b - b'a') + 10,
-                b'A'..=b'F' => u32::from(b - b'A') + 10,
-                _ => break,
-            };
-            if digit >= radix {
-                break;
-            }
+        for digit in digits {
             value = value
                 .checked_mul(u128::from(radix))?
                 .checked_add(u128::from(digit))?;
-            digits += 1;
-            *i += 1;
-        }
-        if digits == 0 {
-            return None;
         }
         repairs.number_syntax += 1;
         if negative {
@@ -673,61 +701,72 @@ fn parse_json_number(
         out.extend_from_slice(value.to_string().as_bytes());
         return Some(());
     }
-    let int_start = *i;
-    while input.get(*i).is_some_and(|b| b.is_ascii_digit()) {
-        *i += 1;
-    }
-    let int_end = *i;
+    let (int_digits, int_underscored) = scan_number_digits(input, i, 10);
     let mut has_dot = false;
-    let mut frac_start = *i;
+    let mut frac_digits = Vec::new();
+    let mut frac_underscored = false;
     if input.get(*i) == Some(&b'.') {
         has_dot = true;
         *i += 1;
-        frac_start = *i;
-        while input.get(*i).is_some_and(|b| b.is_ascii_digit()) {
-            *i += 1;
-        }
+        (frac_digits, frac_underscored) = scan_number_digits(input, i, 10);
     }
-    let frac_end = *i;
-    if int_end == int_start && (!has_dot || frac_end == frac_start) {
+    if int_digits.is_empty() && (!has_dot || frac_digits.is_empty()) {
         return None;
     }
-    let exp_start = *i;
+    let mut exp_marker = None;
+    let mut exp_sign = None;
+    let mut exp_digits = Vec::new();
+    let mut exp_underscored = false;
     if matches!(input.get(*i), Some(b'e' | b'E')) {
+        exp_marker = Some(input[*i]);
         *i += 1;
         if matches!(input.get(*i), Some(b'+' | b'-')) {
+            exp_sign = Some(input[*i]);
             *i += 1;
         }
-        let exponent = *i;
-        while input.get(*i).is_some_and(|b| b.is_ascii_digit()) {
-            *i += 1;
-        }
-        if *i == exponent {
+        (exp_digits, exp_underscored) = scan_number_digits(input, i, 10);
+        if exp_digits.is_empty() {
             return None;
         }
     }
-    let changed =
-        input[start] == b'+' || int_end == int_start || (has_dot && frac_end == frac_start);
+    let changed = input[start] == b'+'
+        || int_digits.is_empty()
+        || (has_dot && frac_digits.is_empty())
+        || int_underscored
+        || frac_underscored
+        || exp_underscored;
     if changed {
         repairs.number_syntax += 1;
     }
     if negative {
         out.push(b'-');
     }
-    if int_end == int_start {
+    if int_digits.is_empty() {
         out.push(b'0');
     } else {
-        out.extend_from_slice(&input[int_start..int_end]);
+        for digit in int_digits {
+            out.push(b'0' + digit);
+        }
     }
     if has_dot {
         out.push(b'.');
-        if frac_end == frac_start {
+        if frac_digits.is_empty() {
             out.push(b'0');
         } else {
-            out.extend_from_slice(&input[frac_start..frac_end]);
+            for digit in frac_digits {
+                out.push(b'0' + digit);
+            }
         }
     }
-    out.extend_from_slice(&input[exp_start..*i]);
+    if let Some(marker) = exp_marker {
+        out.push(marker);
+        if let Some(sign) = exp_sign {
+            out.push(sign);
+        }
+        for digit in exp_digits {
+            out.push(b'0' + digit);
+        }
+    }
     Some(())
 }
 
@@ -1847,6 +1886,47 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 6));
+        assert_eq!(r2.fixes.number_syntax, 0);
+    }
+
+    #[test]
+    fn digit_separators_are_removed_from_numbers() {
+        let input = concat!(
+            "{\"a\": 1_000, \"b\": 0.000_1}\n",
+            "{\"a\": 1_0.2_5e1_0}\n",
+            "{\"a\": 0xFF_FF, \"b\": 0b1010_1010, \"c\": 0o1_7}\n",
+            "1_000\n",
+            "{\"a\": 1__0}\n",
+            "{\"a\": 1_}\n",
+            "{\"a\": 0x_FF}\n",
+            "{\"a\": 1_.5}\n",
+            "{\"a\": 1._5}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1000, \"b\": 0.0001}\n",
+                "{\"a\": 10.25e10}\n",
+                "{\"a\": 65535, \"b\": 170, \"c\": 15}\n",
+                "1000\n",
+                "{\"a\": 1__0}\n",
+                "{\"a\": 1_}\n",
+                "{\"a\": 0x_FF}\n",
+                "{\"a\": 1_.5}\n",
+                "{\"a\": 1._5}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (9, 0, 4, 5));
+        assert_eq!(r.fixes.number_syntax, 7);
+        assert!(
+            r.fixes.detail().contains("number syntax 7"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 5));
         assert_eq!(r2.fixes.number_syntax, 0);
     }
 

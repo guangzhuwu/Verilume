@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Digit separators in JSON Lines removed from numbers**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now rewrite `1_000`, `0.000_1`, `1_0.2_5e1_0` and `0xFF_FF` as `1000`,
+  `0.0001`, `10.25e10` and `65535`, while leading, trailing, doubled or misplaced underscores
+  stay unrepaired. The repair uses the same `number_syntax` / `number syntax N` count, and
+  USAGE.md, FEATURES.md, the READMEs, the module doc and the embedded help describe the rule.
+  Red: the new unit test failed with separators left unchanged. Reverse mutation: disabling the
+  underscore step failed the unit test; restored and green. Green: full gates pass: lib 1258,
+  bins 368, self-test 494 passed and 49 skipped.
 - **Radix integers in JSON Lines written as decimal**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now rewrite `0x1F`, `0b101` and `0o17` as `31`, `5` and `15`, with
   optional sign, upper- or lowercase prefix, and up to 128 bits; malformed digits, trailing
