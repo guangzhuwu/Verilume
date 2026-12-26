@@ -1521,6 +1521,12 @@ keyboard shortcuts.
   reads differently from losing one that was already rare. A share that only moves is not a finding;
   the move between *every record* and *not every* is, because that alone breaks what reads the file.
   Exit code 0 when the shapes agree, `--json` for one record for the pair, `--top N` for each list.
+  With `--against REF`, every `FILE` or every file `-r DIR` reaches (limited by `--names`, cleared
+  by `--except`) is compared against `REF`'s shape in one run: each report names the file and the
+  reference, work files are skipped, a file that cannot be read is named while the rest continue,
+  and closing counts on stderr give the files and total findings; `--json` writes one record per
+  file. `-o` writes one comparison and is refused for a batch, and the exit code is 2 when a file
+  failed.
 - **`verilume-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT]`** pairs JSON Lines *records*
   the way `diff-table` pairs rows: both files are bucketed on the field they are keyed on, so the
   order of the records and the order of the fields inside one do not matter, and a record whose

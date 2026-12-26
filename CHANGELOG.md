@@ -47,6 +47,13 @@ Current release notes and downloads live in
   say how many files were clean, had findings, were skipped or failed, with the total findings
   listed; the exit code is 2 when a file failed, 1 when any file has a finding and 0 otherwise.
   `--names` and `--except` go with `-r` and name the files to take and to leave out.
+- **A corpus shape checked against a reference**: `verilume-cli shapediff --against REF FILE...
+  [-r DIR [--names PAT] [--except PAT]]` compares each file's record shape against `REF` in one
+  read-only run: each report names the file and the reference, Verilume work files are skipped, a
+  file that cannot be read is named while the rest continue, and closing counts on stderr give
+  the clean, finding, skipped and failed files and the total findings; `--json` writes one record
+  per file. `-o` writes one comparison, so a batch refuses it, and the exit code is 2 when a file
+  failed, 1 when any shape differs and 0 otherwise.
 - **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL
   [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]` streams JSON Lines evaluation
   records through a MinHash and banded-LSH index, without holding the records in memory. Without

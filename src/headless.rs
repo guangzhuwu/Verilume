@@ -500,14 +500,21 @@ COMMAND --help (or -h) prints only that command's part of this help;
         `stats --fields` writes the same census as CSV, every field and its
         counts, without judging it.
   shapediff BEFORE AFTER [--top N] [-o OUT]
+  shapediff --against REF FILE... [-r DIR [--names PAT] [--except PAT]] [--top N]
         How the shape of one JSON Lines file differs from another, which is
         what a repaired file is checked against after a round: the fields the
         second no longer has, the fields it grew, the fields whose kinds
         changed, and the field every record used to hold that only some of
         them hold now. Two documents compared path by path is `jsondiff`;
         this compares the corpus. --top N is how many of each are listed
-        (10). Exit code 0 when the shapes agree, 1 when they do not, and 2 for
-        a file with no JSON records or fewer than two files given.
+        (10). With --against REF, every FILE or every file -r DIR reaches
+        (limited by --names, cleared by --except) is compared against REF's
+        shape instead: each report names the file and REF, work files are
+        skipped, a file that cannot be read is named while the rest
+        continue, and closing counts on stderr give files and findings. -o
+        writes one comparison, so a batch refuses it. Exit code 0 when the
+        shapes agree, 1 when they do not, and 2 for a file with no JSON
+        records, fewer than two files given, or a file that failed.
   report FILE [--urls | --minutes | --slow] [--top N] [-o OUT]
         Reports of a web server log (nginx / Apache, AWS ALB or Classic ELB,
         IIS): requests by status, the top URLs, the minutes with the most 5xx
@@ -9691,7 +9698,192 @@ fn cmd_schema(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<
 /// longer has, the ones it grew, the kinds that moved and the field that stopped being held by every
 /// record. It is the check a repaired file passes after a round, where `jsondiff` compares two
 /// documents rather than two corpora and has nothing to say about a corpus of records.
-fn cmd_shapediff(args: &[String], out: &mut dyn Write) -> Res<i32> {
+/// Reads one file's shape census for `shapediff`; a file with no JSON records is an error.
+fn shapediff_shape(path: &Path) -> Res<crate::json_fields::Fields> {
+    let here = display_path(path);
+    let run = (|| -> Res<crate::json_fields::Fields> {
+        let (buf, _) = open(path)?;
+        let f = crate::json_fields::field_stats(&buf, &CancelToken::new(), None)
+            .map_err(Fail)?
+            .unwrap_or_default();
+        if f.records == 0 {
+            return fail(format!("{here}: no JSON records"));
+        }
+        Ok(f)
+    })();
+    run.map_err(|Fail(m)| {
+        let named = format!("{here}: ");
+        if m.starts_with(&named) {
+            Fail(m)
+        } else {
+            Fail(format!("{here}: {m}"))
+        }
+    })
+}
+
+/// The human report of one `shapediff` pair, without naming the files.
+fn shapediff_text<W: Write + ?Sized>(
+    w: &mut W,
+    before: &crate::json_fields::Fields,
+    after: &crate::json_fields::Fields,
+    d: &crate::json_fields::ShapeDiff,
+    top: usize,
+) -> Res<()> {
+    writeln!(w, "records: {} -> {}", before.records, after.records)?;
+    writeln!(w, "fields: {} -> {}", before.stats.len(), after.stats.len())?;
+    fn list<W: Write + ?Sized>(w: &mut W, what: &str, items: &[String], top: usize) -> Res<()> {
+        let shown: Vec<&str> = items.iter().map(String::as_str).take(top).collect();
+        let more = items.len() - shown.len();
+        write!(w, "  {what}: {}", shown.join(", "))?;
+        if more > 0 {
+            write!(w, " (+{more} more)")?;
+        }
+        writeln!(w)?;
+        Ok(())
+    }
+    let items: Vec<String> = d
+        .dropped
+        .iter()
+        .map(|(p, (s, r))| format!("{p} ({s} of {r})"))
+        .collect();
+    if !items.is_empty() {
+        list(w, "only in the first file", &items, top)?;
+    }
+    let items: Vec<String> = d
+        .added
+        .iter()
+        .map(|(p, (s, r))| format!("{p} ({s} of {r})"))
+        .collect();
+    if !items.is_empty() {
+        list(w, "only in the second file", &items, top)?;
+    }
+    let items: Vec<String> = d
+        .kinds
+        .iter()
+        .map(|(p, x, y)| format!("{p}: {x} -> {y}"))
+        .collect();
+    if !items.is_empty() {
+        list(w, "kinds that changed", &items, top)?;
+    }
+    let items: Vec<String> = d
+        .optional
+        .iter()
+        .map(|(p, x, y)| format!("{p}: {} of {}, {} of {}", x.0, x.1, y.0, y.1))
+        .collect();
+    if !items.is_empty() {
+        list(w, "held by every record in one file only", &items, top)?;
+    }
+    if d.findings() == 0 {
+        writeln!(w, "shapes agree: the same fields, kinds and coverage.")?;
+    }
+    Ok(())
+}
+
+/// Compares JSON record shapes: two files as they are, or with `--against REF`, every FILE or
+/// every file `-r DIR` reaches against one reference shape. A batch prints each comparison in
+/// turn, skips Verilume work files, names a failed file while the rest continue, and closes with
+/// the file and finding totals on stderr. A run that names one output file takes BEFORE AFTER only.
+fn cmd_shapediff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &[],
+        &[
+            "-o",
+            "--output",
+            "--top",
+            "--against",
+            "-r",
+            "--recursive",
+            "--names",
+            "--except",
+        ],
+    )?;
+    let recursive = a.opt(&["-r", "--recursive"]);
+    let names = a.opt(&["--names"]);
+    let except = a.opt(&["--except"]);
+    if (names.is_some() || except.is_some()) && recursive.is_none() {
+        return fail("--names and --except go with -r DIR");
+    }
+    let against = a.opt(&["--against"]);
+    if against.is_none() && recursive.is_none() {
+        return shapediff_one(args, out);
+    }
+    let Some(reference) = against.map(Path::new) else {
+        return fail("--against REF names the shape to compare each file with");
+    };
+    if a.opt(&["-o", "--output"]).is_some() {
+        return fail("-o OUT writes one comparison: give BEFORE AFTER instead of a batch");
+    }
+    let files = file_list(&a.rest, recursive, names, except, err)?;
+    if files.is_empty() {
+        return fail(match recursive {
+            Some(d) => format!("{d} holds no file to check"),
+            None => "needs FILE".into(),
+        });
+    }
+    let top = match a.opt(&["--top"]) {
+        Some(n) => n
+            .parse::<usize>()
+            .map_err(|_| Fail(format!("not a count: {n}")))?,
+        None => 10,
+    };
+    let reference_shape = shapediff_shape(reference)?;
+    let as_json = json();
+    let (mut clean, mut dirty, mut skipped, mut failed, mut listed) = (0u64, 0, 0, 0, 0u64);
+    for path in &files {
+        if crate::replace_files::ours(path) {
+            skipped += 1;
+            continue;
+        }
+        match shapediff_shape(path) {
+            Ok(after) => {
+                let d = reference_shape.shape_diff(&after);
+                if as_json {
+                    let rec = crate::json_findings::shapediff_record(
+                        reference,
+                        path,
+                        &reference_shape,
+                        &after,
+                        &d,
+                        top,
+                    );
+                    writeln!(out, "{rec}")?;
+                } else {
+                    writeln!(out, "file: {}", display_path(path))?;
+                    writeln!(out, "against: {}", display_path(reference))?;
+                    shapediff_text(out, &reference_shape, &after, &d, top)?;
+                }
+                let found = d.findings();
+                if found == 0 {
+                    clean += 1;
+                } else {
+                    dirty += 1;
+                    listed += found as u64;
+                }
+            }
+            Err(Fail(m)) => {
+                failed += 1;
+                writeln!(err, "{m}")?;
+            }
+        }
+    }
+    writeln!(
+        err,
+        "files: {} (clean {clean}, findings {dirty}, skipped {skipped}, failed {failed})",
+        files.len()
+    )?;
+    writeln!(err, "findings: {listed}")?;
+    Ok(if failed > 0 {
+        2
+    } else if listed > 0 {
+        1
+    } else {
+        0
+    })
+}
+
+/// One `shapediff` pair, BEFORE then AFTER, with its report on the console or `-o OUT`.
+fn shapediff_one(args: &[String], out: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(args, &[], &["-o", "--output", "--top"])?;
     let [first, second] = &a.rest[..] else {
         return fail("needs two files: BEFORE AFTER");
@@ -9702,19 +9894,10 @@ fn cmd_shapediff(args: &[String], out: &mut dyn Write) -> Res<i32> {
             .map_err(|_| Fail(format!("not a count: {n}")))?,
         None => 10,
     };
-    let census = |file: &str| -> Res<(PathBuf, crate::json_fields::Fields)> {
-        let path = Path::new(file);
-        let (buf, _) = open(path)?;
-        let f = crate::json_fields::field_stats(&buf, &CancelToken::new(), None)
-            .map_err(Fail)?
-            .unwrap_or_default();
-        if f.records == 0 {
-            return fail(format!("{}: no JSON records", display_path(path)));
-        }
-        Ok((path.to_path_buf(), f))
-    };
-    let (pa, before) = census(first)?;
-    let (pb, after) = census(second)?;
+    let pa = PathBuf::from(first);
+    let before = shapediff_shape(&pa)?;
+    let pb = PathBuf::from(second);
+    let after = shapediff_shape(&pb)?;
     let d = before.shape_diff(&after);
     let as_json = json();
     with_output(a.opt(&["-o", "--output"]), out, |w| {
@@ -9723,54 +9906,7 @@ fn cmd_shapediff(args: &[String], out: &mut dyn Write) -> Res<i32> {
             writeln!(w, "{rec}")?;
             return Ok(());
         }
-        writeln!(w, "records: {} -> {}", before.records, after.records)?;
-        writeln!(w, "fields: {} -> {}", before.stats.len(), after.stats.len())?;
-        let list = |w: &mut dyn WriteSeek, what: &str, items: &[String]| -> Res<()> {
-            let shown: Vec<&str> = items.iter().map(String::as_str).take(top).collect();
-            let more = items.len() - shown.len();
-            write!(w, "  {what}: {}", shown.join(", "))?;
-            if more > 0 {
-                write!(w, " (+{more} more)")?;
-            }
-            writeln!(w)?;
-            Ok(())
-        };
-        let items: Vec<String> = d
-            .dropped
-            .iter()
-            .map(|(p, (s, r))| format!("{p} ({s} of {r})"))
-            .collect();
-        if !items.is_empty() {
-            list(w, "only in the first file", &items)?;
-        }
-        let items: Vec<String> = d
-            .added
-            .iter()
-            .map(|(p, (s, r))| format!("{p} ({s} of {r})"))
-            .collect();
-        if !items.is_empty() {
-            list(w, "only in the second file", &items)?;
-        }
-        let items: Vec<String> = d
-            .kinds
-            .iter()
-            .map(|(p, x, y)| format!("{p}: {x} -> {y}"))
-            .collect();
-        if !items.is_empty() {
-            list(w, "kinds that changed", &items)?;
-        }
-        let items: Vec<String> = d
-            .optional
-            .iter()
-            .map(|(p, x, y)| format!("{p}: {} of {}, {} of {}", x.0, x.1, y.0, y.1))
-            .collect();
-        if !items.is_empty() {
-            list(w, "held by every record in one file only", &items)?;
-        }
-        if d.findings() == 0 {
-            writeln!(w, "shapes agree: the same fields, kinds and coverage.")?;
-        }
-        Ok(())
+        shapediff_text(w, &before, &after, &d, top)
     })?;
     Ok(if d.findings() == 0 { 0 } else { 1 })
 }
@@ -10944,7 +11080,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "jsonl-fix" => cmd_jsonl_fix(rest, out, err),
         "eval-check" => cmd_eval_check(rest, out, err),
         "schema" => cmd_schema(rest, out, err),
-        "shapediff" => cmd_shapediff(rest, out),
+        "shapediff" => cmd_shapediff(rest, out, err),
         "repair" => cmd_repair(rest, out, err),
         "ledger" => cmd_ledger(rest, out, err),
         "join" => cmd_join(rest, out),
@@ -16131,6 +16267,192 @@ mod tests {
         assert_eq!(code, 2);
         assert!(err.contains("no JSON records"), "{err}");
         assert_eq!(run_args(&["shapediff", &before, &after, "--top", "x"]).0, 2);
+    }
+
+    #[test]
+    fn shapediff_batch_compares_a_folder_against_a_reference() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("corpus");
+        std::fs::create_dir_all(&dir).unwrap();
+        let reference = file(
+            &d,
+            "ref.jsonl",
+            concat!(
+                "{\"id\":1,\"answer\":\"a\",\"score\":1}\n",
+                "{\"id\":2,\"answer\":\"b\",\"score\":2}\n",
+            )
+            .as_bytes(),
+        );
+        let clean = file(
+            &d,
+            "corpus/clean.jsonl",
+            concat!(
+                "{\"id\":1,\"answer\":\"a\",\"score\":1}\n",
+                "{\"id\":2,\"answer\":\"b\",\"score\":2}\n",
+            )
+            .as_bytes(),
+        );
+        let drift = file(
+            &d,
+            "corpus/drift.jsonl",
+            concat!(
+                "{\"id\":1,\"score\":\"1\",\"explaintion\":\"z\"}\n",
+                "{\"id\":2,\"score\":2}\n",
+            )
+            .as_bytes(),
+        );
+        let bad = file(&d, "corpus/bad.jsonl", b"");
+        let skip = file(&d, "corpus/skip.jsonl", b"{\"other\":1}\n{\"other\":2}\n");
+        let temp = file(&d, "corpus/clean.jsonl.verilume.tmp", b"{\"x\":1}\n");
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "shapediff",
+            "-r",
+            &dir_s,
+            "--against",
+            &reference,
+            "--names",
+            "*",
+            "--except",
+            "skip.jsonl",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        let ref_s = display_path(Path::new(&reference));
+        let clean_s = display_path(Path::new(&clean));
+        let drift_s = display_path(Path::new(&drift));
+        let clean_block = format!(
+            concat!(
+                "file: {}\nagainst: {}\n",
+                "records: 2 -> 2\nfields: 3 -> 3\n",
+                "shapes agree: the same fields, kinds and coverage.\n",
+            ),
+            clean_s, ref_s
+        );
+        let drift_block = format!(
+            concat!(
+                "file: {}\nagainst: {}\n",
+                "records: 2 -> 2\nfields: 3 -> 3\n",
+                "  only in the first file: answer (2 of 2)\n",
+                "  only in the second file: explaintion (1 of 2)\n",
+                "  kinds that changed: score: number -> string | number\n",
+            ),
+            drift_s, ref_s
+        );
+        assert!(out.contains(&clean_block), "{out}");
+        assert!(out.contains(&drift_block), "{out}");
+        assert!(!out.contains(&display_path(Path::new(&skip))), "{out}");
+        assert!(!out.contains(&display_path(Path::new(&temp))), "{out}");
+        assert!(!out.contains(&display_path(Path::new(&bad))), "{out}");
+        assert!(
+            err.contains(&display_path(Path::new(&bad))) && err.contains("the file is empty"),
+            "{err}"
+        );
+        assert!(
+            err.ends_with("files: 4 (clean 1, findings 1, skipped 1, failed 1)\nfindings: 3\n"),
+            "{err}"
+        );
+        let (code, out, err) = run_args(&[
+            "shapediff",
+            "-r",
+            &dir_s,
+            "--against",
+            &reference,
+            "--names",
+            "*",
+            "--except",
+            "skip.jsonl",
+            "--json",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        let recs: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 2, "{out}");
+        assert!(recs.iter().all(|r| r["first"] == serde_json::json!(ref_s)));
+        assert!(recs
+            .iter()
+            .any(|r| r["second"] == serde_json::json!(clean_s) && r["findings"] == 0));
+        assert!(recs
+            .iter()
+            .any(|r| r["second"] == serde_json::json!(drift_s) && r["findings"] == 3));
+        assert!(
+            err.ends_with("files: 4 (clean 1, findings 1, skipped 1, failed 1)\nfindings: 3\n"),
+            "{err}"
+        );
+        assert_eq!(
+            std::fs::read(&skip).unwrap(),
+            b"{\"other\":1}\n{\"other\":2}\n"
+        );
+        assert_eq!(std::fs::read(&temp).unwrap(), b"{\"x\":1}\n");
+    }
+
+    #[test]
+    fn shapediff_batch_guards_folder_options() {
+        let d = tempfile::tempdir().unwrap();
+        let reference = file(&d, "ref.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let clean = file(&d, "clean.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let dir = d.path().join("corpus");
+        std::fs::create_dir_all(&dir).unwrap();
+        file(&d, "corpus/one.jsonl", b"{\"id\":1,\"q\":\"a\"}\n");
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&["shapediff", "-r", &dir_s]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("--against"), "{err}");
+        let (code, out, err) = run_args(&["shapediff", &reference, &clean, "--names", "*.jsonl"]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("go with -r"), "{err}");
+        let empty = d.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let empty_s = empty.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "shapediff",
+            "-r",
+            &empty_s,
+            "--against",
+            &reference,
+            "--names",
+            "*",
+        ]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("holds no file"), "{err}");
+        let (code, out, err) = run_args(&["shapediff", "--against", &reference]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("needs FILE"), "{err}");
+        let kept = d.path().join("kept.txt");
+        let kept_s = kept.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "shapediff",
+            "-r",
+            &dir_s,
+            "--against",
+            &reference,
+            "-o",
+            &kept_s,
+        ]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("BEFORE AFTER"), "{err}");
+        assert!(!kept.exists());
+        let (code, out, err) = run_args(&["shapediff", "--against", &reference, &clean]);
+        assert_eq!(code, 0, "{err}");
+        let ref_s = display_path(Path::new(&reference));
+        let clean_s = display_path(Path::new(&clean));
+        assert!(
+            out.starts_with(&format!("file: {clean_s}\nagainst: {ref_s}\n")),
+            "{out}"
+        );
+        assert!(out.contains("shapes agree"), "{out}");
+        assert_eq!(
+            err,
+            "files: 1 (clean 1, findings 0, skipped 0, failed 0)\nfindings: 0\n"
+        );
+        let blank = file(&d, "blank.jsonl", b"");
+        let (code, out, err) = run_args(&["shapediff", "-r", &dir_s, "--against", &blank]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(
+            err.contains(&blank) && err.contains("the file is empty"),
+            "{err}"
+        );
     }
 
     #[test]

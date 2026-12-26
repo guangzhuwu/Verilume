@@ -121,6 +121,8 @@ verilume-cli schema FILE... [--top N] [-o OUT]                   where the recor
 verilume-cli schema -r DIR [--names PAT] [--except PAT] [--top N] [-o OUT]
                                                                 a folder's records checked file by file, with totals
 verilume-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
+verilume-cli shapediff --against REF FILE... [-r DIR [--names PAT] [--except PAT]] [--top N]
+                                                                a folder against a reference shape
 verilume-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--merge-patch] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
                                                                 JSON Lines records corrected by key, the other bytes untouched
 verilume-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL | group COL | replace [-i] [-w] [-E] COL PATTERN REPLACEMENT
@@ -419,7 +421,12 @@ differently from one that was already rare. A share that merely moves is not a f
 corpora of different sizes are not expected to fill alike; only the move between *every record* and
 *not every record* is, since that is the one that breaks what reads the file. `--top N` lists N of
 each kind (10), `--json` gives one record for the pair, and the exit code is 0 when the shapes agree
-and 1 when they do not.
+and 1 when they do not. With `--against REF`, every `FILE` or every file `-r DIR` reaches
+(limited by `--names`, cleared by `--except`) is compared against `REF`'s shape in one run: each
+report names the file and the reference, work files are skipped, a file that cannot be read is
+named on stderr while the rest continue, and closing counts give the clean, finding, skipped and
+failed files and the total findings. `--json` writes one record per file. `-o` writes one
+comparison, so a batch refuses it, and the exit code is 2 when a file failed.
 `keydiff BEFORE AFTER` reads the same two corpora *record by record* instead of field by field,
 which is the question a repair round leaves behind: which records did the corrections touch, and
 which field of each. Both files are bucketed on the key their records hold (`--key id`, or a comma
