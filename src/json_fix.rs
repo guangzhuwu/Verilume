@@ -4,8 +4,8 @@
 //! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
 //! numbers (`NaN`, `Infinity`, `-Infinity`, `nan`, `inf`, `-inf`, `+inf`), single-quoted,
 //! smart-quoted, unescaped double quotes
-//! inside double-quoted strings, and objects whose bare keys are identifiers (including hyphens
-//! and dots), raw control
+//! inside double-quoted strings, and objects whose bare keys are identifiers, numbers or signed
+//! numbers (hyphens and dots allowed), raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
 //! their backslash as a literal, and a byte order mark at the start of a line. A line that is
 //! already valid, and every blank line, is copied unchanged; a line that cannot be made valid is
@@ -976,7 +976,12 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 expect_key = stack.last() == Some(&b'{');
                 i += 1;
             }
-            b if expect_key && stack.last() == Some(&b'{') && is_ident_start(b) => {
+            b if expect_key
+                && stack.last() == Some(&b'{')
+                && (is_ident_start(b)
+                    || b.is_ascii_digit()
+                    || (b == b'-' && line.get(i + 1).is_some_and(|c| c.is_ascii_digit()))) =>
+            {
                 let mut end = i + 1;
                 while end < n && is_bare_word_char(line[end]) {
                     end += 1;
@@ -1485,6 +1490,29 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
+    }
+
+    #[test]
+    fn numeric_keys_are_quoted() {
+        let input = concat!(
+            "{1: \"one\", 2: \"two\"}\n",
+            "{1.5: \"x\", -2: \"y\"}\n",
+            "{\"1\": \"ok\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"1\": \"one\", \"2\": \"two\"}\n",
+                "{\"1.5\": \"x\", \"-2\": \"y\"}\n",
+                "{\"1\": \"ok\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 1, 2, 0));
+        assert_eq!(r.fixes.unquoted_key, 4);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
     }
 
     #[test]

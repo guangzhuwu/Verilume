@@ -179,7 +179,7 @@ alone), Python's `True`, `False` and `None`, JavaScript's
 `nan`, `inf`, `-inf` and `+inf` (written as `null`), single-quoted strings, smart-quoted strings
 (`“…”` and `‘…’`, written with ASCII
 double quotes), unescaped double quotes inside double-quoted strings, objects whose bare keys
-are identifiers (including hyphens and dots), raw control
+are identifiers, numbers or signed numbers (hyphens and dots allowed), raw control
 characters inside strings, `\'` and `\xHH` escapes, and unknown or incomplete escapes (`\q`, a
 short `\u`, a malformed `\xHH`), which keep their backslash as a literal, and a byte order mark
 at the start of a line. Comments inside strings are untouched, a block comment without its

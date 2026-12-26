@@ -476,8 +476,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         +Infinity, nan, inf, -inf and +inf (written as null), single-quoted strings,
         smart-quoted strings,
         unescaped double quotes inside double-quoted strings and objects whose
-        bare keys are identifiers (including hyphens and dots), raw control
-        characters inside strings, \\' and
+        bare keys are identifiers, numbers or signed numbers (hyphens and
+        dots allowed), raw control characters inside strings, \\' and
         \\xHH escapes, unknown or incomplete escapes that keep their backslash as a
         literal, and a byte order mark at the start of a line. Comments inside
         strings are untouched, a line holding only a comment is removed with its

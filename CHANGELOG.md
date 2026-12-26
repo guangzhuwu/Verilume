@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Numeric and signed keys in JSON Lines quoted**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now quote bare object keys that start with a digit or a minus sign before
+  a digit, so `{1: "one"}` becomes `{"1": "one"}`, `{1.5: "x"}` becomes `{"1.5": "x"}` and
+  `{-2: "y"}` becomes `{"-2": "y"}`. The repair uses the same `unquoted_key` / `unquoted key N`
+  count, and USAGE.md, FEATURES.md, the module doc and the embedded help describe the rule.
+  Red: the new unit test failed with numeric keys left unchanged. Reverse mutation: disabling
+  the digit start path failed the unit test; restored and green. Green: full gates pass: lib
+  1252, bins 368, self-test 494 passed and 49 skipped.
 - **Hyphens and dots in unquoted JSON Lines keys**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now treat hyphens and dots as part of bare object keys, so
   `{user-name: alice}` becomes `{"user-name": "alice"}` and `{user.name: bob}` becomes
