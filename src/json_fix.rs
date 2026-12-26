@@ -18,7 +18,8 @@
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
 //! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
 //! full-width commas, colons and semicolons outside strings (`，`, `：`, `；` written as
-//! ASCII), unescaped double quotes
+//! ASCII), full-width and no-break spaces (`U+3000`, `U+00A0` written as ASCII spaces),
+//! unescaped double quotes
 //! inside double-quoted strings, unescaped apostrophes between letters inside single-quoted
 //! strings, and objects whose bare keys are identifiers, numbers or signed
 //! numbers (letters from other scripts, hyphens, dots, `@` and `+` allowed), raw control
@@ -63,6 +64,7 @@ pub struct FixCounts {
     pub string_prefix: u64,
     pub smart_quote: u64,
     pub full_width: u64,
+    pub unicode_space: u64,
     pub unescaped_quote: u64,
     pub comment: u64,
     pub unwrapped: u64,
@@ -90,6 +92,7 @@ impl FixCounts {
             + self.string_prefix
             + self.smart_quote
             + self.full_width
+            + self.unicode_space
             + self.unescaped_quote
             + self.comment
             + self.unwrapped
@@ -118,6 +121,7 @@ impl FixCounts {
             ("string prefix", self.string_prefix),
             ("smart-quoted string", self.smart_quote),
             ("full-width punctuation", self.full_width),
+            ("Unicode space", self.unicode_space),
             ("unescaped quote", self.unescaped_quote),
             ("comment", self.comment),
             ("unwrapped string", self.unwrapped),
@@ -152,6 +156,7 @@ impl FixCounts {
         self.string_prefix += from.string_prefix;
         self.smart_quote += from.smart_quote;
         self.full_width += from.full_width;
+        self.unicode_space += from.unicode_space;
         self.unescaped_quote += from.unescaped_quote;
         self.comment += from.comment;
         self.unwrapped += from.unwrapped;
@@ -604,8 +609,13 @@ fn bare_word_end(input: &[u8], start: usize) -> usize {
 
 fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
     loop {
-        while j < line.len() && matches!(line[j], b' ' | b'\t' | b'\r' | b'\n') {
-            j += 1;
+        while j < line.len() {
+            match line[j] {
+                b' ' | b'\t' | b'\r' | b'\n' => j += 1,
+                0xE3 if line[j..].starts_with("\u{3000}".as_bytes()) => j += 3,
+                0xC2 if line[j..].starts_with("\u{00a0}".as_bytes()) => j += 2,
+                _ => break,
+            }
         }
         if line[j..].starts_with(b"/*") {
             if let Some(rel) = line[j + 2..].windows(2).position(|w| w == b"*/") {
@@ -1642,6 +1652,18 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.full_width += 1;
                 i += 3;
             }
+            _ if line[i..].starts_with("\u{3000}".as_bytes())
+                || line[i..].starts_with("\u{00a0}".as_bytes()) =>
+            {
+                let len = if line[i..].starts_with("\u{3000}".as_bytes()) {
+                    3
+                } else {
+                    2
+                };
+                out.push(b' ');
+                counts.unicode_space += 1;
+                i += len;
+            }
             _ if line[i..].starts_with("“".as_bytes()) || line[i..].starts_with("”".as_bytes()) =>
             {
                 out.push(b'"');
@@ -1813,6 +1835,7 @@ mod tests {
                 string_prefix: 0,
                 smart_quote: 0,
                 full_width: 0,
+                unicode_space: 0,
                 unescaped_quote: 0,
                 comment: 0,
                 unwrapped: 0,
@@ -2660,6 +2683,7 @@ mod tests {
                 string_prefix: 0,
                 smart_quote: 0,
                 full_width: 0,
+                unicode_space: 0,
                 unescaped_quote: 0,
                 comment: 0,
                 unwrapped: 0,
@@ -3035,6 +3059,41 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (6, 6, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unicode_spaces_outside_strings_become_ascii_spaces() {
+        let input = concat!(
+            "{\u{3000}\"a\":\u{3000}1, \"b\":\u{00a0}2}\n",
+            "[1,\u{3000}2,\u{00a0}3]\n",
+            "{\"s\": \"keep\u{3000}\u{00a0}inside\"}\n",
+            "{\"a\": 1,\u{3000}}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{ \"a\": 1, \"b\": 2}\n",
+                "[1, 2, 3]\n",
+                "{\"s\": \"keep\u{3000}\u{00a0}inside\"}\n",
+                "{\"a\": 1 }\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 1, 3, 0));
+        assert_eq!(r.fixes.unicode_space, 6);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("Unicode space 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (4, 4, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

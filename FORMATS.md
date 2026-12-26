@@ -612,7 +612,7 @@ per kind (`trailing_comma`, `duplicate_comma`, `trailing_semicolon`, `missing_co
 `python_literal`, `js_literal`, `sql_literal`,
 `non_finite`, `number_syntax`,
 `single_quote`, `template_string`, `string_prefix`, `smart_quote`, `full_width`,
-`unescaped_quote`, `comment`,
+`unicode_space`, `unescaped_quote`, `comment`,
 `unwrapped`, `unquoted_key`,
 `unquoted_value`, `control_char`, `bad_escape`, `bom`);
 `problems` lists at most

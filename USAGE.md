@@ -188,7 +188,8 @@ JSON `true`, `false` and `null`), `NaN` (also `+NaN` and `-NaN`), `Infinity`, `-
 (`b`, `u`, `f`, `r`, `rb`/`br` and `fr`/`rf`, with raw strings keeping backslashes literal),
 backtick-quoted template strings (written as JSON strings, `${...}` kept as text), smart-quoted
 strings (`“…”` and `‘…’`, written with ASCII double quotes), full-width commas, colons and
-semicolons outside strings (`，`, `：`, `；`, written as ASCII `,`, `:` and `;`), unescaped
+semicolons outside strings (`，`, `：`, `；`, written as ASCII `,`, `:` and `;`), full-width
+and no-break spaces (`U+3000` and `U+00A0`, written as ASCII spaces), unescaped
 double quotes inside double-quoted strings, unescaped apostrophes between letters inside
 single-quoted strings, objects whose bare keys are identifiers, numbers or signed numbers
 (letters from other scripts, hyphens, dots, `@` and `+` allowed), raw control

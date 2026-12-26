@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Full-width and no-break spaces in JSON Lines become ASCII spaces**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now rewrite `U+3000` (ideographic space)
+  and `U+00A0` (no-break space) outside strings as ASCII spaces, so `{　"a":　1}` and
+  `[1,　2]` become valid JSON while spaces inside strings stay untouched and trailing
+  commas can be seen across wide spaces. The repair has a new `unicode_space` /
+  `Unicode space N` count, and USAGE.md, FEATURES.md, the READMEs, FORMATS.md, the module
+  doc and the embedded help describe the rule. Red: the new unit test failed with wide
+  spaces left unchanged. Reverse mutation: removing the scanner arm failed the unit test;
+  restored and green. Green: full gates pass: lib 1272, bins 368, self-test 494 passed
+  and 49 skipped.
 - **Unquoted non-ASCII keys and values in JSON Lines are quoted**: `verilume-cli jsonl-fix`
   and **Save fixed copy…** now quote bare identifiers from other scripts, so
   `{姓名: 张三, 城市: 北京}`, `{名称：值}`, `[你好, 世界]` and `{café: naïve}` become valid

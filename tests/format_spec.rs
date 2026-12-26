@@ -1569,7 +1569,7 @@ fn finding_commands_print_documented_json_and_exit_codes() {
         "missing_colon": 0,
         "python_literal": 0, "js_literal": 0, "sql_literal": 0, "non_finite": 0,
         "number_syntax": 0,
-        "single_quote": 1, "smart_quote": 0, "full_width": 0,
+        "single_quote": 1, "smart_quote": 0, "full_width": 0, "unicode_space": 0,
         "unescaped_quote": 0, "comment": 0,
         "template_string": 0, "string_prefix": 0,
         "unwrapped": 0, "unquoted_key": 0, "unquoted_value": 0, "control_char": 0,
@@ -1691,6 +1691,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let v = one_json(&out);
     assert_eq!(v["fixes"]["unquoted_key"], 1, "{out}");
     assert_eq!(v["fixes"]["unquoted_value"], 1, "{out}");
+    let wspace = put(d.path(), "wspace.jsonl", "{\u{3000}\"a\":\u{00a0}1}\n");
+    let (code, out, err) = run(&["jsonl-fix", &wspace, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unicode_space"], 2, "{out}");
     let wrapped = put(d.path(), "wrapped.jsonl", "\"{\\\"a\\\":1}\"\n");
     let (code, out, err) = run(&["jsonl-fix", &wrapped, "--unwrap", "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
@@ -2149,6 +2153,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`string_prefix`",
         "`smart_quote`",
         "`full_width`",
+        "`unicode_space`",
         "`unescaped_quote`",
         "`comment`",
         "`unwrapped`",
