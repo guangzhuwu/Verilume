@@ -33,6 +33,14 @@ Current release notes and downloads live in
   for an error or a failed file.
   **Save fixed copy…** in **Check JSON** writes the same result from the window for the JSON Lines
   document being checked, refusing to overwrite a file that is open.
+- **A folder checked file by file**: `verilume-cli validate FILE... [-r DIR [--names PAT]
+  [--except PAT]]` checks several files or every file a folder reaches in one run, each as the
+  kind it looks like (or the kind `--as` names). Problems keep the single-file `line: problem`
+  form with the file in front, a file that cannot be read is named while the rest continue,
+  Verilume's own work files are skipped, and closing counts on stderr say how many files were
+  clean, had problems, were skipped or failed, with the total problems listed. The exit code is
+  0 when every file is clean, 1 when any file has a problem and 2 when a file failed; `--names`
+  and `--except` go with `-r` and name the files to take and to leave out.
 - **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL
   [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]` streams JSON Lines evaluation
   records through a MinHash and banded-LSH index, without holding the records in memory. Without

@@ -105,6 +105,8 @@ verilume-cli parquet FILE [--json]                              a Parquet / Arro
 verilume-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
 verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5] [--chat]  malformed CSV / TSV rows, JSON
                                                                 --chat: JSON Lines as chat records
+verilume-cli validate -r DIR [--names PAT] [--except PAT] [--as csv|json|jsonl] [--numeric 3,5] [--chat]
+                                                                a folder checked file by file, with totals
 verilume-cli jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force]]  dirty JSON Lines syntax repaired line by line
 verilume-cli jsonl-fix -r DIR [--names PAT] [--except PAT] --in-place [--bak] [--force]
                                                                 JSON Lines batch repaired in place
@@ -140,6 +142,13 @@ train as written: a record without `messages`, `conversations` or `prompt`/`comp
 with an unknown role or missing content, an empty conversation, or an assistant tool call without
 its `function` name or arguments. The same check is the **Chat records** box in Check JSON, where
 each finding jumps to its line and byte.
+`validate` also takes several files or a folder (`-r DIR [--names PAT] [--except PAT]`): every file
+is checked as the kind it looks like, each problem is prefixed with its file, a file that cannot
+be read is named while the rest continue, and the closing counts on stderr say how many files were
+clean, had problems, were skipped or failed, with the total number of problems listed. Work files
+Verilume leaves beside a file (`.verilume.tmp`, `.bigtext.tmp`, `.bak.tmp`, `.bak`) are skipped.
+The exit code is 0 when every file is clean, 1 when any file has a problem and 2 when a file
+failed to check.
 `jsonl-fix FILE...` repairs the usual syntax dirt in JSON Lines, line by line and streaming: a
 trailing comma before a closing bracket, Python's `True`, `False` and `None`, JavaScript's
 `undefined` (written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity` (written as

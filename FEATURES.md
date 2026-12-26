@@ -1110,6 +1110,12 @@ keyboard shortcuts.
   own work files (`.verilume.tmp`, `.bigtext.tmp`, `.bak.tmp`, `.bak`) are skipped, a file that
   fails is reported while the rest continue, each changed or still-invalid file is named, and a
   closing totals line counts files and fixes; exit code 2 means a file failed.
+  `verilume-cli validate FILE...` or `validate -r DIR [--names PAT] [--except PAT]` checks a batch
+  the same way: every file is checked as the kind it looks like (CSV / TSV, JSON or JSON Lines,
+  with `--chat` for chat records), each problem carries its file name in front, a file that cannot
+  be read is reported while the rest continue, work files are skipped, and closing counts on
+  stderr say how many files were clean, had problems, were skipped or failed along with the total
+  problems listed; exit code 2 means a file failed.
 - **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL`
   checks JSON Lines evaluation records for near-duplicates, and `--against TRAIN` names the
   evaluation records that also appear in a training file. The text is read from `messages`,

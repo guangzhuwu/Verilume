@@ -420,7 +420,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         A pivot table as CSV: a row per value of --rows (or per hour, day or
         month of a time column), a column per value of --cols, row counts or
         the aggregated --value in the cells, and a total column.
-  validate FILE [--as csv|json|jsonl] [--no-header] [--numeric 3,5] [--chat]
+  validate FILE... [-r DIR [--names PAT] [--except PAT]]
+          [--as csv|json|jsonl] [--no-header] [--numeric 3,5] [--chat]
         Checks a CSV / TSV table: rows with another field count, stray or
         unclosed quotes, control characters, and (--numeric) text in number
         columns (1-based). A JSON file is checked strictly as one value, a
@@ -430,7 +431,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         conversations, and prompt/completion. Prints line: problem; exit code
         1 when any. A run that stops listing at its limit says so on stderr,
         so a file with more problems than the list holds is never read as
-        nearly clean.
+        nearly clean. Several files, or every file -r DIR reaches (limited by
+        --names, cleared by --except), are checked in one run: each problem
+        is prefixed with its file, a file that cannot be read is named while
+        the rest continue, work files are skipped, and closing counts on
+        stderr say how many files were clean, had problems, were skipped or
+        failed, with the total problems listed. Exit code 2 means a file
+        failed.
   jsonl-fix FILE... [-o OUT | --in-place [--bak] [--force]]
   jsonl-fix -r DIR [--names PAT] [--except PAT] --in-place [--bak] [--force]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
@@ -8925,137 +8932,222 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
     Ok(if r.unrepaired > 0 { 1 } else { 0 })
 }
 
+/// Checks one file and writes its problems to `out`. `label`, when given, prefixes every problem
+/// with the file it belongs to for a batch run. Returns how many problems were listed.
+fn validate_one(
+    path: &Path,
+    a: &Args,
+    forced: Option<&str>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    label: Option<&str>,
+) -> Res<u64> {
+    let here = display_path(path);
+    let lead = label.map(|n| format!("{n}: ")).unwrap_or_default();
+    let where_ = label.unwrap_or("verilume validate");
+    let run = (|| -> Res<u64> {
+        let (buf, _) = open(path)?;
+        let kind = match forced {
+            Some(k) => k,
+            None if a.flag(&["--lines"]) => "jsonl",
+            None if a.flag(&["--json"]) => "json",
+            None => sniff_kind(&buf),
+        };
+        if a.flag(&["--chat"]) {
+            if kind != "jsonl" {
+                return fail(
+                    "--chat checks JSON Lines; pass --as jsonl or convert the document first",
+                );
+            }
+            let c = crate::chat_check::check_lines(&buf, &CancelToken::new(), None, |_| {})?
+                .unwrap_or_default();
+            for p in &c.problems {
+                let (line, _) = buf.line_of(p.at);
+                writeln!(out, "{lead}{}: {}", line + 1, p.message)?;
+            }
+            if c.capped {
+                writeln!(
+                    err,
+                    "{where_}: the list stops at {} problems, so the file has more than that",
+                    crate::chat_check::PROBLEMS_MAX
+                )?;
+            }
+            return Ok(c.problems.len() as u64);
+        }
+        if kind == "json" || kind == "jsonl" {
+            let cancel = CancelToken::new();
+            let c = if kind == "jsonl" {
+                crate::json_check::check_lines(&buf, &cancel, None, |_| {})?
+            } else {
+                crate::json_check::check_document(&buf, &cancel, None)
+            }
+            .unwrap_or_default();
+            let (mut at, mut line) = (0u64, 0u64);
+            for p in &c.problems {
+                buf.for_each_chunk(at..p.at, |base, ch| {
+                    line += buf.codec.count_nl(ch, base);
+                    true
+                })
+                .ok_or_else(|| Fail("could not read the file".into()))?;
+                at = p.at;
+                writeln!(out, "{lead}{}: byte {}: {}", line + 1, p.at, p.message)?;
+            }
+            // A check that stopped counting early cannot say the file has no more to fix, and the
+            // exit code says only that something was found: the difference belongs in the report.
+            if c.capped {
+                writeln!(
+                    err,
+                    "{where_}: the list stops at {} problems, so the file has more than that",
+                    crate::json_check::PROBLEMS_MAX
+                )?;
+            }
+            return Ok(c.problems.len() as u64);
+        }
+        let mut numeric = Vec::new();
+        for n in a
+            .opt(&["--numeric"])
+            .unwrap_or("")
+            .split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        {
+            match n.parse::<usize>() {
+                Ok(n) if n > 0 => numeric.push(n - 1),
+                _ => return fail(format!("not a column number: {n}")),
+            }
+        }
+        let g = table_of(&buf, &here, a)?;
+        let c = crate::csv_check::check(
+            &buf,
+            g.dialect,
+            g.header,
+            &numeric,
+            &CancelToken::new(),
+            None,
+            |_| {},
+        )?
+        .unwrap_or_default();
+        let (mut at, mut line) = (0u64, 0u64);
+        for p in &c.problems {
+            buf.for_each_chunk(at..p.start, |base, ch| {
+                line += buf.codec.count_nl(ch, base);
+                true
+            })
+            .ok_or_else(|| Fail("could not read the file".into()))?;
+            at = p.start;
+            let what = match p.kind {
+                crate::csv_check::Kind::Fields { got, want } => {
+                    format!("{got} fields instead of {want}")
+                }
+                crate::csv_check::Kind::StrayQuote { col } => {
+                    format!("column {}: a stray quote", col + 1)
+                }
+                crate::csv_check::Kind::Unclosed { col } => {
+                    format!("column {}: a quote that is never closed", col + 1)
+                }
+                crate::csv_check::Kind::Control { col } => {
+                    format!("column {}: a control character", col + 1)
+                }
+                crate::csv_check::Kind::NotNumber { col } => {
+                    format!("column {}: not a number", col + 1)
+                }
+                crate::csv_check::Kind::Huge => "longer than 64 KB, not checked".to_string(),
+            };
+            writeln!(out, "{lead}{}: {what}", line + 1)?;
+        }
+        if c.capped {
+            writeln!(
+                err,
+                "{where_}: the list stops at {} problems, so the file has more than that",
+                crate::csv_check::PROBLEMS_MAX
+            )?;
+        }
+        Ok(c.problems.len() as u64)
+    })();
+    run.map_err(|Fail(m)| {
+        let named = format!("{here}: ");
+        if m.starts_with(&named) {
+            Fail(m)
+        } else {
+            Fail(format!("{here}: {m}"))
+        }
+    })
+}
+
 fn cmd_validate(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     // `--json` and `--lines` are the names before 0.15 (`--as json`, `--as jsonl`), kept until
     // 2.0.
     let a = Args::parse(
         args,
         &["--no-header", "--header", "--json", "--lines", "--chat"],
-        &["--as", "--numeric", "--skip", "--quote"],
+        &[
+            "--as",
+            "--numeric",
+            "--skip",
+            "--quote",
+            "-r",
+            "--recursive",
+            "--names",
+            "--except",
+        ],
     )?;
-    let [file] = &a.rest[..] else {
-        return fail("needs FILE");
-    };
-    // JSON: as one document, or as JSON Lines.
-    let (jbuf, _) = open(Path::new(file))?;
-    let kind = match a.opt(&["--as"]).map(str::to_ascii_lowercase).as_deref() {
-        Some("json") => "json",
-        Some("jsonl") => "jsonl",
-        Some("csv") => "csv",
+    let recursive = a.opt(&["-r", "--recursive"]);
+    let names = a.opt(&["--names"]);
+    let except = a.opt(&["--except"]);
+    if (names.is_some() || except.is_some()) && recursive.is_none() {
+        return fail("--names and --except go with -r DIR");
+    }
+    let forced = match a.opt(&["--as"]).map(str::to_ascii_lowercase).as_deref() {
+        Some("json") => Some("json"),
+        Some("jsonl") => Some("jsonl"),
+        Some("csv") => Some("csv"),
         Some(o) => return fail(format!("unknown --as {o} (json, jsonl, csv)")),
-        None if a.flag(&["--lines"]) => "jsonl",
-        None if a.flag(&["--json"]) => "json",
-        None => sniff_kind(&jbuf),
+        None => None,
     };
-    if a.flag(&["--chat"]) {
-        if kind != "jsonl" {
-            return fail("--chat checks JSON Lines; pass --as jsonl or convert the document first");
-        }
-        let c = crate::chat_check::check_lines(&jbuf, &CancelToken::new(), None, |_| {})?
-            .unwrap_or_default();
-        for p in &c.problems {
-            let (line, _) = jbuf.line_of(p.at);
-            writeln!(out, "{}: {}", line + 1, p.message)?;
-        }
-        if c.capped {
-            writeln!(
-                err,
-                "verilume validate: the list stops at {} problems, so the file has more than that",
-                crate::chat_check::PROBLEMS_MAX
-            )?;
-        }
-        return Ok(if c.problems.is_empty() { 0 } else { 1 });
+    let files = file_list(&a.rest, recursive, names, except, err)?;
+    if files.is_empty() {
+        return fail(match recursive {
+            Some(d) => format!("{d} holds no file to check"),
+            None => "needs FILE".into(),
+        });
     }
-    if kind == "json" || kind == "jsonl" {
-        let cancel = CancelToken::new();
-        let c = if kind == "jsonl" {
-            crate::json_check::check_lines(&jbuf, &cancel, None, |_| {})?
-        } else {
-            crate::json_check::check_document(&jbuf, &cancel, None)
-        }
-        .unwrap_or_default();
-        let (mut at, mut line) = (0u64, 0u64);
-        for p in &c.problems {
-            jbuf.for_each_chunk(at..p.at, |base, ch| {
-                line += jbuf.codec.count_nl(ch, base);
-                true
-            })
-            .ok_or_else(|| Fail("could not read the file".into()))?;
-            at = p.at;
-            writeln!(out, "{}: byte {}: {}", line + 1, p.at, p.message)?;
-        }
-        // A check that stopped counting early cannot say the file has no more to fix, and the exit
-        // code says only that something was found: the difference belongs in the report.
-        if c.capped {
-            writeln!(
-                err,
-                "verilume validate: the list stops at {} problems, so the file has more than that",
-                crate::json_check::PROBLEMS_MAX
-            )?;
-        }
-        return Ok(if c.problems.is_empty() { 0 } else { 1 });
+    let batch = recursive.is_some() || files.len() > 1;
+    if !batch {
+        let n = validate_one(&files[0], &a, forced, out, err, None)?;
+        return Ok(if n > 0 { 1 } else { 0 });
     }
-    let mut numeric = Vec::new();
-    for n in a
-        .opt(&["--numeric"])
-        .unwrap_or("")
-        .split(',')
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-    {
-        match n.parse::<usize>() {
-            Ok(n) if n > 0 => numeric.push(n - 1),
-            _ => return fail(format!("not a column number: {n}")),
+    let (mut clean, mut problems, mut skipped, mut failed, mut listed) = (0u64, 0, 0, 0, 0u64);
+    for path in &files {
+        if crate::replace_files::ours(path) {
+            skipped += 1;
+            continue;
+        }
+        let name = display_path(path);
+        match validate_one(path, &a, forced, out, err, Some(&name)) {
+            Ok(0) => clean += 1,
+            Ok(n) => {
+                problems += 1;
+                listed += n;
+            }
+            Err(Fail(m)) => {
+                failed += 1;
+                writeln!(err, "{m}")?;
+            }
         }
     }
-    let (buf, _) = open(Path::new(file))?;
-    let g = table_of(&buf, file, &a)?;
-    let c = crate::csv_check::check(
-        &buf,
-        g.dialect,
-        g.header,
-        &numeric,
-        &CancelToken::new(),
-        None,
-        |_| {},
-    )?
-    .unwrap_or_default();
-    let (mut at, mut line) = (0u64, 0u64);
-    for p in &c.problems {
-        buf.for_each_chunk(at..p.start, |base, ch| {
-            line += buf.codec.count_nl(ch, base);
-            true
-        })
-        .ok_or_else(|| Fail("could not read the file".into()))?;
-        at = p.start;
-        let what = match p.kind {
-            crate::csv_check::Kind::Fields { got, want } => {
-                format!("{got} fields instead of {want}")
-            }
-            crate::csv_check::Kind::StrayQuote { col } => {
-                format!("column {}: a stray quote", col + 1)
-            }
-            crate::csv_check::Kind::Unclosed { col } => {
-                format!("column {}: a quote that is never closed", col + 1)
-            }
-            crate::csv_check::Kind::Control { col } => {
-                format!("column {}: a control character", col + 1)
-            }
-            crate::csv_check::Kind::NotNumber { col } => {
-                format!("column {}: not a number", col + 1)
-            }
-            crate::csv_check::Kind::Huge => "longer than 64 KB, not checked".to_string(),
-        };
-        writeln!(out, "{}: {what}", line + 1)?;
-    }
-    if c.capped {
-        writeln!(
-            err,
-            "verilume validate: the list stops at {} problems, so the file has more than that",
-            crate::csv_check::PROBLEMS_MAX
-        )?;
-    }
-    Ok(if c.problems.is_empty() { 0 } else { 1 })
+    writeln!(
+        err,
+        "files: {} (clean {clean}, problems {problems}, skipped {skipped}, failed {failed})",
+        files.len()
+    )?;
+    writeln!(err, "problems: {listed}")?;
+    Ok(if failed > 0 {
+        2
+    } else if problems > 0 {
+        1
+    } else {
+        0
+    })
 }
 
 /// Near-duplicates inside an evaluation set, or records it shares with a training file. The text is
@@ -14269,6 +14361,137 @@ mod tests {
         );
         let ok = file(&d, "ok.csv", b"a,b\n1,2\n");
         assert_eq!(run_args(&["validate", &ok]).0, 0);
+    }
+
+    #[test]
+    fn validate_batch_checks_a_folder_and_reports_totals() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("corpus");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let a = file(&d, "corpus/a.jsonl", b"{\"a\":1}\n{\"a\":}\n");
+        let clean = file(&d, "corpus/clean.jsonl", b"{\"a\":1}\n{\"b\":2}\n");
+        let skip = file(&d, "corpus/skip.jsonl", b"{\"s\":}\n{\"t\":}\n");
+        let temp = file(&d, "corpus/a.jsonl.verilume.tmp", b"{\"t\":}\n{\"u\":}\n");
+        let csv = file(&d, "corpus/sub/b.csv", b"id,qty\n1,2\n2\n3,x\n");
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "validate",
+            "-r",
+            &dir_s,
+            "--names",
+            "*",
+            "--except",
+            "skip.jsonl",
+            "--numeric",
+            "2",
+        ]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(
+            out,
+            format!(
+                concat!(
+                    "{}: 2: byte 13: a value is missing after the key\n",
+                    "{}: 3: 1 fields instead of 2\n",
+                    "{}: 4: column 2: not a number\n",
+                ),
+                display_path(Path::new(&a)),
+                display_path(Path::new(&csv)),
+                display_path(Path::new(&csv)),
+            ),
+            "{err}"
+        );
+        assert_eq!(
+            err,
+            "files: 4 (clean 1, problems 2, skipped 1, failed 0)\nproblems: 3\n"
+        );
+        assert_eq!(std::fs::read(&clean).unwrap(), b"{\"a\":1}\n{\"b\":2}\n");
+        assert_eq!(std::fs::read(&skip).unwrap(), b"{\"s\":}\n{\"t\":}\n");
+        assert_eq!(std::fs::read(&temp).unwrap(), b"{\"t\":}\n{\"u\":}\n");
+    }
+
+    #[test]
+    fn validate_batch_continues_past_failures_and_checks_chat() {
+        let d = tempfile::tempdir().unwrap();
+        let bad = file(&d, "bad.jsonl", b"{\"a\":1}\n{\"a\":}\n");
+        let missing = d.path().join("missing.jsonl");
+        let missing_s = missing.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&["validate", &bad, &missing_s]);
+        assert_eq!(code, 2, "{err}");
+        assert_eq!(
+            out,
+            format!(
+                "{}: 2: byte 13: a value is missing after the key\n",
+                display_path(Path::new(&bad))
+            )
+        );
+        assert!(
+            err.contains(&display_path(&missing)),
+            "the failed file is named: {err}"
+        );
+        assert!(
+            err.ends_with("files: 2 (clean 0, problems 1, skipped 0, failed 1)\nproblems: 1\n"),
+            "{err}"
+        );
+        // Chat checking runs over a folder the same way, with each file named in front.
+        let chat = d.path().join("chat");
+        std::fs::create_dir_all(&chat).unwrap();
+        let good = file(
+            &d,
+            "chat/good.jsonl",
+            concat!(
+                "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"},",
+                "{\"role\":\"assistant\",\"content\":\"hello\"}]}\n",
+                "{\"prompt\":\"q\",\"completion\":\"a\"}\n",
+            )
+            .as_bytes(),
+        );
+        let bad_chat = file(
+            &d,
+            "chat/bad.jsonl",
+            concat!(
+                "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}\n",
+                "{\"messages\":[{\"role\":\"wizard\",\"content\":\"x\"},",
+                "{\"role\":\"assistant\",\"content\":\"ok\"}]}\n",
+            )
+            .as_bytes(),
+        );
+        let chat_s = chat.to_string_lossy().into_owned();
+        let (code, out, err) =
+            run_args(&["validate", "-r", &chat_s, "--names", "*.jsonl", "--chat"]);
+        assert_eq!(code, 1, "{err}");
+        let who = display_path(Path::new(&bad_chat));
+        assert!(
+            out.contains(&format!("{who}: 1: messages has no assistant message")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("{who}: 2: messages[0].role has unknown role")),
+            "{out}"
+        );
+        assert!(!out.contains(&display_path(Path::new(&good))), "{out}");
+        assert_eq!(
+            err,
+            "files: 2 (clean 1, problems 1, skipped 0, failed 0)\nproblems: 4\n"
+        );
+    }
+
+    #[test]
+    fn validate_batch_guards_folder_options() {
+        let d = tempfile::tempdir().unwrap();
+        let a = file(&d, "a.jsonl", b"{\"a\":1}\n{\"b\":2}\n");
+        for args in [
+            vec!["validate", &a, "--names", "*.jsonl"],
+            vec!["validate", &a, "--except", "b.jsonl"],
+        ] {
+            let (code, out, err) = run_args(&args);
+            assert_eq!((code, out.as_str()), (2, ""), "{args:?}: {err}");
+        }
+        let empty = d.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let empty_s = empty.to_string_lossy().into_owned();
+        let (code, _, err) = run_args(&["validate", "-r", &empty_s, "--names", "*.jsonl"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("holds no file"), "{err}");
     }
 
     /// The whole loop from the command side: a patch by key, the ledger that makes the repair
