@@ -1121,7 +1121,7 @@ keyboard shortcuts.
   inside single-quoted strings, objects whose bare keys are identifiers, numbers or
   signed numbers (hyphens, dots, `@` and `+` allowed), raw control
   characters, `\'` and `\xHH` escapes, unknown escapes keeping their backslash, and per-line
-  byte order marks, while valid and blank lines
+  byte order marks (also after leading spaces or tabs), while valid and blank lines
   are copied byte for byte, comment-only lines are removed, and an unfixable line stays as it was; `verilume-cli jsonl-fix FILE...
   [-o OUT | --in-place [--bak] [--force] | --dry-run] [--json]` does the same in the console,
   with `--unwrap` also turning a JSON string that wraps a single-line object or array back into

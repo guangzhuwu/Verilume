@@ -193,7 +193,8 @@ single-quoted strings, objects whose bare keys
 are identifiers, numbers or signed numbers (hyphens, dots, `@` and `+` allowed), raw control
 characters inside strings, `\'` and `\xHH` escapes, and unknown or incomplete escapes (`\q`, a
 short `\u`, a malformed `\xHH`), which keep their backslash as a literal, and a byte order mark
-at the start of a line. Comments inside strings are untouched, a block comment without its
+at the start of a line or after leading spaces or tabs. Comments inside strings are untouched, a
+block comment without its
 closing `*/` is not
 stripped, and a line that held only a comment is removed while its line break goes with it. An
 unescaped double quote inside a double-quoted string is escaped when the text after it cannot end

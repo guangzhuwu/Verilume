@@ -21,7 +21,8 @@
 //! strings, and objects whose bare keys are identifiers, numbers or signed
 //! numbers (hyphens, dots, `@` and `+` allowed), raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
-//! their backslash as a literal, and a byte order mark at the start of a line. A line that is
+//! their backslash as a literal, and a byte order mark at the start of a line or after leading
+//! spaces or tabs. A line that is
 //! already valid, and every blank line, is copied unchanged; a line that cannot be made valid is
 //! kept as it was and reported, and a line that held only a comment is removed.
 
@@ -1171,6 +1172,16 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
     if line.starts_with(&[0xEF, 0xBB, 0xBF]) {
         i = 3;
         counts.bom += 1;
+    } else {
+        let ws = line
+            .iter()
+            .take_while(|&&b| matches!(b, b' ' | b'\t'))
+            .count();
+        if ws > 0 && line[ws..].starts_with(&[0xEF, 0xBB, 0xBF]) {
+            out.extend_from_slice(&line[..ws]);
+            i = ws + 3;
+            counts.bom += 1;
+        }
     }
     let mut quote: Option<u8> = None;
     let mut raw = false;
@@ -2847,6 +2858,38 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (6, 6, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn byte_order_mark_after_leading_spaces_or_tabs_is_stripped() {
+        let input = concat!(
+            "  \u{feff}{\"a\": 1}\n",
+            "\t\u{feff}{'b': 2,}\n",
+            "  {\"c\": 3}\n",
+            "{\"s\": \"\u{feff}x\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "  {\"a\": 1}\n",
+                "\t{\"b\": 2}\n",
+                "  {\"c\": 3}\n",
+                "{\"s\": \"\u{feff}x\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 2, 2, 0));
+        assert_eq!(r.fixes.bom, 2);
+        assert_eq!(r.fixes.single_quote, 1);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert!(r.fixes.detail().contains("BOM 2"), "{}", r.fixes.detail());
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (4, 4, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

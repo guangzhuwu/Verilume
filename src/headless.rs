@@ -490,7 +490,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         bare keys are identifiers, numbers or signed numbers (hyphens, dots,
         @ and + allowed), raw control characters inside strings, \\' and
         \\xHH escapes, unknown or incomplete escapes that keep their backslash as a
-        literal, and a byte order mark at the start of a line. Comments inside
+        literal, and a byte order mark at the start of a line or after leading spaces
+        or tabs. Comments inside
         strings are untouched, a line holding only a comment is removed with its
         line break, and an unescaped double quote is escaped when the text after
         it cannot end the string; a line that is already valid, and a blank
