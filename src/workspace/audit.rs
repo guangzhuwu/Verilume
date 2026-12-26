@@ -10,7 +10,7 @@
 //! keep their own answer to the question, so the row and the status words below are the whole
 //! contract.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -23,6 +23,7 @@ use crate::csv_check;
 use crate::file::display_path;
 use crate::jobs::{CancelToken, Progress};
 use crate::json_check;
+use crate::repair::{self, FileState, ReconAsk};
 use crate::report::{Report as SharedReport, Row as ReportRow, Status};
 use crate::text::TextBuf;
 
@@ -99,8 +100,45 @@ impl AuditCounts {
     }
 }
 
+/// One record a repair ledger still disagrees with, kept in the run as data rather than only in
+/// the row's prose so a script reading the export does not have to parse the sentence.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LedgerMismatch {
+    /// The record's key, as the correction spelled it.
+    pub key: String,
+    /// The field the two sides say differently.
+    pub field: String,
+    /// What the file holds there.
+    pub says: String,
+    /// What the newest round left there.
+    pub meant: String,
+}
+
+/// What the repair ledgers a run was given said about one file they named. The counts are the
+/// ledger's own; the two drift counts are what deciding whether the file still stands needs, and
+/// `drift` is the sample the engine checked rather than every drifting record.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LedgerCheck {
+    /// How many rounds wrote to this file.
+    pub rounds: u64,
+    /// How many entries those rounds held about it.
+    pub entries: u64,
+    /// How many distinct records those entries spoke about.
+    pub records: u64,
+    /// How many field changes those entries recorded.
+    pub changes: u64,
+    /// Records the file says differently from what the newest round left.
+    pub says_otherwise: u64,
+    /// Records the rounds wrote that the file does not hold at all.
+    pub not_in_file: u64,
+    /// The drifting records the engine sampled, with the value each side holds.
+    pub drift: Vec<LedgerMismatch>,
+    /// The file says what the oldest round found instead: the campaign looks undone.
+    pub undone: bool,
+}
+
 /// One file of the folder, as the audit saw it.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AuditRow {
     /// The path the index names, relative to the root the manifest was built from.
     pub path: String,
@@ -121,6 +159,11 @@ pub struct AuditRow {
     pub size: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mtime_ns: Option<u64>,
+    /// What the repair ledgers said, when the audit was given any and they named this file. A
+    /// clean file still carries the ledger counts so a clean answer is distinguishable from a file
+    /// no ledger ever spoke of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ledger: Option<LedgerCheck>,
 }
 
 /// How much an audit may do.
@@ -167,6 +210,9 @@ pub struct AuditRun {
     /// The token was seen before the walk finished. `rows` is what was read by then, and nothing
     /// is claimed about the rest.
     pub cancelled: bool,
+    /// The repair ledgers the run checked files against, in the order they were given. Empty when
+    /// the audit only ran the format checkers.
+    pub ledgers: Vec<PathBuf>,
 }
 
 /// The extensions an audit has a checker for. A file outside this list is reported against the
@@ -184,6 +230,15 @@ pub fn audit_report(run: &AuditRun, scope: &str, named: Option<u64>) -> SharedRe
     report.notice(format!("scope: {scope}"));
     report.notice(format!("workspace root: {}", display_path(&run.root)));
     report.notice(format!("checked formats: {}", checked_formats().join(", ")));
+    if !run.ledgers.is_empty() {
+        let names = run
+            .ledgers
+            .iter()
+            .map(|p| display_path(p))
+            .collect::<Vec<String>>()
+            .join(", ");
+        report.notice(format!("checked against repair ledgers: {names}"));
+    }
     let left = named.map(|n| n.saturating_sub(run.rows.len() as u64));
     if let Some(n) = left.filter(|&n| n > 0) {
         report.notice(format!("{n} files this scope names were not opened."));
@@ -291,8 +346,9 @@ fn line_at(text: &TextBuf, at: u64) -> u64 {
     text.line_of(at).0 + 1
 }
 
-/// Audits every file the index at `index` names, in index order, with at most `jobs` workers.
-pub fn audit_disk(index: &Path, opts: &AuditOpts) -> io::Result<AuditRun> {
+/// Reads the index at `index` into entries, with the root it names and whether the walk stopped on
+/// the cancel token before the index was empty.
+fn read_index(index: &Path, opts: &AuditOpts) -> io::Result<(PathBuf, Vec<Entry>, bool)> {
     let mut manifest = Manifest::open(index)?;
     let root = manifest.root();
     let mut entries: Vec<Entry> = Vec::new();
@@ -304,10 +360,44 @@ pub fn audit_disk(index: &Path, opts: &AuditOpts) -> io::Result<AuditRun> {
         }
         entries.push(entry);
     }
+    Ok((root, entries, stopped))
+}
+
+/// Audits every file the index at `index` names, in index order, with at most `jobs` workers.
+pub fn audit_disk(index: &Path, opts: &AuditOpts) -> io::Result<AuditRun> {
+    let (root, entries, stopped) = read_index(index, opts)?;
     let mut run = audit_entries(&root, &entries, opts);
     // The read gave up before the index was empty, which no row can tell from the inside.
     run.cancelled |= stopped;
     Ok(run)
+}
+
+/// Audits every file the index names and checks the files a repair campaign's ledgers name against
+/// the newest round each ledger holds. The ledger engine is the one `ledger --files` asks, so a
+/// drift finding in the window means the same thing as the same finding in a terminal; nothing is
+/// written, and a file whose rounds are undone is reported as such rather than as a fresh edit.
+pub fn audit_disk_with_ledgers(
+    index: &Path,
+    opts: &AuditOpts,
+    ledgers: &[PathBuf],
+) -> Result<AuditRun, String> {
+    let drift = drift_index(ledgers)?;
+    let (root, entries, stopped) = read_index(index, opts).map_err(|e| e.to_string())?;
+    let mut run = audit_entries_with(&root, &entries, opts, drift.as_ref());
+    run.cancelled |= stopped;
+    Ok(run)
+}
+
+/// The same ledger-aware audit over entries a caller already holds, without writing an index just
+/// to read it back.
+pub fn audit_entries_with_ledgers(
+    root: &Path,
+    entries: &[Entry],
+    opts: &AuditOpts,
+    ledgers: &[PathBuf],
+) -> Result<AuditRun, String> {
+    let drift = drift_index(ledgers)?;
+    Ok(audit_entries_with(root, entries, opts, drift.as_ref()))
 }
 
 /// Audits the files these entries name, in the order they are given, with no index read at all. A
@@ -318,7 +408,17 @@ pub fn audit_disk(index: &Path, opts: &AuditOpts) -> io::Result<AuditRun> {
 /// which is what a `changed` row is measured against; a caller that hands over a freshly stat'd
 /// file gets `ok` where it meant "not compared", and says so in its own words.
 pub fn audit_entries(root: &Path, entries: &[Entry], opts: &AuditOpts) -> AuditRun {
+    audit_entries_with(root, entries, opts, None)
+}
+
+fn audit_entries_with(
+    root: &Path,
+    entries: &[Entry],
+    opts: &AuditOpts,
+    drift: Option<&DriftIndex>,
+) -> AuditRun {
     let look = (entries.len() as u64).min(opts.max) as usize;
+    let ledger_paths = drift.map(|d| d.ledgers.clone()).unwrap_or_default();
     let workers = opts.jobs.clamp(1, MAX_JOBS).min(look.max(1));
     let next = Arc::new(AtomicUsize::new(0));
     let mut slots: Vec<Option<AuditRow>> = entries.iter().map(|_| None).collect();
@@ -334,7 +434,7 @@ pub fn audit_entries(root: &Path, entries: &[Entry], opts: &AuditOpts) -> AuditR
                     if at >= look || opts.cancel.is_cancelled() {
                         break;
                     }
-                    let Some(looked) = audit_entry(root, &entries[at], opts) else {
+                    let Some(looked) = audit_entry(root, &entries[at], opts, drift) else {
                         break;
                     };
                     // Said per file the audit finished looking at, which is what a bar is for.
@@ -373,6 +473,7 @@ pub fn audit_entries(root: &Path, entries: &[Entry], opts: &AuditOpts) -> AuditR
                 error: None,
                 size: None,
                 mtime_ns: None,
+                ledger: None,
             };
             counts.add(row.status);
             rows.push(row);
@@ -387,6 +488,7 @@ pub fn audit_entries(root: &Path, entries: &[Entry], opts: &AuditOpts) -> AuditR
                 over_limit,
                 truncated: look < entries.len(),
                 cancelled: true,
+                ledgers: ledger_paths,
             };
         };
         counts.add(row.status);
@@ -399,6 +501,7 @@ pub fn audit_entries(root: &Path, entries: &[Entry], opts: &AuditOpts) -> AuditR
         root: root.to_path_buf(),
         rows,
         counts,
+        ledgers: ledger_paths,
     }
 }
 
@@ -411,7 +514,12 @@ struct Looked {
 
 /// One file, opened and looked at. `None` only when the token was seen part way through reading
 /// it, which is the caller's cue to stop rather than a finding about the file.
-fn audit_entry(root: &Path, entry: &Entry, opts: &AuditOpts) -> Option<Looked> {
+fn audit_entry(
+    root: &Path,
+    entry: &Entry,
+    opts: &AuditOpts,
+    drift: Option<&DriftIndex>,
+) -> Option<Looked> {
     let p = probe(root, entry, opts.max_file);
     let mut row = AuditRow {
         path: entry.path.clone(),
@@ -422,6 +530,7 @@ fn audit_entry(root: &Path, entry: &Entry, opts: &AuditOpts) -> Option<Looked> {
         error: None,
         size: p.now.map(|s| s.size),
         mtime_ns: p.now.and_then(|s| s.mtime_ns),
+        ledger: None,
     };
     let mut over = false;
     let turn = match p.turn {
@@ -457,7 +566,192 @@ fn audit_entry(root: &Path, entry: &Entry, opts: &AuditOpts) -> Option<Looked> {
         },
     };
     row.status = turn;
+    if let Some(index) = drift {
+        if matches!(
+            row.status,
+            AuditStatus::Ok | AuditStatus::Changed | AuditStatus::Findings
+        ) {
+            let full = root.join(&entry.path);
+            match index.find(&full) {
+                Some(state) if index.check(state, opts, &mut row) => over = true,
+                Some(_) => {}
+                None => {}
+            }
+        }
+    }
     Some(Looked { row, over })
+}
+
+/// The ledgers of one campaign, folded once and indexed by where each records file can be found.
+struct DriftIndex {
+    key: Vec<String>,
+    ledgers: Vec<PathBuf>,
+    files: Vec<FileState>,
+    by_path: HashMap<String, usize>,
+}
+
+/// Reads the ledgers once per run and maps every file they name, by the spelling the ledger used,
+/// the resolved target, and the real path of each, so a manifest row finds its state whatever way
+/// the two roads spelled the same file.
+fn drift_index(ledgers: &[PathBuf]) -> Result<Option<DriftIndex>, String> {
+    if ledgers.is_empty() {
+        return Ok(None);
+    }
+    let campaign = repair::campaign_state(ledgers)?;
+    let mut by_path = HashMap::new();
+    for (i, state) in campaign.files.iter().enumerate() {
+        insert_path(&mut by_path, &state.file, i);
+        if let Some(target) = repair::campaign_target(&state.file, ledgers) {
+            insert_path(&mut by_path, &target, i);
+        }
+    }
+    Ok(Some(DriftIndex {
+        key: campaign.key,
+        ledgers: ledgers.to_vec(),
+        files: campaign.files,
+        by_path,
+    }))
+}
+
+fn path_key(p: &Path) -> String {
+    let joined = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(p))
+            .unwrap_or_else(|_| p.to_path_buf())
+    };
+    let shown = display_path(&joined);
+    if cfg!(windows) {
+        shown.replace('/', "\\").to_ascii_lowercase()
+    } else {
+        shown
+    }
+}
+
+fn insert_path(map: &mut HashMap<String, usize>, path: &Path, at: usize) {
+    map.entry(path_key(path)).or_insert(at);
+    if let Ok(real) = std::fs::canonicalize(path) {
+        map.entry(path_key(&real)).or_insert(at);
+    }
+}
+
+impl DriftIndex {
+    fn find(&self, path: &Path) -> Option<&FileState> {
+        let at = self.by_path.get(&path_key(path)).copied().or_else(|| {
+            std::fs::canonicalize(path)
+                .ok()
+                .and_then(|real| self.by_path.get(&path_key(&real)).copied())
+        })?;
+        self.files.get(at)
+    }
+
+    /// Asks one file the campaign's question and folds what came back into its audit row. Returns
+    /// whether the row's details were cut at the limit. The question is the same `reconcile_file`
+    /// call the terminal runs, with no patch folder, so nothing can be written here.
+    fn check(&self, state: &FileState, opts: &AuditOpts, row: &mut AuditRow) -> bool {
+        let ask = ReconAsk {
+            ledgers: &self.ledgers,
+            key: &self.key,
+            into: None,
+            force: false,
+            merge: false,
+            every: false,
+        };
+        let mut used = HashSet::new();
+        let found = repair::reconcile_file(state, &ask, &mut used);
+        let Some(check) = &found.check else {
+            if let Some(why) = &found.refused {
+                row.status = AuditStatus::Unreadable;
+                if row.error.is_none() {
+                    row.error = Some(why.clone());
+                } else {
+                    row.details.insert(0, format!("ledger drift: {why}"));
+                }
+            }
+            return false;
+        };
+        let says = check.wrong.len() as u64;
+        let absent = check.absent.len() as u64;
+        let total = says + absent;
+        row.ledger = Some(LedgerCheck {
+            rounds: state.rounds,
+            entries: state.entries,
+            records: state.records,
+            changes: state.changes,
+            says_otherwise: says,
+            not_in_file: absent,
+            drift: check
+                .drifted
+                .iter()
+                .map(|d| LedgerMismatch {
+                    key: d.key.clone(),
+                    field: d.field.clone(),
+                    says: d.says.clone(),
+                    meant: d.meant.clone(),
+                })
+                .collect(),
+            undone: found.undone,
+        });
+        if total == 0 {
+            return false;
+        }
+        let limit = opts.limit.max(1);
+        let mut added: Vec<String> = Vec::new();
+        added.push(drift_summary(says, absent, found.undone));
+        let mut cut = false;
+        for d in &check.drifted {
+            if added.len() < limit {
+                added.push(format!(
+                    "says otherwise: {} {}: {}, not {}",
+                    d.key, d.field, d.says, d.meant
+                ));
+            } else {
+                cut = true;
+            }
+        }
+        for f in &check.absent {
+            if added.len() < limit {
+                added.push(format!("not in the file: {}", f.key_json));
+            } else {
+                cut = true;
+                break;
+            }
+        }
+        let mut details = added;
+        details.append(&mut row.details);
+        if details.len() > limit {
+            details.truncate(limit);
+            cut = true;
+        }
+        row.details = details;
+        row.findings += total;
+        row.status = AuditStatus::Findings;
+        cut
+    }
+}
+
+/// The one-line summary of a ledger check, worded as the command line words it: how many records
+/// still disagree, how many the file no longer holds, and whether the file looks undone.
+fn drift_summary(says: u64, absent: u64, undone: bool) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if says > 0 {
+        parts.push(counted(
+            says,
+            "record says otherwise",
+            "records say otherwise",
+        ));
+    }
+    if absent == 1 {
+        parts.push("1 not in the file".to_string());
+    } else if absent > 1 {
+        parts.push(format!("{absent} not in the file"));
+    }
+    let mut text = format!("ledger drift: {}", parts.join(", "));
+    if undone {
+        text.push_str("; it says what the rounds found there, which is what an undo leaves");
+    }
+    text
 }
 
 /// Runs whatever the format has for the file.
@@ -1022,5 +1316,227 @@ mod tests {
         assert_eq!(part.counts.findings, 1);
         assert_eq!(part.counts.ok, 0, "{:?}", part.rows);
         assert!(!part.truncated && !part.cancelled);
+    }
+
+    /// A ledger round line for the fixtures: one field changed from `before` to `after` on the
+    /// record keyed by `id`. Written with `json!` so a temp path never needs hand escaping.
+    fn ledger_round(path: &Path, rows: &[(&Path, u64, &str, &str)]) {
+        let mut out = String::new();
+        for (i, (file, key, before, after)) in rows.iter().enumerate() {
+            let line = serde_json::json!({
+                "at": 100 + i as u64,
+                "file": file.to_string_lossy(),
+                "line": key,
+                "key": {"id": key},
+                "changes": [{
+                    "field": "q",
+                    "before": before,
+                    "after": after,
+                    "added": false,
+                }],
+            });
+            out.push_str(&line.to_string());
+            out.push('\n');
+        }
+        fs::write(path, out).unwrap();
+    }
+
+    /// The ledger check runs through the same question `ledger --files` asks, reports drift as a
+    /// finding without writing a byte, and tells an edited file from one whose campaign was undone.
+    #[test]
+    fn ledger_drift_is_reported_without_touching_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        put(&folder, "clean.jsonl", b"{\"id\":1,\"q\":\"new\"}\n");
+        put(&folder, "drifted.jsonl", b"{\"id\":1,\"q\":\"HACKED\"}\n");
+        put(&folder, "undone.jsonl", b"{\"id\":1,\"q\":\"old\"}\n");
+        index(&folder, &at);
+        let ledger = dir.path().join("campaign.jsonl");
+        ledger_round(
+            &ledger,
+            &[
+                (&folder.join("clean.jsonl"), 1, "old", "new"),
+                (&folder.join("drifted.jsonl"), 1, "old", "new"),
+                (&folder.join("undone.jsonl"), 1, "old", "new"),
+            ],
+        );
+        let before: Vec<Vec<u8>> = ["clean.jsonl", "drifted.jsonl", "undone.jsonl"]
+            .iter()
+            .map(|name| fs::read(folder.join(name)).unwrap())
+            .collect();
+
+        let cancel = CancelToken::new();
+        let run = audit_disk_with_ledgers(&at, &opts(&cancel, 100), std::slice::from_ref(&ledger))
+            .unwrap();
+        assert_eq!(run.ledgers, vec![ledger.clone()]);
+        assert_eq!(run.counts.ok, 1);
+        assert_eq!(run.counts.findings, 2);
+
+        let clean = row(&run, "clean.jsonl");
+        assert_eq!(clean.status, AuditStatus::Ok);
+        assert_eq!(clean.findings, 0);
+        assert!(clean.details.is_empty());
+        let kept = clean.ledger.as_ref().unwrap();
+        assert_eq!(
+            (kept.rounds, kept.entries, kept.records, kept.changes),
+            (1, 1, 1, 1)
+        );
+        assert_eq!((kept.says_otherwise, kept.not_in_file), (0, 0));
+        assert!(kept.drift.is_empty() && !kept.undone);
+
+        let drifted = row(&run, "drifted.jsonl");
+        assert_eq!(drifted.status, AuditStatus::Findings);
+        assert_eq!(drifted.findings, 1);
+        assert_eq!(
+            drifted.details,
+            vec![
+                "ledger drift: 1 record says otherwise".to_string(),
+                "says otherwise: {\"id\":1} q: \"HACKED\", not \"new\"".to_string(),
+            ]
+        );
+        let check = drifted.ledger.as_ref().unwrap();
+        assert_eq!((check.says_otherwise, check.not_in_file), (1, 0));
+        assert_eq!(
+            check.drift,
+            vec![LedgerMismatch {
+                key: "{\"id\":1}".into(),
+                field: "q".into(),
+                says: "\"HACKED\"".into(),
+                meant: "\"new\"".into(),
+            }]
+        );
+        assert!(!check.undone);
+
+        let undone = row(&run, "undone.jsonl");
+        assert_eq!(undone.status, AuditStatus::Findings);
+        assert_eq!(undone.findings, 1);
+        assert!(
+            undone.details[0].contains("what an undo leaves"),
+            "{:?}",
+            undone.details
+        );
+        let check = undone.ledger.as_ref().unwrap();
+        assert!(check.undone);
+        assert_eq!(check.says_otherwise, 1);
+
+        // Reporting drift is not repairing it: every file still holds exactly the bytes it had.
+        for (name, want) in ["clean.jsonl", "drifted.jsonl", "undone.jsonl"]
+            .iter()
+            .zip(&before)
+        {
+            assert_eq!(&fs::read(folder.join(name)).unwrap(), want, "{name} moved");
+        }
+
+        // The report names the ledgers it asked, and a hand-held entry list gets the same answer.
+        let report = audit_report(&run, "workspace", Some(3));
+        assert!(
+            report
+                .notices
+                .iter()
+                .any(|n| n.contains("checked against repair ledgers:")),
+            "{:?}",
+            report.notices
+        );
+        let held = entries(&at);
+        let again =
+            audit_entries_with_ledgers(&run.root, &held, &opts(&cancel, 100), &[ledger]).unwrap();
+        for (a, b) in again.rows.iter().zip(&run.rows) {
+            assert_eq!(a.path, b.path);
+            assert_eq!(a.status, b.status);
+            assert_eq!(a.findings, b.findings);
+            assert_eq!(a.details, b.details);
+            assert_eq!(a.ledger, b.ledger);
+        }
+
+        // A tight limit keeps the whole count and the summary, and says the details were cut.
+        let mut tight = opts(&cancel, 100);
+        tight.limit = 1;
+        let cut =
+            audit_disk_with_ledgers(&at, &tight, &[dir.path().join("campaign.jsonl")]).unwrap();
+        let trimmed = row(&cut, "drifted.jsonl");
+        assert_eq!(trimmed.findings, 1);
+        assert_eq!(trimmed.details.len(), 1);
+        assert!(cut.over_limit);
+    }
+
+    /// The other half of a campaign check: a record the file lost, a file that is gone, and a
+    /// ledger written with a bare name beside the records it names all come out the same way.
+    #[test]
+    fn ledger_drift_counts_missing_records_and_finds_a_bare_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        put(&folder, "lost.jsonl", b"{\"id\":2,\"q\":\"other\"}\n");
+        put(&folder, "bare.jsonl", b"{\"id\":1,\"q\":\"HACKED\"}\n");
+        put(&folder, "gone.jsonl", b"{\"id\":1,\"q\":\"new\"}\n");
+        index(&folder, &at);
+        fs::remove_file(folder.join("gone.jsonl")).unwrap();
+        // The ledger sits beside the records and spells each by its bare name, which is how a
+        // campaign run from a folder writes it.
+        let ledger = folder.join("campaign.jsonl");
+        ledger_round(
+            &ledger,
+            &[
+                (Path::new("lost.jsonl"), 1, "old", "new"),
+                (Path::new("bare.jsonl"), 1, "old", "new"),
+                (Path::new("gone.jsonl"), 1, "old", "new"),
+            ],
+        );
+
+        let cancel = CancelToken::new();
+        let run = audit_disk_with_ledgers(&at, &opts(&cancel, 100), &[ledger]).unwrap();
+        let lost = row(&run, "lost.jsonl");
+        assert_eq!(lost.status, AuditStatus::Findings);
+        assert_eq!(lost.findings, 1);
+        assert_eq!(
+            lost.details,
+            vec![
+                "ledger drift: 1 not in the file".to_string(),
+                "not in the file: {\"id\":1}".to_string(),
+            ]
+        );
+        let check = lost.ledger.as_ref().unwrap();
+        assert_eq!((check.says_otherwise, check.not_in_file), (0, 1));
+        assert!(check.drift.is_empty());
+
+        let bare = row(&run, "bare.jsonl");
+        assert_eq!(bare.status, AuditStatus::Findings);
+        assert_eq!(bare.findings, 1);
+        assert!(
+            bare.ledger.is_some(),
+            "bare ledger name did not match the record"
+        );
+
+        let gone = row(&run, "gone.jsonl");
+        assert_eq!(gone.status, AuditStatus::Missing);
+        assert!(gone.ledger.is_none());
+        assert_eq!(gone.findings, 0);
+    }
+
+    /// A ledger that disagrees with itself is a refusal, not a clean audit: the campaign cannot
+    /// say which key finds its records, so the run says so instead of reporting every file clean.
+    #[test]
+    fn a_broken_ledger_is_an_error_rather_than_a_clean_audit() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        put(&folder, "a.jsonl", b"{\"id\":1,\"q\":\"new\"}\n");
+        index(&folder, &at);
+        let one = dir.path().join("one.jsonl");
+        let two = dir.path().join("two.jsonl");
+        ledger_round(&one, &[(&folder.join("a.jsonl"), 1, "old", "new")]);
+        fs::write(
+            &two,
+            concat!(
+                "{\"at\":9,\"file\":\"a.jsonl\",\"line\":1,\"key\":{\"name\":\"x\"},",
+                "\"changes\":[{\"field\":\"q\",\"before\":\"old\",\"after\":\"new\",",
+                "\"added\":false}]}\n"
+            ),
+        )
+        .unwrap();
+        let cancel = CancelToken::new();
+        let why = audit_disk_with_ledgers(&at, &opts(&cancel, 100), &[one, two]).unwrap_err();
+        assert!(!why.is_empty());
     }
 }

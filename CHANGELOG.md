@@ -149,6 +149,13 @@ Current release notes and downloads live in
   workers, `--limit` the rows a person is shown, and `--quiet` keeps the summary line for the
   did-it-pass form. Exit code 0 means nothing needs attention, 1 means a file has findings, changed,
   missing or unreadable, 2 means the run itself failed.
+- **A workspace audit that asks the repair ledger too**: `workspace audit INDEX --ledger LEDGER...`
+  checks each readable file against the newest round that ledger records without writing anything:
+  a clean file stays clean, while a file that says otherwise, lost a record or was undone becomes
+  a finding naming the key, field and expected value. `--json` adds `ledgers` and a `ledger`
+  object on each row, and the report notices name the ledgers checked. The workspace window
+  offers the same check with **Use repair ledgers…** and **Clear**, shows the chosen ledgers above
+  the audit rows, and exports them in the same JSON and Markdown reports.
 - **A folder of exports seen whole in one window**: **File → Workspace / Corpus manifest…** opens a
   manifest, walks every path it names on a worker, and lists the file with the same status word
   the CLI comparison prints for it (`same`, `changed`, `missing`, `unreadable`), so the answer a

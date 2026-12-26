@@ -16475,6 +16475,228 @@ r-2
             }),
         );
         s(
+            "workspace audit: repair ledgers report drift and undo without writing",
+            Box::new(|app, c| {
+                use crate::app::same_path;
+                use crate::app::workspace_audit::{
+                    audit_json, audit_line, audit_markdown, audit_report, AuditScope,
+                };
+                use verilume::file::display_path;
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+
+                let root = c.file("wsaudit-ledger");
+                let index = c.file("wsaudit-ledger-index.jsonl");
+                let ledger = c.file("wsaudit-ledger-round.jsonl");
+                let late = c.waited() > Duration::from_secs(40);
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                    let _ = std::fs::remove_file(&ledger);
+                    app.ws_win.audit = None;
+                    app.ws_win.audit_ledgers.clear();
+                    app.ws_win.busy = false;
+                    app.ws_win.task = None;
+                    app.ws_win.sel.clear();
+                    app.ws_win.rows.clear();
+                    app.ws_win.open = false;
+                    app.ws_win.loaded = false;
+                    app.ws_win.error = None;
+                    app.ws_win.manifest.clear();
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let _ = std::fs::remove_file(&ledger);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("clean.jsonl"), "{\"id\":1,\"q\":\"new\"}\n")?;
+                            std::fs::write(
+                                root.join("drifted.jsonl"),
+                                "{\"id\":1,\"q\":\"HACKED\"}\n",
+                            )?;
+                            std::fs::write(
+                                root.join("undone.jsonl"),
+                                "{\"id\":1,\"q\":\"old\"}\n",
+                            )?;
+                            let mut rounds = String::new();
+                            for (i, name) in ["clean.jsonl", "drifted.jsonl", "undone.jsonl"]
+                                .iter()
+                                .enumerate()
+                            {
+                                let file = root.join(name);
+                                let line = serde_json::json!({
+                                    "at": 100 + i as u64,
+                                    "file": display_path(&file),
+                                    "line": 1,
+                                    "key": {"id": 1},
+                                    "changes": [{
+                                        "field": "q",
+                                        "before": "old",
+                                        "after": "new",
+                                        "added": false,
+                                    }],
+                                });
+                                rounds.push_str(&line.to_string());
+                                rounds.push('\n');
+                            }
+                            std::fs::write(&ledger, rounds)
+                        })();
+                        if let Err(e) = made {
+                            quit(app);
+                            return Step::Fail(format!("fixture: {e}"));
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        app.ws_win.manifest = display_path(&index);
+                        app.ws_win.audit_ledgers = vec![ledger.clone()];
+                        app.workspace_audit(AuditScope::Everything);
+                        c.mark_now();
+                        c.mark = 1;
+                        c.waiting("the ledger audit to answer")
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the ledger audit did not answer".into())
+                            } else {
+                                c.waiting("the audit to answer")
+                            };
+                        }
+                        if app.ws_win.audit.is_none() {
+                            quit(app);
+                            return Step::Fail("the ledger audit came back with no answer".into());
+                        }
+                        let (shape, said) = {
+                            let Some(a) = app.ws_win.audit.as_ref() else {
+                                unreachable!("checked above");
+                            };
+                            let get =
+                                |name: &str| a.run.rows.iter().find(|r| r.path == name).cloned();
+                            let clean = get("clean.jsonl");
+                            let drifted = get("drifted.jsonl");
+                            let undone = get("undone.jsonl");
+                            let clean_ok = clean.as_ref().is_some_and(|r| {
+                                r.status == verilume::workspace::AuditStatus::Ok
+                                    && r.findings == 0
+                                    && r.details.is_empty()
+                                    && r.ledger.as_ref().is_some_and(|l| {
+                                        (l.rounds, l.entries, l.records, l.changes) == (1, 1, 1, 1)
+                                            && l.says_otherwise == 0
+                                            && l.not_in_file == 0
+                                            && l.drift.is_empty()
+                                            && !l.undone
+                                    })
+                            });
+                            let drift_ok = drifted.as_ref().is_some_and(|r| {
+                                r.status == verilume::workspace::AuditStatus::Findings
+                                    && r.findings == 1
+                                    && r.details.len() == 2
+                                    && r.details[0] == "ledger drift: 1 record says otherwise"
+                                    && r.details[1].contains("q: \"HACKED\", not \"new\"")
+                                    && r.ledger.as_ref().is_some_and(|l| {
+                                        l.says_otherwise == 1
+                                            && l.not_in_file == 0
+                                            && !l.undone
+                                            && l.drift.len() == 1
+                                            && l.drift[0].key == "{\"id\":1}"
+                                            && l.drift[0].says == "\"HACKED\""
+                                            && l.drift[0].meant == "\"new\""
+                                    })
+                            });
+                            let undone_ok = undone.as_ref().is_some_and(|r| {
+                                r.status == verilume::workspace::AuditStatus::Findings
+                                    && r.findings == 1
+                                    && r.details.first().is_some_and(|d| {
+                                        d.contains("what the rounds found there")
+                                            && d.contains("undo")
+                                    })
+                                    && r.ledger.as_ref().is_some_and(|l| l.undone)
+                            });
+                            let kept =
+                                a.run.ledgers.len() == 1 && same_path(&a.run.ledgers[0], &ledger);
+                            let lines = drifted.as_ref().map(audit_line).unwrap_or_default();
+                            let line_ok = lines.contains("findings")
+                                && lines.contains("drifted.jsonl")
+                                && lines.contains("ledger drift");
+                            let json = audit_json(&a.run, a.scope, a.named);
+                            let md = audit_markdown(&a.run, a.scope, a.named);
+                            let report = audit_report(&a.run, a.scope, a.named);
+                            let reports_ok = json.contains("\"ledgers\"")
+                                && json.contains("\"undone\":true")
+                                && json.contains("ledger drift: 1 record says otherwise")
+                                && md.contains("checked against repair ledgers:")
+                                && md.contains("what the rounds found there")
+                                && report
+                                    .notices
+                                    .iter()
+                                    .any(|n| n.contains("checked against repair ledgers:"))
+                                && report
+                                    .rows
+                                    .iter()
+                                    .any(|r| r.reason.contains("what an undo leaves"));
+                            let unchanged = std::fs::read_to_string(root.join("clean.jsonl"))
+                                .is_ok_and(|t| t == "{\"id\":1,\"q\":\"new\"}\n")
+                                && std::fs::read_to_string(root.join("drifted.jsonl"))
+                                    .is_ok_and(|t| t == "{\"id\":1,\"q\":\"HACKED\"}\n")
+                                && std::fs::read_to_string(root.join("undone.jsonl"))
+                                    .is_ok_and(|t| t == "{\"id\":1,\"q\":\"old\"}\n");
+                            let counts_ok = a.run.counts.ok == 1 && a.run.counts.findings == 2;
+                            let cancel = CancelToken::new();
+                            let opts = verilume::workspace::AuditOpts::new(&cancel);
+                            let terminal = verilume::workspace::audit_disk_with_ledgers(
+                                &index,
+                                &opts,
+                                std::slice::from_ref(&ledger),
+                            );
+                            let agrees = terminal.is_ok_and(|r| {
+                                r.counts == a.run.counts
+                                    && r.rows == a.run.rows
+                                    && r.ledgers == a.run.ledgers
+                            });
+                            (
+                                clean_ok
+                                    && drift_ok
+                                    && undone_ok
+                                    && kept
+                                    && line_ok
+                                    && reports_ok
+                                    && unchanged
+                                    && counts_ok
+                                    && agrees,
+                                format!(
+                                    "clean {clean_ok}, drift {drift_ok}, undone {undone_ok}, \
+                                     ledgers {kept}, line {line_ok}, reports {reports_ok}, \
+                                     unchanged {unchanged}, counts {counts_ok}, agrees {agrees}"
+                                ),
+                            )
+                        };
+                        let cleared = {
+                            app.clear_audit_ledgers();
+                            app.ws_win.audit.is_none()
+                                && app.ws_win.audit_ledgers.is_empty()
+                                && app.ws_win.error.is_none()
+                        };
+                        quit(app);
+                        check(cleared && shape, format!("{said}; cleared {cleared}"))
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
             "export audit report: markdown and json land where chosen",
             Box::new(|app, c| {
                 use crate::app::workspace_audit::AuditScope;

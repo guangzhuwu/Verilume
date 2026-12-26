@@ -579,10 +579,12 @@ fn workspace_commands_print_the_documented_json_and_exit_codes() {
         "over_limit",
         "truncated",
         "cancelled",
+        "ledgers",
         "rows",
     ] {
         assert!(audit.get(key).is_some(), "no {key} in {audit}");
     }
+    assert_eq!(audit["ledgers"], json!([]));
     assert_eq!(audit["command"], "workspace audit");
     assert_eq!(audit["findings"], 1);
     assert_eq!(audit["ok"], 3);
@@ -626,6 +628,94 @@ fn workspace_commands_print_the_documented_json_and_exit_codes() {
     assert_eq!(code, 2);
     assert_eq!(out, "");
     assert!(err.contains("workspace audit"), "{err}");
+}
+
+#[test]
+fn workspace_audit_checks_repair_ledgers_without_writing() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("corpus");
+    fs::create_dir_all(&root).unwrap();
+    let good = put(&root, "good.jsonl", "{\"id\":1,\"q\":\"new\"}\n");
+    let bad = put(&root, "bad.jsonl", "{\"id\":1,\"q\":\"HACKED\"}\n");
+    let index = d.path().join("corpus.jsonl");
+    let (code, out, err) = run(&[
+        "workspace",
+        "index",
+        root.to_str().unwrap(),
+        "--out",
+        index.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{out} {err}");
+    let ledger = d.path().join("campaign.jsonl");
+    let entry = |file: &str| {
+        json!({
+            "at": 7,
+            "file": verilume::file::display_path(Path::new(file)),
+            "line": 1,
+            "key": {"id": 1},
+            "changes": [{
+                "field": "q",
+                "before": "old",
+                "after": "new",
+                "added": false,
+            }],
+        })
+        .to_string()
+    };
+    fs::write(&ledger, format!("{}\n{}\n", entry(&good), entry(&bad))).unwrap();
+    let before = fs::read(&bad).unwrap();
+    let index_s = index.to_str().unwrap();
+    let ledger_s = ledger.to_str().unwrap();
+    let (code, out, err) = run(&[
+        "workspace",
+        "audit",
+        index_s,
+        "--ledger",
+        ledger_s,
+        "--json",
+    ]);
+    assert_eq!(code, 1, "{out} {err}");
+    let rec = one_json(&out);
+    assert_eq!(
+        rec["ledgers"],
+        json!([verilume::file::display_path(&ledger)])
+    );
+    let rows = rec["rows"].as_array().unwrap();
+    let row = |name: &str| {
+        rows.iter()
+            .find(|r| r["path"] == name)
+            .unwrap_or_else(|| panic!("no row for {name}: {rec}"))
+    };
+    assert_eq!(row("good.jsonl")["status"], AuditStatus::Ok.word());
+    assert_eq!(row("good.jsonl")["ledger"]["says_otherwise"], 0);
+    assert_eq!(row("bad.jsonl")["status"], AuditStatus::Findings.word());
+    assert_eq!(row("bad.jsonl")["findings"], 1);
+    assert_eq!(row("bad.jsonl")["ledger"]["says_otherwise"], 1);
+    assert_eq!(row("bad.jsonl")["ledger"]["drift"][0]["field"], "q");
+    assert_eq!(row("bad.jsonl")["ledger"]["drift"][0]["says"], "\"HACKED\"");
+    assert_eq!(row("bad.jsonl")["ledger"]["drift"][0]["meant"], "\"new\"");
+    assert_eq!(fs::read(&bad).unwrap(), before);
+
+    let (code, out, err) = run(&["workspace", "audit", index_s, "--ledger", ledger_s]);
+    assert_eq!(code, 1, "{out} {err}");
+    assert!(out.contains("checked against repair ledgers:"), "{out}");
+    let report = d.path().join("audit.md");
+    let (code, _, err) = run(&[
+        "workspace",
+        "audit",
+        index_s,
+        "--ledger",
+        ledger_s,
+        "--report",
+        report.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1, "{err}");
+    let md = fs::read_to_string(&report).unwrap();
+    assert!(md.contains("checked against repair ledgers:"), "{md}");
+    let rec = read_json(&d.path().join("audit.json"));
+    assert!(rec["notices"]
+        .to_string()
+        .contains("checked against repair ledgers:"));
 }
 
 #[test]

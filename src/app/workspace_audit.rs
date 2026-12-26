@@ -20,15 +20,16 @@ use verilume::file::display_path;
 use verilume::jobs::{CancelToken, Progress};
 use verilume::report::Report;
 use verilume::workspace::{
-    audit_entries, checked_formats, AuditCounts, AuditOpts, AuditRow, AuditRun, AuditStatus, Entry,
-    Manifest,
+    audit_entries_with_ledgers, checked_formats, AuditCounts, AuditOpts, AuditRow, AuditRun,
+    AuditStatus, Entry, Manifest,
 };
 
 use super::filter_panel::{file_name, fmt_count};
 use super::i18n::{tr, trf};
+use super::native_dialog;
 use super::report_export;
 use super::tasks::{self, TaskOutcome};
-use super::VerilumeApp;
+use super::{same_path, VerilumeApp};
 
 /// The most files one window audit opens. The CLI will walk a million because a terminal prints as
 /// it goes and forgets; a window keeps every row it read for the filter, the export and the click,
@@ -163,6 +164,7 @@ impl Audited {
                 over_limit: false,
                 truncated: false,
                 cancelled: false,
+                ledgers: Vec::new(),
             },
             named: None,
             error: Some(error),
@@ -233,6 +235,7 @@ impl VerilumeApp {
         let Some(index) = self.workspace_manifest_path() else {
             return;
         };
+        let ledgers = self.ws_win.audit_ledgers.clone();
         self.ws_win.error = None;
         // The answer on screen is about files this scope named. A new scope, or a list that has
         // since been replaced, makes those rows mean something else.
@@ -243,9 +246,59 @@ impl VerilumeApp {
             AuditScope::Selection => tr("Audit selection").into(),
         };
         let id = self.spawn_task(label, move |progress: &Progress, cancel| {
-            TaskOutcome::WorkspaceAudit(Box::new(read_audit(&index, scope, want, progress, cancel)))
+            TaskOutcome::WorkspaceAudit(Box::new(read_audit(
+                &index, scope, want, ledgers, progress, cancel,
+            )))
         });
         self.ws_win.task = Some(id);
+    }
+
+    /// Replaces the ledger selection with the paths chosen through the native picker. A new set of
+    /// ledgers means the answer on screen was about another question, so it is cleared rather than
+    /// left beside a toolbar naming different ledgers.
+    pub(crate) fn pick_audit_ledgers(&mut self) {
+        if self.ws_win.busy {
+            return;
+        }
+        let Some(picked) = native_dialog::file()
+            .set_title(tr("Choose the ledgers of the campaign"))
+            .add_filter("JSON Lines", &["jsonl"])
+            .add_filter("*", &["*"])
+            .pick_files()
+        else {
+            return;
+        };
+        let mut all: Vec<PathBuf> = Vec::new();
+        for one in picked {
+            if !all.iter().any(|have| same_path(have, &one)) {
+                all.push(one);
+            }
+        }
+        self.set_audit_ledgers(all);
+    }
+
+    /// Drops the ledger selection, and with it the audit that was checked against it.
+    pub(crate) fn clear_audit_ledgers(&mut self) {
+        if self.ws_win.busy {
+            return;
+        }
+        self.set_audit_ledgers(Vec::new());
+    }
+
+    fn set_audit_ledgers(&mut self, ledgers: Vec<PathBuf>) {
+        let same = self.ws_win.audit_ledgers.len() == ledgers.len()
+            && self
+                .ws_win
+                .audit_ledgers
+                .iter()
+                .zip(&ledgers)
+                .all(|(a, b)| same_path(a, b));
+        if same {
+            return;
+        }
+        self.ws_win.audit_ledgers = ledgers;
+        self.ws_win.audit = None;
+        self.ws_win.error = None;
     }
 
     /// Takes the finished audit. A cancelled run is kept rather than thrown away: the files it did
@@ -421,6 +474,16 @@ impl VerilumeApp {
                  and reads ok because no checker looks inside it.",
                 &[("list", &checked_formats().join(", "))],
             ));
+            if !a.run.ledgers.is_empty() {
+                let names = a
+                    .run
+                    .ledgers
+                    .iter()
+                    .map(|p| file_name(p))
+                    .collect::<Vec<String>>()
+                    .join(", ");
+                ui.weak(trf("Checked against ledgers: {list}", &[("list", &names)]));
+            }
             if let Some(n) = left {
                 if n > 0 {
                     ui.weak(trf(
@@ -534,6 +597,7 @@ fn read_audit(
     index: &Path,
     scope: AuditScope,
     want: Vec<String>,
+    ledgers: Vec<PathBuf>,
     progress: &Progress,
     cancel: &CancelToken,
 ) -> Audited {
@@ -591,7 +655,10 @@ fn read_audit(
     // The bar covers the reading rather than the walk, because a manifest header does not say how
     // many entries it holds: the count it is given is the number of files this audit means to open.
     progress.set_total(entries.len() as u64);
-    let mut run = audit_entries(&root, &entries, &opts);
+    let mut run = match audit_entries_with_ledgers(&root, &entries, &opts, &ledgers) {
+        Ok(run) => run,
+        Err(e) => return Audited::failed(scope, e),
+    };
     // The walk gave up before the index was empty, which no row can tell from the inside.
     run.cancelled |= !counted;
     let named = match scope {
@@ -660,6 +727,11 @@ pub(crate) fn audit_json(run: &AuditRun, scope: AuditScope, named: Option<u64>) 
         "files": run.rows.len(),
         "files_not_opened": left,
         "checked_formats": checked_formats(),
+        "ledgers": run
+            .ledgers
+            .iter()
+            .map(|p| display_path(p))
+            .collect::<Vec<String>>(),
         "ok": c.ok,
         "findings": c.findings,
         "changed": c.changed,
@@ -691,6 +763,15 @@ pub(crate) fn audit_markdown(run: &AuditRun, scope: AuditScope, named: Option<u6
     let mut out = String::new();
     let _ = writeln!(out, "# workspace audit ({})\n", scope.key());
     let _ = writeln!(out, "root: {}", display_path(&run.root));
+    if !run.ledgers.is_empty() {
+        let names = run
+            .ledgers
+            .iter()
+            .map(|p| display_path(p))
+            .collect::<Vec<String>>()
+            .join(", ");
+        let _ = writeln!(out, "checked against repair ledgers: {names}");
+    }
     let _ = writeln!(out, "files opened: {}", fmt_count(run.rows.len() as u64));
     match left {
         Some(0) | None => {}

@@ -130,6 +130,9 @@ pub(crate) struct WorkspaceUi {
     /// The last audit's answer, with the filter it is being read under. Cleared whenever the list
     /// it describes is replaced, because its rows name files the window no longer shows.
     pub audit: Option<super::workspace_audit::Audit>,
+    /// Repair ledgers the next audit checks each file against. Kept across manifest reloads: the
+    /// campaign belongs to the files rather than to the index that happens to name them.
+    pub audit_ledgers: Vec<PathBuf>,
     /// Row filters. Empty fields mean the filter does not narrow that dimension; hidden rows stay
     /// in `sel`, so a filter never silently changes what a plan would act on.
     pub filter_path: String,
@@ -547,6 +550,8 @@ impl VerilumeApp {
         let mut dupes_sel = false;
         let mut audit_sel = false;
         let mut audit_all = false;
+        let mut pick_ledgers = false;
+        let mut clear_ledgers = false;
         let mut clear_filter = false;
         let mut pick: Option<(usize, How)> = None;
         let mut open_row: Option<usize> = None;
@@ -720,6 +725,27 @@ impl VerilumeApp {
                         .clicked()
                     {
                         audit_all = true;
+                    }
+                    if ui
+                        .add_enabled(idle, egui::Button::new(tr("Use repair ledgers…")))
+                        .on_hover_text(tr(
+                            "Check each audited file against the newest round in these repair \
+                             ledgers, without writing anything.",
+                        ))
+                        .clicked()
+                    {
+                        pick_ledgers = true;
+                    }
+                    if !self.ws_win.audit_ledgers.is_empty() {
+                        let n = fmt_count(self.ws_win.audit_ledgers.len() as u64);
+                        ui.weak(trf("Ledgers of the campaign: {n}", &[("n", &n)]));
+                        if ui
+                            .add_enabled(idle, egui::Button::new(tr("Clear")))
+                            .on_hover_text(tr("Forget the chosen repair ledgers."))
+                            .clicked()
+                        {
+                            clear_ledgers = true;
+                        }
                     }
                     if self.ws_win.offer_index && ui.button(tr("Index a folder…")).clicked() {
                         index = true;
@@ -913,6 +939,12 @@ impl VerilumeApp {
         }
         if audit_all {
             self.workspace_audit(AuditScope::Everything);
+        }
+        if pick_ledgers {
+            self.pick_audit_ledgers();
+        }
+        if clear_ledgers {
+            self.clear_audit_ledgers();
         }
         if clear_filter {
             self.clear_workspace_filter();

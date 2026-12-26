@@ -312,8 +312,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Exit code 0 when something matched, 1 when nothing did, 2 for an error.
   workspace stats INDEX [--json]
         Files, bytes and the extension breakdown of a workspace manifest.
-  workspace audit INDEX [--limit N] [--max N] [--jobs N] [--quiet] [--json]
-          [--report OUT]
+  workspace audit INDEX [--ledger LEDGER]... [--limit N] [--max N] [--jobs N]
+          [--quiet] [--json] [--report OUT]
         Opens every file the manifest names and says what is wrong in it, one row per file:
         findings (a CSV record with the wrong field count, an unclosed quote, a JSON line that
         does not parse), changed (the file moved since the index), missing (no file behind the
@@ -321,7 +321,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         (past --max) and skipped_binary (bytes no text checker reads). Only the formats a checker
         exists for are opened, so a clean row is a checked file rather than an unchecked one. It
         shares one per-file measuring with search, so the two cannot disagree about a changed or a
-        binary file. --max caps files opened (1,000,000), --jobs workers (CPUs, at most 16),
+        binary file. --ledger names a repair ledger whose newest round each audited file must
+        still agree with; repeatable, read-only, and a file whose rounds are undone is reported
+        as such. --max caps files opened (1,000,000), --jobs workers (CPUs, at most 16),
         --limit rows shown to a person (1000; --json emits every row and --quiet none). The counts
         cover every file; only the printed rows stop at --limit. --report OUT also saves the run
         as a Markdown and JSON report pair beside each other, the same two forms the window
@@ -337,8 +339,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
     gives {file, replaced}, and with -r one per file it passed over too);
     workspace refresh and diff give one record with the counts and a rows array of
     {path, status, from, to}, where from and to are {size, mtime, mtime_ns};
-    workspace audit gives one record with the status counts and a rows array of
-    {path, status, findings, details, error?, size?, mtime_ns?};
+    workspace audit gives one record with the status counts, the ledgers it checked and a rows
+    array of {path, status, findings, details, ledger?, error?, size?, mtime_ns?};
     errors as {\"error\": …}.
   -- ends the options: a pattern after it may start with a dash.
 
@@ -4734,7 +4736,7 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
     let a = Args::parse(
         args,
         &["--quiet"],
-        &["--limit", "--max", "--jobs", "--report"],
+        &["--limit", "--max", "--jobs", "--report", "--ledger"],
     )?;
     let [index] = &a.rest[..] else {
         return fail("needs INDEX");
@@ -4744,8 +4746,18 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
         Some(t) => Some(PathBuf::from(t)),
         None => None,
     };
+    let ledgers: Vec<PathBuf> = a
+        .all(&["--ledger"])
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    if ledgers.iter().any(|p| p.as_os_str().is_empty()) {
+        return fail("--ledger needs a file name");
+    }
     if let Some(out) = &report_at {
-        guard_report_path(out, &[Path::new(index.as_str())])?;
+        let mut guarded: Vec<&Path> = vec![Path::new(index.as_str())];
+        guarded.extend(ledgers.iter().map(PathBuf::as_path));
+        guard_report_path(out, &guarded)?;
     }
     let jobs = match a.opt(&["--jobs"]) {
         Some(t) => match t.parse::<usize>() {
@@ -4780,13 +4792,18 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
     let opts = crate::workspace::AuditOpts {
         cancel: &cancel,
         progress: None,
-        limit: crate::workspace::DEFAULT_LIMIT,
+        limit,
         jobs,
         max,
         max_file: None,
     };
-    let run = crate::workspace::audit_disk(Path::new(index), &opts)
-        .map_err(|e| Fail(format!("workspace audit: {e}")))?;
+    let run = if ledgers.is_empty() {
+        crate::workspace::audit_disk(Path::new(index), &opts)
+            .map_err(|e| Fail(format!("workspace audit: {e}")))?
+    } else {
+        crate::workspace::audit_disk_with_ledgers(Path::new(index), &opts, &ledgers)
+            .map_err(|e| Fail(format!("workspace audit: {e}")))?
+    };
     use crate::workspace::AuditStatus as S;
     let c = &run.counts;
     let attention = c.findings + c.changed + c.missing + c.unreadable;
@@ -4804,11 +4821,21 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
             "over_limit": run.over_limit,
             "truncated": run.truncated,
             "cancelled": run.cancelled,
+            "ledgers": run.ledgers.iter().map(|p| display_path(p)).collect::<Vec<_>>(),
             "rows": run.rows,
         });
         writeln!(out, "{rec}")?;
     } else {
         writeln!(out, "workspace audit {index}: {}", audit_counts(c))?;
+        if !run.ledgers.is_empty() {
+            let names = run
+                .ledgers
+                .iter()
+                .map(|p| display_path(p))
+                .collect::<Vec<_>>()
+                .join(", ");
+            writeln!(out, "checked against repair ledgers: {names}")?;
+        }
         if !quiet {
             let mut shown = 0;
             for r in &run.rows {
