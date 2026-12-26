@@ -1685,6 +1685,12 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &sql, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["sql_literal"], 2, "{out}");
+    let unicode = put(d.path(), "unicode.jsonl", "{姓名: 张三}\n");
+    let (code, out, err) = run(&["jsonl-fix", &unicode, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let v = one_json(&out);
+    assert_eq!(v["fixes"]["unquoted_key"], 1, "{out}");
+    assert_eq!(v["fixes"]["unquoted_value"], 1, "{out}");
     let wrapped = put(d.path(), "wrapped.jsonl", "\"{\\\"a\\\":1}\"\n");
     let (code, out, err) = run(&["jsonl-fix", &wrapped, "--unwrap", "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

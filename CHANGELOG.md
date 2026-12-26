@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted non-ASCII keys and values in JSON Lines are quoted**: `verilume-cli jsonl-fix`
+  and **Save fixed copy…** now quote bare identifiers from other scripts, so
+  `{姓名: 张三, 城市: 北京}`, `{名称：值}`, `[你好, 世界]` and `{café: naïve}` become valid
+  JSON while strings and symbols such as `{emoji: 😀}` stay untouched. The repair reuses the
+  `unquoted_key` and `unquoted_value` counts, and USAGE.md, FEATURES.md, the READMEs, the
+  module doc and the embedded help describe the rule. Red: the new unit test failed with the
+  lines left unchanged. Reverse mutation: disabling the Unicode word-start check failed the
+  unit test; restored and green. Green: full gates pass: lib 1271, bins 368, self-test 494
+  passed and 49 skipped.
 - **Uppercase SQL literals in JSON Lines become JSON values**: `verilume-cli jsonl-fix`
   and **Save fixed copy…** now rewrite bare uppercase `TRUE`, `FALSE` and `NULL` as `true`,
   `false` and `null`, so `{"a": TRUE, "b": FALSE, "c": NULL}` and `[TRUE, FALSE, NULL]`

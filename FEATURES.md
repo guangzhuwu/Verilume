@@ -1106,7 +1106,8 @@ keyboard shortcuts.
   line by line: comments (`//`, `#` and `/* ... */`), trailing commas, repeated commas outside
   strings, runs of trailing semicolons after a value, missing commas
   between members or elements, missing colons after keys, and bare identifier values
-  (including hyphens, dots, `@` and `+`) inside objects or arrays when the rest of the line is
+  (including letters from other scripts, hyphens, dots, `@` and `+`) inside objects or arrays
+  when the rest of the line is
   plain JSON,
   Python `True`/`False`/`None` and tuple literals (`()` and `(1, 2)` as arrays, `(1,)` as a
   one-element array, `(1)` unwrapped), JavaScript `undefined`, SQL uppercase `TRUE`/`FALSE`/
@@ -1120,7 +1121,7 @@ keyboard shortcuts.
   (`，`, `：`, `；` written as ASCII),
   unescaped double quotes inside double-quoted strings, unescaped apostrophes between letters
   inside single-quoted strings, objects whose bare keys are identifiers, numbers or
-  signed numbers (hyphens, dots, `@` and `+` allowed), raw control
+  signed numbers (letters from other scripts, hyphens, dots, `@` and `+` allowed), raw control
   characters, `\'` and `\xHH` escapes, unknown escapes keeping their backslash, and per-line
   byte order marks (also after leading spaces or tabs), while valid and blank lines
   are copied byte for byte, comment-only lines are removed, and an unfixable line stays as it was; `verilume-cli jsonl-fix FILE...

@@ -472,8 +472,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         trailing semicolons after the
         line's JSON value, a missing comma between object
         members or array elements, a missing colon between an object key and
-        its value, and bare word values (identifiers, including
-        hyphens, dots, @ and +) inside objects and arrays when the rest of the line is
+        its value, and bare word values (identifiers, including letters from other
+        scripts, hyphens, dots, @ and +) inside objects and arrays when the rest of the line is
         plain JSON, Python's True, False and None, Python tuple literals (() and
         (1, 2) as arrays, (1,) as a one-element array, (1) unwrapped),
         JavaScript's undefined (written as null), SQL's uppercase TRUE, FALSE and NULL
@@ -489,8 +489,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         and semicolons outside strings (，, ：, ； written as ASCII),
         unescaped double quotes inside double-quoted strings, unescaped apostrophes
         between letters inside single-quoted strings, and objects whose
-        bare keys are identifiers, numbers or signed numbers (hyphens, dots,
-        @ and + allowed), raw control characters inside strings, \\' and
+        bare keys are identifiers, numbers or signed numbers (letters from other
+        scripts, hyphens, dots, @ and + allowed), raw control characters inside strings, \\' and
         \\xHH escapes, unknown or incomplete escapes that keep their backslash as a
         literal, and a byte order mark at the start of a line or after leading spaces
         or tabs. Comments inside

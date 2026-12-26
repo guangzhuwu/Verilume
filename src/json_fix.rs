@@ -4,8 +4,8 @@
 //! JSON value, missing commas between object
 //! members or array elements and missing colons
 //! after object keys, bare word values
-//! (identifiers, including hyphens, dots, `@` and `+`) inside objects and arrays when the rest of
-//! the line
+//! (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`) inside
+//! objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
 //! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
 //! SQL's uppercase `TRUE` / `FALSE` / `NULL`,
@@ -21,7 +21,7 @@
 //! ASCII), unescaped double quotes
 //! inside double-quoted strings, unescaped apostrophes between letters inside single-quoted
 //! strings, and objects whose bare keys are identifiers, numbers or signed
-//! numbers (hyphens, dots, `@` and `+` allowed), raw control
+//! numbers (letters from other scripts, hyphens, dots, `@` and `+` allowed), raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
 //! their backslash as a literal, and a byte order mark at the start of a line or after leading
 //! spaces or tabs. A line that is
@@ -554,12 +554,52 @@ fn is_bare_word_char(b: u8) -> bool {
     is_ident_char(b) || matches!(b, b'-' | b'.' | b'@' | b'+')
 }
 
+fn utf8_char(input: &[u8], i: usize) -> Option<char> {
+    let lead = *input.get(i)?;
+    let len = match lead {
+        0x00..=0x7f => 1,
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => return None,
+    };
+    std::str::from_utf8(input.get(i..i + len)?)
+        .ok()?
+        .chars()
+        .next()
+}
+
+fn is_unicode_word_start(input: &[u8], i: usize) -> bool {
+    input.get(i).is_some_and(|&b| b >= 0x80)
+        && utf8_char(input, i).is_some_and(char::is_alphanumeric)
+}
+
 fn is_bare_key_start(input: &[u8], i: usize) -> bool {
     match input.get(i) {
         Some(&b) if is_ident_start(b) || b.is_ascii_digit() || b == b'@' => true,
         Some(b'-') => input.get(i + 1).is_some_and(|b| b.is_ascii_digit()),
-        _ => false,
+        Some(_) => is_unicode_word_start(input, i),
+        None => false,
     }
+}
+
+fn bare_word_end(input: &[u8], start: usize) -> usize {
+    let mut end = start;
+    while end < input.len() {
+        let b = input[end];
+        if b < 0x80 {
+            if is_bare_word_char(b) {
+                end += 1;
+            } else {
+                break;
+            }
+        } else if let Some(c) = utf8_char(input, end).filter(|c| c.is_alphanumeric()) {
+            end += c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    end
 }
 
 fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
@@ -730,11 +770,19 @@ fn skip_json_ws(input: &[u8], i: &mut usize) {
     }
 }
 
-fn starts_json_value(b: u8) -> bool {
-    matches!(
-        b,
-        b'"' | b'{' | b'[' | b'(' | b'-' | b'+' | b'.' | b'0'..=b'9' | b'@'
-    ) || is_ident_start(b)
+fn starts_json_value(input: &[u8], i: usize) -> bool {
+    match input.get(i) {
+        Some(&b)
+            if matches!(
+                b,
+                b'"' | b'{' | b'[' | b'(' | b'-' | b'+' | b'.' | b'0'..=b'9' | b'@'
+            ) || is_ident_start(b) =>
+        {
+            true
+        }
+        Some(&b) if b >= 0x80 => is_unicode_word_start(input, i),
+        _ => false,
+    }
 }
 
 fn parse_json_string(input: &[u8], i: &mut usize, out: &mut Vec<u8>) -> Option<()> {
@@ -926,10 +974,7 @@ fn parse_bare_word(
     allow_bare: bool,
 ) -> Option<TokenKind> {
     let start = *i;
-    let mut end = start + 1;
-    while end < input.len() && is_bare_word_char(input[end]) {
-        end += 1;
-    }
+    let end = bare_word_end(input, start);
     let word = &input[start..end];
     if word == b"true" || word == b"false" || word == b"null" {
         out.extend_from_slice(word);
@@ -1021,6 +1066,9 @@ fn parse_json_value(
             parse_json_number(input, i, out, repairs).map(|()| TokenKind::Primitive)
         }
         &b if is_ident_start(b) || b == b'@' => parse_bare_word(input, i, out, repairs, allow_bare),
+        _ if is_unicode_word_start(input, *i) => {
+            parse_bare_word(input, i, out, repairs, allow_bare)
+        }
         _ => None,
     }
 }
@@ -1047,10 +1095,7 @@ fn parse_json_object(
             Some(b'"') => parse_json_string(input, i, out)?,
             _ if is_bare_key_start(input, *i) => {
                 let start = *i;
-                *i += 1;
-                while input.get(*i).is_some_and(|&b| is_bare_word_char(b)) {
-                    *i += 1;
-                }
+                *i = bare_word_end(input, *i);
                 repairs.unquoted_keys += 1;
                 out.push(b'"');
                 out.extend_from_slice(&input[start..*i]);
@@ -1064,7 +1109,7 @@ fn parse_json_object(
             out.extend_from_slice(&input[ws_start..*i]);
             out.push(b':');
             *i += 1;
-        } else if input.get(*i).is_some_and(|&b| starts_json_value(b)) {
+        } else if starts_json_value(input, *i) {
             repairs.missing_colons += 1;
             out.push(b':');
             out.extend_from_slice(&input[ws_start..*i]);
@@ -1149,7 +1194,8 @@ fn parse_json_array(
                 *i += 1;
                 return Some(());
             }
-            Some(&b) if starts_json_value(b) => {
+            Some(_) if starts_json_value(input, *i) => {
+                let b = input[*i];
                 let no_gap = *i == ws_start;
                 if kind == TokenKind::Primitive && no_gap && !matches!(b, b'"' | b'{' | b'[') {
                     return None;
@@ -1842,6 +1888,41 @@ mod tests {
             "{}",
             r.fixes.detail()
         );
+    }
+
+    #[test]
+    fn unicode_bare_keys_and_values_become_strings() {
+        let input = concat!(
+            "{姓名: 张三, 城市: 北京}\n",
+            "{名称：值}\n",
+            "[你好, 世界]\n",
+            "{\"姓名\": \"张三\"}\n",
+            "{café: naïve}\n",
+            "{emoji: 😀}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"姓名\": \"张三\", \"城市\": \"北京\"}\n",
+                "{\"名称\":\"值\"}\n",
+                "[\"你好\", \"世界\"]\n",
+                "{\"姓名\": \"张三\"}\n",
+                "{\"café\": \"naïve\"}\n",
+                "{emoji: 😀}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 4, 1));
+        assert_eq!(r.fixes.unquoted_key, 4);
+        assert_eq!(r.fixes.unquoted_value, 6);
+        assert_eq!(r.fixes.full_width, 1);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (6, 5, 0, 1)
+        );
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]

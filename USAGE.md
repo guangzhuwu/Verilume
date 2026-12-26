@@ -174,7 +174,7 @@ comments (`//` and `#` to the end of the line and `/* ... */` on the same line),
 trailing comma before a closing bracket, repeated commas outside strings, a run of trailing
 semicolons after a line's JSON value, a missing comma between object members or array elements,
 a missing colon between an object key and its value, bare word values (identifiers, including
-hyphens, dots, `@` and `+`) inside objects and arrays
+letters from other scripts, hyphens, dots, `@` and `+`) inside objects and arrays
 (both
 repaired only when the rest of the line is plain JSON, so ambiguous or dirtier lines are left
 alone), Python's `True`, `False` and `None`, Python tuple literals (`()` and `(1, 2)` written
@@ -190,8 +190,8 @@ backtick-quoted template strings (written as JSON strings, `${...}` kept as text
 strings (`“…”` and `‘…’`, written with ASCII double quotes), full-width commas, colons and
 semicolons outside strings (`，`, `：`, `；`, written as ASCII `,`, `:` and `;`), unescaped
 double quotes inside double-quoted strings, unescaped apostrophes between letters inside
-single-quoted strings, objects whose bare keys
-are identifiers, numbers or signed numbers (hyphens, dots, `@` and `+` allowed), raw control
+single-quoted strings, objects whose bare keys are identifiers, numbers or signed numbers
+(letters from other scripts, hyphens, dots, `@` and `+` allowed), raw control
 characters inside strings, `\'` and `\xHH` escapes, and unknown or incomplete escapes (`\q`, a
 short `\u`, a malformed `\xHH`), which keep their backslash as a literal, and a byte order mark
 at the start of a line or after leading spaces or tabs. Comments inside strings are untouched, a
