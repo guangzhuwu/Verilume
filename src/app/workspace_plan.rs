@@ -39,6 +39,10 @@ pub(crate) enum Action {
     /// Compare the chosen files for copies. Nothing is written: the plan hands the list to Find
     /// duplicate files, which reads only these files and shows what repeats.
     Duplicates,
+    /// Repair records in the chosen files. Nothing is written here: the plan hands the list to
+    /// Repair records, where the patches and the rule are chosen, the preview counts every file and
+    /// the repair itself waits for its own button.
+    Repair,
 }
 
 impl Action {
@@ -46,7 +50,11 @@ impl Action {
     fn limit(self) -> usize {
         match self {
             Action::Open => OPEN_CAP,
-            Action::Search | Action::Replace | Action::Rename | Action::Duplicates => usize::MAX,
+            Action::Search
+            | Action::Replace
+            | Action::Rename
+            | Action::Duplicates
+            | Action::Repair => usize::MAX,
         }
     }
 }
@@ -135,6 +143,10 @@ impl VerilumeApp {
         self.plan_workspace(Action::Duplicates);
     }
 
+    pub(crate) fn plan_workspace_repair(&mut self) {
+        self.plan_workspace(Action::Repair);
+    }
+
     /// Runs the plan the person agreed to, through the app's one entry for a file.
     pub(crate) fn apply_workspace_plan(&mut self) {
         let Some(pending) = self.ws_win.plan.take() else {
@@ -177,6 +189,11 @@ impl VerilumeApp {
             // comparison, so a folder of other copies cannot join the answer.
             Action::Duplicates => {
                 self.open_duplicates_for(pending.taking().to_vec());
+            }
+            // Repair records owns the patches, the rule and the count before it writes, so the plan
+            // only hands over the files. The window still asks for its own Preview and Repair.
+            Action::Repair => {
+                self.open_repair_batch(pending.taking().to_vec());
             }
         }
     }
@@ -247,6 +264,15 @@ impl VerilumeApp {
                 ui.weak(tr(
                     "Apply opens Find duplicate files with these files already chosen. It compares \
                      their bytes and writes nothing.",
+                ));
+            } else if action == Action::Repair {
+                ui.label(trf(
+                    "Plan: repair records in {n} files.",
+                    &[("n", &fmt_count(taking as u64))],
+                ));
+                ui.weak(tr(
+                    "Apply opens Repair records with these files already chosen. It shows what the \
+                     patches would change and writes nothing until you say Repair.",
                 ));
             } else {
                 ui.label(trf(

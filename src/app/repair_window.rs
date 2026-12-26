@@ -5,7 +5,7 @@
 //! change and writes nothing, then repairs through a temp file with a ledger beside the records, so
 //! the run can be undone record for record.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use verilume::file::display_path;
 use verilume::jobs::{CancelToken, Progress};
@@ -44,16 +44,47 @@ impl Kind {
     }
 }
 
-/// A run, as its worker hands it back.
-pub struct Run {
-    pub kind: Kind,
+/// What one run came to for one records file.
+#[derive(Clone)]
+pub struct FileRun {
+    pub target: PathBuf,
     /// The counts, or the words that say why there are none.
     pub result: Result<Outcome, String>,
     /// What the file still fails to say, for a run that only asked.
     pub check: Option<repair::Check>,
-    /// Where the undo record of this run went.
+    /// Where the undo record of this run went, or the ledger the values came from.
     pub ledger: Option<PathBuf>,
-    pub target: PathBuf,
+}
+
+/// A run, as its worker hands it back.
+pub struct Run {
+    pub kind: Kind,
+    /// One entry per records file the run reached, in the order the window named them.
+    pub files: Vec<FileRun>,
+    /// Whether the run stopped before every chosen file was reached. The files already written
+    /// keep their place here, so their undo record is not lost with the cancelled remainder.
+    pub cancelled: bool,
+}
+
+/// The ledger a single records file keeps beside itself when the window opens.
+fn ledger_beside(target: &Path) -> PathBuf {
+    let stem = target
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "records".into());
+    target
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(format!("{stem}.verilume-ledger.jsonl"))
+}
+
+/// One ledger for every file a batch repairs: the rounds name the file each entry came from, so
+/// one undo record can put the whole batch back record for record.
+fn batch_ledger(first: &Path) -> PathBuf {
+    first
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join("repair-batch.verilume-ledger.jsonl")
 }
 
 /// What the window holds between frames: the records file, the patch files, the key, the ledger, and
@@ -61,8 +92,10 @@ pub struct Run {
 #[derive(Default)]
 pub struct RepairUi {
     pub open: bool,
-    /// The records file — the document's own, so the window cannot be pointed elsewhere.
+    /// The records file — the document's own, or the first of a workspace selection.
     pub target: PathBuf,
+    /// The rest of a workspace selection, when one repair run reaches several records files.
+    pub others: Vec<PathBuf>,
     /// The patch files, in the order they were added, which merge into one set of corrections.
     pub patches: Vec<PathBuf>,
     /// Key fields, comma separated, as `--key` takes them.
@@ -85,8 +118,14 @@ pub struct RepairUi {
     pub task: Option<u64>,
     /// What the last preview found.
     pub preview: Option<Outcome>,
+    /// The per-file answer of that preview, so a batch can break its totals down by file.
+    pub preview_files: Vec<FileRun>,
     /// The ledger of a run that landed, which is all an undo needs.
     pub landed: Option<PathBuf>,
+    /// The files the landed or restored run changed, which is the scope of its undo or replay.
+    pub landed_files: Vec<PathBuf>,
+    /// The files of the newest run that failed, so a batch names each one after the dialog closes.
+    pub failed_files: Vec<(PathBuf, String)>,
     /// A report save in flight, which disables the buttons while the pair is written.
     pub saving: bool,
     /// The newest run as the shared report, kept until the next run replaces it.
@@ -111,6 +150,41 @@ fn field_names(list: &str) -> Vec<String> {
 }
 
 impl RepairUi {
+    /// Puts the window on a fresh set of records files and patches.
+    fn begin(
+        &mut self,
+        target: PathBuf,
+        others: Vec<PathBuf>,
+        patches: Vec<PathBuf>,
+        ledger: PathBuf,
+    ) {
+        self.open = true;
+        self.target = target;
+        self.others = others;
+        self.patches = patches;
+        self.key = repair::DEFAULT_KEY.into();
+        self.no_add = false;
+        self.protect = String::new();
+        self.write_only = String::new();
+        self.ledger = ledger;
+        self.preview = None;
+        self.preview_files.clear();
+        self.landed = None;
+        self.landed_files.clear();
+        self.failed_files.clear();
+        self.checked = None;
+        self.report = None;
+        self.note = String::new();
+    }
+
+    /// Every records file this window acts on, in the order the window names them.
+    fn target_paths(&self) -> Vec<PathBuf> {
+        let mut out = Vec::with_capacity(1 + self.others.len());
+        out.push(self.target.clone());
+        out.extend(self.others.iter().cloned());
+        out
+    }
+
     /// The key fields as the engine wants them, with the command line's default when the box is empty.
     fn key_fields(&self) -> Vec<String> {
         let mut out = field_names(&self.key);
@@ -133,12 +207,9 @@ impl RepairUi {
     }
 }
 
-/// One finished repair run as the shared report: what it wrote, what it found already in place,
-/// what it did not take, and — for a check — whether the file agreed. A preview writes nothing and
-/// says so in its counts rather than being reported as a repair that landed.
+/// One finished repair run as the shared report: one row for every records file it reached.
 fn repair_report(run: &Run, ui: &RepairUi) -> Report {
     let mut report = Report::new("verilume", env!("CARGO_PKG_VERSION"), report::now());
-    let target = display_path(&run.target);
     let kind_word = match run.kind {
         Kind::Preview => "preview",
         Kind::Applied => "repair",
@@ -147,7 +218,14 @@ fn repair_report(run: &Run, ui: &RepairUi) -> Report {
         Kind::Checked => "check",
     };
     report.notice(format!("run: {kind_word}"));
-    let ledger = run.ledger.clone().unwrap_or_else(|| ui.ledger.clone());
+    if run.cancelled {
+        report.notice("stopped before every chosen file was reached");
+    }
+    let ledger = run
+        .files
+        .iter()
+        .find_map(|f| f.ledger.clone())
+        .unwrap_or_else(|| ui.ledger.clone());
     let inputs: Vec<String> = if run.kind.reads_ledger() {
         vec![display_path(&ledger)]
     } else {
@@ -159,10 +237,7 @@ fn repair_report(run: &Run, ui: &RepairUi) -> Report {
         report.notice(format!("patches: {}", inputs.join(", ")));
     }
     if run.kind == Kind::Applied {
-        report.notice(format!(
-            "undo record: {}",
-            display_path(run.ledger.as_ref().unwrap_or(&ledger))
-        ));
+        report.notice(format!("undo record: {}", display_path(&ledger)));
     }
     report.notice(format!("key fields: {}", ui.key_fields().join(",")));
     if ui.no_add {
@@ -180,78 +255,177 @@ fn repair_report(run: &Run, ui: &RepairUi) -> Report {
             ui.written_fields().join(",")
         ));
     }
-    match &run.result {
-        Err(e) => {
-            report.push(ReportRow::new(target, Status::Refused, e.clone()).with_inputs(inputs));
-        }
-        Ok(_) if run.kind == Kind::Checked => {
-            let ok = run.check.as_ref().is_some_and(|c| c.is_ok());
-            let absent = run
-                .check
-                .as_ref()
-                .map_or(0, |c| (c.wrong.len() + c.absent.len()) as u64);
-            let reason = match &run.check {
-                Some(c) if c.is_ok() => "the file says what every correction says".to_string(),
-                Some(c) => format!("the file does not hold {absent} corrections: {}", c.words()),
-                None => "the check ended without a verdict".to_string(),
-            };
-            let status = if ok { Status::Ok } else { Status::Findings };
-            report.push(
-                ReportRow::new(target, status, reason)
-                    .with_inputs(inputs)
-                    .with_counts(0, 0, absent)
-                    .with_verified(ok),
-            );
-        }
-        Ok(o) => {
-            let changed = o.applied.len() as u64;
-            let refused = o.unwritten(false) as u64;
-            let held = o.kept.len() as u64;
-            let not_taken = refused + held;
-            let mut reason = if run.kind == Kind::Preview {
-                format!(
-                    "preview only: {changed} of {} records would change, {} already say so",
-                    o.records, o.already
-                )
-            } else {
-                let verb = match run.kind {
-                    Kind::Restored => "restored",
-                    Kind::Replayed => "replayed",
-                    _ => "repaired",
+    for file in &run.files {
+        let target = display_path(&file.target);
+        match &file.result {
+            Err(e) => {
+                report.push(
+                    ReportRow::new(target, Status::Refused, e.clone()).with_inputs(inputs.clone()),
+                );
+            }
+            Ok(_) if run.kind == Kind::Checked => {
+                let ok = file.check.as_ref().is_some_and(|c| c.is_ok());
+                let absent = file
+                    .check
+                    .as_ref()
+                    .map_or(0, |c| (c.wrong.len() + c.absent.len()) as u64);
+                let reason = match &file.check {
+                    Some(c) if c.is_ok() => "the file says what every correction says".to_string(),
+                    Some(c) => {
+                        format!("the file does not hold {absent} corrections: {}", c.words())
+                    }
+                    None => "the check ended without a verdict".to_string(),
                 };
-                if changed == 0 && o.already == 0 {
-                    "nothing needed changing".to_string()
+                let status = if ok { Status::Ok } else { Status::Findings };
+                report.push(
+                    ReportRow::new(target, status, reason)
+                        .with_inputs(inputs.clone())
+                        .with_counts(0, 0, absent)
+                        .with_verified(ok),
+                );
+            }
+            Ok(o) => {
+                let changed = o.applied.len() as u64;
+                let refused = o.unwritten(false) as u64;
+                let held = o.kept.len() as u64;
+                let not_taken = refused + held;
+                let mut reason = if run.kind == Kind::Preview {
+                    format!(
+                        "preview only: {changed} of {} records would change, {} already say so",
+                        o.records, o.already
+                    )
                 } else {
-                    format!("{verb} {changed} records; {} already agreed", o.already)
+                    let verb = match run.kind {
+                        Kind::Restored => "restored",
+                        Kind::Replayed => "replayed",
+                        _ => "repaired",
+                    };
+                    if changed == 0 && o.already == 0 {
+                        "nothing needed changing".to_string()
+                    } else {
+                        format!("{verb} {changed} records; {} already agreed", o.already)
+                    }
+                };
+                if refused > 0 {
+                    reason.push_str(&format!("; {refused} corrections the file would not take"));
                 }
-            };
-            if refused > 0 {
-                reason.push_str(&format!("; {refused} corrections the file would not take"));
+                if held > 0 {
+                    reason.push_str(&format!("; {held} fields held back by the rule"));
+                }
+                if o.untouched > 0 {
+                    reason.push_str(&format!("; {} lines left as they were", o.untouched));
+                }
+                let status = match run.kind {
+                    Kind::Preview => Status::Findings,
+                    _ if (changed == 0 && o.already == 0) || not_taken > 0 => Status::Findings,
+                    _ => Status::Ok,
+                };
+                let row = if run.kind == Kind::Preview {
+                    ReportRow::new(target, status, reason)
+                        .with_inputs(inputs.clone())
+                        .with_counts(0, o.already, changed + not_taken)
+                } else {
+                    ReportRow::new(target, status, reason)
+                        .with_inputs(inputs.clone())
+                        .with_counts(changed, o.already, not_taken)
+                };
+                report.push(row);
             }
-            if held > 0 {
-                reason.push_str(&format!("; {held} fields held back by the rule"));
-            }
-            if o.untouched > 0 {
-                reason.push_str(&format!("; {} lines left as they were", o.untouched));
-            }
-            let status = match run.kind {
-                Kind::Preview => Status::Findings,
-                _ if (changed == 0 && o.already == 0) || not_taken > 0 => Status::Findings,
-                _ => Status::Ok,
-            };
-            let row = if run.kind == Kind::Preview {
-                ReportRow::new(target, status, reason)
-                    .with_inputs(inputs)
-                    .with_counts(0, o.already, changed + not_taken)
-            } else {
-                ReportRow::new(target, status, reason)
-                    .with_inputs(inputs)
-                    .with_counts(changed, o.already, not_taken)
-            };
-            report.push(row);
         }
     }
     report
+}
+
+/// Adds up what several records files would change or did change, leaving the per-file rows in
+/// `Run::files`. The codec comes from the first file that answered, which is only used when the
+/// window has one file; a batch breaks its lists down from `preview_files` instead.
+fn combined_preview(files: &[FileRun]) -> Option<Outcome> {
+    let mut all: Option<Outcome> = None;
+    for file in files {
+        let Ok(o) = &file.result else { continue };
+        match &mut all {
+            Some(t) => {
+                t.records = t.records.saturating_add(o.records);
+                t.applied.extend(o.applied.iter().cloned());
+                t.already = t.already.saturating_add(o.already);
+                t.missing.extend(o.missing.iter().cloned());
+                t.ambiguous.extend(o.ambiguous.iter().cloned());
+                t.untouched = t.untouched.saturating_add(o.untouched);
+                t.repeated = t.repeated.saturating_add(o.repeated);
+                t.novel.extend(o.novel.iter().cloned());
+                t.kept.extend(o.kept.iter().cloned());
+            }
+            None => all = Some(o.clone()),
+        }
+    }
+    all
+}
+
+/// The verdict of several checks: one file's verdict stands as it is, and a batch qualifies every
+/// disagreeing key with the file that holds it so the list still names where to look.
+fn combined_check(files: &[FileRun]) -> Option<repair::Check> {
+    let many = files.len() > 1;
+    let mut all = repair::Check::default();
+    let mut found = false;
+    for file in files {
+        let Some(check) = &file.check else { continue };
+        found = true;
+        if !many {
+            return Some(check.clone());
+        }
+        for key in &check.wrong {
+            all.wrong
+                .push(format!("{}: {key}", file_name(&file.target)));
+        }
+        all.drifted.extend(check.drifted.iter().cloned());
+        all.absent.extend(check.absent.iter().cloned());
+    }
+    found.then_some(all)
+}
+
+/// One refused field as the preview lists it, naming the round that asked and the field the
+/// record calls almost the same thing.
+fn novel_line(n: &repair::Novel) -> String {
+    let mut from = Vec::new();
+    if let Some(f) = &n.patch {
+        from.push(format!("{}:{}", file_name(f), n.line));
+    }
+    if let Some(near) = &n.near {
+        from.push(format!("→ {near}"));
+    }
+    match from.is_empty() {
+        true => format!("{}.{}", n.key_json, n.field),
+        false => format!("{}.{} ({})", n.key_json, n.field, from.join(", ")),
+    }
+}
+
+/// One field the rule held back, with the round that asked for it.
+fn kept_line(k: &repair::Kept) -> String {
+    match &k.patch {
+        Some(f) => format!("{}.{} ({}:{})", k.key_json, k.field, file_name(f), k.line),
+        None => format!("{}.{}", k.key_json, k.field),
+    }
+}
+
+/// One record the preview would rewrite, with the value on each side of every field.
+fn edit_line(o: &Outcome, x: &repair::Applied) -> String {
+    let fields: Vec<String> = x
+        .edits
+        .iter()
+        .map(|e| {
+            let before = e
+                .before
+                .as_ref()
+                .map(|v| o.codec.decode_lossy(v))
+                .unwrap_or_else(|| "—".into());
+            format!(
+                "{}: {before} → {}",
+                e.field,
+                String::from_utf8_lossy(&e.after)
+            )
+        })
+        .collect();
+    format!("{} {} {}", x.line, x.key_json, fields.join(", "))
 }
 
 impl VerilumeApp {
@@ -327,38 +501,63 @@ impl VerilumeApp {
     /// Opens the window on a records file and its correcting patches, and asks `first` of them.
     /// Split from the file picker so a drag, a saved search or a test can reach the same place.
     fn open_repair_on(&mut self, target: PathBuf, patches: Vec<PathBuf>, first: Kind) {
-        let stem = target
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "records".into());
-        let ledger = target
-            .parent()
-            .unwrap_or(std::path::Path::new("."))
-            .join(format!("{stem}.verilume-ledger.jsonl"));
-        let ui = &mut self.repair;
-        ui.open = true;
-        ui.target = target;
-        ui.patches = patches;
-        ui.key = repair::DEFAULT_KEY.into();
-        ui.no_add = false;
-        ui.protect = String::new();
-        ui.write_only = String::new();
-        ui.ledger = ledger;
-        ui.preview = None;
-        ui.landed = None;
-        ui.checked = None;
-        ui.report = None;
-        ui.note = String::new();
+        let ledger = ledger_beside(&target);
+        self.repair.begin(target, Vec::new(), patches, ledger);
         self.repair_run(first);
     }
 
-    /// Runs one of the four questions the window asks, on a worker with the status bar's Cancel.
+    /// Opens the window on a workspace selection: the chosen records files share one patch list,
+    /// one set of rules and one ledger, and the first preview waits until patches are added.
+    pub(crate) fn open_repair_batch(&mut self, files: Vec<PathBuf>) {
+        let mut targets: Vec<PathBuf> = Vec::new();
+        for file in files {
+            if !targets.iter().any(|held| same_path(held, &file)) {
+                targets.push(file);
+            }
+        }
+        let Some(first) = targets.first().cloned() else {
+            self.error = Some(tr("Choose rows first, then ask for a repair.").into());
+            return;
+        };
+        // The repair writes the file on disk, so edits that never reached it would be stepped over
+        // or lost once the file is read back, exactly as they would for the single-file entry.
+        let edited = self.docs.iter().any(|d| {
+            d.is_modified()
+                && d.path
+                    .as_ref()
+                    .is_some_and(|p| targets.iter().any(|t| same_path(p, t)))
+        });
+        if edited {
+            self.error = Some(
+                tr(
+                    "This window has changes that are not in the file. Save it (Ctrl+S) first, \
+                     then repair the file.",
+                )
+                .into(),
+            );
+            return;
+        }
+        targets.remove(0);
+        let ledger = if targets.is_empty() {
+            ledger_beside(&first)
+        } else {
+            batch_ledger(&first)
+        };
+        self.repair.begin(first, targets, Vec::new(), ledger);
+    }
+
+    /// Runs one of the five questions the window asks, on a worker with the status bar's Cancel.
     pub(crate) fn repair_run(&mut self, kind: Kind) {
         let ui = &self.repair;
         // An undo takes its corrections from the ledger of the run it undoes, not from the patches,
-        // so the file the window names stays the one the user chose.
-        let (target, patches, undo_from, key, ledger) = (
-            ui.target.clone(),
+        // so the files the window names stay the ones the user chose. After a batch landed, the
+        // undone and replayed files are the ones that run changed rather than the whole selection.
+        let targets = if kind.reads_ledger() && !ui.landed_files.is_empty() {
+            ui.landed_files.clone()
+        } else {
+            ui.target_paths()
+        };
+        let (patches, undo_from, key, ledger) = (
             ui.patches.clone(),
             ui.landed.clone().unwrap_or_default(),
             ui.key_fields(),
@@ -373,9 +572,12 @@ impl VerilumeApp {
                 self.repair_refused(tr("Choose the patch file first."));
                 return;
             }
-            // The records file among the patches would be correcting itself, which is a name a
+            // A records file among the patches would be correcting itself, which is a name a
             // pattern or a careless pick gets wrong more than a patch clash ever is.
-            if let Some(one) = patches.iter().find(|p| same_path(p, &target)) {
+            if let Some(one) = patches
+                .iter()
+                .find(|p| targets.iter().any(|t| same_path(p, t)))
+            {
                 let words = trf(
                     "A patch file is the records file, which cannot correct itself: {file}",
                     &[("file", &file_name(one))],
@@ -397,6 +599,7 @@ impl VerilumeApp {
         }
         self.repair.busy = Some(kind);
         self.repair.preview = if kind == Kind::Preview {
+            self.repair.preview_files.clear();
             None
         } else {
             self.repair.preview.clone()
@@ -404,6 +607,7 @@ impl VerilumeApp {
         // Whatever the run says about the file, the verdict of the last check is a file that may
         // still be moving.
         self.repair.checked = None;
+        self.repair.failed_files.clear();
         let label = match kind {
             Kind::Preview => tr("Checking what would change"),
             Kind::Applied => tr("Repairing"),
@@ -412,51 +616,51 @@ impl VerilumeApp {
             Kind::Checked => tr("Verifying the file"),
         }
         .into();
+        let ledger_source = match kind {
+            Kind::Restored => undo_from.clone(),
+            _ => ledger.clone(),
+        };
         let run = move |progress: &Progress, cancel: &CancelToken| -> TaskOutcome {
-            let failed = |e: String| {
+            let fail_all = |e: String| {
                 TaskOutcome::Repair(Box::new(Run {
                     kind,
-                    result: Err(e),
-                    check: None,
-                    ledger: None,
-                    target: target.clone(),
+                    files: targets
+                        .iter()
+                        .map(|target| FileRun {
+                            target: target.clone(),
+                            result: Err(e.clone()),
+                            check: None,
+                            ledger: None,
+                        })
+                        .collect(),
+                    cancelled: false,
                 }))
             };
-            let (fixes, key) = match kind {
-                // A ledger carries its own key: what it says a field held is what goes back, and
-                // guessing it from the window would undo the wrong records. The file the window has
-                // open is also what picks among the records files one ledger can speak for, and a lone
-                // name the window is asked to write on has to be a name nothing else answers to: a
-                // campaign's shared ledger, or a ledger still holding the values of a file that is
-                // sitting there unrepaired, cannot restore this document.
-                Kind::Restored => {
-                    match repair::undo_written(std::slice::from_ref(&undo_from), &target) {
-                        Ok(u) => (u.fixes, u.key),
-                        Err(e) => return failed(e),
-                    }
+            // A ledger carries its own key: what it says a field held is what goes back, and
+            // guessing it from the window would undo the wrong records. Its rounds are read once
+            // for the whole batch, and each file asks them which entries are its own.
+            let rounds = if kind.reads_ledger() {
+                match repair::Rounds::read(std::slice::from_ref(&ledger_source)) {
+                    Ok(rounds) => Some(rounds),
+                    Err(e) => return fail_all(e),
                 }
-                // A replay reads the ledger the box names rather than the one a run just wrote, because
-                // the file it is for is the point: after an undo the box still holds the rounds the run
-                // read, and before any run at all it holds the ledger a campaign left behind.
-                Kind::Replayed => {
-                    match repair::replay_written(std::slice::from_ref(&ledger), &target) {
-                        Ok(u) => (u.fixes, u.key),
-                        Err(e) => return failed(e),
-                    }
-                }
-                // Several rounds are merged before the records file is read, so the campaign costs
-                // one pass and a disagreement between two files is named instead of ordered.
-                _ => match repair::load_many(&patches, &key) {
-                    Ok(f) => (f, key.clone()),
-                    // Every disagreement the rounds left, named: a window that showed only the first
-                    // would have the user fix one and come back for the next.
-                    Err(e) => return failed(e.to_string()),
-                },
+            } else {
+                None
             };
-            // A ledger holds values the file once did have, which is not a patch inventing a field,
-            // so the window's rules — rules about patches — say nothing about a run that reads one.
-            // The command line refuses the two together, and the window leaves them out instead. The
-            // rule is built here because the worker owns the list it borrows.
+            // Several rounds are merged before the records files are read, so the campaign costs
+            // one load and a disagreement between two files is named instead of ordered.
+            let loaded = if kind.reads_ledger() {
+                None
+            } else {
+                match repair::load_many(&patches, &key) {
+                    Ok(fixes) => Some((fixes, key.clone())),
+                    Err(e) => return fail_all(e.to_string()),
+                }
+            };
+            // A ledger holds values the file once did have, which is not a patch inventing a
+            // field, so the window's rules — rules about patches — say nothing about a run that
+            // reads one. The command line refuses the two together, and the window leaves them out
+            // instead. The rule is built here because the worker owns the list it borrows.
             let written_rule = repair::Rule {
                 no_add,
                 keep: &protect,
@@ -467,80 +671,158 @@ impl VerilumeApp {
             } else {
                 written_rule
             };
-            // A check reads the file the patches speak of and writes nothing: it answers whether
-            // the file says what they say, which is the question a campaign asks after a round.
-            if kind == Kind::Checked {
-                return match repair::verify(&target, &fixes, &key, rule) {
-                    Ok(c) => TaskOutcome::Repair(Box::new(Run {
-                        kind,
-                        result: Ok(Outcome::default()),
-                        check: Some(c),
-                        ledger: None,
-                        target,
-                    })),
-                    Err(e) => failed(e),
-                };
-            }
             if kind == Kind::Preview {
+                let total = targets
+                    .iter()
+                    .fold(0u64, |acc, t| acc.saturating_add(repair::work_size(t)));
+                progress.set_total(total);
+            }
+            let mut files: Vec<FileRun> = Vec::with_capacity(targets.len());
+            let mut stopped = false;
+            for target in &targets {
+                if cancel.is_cancelled() {
+                    stopped = true;
+                    break;
+                }
+                let undo = rounds.as_ref().map(|rounds| match kind {
+                    Kind::Restored => rounds.undo_written(target),
+                    Kind::Replayed => rounds.replay_written(target),
+                    _ => unreachable!(),
+                });
+                let undo = match undo {
+                    Some(Ok(undo)) => Some(undo),
+                    Some(Err(e)) => {
+                        files.push(FileRun {
+                            target: target.clone(),
+                            result: Err(e),
+                            check: None,
+                            ledger: None,
+                        });
+                        continue;
+                    }
+                    None => None,
+                };
+                let (fixes, target_key) = match &undo {
+                    Some(undo) => (undo.fixes.as_slice(), undo.key.as_slice()),
+                    None => {
+                        let (fixes, key) = loaded.as_ref().expect("patches loaded before the loop");
+                        (fixes.as_slice(), key.as_slice())
+                    }
+                };
+                // A check reads the file the patches speak of and writes nothing: it answers
+                // whether the file says what they say, which is the question a campaign asks after
+                // a round.
+                if kind == Kind::Checked {
+                    match repair::verify(target, fixes, target_key, rule) {
+                        Ok(check) => files.push(FileRun {
+                            target: target.clone(),
+                            result: Ok(Outcome::default()),
+                            check: Some(check),
+                            ledger: None,
+                        }),
+                        Err(e) => files.push(FileRun {
+                            target: target.clone(),
+                            result: Err(e),
+                            check: None,
+                            ledger: None,
+                        }),
+                    }
+                    continue;
+                }
+                if kind == Kind::Preview {
+                    let watch = repair::Watch {
+                        progress: Some(progress),
+                        cancel: Some(cancel),
+                    };
+                    let sink = repair::watched(std::io::sink(), &watch);
+                    match repair::merge(
+                        target,
+                        fixes,
+                        target_key,
+                        rule,
+                        &mut std::io::BufWriter::new(sink),
+                    ) {
+                        Ok(outcome) => files.push(FileRun {
+                            target: target.clone(),
+                            result: Ok(outcome),
+                            check: None,
+                            ledger: None,
+                        }),
+                        Err(_) if cancel.is_cancelled() => {
+                            stopped = true;
+                            break;
+                        }
+                        Err(e) => files.push(FileRun {
+                            target: target.clone(),
+                            result: Err(e),
+                            check: None,
+                            ledger: None,
+                        }),
+                    }
+                    continue;
+                }
+                // What the file was before any of this, so the swap can be refused if another
+                // program wrote it while the merge ran.
+                let was = Witness::at(target);
+                let name = file_name(target);
                 let watch = repair::Watch {
                     progress: Some(progress),
                     cancel: Some(cancel),
                 };
-                progress.set_total(repair::work_size(&target));
-                let sink = repair::watched(std::io::sink(), &watch);
-                return match repair::merge(
-                    &target,
-                    &fixes,
-                    &key,
+                // Only a repair needs an undo record: an undo is where the loop ends and a replay
+                // reads the very file its own round would go into, so logging either would grow the
+                // ledger it reads.
+                let record = if kind == Kind::Applied {
+                    Some(ledger.as_path())
+                } else {
+                    None
+                };
+                let r = repair::in_place(
+                    target,
+                    fixes,
+                    target_key,
                     rule,
-                    &mut std::io::BufWriter::new(sink),
-                ) {
-                    Ok(o) => TaskOutcome::Repair(Box::new(Run {
-                        kind,
-                        result: Ok(o),
+                    record,
+                    false,
+                    &watch,
+                    || {
+                        was.as_ref()
+                            .and_then(|w| w.stale(target))
+                            .map(|s| stale_words(s, &name))
+                    },
+                );
+                match r {
+                    Ok(outcome) => files.push(FileRun {
+                        target: target.clone(),
+                        result: Ok(outcome),
+                        check: None,
+                        // The file the run speaks of: where its undo went, or where its values came
+                        // from.
+                        ledger: Some(match kind {
+                            Kind::Applied | Kind::Replayed => ledger.clone(),
+                            _ => undo_from.clone(),
+                        }),
+                    }),
+                    Err(_) if cancel.is_cancelled() => {
+                        stopped = true;
+                        break;
+                    }
+                    Err(e) => files.push(FileRun {
+                        target: target.clone(),
+                        result: Err(e),
                         check: None,
                         ledger: None,
-                        target,
-                    })),
-                    Err(_) if cancel.is_cancelled() => TaskOutcome::Cancelled,
-                    Err(e) => failed(e),
-                };
-            }
-            // What the file was before any of this, so the swap can be refused if another program
-            // wrote it while the merge ran.
-            let was = Witness::at(&target);
-            let name = file_name(&target);
-            let watch = repair::Watch {
-                progress: Some(progress),
-                cancel: Some(cancel),
-            };
-            // Only a repair needs an undo record: an undo is where the loop ends and a replay reads the
-            // very file its own round would go into, so logging either would grow the ledger it reads.
-            let record = if kind == Kind::Applied {
-                Some(ledger.as_path())
-            } else {
-                None
-            };
-            let r = repair::in_place(&target, &fixes, &key, rule, record, false, &watch, || {
-                was.as_ref()
-                    .and_then(|w| w.stale(&target))
-                    .map(|s| stale_words(s, &name))
-            });
-            match r {
-                Ok(o) => TaskOutcome::Repair(Box::new(Run {
-                    kind,
-                    result: Ok(o),
-                    check: None,
-                    // The file the run speaks of: where its undo went, or where its values came from.
-                    ledger: Some(match kind {
-                        Kind::Applied | Kind::Replayed => ledger,
-                        _ => undo_from,
                     }),
-                    target,
-                })),
-                Err(_) if cancel.is_cancelled() => TaskOutcome::Cancelled,
-                Err(e) => failed(e),
+                }
             }
+            if stopped && (files.is_empty() || matches!(kind, Kind::Preview | Kind::Checked)) {
+                return TaskOutcome::Cancelled;
+            }
+            TaskOutcome::Repair(Box::new(Run {
+                kind,
+                files,
+                cancelled: stopped,
+            }))
         };
         self.repair.task = Some(self.spawn_task(label, run));
     }
@@ -569,96 +851,191 @@ impl VerilumeApp {
 
     pub(super) fn on_repair_done(&mut self, run: Run) {
         self.repair.busy = None;
-        let target = run.target.clone();
+        let kind = run.kind;
+        let many = run.files.len() > 1;
+        self.repair.failed_files = run
+            .files
+            .iter()
+            .filter_map(|f| match &f.result {
+                Err(e) => Some((f.target.clone(), e.clone())),
+                Ok(_) => None,
+            })
+            .collect();
         // A preview asked for automatically after a write is only refreshing the counts; the report
         // belongs to the write that landed rather than to the look that follows it.
-        if !(run.kind == Kind::Preview && self.repair.landed.is_some()) {
+        if !(kind == Kind::Preview && self.repair.landed.is_some()) {
             self.repair.report = Some(repair_report(&run, &self.repair));
         }
-        let run_preview;
-        match run.result {
-            Err(e) => {
-                // The note has no room for the list a refusal between rounds carries, so it keeps the
-                // sentence that counts them and the modal a click opens keeps every one.
-                self.repair.note = e.lines().next().unwrap_or_default().to_string();
-                self.error = Some(e);
+        let errors: Vec<String> = self
+            .repair
+            .failed_files
+            .iter()
+            .map(|(_, e)| e.clone())
+            .collect();
+        let failure = (!errors.is_empty()).then(|| {
+            let shown = if many {
+                errors.join("\n\n")
+            } else {
+                errors[0].clone()
+            };
+            let first = errors[0].lines().next().unwrap_or_default().to_string();
+            (first, shown)
+        });
+        match kind {
+            Kind::Checked => {
+                if let Some(check) = combined_check(&run.files) {
+                    self.repair.checked = Some(check);
+                }
+                if let Some((first, shown)) = failure {
+                    self.repair.note = first;
+                    self.error = Some(shown);
+                }
                 return;
             }
-            Ok(outcome) => match run.kind {
-                // A check answers about the file as it stands, so it moves nothing and needs no
-                // reload: the window keeps the verdict beside the patches it was about.
-                Kind::Checked => {
-                    self.repair.checked = run.check;
-                    return;
+            Kind::Preview => {
+                self.repair.preview_files = run.files.clone();
+                if let Some(preview) = combined_preview(&run.files) {
+                    self.repair.preview = Some(preview);
                 }
-                Kind::Preview => {
-                    self.repair.preview = Some(outcome);
-                    return;
+                if let Some((first, shown)) = failure {
+                    self.repair.note = first;
+                    self.error = Some(shown);
                 }
-                Kind::Applied | Kind::Restored | Kind::Replayed => {
-                    let n = outcome.applied.len();
-                    // The counts on screen are the ones from before the file moved: ask again.
-                    run_preview = self.repair.open && n > 0;
-                    let ledger = run.ledger.clone();
-                    self.repair.landed = match (&ledger, n, run.kind) {
-                        // Undoing is not something to undo: only a run that wrote the file leaves a
-                        // ledger behind, and a replay's rounds are the ones an undo takes back.
-                        (Some(l), n, Kind::Applied | Kind::Replayed) if n > 0 => Some(l.clone()),
-                        _ => None,
-                    };
-                    self.repair.note = match (&ledger, n) {
-                        // A run that repaired nothing because the rule refused everything is not a run
-                        // whose work was already done, and telling them apart is the point of the rule.
-                        (Some(_), 0) if !outcome.novel.is_empty() => {
-                            tr("Nothing was repaired: the patches spoke only of fields the records do not have.").into()
-                        }
-                        // The rules agree in the count and differ in what a person does next: one says
-                        // a patch has a misspelling in it, the others say the run was told to leave
-                        // these columns alone, whether by naming them or by naming the ones to write.
-                        (Some(_), 0) if !outcome.kept.is_empty() => {
-                            tr("Nothing was repaired: the rule held back every field the patches spoke of.").into()
-                        }
-                        (Some(_), 0) => tr("Nothing needed changing.").into(),
-                        (Some(l), n) if run.kind == Kind::Applied => trf(
-                            "Repaired {n} records; the undo record went to {file}.",
-                            &[("n", &n.to_string()), ("file", &file_name(l))],
-                        ),
-                        (_, n) if run.kind == Kind::Replayed => trf(
-                            "Replayed {n} records from {file}.",
-                            &[
-                                ("n", &n.to_string()),
-                                ("file", &file_name(run.ledger.as_ref().unwrap_or(&target))),
-                            ],
-                        ),
-                        (_, n) => trf(
-                            "Restored {n} records from {file}.",
-                            &[
-                                ("n", &n.to_string()),
-                                ("file", &file_name(run.ledger.as_ref().unwrap_or(&target))),
-                            ],
-                        ),
-                    };
-                    if n == 0 {
-                        self.notify(self.repair.note.clone(), None);
-                        return;
-                    }
+                return;
+            }
+            Kind::Applied | Kind::Restored | Kind::Replayed => {}
+        }
+        let mut changed = 0usize;
+        let mut novel = 0usize;
+        let mut kept = 0usize;
+        let mut touched: Vec<PathBuf> = Vec::new();
+        for file in &run.files {
+            let Ok(outcome) = &file.result else { continue };
+            let n = outcome.applied.len();
+            changed += n;
+            novel += outcome.novel.len();
+            kept += outcome.kept.len();
+            if n > 0 {
+                touched.push(file.target.clone());
+            }
+        }
+        let ledger = run.files.iter().find_map(|f| f.ledger.clone());
+        if let Some((first, shown)) = failure {
+            self.repair.note = first;
+            self.error = Some(shown);
+        }
+        if changed == 0 {
+            if errors.is_empty() {
+                self.repair.landed = None;
+                if kind != Kind::Restored {
+                    self.repair.landed_files.clear();
                 }
-            },
+                self.repair.note = if novel > 0 {
+                    tr(
+                        "Nothing was repaired: the patches spoke only of fields the records do \
+                         not have.",
+                    )
+                    .into()
+                } else if kept > 0 {
+                    tr(
+                        "Nothing was repaired: the rule held back every field the patches \
+                         spoke of.",
+                    )
+                    .into()
+                } else {
+                    tr("Nothing needed changing.").into()
+                };
+                self.notify(self.repair.note.clone(), None);
+            }
+            return;
         }
-        // The document shows the file, and the file moved: read it again so the window and the file
-        // agree, and so a later Save is not writing over the repair.
-        if let Some(i) = self
-            .docs
-            .iter()
-            .position(|d| d.path.as_deref().is_some_and(|p| same_path(p, &target)))
-        {
-            let (tx, waker) = (self.tx.clone(), self.waker.clone());
-            super::reload(&mut self.docs[i], &tx, &waker, false);
+        self.repair.landed = match (&ledger, kind) {
+            (Some(l), Kind::Applied | Kind::Replayed) => Some(l.clone()),
+            _ => None,
+        };
+        // The files the run moved are the scope of the undo that just happened as well as of the
+        // replay that can follow it, so the next ledger run does not sweep the whole batch.
+        self.repair.landed_files = touched.clone();
+        let ledger_name = ledger.as_ref().map(|p| file_name(p)).unwrap_or_default();
+        self.repair.note = match kind {
+            Kind::Applied => {
+                if touched.len() > 1 {
+                    trf(
+                        "Repaired {n} records in {files} files; the undo record went to {file}.",
+                        &[
+                            ("n", &changed.to_string()),
+                            ("files", &touched.len().to_string()),
+                            ("file", &ledger_name),
+                        ],
+                    )
+                } else {
+                    trf(
+                        "Repaired {n} records; the undo record went to {file}.",
+                        &[("n", &changed.to_string()), ("file", &ledger_name)],
+                    )
+                }
+            }
+            Kind::Replayed => {
+                if touched.len() > 1 {
+                    trf(
+                        "Replayed {n} records in {files} files from {file}.",
+                        &[
+                            ("n", &changed.to_string()),
+                            ("files", &touched.len().to_string()),
+                            ("file", &ledger_name),
+                        ],
+                    )
+                } else {
+                    trf(
+                        "Replayed {n} records from {file}.",
+                        &[("n", &changed.to_string()), ("file", &ledger_name)],
+                    )
+                }
+            }
+            _ => {
+                if touched.len() > 1 {
+                    trf(
+                        "Restored {n} records in {files} files from {file}.",
+                        &[
+                            ("n", &changed.to_string()),
+                            ("files", &touched.len().to_string()),
+                            ("file", &ledger_name),
+                        ],
+                    )
+                } else {
+                    trf(
+                        "Restored {n} records from {file}.",
+                        &[("n", &changed.to_string()), ("file", &ledger_name)],
+                    )
+                }
+            }
+        };
+        if run.cancelled {
+            let stop = tr(
+                "Stopped before every chosen file was reached; what was written keeps its undo \
+                 record.",
+            );
+            if self.repair.note.is_empty() {
+                self.repair.note = stop.to_string();
+            } else {
+                self.repair.note.push(' ');
+                self.repair.note.push_str(stop);
+            }
         }
-        if let Some(l) = &run.ledger {
-            self.notify(self.repair.note.clone(), Some(l.clone()));
+        // The documents show the files, and the files moved: read them again so a window and its
+        // file agree, and so a later Save is not writing over the repair.
+        for target in &touched {
+            if let Some(i) = self
+                .docs
+                .iter()
+                .position(|d| d.path.as_deref().is_some_and(|p| same_path(p, target)))
+            {
+                let (tx, waker) = (self.tx.clone(), self.waker.clone());
+                super::reload(&mut self.docs[i], &tx, &waker, false);
+            }
         }
-        if run_preview {
+        self.notify(self.repair.note.clone(), ledger.clone());
+        if self.repair.open && errors.is_empty() && !run.cancelled {
             self.repair_run(Kind::Preview);
         }
     }
@@ -685,10 +1062,30 @@ impl VerilumeApp {
             .default_size([620.0, 460.0])
             .resizable(true)
             .show(ctx, |w| {
-                w.label(trf(
-                    "Records file: {file}",
-                    &[("file", &file_name(&ui.target))],
-                ));
+                if ui.others.is_empty() {
+                    w.label(trf(
+                        "Records file: {file}",
+                        &[("file", &file_name(&ui.target))],
+                    ));
+                } else {
+                    let count = 1 + ui.others.len();
+                    w.label(trf(
+                        "Records files: {n}",
+                        &[("n", &fmt_count(count as u64))],
+                    ));
+                    let names: Vec<String> = std::iter::once(&ui.target)
+                        .chain(ui.others.iter())
+                        .take(6)
+                        .map(|p| file_name(p))
+                        .collect();
+                    w.weak(egui::RichText::new(names.join(", ")).monospace());
+                    if count > names.len() {
+                        w.weak(trf(
+                            "{n} more names not shown here.",
+                            &[("n", &fmt_count((count - names.len()) as u64))],
+                        ));
+                    }
+                }
                 w.horizontal(|w| {
                     match ui.patches.as_slice() {
                         [one] => {
@@ -874,32 +1271,44 @@ impl VerilumeApp {
                     if !extra.is_empty() {
                         w.weak(extra.join(", "));
                     }
+                    if !ui.others.is_empty() {
+                        for file in &ui.preview_files {
+                            let Ok(o) = &file.result else { continue };
+                            w.weak(trf(
+                                "File {file}: {n} of {total} records would change, {done} already \
+                                 say so.",
+                                &[
+                                    ("file", &file_name(&file.target)),
+                                    ("n", &fmt_count(o.applied.len() as u64)),
+                                    ("total", &fmt_count(o.records)),
+                                    ("done", &fmt_count(o.already)),
+                                ],
+                            ));
+                        }
+                    }
                     // A refused field is the part of the answer a campaign reads by name: it is the
                     // part that says a patch has a misspelling in it. With rounds merged, the name of
                     // the one that asked is what makes the line number mean anything.
                     if !p.novel.is_empty() {
-                        let shown: Vec<String> = p
-                            .novel
-                            .iter()
-                            .take(12)
-                            .map(|n| {
-                                // Where the name came from and what the record calls the same
-                                // thing: a symbol, so the sentence around it stays in any language.
-                                let mut from = Vec::new();
-                                if let Some(f) = &n.patch {
-                                    from.push(format!("{}:{}", file_name(f), n.line));
-                                }
-                                if let Some(ne) = &n.near {
-                                    from.push(format!("→ {ne}"));
-                                }
-                                match from.is_empty() {
-                                    true => format!("{}.{}", n.key_json, n.field),
-                                    false => {
-                                        format!("{}.{} ({})", n.key_json, n.field, from.join(", "))
+                        let shown: Vec<String> = if ui.others.is_empty() {
+                            p.novel.iter().take(12).map(novel_line).collect()
+                        } else {
+                            let mut out = Vec::new();
+                            'files: for file in &ui.preview_files {
+                                let Ok(o) = &file.result else { continue };
+                                for n in &o.novel {
+                                    if out.len() >= 12 {
+                                        break 'files;
                                     }
+                                    out.push(format!(
+                                        "{}: {}",
+                                        file_name(&file.target),
+                                        novel_line(n)
+                                    ));
                                 }
-                            })
-                            .collect();
+                            }
+                            out
+                        };
                         w.weak(trf(
                             "{n} fields refused: the record does not have them ({list})",
                             &[
@@ -918,21 +1327,25 @@ impl VerilumeApp {
                     // about them, and the rule said the opinion is not this run's to write. The names
                     // are what a campaign checks it did not overstep.
                     if !p.kept.is_empty() {
-                        let shown: Vec<String> = p
-                            .kept
-                            .iter()
-                            .take(12)
-                            .map(|k| match &k.patch {
-                                Some(f) => format!(
-                                    "{}.{} ({}:{})",
-                                    k.key_json,
-                                    k.field,
-                                    file_name(f),
-                                    k.line
-                                ),
-                                None => format!("{}.{}", k.key_json, k.field),
-                            })
-                            .collect();
+                        let shown: Vec<String> = if ui.others.is_empty() {
+                            p.kept.iter().take(12).map(kept_line).collect()
+                        } else {
+                            let mut out = Vec::new();
+                            'files: for file in &ui.preview_files {
+                                let Ok(o) = &file.result else { continue };
+                                for k in &o.kept {
+                                    if out.len() >= 12 {
+                                        break 'files;
+                                    }
+                                    out.push(format!(
+                                        "{}: {}",
+                                        file_name(&file.target),
+                                        kept_line(k)
+                                    ));
+                                }
+                            }
+                            out
+                        };
                         w.weak(trf(
                             "{n} fields the rule held back ({list})",
                             &[
@@ -953,29 +1366,26 @@ impl VerilumeApp {
                             .max_height(220.0)
                             .auto_shrink([false, true])
                             .show(w, |w| {
-                                for x in p.applied.iter().take(200) {
-                                    let fields: Vec<String> = x
-                                        .edits
-                                        .iter()
-                                        .map(|e| {
-                                            let before = e
-                                                .before
-                                                .as_ref()
-                                                .map(|v| p.codec.decode_lossy(v))
-                                                .unwrap_or_else(|| "—".into());
-                                            format!(
-                                                "{}: {before} → {}",
-                                                e.field,
-                                                String::from_utf8_lossy(&e.after)
-                                            )
-                                        })
-                                        .collect();
-                                    w.monospace(format!(
-                                        "{} {} {}",
-                                        x.line,
-                                        x.key_json,
-                                        fields.join(", ")
-                                    ));
+                                if ui.others.is_empty() {
+                                    for x in p.applied.iter().take(200) {
+                                        w.monospace(edit_line(p, x));
+                                    }
+                                } else {
+                                    let mut shown = 0usize;
+                                    'files: for file in &ui.preview_files {
+                                        let Ok(o) = &file.result else { continue };
+                                        for x in &o.applied {
+                                            if shown >= 200 {
+                                                break 'files;
+                                            }
+                                            w.monospace(format!(
+                                                "{} {}",
+                                                file_name(&file.target),
+                                                edit_line(o, x)
+                                            ));
+                                            shown += 1;
+                                        }
+                                    }
                                 }
                                 if p.applied.len() > 200 {
                                     w.weak(trf(
@@ -1021,6 +1431,20 @@ impl VerilumeApp {
                     w.separator();
                     w.label(&ui.note);
                 }
+                if !ui.others.is_empty() && !ui.failed_files.is_empty() {
+                    if ui.note.is_empty() {
+                        w.separator();
+                    }
+                    for (path, why) in &ui.failed_files {
+                        w.weak(trf(
+                            "File {file}: {e}",
+                            &[
+                                ("file", &file_name(path)),
+                                ("e", why.lines().next().unwrap_or_default()),
+                            ],
+                        ));
+                    }
+                }
                 if ui.report.is_some() {
                     w.horizontal(|w| {
                         w.add_enabled_ui(!busy, |w| {
@@ -1045,17 +1469,21 @@ impl VerilumeApp {
                     }
                 }
                 self.repair.preview = None;
+                self.repair.preview_files.clear();
                 self.repair_run(Kind::Preview);
             }
         }
         if clear {
             self.repair.patches.clear();
             self.repair.preview = None;
+            self.repair.preview_files.clear();
+            self.repair.failed_files.clear();
         }
         if let Some(n) = dropped {
             if n < self.repair.patches.len() {
                 self.repair.patches.remove(n);
                 self.repair.preview = None;
+                self.repair.preview_files.clear();
                 if !self.repair.patches.is_empty() {
                     self.repair_run(Kind::Preview);
                 }
@@ -1147,10 +1575,13 @@ mod tests {
     fn run(kind: Kind, result: Result<Outcome, String>) -> Run {
         Run {
             kind,
-            result,
-            check: None,
-            ledger: Some("/records/a.verilume-ledger.jsonl".into()),
-            target: "/records/a.jsonl".into(),
+            files: vec![FileRun {
+                target: "/records/a.jsonl".into(),
+                result,
+                check: None,
+                ledger: Some("/records/a.verilume-ledger.jsonl".into()),
+            }],
+            cancelled: false,
         }
     }
 
@@ -1219,8 +1650,8 @@ mod tests {
     #[test]
     fn a_check_records_its_verdict() {
         let mut run = run(Kind::Checked, Ok(Outcome::default()));
-        run.ledger = None;
-        run.check = Some(repair::Check {
+        run.files[0].ledger = None;
+        run.files[0].check = Some(repair::Check {
             wrong: vec!["{\"id\":2}".into()],
             ..Default::default()
         });
@@ -1228,9 +1659,81 @@ mod tests {
         assert_eq!(j["summary"]["findings"], 1);
         assert_eq!(j["rows"][0]["verified"], false);
         assert_eq!(j["rows"][0]["not_taken"].as_u64(), Some(1));
-        run.check = Some(repair::Check::default());
+        run.files[0].check = Some(repair::Check::default());
         let j = repair_report(&run, &ui()).json();
         assert_eq!(j["summary"]["ok"], 1);
         assert_eq!(j["rows"][0]["verified"], true);
+    }
+
+    #[test]
+    fn a_batch_report_keeps_one_row_per_file() {
+        let run = Run {
+            kind: Kind::Preview,
+            files: vec![
+                FileRun {
+                    target: "/records/a.jsonl".into(),
+                    result: Ok(Outcome {
+                        records: 2,
+                        applied: applied(1),
+                        already: 1,
+                        ..Default::default()
+                    }),
+                    check: None,
+                    ledger: Some("/records/repair-batch.verilume-ledger.jsonl".into()),
+                },
+                FileRun {
+                    target: "/records/b.jsonl".into(),
+                    result: Err("no records file was read".into()),
+                    check: None,
+                    ledger: None,
+                },
+            ],
+            cancelled: true,
+        };
+        let j = repair_report(&run, &ui()).json();
+        assert_eq!(j["rows"].as_array().unwrap().len(), 2);
+        assert_eq!(j["rows"][0]["path"], "/records/a.jsonl");
+        assert_eq!(j["rows"][1]["path"], "/records/b.jsonl");
+        assert_eq!(j["rows"][1]["status"], "refused");
+        let notices = j["notices"].as_array().unwrap();
+        assert!(notices
+            .iter()
+            .any(|n| n.as_str().is_some_and(|s| s.contains("stopped before"))));
+    }
+
+    #[test]
+    fn a_batch_combines_counts_and_keeps_file_names_on_checks() {
+        let files = vec![
+            FileRun {
+                target: "/records/a.jsonl".into(),
+                result: Ok(Outcome {
+                    records: 2,
+                    applied: applied(1),
+                    ..Default::default()
+                }),
+                check: Some(repair::Check {
+                    wrong: vec!["{\"id\":2}".into()],
+                    ..Default::default()
+                }),
+                ledger: None,
+            },
+            FileRun {
+                target: "/records/b.jsonl".into(),
+                result: Ok(Outcome {
+                    records: 4,
+                    applied: applied(2),
+                    ..Default::default()
+                }),
+                check: Some(repair::Check::default()),
+                ledger: None,
+            },
+        ];
+        let sum = combined_preview(&files).unwrap();
+        assert_eq!(sum.records, 6);
+        assert_eq!(sum.applied.len(), 3);
+        let check = combined_check(&files).unwrap();
+        assert_eq!(check.wrong, vec!["a.jsonl: {\"id\":2}".to_string()]);
+        assert!(combined_preview(&files[..1]).is_some());
+        assert!(combined_check(&files[1..]).unwrap().is_ok());
     }
 }

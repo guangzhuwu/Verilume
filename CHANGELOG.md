@@ -72,6 +72,14 @@ Current release notes and downloads live in
   what repeats, without walking a folder or asking the hidden and name filters twice; a chosen file
   that went missing is named rather than counted as read, and a late answer for a scope already
   replaced is dropped. Nothing is written, and the existing folder scope remains one button away.
+- **A batch repair planned from the workspace choice**: **Repair selection** in the Workspace window
+  builds a plan for the chosen rows and hands exactly those files to Repair records only when
+  **Apply** is pressed. The window keeps one patch list, one set of rules and one preview per file,
+  names every file's changes, refusals and failures beside the totals, and writes nothing until its
+  own **Repair**. A batch run records one shared ledger beside the first file so **Undo this
+  repair** and **Put the rounds back** touch only the files it changed; a run stopped partway keeps
+  the undo record of the files it already wrote, and a choice holding an unsaved tab is refused
+  first.
 - **A workspace list narrowed without losing the choice**: the Workspace window now prints the total
   bytes, the extension breakdown and when the manifest was written above its rows, and filters the
   list by path or name, extension, minimum and maximum bytes, and status word. Range selection

@@ -15295,6 +15295,128 @@ r-2
                 }
             }),
         );
+        s(
+            "workspace plan: the repair plan opens Repair records on the chosen files and \
+             writes none",
+            Box::new(|app, c| {
+                use crate::app::folder_tree::How;
+                use crate::app::repair_window::RepairUi;
+                use crate::app::workspace_plan::Action;
+                const TEXT: &str = "{\"id\":1,\"q\":\"old\"}\n";
+                let root = c.file("wsrepair");
+                let index = c.file("wsrepair-index.jsonl");
+                let late = c.waited() > Duration::from_secs(30);
+                let read = |n: &str| std::fs::read_to_string(root.join(n)).unwrap_or_default();
+                let pristine = || {
+                    read("a.jsonl") == TEXT && read("b.jsonl") == TEXT && read("c.jsonl") == TEXT
+                };
+                let quit = |app: &mut crate::app::VerilumeApp| {
+                    app.repair = RepairUi::default();
+                    app.ws_win.plan = None;
+                    app.ws_win.open = false;
+                    app.ws_win.rows.clear();
+                    app.ws_win.loaded = false;
+                    app.forget_workspace_list();
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(root.join("a.jsonl"), TEXT)?;
+                            std::fs::write(root.join("b.jsonl"), TEXT)?;
+                            std::fs::write(root.join("c.jsonl"), TEXT)?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = verilume::jobs::CancelToken::new();
+                        let opts = verilume::workspace::IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if verilume::workspace::write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not build the manifest".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        let want = ["a.jsonl", "b.jsonl"];
+                        let found: Vec<usize> = want
+                            .iter()
+                            .filter_map(|n| app.ws_win.rows.iter().position(|r| r.path == *n))
+                            .collect();
+                        if found.len() != want.len() {
+                            quit(app);
+                            return Step::Fail(format!("the list lacks {want:?}: {found:?}"));
+                        }
+                        for (n, i) in found.iter().enumerate() {
+                            app.choose_workspace_row(*i, if n == 0 { How::One } else { How::Add });
+                        }
+                        app.plan_workspace_repair();
+                        let shape = app
+                            .ws_win
+                            .plan
+                            .as_ref()
+                            .map(|p| (p.action == Action::Repair, p.paths.len(), p.left_out));
+                        if shape != Some((true, 2, 0)) || app.repair.open || !pristine() {
+                            let opened = app.repair.open;
+                            let written = !pristine();
+                            quit(app);
+                            return Step::Fail(format!(
+                                "plan {shape:?}, repair open {opened}, written {written}"
+                            ));
+                        }
+                        app.apply_workspace_plan();
+                        let targets = [root.join("a.jsonl"), root.join("b.jsonl")];
+                        let handed = app.repair.open
+                            && app.repair.target == targets[0]
+                            && app.repair.others == vec![targets[1].clone()]
+                            && app.repair.ledger == root.join("repair-batch.verilume-ledger.jsonl")
+                            && app.repair.patches.is_empty()
+                            && app.repair.preview.is_none()
+                            && app.repair.landed.is_none()
+                            && app.ws_win.plan.is_none();
+                        if !handed || !pristine() {
+                            let written = !pristine();
+                            quit(app);
+                            return Step::Fail(format!(
+                                "handover open {}, written {written}",
+                                app.repair.open
+                            ));
+                        }
+                        quit(app);
+                        Step::Next
+                    }
+                    _ if late => {
+                        quit(app);
+                        Step::Fail("the repair plan step did not finish".into())
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
         // The summary and filters sit above the same row buffer the plans read. A filter narrows
         // what the list draws without changing `sel`, so a hidden chosen row stays in a plan.
         s(

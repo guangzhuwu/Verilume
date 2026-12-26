@@ -787,7 +787,10 @@ keyboard shortcuts.
   from it. **Find duplicates in selection** plans the same way and, on **Apply**, hands the chosen
   files to Find duplicate files as its whole scope: no folder is walked, the hidden and name filters
   are not asked twice, and the comparison reads only the chosen bytes and shows what repeats without
-  writing any of them.
+  writing any of them. **Repair selection** plans the same way and, on **Apply**, opens Repair
+  records with the chosen files already chosen: one patch list and one set of rules are previewed
+  file by file, one repair run counts every file before it writes, and one shared ledger beside the
+  first file undoes or replays the files the run changed.
   **Discard** keeps the choice. Above the rows the window prints the total bytes, the extension
   breakdown and when the manifest was written, and a filter row narrows the list by path or name,
   extension, minimum and maximum bytes and status word; **Clear filter** brings the whole list back.
@@ -809,8 +812,8 @@ keyboard shortcuts.
   the window's audit, show them above the rows, and carry `schema` and `shape` in the exported
   JSON and Markdown. **Status:** this is the
   shipped CLI MVP of Workspace / Corpus mode plus the GUI browse, refresh, second-manifest diff,
-  row-open and planned batch actions, which reach opening, searching, replacing and duplicate
-  comparison, and the audit of a whole manifest or of a chosen set of rows.
+  row-open and planned batch actions, which reach opening, searching, replacing, repairing records
+  and duplicate comparison, and the audit of a whole manifest or of a chosen set of rows.
 - **Lines only in this file…** (Search): the lines of one open file that occur nowhere in another,
   whatever their order, listed below the text with jumps, Save lines… and Copy lines; ignore
   timestamps and mask ids to compare two runs of a job. Works on files of any size (the other
@@ -1882,9 +1885,10 @@ A row that names two classes has one half fixed in code and the other half warne
   range and status without dropping hidden chosen rows, and restores its state with the session.
   The audit runs
   in the window too, over the whole manifest or the chosen rows, and holds 50,000 rows, so a bigger
-  folder is counted and named in the header rather than listed in full; a plan that writes files is
-  not yet implemented. **Use repair ledgers…** and **Clear** in the workspace window choose the
-  repair ledgers an audit checks, show the chosen ledgers above the rows, and carry them in the
+  folder is counted and named in the header rather than listed in full; a plan that writes files
+  does so only through the window that owns the rule, its count and its undo. **Use repair
+  ledgers…** and **Clear** in the workspace window choose the repair ledgers an audit checks, show
+  the chosen ledgers above the rows, and carry them in the
   exported reports, so drift, a lost record and an undone file are read beside format findings
   without touching any file. **JSON schema findings** and **Use shape reference…** with **Clear**
   add the same opt-in JSON schema drift and shape comparison to the window's audit and carry them

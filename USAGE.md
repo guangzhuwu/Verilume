@@ -1069,6 +1069,14 @@ they found, which is the run no patch list can be: a field a round took out of a
 the patches too. It reads the file the ledger box names, so an undo is not where the road ends, and a
 ledger a campaign left behind is enough to put an open document back.
 
+The same window also takes a workspace choice. **Repair selection** in the Workspace window builds a
+plan, and **Apply** opens Repair records with the chosen files already chosen, without writing or
+picking patches. One patch list and one set of rules are previewed and written file by file, with
+per-file counts, refusals and failures listed beside the totals; a multi-file run uses one shared
+ledger beside the first file so **Undo this repair** and **Put the rounds back** reach only the
+files the run changed. A selection holding a file with unsaved edits in a tab is refused until the
+tab is saved, and a batch cancelled partway keeps the undo record of the files it already wrote.
+
 File → Audit & Repair → Reconcile a campaign against its ledgers… asks the campaign, rather than one file, what its
 files say now: its ledgers are picked together, their rounds fold into one answer per records file, and
 each file is answered as holding what its rounds left, saying otherwise, not being readable, or not

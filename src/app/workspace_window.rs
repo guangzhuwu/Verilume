@@ -550,6 +550,7 @@ impl VerilumeApp {
         let mut plan = false;
         let mut seek = false;
         let mut write = false;
+        let mut repair_sel = false;
         let mut rename = false;
         let mut dupes_sel = false;
         let mut audit_sel = false;
@@ -665,6 +666,19 @@ impl VerilumeApp {
                         .clicked()
                     {
                         write = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            idle && !self.ws_win.sel.is_empty(),
+                            egui::Button::new(tr("Repair selection")),
+                        )
+                        .on_hover_text(tr(
+                            "Show which files a repair would reach, then add the patches in Repair \
+                             records.",
+                        ))
+                        .clicked()
+                    {
+                        repair_sel = true;
                     }
                     if ui
                         .add_enabled(
@@ -970,6 +984,9 @@ impl VerilumeApp {
         }
         if write {
             self.plan_workspace_replace();
+        }
+        if repair_sel {
+            self.plan_workspace_repair();
         }
         if rename {
             self.plan_workspace_rename();
