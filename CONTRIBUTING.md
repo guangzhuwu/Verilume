@@ -420,11 +420,13 @@ python scripts/make-demo.py
 
 ## Releasing
 
-1. Bump the version in `Cargo.toml`, `installer/verilume.iss` and `scripts/build-site.py`, add
+1. Run `python3 scripts/check_public_materials.py` and read the public docs once; the scan's rules
+   live in the script and `--self-test` proves they still catch planted lines.
+2. Bump the version in `Cargo.toml`, `installer/verilume.iss` and `scripts/build-site.py`, add
    the release to [CHANGELOG.md](CHANGELOG.md), run `python scripts/build-site.py --no-images`
    and commit.
-2. Push a tag: `git tag -a v0.1.2 -m "Verilume 0.1.2"` and `git push origin v0.1.2`.
-3. CI builds every platform and publishes a GitHub release with version-free asset names
+3. Push a tag: `git tag -a v0.1.2 -m "Verilume 0.1.2"` and `git push origin v0.1.2`.
+4. CI builds every platform and publishes a GitHub release with version-free asset names
    (so `releases/latest/download/<file>` links keep working, and the in-app updater finds
    `verilume-setup-windows-x64.exe`, `verilume-windows-x64.zip` and the `.tar.gz` files by these
    names). Write the changes under a `## What's new in 0.1.2` heading in the release notes: the

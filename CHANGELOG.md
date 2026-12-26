@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **A gate on the public materials**: `scripts/check_public_materials.py` scans README.md,
+  README.zh.md, FEATURES.md, USAGE.md, CHANGELOG.md, FORMATS.md, CONTRIBUTING.md, SECURITY.md,
+  BENCHMARKS.md, PLAN.md, prompt.md, the site builders and pages under `docs/`, and the GitHub
+  issue and pull-request templates for wording that belongs to private plans or a separate
+  edition. A hit prints `file:line:column`, the rule and a snippet and exits non-zero;
+  `--self-test` plants one line for every rule and checks that clean text naming other products
+  and operating systems passes. The `public-materials` CI job and the release checklist run it
+  before a tag.
 - **Read-only boundaries and limits named where they are met**: the READ-ONLY field in the status
   bar now says why a tab is held read-only — a Parquet / Arrow row copy, an unpacked or downloaded
   temporary copy, a remote file, a read-only file on disk, a merged log or a copy still being
