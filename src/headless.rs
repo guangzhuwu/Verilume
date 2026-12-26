@@ -472,8 +472,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         members or array elements and bare word values (identifiers, including
         hyphens and dots) inside objects and arrays when the rest of the line is
         plain JSON, Python's True, False and None,
-        JavaScript's undefined (written as null), NaN, Infinity, -Infinity and
-        +Infinity (written as null), single-quoted strings, smart-quoted strings,
+        JavaScript's undefined (written as null), NaN, Infinity, -Infinity,
+        +Infinity, nan, inf, -inf and +inf (written as null), single-quoted strings,
+        smart-quoted strings,
         unescaped double quotes inside double-quoted strings and objects whose
         bare keys are identifiers, raw control characters inside strings, \\' and
         \\xHH escapes, unknown or incomplete escapes that keep their backslash as a

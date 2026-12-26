@@ -175,8 +175,9 @@ trailing comma before a closing bracket, a missing comma between object members 
 bare word values (identifiers, including hyphens and dots) inside objects and arrays (both
 repaired only when the rest of the line is plain JSON, so ambiguous or dirtier lines are left
 alone), Python's `True`, `False` and `None`, JavaScript's
-`undefined` (written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity` (written as
-`null`), single-quoted strings, smart-quoted strings (`“…”` and `‘…’`, written with ASCII
+`undefined` (written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity`, lowercase
+`nan`, `inf`, `-inf` and `+inf` (written as `null`), single-quoted strings, smart-quoted strings
+(`“…”` and `‘…’`, written with ASCII
 double quotes), unescaped double quotes inside double-quoted strings, objects whose bare keys are
 identifiers, raw control
 characters inside strings, `\'` and `\xHH` escapes, and unknown or incomplete escapes (`\q`, a

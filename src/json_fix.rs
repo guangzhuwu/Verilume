@@ -2,7 +2,8 @@
 //! trailing commas, missing commas between object members or array elements and bare word values
 //! (identifiers, including hyphens and dots) inside objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
-//! numbers (`NaN`, `Infinity`, `-Infinity`), single-quoted, smart-quoted, unescaped double quotes
+//! numbers (`NaN`, `Infinity`, `-Infinity`, `nan`, `inf`, `-inf`, `+inf`), single-quoted,
+//! smart-quoted, unescaped double quotes
 //! inside double-quoted strings, and objects whose bare keys are identifiers, raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
 //! their backslash as a literal, and a byte order mark at the start of a line. A line that is
@@ -1004,6 +1005,15 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.non_finite += 1;
                 i += 9;
             }
+            b'-' | b'+'
+                if (line[i + 1..].starts_with(b"inf") || line[i + 1..].starts_with(b"nan"))
+                    && boundary_before(line, i)
+                    && boundary_after(line, i + 4) =>
+            {
+                out.extend_from_slice(b"null");
+                counts.non_finite += 1;
+                i += 4;
+            }
             _ if line[i..].starts_with(b"Infinity")
                 && boundary_before(line, i)
                 && boundary_after(line, i + 8) =>
@@ -1013,6 +1023,22 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 i += 8;
             }
             _ if line[i..].starts_with(b"NaN")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 3) =>
+            {
+                out.extend_from_slice(b"null");
+                counts.non_finite += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with(b"inf")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 3) =>
+            {
+                out.extend_from_slice(b"null");
+                counts.non_finite += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with(b"nan")
                 && boundary_before(line, i)
                 && boundary_after(line, i + 3) =>
             {
@@ -1386,6 +1412,42 @@ mod tests {
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 2));
         assert_eq!(r2.fixes.missing_comma, 0);
+    }
+
+    #[test]
+    fn lowercase_python_non_finite_words_become_null() {
+        let input = concat!(
+            "{\"x\": nan, \"y\": inf, \"z\": -inf}\n",
+            "{\"a\": +inf, \"b\": info}\n",
+            "{\"n\": NaN, \"i\": Infinity}\n",
+            "{\"ok\": 1}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"x\": null, \"y\": null, \"z\": null}\n",
+                "{\"a\": null, \"b\": \"info\"}\n",
+                "{\"n\": null, \"i\": null}\n",
+                "{\"ok\": 1}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 1, 3, 0));
+        assert_eq!(r.fixes.non_finite, 6);
+        assert_eq!(r.fixes.unquoted_value, 1);
+        assert!(
+            r.fixes.detail().contains("non-finite 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert!(
+            r.fixes.detail().contains("unquoted value 1"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
     }
 
     #[test]

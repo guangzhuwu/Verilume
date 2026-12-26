@@ -1105,8 +1105,9 @@ keyboard shortcuts.
   console. **Save fixed copy…** writes a JSON Lines document with its usual syntax dirt repaired
   line by line: comments, trailing commas, missing commas between members or elements and bare
   identifier values (including hyphens and dots) inside objects or arrays when the rest of the
-  line is plain JSON, Python `True`/`False`/`None`, JavaScript `undefined`, `NaN` and
-  infinities, single-quoted strings, smart-quoted strings (`“…”` / `‘…’`), unescaped double
+  line is plain JSON, Python `True`/`False`/`None`, JavaScript `undefined`, `NaN`, lowercase
+  `nan`/`inf` and infinities, single-quoted strings, smart-quoted strings (`“…”` / `‘…’`),
+  unescaped double
   quotes inside double-quoted strings, objects whose bare
   keys are identifiers, raw control
   characters, `\'` and `\xHH` escapes, unknown escapes keeping their backslash, and per-line

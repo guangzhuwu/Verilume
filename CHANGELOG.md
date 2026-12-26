@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Lowercase Python non-finite words in JSON Lines become null**: `verilume-cli jsonl-fix`
+  and **Save fixed copy…** now map lowercase `nan`, `inf`, `-inf` and `+inf` to `null` like
+  `NaN` and `Infinity`, using word boundaries so names such as `info` are still bare words and
+  quote as `"info"` when the rest of the line is plain JSON. The repair is counted as
+  `non_finite` / `non-finite N`, and USAGE.md, FEATURES.md, the module doc and the embedded help
+  describe the rule. Red: the new unit test failed with lowercase words left unchanged.
+  Reverse mutation: disabling the lowercase `inf` branch turned `inf` into the string `"inf"`
+  and failed the unit test; restored and green. Green: full gates pass: lib 1250, bins 368,
+  self-test 494 passed and 49 skipped.
 - **Hyphens and dots allowed in bare JSON Lines values**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now quote bare word values that contain hyphens or dots inside objects
   and arrays (`{"model": gpt-4o}` becomes `{"model": "gpt-4o"}`,
