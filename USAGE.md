@@ -115,6 +115,8 @@ verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] 
                                                                 near-duplicate or shared
                                                                 evaluation records
 verilume-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
+verilume-cli schema -r DIR [--names PAT] [--except PAT] [--top N] [-o OUT]
+                                                                a folder's records checked file by file, with totals
 verilume-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
 verilume-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--merge-patch] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
                                                                 JSON Lines records corrected by key, the other bytes untouched
@@ -396,7 +398,11 @@ more than one kind of value, and the fields of one record whose names read as ea
 `explaintion` beside `explanation`, which is the shape a hand-written patch takes before it is applied.
 Array items are never called missing for an empty array, and a field under a field some records lack is
 named once, with its parent. `--top N` lists N of each kind (10); `--json` gives one record per file,
-and `stats --fields` writes the whole census as CSV without judging it.
+and `stats --fields` writes the whole census as CSV without judging it. Several files, or every file
+`-r DIR` reaches (`--names`/`--except`), are audited in one run: Verilume's work files are skipped,
+a file that cannot be read is named on stderr while the rest continue, and closing counts on stderr
+say how many files were clean, had findings, were skipped or failed, with the total findings listed.
+The exit code is 2 when any file failed, 1 when any file has a finding and 0 otherwise.
 `shapediff BEFORE AFTER` compares two corpora of records rather than two documents, which is the
 check a repaired file passes after a round: the fields the second file no longer has, the fields it
 grew, the fields whose kinds changed, and the field every record used to hold that only some of them

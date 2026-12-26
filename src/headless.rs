@@ -479,14 +479,18 @@ COMMAND --help (or -h) prints only that command's part of this help;
         and --keep-train refuse to write over EVAL, TRAIN or the report, and
         cannot be used together. Exit code 1 when any pair is found, and 2 when
         no record held text.
-  schema FILE... [--top N] [-o OUT]
+  schema FILE... [-r DIR [--names PAT] [--except PAT]] [--top N] [-o OUT]
         What the records of a JSON Lines file, or of a JSON array, disagree
         about their shape being: the fields not every record has, the fields
         that hold more than one kind of value, and the fields of one record
         whose names read as each other misspelled — which is what a campaign
         looks at before it writes patches, and after a run that refused to add
         a field. --top N is how many of each are listed (10). Exit code 1 when
-        any file has a finding, and 2 for a file with no JSON records.
+        any file has a finding, and 2 for a file with no JSON records. Several
+        files, or every file -r DIR reaches (limited by --names, cleared by
+        --except), are audited in one run: work files are skipped, a file that
+        cannot be read is named while the rest continue, and closing counts on
+        stderr give files and findings; exit code 2 means a file failed.
         `stats --fields` writes the same census as CSV, every field and its
         counts, without judging it.
   shapediff BEFORE AFTER [--top N] [-o OUT]
@@ -9428,10 +9432,99 @@ fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> 
 /// has, the ones that hold more than one kind of value, and the names that read as each other
 /// misspelled. It is the question a campaign asks before it writes patches, and the one it asks
 /// afterwards to see that its own field names did not grow.
-fn cmd_schema(args: &[String], out: &mut dyn Write) -> Res<i32> {
-    let a = Args::parse(args, &[], &["-o", "--output", "--top"])?;
-    if a.rest.is_empty() {
-        return fail("needs FILE");
+/// Reads one file's records and writes its shape census to `out`. Returns how many findings it has.
+fn schema_one<W: Write + ?Sized>(path: &Path, top: usize, many: bool, out: &mut W) -> Res<usize> {
+    let here = display_path(path);
+    let run = (|| -> Res<usize> {
+        let (buf, _) = open(path)?;
+        let f = crate::json_fields::field_stats(&buf, &CancelToken::new(), None)
+            .map_err(Fail)?
+            .unwrap_or_default();
+        if f.records == 0 {
+            return fail(format!("{here}: no JSON records"));
+        }
+        let d = f.drift();
+        if json() {
+            let rec = crate::json_findings::schema_record(path, &f, &d, top);
+            writeln!(out, "{rec}")?;
+            return Ok(d.findings());
+        }
+        let list = |w: &mut W, what: &str, items: &[String]| -> Res<()> {
+            let shown: Vec<&str> = items.iter().map(String::as_str).take(top).collect();
+            let more = items.len() - shown.len();
+            write!(w, "  {what}: {}", shown.join(", "))?;
+            if more > 0 {
+                write!(w, " (+{more} more)")?;
+            }
+            writeln!(w)?;
+            Ok(())
+        };
+        if many {
+            writeln!(out, "file: {here}")?;
+        }
+        writeln!(out, "records: {}", f.records)?;
+        if f.skipped > 0 {
+            writeln!(out, "lines that were not records: {}", f.skipped)?;
+        }
+        writeln!(out, "fields: {}", f.stats.len())?;
+        if f.capped {
+            writeln!(
+                out,
+                "fields: more than {} were counted",
+                crate::json_fields::PATHS_MAX
+            )?;
+        }
+        if !d.missing.is_empty() {
+            let items: Vec<String> = d
+                .missing
+                .iter()
+                .map(|(p, seen)| format!("{p} ({seen} of {})", f.records))
+                .collect();
+            list(out, "not in every record", &items)?;
+        }
+        if !d.mixed.is_empty() {
+            let items: Vec<String> = d.mixed.iter().map(|(p, t)| format!("{p} ({t})")).collect();
+            list(out, "more than one kind of value", &items)?;
+        }
+        if !d.clashes.is_empty() {
+            let items: Vec<String> = d
+                .clashes
+                .iter()
+                .map(|(a, b, e)| format!("{a}, {b} ({e} edits)"))
+                .collect();
+            list(out, "names that read as each other misspelled", &items)?;
+        }
+        Ok(d.findings())
+    })();
+    run.map_err(|Fail(m)| {
+        let named = format!("{here}: ");
+        if m.starts_with(&named) {
+            Fail(m)
+        } else {
+            Fail(format!("{here}: {m}"))
+        }
+    })
+}
+
+fn cmd_schema(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &[],
+        &[
+            "-o",
+            "--output",
+            "--top",
+            "-r",
+            "--recursive",
+            "--names",
+            "--except",
+        ],
+    )?;
+    let recursive = a.opt(&["-r", "--recursive"]);
+    let names = a.opt(&["--names"]);
+    let except = a.opt(&["--except"]);
+    if (names.is_some() || except.is_some()) && recursive.is_none() {
+        return fail("--names and --except go with -r DIR");
     }
     let top = match a.opt(&["--top"]) {
         Some(n) => n
@@ -9439,76 +9532,53 @@ fn cmd_schema(args: &[String], out: &mut dyn Write) -> Res<i32> {
             .map_err(|_| Fail(format!("not a count: {n}")))?,
         None => 10,
     };
-    let many = a.rest.len() > 1;
-    let as_json = json();
-    let mut found = 0usize;
-    let list = |w: &mut dyn WriteSeek, what: &str, items: &[String]| -> Res<()> {
-        let shown: Vec<&str> = items.iter().map(String::as_str).take(top).collect();
-        let more = items.len() - shown.len();
-        write!(w, "  {what}: {}", shown.join(", "))?;
-        if more > 0 {
-            write!(w, " (+{more} more)")?;
-        }
-        writeln!(w)?;
-        Ok(())
-    };
+    let files = file_list(&a.rest, recursive, names, except, err)?;
+    if files.is_empty() {
+        return fail(match recursive {
+            Some(d) => format!("{d} holds no file to check"),
+            None => "needs FILE".into(),
+        });
+    }
+    let batch = recursive.is_some() || files.len() > 1;
+    let (mut found, mut clean, mut dirty, mut skipped, mut failed) = (0usize, 0u64, 0, 0, 0);
     with_output(a.opt(&["-o", "--output"]), out, |w| {
-        for file in &a.rest {
-            let path = Path::new(file);
-            let (buf, _) = open(path)?;
-            let f = crate::json_fields::field_stats(&buf, &CancelToken::new(), None)
-                .map_err(Fail)?
-                .unwrap_or_default();
-            if f.records == 0 {
-                return fail(format!("{}: no JSON records", display_path(path)));
-            }
-            let d = f.drift();
-            found += d.findings();
-            if as_json {
-                let rec = crate::json_findings::schema_record(path, &f, &d, top);
-                writeln!(w, "{rec}")?;
+        for path in &files {
+            if batch && crate::replace_files::ours(path) {
+                skipped += 1;
                 continue;
             }
-            if many {
-                writeln!(w, "file: {}", display_path(path))?;
+            match schema_one(path, top, batch, w) {
+                Ok(0) => clean += 1,
+                Ok(n) => {
+                    dirty += 1;
+                    found += n;
+                }
+                Err(Fail(m)) => {
+                    if !batch {
+                        return Err(Fail(m));
+                    }
+                    failed += 1;
+                    writeln!(err, "{m}")?;
+                }
             }
-            writeln!(w, "records: {}", f.records)?;
-            if f.skipped > 0 {
-                writeln!(w, "lines that were not records: {}", f.skipped)?;
-            }
-            writeln!(w, "fields: {}", f.stats.len())?;
-            if f.capped {
-                writeln!(
-                    w,
-                    "fields: more than {} were counted",
-                    crate::json_fields::PATHS_MAX
-                )?;
-            }
-            if !d.missing.is_empty() {
-                let items: Vec<String> = d
-                    .missing
-                    .iter()
-                    .map(|(p, seen)| format!("{p} ({seen} of {})", f.records))
-                    .collect();
-                list(w, "not in every record", &items)?;
-            }
-            if !d.mixed.is_empty() {
-                let items: Vec<String> =
-                    d.mixed.iter().map(|(p, t)| format!("{p} ({t})")).collect();
-                list(w, "more than one kind of value", &items)?;
-            }
-            if !d.clashes.is_empty() {
-                let items: Vec<String> = d
-                    .clashes
-                    .iter()
-                    .map(|(a, b, e)| format!("{a}, {b} ({e} edits)"))
-                    .collect();
-                list(w, "names that read as each other misspelled", &items)?;
-            }
+        }
+        if batch {
+            writeln!(
+                err,
+                "files: {} (clean {clean}, findings {dirty}, skipped {skipped}, failed {failed})",
+                files.len()
+            )?;
+            writeln!(err, "findings: {found}")?;
         }
         Ok(())
     })?;
-    Ok(if found == 0 { 0 } else { 1 })
+    Ok(if failed > 0 {
+        2
+    } else if found > 0 {
+        1
+    } else {
+        0
+    })
 }
 
 /// How the shape of one JSON file differs from the shape of another: the fields the second one no
@@ -10767,7 +10837,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "validate" => cmd_validate(rest, out, err),
         "jsonl-fix" => cmd_jsonl_fix(rest, out, err),
         "eval-check" => cmd_eval_check(rest, out, err),
-        "schema" => cmd_schema(rest, out),
+        "schema" => cmd_schema(rest, out, err),
         "shapediff" => cmd_shapediff(rest, out),
         "repair" => cmd_repair(rest, out, err),
         "ledger" => cmd_ledger(rest, out, err),
@@ -15590,6 +15660,129 @@ mod tests {
         );
         assert_eq!(run_args(&["schema"]).0, 2);
         assert_eq!(run_args(&["schema", &rec, "--top", "x"]).0, 2);
+    }
+
+    #[test]
+    fn schema_batch_audits_a_folder_and_reports_totals() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("corpus");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let a = file(
+            &d,
+            "corpus/a.jsonl",
+            b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"r\":\"b\"}\n",
+        );
+        let clean = file(
+            &d,
+            "corpus/sub/clean.jsonl",
+            b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n",
+        );
+        let skip = file(&d, "corpus/skip.jsonl", b"{\"s\":}\n{\"t\":}\n");
+        let temp = file(&d, "corpus/a.jsonl.verilume.tmp", b"{\"x\":1}\n{\"y\":2}\n");
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "schema",
+            "-r",
+            &dir_s,
+            "--names",
+            "*",
+            "--except",
+            "skip.jsonl",
+        ]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(
+            out,
+            format!(
+                concat!(
+                    "file: {}\nrecords: 2\nfields: 3\n",
+                    "  not in every record: q (1 of 2), r (1 of 2)\n",
+                    "file: {}\nrecords: 2\nfields: 2\n",
+                ),
+                display_path(Path::new(&a)),
+                display_path(Path::new(&clean)),
+            ),
+            "{err}"
+        );
+        assert_eq!(
+            err,
+            "files: 3 (clean 1, findings 1, skipped 1, failed 0)\nfindings: 2\n"
+        );
+        let (code, out, err) = run_args(&[
+            "schema",
+            "-r",
+            &dir_s,
+            "--names",
+            "*",
+            "--except",
+            "skip.jsonl",
+            "--json",
+        ]);
+        assert_eq!(code, 1, "{err}");
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(lines[0]).unwrap()["file"],
+            serde_json::json!(display_path(Path::new(&a)))
+        );
+        assert_eq!(
+            err,
+            "files: 3 (clean 1, findings 1, skipped 1, failed 0)\nfindings: 2\n"
+        );
+        assert_eq!(std::fs::read(&skip).unwrap(), b"{\"s\":}\n{\"t\":}\n");
+        assert_eq!(std::fs::read(&temp).unwrap(), b"{\"x\":1}\n{\"y\":2}\n");
+    }
+
+    #[test]
+    fn schema_batch_continues_past_failures_and_guards_options() {
+        let d = tempfile::tempdir().unwrap();
+        let clean = file(
+            &d,
+            "clean.jsonl",
+            b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"q\":\"b\"}\n",
+        );
+        let drift = file(
+            &d,
+            "drift.jsonl",
+            b"{\"id\":1,\"q\":\"a\"}\n{\"id\":2,\"r\":\"b\"}\n",
+        );
+        let log = file(&d, "app.log", b"2024-05-01 INFO start\n");
+        let (code, out, err) = run_args(&["schema", &clean, &log, &drift]);
+        assert_eq!(code, 2, "{err}");
+        assert!(
+            out.contains(&format!(
+                "file: {}\nrecords: 2\nfields: 2\n",
+                display_path(Path::new(&clean))
+            )),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!(
+                "file: {}\nrecords: 2\nfields: 3\n",
+                display_path(Path::new(&drift))
+            )),
+            "{out}"
+        );
+        assert!(
+            err.contains(&display_path(Path::new(&log))) && err.contains("no JSON records"),
+            "{err}"
+        );
+        assert!(
+            err.ends_with("files: 3 (clean 1, findings 1, skipped 0, failed 1)\nfindings: 2\n"),
+            "{err}"
+        );
+        for args in [
+            vec!["schema", &clean, "--names", "*.jsonl"],
+            vec!["schema", &clean, "--except", "x.jsonl"],
+        ] {
+            let (code, out, err) = run_args(&args);
+            assert_eq!((code, out.as_str()), (2, ""), "{args:?}: {err}");
+        }
+        let empty = d.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let empty_s = empty.to_string_lossy().into_owned();
+        let (code, _, err) = run_args(&["schema", "-r", &empty_s, "--names", "*.jsonl"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("holds no file"), "{err}");
     }
 
     /// The check a round passes: the field it lost and the one it invented are named with the records

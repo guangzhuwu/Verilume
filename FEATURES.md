@@ -1503,7 +1503,11 @@ keyboard shortcuts.
   hand-written patch leaves behind, and naming the pair is what makes the next round correct. The
   items of an array are not missing when the array is empty, and a field under a field some records
   lack is named once, with its parent. Exit code 1 when anything is named, `--json` for one record
-  per file, and `--top N` for how many of each kind.
+  per file, and `--top N` for how many of each kind. Several files, or every file
+  `-r DIR [--names PAT] [--except PAT]` reaches, are audited in one run: Verilume work files are
+  skipped, a file that cannot be read is named while the rest continue, and closing counts on
+  stderr say how many files were clean, had findings, were skipped or failed, with the total
+  findings listed; exit code 2 means a file failed.
 - **`verilume-cli shapediff BEFORE AFTER`** compares two corpora of records instead of two
   documents, which is the check a repaired file passes after a round: the fields the second no
   longer has, the fields it grew, the fields whose kinds changed, and the field every record

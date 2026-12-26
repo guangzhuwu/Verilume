@@ -41,6 +41,12 @@ Current release notes and downloads live in
   clean, had problems, were skipped or failed, with the total problems listed. The exit code is
   0 when every file is clean, 1 when any file has a problem and 2 when a file failed; `--names`
   and `--except` go with `-r` and name the files to take and to leave out.
+- **A folder's shape audited file by file**: `verilume-cli schema -r DIR [--names PAT]
+  [--except PAT]` checks every file a folder reaches in one run, skipping Verilume's own work
+  files and naming a file that cannot be read while the rest continue. Closing counts on stderr
+  say how many files were clean, had findings, were skipped or failed, with the total findings
+  listed; the exit code is 2 when a file failed, 1 when any file has a finding and 0 otherwise.
+  `--names` and `--except` go with `-r` and name the files to take and to leave out.
 - **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL
   [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]` streams JSON Lines evaluation
   records through a MinHash and banded-LSH index, without holding the records in memory. Without
