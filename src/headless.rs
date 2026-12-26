@@ -468,8 +468,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
           [--quarantine-dir DIR]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         comments (// and # to the end of the line and /* ... */ on the same line), a
-        trailing comma before a closing bracket, repeated commas outside strings, a trailing
-        semicolon after the
+        trailing comma before a closing bracket, repeated commas outside strings, a run of
+        trailing semicolons after the
         line's JSON value, a missing comma between object
         members or array elements, a missing colon between an object key and
         its value, and bare word values (identifiers, including

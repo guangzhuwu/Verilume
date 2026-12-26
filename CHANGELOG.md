@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Runs of trailing semicolons in JSON Lines are removed**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now strip a run of trailing semicolons after a JSON value, so
+  `{"a": 1};;`, `{"a": 1}; ;` and `[1, 2];;;` become valid JSON while `{"a": 1}; {"b": 2}`
+  stays unrepaired; spaces around the semicolons are kept. The repair uses the same
+  `trailing_semicolon` / `trailing semicolon N` count, one per semicolon, and USAGE.md,
+  FEATURES.md, the module doc and the embedded help describe the rule. Red: the new unit
+  test failed with semicolon runs left unchanged. Reverse mutation: turning the loop back
+  into a single strip failed the unit test; restored and green. Green: full gates pass:
+  lib 1269, bins 368, self-test 494 passed and 49 skipped.
 - **Repeated commas in JSON Lines are dropped**: `verilume-cli jsonl-fix` and **Save fixed
   copy…** now collapse runs of commas outside strings, turning `{"a": 1,, "b": 2}` and
   `[1,, 2,,, 3]` into valid JSON, including full-width comma runs; a run before a closing

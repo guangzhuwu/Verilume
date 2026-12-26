@@ -1,7 +1,7 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `#` to the end
 //! of the line and `/* ... */`),
-//! trailing commas, repeated commas outside strings, trailing semicolons after a line's JSON
-//! value, missing commas between object
+//! trailing commas, repeated commas outside strings, runs of trailing semicolons after a line's
+//! JSON value, missing commas between object
 //! members or array elements and missing colons
 //! after object keys, bare word values
 //! (identifiers, including hyphens, dots, `@` and `+`) inside objects and arrays when the rest of
@@ -1171,15 +1171,12 @@ fn repair_plain_json(input: &[u8], out: &mut Vec<u8>) -> Option<PlainRepairs> {
     let ws_start = i;
     skip_json_ws(input, &mut i);
     out.extend_from_slice(&input[ws_start..i]);
-    if input.get(i) == Some(&b';') {
-        let mut end = i + 1;
-        skip_json_ws(input, &mut end);
-        if end != input.len() {
-            return None;
-        }
+    while input.get(i) == Some(&b';') {
+        i += 1;
         repairs.trailing_semicolons += 1;
-        out.extend_from_slice(&input[i + 1..end]);
-        i = end;
+        let ws_start = i;
+        skip_json_ws(input, &mut i);
+        out.extend_from_slice(&input[ws_start..i]);
     }
     if i != input.len() {
         return None;
@@ -2328,6 +2325,42 @@ mod tests {
     }
 
     #[test]
+    fn runs_of_trailing_semicolons_after_json_values_are_removed() {
+        let input = concat!(
+            "{\"a\": 1};;\n",
+            "{\"a\": 1}; ;  \n",
+            "[1, 2];;;\n",
+            "{\"a\": 1};\n",
+            "{\"a\": 1}; {\"b\": 2}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1}\n",
+                "{\"a\": 1}   \n",
+                "[1, 2]\n",
+                "{\"a\": 1}\n",
+                "{\"a\": 1}; {\"b\": 2}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 4, 1));
+        assert_eq!(r.fixes.trailing_semicolon, 8);
+        assert!(
+            r.fixes.detail().contains("trailing semicolon 8"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (5, 4, 0, 1)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
     fn trailing_semicolons_after_json_values_are_removed() {
         let input = concat!(
             "{\"a\": 1};\n",
@@ -2347,21 +2380,21 @@ mod tests {
                 "{\"b\": 2}\n",
                 "{\"a\": 1} \n",
                 "{\"a\": 1}; {\"b\": 2}\n",
-                "{\"a\": 1};;\n",
+                "{\"a\": 1}\n",
                 "{\"a\": 1}\n",
             )
         );
-        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 1, 4, 2));
-        assert_eq!(r.fixes.trailing_semicolon, 4);
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 1, 5, 1));
+        assert_eq!(r.fixes.trailing_semicolon, 6);
         assert_eq!(r.fixes.single_quote, 1);
         assert!(
-            r.fixes.detail().contains("trailing semicolon 4"),
+            r.fixes.detail().contains("trailing semicolon 6"),
             "{}",
             r.fixes.detail()
         );
         let (again, r2) = run(&out);
         assert_eq!(again, out);
-        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 2));
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
         assert_eq!(r2.fixes.trailing_semicolon, 0);
     }
 

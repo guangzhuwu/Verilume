@@ -1676,6 +1676,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &dup, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["duplicate_comma"], 1, "{out}");
+    let semi = put(d.path(), "semi.jsonl", "{\"a\": 1};;\n");
+    let (code, out, err) = run(&["jsonl-fix", &semi, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["trailing_semicolon"], 2, "{out}");
     let wrapped = put(d.path(), "wrapped.jsonl", "\"{\\\"a\\\":1}\"\n");
     let (code, out, err) = run(&["jsonl-fix", &wrapped, "--unwrap", "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
