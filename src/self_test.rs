@@ -15295,6 +15295,218 @@ r-2
                 }
             }),
         );
+        // The summary and filters sit above the same row buffer the plans read. A filter narrows
+        // what the list draws without changing `sel`, so a hidden chosen row stays in a plan.
+        s(
+            "workspace window: filters narrow rows, keep choices and restore with session",
+            Box::new(|app, c| {
+                use crate::app::folder_tree::How;
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+                let root = c.file("wsfilter");
+                let index = c.file("wsfilter-index.jsonl");
+                let late = c.waited() > Duration::from_secs(30);
+                let quit = |app: &mut VerilumeApp| {
+                    app.ws_win.open = false;
+                    app.ws_win.loaded = false;
+                    app.ws_win.busy = false;
+                    app.ws_win.task = None;
+                    app.ws_win.rows.clear();
+                    app.ws_win.counts = Default::default();
+                    app.ws_win.exts.clear();
+                    app.ws_win.indexed = None;
+                    app.ws_win.manifest.clear();
+                    app.ws_win.root = None;
+                    app.ws_win.note.clear();
+                    app.ws_win.error = None;
+                    app.ws_win.offer_index = false;
+                    app.ws_win.moved_only = false;
+                    app.ws_win.truncated = false;
+                    app.clear_workspace_filter();
+                    app.forget_workspace_list();
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(root.join("sub"))?;
+                            std::fs::write(root.join("alpha.jsonl"), "{\"a\":1}\n")?;
+                            std::fs::write(root.join("beta.jsonl"), "{\"b\":2}\n")?;
+                            std::fs::write(root.join("notes.txt"), "note\n")?;
+                            std::fs::write(root.join("sub").join("alpha.csv"), "id,name\n1,x\n")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        let after = (|| -> std::io::Result<()> {
+                            std::fs::write(root.join("beta.jsonl"), "{\"b\":99,\"long\":true}\n")?;
+                            std::fs::remove_file(root.join("notes.txt"))?;
+                            Ok(())
+                        })();
+                        if after.is_err() {
+                            quit(app);
+                            return Step::Fail("could not change the fixture".into());
+                        }
+                        app.ws_win.open = true;
+                        app.ws_win.loaded = false;
+                        app.ws_win.rows.clear();
+                        app.ws_win.counts = Default::default();
+                        app.ws_win.error = None;
+                        app.ws_win.offer_index = false;
+                        app.ws_win.busy = false;
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                Step::Wait
+                            };
+                        }
+                        if !app.ws_win.loaded {
+                            let said = app.ws_win.error.clone().unwrap_or_default();
+                            quit(app);
+                            return Step::Fail(format!("the reader stopped short: {said}"));
+                        }
+                        let find = |p: &str| app.ws_win.rows.iter().position(|r| r.path == p);
+                        let (Some(i_alpha), Some(i_beta), Some(i_csv)) = (
+                            find("alpha.jsonl"),
+                            find("beta.jsonl"),
+                            find("sub/alpha.csv"),
+                        ) else {
+                            quit(app);
+                            return Step::Fail("the list lacks an expected row".into());
+                        };
+                        let rows_len = app.ws_win.rows.len();
+                        let meta = |p: &str| {
+                            std::fs::metadata(root.join(p))
+                                .map(|m| m.len())
+                                .unwrap_or(0)
+                        };
+                        let want_bytes =
+                            meta("alpha.jsonl") + meta("beta.jsonl") + meta("sub/alpha.csv");
+                        let want_exts = vec![
+                            ("jsonl".to_string(), 2u64),
+                            ("csv".to_string(), 1),
+                            ("txt".to_string(), 1),
+                        ];
+                        let counts = app.ws_win.counts;
+                        let summary_ok = rows_len == 4
+                            && counts.total == 4
+                            && counts.same == 2
+                            && counts.changed == 1
+                            && counts.missing == 1
+                            && counts.unreadable == 0
+                            && counts.bytes == want_bytes
+                            && app.ws_win.exts == want_exts
+                            && app.ws_win.indexed.is_some();
+                        app.choose_workspace_row(i_alpha, How::One);
+                        app.choose_workspace_row(i_beta, How::Add);
+                        let before_note = app.workspace_selection_note();
+                        app.ws_win.filter_path = "ALPHA".into();
+                        let visible: Vec<String> = app
+                            .workspace_visible_rows()
+                            .iter()
+                            .map(|&i| app.ws_win.rows[i].path.clone())
+                            .collect();
+                        let path_ok = visible == ["alpha.jsonl", "sub/alpha.csv"]
+                            && app.workspace_hidden_selection_count() == 1
+                            && app.workspace_selection_paths().len() == 2
+                            && app.workspace_selection_note() != before_note;
+                        app.ws_win.filter_path = "beta".into();
+                        app.ws_win.filter_ext = ".JSONL".into();
+                        app.ws_win.filter_status = "changed".into();
+                        app.ws_win.filter_min = meta("beta.jsonl").to_string();
+                        app.ws_win.filter_max = meta("beta.jsonl").to_string();
+                        let combo: Vec<String> = app
+                            .workspace_visible_rows()
+                            .iter()
+                            .map(|&i| app.ws_win.rows[i].path.clone())
+                            .collect();
+                        let combo_ok = combo == ["beta.jsonl"] && !app.workspace_filter_bad_size();
+                        app.ws_win.filter_min = "many".into();
+                        let bad_ok = app.workspace_filter_bad_size()
+                            && app.workspace_visible_rows().is_empty();
+                        app.clear_workspace_filter();
+                        let clear_ok = !app.workspace_filter_active()
+                            && app.workspace_visible_rows().len() == rows_len;
+                        app.choose_workspace_row(i_alpha, How::One);
+                        app.ws_win.filter_path = "alpha".into();
+                        app.choose_workspace_row(i_csv, How::Range);
+                        let range_ok = app.ws_win.sel == vec![i_alpha, i_csv];
+                        app.ws_win.filter_path = "sub".into();
+                        app.ws_win.filter_ext = "csv".into();
+                        app.ws_win.filter_min = "1".into();
+                        app.ws_win.filter_max = "99".into();
+                        app.ws_win.filter_status = "same".into();
+                        let st = app.test_state_round_trip();
+                        let saved_ok = st.ws_open == Some(true)
+                            && st.ws_manifest == app.ws_win.manifest
+                            && st.ws_filter_path == "sub"
+                            && st.ws_filter_ext == "csv"
+                            && st.ws_filter_min == "1"
+                            && st.ws_filter_max == "99"
+                            && st.ws_filter_status == "same";
+                        app.ws_win.open = false;
+                        app.ws_win.manifest.clear();
+                        app.clear_workspace_filter();
+                        app.restore_workspace_window(&st);
+                        let restored_ok = app.ws_win.open
+                            && app.ws_win.manifest == st.ws_manifest
+                            && app.ws_win.filter_path == "sub"
+                            && app.ws_win.filter_ext == "csv"
+                            && app.ws_win.filter_min == "1"
+                            && app.ws_win.filter_max == "99"
+                            && app.ws_win.filter_status == "same";
+                        let ok = summary_ok
+                            && path_ok
+                            && combo_ok
+                            && bad_ok
+                            && clear_ok
+                            && range_ok
+                            && saved_ok
+                            && restored_ok;
+                        if !ok {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "summary {summary_ok}, path {path_ok}, combo {combo_ok}, \
+                                 bad {bad_ok}, clear {clear_ok}, range {range_ok}, \
+                                 saved {saved_ok}, restored {restored_ok}"
+                            ));
+                        }
+                        quit(app);
+                        Step::Next
+                    }
+                    _ if late => {
+                        quit(app);
+                        Step::Fail("the filter step did not finish".into())
+                    }
+                    _ => Step::Wait,
+                }
+            }),
+        );
         // The audit the window asks for. The judgement is the library's, which the command line
         // runs too, so what is proved here is the window: that it holds the same numbers, leaves
         // the clean files under the chip, opens the file a line names, and says so when it was cut

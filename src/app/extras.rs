@@ -163,6 +163,14 @@ pub struct Persisted {
     pub workspace: Option<PathBuf>,
     /// Session files opened from disk, newest first.
     pub workspace_recent: Vec<PathBuf>,
+    /// The workspace manifest window: whether it was open, its manifest and its last filters.
+    pub ws_open: Option<bool>,
+    pub ws_manifest: String,
+    pub ws_filter_path: String,
+    pub ws_filter_ext: String,
+    pub ws_filter_min: String,
+    pub ws_filter_max: String,
+    pub ws_filter_status: String,
     /// AI → AI settings: the `ai_*` lines as they are (see `ai_settings::AiConfig`).
     pub ai: Vec<String>,
     /// The window's place when Verilume closed.
@@ -606,6 +614,13 @@ pub(super) fn parse(text: &str) -> Persisted {
                 p.workspace = Some(PathBuf::from(v)).filter(|w| !w.as_os_str().is_empty())
             }
             "workspace_recent" => p.workspace_recent.push(PathBuf::from(v)),
+            "ws_open" => p.ws_open = Some(v == "1"),
+            "ws_manifest" => p.ws_manifest = v.to_string(),
+            "ws_filter_path" => p.ws_filter_path = v.to_string(),
+            "ws_filter_ext" => p.ws_filter_ext = v.to_string(),
+            "ws_filter_min" => p.ws_filter_min = v.to_string(),
+            "ws_filter_max" => p.ws_filter_max = v.to_string(),
+            "ws_filter_status" => p.ws_filter_status = v.to_string(),
             k if k.starts_with("ai_") => p.ai.push(format!("{k}={v}")),
             _ => {}
         }
@@ -760,6 +775,22 @@ pub(super) fn serialize(p: &Persisted) -> String {
     }
     for w in &p.workspace_recent {
         s.push_str(&format!("workspace_recent={}\n", w.display()));
+    }
+    if let Some(o) = p.ws_open {
+        s.push_str(&format!("ws_open={}\n", b(o)));
+    }
+    let one_line = |v: &str| v.replace(['\n', '\r'], " ");
+    for (key, value) in [
+        ("ws_manifest", &p.ws_manifest),
+        ("ws_filter_path", &p.ws_filter_path),
+        ("ws_filter_ext", &p.ws_filter_ext),
+        ("ws_filter_min", &p.ws_filter_min),
+        ("ws_filter_max", &p.ws_filter_max),
+        ("ws_filter_status", &p.ws_filter_status),
+    ] {
+        if !value.is_empty() {
+            s.push_str(&format!("{key}={}\n", one_line(value)));
+        }
     }
     for l in p.ai.iter().filter(|l| !l.contains(['\n', '\r'])) {
         s.push_str(l);
@@ -1495,6 +1526,13 @@ impl VerilumeApp {
             window: self.window_place,
             workspace: self.workspace.clone(),
             workspace_recent: self.workspace_recent.clone(),
+            ws_open: Some(self.ws_win.open),
+            ws_manifest: self.ws_win.manifest.clone(),
+            ws_filter_path: self.ws_win.filter_path.clone(),
+            ws_filter_ext: self.ws_win.filter_ext.clone(),
+            ws_filter_min: self.ws_win.filter_min.clone(),
+            ws_filter_max: self.ws_win.filter_max.clone(),
+            ws_filter_status: self.ws_win.filter_status.clone(),
         }
     }
 
@@ -1562,6 +1600,19 @@ impl VerilumeApp {
         }
     }
 
+    /// Puts the workspace manifest window back where the last session left it: open state, the
+    /// manifest field and the row filters. The rows themselves are read again when the window was
+    /// open, so the list on screen is checked against the folder instead of restored stale.
+    pub(crate) fn restore_workspace_window(&mut self, p: &Persisted) {
+        self.ws_win.open = p.ws_open.unwrap_or(false);
+        self.ws_win.manifest = p.ws_manifest.clone();
+        self.ws_win.filter_path = p.ws_filter_path.clone();
+        self.ws_win.filter_ext = p.ws_filter_ext.clone();
+        self.ws_win.filter_min = p.ws_filter_min.clone();
+        self.ws_win.filter_max = p.ws_filter_max.clone();
+        self.ws_win.filter_status = p.ws_filter_status.clone();
+    }
+
     /// Restores the previous session (tabs, positions, bookmarks, settings).
     pub(super) fn restore_session(&mut self, p: Persisted) {
         // Kept clips mean keeping was on.
@@ -1590,9 +1641,13 @@ impl VerilumeApp {
         if let Some(s) = p.syntax {
             self.settings.syntax = s;
         }
+        self.restore_workspace_window(&p);
         self.recent = p.recent;
         self.workspace = p.workspace;
         self.workspace_recent = p.workspace_recent;
+        if self.ws_win.open && !self.ws_win.manifest.trim().is_empty() {
+            self.start_workspace_load();
+        }
         for t in p.tabs {
             let pinned = p.pinned.contains(&t.path);
             self.open_path_member(t.path.clone(), t.member.clone());
@@ -2735,6 +2790,13 @@ mod tests {
                 PathBuf::from(r"D:\projects\app|x\work.session"),
                 PathBuf::from("/home/me/old|project.session"),
             ],
+            ws_open: Some(true),
+            ws_manifest: r"D:\projects\app|c\manifest.jsonl".into(),
+            ws_filter_path: "sub/log".into(),
+            ws_filter_ext: "jsonl".into(),
+            ws_filter_min: "10".into(),
+            ws_filter_max: "4096".into(),
+            ws_filter_status: "changed".into(),
             ai: vec![
                 "ai_provider=ollama".into(),
                 "ai_conf=ollama|0|qwen3:8b|http://localhost:11434/v1".into(),
@@ -2905,6 +2967,27 @@ mod tests {
                 p.workspace_recent.clone()
             ),
             "the project file the window works on, and the ones it worked on before"
+        );
+        assert_eq!(
+            (
+                q0.ws_open,
+                q0.ws_manifest.as_str(),
+                q0.ws_filter_path.as_str(),
+                q0.ws_filter_ext.as_str(),
+                q0.ws_filter_min.as_str(),
+                q0.ws_filter_max.as_str(),
+                q0.ws_filter_status.as_str(),
+            ),
+            (
+                Some(true),
+                r"D:\projects\app|c\manifest.jsonl",
+                "sub/log",
+                "jsonl",
+                "10",
+                "4096",
+                "changed",
+            ),
+            "the workspace manifest window and its filters come back"
         );
         assert_eq!(parse(&serialize(&p)).id_keys, p.id_keys);
         assert_eq!(parse(&serialize(&p)).pinned, p.pinned);

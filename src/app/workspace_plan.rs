@@ -305,19 +305,31 @@ impl VerilumeApp {
         }
         let held = self.workspace_selection_paths().len();
         let bytes = verilume::jobs::human_bytes(self.workspace_selection_bytes());
-        if held == chosen {
-            return trf(
+        let hidden = self.workspace_hidden_selection_count();
+        let base = if held == chosen {
+            trf(
                 "{n} rows chosen, {bytes} together.",
                 &[("n", &fmt_count(chosen as u64)), ("bytes", &bytes)],
-            );
+            )
+        } else {
+            trf(
+                "{n} rows chosen, {bytes} together; {held} still name a file in this list.",
+                &[
+                    ("n", &fmt_count(chosen as u64)),
+                    ("bytes", &bytes),
+                    ("held", &fmt_count(held as u64)),
+                ],
+            )
+        };
+        if hidden == 0 {
+            return base;
         }
-        trf(
-            "{n} rows chosen, {bytes} together; {held} still name a file in this list.",
-            &[
-                ("n", &fmt_count(chosen as u64)),
-                ("bytes", &bytes),
-                ("held", &fmt_count(held as u64)),
-            ],
+        format!(
+            "{base} {}",
+            trf(
+                "{n} chosen rows are hidden by the filter and stay in the choice.",
+                &[("n", &fmt_count(hidden as u64))],
+            )
         )
     }
 }

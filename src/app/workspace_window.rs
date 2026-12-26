@@ -7,6 +7,7 @@
 //! the file it names, or the archive it lives in. When the manifest itself is missing, the window
 //! offers to build one from a folder.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -51,7 +52,19 @@ pub(crate) struct RowCounts {
     pub missing: u64,
     pub unreadable: u64,
     pub total: u64,
+    pub bytes: u64,
 }
+
+/// Status words a filter may name, in the order the status filter drops them down.
+const STATUS_WORDS: [&str; 7] = [
+    "same",
+    "changed",
+    "added",
+    "removed",
+    "missing",
+    "unreadable",
+    "over_limit",
+];
 
 /// What a worker turned a manifest into: the header's root, the rows, and either an answer or the
 /// reason it stopped. Cancellation and a bad file share the shape so the caller has one arm.
@@ -71,6 +84,10 @@ pub(crate) struct Loaded {
     /// When the worker compared the current manifest with another, that other path; the window
     /// shows it beside the root so a person knows which pair the counts describe.
     pub against: Option<PathBuf>,
+    /// Extension tallies over the entries the worker read, most common first.
+    pub exts: Vec<(String, u64)>,
+    /// The manifest header's own timestamp, as seconds since the Unix epoch.
+    pub indexed: Option<u64>,
 }
 
 #[derive(Default)]
@@ -108,6 +125,16 @@ pub(crate) struct WorkspaceUi {
     /// The last audit's answer, with the filter it is being read under. Cleared whenever the list
     /// it describes is replaced, because its rows name files the window no longer shows.
     pub audit: Option<super::workspace_audit::Audit>,
+    /// Row filters. Empty fields mean the filter does not narrow that dimension; hidden rows stay
+    /// in `sel`, so a filter never silently changes what a plan would act on.
+    pub filter_path: String,
+    pub filter_ext: String,
+    pub filter_min: String,
+    pub filter_max: String,
+    pub filter_status: String,
+    /// Extension tallies and manifest timestamp of the list on screen, for the top summary.
+    pub exts: Vec<(String, u64)>,
+    pub indexed: Option<u64>,
 }
 
 impl VerilumeApp {
@@ -184,6 +211,8 @@ impl VerilumeApp {
         self.forget_workspace_list();
         self.ws_win.rows = l.rows;
         self.ws_win.counts = l.counts;
+        self.ws_win.exts = l.exts;
+        self.ws_win.indexed = l.indexed;
         self.ws_win.truncated = l.truncated;
         self.ws_win.loaded = true;
         self.ws_win.moved_only = l.moved_only;
@@ -368,11 +397,13 @@ impl VerilumeApp {
                     self.ws_win.anchor = Some(idx);
                 }
                 How::Range => {
+                    let visible = self.workspace_visible_rows();
                     let from = self.ws_win.anchor;
-                    match from {
-                        Some(from) => {
-                            let (lo, hi) = (from.min(idx), from.max(idx));
-                            self.ws_win.sel = (lo..=hi).collect();
+                    match from.and_then(|a| visible.iter().position(|&v| v == a)) {
+                        Some(ai) => {
+                            let vi = visible.iter().position(|&v| v == idx).unwrap_or(ai);
+                            let (lo, hi) = (ai.min(vi), ai.max(vi));
+                            self.ws_win.sel = visible[lo..=hi].to_vec();
                         }
                         None => {
                             self.ws_win.sel = vec![idx];
@@ -387,6 +418,89 @@ impl VerilumeApp {
         self.ws_win.plan = None;
     }
 
+    /// Whether one row passes every filter field. A bound that is not a whole number of bytes
+    /// rejects every row, and the window shows why, rather than quietly ignoring what was typed.
+    pub(crate) fn workspace_row_matches(&self, row: &Row) -> bool {
+        let want = self.ws_win.filter_path.trim().to_lowercase();
+        if !want.is_empty() && !row.path.to_lowercase().contains(&want) {
+            return false;
+        }
+        let ext = self
+            .ws_win
+            .filter_ext
+            .trim()
+            .trim_start_matches('.')
+            .to_lowercase();
+        if !ext.is_empty() && extension_of(&row.path) != ext {
+            return false;
+        }
+        let min = match self.ws_win.filter_min.trim() {
+            "" => None,
+            s => match s.parse::<u64>() {
+                Ok(n) => Some(n),
+                Err(_) => return false,
+            },
+        };
+        let max = match self.ws_win.filter_max.trim() {
+            "" => None,
+            s => match s.parse::<u64>() {
+                Ok(n) => Some(n),
+                Err(_) => return false,
+            },
+        };
+        if min.is_some_and(|n| row.size < n) || max.is_some_and(|n| row.size > n) {
+            return false;
+        }
+        let status = self.ws_win.filter_status.as_str();
+        status.is_empty() || row.status == status
+    }
+
+    /// Row indexes the list draws, in list order. Selection keeps actual row indexes, so hiding a
+    /// chosen row never drops it from `sel`.
+    pub(crate) fn workspace_visible_rows(&self) -> Vec<usize> {
+        self.ws_win
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| self.workspace_row_matches(r))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    pub(crate) fn workspace_filter_active(&self) -> bool {
+        !self.ws_win.filter_path.trim().is_empty()
+            || !self.ws_win.filter_ext.trim().is_empty()
+            || !self.ws_win.filter_min.trim().is_empty()
+            || !self.ws_win.filter_max.trim().is_empty()
+            || !self.ws_win.filter_status.is_empty()
+    }
+
+    pub(crate) fn workspace_filter_bad_size(&self) -> bool {
+        let bad = |s: &str| !s.trim().is_empty() && s.trim().parse::<u64>().is_err();
+        bad(&self.ws_win.filter_min) || bad(&self.ws_win.filter_max)
+    }
+
+    pub(crate) fn workspace_hidden_selection_count(&self) -> usize {
+        self.ws_win
+            .sel
+            .iter()
+            .filter(|i| {
+                self.ws_win
+                    .rows
+                    .get(**i)
+                    .is_some_and(|r| !self.workspace_row_matches(r))
+            })
+            .count()
+    }
+
+    pub(crate) fn clear_workspace_filter(&mut self) {
+        self.ws_win.filter_path.clear();
+        self.ws_win.filter_ext.clear();
+        self.ws_win.filter_min.clear();
+        self.ws_win.filter_max.clear();
+        self.ws_win.filter_status.clear();
+    }
+
     /// Forgets everything that was true of the list the window no longer shows: the choice, any
     /// plan waiting on it, and the second manifest a diff named. Every action that replaces the
     /// list calls this, because a row index left over from the previous manifest would otherwise
@@ -397,6 +511,8 @@ impl VerilumeApp {
         self.ws_win.anchor = None;
         self.ws_win.plan = None;
         self.ws_win.audit = None;
+        self.ws_win.exts.clear();
+        self.ws_win.indexed = None;
     }
 
     pub(super) fn workspace_window(&mut self, ctx: &egui::Context) {
@@ -417,6 +533,7 @@ impl VerilumeApp {
         let mut dupes_sel = false;
         let mut audit_sel = false;
         let mut audit_all = false;
+        let mut clear_filter = false;
         let mut pick: Option<(usize, How)> = None;
         let font = FontId::monospace(self.settings.font_size.min(14.0));
         egui::Window::new(tr("Workspace / Corpus"))
@@ -603,6 +720,112 @@ impl VerilumeApp {
                         &[("path", &display_path(other))],
                     ));
                 }
+                if self.ws_win.loaded {
+                    if !self.ws_win.moved_only {
+                        ui.weak(trf(
+                            "Total {bytes} across {n} files.",
+                            &[
+                                ("bytes", &human_bytes(self.ws_win.counts.bytes)),
+                                ("n", &fmt_count(self.ws_win.counts.total)),
+                            ],
+                        ));
+                        if !self.ws_win.exts.is_empty() {
+                            let parts: Vec<String> = self
+                                .ws_win
+                                .exts
+                                .iter()
+                                .take(8)
+                                .map(|(ext, count)| {
+                                    let name = if ext.is_empty() {
+                                        tr("no extension")
+                                    } else {
+                                        ext.as_str()
+                                    };
+                                    format!("{name} ({})", fmt_count(*count))
+                                })
+                                .collect();
+                            let mut list = parts.join(", ");
+                            if self.ws_win.exts.len() > 8 {
+                                let more = fmt_count((self.ws_win.exts.len() - 8) as u64);
+                                list =
+                                    trf("{list}, and {n} more", &[("list", &list), ("n", &more)]);
+                            }
+                            ui.weak(trf("Extensions: {list}", &[("list", &list)]));
+                        }
+                    }
+                    if let Some(at) = self.ws_win.indexed {
+                        let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at);
+                        ui.weak(trf(
+                            "Manifest written {at}.",
+                            &[("at", &super::archive::date(stamp))],
+                        ));
+                    }
+                }
+                ui.add_space(2.0);
+                let filter_active = self.workspace_filter_active();
+                let bad_size = self.workspace_filter_bad_size();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr("Filter"));
+                    ui.add(
+                        TextEdit::singleline(&mut self.ws_win.filter_path)
+                            .desired_width(150.0)
+                            .hint_text(tr("Path or name")),
+                    );
+                    ui.add(
+                        TextEdit::singleline(&mut self.ws_win.filter_ext)
+                            .desired_width(70.0)
+                            .hint_text(tr("Extension")),
+                    );
+                    ui.add(
+                        TextEdit::singleline(&mut self.ws_win.filter_min)
+                            .desired_width(75.0)
+                            .hint_text(tr("Min bytes")),
+                    );
+                    ui.add(
+                        TextEdit::singleline(&mut self.ws_win.filter_max)
+                            .desired_width(75.0)
+                            .hint_text(tr("Max bytes")),
+                    );
+                    let status_text = if self.ws_win.filter_status.is_empty() {
+                        tr("All statuses").to_string()
+                    } else {
+                        self.ws_win.filter_status.clone()
+                    };
+                    egui::ComboBox::from_id_salt("workspace-filter-status")
+                        .selected_text(status_text)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut self.ws_win.filter_status,
+                                String::new(),
+                                tr("All statuses"),
+                            );
+                            for word in STATUS_WORDS {
+                                ui.selectable_value(
+                                    &mut self.ws_win.filter_status,
+                                    word.to_string(),
+                                    word,
+                                );
+                            }
+                        });
+                    if filter_active && ui.button(tr("Clear filter")).clicked() {
+                        clear_filter = true;
+                    }
+                });
+                if filter_active {
+                    let shown = self.workspace_visible_rows().len();
+                    let total = self.ws_win.rows.len();
+                    ui.weak(trf(
+                        "{shown} of {total} rows shown.",
+                        &[
+                            ("shown", &fmt_count(shown as u64)),
+                            ("total", &fmt_count(total as u64)),
+                        ],
+                    ));
+                }
+                if bad_size {
+                    let fg = ui.visuals().warn_fg_color;
+                    ui.colored_label(fg, tr("Size bounds are whole numbers of bytes."));
+                }
                 ui.separator();
                 let note = self.workspace_selection_note();
                 if !note.is_empty() {
@@ -673,6 +896,9 @@ impl VerilumeApp {
         if audit_all {
             self.workspace_audit(AuditScope::Everything);
         }
+        if clear_filter {
+            self.clear_workspace_filter();
+        }
         if let Some((i, how)) = pick {
             self.choose_workspace_row(i, how);
             if how == How::One {
@@ -698,6 +924,11 @@ impl VerilumeApp {
             ui.weak(tr("Nothing to show yet. Name a manifest and press Load."));
             return;
         }
+        let visible = self.workspace_visible_rows();
+        if self.workspace_filter_active() && visible.is_empty() {
+            ui.weak(tr("No rows match the filter."));
+            return;
+        }
         let rows = std::mem::take(&mut self.ws_win.rows);
         let root = self.ws_win.root.clone();
         // The choice is a set of indexes, looked up once per drawn row: scanning the list for
@@ -712,7 +943,10 @@ impl VerilumeApp {
                 ui.label(tr("Size"));
                 ui.end_row();
                 let (cmd, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
-                for (i, r) in rows.iter().enumerate() {
+                for i in visible {
+                    let Some(r) = rows.get(i) else {
+                        continue;
+                    };
                     ui.label(egui::RichText::new(r.status).font(font.clone()));
                     let tip = root
                         .as_ref()
@@ -747,6 +981,26 @@ impl VerilumeApp {
     }
 }
 
+/// The lowercase extension a manifest path carries, or empty when it has none.
+pub(crate) fn extension_of(path: &str) -> String {
+    Path::new(path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+/// Extensions ordered by how many files carry them, then by name so ties do not move between reads.
+fn sorted_exts(by: HashMap<String, u64>) -> Vec<(String, u64)> {
+    let mut out: Vec<(String, u64)> = by.into_iter().collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out
+}
+
+/// The timestamp the manifest header carries, when it names one.
+fn indexed_at(path: &Path) -> Option<u64> {
+    Manifest::open(path).ok().and_then(|m| m.header().created)
+}
+
 /// Open the manifest, walk every entry, and stat each one against the header's root. A manifest
 /// that cannot be read, a folder that has moved, and a run the person cancelled all come back as
 /// the same `Loaded` shape so the caller has one arm to write.
@@ -762,6 +1016,8 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
         wrote_index: None,
         moved_only: false,
         against: None,
+        exts: Vec::new(),
+        indexed: None,
     };
     let mut m = match Manifest::open(path) {
         Ok(m) => m,
@@ -773,8 +1029,10 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
         }
     };
     let root = m.root();
+    let indexed = m.header().created;
     let mut rows: Vec<Row> = Vec::new();
     let mut counts = RowCounts::default();
+    let mut by_ext: HashMap<String, u64> = HashMap::new();
     let mut truncated = false;
     let mut cancelled = false;
     loop {
@@ -787,6 +1045,8 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
             Ok(Some(entry)) => {
                 counts.total += 1;
                 let (status, size) = stat_row(&root, &entry);
+                counts.bytes = counts.bytes.saturating_add(size);
+                *by_ext.entry(extension_of(&entry.path)).or_default() += 1;
                 match status {
                     "same" => counts.same += 1,
                     "changed" => counts.changed += 1,
@@ -815,6 +1075,8 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
                     wrote_index: None,
                     moved_only: false,
                     against: None,
+                    exts: sorted_exts(by_ext),
+                    indexed,
                 }
             }
         }
@@ -830,6 +1092,8 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
         wrote_index: None,
         moved_only: false,
         against: None,
+        exts: sorted_exts(by_ext),
+        indexed,
     }
 }
 
@@ -873,7 +1137,7 @@ fn status_word(s: Status) -> &'static str {
 /// hand back a `Diff`, and in both cases `rows` holds only the paths that moved, which is why the
 /// caller sets `moved_only`. The size column prefers the newer stamp so a person sees what the
 /// folder or the second manifest now says, falling back to the older one for a removed path.
-fn moved_rows(diff: &Diff) -> (Vec<Row>, RowCounts, bool) {
+fn moved_rows(diff: &Diff) -> (Vec<Row>, RowCounts, bool, Vec<(String, u64)>) {
     let total = diff
         .same
         .saturating_add(diff.changed)
@@ -882,7 +1146,7 @@ fn moved_rows(diff: &Diff) -> (Vec<Row>, RowCounts, bool) {
         .saturating_add(diff.missing)
         .saturating_add(diff.unreadable)
         .saturating_add(diff.over_limit);
-    let counts = RowCounts {
+    let mut counts = RowCounts {
         same: diff.same,
         changed: diff.changed,
         added: diff.added,
@@ -890,8 +1154,10 @@ fn moved_rows(diff: &Diff) -> (Vec<Row>, RowCounts, bool) {
         missing: diff.missing,
         unreadable: diff.unreadable,
         total,
+        bytes: 0,
     };
     let mut rows: Vec<Row> = Vec::new();
+    let mut by_ext: HashMap<String, u64> = HashMap::new();
     let mut truncated = diff.truncated;
     for ch in diff.rows.iter() {
         if rows.len() >= SHOWN {
@@ -904,13 +1170,15 @@ fn moved_rows(diff: &Diff) -> (Vec<Row>, RowCounts, bool) {
             .or(ch.from.as_ref())
             .map(|s| s.size)
             .unwrap_or(0);
+        counts.bytes = counts.bytes.saturating_add(size);
+        *by_ext.entry(extension_of(&ch.path)).or_default() += 1;
         rows.push(Row {
             path: ch.path.clone(),
             status: status_word(ch.status),
             size,
         });
     }
-    (rows, counts, truncated)
+    (rows, counts, truncated, sorted_exts(by_ext))
 }
 
 /// Rewrite the manifest in place and describe what the folder did meanwhile. The writer's temp
@@ -921,7 +1189,7 @@ fn moved_rows(diff: &Diff) -> (Vec<Row>, RowCounts, bool) {
 fn refresh_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
     match refresh(path, &RefreshOpts::new(cancel)) {
         Ok(diff) => {
-            let (rows, counts, truncated) = moved_rows(&diff);
+            let (rows, counts, truncated, exts) = moved_rows(&diff);
             let root = diff.root;
             Loaded {
                 manifest: path.to_path_buf(),
@@ -934,6 +1202,8 @@ fn refresh_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
                 wrote_index: None,
                 moved_only: true,
                 against: None,
+                exts,
+                indexed: indexed_at(path),
             }
         }
         Err(e) => Loaded {
@@ -947,6 +1217,8 @@ fn refresh_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
             wrote_index: None,
             moved_only: false,
             against: None,
+            exts: Vec::new(),
+            indexed: None,
         },
     }
 }
@@ -959,7 +1231,7 @@ fn refresh_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
 fn diff_against_manifest(current: &Path, other: &Path, cancel: &CancelToken) -> Loaded {
     match diff_manifests(current, other, DEFAULT_LIMIT, cancel) {
         Ok(diff) => {
-            let (rows, counts, truncated) = moved_rows(&diff);
+            let (rows, counts, truncated, exts) = moved_rows(&diff);
             let root = diff.root;
             Loaded {
                 manifest: current.to_path_buf(),
@@ -972,6 +1244,8 @@ fn diff_against_manifest(current: &Path, other: &Path, cancel: &CancelToken) -> 
                 wrote_index: None,
                 moved_only: true,
                 against: Some(other.to_path_buf()),
+                exts,
+                indexed: indexed_at(current),
             }
         }
         Err(e) => Loaded {
@@ -985,6 +1259,8 @@ fn diff_against_manifest(current: &Path, other: &Path, cancel: &CancelToken) -> 
             wrote_index: None,
             moved_only: false,
             against: Some(other.to_path_buf()),
+            exts: Vec::new(),
+            indexed: None,
         },
     }
 }
@@ -1010,6 +1286,8 @@ fn index_folder(dir: &Path, dest: &Path, cancel: &CancelToken) -> Loaded {
             wrote_index: Some(dest.to_path_buf()),
             moved_only: false,
             against: None,
+            exts: Vec::new(),
+            indexed: None,
         },
         Err(e) => Loaded {
             manifest: dest.to_path_buf(),
@@ -1022,6 +1300,8 @@ fn index_folder(dir: &Path, dest: &Path, cancel: &CancelToken) -> Loaded {
             wrote_index: None,
             moved_only: false,
             against: None,
+            exts: Vec::new(),
+            indexed: None,
         },
     }
 }

@@ -762,7 +762,12 @@ keyboard shortcuts.
   files to Find duplicate files as its whole scope: no folder is walked, the hidden and name filters
   are not asked twice, and the comparison reads only the chosen bytes and shows what repeats without
   writing any of them.
-  **Discard** keeps the choice. When
+  **Discard** keeps the choice. Above the rows the window prints the total bytes, the extension
+  breakdown and when the manifest was written, and a filter row narrows the list by path or name,
+  extension, minimum and maximum bytes and status word; **Clear filter** brings the whole list back.
+  A shift-click takes only the visible rows between the two, while chosen rows hidden by the filter
+  stay in the choice and the selection note says how many are hidden. The window's open state,
+  manifest and filters are saved with the session and restored on the next launch. When
   the manifest itself is not there the window says so and offers to index a folder in its place,
   writing a fresh manifest beside the folder through the same atomic path. **Audit workspace** and
   **Audit selection** open the files on a worker, with a bar that fills as each file is answered,
@@ -1827,7 +1832,10 @@ A row that names two classes has one half fixed in code and the other half warne
   a manifest, lists every path it names with its status word, refreshes the manifest in place from
   the folder (through the same atomic temp path the CLI uses), compares it with a second manifest
   without writing either file, opens the file one row names on
-  click, and opens a chosen set of rows only after the plan says what it will reach. The audit runs
+  click, and opens a chosen set of rows only after the plan says what it will reach. It prints the
+  total bytes, extension breakdown and manifest date, filters the list by path, extension, byte
+  range and status without dropping hidden chosen rows, and restores its state with the session.
+  The audit runs
   in the window too, over the whole manifest or the chosen rows, and holds 50,000 rows, so a bigger
   folder is counted and named in the header rather than listed in full; a plan that writes files is
   not yet implemented.

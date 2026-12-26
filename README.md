@@ -229,7 +229,10 @@ scriptable principles.
   **Discard** leaves the choice on screen to be
   changed. Counts cover every
   file while the list stays bounded, and a manifest that is not there says so and offers to index a
-  folder in its place through the same atomic writer.
+  folder in its place through the same atomic writer. Above the rows the window shows the total
+  bytes, extension breakdown and manifest date, and filters by path or name, extension, byte range
+  and status without dropping chosen rows from the choice; the window, manifest and filters come
+  back with the next session.
 - **Batch operations across many files:** The existing multi-file tools work on the same folders:
   `grep -r`, `replace -r`, `diff-dir`, `dupes`, `rename -r`, plus root-confined folder tools over MCP.
 - **Current boundary:** The manifest, its incremental refresh, the two comparisons, the parallel search,

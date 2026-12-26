@@ -55,6 +55,13 @@ Current release notes and downloads live in
   what repeats, without walking a folder or asking the hidden and name filters twice; a chosen file
   that went missing is named rather than counted as read, and a late answer for a scope already
   replaced is dropped. Nothing is written, and the existing folder scope remains one button away.
+- **A workspace list narrowed without losing the choice**: the Workspace window now prints the total
+  bytes, the extension breakdown and when the manifest was written above its rows, and filters the
+  list by path or name, extension, minimum and maximum bytes, and status word. Range selection
+  follows only the visible rows, while chosen rows hidden by a filter stay in the choice and the
+  selection note says how many are hidden; **Clear filter** brings every row back. The window's
+  open state, manifest and filters are saved with the session and restored on the next launch,
+  reloading the manifest when the window was left open.
 - **Japanese and Korean files open as themselves**: Shift-JIS and EUC-KR joined the encodings a file
   can be read as, and a log in either is now sniffed from its own bytes instead of landing in a
   Western code page, where every third character is a mark. The two pages trail with bytes the reader
