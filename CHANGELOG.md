@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unescaped quotes in JSON Lines strings escaped**: `verilume-cli jsonl-fix` and **Save fixed
+  copy…** now escape a double quote inside a double-quoted string when the text after it cannot
+  end the string, so records with inner quotation marks (`"say "hi" now"`) can be repaired
+  instead of staying invalid. A quote followed by another string opener is left alone unless
+  the quote after it closes the string, strings in arrays, objects and keys are handled, a quote
+  that still leaves the line invalid is not counted, and valid JSON Lines are copied byte for
+  byte. The `fixes` object gains
+  `unescaped_quote`, the text report says `unescaped quote N`, and FORMATS.md, USAGE.md,
+  FEATURES.md, the READMEs and the embedded help describe the rule. Red: the new unit test
+  failed with unescaped lines unchanged. Reverse mutation: disabling the quote escape left the
+  lines unchanged and failed the unit test; restored and green. Green: full gates pass:
+  lib 1242, bins 368, self-test 494 passed and 49 skipped.
 - **Double-encoded JSON Lines unwrapped on request**: `verilume-cli jsonl-fix --unwrap` and a
   batch run with the flag now rewrite a valid JSON string whose decoded content is one
   single-line JSON object or array back into that inner value, one layer per run, so datasets

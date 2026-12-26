@@ -212,6 +212,7 @@ fn fix_counts(f: &FixCounts) -> Value {
         "non_finite": f.non_finite,
         "single_quote": f.single_quote,
         "smart_quote": f.smart_quote,
+        "unescaped_quote": f.unescaped_quote,
         "comment": f.comment,
         "unwrapped": f.unwrapped,
         "unquoted_key": f.unquoted_key,

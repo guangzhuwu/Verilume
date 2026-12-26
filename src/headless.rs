@@ -470,11 +470,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         comments (// to the end of the line and /* ... */ on the same line), a
         trailing comma before a closing bracket, Python's True, False and None,
         JavaScript's undefined (written as null), NaN, Infinity, -Infinity and
-        +Infinity (written as null), single-quoted strings, smart-quoted strings and
-        objects whose bare keys are identifiers, raw control characters inside
-        strings, \\' and \\xHH escapes, and a byte order mark at the start of a line.
-        Comments inside strings are untouched, a line holding only a comment is
-        removed with its line break, and a line that is already valid, and a blank
+        +Infinity (written as null), single-quoted strings, smart-quoted strings,
+        unescaped double quotes inside double-quoted strings and objects whose
+        bare keys are identifiers, raw control characters inside strings, \\' and
+        \\xHH escapes, and a byte order mark at the start of a line. Comments
+        inside strings are untouched, a line holding only a comment is removed with
+        its line break, and an unescaped double quote is escaped when the text
+        after it cannot end the string; a line that is already valid, and a blank
         line, is copied byte for byte; a line that
         cannot be made valid is left as it was and listed on stderr, and none of
         its tentative repairs are counted. --unwrap turns a valid JSON string whose
@@ -16091,6 +16093,7 @@ mod tests {
                     "non_finite": 0,
                     "single_quote": 0,
                     "smart_quote": 0,
+                    "unescaped_quote": 0,
                     "comment": 0,
                     "unwrapped": 0,
                     "unquoted_key": 0,
@@ -16182,6 +16185,31 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(&dirty).unwrap(),
             "{\"name\": \"Alice\"}\n{\"k\": 1}\n"
+        );
+    }
+
+    #[test]
+    fn jsonl_fix_escapes_unescaped_quotes_and_reports_the_kind() {
+        let d = tempfile::tempdir().unwrap();
+        let dirty = file(
+            &d,
+            "quotes.jsonl",
+            "{\"q\": \"say \"hi\" now\"}\n{\"ok\":1}\n".as_bytes(),
+        );
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--dry-run", "--json"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(v["repaired"], 1);
+        assert_eq!(v["fixes"]["unescaped_quote"], 2);
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--in-place"]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(
+            err.contains("unescaped quote 2"),
+            "missing unescaped-quote count: {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&dirty).unwrap(),
+            "{\"q\": \"say \\\"hi\\\" now\"}\n{\"ok\":1}\n"
         );
     }
 
@@ -16300,6 +16328,7 @@ mod tests {
                     "non_finite": 0,
                     "single_quote": 1,
                     "smart_quote": 0,
+                    "unescaped_quote": 0,
                     "comment": 0,
                     "unwrapped": 0,
                     "unquoted_key": 0,

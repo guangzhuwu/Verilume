@@ -1104,7 +1104,8 @@ keyboard shortcuts.
   `prompt`/`completion` pair, and `verilume-cli validate FILE --chat` does the same from the
   console. **Save fixed copy…** writes a JSON Lines document with its usual syntax dirt repaired
   line by line: comments, trailing commas, Python `True`/`False`/`None`, JavaScript `undefined`, `NaN` and
-  infinities, single-quoted strings, smart-quoted strings (`“…”` / `‘…’`), objects whose bare
+  infinities, single-quoted strings, smart-quoted strings (`“…”` / `‘…’`), unescaped double
+  quotes inside double-quoted strings, objects whose bare
   keys are identifiers, raw control
   characters, `\'` and `\xHH` escapes and per-line byte order marks, while valid and blank lines
   are copied byte for byte, comment-only lines are removed, and an unfixable line stays as it was; `verilume-cli jsonl-fix FILE...

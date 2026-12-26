@@ -174,10 +174,14 @@ comments (`//` to the end of the line and `/* ... */` on the same line), a
 trailing comma before a closing bracket, Python's `True`, `False` and `None`, JavaScript's
 `undefined` (written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity` (written as
 `null`), single-quoted strings, smart-quoted strings (`“…”` and `‘…’`, written with ASCII
-double quotes), objects whose bare keys are identifiers, raw control
+double quotes), unescaped double quotes inside double-quoted strings, objects whose bare keys are
+identifiers, raw control
 characters inside strings, `\'` and `\xHH` escapes, and a byte order mark at the start of a
 line. Comments inside strings are untouched, a block comment without its closing `*/` is not
-stripped, and a line that held only a comment is removed while its line break goes with it. A
+stripped, and a line that held only a comment is removed while its line break goes with it. An
+unescaped double quote inside a double-quoted string is escaped when the text after it cannot end
+the string; a quote followed by another string opener that does not end it is left for the line
+to fail as it did. A
 line that is already valid, and every blank line, is copied byte for byte with its own
 line ending, and the file's own byte order mark is kept. A typographic quote pair is read as a
 string delimiter only outside an ASCII-quoted string, so curly quotation marks inside a valid

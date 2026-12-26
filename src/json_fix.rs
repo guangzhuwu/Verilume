@@ -1,7 +1,8 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `/* ... */`),
 //! trailing commas, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
-//! numbers (`NaN`, `Infinity`, `-Infinity`), single-quoted, smart-quoted and objects whose bare
-//! keys are identifiers, raw control characters inside strings, `\'` and `\xHH` escapes, and a
+//! numbers (`NaN`, `Infinity`, `-Infinity`), single-quoted, smart-quoted, unescaped double quotes
+//! inside double-quoted strings, and objects whose bare keys are identifiers, raw control
+//! characters inside strings, `\'` and `\xHH` escapes, and a
 //! byte order mark at the start of a line. A line that is already valid, and every blank line, is
 //! copied unchanged; a line that cannot be made valid is kept as it was and reported, and a line
 //! that held only a comment is removed.
@@ -32,6 +33,7 @@ pub struct FixCounts {
     pub non_finite: u64,
     pub single_quote: u64,
     pub smart_quote: u64,
+    pub unescaped_quote: u64,
     pub comment: u64,
     pub unwrapped: u64,
     pub unquoted_key: u64,
@@ -48,6 +50,7 @@ impl FixCounts {
             + self.non_finite
             + self.single_quote
             + self.smart_quote
+            + self.unescaped_quote
             + self.comment
             + self.unwrapped
             + self.unquoted_key
@@ -65,6 +68,7 @@ impl FixCounts {
             ("non-finite", self.non_finite),
             ("single-quoted string", self.single_quote),
             ("smart-quoted string", self.smart_quote),
+            ("unescaped quote", self.unescaped_quote),
             ("comment", self.comment),
             ("unwrapped string", self.unwrapped),
             ("unquoted key", self.unquoted_key),
@@ -88,6 +92,7 @@ impl FixCounts {
         self.non_finite += from.non_finite;
         self.single_quote += from.single_quote;
         self.smart_quote += from.smart_quote;
+        self.unescaped_quote += from.unescaped_quote;
         self.comment += from.comment;
         self.unwrapped += from.unwrapped;
         self.unquoted_key += from.unquoted_key;
@@ -445,6 +450,20 @@ fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
     }
 }
 
+fn quote_ends_string(line: &[u8], i: usize, stack: &[u8], expect_key: bool) -> bool {
+    let j = skip_ws_and_comments(line, i + 1);
+    if j >= line.len() {
+        return true;
+    }
+    if expect_key && stack.last() == Some(&b'{') {
+        return line[j] == b':';
+    }
+    if stack.is_empty() {
+        return false;
+    }
+    matches!(line[j], b',' | b'}' | b']')
+}
+
 /// Repairs one line's bytes into `out` and says what was done.
 fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
     out.clear();
@@ -538,6 +557,22 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                     }
                 }
             } else if b == q {
+                if q == b'"' && smart == 0 {
+                    let j = skip_ws_and_comments(line, i + 1);
+                    let next_quote = line.get(j) == Some(&b'"');
+                    let next_quote_closes = next_quote
+                        && matches!(
+                            line.get(skip_ws_and_comments(line, j + 1)),
+                            None | Some(b',' | b'}' | b']' | b':')
+                        );
+                    let followed_by_string = next_quote && !next_quote_closes;
+                    if !followed_by_string && !quote_ends_string(line, i, &stack, expect_key) {
+                        out.extend_from_slice(b"\\\"");
+                        counts.unescaped_quote += 1;
+                        i += 1;
+                        continue;
+                    }
+                }
                 out.push(b'"');
                 quote = None;
                 expect_key = false;
@@ -856,6 +891,7 @@ mod tests {
                 non_finite: 3,
                 single_quote: 0,
                 smart_quote: 0,
+                unescaped_quote: 0,
                 comment: 0,
                 unwrapped: 0,
                 unquoted_key: 0,
@@ -982,6 +1018,7 @@ mod tests {
                 non_finite: 0,
                 single_quote: 9,
                 smart_quote: 0,
+                unescaped_quote: 0,
                 comment: 0,
                 unwrapped: 0,
                 unquoted_key: 6,
@@ -1094,6 +1131,49 @@ mod tests {
         let (out, r) = run(b"{\"a\":1}\r\n// gone\r\n{\"b\":2}\r\n");
         assert_eq!(out, b"{\"a\":1}\r\n{\"b\":2}\r\n");
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 2, 1, 0));
+    }
+
+    #[test]
+    fn unescaped_quotes_inside_strings_are_escaped() {
+        let input = concat!(
+            "{\"q\": \"say \"hi\" now\"}\n",
+            "[\"a \"b\" c\"]\n",
+            "{\"key\" with \"quote\": 1}\n",
+            "{\"q\": \"say \\\"hi\\\"\"}\n",
+            "[\"a\" \"b\"]\n",
+            "{\"q\": \"unclosed \"quote}\n",
+            "{\"q\": \"trailing \"} more\"}\n",
+            "{\"q\":\"比例 \"1:2\" ok\"}\n",
+            "{\"q\": \"say \"hi\"\"}\n",
+            "{\"say \"hi\"\": 1}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "{\"q\": \"say \\\"hi\\\" now\"}\n",
+                "[\"a \\\"b\\\" c\"]\n",
+                "{\"key\\\" with \\\"quote\": 1}\n",
+                "{\"q\": \"say \\\"hi\\\"\"}\n",
+                "[\"a\" \"b\"]\n",
+                "{\"q\": \"unclosed \"quote}\n",
+                "{\"q\": \"trailing \"} more\"}\n",
+                "{\"q\":\"比例 \\\"1:2\\\" ok\"}\n",
+                "{\"q\": \"say \\\"hi\\\"\"}\n",
+                "{\"say \\\"hi\\\"\": 1}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 6, 3));
+        assert_eq!(r.fixes.unescaped_quote, 12);
+        assert!(
+            r.fixes.detail().contains("unescaped quote 12"),
+            "{}",
+            r.fixes.detail()
+        );
+        let valid = br#"{"q":"say \"hi\""}"#;
+        let (out, r) = run(valid);
+        assert_eq!(out, valid);
+        assert_eq!((r.valid, r.fixes.total()), (1, 0));
     }
 
     #[test]

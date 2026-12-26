@@ -274,8 +274,9 @@ data, investigate logs, and give agents a bounded view. Markdown review and safe
 - **Repair:** `repair` applies record-keyed patches without rewriting unrelated bytes. It preserves key
   order, spacing, escapes and non-record lines, refuses ambiguous or conflicting patches, is idempotent,
   and supports dry runs, verification, revert, replay and batch campaigns.
-- **Fix syntax:** `jsonl-fix` repairs the usual JSON Lines dirt (including comments and smart-quoted strings, and `--unwrap` for double-encoded records)
-  line by line and `csv-fix` repairs
+- **Fix syntax:** `jsonl-fix` repairs the usual JSON Lines dirt (including comments, smart-quoted
+  strings and unescaped quotes, and `--unwrap` for double-encoded records) line by line and
+  `csv-fix` repairs
   stray and unclosed CSV/TSV quotes record by record, copying every valid line, field and byte
   ending untouched; both support `-o`, guarded `--in-place`, `--dry-run`, batch folders and
   `--json`. `--quarantine BAD` moves unfixable lines (JSON Lines) or wrong-field-count records
