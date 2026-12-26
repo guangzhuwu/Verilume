@@ -105,6 +105,9 @@ verilume-cli parquet FILE [--json]                              a Parquet / Arro
 verilume-cli parquet FILE --rows|--jsonl [--columns A,B] [--head N] [-o OUT]  its rows as CSV / JSON Lines
 verilume-cli validate FILE [--as csv|json|jsonl] [--numeric 3,5] [--chat]  malformed CSV / TSV rows, JSON
                                                                 --chat: JSON Lines as chat records
+verilume-cli eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N] [-o OUT]
+                                                                near-duplicate or shared
+                                                                evaluation records
 verilume-cli schema FILE... [--top N] [-o OUT]                   where the records disagree about their fields
 verilume-cli shapediff BEFORE AFTER [--top N] [-o OUT]               how two corpora differ in shape
 verilume-cli repair TARGET [TARGET ...] --patches PATCH [--patches PATCH ...] [--patch-dir DIR] [--key id] [--no-add] [--merge-patch] [--strict] [--quiet] [--all-findings] [--protect F[,F ...]] [--write-only F[,F ...]] [--in-place [--bak] [--force] | -o OUT] [--dry-run] [--verify] [--ledger FILE] [--revert LEDGER [--revert LEDGER ...]] [--replay LEDGER [--replay LEDGER ...]] [--all-files]
@@ -133,6 +136,17 @@ train as written: a record without `messages`, `conversations` or `prompt`/`comp
 with an unknown role or missing content, an empty conversation, or an assistant tool call without
 its `function` name or arguments. The same check is the **Chat records** box in Check JSON, where
 each finding jumps to its line and byte.
+`eval-check EVAL` reads an evaluation set in JSON Lines and names records that repeat or nearly
+repeat an earlier record; with `--against TRAIN` it names evaluation records that also appear in
+the training file, which is the leakage a benchmark must not have. The text is read from
+`messages`, `conversations`, `prompt`/`completion`, `instruction`/`input` or a common field such as
+`text`, `question` or `input`, and `--field PATH` names another field (a dotted path reaches
+nested values). Similarity is estimated from a MinHash sketch of word shingles (character
+shingles for short text), found through a banded-LSH index, so the check streams any size of file
+rather than holding its records in memory; a pair is reported at or above `--threshold` (0.8,
+from 0 to 1) with both lines, offsets and its estimated similarity. Text lists ten pairs unless
+`--top N` says otherwise, and `--json` lists every pair unless `--top` is given. Exit code 1
+when any pair is found, and 2 when no record held text to compare.
 `--json` gives one JSON record per line on filter, levels, grep, count, stats, replace and saved
 (`{file, line, offset, text}`, errors as `{"error": …}`); `replace --in-place` instead gives
 `{file, replaced}`, and with `-r` one record for each file it passed over too, its `passed` naming why
@@ -142,6 +156,7 @@ repair refused by rounds that disagree writes one `{"disagree": …}` record for
 said differently, its `said` array naming each round's file, line and value (a round that takes the
 field out says `remove`), and then the error that counts them; on `schema` it is one record per file, on
 `shapediff` one record for the pair, on `keydiff` one record for each finding and then the totals;
+on `eval-check` one record for each matching pair and then the totals;
 `workspace index` prints one summary record, `workspace search` one `{file, line, offset, text}` record per
 match, and `workspace stats` one summary record with the extension breakdown. `workspace refresh` and
 `workspace diff` each print one record with the counts and a `rows` array of `{path, status, from, to}`, where
@@ -653,7 +668,7 @@ its sibling holding the other, the same pair the case window saves with redactio
 | 1 | The files differ, or the check found problems | `diff`, `diff-bytes`, `diff-dir` (the folders do not agree),
 `workspace refresh` (a path added, removed, changed or unreadable), `workspace diff` (the sides do not agree),
 `workspace audit` (a file with findings, changed, missing or unreadable),
-`only-in` (lines only in A), `jsondiff`, `diff-table`, `keydiff` (a record whose fields differ, or one that came or went), `validate`, `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
+`only-in` (lines only in A), `jsondiff`, `diff-table`, `keydiff` (a record whose fields differ, or one that came or went), `validate`, `eval-check` (a record repeats or leaks), `schema` (a field the records do not agree on), `shapediff` (a field whose shape differs), `repair --verify` (a correction the file does not hold, or one that still disagrees; across several files, a disagreement, a record its ledger says was there, or a correction no file of the run holds), `ledger --files` (a file that no longer says what its rounds left, or one that is not there), `repair --strict` (a correction no record of the file answered, or one no file of the run answered), `case check` (a line not in place or not checked) |
 | 2 | An error: a wrong option, a file that cannot be read or written; with several files, any of them; for `ask`, the provider's error | all |
 
 The commands that write a converted or reordered file (`convert`, `sort`, `uniq`, `transform`,
@@ -674,8 +689,9 @@ working until 2.0:
 - that a file written with `-o` keeps the input's encoding and line breaks.
 
 These can change in any release: text written for people (the output of `stats`, `report`,
-`merge`, `gaps`, `jsondiff`, `validate` and the `dupes`, `diff-dir` and `rename` reports, and the `file:` in
-front of each line when several files are searched), help and error messages (errors from the system
+`merge`, `gaps`, `jsondiff`, `validate`, `eval-check` and the `dupes`, `diff-dir` and `rename`
+reports, and the `file:` in front of each line when several files are searched), help and error
+messages (errors from the system
 come in its
 language), and
 speed. Until 1.0 the list above can still change, as it did in 0.15.

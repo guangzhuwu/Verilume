@@ -427,6 +427,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         1 when any. A run that stops listing at its limit says so on stderr,
         so a file with more problems than the list holds is never read as
         nearly clean.
+  eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
+          [-o OUT]
+        Checks an evaluation set in JSON Lines for records that repeat or nearly
+        repeat an earlier record, and with --against, for evaluation records
+        that also appear in a training file. Text is taken from messages,
+        conversations, prompt/completion, instruction/input or a common field
+        such as text, question or input; --field names another field (a dotted
+        path reaches nested values). A pair is reported at or above --threshold
+        (0.8, from 0 to 1) with an estimated similarity; --top N is how many
+        pairs the text report lists (10; JSON lists all unless --top is given).
+        Exit code 1 when any pair is found, and 2 when no record held text.
   schema FILE... [--top N] [-o OUT]
         What the records of a JSON Lines file, or of a JSON array, disagree
         about their shape being: the fields not every record has, the fields
@@ -802,7 +813,7 @@ Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 55] = [
+const COMMANDS: [&str; 56] = [
     "filter",
     "levels",
     "count",
@@ -824,6 +835,7 @@ const COMMANDS: [&str; 55] = [
     "parquet",
     "extract",
     "validate",
+    "eval-check",
     "schema",
     "shapediff",
     "repair",
@@ -8792,6 +8804,158 @@ fn cmd_validate(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Re
     Ok(if c.problems.is_empty() { 0 } else { 1 })
 }
 
+/// Near-duplicates inside an evaluation set, or records it shares with a training file. The text is
+/// read from the common dataset fields unless `--field` names one, and a pair is reported with the
+/// estimated similarity of the two records' MinHash sketches.
+fn cmd_eval_check(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &[],
+        &[
+            "--against",
+            "--field",
+            "--threshold",
+            "--top",
+            "-o",
+            "--output",
+        ],
+    )?;
+    let [file] = &a.rest[..] else {
+        return fail("needs EVAL");
+    };
+    let threshold = match a.opt(&["--threshold"]) {
+        Some(t) => match t.parse::<f64>() {
+            Ok(v) if v.is_finite() && (0.0..=1.0).contains(&v) => v,
+            _ => return fail(format!("not a threshold between 0 and 1: {t}")),
+        },
+        None => crate::near_dup::DEFAULT_THRESHOLD,
+    };
+    let top = match a.opt(&["--top"]) {
+        Some(t) => Some(
+            t.parse::<usize>()
+                .map_err(|_| Fail(format!("not a count: {t}")))?,
+        ),
+        None => None,
+    };
+    let field = match a.opt(&["--field"]) {
+        Some(f) if !f.trim().is_empty() => Some(f.to_string()),
+        Some(_) => return fail("--field needs a field name"),
+        None => None,
+    };
+    let opts = crate::near_dup::Options {
+        field: field.clone(),
+        threshold,
+    };
+    let eval = Path::new(file);
+    let train = a.opt(&["--against"]).map(Path::new);
+    let (eval_buf, _) = open(eval)?;
+    let cancel = CancelToken::new();
+    let report = match train {
+        Some(train) => {
+            let (train_buf, _) = open(train)?;
+            crate::near_dup::check_against(&eval_buf, &train_buf, &opts, &cancel, None)
+                .map_err(|e| Fail(e.to_string()))?
+                .ok_or_else(|| Fail("cancelled".into()))?
+        }
+        None => crate::near_dup::check_within(&eval_buf, &opts, &cancel, None)
+            .map_err(|e| Fail(e.to_string()))?
+            .ok_or_else(|| Fail("cancelled".into()))?,
+    };
+    if report.scanned.records == 0 {
+        return fail(format!("{}: no JSON Lines records", display_path(eval)));
+    }
+    if report.scanned.used == 0 {
+        return fail(format!(
+            "{}: no record held text to compare; --field names the field",
+            display_path(eval)
+        ));
+    }
+    if let (Some(train), Some(corpus)) = (train, &report.corpus) {
+        if corpus.records == 0 {
+            return fail(format!("{}: no JSON Lines records", display_path(train)));
+        }
+        if corpus.used == 0 {
+            return fail(format!(
+                "{}: no record held text to compare; --field names the field",
+                display_path(train)
+            ));
+        }
+    }
+    let as_json = json();
+    // A sweep lists every pair unless asked to stop; the text report names ten, which is already
+    // the story a person reads.
+    let shown = if as_json {
+        top.unwrap_or(usize::MAX)
+    } else {
+        top.unwrap_or(10)
+    };
+    with_output(a.opt(&["-o", "--output"]), out, |w| {
+        if as_json {
+            for f in report.findings.iter().take(shown) {
+                let rec = crate::json_findings::eval_check_finding_record(eval, train, f);
+                writeln!(w, "{rec}")?;
+            }
+            let rec = crate::json_findings::eval_check_total_record(eval, train, &opts, &report);
+            writeln!(w, "{rec}")?;
+            return Ok(());
+        }
+        writeln!(w, "eval: {}", display_path(eval))?;
+        if let Some(train) = train {
+            writeln!(w, "against: {}", display_path(train))?;
+        }
+        if let Some(f) = &field {
+            writeln!(w, "field: {f}")?;
+        }
+        if let Some(stats) = &report.corpus {
+            writeln!(
+                w,
+                "against records: {} (used {}, without text {}, not JSON {})",
+                stats.records, stats.used, stats.missing, stats.bad
+            )?;
+        }
+        let s = &report.scanned;
+        writeln!(
+            w,
+            "records: {} (used {}, without text {}, not JSON {})",
+            s.records, s.used, s.missing, s.bad
+        )?;
+        writeln!(w, "threshold: {threshold}")?;
+        let total = report.findings.len();
+        writeln!(
+            w,
+            "{total} {}",
+            if total == 1 { "match" } else { "matches" }
+        )?;
+        for f in report.findings.iter().take(shown) {
+            if train.is_some() {
+                writeln!(
+                    w,
+                    "  eval line {} ~ train line {}: similarity {:.2}",
+                    f.left, f.right, f.similarity
+                )?;
+            } else {
+                writeln!(
+                    w,
+                    "  line {} ~ line {}: similarity {:.2}",
+                    f.left, f.right, f.similarity
+                )?;
+            }
+        }
+        if total > shown {
+            writeln!(w, "  (+{} more; raise --top to list them)", total - shown)?;
+        }
+        Ok(())
+    })?;
+    if report.capped {
+        writeln!(
+            err,
+            "verilume eval-check: the list stops at {} matches, so there are more than that",
+            crate::near_dup::FINDINGS_MAX
+        )?;
+    }
+    Ok(if report.findings.is_empty() { 0 } else { 1 })
+}
+
 /// What the records of a JSON file disagree about their shape being: the fields not every record
 /// has, the ones that hold more than one kind of value, and the names that read as each other
 /// misspelled. It is the question a campaign asks before it writes patches, and the one it asks
@@ -10076,6 +10240,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             | "levels"
             | "stats"
             | "schema"
+            | "eval-check"
             | "shapediff"
             | "keydiff"
             | "replace"
@@ -10132,6 +10297,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "case" => cmd_case(rest, out),
         "extract" => cmd_extract(rest, out),
         "validate" => cmd_validate(rest, out, err),
+        "eval-check" => cmd_eval_check(rest, out, err),
         "schema" => cmd_schema(rest, out),
         "shapediff" => cmd_shapediff(rest, out),
         "repair" => cmd_repair(rest, out, err),
@@ -12806,6 +12972,149 @@ mod tests {
             b"[{\"prompt\":\"q\",\"completion\":\"a\"}]",
         );
         assert_eq!(run_args(&["validate", &array, "--chat"]).0, 2);
+    }
+
+    #[test]
+    fn eval_check_names_near_duplicates_and_leakage() {
+        let d = tempfile::tempdir().unwrap();
+        let eval_text = concat!(
+            "{\"question\":\"What is the capital of France?\",\"answer\":\"Paris\"}\n",
+            "{\"question\":\"What is the capital of France?\",\"answer\":\"Lyon\"}\n",
+            "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Banana\"}\n",
+            "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Mango\"}\n",
+        );
+        let eval = file(&d, "eval.jsonl", eval_text.as_bytes());
+        let train_text = concat!(
+            "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Banana\"}\n",
+            "{\"question\":\"How many legs does a spider have?\",\"answer\":\"Eight\"}\n",
+        );
+        let train = file(&d, "train.jsonl", train_text.as_bytes());
+
+        let (code, out, err) = run_args(&["eval-check", &eval]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(
+            out,
+            format!(
+                concat!(
+                    "eval: {eval}\n",
+                    "records: 4 (used 4, without text 0, not JSON 0)\n",
+                    "threshold: 0.8\n2 matches\n",
+                    "  line 2 ~ line 1: similarity 1.00\n",
+                    "  line 4 ~ line 3: similarity 1.00\n"
+                ),
+                eval = eval
+            )
+        );
+        assert_eq!(err, "");
+
+        let (code, out, _) = run_args(&["eval-check", &eval, "--top", "1"]);
+        assert_eq!(code, 1);
+        assert_eq!(
+            out,
+            format!(
+                concat!(
+                    "eval: {eval}\n",
+                    "records: 4 (used 4, without text 0, not JSON 0)\n",
+                    "threshold: 0.8\n2 matches\n",
+                    "  line 2 ~ line 1: similarity 1.00\n",
+                    "  (+1 more; raise --top to list them)\n"
+                ),
+                eval = eval
+            )
+        );
+
+        let (code, out, _) = run_args(&["eval-check", &eval, "--field", "question"]);
+        assert_eq!(code, 1);
+        assert!(out.contains("field: question\nrecords: 4"), "{out}");
+        let (code, out, _) = run_args(&["eval-check", &eval, "--field", "answer"]);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.ends_with("\nthreshold: 0.8\n0 matches\n"), "{out}");
+
+        let (code, out, err) = run_args(&["eval-check", &eval, "--against", &train]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(
+            out,
+            format!(
+                concat!(
+                    "eval: {eval}\nagainst: {train}\n",
+                    "against records: 2 (used 2, without text 0, not JSON 0)\n",
+                    "records: 4 (used 4, without text 0, not JSON 0)\n",
+                    "threshold: 0.8\n2 matches\n",
+                    "  eval line 3 ~ train line 1: similarity 1.00\n",
+                    "  eval line 4 ~ train line 1: similarity 1.00\n"
+                ),
+                eval = eval,
+                train = train
+            )
+        );
+
+        let (code, out, _) = run_args(&["eval-check", &eval, "--against", &train, "--json"]);
+        assert_eq!(code, 1);
+        let recs: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 3, "{out}");
+        let third_at = eval_text.find("{\"question\":\"Name").unwrap() as u64;
+        assert_eq!(
+            recs[0],
+            serde_json::json!({
+                "status": "leak",
+                "eval": eval,
+                "eval_line": 3,
+                "eval_at": third_at,
+                "against": train,
+                "match_line": 1,
+                "match_at": 0,
+                "similarity": 1.0,
+            })
+        );
+        assert_eq!(recs[1]["status"], "leak");
+        assert_eq!(recs[1]["eval_line"], 4);
+        assert_eq!(
+            recs[2],
+            serde_json::json!({
+                "status": "total",
+                "eval": eval,
+                "against": train,
+                "field": null,
+                "threshold": 0.8,
+                "records": {
+                    "eval": {"records": 4, "used": 4, "missing": 0, "bad": 0},
+                    "against": {"records": 2, "used": 2, "missing": 0, "bad": 0},
+                },
+                "matches": 2,
+                "capped": false,
+            })
+        );
+        let (code, out, _) = run_args(&["eval-check", &eval, "--json", "--top", "1"]);
+        assert_eq!(code, 1);
+        let recs: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 2, "{out}");
+        assert_eq!(recs[0]["status"], "duplicate");
+        assert_eq!(recs[0]["against"], serde_json::Value::Null);
+        assert_eq!(recs[1]["matches"], 2);
+
+        let (code, _, err) = run_args(&["eval-check", &eval, "--field", "missing"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("no record held text to compare"), "{err}");
+        let empty = file(&d, "empty.jsonl", b"");
+        let (code, _, err) = run_args(&["eval-check", &empty]);
+        assert_eq!(code, 2);
+        assert!(err.contains("no JSON Lines records"), "{err}");
+        let (code, _, err) = run_args(&["eval-check", &eval, "--against", &empty]);
+        assert_eq!(code, 2);
+        assert!(err.contains(&empty), "{err}");
+        assert_eq!(run_args(&["eval-check"]).0, 2);
+        assert_eq!(run_args(&["eval-check", &eval, "--field", ""]).0, 2);
+        assert_eq!(run_args(&["eval-check", &eval, "--threshold", "1.5"]).0, 2);
+        assert_eq!(run_args(&["eval-check", &eval, "--threshold", "nan"]).0, 2);
+        assert_eq!(run_args(&["eval-check", &eval, "--top", "x"]).0, 2);
+        let log = file(&d, "app.log", b"2024-05-01 10:00:00 INFO start\n");
+        assert_eq!(run_args(&["eval-check", &log]).0, 2);
     }
 
     /// The list has a limit, and a file that reached it has more to fix than the report can hold:

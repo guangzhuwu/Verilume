@@ -58,6 +58,7 @@ pub mod logsources;
 pub mod markdown;
 pub mod mcp;
 pub mod merge;
+pub mod near_dup;
 pub mod net_proxy;
 pub mod patch;
 pub mod patterns;

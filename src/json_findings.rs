@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use crate::file::display_path;
 use crate::json_fields::{Drift, Fields, ShapeDiff};
 use crate::keydiff::{Finding, Stats, Status};
+use crate::near_dup;
 
 /// One `schema --json` record: what the file's fields disagree about, cut to `top` findings of
 /// each kind.
@@ -116,6 +117,54 @@ pub fn keydiff_total_record(
         "gained_nulls": stats.gained_nulls,
         "patched": patched,
         "findings": stats.findings(),
+    })
+}
+
+/// One `eval-check --json` match: the eval record and the earlier or training record it repeats.
+pub fn eval_check_finding_record(
+    eval: &Path,
+    against: Option<&Path>,
+    finding: &near_dup::Finding,
+) -> Value {
+    json!({
+        "status": if against.is_some() { "leak" } else { "duplicate" },
+        "eval": display_path(eval),
+        "eval_line": finding.left,
+        "eval_at": finding.left_at,
+        "against": against.map(display_path),
+        "match_line": finding.right,
+        "match_at": finding.right_at,
+        "similarity": finding.similarity,
+    })
+}
+
+/// The closing `eval-check --json` record: what the run read, on which settings, and what matched.
+pub fn eval_check_total_record(
+    eval: &Path,
+    against: Option<&Path>,
+    opts: &near_dup::Options,
+    report: &near_dup::Report,
+) -> Value {
+    let read = |s: &near_dup::ReadStats| {
+        json!({
+            "records": s.records,
+            "used": s.used,
+            "missing": s.missing,
+            "bad": s.bad,
+        })
+    };
+    json!({
+        "status": "total",
+        "eval": display_path(eval),
+        "against": against.map(display_path),
+        "field": opts.field,
+        "threshold": opts.threshold,
+        "records": {
+            "eval": read(&report.scanned),
+            "against": report.corpus.as_ref().map(read),
+        },
+        "matches": report.findings.len(),
+        "capped": report.capped,
     })
 }
 

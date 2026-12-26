@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL
+  [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]` streams JSON Lines evaluation
+  records through a MinHash and banded-LSH index, without holding the records in memory. Without
+  `--against` it names records that repeat or nearly repeat an earlier record in the same file;
+  with `--against` it names evaluation records that also appear in a training file, which is the
+  leakage a benchmark must not have. The text is read from `messages`, `conversations`,
+  `prompt`/`completion`, `instruction`/`input` or a common field such as `text`, `question` or
+  `input`, and `--field` names another field (a dotted path reaches nested values). Each pair is
+  reported with its lines, offsets and estimated similarity at or above the threshold, JSON gives
+  one record per pair and a closing total, and the text report lists ten pairs unless `--top` says
+  otherwise. The command reads only and exits 1 when a pair is found.
 - **Chat dataset validation**: Check JSON gains a **Chat records** box and
   `verilume-cli validate FILE --chat` checks each JSON Lines record as a conversation instead of
   only as JSON. It accepts `messages` with known roles (`system`, `developer`, `user`, `assistant`,

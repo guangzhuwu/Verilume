@@ -524,6 +524,21 @@ nothing to write, and 2 on an error or refused destination.
 "before","after","added","gone"}` and a closing count record; it returns 1 when the filters leave
 nothing and 2 when a ledger cannot be read, disagrees about its key, or holds nothing to undo.
 
+### Evaluation checks
+
+`eval-check EVAL [--against TRAIN] [--field PATH] [--threshold N] [--top N] [--json]` prints one
+record per matching pair, `{"status","eval","eval_line","eval_at","against","match_line","match_at",
+"similarity"}`. `status` is `"duplicate"` without `--against` and `"leak"` with it; `eval` and
+`against` (or null) are the paths as displayed, lines are 1-based physical lines, offsets are
+bytes, and `similarity` is the estimated MinHash similarity at or above the threshold. The last
+record is `{"status":"total","eval","against","field","threshold","records":{"eval":{"records",
+"used","missing","bad"},"against":{...} or null},"matches","capped"}`: `field` is the named path
+or null, and `records` counts each line, the ones that held usable text, the ones whose text was
+empty or absent, and the ones that were not JSON or UTF-8. `--top N` cuts the pair records and
+leaves `matches` whole; `capped` says the run reached 10000 matches, and the text mode also says
+so on stderr. The command returns 0 when no pair is found, 1 when any is found, and 2 on an error
+or when no record held text to compare.
+
 ### Other JSON commands
 
 `filter`, `count`, `grep`, `levels` and the other reading commands follow the same error shape and

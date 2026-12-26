@@ -221,7 +221,8 @@ Verilume 自身的能力围绕四条工作流组织：修复数据集、检查�
 
 - **格式：** JSONL 与 JSON、CSV/TSV、Parquet、Arrow、SQLite、SQL 转储、日志，以及打包的
   `.jsonl.gz`、`.zst`、`.xz` 和 `.bz2` 文件。
-- **检查：** `validate`、`schema`、`shapediff` 和 `keydiff` 发现畸形记录、字段覆盖率与类型漂移、
+- **检查：** `validate`、`eval-check`、`schema`、`shapediff` 和 `keydiff`
+  发现畸形记录、近似重复或泄漏的评测记录、字段覆盖率与类型漂移、
   语料之间的结构变化，以及版本之间的按键差异。
 - **修复：** `repair` 应用按记录键定向的补丁，不重写无关字节。它保留键顺序、空白、转义与非记录行，
   拒绝含糊或冲突的补丁，是幂等的，并支持 dry-run、校验、回滚、重放与批量战役。
@@ -316,6 +317,7 @@ cargo build --release
 ```sh
 # 带可审计台账检查并修复 JSONL 数据集
 verilume-cli validate data.jsonl --as jsonl
+verilume-cli eval-check eval.jsonl --against train.jsonl
 verilume-cli repair data.jsonl --patches fixes.patch.jsonl \
   --in-place --ledger repair.ledger.jsonl
 verilume-cli ledger repair.ledger.jsonl --files

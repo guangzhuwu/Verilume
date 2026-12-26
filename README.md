@@ -265,8 +265,9 @@ data, investigate logs, and give agents a bounded view. Markdown review and safe
 
 - **Formats:** JSONL and JSON, CSV/TSV, Parquet, Arrow, SQLite, SQL dumps, logs, and packed `.jsonl.gz`,
   `.zst`, `.xz` and `.bz2` files.
-- **Check:** `validate`, `schema`, `shapediff` and `keydiff` find malformed records, field coverage and
-  type drift, structural changes between corpora, and keyed differences between versions.
+- **Check:** `validate`, `eval-check`, `schema`, `shapediff` and `keydiff` find malformed records,
+  near-duplicate or leaked evaluation records, field coverage and type drift, structural changes
+  between corpora, and keyed differences between versions.
 - **Repair:** `repair` applies record-keyed patches without rewriting unrelated bytes. It preserves key
   order, spacing, escapes and non-record lines, refuses ambiguous or conflicting patches, is idempotent,
   and supports dry runs, verification, revert, replay and batch campaigns.
@@ -371,6 +372,7 @@ the `--cli` entry point, as described in [USAGE.md](USAGE.md)).
 ```sh
 # Inspect and repair a JSONL dataset with an auditable ledger
 verilume-cli validate data.jsonl --as jsonl
+verilume-cli eval-check eval.jsonl --against train.jsonl
 verilume-cli repair data.jsonl --patches fixes.patch.jsonl \
   --in-place --ledger repair.ledger.jsonl
 verilume-cli ledger repair.ledger.jsonl --files
