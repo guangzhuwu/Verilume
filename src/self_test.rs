@@ -20736,6 +20736,7 @@ r-2
                     "{\"bad\": }\n",
                     "[1, 2,]\n",
                     "{\"s\": \"x\ty\"}\n",
+                    "{'q': 'it\\'s fine', bare: undefined}\n",
                 );
                 let want = concat!(
                     "{\"a\":1}\n",
@@ -20745,6 +20746,7 @@ r-2
                     "{\"bad\": }\n",
                     "[1, 2]\n",
                     "{\"s\": \"x\\ty\"}\n",
+                    "{\"q\": \"it's fine\", \"bare\": null}\n",
                 );
                 let late = c.waited() > Duration::from_secs(15);
                 let leave = |app: &mut VerilumeApp| {

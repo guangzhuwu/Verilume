@@ -1,5 +1,6 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: trailing commas, Python's
-//! `True` / `False` / `None`, non-finite numbers (`NaN`, `Infinity`, `-Infinity`), raw control
+//! `True` / `False` / `None`, JavaScript's `undefined`, non-finite numbers (`NaN`, `Infinity`,
+//! `-Infinity`), single-quoted strings and objects whose bare keys are identifiers, raw control
 //! characters inside strings, `\'` and `\xHH` escapes, and a byte order mark at the start of a
 //! line. A line that is already valid, and every blank line, is copied unchanged; a line that
 //! cannot be made valid is kept as it was and reported.
@@ -18,7 +19,10 @@ pub const PROBLEMS_MAX: usize = 10_000;
 pub struct FixCounts {
     pub trailing_comma: u64,
     pub python_literal: u64,
+    pub js_literal: u64,
     pub non_finite: u64,
+    pub single_quote: u64,
+    pub unquoted_key: u64,
     pub control_char: u64,
     pub bad_escape: u64,
     pub bom: u64,
@@ -28,7 +32,10 @@ impl FixCounts {
     pub fn total(&self) -> u64 {
         self.trailing_comma
             + self.python_literal
+            + self.js_literal
             + self.non_finite
+            + self.single_quote
+            + self.unquoted_key
             + self.control_char
             + self.bad_escape
             + self.bom
@@ -39,7 +46,10 @@ impl FixCounts {
         let kinds = [
             ("trailing comma", self.trailing_comma),
             ("python literal", self.python_literal),
+            ("JS literal", self.js_literal),
             ("non-finite", self.non_finite),
+            ("single-quoted string", self.single_quote),
+            ("unquoted key", self.unquoted_key),
             ("control character", self.control_char),
             ("bad escape", self.bad_escape),
             ("BOM", self.bom),
@@ -267,6 +277,14 @@ fn push_hex_escape(out: &mut Vec<u8>, v: u8) {
     }
 }
 
+fn is_ident_start(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_' || b == b'$'
+}
+
+fn is_ident_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
+}
+
 /// Repairs one line's bytes into `out` and says what was done.
 fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
     out.clear();
@@ -277,10 +295,12 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
         i = 3;
         counts.bom += 1;
     }
-    let mut in_string = false;
+    let mut quote: Option<u8> = None;
+    let mut stack: Vec<u8> = Vec::new();
+    let mut expect_key = false;
     while i < n {
         let b = line[i];
-        if in_string {
+        if let Some(q) = quote {
             if b == b'\\' {
                 let Some(&e) = line.get(i + 1) else {
                     out.push(b);
@@ -301,6 +321,10 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                             out.push(b);
                             i += 1;
                         }
+                    }
+                    b'\'' if q == b'\'' => {
+                        out.push(b'\'');
+                        i += 2;
                     }
                     b'\'' => {
                         out.push(b'\'');
@@ -324,9 +348,13 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                         i += 1;
                     }
                 }
-            } else if b == b'"' {
-                out.push(b);
-                in_string = false;
+            } else if b == q {
+                out.push(b'"');
+                quote = None;
+                expect_key = false;
+                i += 1;
+            } else if q == b'\'' && b == b'"' {
+                out.extend_from_slice(b"\\\"");
                 i += 1;
             } else if b < 0x20 {
                 push_control(out, b);
@@ -341,7 +369,36 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
         match b {
             b'"' => {
                 out.push(b);
-                in_string = true;
+                quote = Some(b'"');
+                i += 1;
+            }
+            b'\'' => {
+                out.push(b'"');
+                quote = Some(b'\'');
+                counts.single_quote += 1;
+                i += 1;
+            }
+            b'{' => {
+                out.push(b);
+                stack.push(b'{');
+                expect_key = true;
+                i += 1;
+            }
+            b'[' => {
+                out.push(b);
+                stack.push(b'[');
+                expect_key = false;
+                i += 1;
+            }
+            b'}' | b']' => {
+                out.push(b);
+                stack.pop();
+                expect_key = false;
+                i += 1;
+            }
+            b':' => {
+                out.push(b);
+                expect_key = false;
                 i += 1;
             }
             b',' => {
@@ -354,7 +411,29 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 } else {
                     out.push(b);
                 }
+                expect_key = stack.last() == Some(&b'{');
                 i += 1;
+            }
+            b if expect_key && stack.last() == Some(&b'{') && is_ident_start(b) => {
+                let mut end = i + 1;
+                while end < n && is_ident_char(line[end]) {
+                    end += 1;
+                }
+                let mut k = end;
+                while k < n && matches!(line[k], b' ' | b'\t' | b'\r' | b'\n') {
+                    k += 1;
+                }
+                if k < n && line[k] == b':' {
+                    out.push(b'"');
+                    out.extend_from_slice(&line[i..end]);
+                    out.push(b'"');
+                    counts.unquoted_key += 1;
+                    expect_key = false;
+                    i = end;
+                } else {
+                    out.push(b);
+                    i += 1;
+                }
             }
             b'-' | b'+'
                 if line[i + 1..].starts_with(b"Infinity")
@@ -405,6 +484,14 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.python_literal += 1;
                 i += 4;
             }
+            b'u' if line[i..].starts_with(b"undefined")
+                && boundary_before(line, i)
+                && boundary_after(line, i + 9) =>
+            {
+                out.extend_from_slice(b"null");
+                counts.js_literal += 1;
+                i += 9;
+            }
             _ => {
                 out.push(b);
                 i += 1;
@@ -417,7 +504,10 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
 fn add_counts(to: &mut FixCounts, from: &FixCounts) {
     to.trailing_comma += from.trailing_comma;
     to.python_literal += from.python_literal;
+    to.js_literal += from.js_literal;
     to.non_finite += from.non_finite;
+    to.single_quote += from.single_quote;
+    to.unquoted_key += from.unquoted_key;
     to.control_char += from.control_char;
     to.bad_escape += from.bad_escape;
     to.bom += from.bom;
@@ -490,7 +580,10 @@ mod tests {
             FixCounts {
                 trailing_comma: 2,
                 python_literal: 3,
+                js_literal: 0,
                 non_finite: 3,
+                single_quote: 0,
+                unquoted_key: 0,
                 control_char: 1,
                 bad_escape: 3,
                 bom: 1,
@@ -582,6 +675,75 @@ mod tests {
         assert_eq!(
             (r.lines, r.valid, r.repaired, r.fixes.total()),
             (1, 1, 0, 0)
+        );
+    }
+
+    #[test]
+    fn python_and_javascript_quoting_and_bare_keys_become_json() {
+        let input = concat!(
+            "{'a': 'it\\'s fine', 'q': 'say \"hi\"', 'u': \"ok\"}\n",
+            "{a: 1, b: 'two', c: undefined, d: {e: [True, None]}, f: 'tab\there'}\n",
+            "{'bad': 'x',}\n",
+            "{'unrepaired': }\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "{\"a\": \"it's fine\", \"q\": \"say \\\"hi\\\"\", \"u\": \"ok\"}\n",
+                "{\"a\": 1, \"b\": \"two\", \"c\": null, \"d\": {\"e\": [true, null]}, \
+                 \"f\": \"tab\\there\"}\n",
+                "{\"bad\": \"x\"}\n",
+                "{'unrepaired': }\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 0, 3, 1));
+        assert_eq!(
+            r.fixes,
+            FixCounts {
+                trailing_comma: 1,
+                python_literal: 2,
+                js_literal: 1,
+                non_finite: 0,
+                single_quote: 9,
+                unquoted_key: 6,
+                control_char: 1,
+                bad_escape: 0,
+                bom: 0,
+            }
+        );
+        assert_eq!(r.problems.len(), 1);
+        assert_eq!(r.problems[0].line, 4);
+        assert!(
+            r.problems[0].message.contains("still invalid after fixes"),
+            "{}",
+            r.problems[0].message
+        );
+    }
+
+    #[test]
+    fn single_quoted_strings_decode_hex_escapes() {
+        let (out, r) = run(br#"{'s': '\x41'}"#);
+        assert_eq!(String::from_utf8(out).unwrap(), "{\"s\": \"A\"}");
+        assert_eq!(
+            (
+                r.repaired,
+                r.unrepaired,
+                r.fixes.single_quote,
+                r.fixes.bad_escape
+            ),
+            (1, 0, 2, 1)
+        );
+    }
+
+    #[test]
+    fn single_quotes_inside_valid_json_strings_are_left_alone() {
+        let input = b"{\"a\": \"it's fine\"}\n{\"b\": \"bare key {a: 1}, 'x'\"}\n";
+        let (out, r) = run(input);
+        assert_eq!(out, input);
+        assert_eq!(
+            (r.lines, r.valid, r.repaired, r.fixes.total()),
+            (2, 2, 0, 0)
         );
     }
 }

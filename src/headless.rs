@@ -431,19 +431,23 @@ COMMAND --help (or -h) prints only that command's part of this help;
         1 when any. A run that stops listing at its limit says so on stderr,
         so a file with more problems than the list holds is never read as
         nearly clean.
-  jsonl-fix FILE [-o OUT]
+  jsonl-fix FILE [-o OUT | --in-place [--bak] [--force]]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         a trailing comma before a closing bracket, Python's True, False and None,
-        NaN, Infinity, -Infinity and +Infinity (written as null), raw control
-        characters inside strings, \\' and \\xHH escapes, and a byte order mark
-        at the start of a line. A line that is already valid, and a blank line,
-        is copied byte for byte; a line that cannot be made valid is left as
-        it was and listed on stderr, and none of its tentative repairs are
-        counted. -o writes the result to OUT (which may name FILE, rewritten
-        through a temporary copy) instead of the console. The report goes to
-        stderr: the line counts, the fixes by kind, and the lines still invalid.
-        Exit code 0 when every line is valid after the run, 1 when any line is
-        still invalid, 2 an error.
+        JavaScript's undefined (written as null), NaN, Infinity, -Infinity and
+        +Infinity (written as null), single-quoted strings and objects whose bare
+        keys are identifiers, raw control characters inside strings, \\' and
+        \\xHH escapes, and a byte order mark at the start of a line. A line that
+        is already valid, and a blank line, is copied byte for byte; a line that
+        cannot be made valid is left as it was and listed on stderr, and none of
+        its tentative repairs are counted. -o writes the result to OUT instead of
+        the console; naming FILE itself is the same guarded rewrite as --in-place
+        (--bak keeps the old copy, --force goes past both checks), which cannot
+        be given with -o and refuses a file marked read-only or one another
+        program wrote while the run worked. A compressed file cannot be rewritten
+        in place. The report goes to stderr: the line counts, the fixes by kind,
+        and the lines still invalid. Exit code 0 when every line is valid after
+        the run, 1 when any line is still invalid, 2 an error.
   eval-check EVAL [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]
           [--keep OUT] [--keep-train OUT] [-o OUT]
         Checks an evaluation set in JSON Lines for records that repeat or nearly
@@ -8703,11 +8707,29 @@ fn cmd_pivot(args: &[String], out: &mut dyn Write) -> Res<i32> {
 }
 
 fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
-    let a = Args::parse(args, &[], &["-o", "--output"])?;
+    let a = Args::parse(
+        args,
+        &["--in-place", "--bak", "--force"],
+        &["-o", "--output"],
+    )?;
     let [file] = &a.rest[..] else {
         return fail("needs FILE");
     };
-    let (buf, _) = open(Path::new(file))?;
+    let path = Path::new(file);
+    let output = a.opt(&["-o", "--output"]);
+    let flag_in_place = a.flag(&["--in-place"]);
+    if flag_in_place && output.is_some() {
+        return fail("--in-place and -o OUT cannot be used together");
+    }
+    let same_output = output.is_some_and(|t| crate::repair::same_file(Path::new(t), path));
+    let in_place = flag_in_place || same_output;
+    if !in_place && (a.flag(&["--bak"]) || a.flag(&["--force"])) {
+        return fail("--bak and --force only go with --in-place");
+    }
+    if in_place && crate::decompress::detect(path).is_some() {
+        return fail("a compressed file cannot be rewritten in place; give -o OUT");
+    }
+    let (buf, _) = open(path)?;
     if buf.codec.enc != encoding::Encoding::Utf8 {
         return fail(format!(
             "fixing JSON Lines needs a UTF-8 file ({} is {})",
@@ -8716,13 +8738,51 @@ fn cmd_jsonl_fix(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> R
         ));
     }
     let cancel = CancelToken::new();
-    let mut report = None;
-    with_output(a.opt(&["-o", "--output"]), out, |w| {
-        report = crate::json_fix::fix_lines(&buf, w, &cancel, None)?;
-        Ok(())
-    })?;
-    let Some(r) = report else {
-        return fail("cancelled");
+    let r = if in_place {
+        if let Some(m) = read_only_guard(path, a.flag(&["--force"])) {
+            return fail(m);
+        }
+        let was = Witness::at(path);
+        let temp = crate::save::temp_path_for(path);
+        let temp_file = crate::save::create_temp(&temp, path)
+            .map_err(|e| Fail(crate::save::describe(&e, path)))?;
+        let written = (|| -> Res<crate::json_fix::FixReport> {
+            let mut w = crate::decompress::guarded(
+                &temp,
+                io::BufWriter::with_capacity(8 << 20, &temp_file),
+            );
+            let r = crate::json_fix::fix_lines(&buf, &mut w, &cancel, None)?
+                .ok_or_else(|| Fail("cancelled".into()))?;
+            w.flush()?;
+            drop(w);
+            temp_file.sync_all()?;
+            Ok(r)
+        })();
+        drop(temp_file);
+        let r = match written {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = std::fs::remove_file(&temp);
+                return Err(e);
+            }
+        };
+        if r.fixes.total() == 0 {
+            let _ = std::fs::remove_file(&temp);
+        } else {
+            if let Some(stale) = in_place_stale(was.as_ref(), path, a.flag(&["--force"])) {
+                let _ = std::fs::remove_file(&temp);
+                return fail(in_place_words(stale, path));
+            }
+            crate::save::finalize(&temp, path, a.flag(&["--bak"])).map_err(Fail)?;
+        }
+        r
+    } else {
+        let mut got = None;
+        with_output(output, out, |w| {
+            got = crate::json_fix::fix_lines(&buf, w, &cancel, None)?;
+            Ok(())
+        })?;
+        got.ok_or_else(|| Fail("cancelled".into()))?
     };
     writeln!(err, "{}", r.summary())?;
     if r.fixes.total() > 0 {
@@ -13182,6 +13242,62 @@ mod tests {
         let (code, _, err) = run_args(&["jsonl-fix", &latin]);
         assert_eq!(code, 2);
         assert!(err.contains("needs a UTF-8 file"), "{err}");
+    }
+
+    #[test]
+    fn jsonl_fix_in_place_guards_the_file_it_rewrites() {
+        let d = tempfile::tempdir().unwrap();
+        let original: &[u8] = b"{'a': 1,}\n{\"ok\": true}\n";
+        let dirty = file(&d, "dirty.jsonl", original);
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--in-place", "--bak"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "");
+        assert!(err.starts_with("lines: 2"), "{err}");
+        assert_eq!(
+            std::fs::read(&dirty).unwrap(),
+            b"{\"a\": 1}\n{\"ok\": true}\n"
+        );
+        assert_eq!(
+            std::fs::read(format!("{dirty}.bak")).unwrap(),
+            original,
+            "--bak keeps the file as it was"
+        );
+        // A clean file is not rewritten, so no backup appears beside it.
+        let ok = file(&d, "ok.jsonl", b"{\"a\":1}\n");
+        let (code, _, err) = run_args(&["jsonl-fix", &ok, "--in-place", "--bak"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(std::fs::read(&ok).unwrap(), b"{\"a\":1}\n");
+        assert!(!Path::new(&format!("{ok}.bak")).exists());
+        // Repaired lines are written even when another line stays invalid, and the exit code says
+        // the run was not whole.
+        let partial = file(&d, "partial.jsonl", b"{'a':1,}\n{\"bad\": }\n");
+        let (code, _, err) = run_args(&["jsonl-fix", &partial, "--in-place"]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(
+            std::fs::read(&partial).unwrap(),
+            b"{\"a\":1}\n{\"bad\": }\n"
+        );
+        // One output mode at a time, and nothing else takes --bak or --force.
+        for args in [
+            vec!["jsonl-fix", &dirty, "--in-place", "-o", &dirty],
+            vec!["jsonl-fix", &dirty, "--bak"],
+            vec!["jsonl-fix", &dirty, "--force"],
+        ] {
+            let (code, _, err) = run_args(&args);
+            assert_eq!(code, 2, "{args:?}: {err}");
+        }
+        // A file the system marks read-only is left alone until --force asks otherwise.
+        let ro = file(&d, "ro.jsonl", b"{'a': 1}\n");
+        let mut p = std::fs::metadata(&ro).unwrap().permissions();
+        p.set_readonly(true);
+        std::fs::set_permissions(&ro, p).unwrap();
+        let (code, _, err) = run_args(&["jsonl-fix", &ro, "--in-place"]);
+        assert_eq!(code, 2);
+        assert!(err.contains("read-only"), "{err}");
+        assert_eq!(std::fs::read(&ro).unwrap(), b"{'a': 1}\n");
+        let (code, _, err) = run_args(&["jsonl-fix", &ro, "--in-place", "--force"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(std::fs::read(&ro).unwrap(), b"{\"a\": 1}\n");
     }
 
     #[test]

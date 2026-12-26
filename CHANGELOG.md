@@ -10,20 +10,24 @@ Current release notes and downloads live in
 
 ### Added
 
-- **Deterministic JSON Lines syntax repair**: `verilume-cli jsonl-fix FILE [-o OUT]` streams a
-  JSON Lines file line by line and repairs its usual syntax dirt: a trailing comma before a
-  closing bracket, Python's `True`, `False` and `None`, `NaN`, `Infinity`, `-Infinity` and
-  `+Infinity` (written as `null`), raw control characters inside strings, `\'` and `\xHH`
+- **Deterministic JSON Lines syntax repair**:
+  `verilume-cli jsonl-fix FILE [-o OUT | --in-place [--bak] [--force]]` streams a JSON Lines file
+  line by line and repairs its usual syntax dirt: a trailing comma before a closing bracket,
+  Python's `True`, `False` and `None`, JavaScript's `undefined` (written as `null`), `NaN`,
+  `Infinity`, `-Infinity` and `+Infinity` (written as `null`), single-quoted strings and objects
+  whose bare keys are identifiers, raw control characters inside strings, `\'` and `\xHH`
   escapes, and a byte order mark at the start of a line. A line that is already valid, and every
   blank line, is copied byte for byte with its own line ending, and the file's own byte order mark
   is kept. A line is rewritten only when the repaired bytes pass strict JSON validation again; a
   line that cannot be made valid stays exactly as it was, is listed on stderr with its line
   number, and none of its tentative repairs are counted. The report on stderr gives the line
-  counts and the fixes by kind; `-o OUT` writes the result to `OUT` (which may name `FILE`,
-  rewritten through a temporary copy), and the exit code is 0 when every line is valid after the
-  run, 1 when any line remains invalid and 2 for an error. **Save fixed copy…** in **Check JSON**
-  writes the same result from the window for the JSON Lines document being checked, refusing to
-  overwrite a file that is open.
+  counts and the fixes by kind; `-o OUT` writes the result to `OUT`; naming `FILE` itself or
+  giving `--in-place` rewrites it through a temporary copy, refusing a file marked read-only or
+  one another program wrote while the run worked (`--bak` keeps the old copy, `--force` goes past
+  both checks), and a compressed file cannot be rewritten in place. The exit code is 0 when every
+  line is valid after the run, 1 when any line remains invalid and 2 for an error.
+  **Save fixed copy…** in **Check JSON** writes the same result from the window for the JSON Lines
+  document being checked, refusing to overwrite a file that is open.
 - **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL
   [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]` streams JSON Lines evaluation
   records through a MinHash and banded-LSH index, without holding the records in memory. Without
