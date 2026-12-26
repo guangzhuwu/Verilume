@@ -21025,6 +21025,244 @@ r-2
                 }
             }),
         );
+        // View → JSON findings…: the eval check names a near-duplicate or a leak,
+        // and its export writes the same JSON lines as `eval-check --json`.
+        s(
+            "JSON findings: eval-check names duplicates and leaks and exports CLI JSON",
+            Box::new(|app, c| {
+                use crate::app::json_findings_window::{Export, Kind};
+                use crate::app::same_path;
+                use verilume::repair::DEFAULT_KEY;
+
+                let dir = c.file("json-findings-eval");
+                let eval = dir.join("eval.jsonl");
+                let train = dir.join("train.jsonl");
+                let export_leak = c.file("json-findings-leak.jsonl");
+                let export_dup = c.file("json-findings-dup.jsonl");
+                let eval_text = concat!(
+                    "{\"question\":\"What is the capital of France?\",\"answer\":\"Paris\"}\n",
+                    "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Banana\"}\n",
+                    "{\"question\":\"What is the capital of France?\",\"answer\":\"Lyon\"}\n",
+                );
+                let train_text = concat!(
+                    "{\"question\":\"Name a yellow tropical fruit.\",\"answer\":\"Mango\"}\n",
+                    "{\"question\":\"How many legs does a spider have?\",\"answer\":\"Eight\"}\n",
+                );
+                let late = c.waited() > Duration::from_secs(40);
+                let quit = |app: &mut VerilumeApp| {
+                    let ids: Vec<u64> = app
+                        .docs
+                        .iter()
+                        .filter(|d| {
+                            d.path
+                                .as_deref()
+                                .is_some_and(|p| same_path(p, &eval) || same_path(p, &train))
+                        })
+                        .map(|d| d.id)
+                        .collect();
+                    for id in ids {
+                        app.close_tab(id, true);
+                    }
+                    let jf = &mut app.json_findings;
+                    jf.open = false;
+                    jf.first = None;
+                    jf.second = None;
+                    jf.keys = DEFAULT_KEY.to_string();
+                    jf.field.clear();
+                    jf.threshold = verilume::near_dup::DEFAULT_THRESHOLD.to_string();
+                    jf.filter.clear();
+                    jf.kind = None;
+                    jf.run = None;
+                    jf.busy = false;
+                    jf.task = None;
+                    jf.error = None;
+                    for p in [&export_leak, &export_dup] {
+                        let _ = std::fs::remove_file(p);
+                    }
+                    let _ = std::fs::remove_dir_all(&dir);
+                };
+                let cli_json = |args: &[String]| -> Result<String, String> {
+                    let (mut out, mut err) = (Vec::new(), Vec::new());
+                    match verilume::headless::run(args, &mut out, &mut err) {
+                        1 => Ok(String::from_utf8_lossy(&out).into_owned()),
+                        code => Err(format!(
+                            "the command exited {code}: {}",
+                            String::from_utf8_lossy(&err)
+                        )),
+                    }
+                };
+                let eval_row = |app: &VerilumeApp, detail: &str, line: u64| {
+                    let Some(run) = app.json_findings.run.as_ref() else {
+                        return false;
+                    };
+                    let rows: Vec<_> = run
+                        .findings
+                        .iter()
+                        .filter(|f| f.kind == Kind::Eval)
+                        .collect();
+                    rows.len() == 1
+                        && rows[0].detail == detail
+                        && rows[0].line == Some(line)
+                        && rows[0].file == eval
+                        && run.eval_json.len() == 2
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&dir);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&dir)?;
+                            std::fs::write(&eval, eval_text)?;
+                            std::fs::write(&train, train_text)
+                        })();
+                        if let Err(e) = made {
+                            quit(app);
+                            return Step::Fail(format!("fixture: {e}"));
+                        }
+                        app.json_findings.open = true;
+                        app.json_findings.first = Some(eval.clone());
+                        app.json_findings.second = Some(train.clone());
+                        app.json_findings.keys = DEFAULT_KEY.into();
+                        app.json_findings.field = "question".into();
+                        app.json_findings.threshold = "0.8".into();
+                        app.check_json_findings();
+                        c.mark_now();
+                        c.mark = 1;
+                        c.waiting("the eval findings run to answer")
+                    }
+                    1 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the eval findings run did not answer".into())
+                            } else {
+                                c.waiting("the eval findings run to answer")
+                            };
+                        }
+                        if let Some(e) = app.json_findings.error.clone() {
+                            quit(app);
+                            return Step::Fail(format!("the run failed: {e}"));
+                        }
+                        if !eval_row(app, "leak: also in train.jsonl line 1 (similarity 1.00)", 2) {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the leak finding is missing: {:?}",
+                                app.json_findings.run.as_ref().map(|r| &r.findings)
+                            ));
+                        }
+                        app.export_json_findings_to(export_leak.clone(), Export::Eval);
+                        c.mark_now();
+                        c.mark = 2;
+                        c.waiting("the leak export to finish")
+                    }
+                    2 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the leak export did not finish".into())
+                            } else {
+                                c.waiting("the leak export to finish")
+                            };
+                        }
+                        let args = vec![
+                            "eval-check".to_string(),
+                            eval.to_string_lossy().into_owned(),
+                            "--against".to_string(),
+                            train.to_string_lossy().into_owned(),
+                            "--field".to_string(),
+                            "question".to_string(),
+                            "--json".to_string(),
+                        ];
+                        let want = match cli_json(&args) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(e);
+                            }
+                        };
+                        let got = std::fs::read_to_string(&export_leak).unwrap_or_default();
+                        if want.is_empty() || got != want {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the leak export differs from the CLI: got {got:?}, want {want:?}"
+                            ));
+                        }
+                        app.json_findings.second = None;
+                        app.check_json_findings();
+                        c.mark_now();
+                        c.mark = 3;
+                        c.waiting("the duplicate findings run to answer")
+                    }
+                    3 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the duplicate findings run did not answer".into())
+                            } else {
+                                c.waiting("the duplicate findings run to answer")
+                            };
+                        }
+                        if let Some(e) = app.json_findings.error.clone() {
+                            quit(app);
+                            return Step::Fail(format!("the run failed: {e}"));
+                        }
+                        if !eval_row(app, "duplicate: repeats line 1 (similarity 1.00)", 3) {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "the duplicate finding is missing: {:?}",
+                                app.json_findings.run.as_ref().map(|r| &r.findings)
+                            ));
+                        }
+                        app.export_json_findings_to(export_dup.clone(), Export::Eval);
+                        c.mark_now();
+                        c.mark = 4;
+                        c.waiting("the duplicate export to finish")
+                    }
+                    4 => {
+                        if app.json_findings.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the duplicate export did not finish".into())
+                            } else {
+                                c.waiting("the duplicate export to finish")
+                            };
+                        }
+                        let args = vec![
+                            "eval-check".to_string(),
+                            eval.to_string_lossy().into_owned(),
+                            "--field".to_string(),
+                            "question".to_string(),
+                            "--json".to_string(),
+                        ];
+                        let want = match cli_json(&args) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                quit(app);
+                                return Step::Fail(e);
+                            }
+                        };
+                        let got = std::fs::read_to_string(&export_dup).unwrap_or_default();
+                        let dup_ok = !want.is_empty() && got == want;
+                        app.json_findings.threshold = "2".into();
+                        app.check_json_findings();
+                        let invalid_ok = app.json_findings.error.is_some()
+                            && app.json_findings.run.is_some()
+                            && !app.json_findings.busy;
+                        let unchanged = std::fs::read_to_string(&eval)
+                            .is_ok_and(|t| t == eval_text)
+                            && std::fs::read_to_string(&train).is_ok_and(|t| t == train_text);
+                        quit(app);
+                        check(
+                            dup_ok && invalid_ok && unchanged,
+                            format!(
+                                "duplicate export matches CLI {dup_ok}, invalid similarity \
+                                 refused {invalid_ok}, inputs unchanged {unchanged}"
+                            ),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
         s(
             "filter JSON Lines by a field query",
             Box::new(|app, c| {

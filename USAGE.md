@@ -372,11 +372,15 @@ records that came or went, which no patch can say. The buckets live on disk, so 
 diffs; lines that are no JSON object, records that hold no key, and keys that more than one record
 holds are counted and said rather than guessed with. The exit code is 0 when the records agree and
 1 when one differs.
-`JSON findings…` (View) answers the parse, schema, shape and key questions in the window: choose
-the first file and an optional second, set the key fields, and **Check** lists the findings with
-kind chips and a text filter. Clicking a row opens the file a finding names, and a parse finding
-goes to its line; exporting schema, shapediff or keydiff writes JSON Lines equal to the matching
-command's `--json` without changing either input.
+`JSON findings…` (View) answers the parse, schema, shape, key and duplicate questions in the
+window: choose the first file and an optional second, set the key fields, and **Check** lists the
+findings with kind chips and a text filter. The duplicate check compares each record's text from
+the standard dataset fields or the **Text field** box, reports pairs at or above **Similarity**
+(0.8 by default), and with a second file looks for evaluation records that also appear in it;
+without one it finds records that repeat an earlier record in the same file. Clicking a row opens
+the file a finding names, and a parse or duplicate finding goes to its line; exporting schema,
+shapediff, keydiff or eval writes JSON Lines equal to the matching command's `--json` without
+changing either input.
 Read-only tabs say why they are held read-only when the status bar's READ-ONLY field is hovered:
 a Parquet / Arrow row copy or an unpacked temporary copy writes nothing back to its source and
 saves only as a separate file; a remote file writes nothing back to its server or URL; a

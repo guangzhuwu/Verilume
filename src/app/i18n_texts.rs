@@ -1206,6 +1206,25 @@ pub static TEXTS: &[[&str; 3]] = &[
         "Chat yozuvlari to'g'ri: {n} ta yozuv",
     ],
     ["{n} chat problems", "Проблем чата: {n}", "{n} ta chat muammosi"],
+    ["Duplicates", "Дубликаты", "Dublikatlar"],
+    ["Export eval JSON…", "Экспорт JSON оценки…", "Eval JSON ni eksport qilish…"],
+    ["Text field", "Текстовое поле", "Matn maydoni"],
+    ["Similarity", "Сходство", "O'xshashlik"],
+    [
+        "The field each record is compared by. Empty reads messages, conversations, prompt/completion or common fields such as text, question or input.",
+        "Поле, по которому сравнивается каждая запись. Пустое читает messages, conversations, prompt/completion или распространённые поля вроде text, question или input.",
+        "Har bir yozuv shu maydon bo'yicha taqqoslanadi. Bo'sh bo'lsa messages, conversations, prompt/completion yoki text, question, input kabi odatiy maydonlarni o'qiydi.",
+    ],
+    [
+        "Report pairs at or above this similarity, between 0 and 1.",
+        "Сообщать пары с таким сходством или выше, от 0 до 1.",
+        "Shu o'xshashlik yoki undan yuqori juftliklarni ko'rsatish, 0 dan 1 gacha.",
+    ],
+    [
+        "Similarity must be between 0 and 1.",
+        "Сходство должно быть от 0 до 1.",
+        "O'xshashlik 0 va 1 orasida bo'lishi kerak.",
+    ],
     ["byte {n}", "байт {n}", "{n}-bayt"],
     // XML structure.
     ["Structure (JSON / XML)", "Структура (JSON / XML)", "Tuzilma (JSON / XML)"],

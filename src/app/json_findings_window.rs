@@ -1,6 +1,7 @@
-//! View → JSON findings…: the findings of JSON parse, schema drift, shape difference and key
-//! difference in one filterable list. A click opens the file and line a finding names, and each
-//! check exports the same JSON lines as the command line's `--json`.
+//! View → JSON findings…: the findings of JSON parse, schema drift, shape difference, key
+//! difference and evaluation near-duplicates in one filterable list. A click opens the file and
+//! line a finding names, and each check exports the same JSON lines as the command line's
+//! `--json`.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use verilume::json_check;
 use verilume::json_fields::{self, ShapeDiff};
 use verilume::json_findings;
 use verilume::keydiff::{self, Status};
+use verilume::near_dup;
 use verilume::text::TextBuf;
 
 use super::filter_panel::{file_name, fmt_count};
@@ -30,10 +32,17 @@ pub enum Kind {
     Schema,
     Shape,
     Key,
+    Eval,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Parse, Kind::Schema, Kind::Shape, Kind::Key];
+    pub const ALL: [Kind; 5] = [
+        Kind::Parse,
+        Kind::Schema,
+        Kind::Shape,
+        Kind::Key,
+        Kind::Eval,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -41,6 +50,7 @@ impl Kind {
             Kind::Schema => tr("Schema"),
             Kind::Shape => tr("Shape"),
             Kind::Key => tr("Key"),
+            Kind::Eval => tr("Duplicates"),
         }
     }
 }
@@ -50,6 +60,7 @@ pub enum Export {
     Schema,
     Shape,
     Key,
+    Eval,
 }
 
 impl Export {
@@ -58,12 +69,14 @@ impl Export {
             Export::Schema => "schema",
             Export::Shape => "shapediff",
             Export::Key => "keydiff",
+            Export::Eval => "eval",
         }
     }
 }
 
 /// One row of the window: what kind of finding it is, the file and line it belongs to, and what
 /// the checker said.
+#[derive(Debug)]
 pub struct Finding {
     pub kind: Kind,
     pub file: PathBuf,
@@ -79,6 +92,7 @@ pub struct Run {
     pub schema_json: Option<Value>,
     pub shape_json: Option<Value>,
     pub key_json: Vec<Value>,
+    pub eval_json: Vec<Value>,
 }
 
 pub struct JsonFindingsUi {
@@ -86,6 +100,8 @@ pub struct JsonFindingsUi {
     pub first: Option<PathBuf>,
     pub second: Option<PathBuf>,
     pub keys: String,
+    pub field: String,
+    pub threshold: String,
     pub filter: String,
     pub kind: Option<Kind>,
     pub run: Option<Run>,
@@ -101,6 +117,8 @@ impl Default for JsonFindingsUi {
             first: None,
             second: None,
             keys: verilume::repair::DEFAULT_KEY.to_string(),
+            field: String::new(),
+            threshold: near_dup::DEFAULT_THRESHOLD.to_string(),
             filter: String::new(),
             kind: None,
             run: None,
@@ -277,6 +295,7 @@ pub(crate) fn check_json_findings(
     first: &Path,
     second: Option<&Path>,
     keys: &[String],
+    near: &near_dup::Options,
     progress: &Progress,
     cancel: &CancelToken,
 ) -> Result<Option<Run>, String> {
@@ -284,7 +303,8 @@ pub(crate) fn check_json_findings(
     let mut findings = Vec::new();
     let mut notes = Vec::new();
     progress.set_done(0);
-    let checked = if looks_like_lines(first, &buf) {
+    let lines_file = looks_like_lines(first, &buf);
+    let checked = if lines_file {
         let out = json_check::check_lines(&buf, cancel, Some(progress), |p| {
             findings.push(Finding {
                 kind: Kind::Parse,
@@ -346,12 +366,15 @@ pub(crate) fn check_json_findings(
         schema_json = Some(json_findings::schema_record(first, &fields, &drift, TOP));
     }
 
+    let second_buf = match second {
+        Some(path) => Some(super::json_diff_panel::open_text(path)?),
+        None => None,
+    };
     let (mut shape_json, mut key_json) = (None, Vec::new());
-    if let Some(second_path) = second {
-        let buf2 = super::json_diff_panel::open_text(second_path)?;
+    if let (Some(second_path), Some(buf2)) = (second, second_buf.as_ref()) {
         progress.set_done(0);
         let Some(after) =
-            json_fields::field_stats(&buf2, cancel, Some(progress)).map_err(|e| e.to_string())?
+            json_fields::field_stats(buf2, cancel, Some(progress)).map_err(|e| e.to_string())?
         else {
             return Ok(None);
         };
@@ -375,18 +398,11 @@ pub(crate) fn check_json_findings(
             notes.push("keydiff: neither file holds a JSON record".into());
         } else {
             let mut records = Vec::new();
-            let out = keydiff::compare(
-                &buf,
-                &buf2,
-                (first, second_path),
-                keys,
-                false,
-                cancel,
-                |f| {
+            let out =
+                keydiff::compare(&buf, buf2, (first, second_path), keys, false, cancel, |f| {
                     records.push(json_findings::keydiff_finding_record(&f));
                     findings.push(key_finding(first, second_path, &f));
-                },
-            )?;
+                })?;
             let Some(stats) = out else {
                 return Ok(None);
             };
@@ -424,12 +440,99 @@ pub(crate) fn check_json_findings(
             key_json = records;
         }
     }
+
+    let mut eval_json = Vec::new();
+    if !lines_file {
+        notes.push("eval: not JSON Lines".into());
+    } else {
+        progress.set_done(0);
+        let report = match second_buf.as_ref() {
+            Some(buf2) => near_dup::check_against(&buf, buf2, near, cancel, Some(progress)),
+            None => near_dup::check_within(&buf, near, cancel, Some(progress)),
+        }
+        .map_err(|e| e.to_string())?;
+        let Some(report) = report else {
+            return Ok(None);
+        };
+        let corpus_empty = report.corpus.as_ref().is_some_and(|c| c.used == 0);
+        if report.scanned.records == 0 {
+            notes.push("eval: no JSON Lines records".into());
+        } else if report.scanned.used == 0 {
+            notes.push("eval: no record held text to compare; set Text field".into());
+        } else if corpus_empty {
+            let has_records = report.corpus.as_ref().is_some_and(|c| c.records > 0);
+            if has_records {
+                notes.push("eval: the second file held no text to compare".into());
+            } else {
+                notes.push("eval: the second file has no JSON Lines records".into());
+            }
+        } else {
+            for f in &report.findings {
+                let detail = match second {
+                    Some(second_path) => format!(
+                        "leak: also in {} line {} (similarity {:.2})",
+                        file_name(second_path),
+                        f.right,
+                        f.similarity
+                    ),
+                    None => format!(
+                        "duplicate: repeats line {} (similarity {:.2})",
+                        f.right, f.similarity
+                    ),
+                };
+                findings.push(Finding {
+                    kind: Kind::Eval,
+                    file: first.to_path_buf(),
+                    line: Some(f.left),
+                    detail,
+                });
+                eval_json.push(json_findings::eval_check_finding_record(first, second, f));
+            }
+            if report.scanned.missing > 0 {
+                notes.push(format!(
+                    "eval: {} record(s) had no text to compare",
+                    report.scanned.missing
+                ));
+            }
+            if report.scanned.bad > 0 {
+                notes.push(format!(
+                    "eval: {} line(s) read as no JSON",
+                    report.scanned.bad
+                ));
+            }
+            if let Some(c) = report.corpus.as_ref() {
+                if c.missing > 0 {
+                    notes.push(format!(
+                        "eval: second file: {} record(s) had no text to compare",
+                        c.missing
+                    ));
+                }
+                if c.bad > 0 {
+                    notes.push(format!(
+                        "eval: second file: {} line(s) read as no JSON",
+                        c.bad
+                    ));
+                }
+            }
+            if report.capped {
+                notes.push(format!(
+                    "eval: only the first {} pairs are listed",
+                    near_dup::FINDINGS_MAX
+                ));
+            }
+            eval_json.push(json_findings::eval_check_total_record(
+                first, second, near, &report,
+            ));
+        }
+    }
+
     Ok(Some(Run {
         findings,
         notes,
         schema_json,
         shape_json,
         key_json,
+        eval_json,
     }))
 }
 
@@ -472,6 +575,18 @@ impl VerilumeApp {
             self.json_findings.error = Some(tr("Key fields are empty.").into());
             return;
         }
+        let threshold = match self.json_findings.threshold.trim().parse::<f64>() {
+            Ok(v) if v.is_finite() && (0.0..=1.0).contains(&v) => v,
+            _ => {
+                self.json_findings.error = Some(tr("Similarity must be between 0 and 1.").into());
+                return;
+            }
+        };
+        let field = self.json_findings.field.trim();
+        let near = near_dup::Options {
+            field: (!field.is_empty()).then(|| field.to_string()),
+            threshold,
+        };
         self.json_findings.error = None;
         self.json_findings.run = None;
         self.json_findings.busy = true;
@@ -481,6 +596,7 @@ impl VerilumeApp {
                 &first,
                 second.as_deref(),
                 &keys,
+                &near,
                 progress,
                 cancel,
             ) {
@@ -523,6 +639,7 @@ impl VerilumeApp {
             Export::Schema => std::slice::from_ref(run.schema_json.as_ref()?),
             Export::Shape => std::slice::from_ref(run.shape_json.as_ref()?),
             Export::Key => &run.key_json,
+            Export::Eval => &run.eval_json,
         };
         if lines.is_empty() {
             None
@@ -561,6 +678,7 @@ impl VerilumeApp {
             Export::Schema => tr("Export schema JSON…"),
             Export::Shape => tr("Export shapediff JSON…"),
             Export::Key => tr("Export keydiff JSON…"),
+            Export::Eval => tr("Export eval JSON…"),
         };
         let name = format!("{}.jsonl", kind.key());
         let Some(target) = self.pick_output_file(title, &name) else {
@@ -609,6 +727,8 @@ impl VerilumeApp {
                 first,
                 second,
                 keys,
+                field,
+                threshold,
                 filter,
                 kind,
                 run,
@@ -671,6 +791,26 @@ impl VerilumeApp {
                         );
                     });
                     ui.horizontal(|ui| {
+                        ui.label(tr("Text field"));
+                        ui.add_enabled(
+                            !*busy,
+                            egui::TextEdit::singleline(field).desired_width(120.0),
+                        )
+                        .on_hover_text(tr(
+                            "The field each record is compared by. Empty reads messages, \
+                             conversations, prompt/completion or common fields such as text, \
+                             question or input.",
+                        ));
+                        ui.label(tr("Similarity"));
+                        ui.add_enabled(
+                            !*busy,
+                            egui::TextEdit::singleline(threshold).desired_width(60.0),
+                        )
+                        .on_hover_text(tr(
+                            "Report pairs at or above this similarity, between 0 and 1.",
+                        ));
+                    });
+                    ui.horizontal(|ui| {
                         if ui
                             .add_enabled(!*busy && first.is_some(), egui::Button::new(tr("Check")))
                             .clicked()
@@ -688,6 +828,7 @@ impl VerilumeApp {
                         let schema = run.as_ref().is_some_and(|r| r.schema_json.is_some());
                         let shape = run.as_ref().is_some_and(|r| r.shape_json.is_some());
                         let key = run.as_ref().is_some_and(|r| !r.key_json.is_empty());
+                        let eval = run.as_ref().is_some_and(|r| !r.eval_json.is_empty());
                         if ui
                             .add_enabled(
                                 !*busy && schema,
@@ -714,6 +855,10 @@ impl VerilumeApp {
                             .clicked()
                         {
                             actions.push(Action::Export(Export::Key));
+                        }
+                        let eval_btn = egui::Button::new(tr("Export eval JSON…"));
+                        if ui.add_enabled(!*busy && eval, eval_btn).clicked() {
+                            actions.push(Action::Export(Export::Eval));
                         }
                     });
                     if let Some(r) = run.as_ref() {
