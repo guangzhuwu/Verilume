@@ -3,14 +3,16 @@
 //! path, so a folder of a million small files costs the walk and not the file opens; nothing
 //! here writes unless the person presses Refresh, which runs the same in-place update the CLI
 //! `workspace refresh` does. Diff… compares the manifest with a second one, the way the CLI's
-//! `workspace diff A B` does, and writes neither file. A row's path is a link: clicking it opens
-//! the file it names, or the archive it lives in. When the manifest itself is missing, the window
-//! offers to build one from a folder.
+//! `workspace diff A B` does, and writes neither file. A click chooses a row; a double-click or
+//! Enter opens the file it names, or the archive it lives in, and the row's menu offers Open, Show
+//! in folder and Copy path. When the manifest itself is missing, the window offers to build one
+//! from a folder.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
 
 use egui::{FontId, TextEdit};
 
@@ -25,10 +27,12 @@ use super::filter_panel::fmt_count;
 use super::folder_tree::How;
 use super::i18n::{tr, trf};
 use super::native_dialog;
+use super::shell::ShellAction;
 use super::tasks::TaskOutcome;
 use super::workspace_audit::AuditScope;
 use super::workspace_plan::Pending;
 use super::VerilumeApp;
+use crate::menus;
 
 /// Rows kept in memory. A manifest can name millions of files; the window lists the head of that
 /// pile and says how many were left out. Counts below cover everything, not only what is shown.
@@ -41,6 +45,7 @@ pub(crate) struct Row {
     pub path: String,
     pub status: &'static str,
     pub size: u64,
+    pub mtime: Option<u64>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -365,14 +370,17 @@ impl VerilumeApp {
     /// root was resolved when the manifest was read, so the join here does no more work than the
     /// CLI's own `root/path` in `workspace diff`.
     pub(crate) fn open_workspace_row(&mut self, idx: usize) {
-        let Some(root) = self.ws_win.root.clone() else {
-            return;
-        };
-        let Some(row) = self.ws_win.rows.get(idx) else {
-            return;
-        };
-        let abs = root.join(&row.path);
-        self.open_path(abs);
+        if let Some(abs) = self.workspace_row_path(idx) {
+            self.open_path(abs);
+        }
+    }
+
+    /// The absolute path a row names, joined through the manifest root. A row index outside the
+    /// current list, or a window without a root, has no path rather than a guessed one.
+    pub(crate) fn workspace_row_path(&self, idx: usize) -> Option<PathBuf> {
+        let root = self.ws_win.root.as_ref()?;
+        let row = self.ws_win.rows.get(idx)?;
+        Some(root.join(&row.path))
     }
 
     /// Chooses one row of the list, the way the side bar does: a plain click holds that row alone,
@@ -535,6 +543,7 @@ impl VerilumeApp {
         let mut audit_all = false;
         let mut clear_filter = false;
         let mut pick: Option<(usize, How)> = None;
+        let mut open_row: Option<usize> = None;
         let font = FontId::monospace(self.settings.font_size.min(14.0));
         egui::Window::new(tr("Workspace / Corpus"))
             .id(egui::Id::new("workspace-window"))
@@ -835,11 +844,7 @@ impl VerilumeApp {
                 // The audit comes before the list because it is the shorter answer: a person who
                 // asked what is wrong reads that first, then scrolls for the files themselves.
                 self.workspace_audit_block(ui, &font);
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        self.workspace_rows(ui, &font, &mut pick);
-                    });
+                self.workspace_rows(ui, &font, &mut pick, &mut open_row);
             });
         if browse {
             let dlg = native_dialog::file().set_title(tr("Manifest"));
@@ -901,7 +906,16 @@ impl VerilumeApp {
         }
         if let Some((i, how)) = pick {
             self.choose_workspace_row(i, how);
-            if how == How::One {
+        }
+        if let Some(i) = open_row {
+            self.open_workspace_row(i);
+        }
+        if !ctx.egui_wants_keyboard_input()
+            && ctx.input(|i| i.key_pressed(egui::Key::Enter))
+            && self.ws_win.sel.len() == 1
+            && !self.ws_win.busy
+        {
+            if let Some(i) = self.ws_win.sel.first().copied() {
                 self.open_workspace_row(i);
             }
         }
@@ -915,6 +929,7 @@ impl VerilumeApp {
         ui: &mut egui::Ui,
         font: &FontId,
         pick: &mut Option<(usize, How)>,
+        open_row: &mut Option<usize>,
     ) {
         if self.ws_win.busy {
             ui.weak(tr("Reading the manifest…"));
@@ -934,51 +949,159 @@ impl VerilumeApp {
         // The choice is a set of indexes, looked up once per drawn row: scanning the list for
         // each row would be a square per frame, and both lists can hold a few thousand rows.
         let sel: std::collections::HashSet<usize> = self.ws_win.sel.iter().copied().collect();
-        egui::Grid::new("workspace-rows")
-            .num_columns(3)
-            .spacing([8.0, 2.0])
-            .show(ui, |ui| {
-                ui.label(tr("Status"));
-                ui.label(tr("Path"));
-                ui.label(tr("Size"));
-                ui.end_row();
-                let (cmd, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
-                for i in visible {
+        let row_h = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
+        let gap = 8.0;
+        let (status_w, ext_w, size_w, mtime_w) = (80.0, 72.0, 88.0, 126.0);
+        let path_w =
+            (ui.available_width() - status_w - ext_w - size_w - mtime_w - gap * 4.0).max(140.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            let heads = [
+                (status_w, tr("Status")),
+                (path_w, tr("Path")),
+                (ext_w, tr("Extension")),
+                (size_w, tr("Size")),
+                (mtime_w, tr("Modified")),
+            ];
+            for (w, txt) in heads {
+                ui.add_sized(
+                    [w, row_h],
+                    egui::Label::new(egui::RichText::new(txt).strong()).truncate(),
+                );
+            }
+        });
+        ui.separator();
+        let mut ctx_open: Option<usize> = None;
+        let mut ctx_reveal: Option<PathBuf> = None;
+        let mut ctx_copy: Option<PathBuf> = None;
+        let spacing_y = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show_rows(ui, row_h, visible.len(), |ui, range| {
+                for pos in range {
+                    let Some(&i) = visible.get(pos) else {
+                        continue;
+                    };
                     let Some(r) = rows.get(i) else {
                         continue;
                     };
-                    ui.label(egui::RichText::new(r.status).font(font.clone()));
-                    let tip = root
-                        .as_ref()
-                        .map(|rt| display_path(&rt.join(&r.path)))
-                        .unwrap_or_default();
-                    // A chosen row wears the side bar's own selected fill, so the two lists say the
-                    // same thing about a choice with one visual rather than two.
-                    let name = ui
-                        .add(
-                            egui::Button::selectable(
-                                sel.contains(&i),
-                                egui::RichText::new(&r.path).font(font.clone()),
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        ui.add_sized(
+                            [status_w, row_h],
+                            egui::Label::new(egui::RichText::new(r.status).font(font.clone()))
+                                .truncate(),
+                        );
+                        let abs = root.as_ref().map(|rt| rt.join(&r.path));
+                        let tip = abs.as_deref().map(display_path).unwrap_or_default();
+                        // A chosen row wears the side bar's own selected fill, so the two lists say
+                        // the same thing about a choice with one visual rather than two.
+                        let name = ui
+                            .add_sized(
+                                [path_w, row_h],
+                                egui::Button::selectable(
+                                    sel.contains(&i),
+                                    egui::RichText::new(&r.path).font(font.clone()),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(tip);
+                        let (cmd, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+                        if name.clicked() || name.double_clicked() {
+                            let (how, open) = row_click(name.double_clicked(), shift, cmd);
+                            *pick = Some((i, how));
+                            if open {
+                                *open_row = Some(i);
+                            }
+                        }
+                        if let Some(at) = abs.as_ref() {
+                            menus::context(&name, |ui| {
+                                if ui.button(tr("Open")).clicked() {
+                                    ctx_open = Some(i);
+                                    ui.close();
+                                }
+                                if ui.button(tr("Show in folder")).clicked() {
+                                    ctx_reveal = Some(at.clone());
+                                    ui.close();
+                                }
+                                if ui.button(tr("Copy path")).clicked() {
+                                    ctx_copy = Some(at.clone());
+                                    ui.close();
+                                }
+                            });
+                        }
+                        ui.add_sized(
+                            [ext_w, row_h],
+                            egui::Label::new(
+                                egui::RichText::new(row_extension_text(&r.path)).font(font.clone()),
                             )
                             .truncate(),
-                        )
-                        .on_hover_text(tip);
-                    if name.clicked() {
-                        let how = if shift {
-                            How::Range
-                        } else if cmd {
-                            How::Add
-                        } else {
-                            How::One
-                        };
-                        *pick = Some((i, how));
-                    }
-                    ui.label(egui::RichText::new(human_bytes(r.size)).font(font.clone()));
-                    ui.end_row();
+                        );
+                        ui.add_sized(
+                            [size_w, row_h],
+                            egui::Label::new(
+                                egui::RichText::new(human_bytes(r.size)).font(font.clone()),
+                            )
+                            .truncate(),
+                        );
+                        ui.add_sized(
+                            [mtime_w, row_h],
+                            egui::Label::new(
+                                egui::RichText::new(modified_text(r.mtime)).font(font.clone()),
+                            )
+                            .truncate(),
+                        );
+                    });
                 }
             });
+        ui.spacing_mut().item_spacing.y = spacing_y;
         self.ws_win.rows = rows;
+        if let Some(p) = ctx_reveal {
+            self.shell_file(&p, ShellAction::Reveal);
+        }
+        if let Some(p) = ctx_copy {
+            ui.ctx().copy_text(display_path(&p));
+        }
+        if let Some(i) = ctx_open {
+            *pick = Some((i, How::One));
+            *open_row = Some(i);
+        }
     }
+}
+
+/// What a click on a row means: one click chooses it with the modifier's rule, and a double click
+/// opens the row after choosing it alone.
+fn row_click(double: bool, shift: bool, cmd: bool) -> (How, bool) {
+    if double {
+        (How::One, true)
+    } else if shift {
+        (How::Range, false)
+    } else if cmd {
+        (How::Add, false)
+    } else {
+        (How::One, false)
+    }
+}
+
+/// The extension column: the row's lowercase extension, or a dash when the name has none.
+fn row_extension_text(path: &str) -> String {
+    let ext = extension_of(path);
+    if ext.is_empty() {
+        "—".into()
+    } else {
+        ext
+    }
+}
+
+/// The modified column: the file's timestamp in the window's date format, or a dash when the file
+/// has no time to show.
+fn modified_text(mtime: Option<u64>) -> String {
+    mtime
+        .and_then(|s| UNIX_EPOCH.checked_add(Duration::from_secs(s)))
+        .map(super::archive::date)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "—".into())
 }
 
 /// The lowercase extension a manifest path carries, or empty when it has none.
@@ -1044,7 +1167,7 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
             Ok(None) => break,
             Ok(Some(entry)) => {
                 counts.total += 1;
-                let (status, size) = stat_row(&root, &entry);
+                let (status, size, mtime) = stat_row(&root, &entry);
                 counts.bytes = counts.bytes.saturating_add(size);
                 *by_ext.entry(extension_of(&entry.path)).or_default() += 1;
                 match status {
@@ -1058,6 +1181,7 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
                         path: entry.path,
                         status,
                         size,
+                        mtime,
                     });
                 } else {
                     truncated = true;
@@ -1100,10 +1224,10 @@ fn read_manifest(path: &Path, cancel: &CancelToken) -> Loaded {
 /// One path of the index, weighed against the folder: the same comparison `workspace diff` runs
 /// when it decides `same`, `changed`, `missing`, or `unreadable`, taken from the size and the
 /// modification time recorded in the manifest. A folder that sits where a file was is `missing`.
-fn stat_row(root: &Path, entry: &Entry) -> (&'static str, u64) {
+fn stat_row(root: &Path, entry: &Entry) -> (&'static str, u64, Option<u64>) {
     let abs = root.join(&entry.path);
     match fs::metadata(&abs) {
-        Ok(md) if !md.is_file() => ("missing", 0),
+        Ok(md) if !md.is_file() => ("missing", 0, None),
         Ok(md) => {
             let now = Stamp::of(&md);
             let st = if entry.stamp().differs(&now) {
@@ -1111,11 +1235,20 @@ fn stat_row(root: &Path, entry: &Entry) -> (&'static str, u64) {
             } else {
                 "same"
             };
-            (st, md.len())
+            (st, md.len(), modified_secs(&md))
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => ("missing", 0),
-        Err(_) => ("unreadable", 0),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => ("missing", 0, None),
+        Err(_) => ("unreadable", 0, None),
     }
+}
+
+/// The file's modification time in whole seconds since the Unix epoch, when the platform reports
+/// one that falls after it.
+fn modified_secs(md: &fs::Metadata) -> Option<u64> {
+    md.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
 }
 
 /// Turn a `Status` into the same word the CLI prints. `OverLimit` maps to `over_limit`, which is
@@ -1164,18 +1297,16 @@ fn moved_rows(diff: &Diff) -> (Vec<Row>, RowCounts, bool, Vec<(String, u64)>) {
             truncated = true;
             break;
         }
-        let size = ch
-            .to
-            .as_ref()
-            .or(ch.from.as_ref())
-            .map(|s| s.size)
-            .unwrap_or(0);
+        let side = ch.to.as_ref().or(ch.from.as_ref());
+        let size = side.map(|s| s.size).unwrap_or(0);
+        let mtime = side.and_then(|s| s.mtime);
         counts.bytes = counts.bytes.saturating_add(size);
         *by_ext.entry(extension_of(&ch.path)).or_default() += 1;
         rows.push(Row {
             path: ch.path.clone(),
             status: status_word(ch.status),
             size,
+            mtime,
         });
     }
     (rows, counts, truncated, sorted_exts(by_ext))
@@ -1353,4 +1484,66 @@ fn summary(
         ));
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use verilume::workspace::Change;
+
+    #[test]
+    fn a_single_click_chooses_and_a_double_click_opens() {
+        assert_eq!(row_click(false, false, false), (How::One, false));
+        assert_eq!(row_click(false, true, false), (How::Range, false));
+        assert_eq!(row_click(false, false, true), (How::Add, false));
+        assert_eq!(row_click(true, false, false), (How::One, true));
+        assert_eq!(row_click(true, true, true), (How::One, true));
+    }
+
+    #[test]
+    fn columns_show_a_dash_for_a_missing_extension_or_time() {
+        assert_eq!(row_extension_text("sub/Alpha.JSONL"), "jsonl");
+        assert_eq!(row_extension_text("README"), "—");
+        assert_eq!(modified_text(Some(0)), "1970-01-01 00:00");
+        assert_eq!(modified_text(None), "—");
+    }
+
+    #[test]
+    fn moved_rows_take_size_and_time_from_the_newer_side() {
+        let diff = Diff {
+            rows: vec![
+                Change {
+                    path: "a.jsonl".into(),
+                    status: Status::Changed,
+                    from: Some(Stamp {
+                        size: 1,
+                        mtime: Some(10),
+                        mtime_ns: None,
+                    }),
+                    to: Some(Stamp {
+                        size: 2,
+                        mtime: Some(20),
+                        mtime_ns: None,
+                    }),
+                },
+                Change {
+                    path: "b.txt".into(),
+                    status: Status::Removed,
+                    from: Some(Stamp {
+                        size: 3,
+                        mtime: Some(30),
+                        mtime_ns: None,
+                    }),
+                    to: None,
+                },
+            ],
+            ..Default::default()
+        };
+        let (rows, counts, truncated, _) = moved_rows(&diff);
+        assert!(!truncated);
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].size, rows[0].mtime), (2, Some(20)));
+        assert_eq!((rows[1].size, rows[1].mtime), (3, Some(30)));
+        assert_eq!(counts.bytes, 5);
+    }
 }

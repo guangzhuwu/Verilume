@@ -62,6 +62,11 @@ Current release notes and downloads live in
   selection note says how many are hidden; **Clear filter** brings every row back. The window's
   open state, manifest and filters are saved with the session and restored on the next launch,
   reloading the manifest when the window was left open.
+- **A workspace list drawn a screenful at a time**: the Workspace window's rows are virtualized and
+  carry status, path, extension, size and modified time, so only the rows in view are drawn. One
+  click chooses a row, a double-click or Enter opens it in the main window, and the right-click
+  menu opens it, shows it in its folder or copies its path. Refresh and diff rows take their size
+  and time from the newer side.
 - **Japanese and Korean files open as themselves**: Shift-JIS and EUC-KR joined the encodings a file
   can be read as, and a log in either is now sniffed from its own bytes instead of landing in a
   Western code page, where every third character is a mark. The two pages trail with bytes the reader

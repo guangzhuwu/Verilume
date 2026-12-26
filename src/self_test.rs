@@ -15413,6 +15413,19 @@ r-2
                             ("txt".to_string(), 1),
                         ];
                         let counts = app.ws_win.counts;
+                        let mtime_of = |p: &str| {
+                            std::fs::metadata(root.join(p))
+                                .ok()
+                                .and_then(|m| m.modified().ok())
+                                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                .map(|d| d.as_secs())
+                        };
+                        let notes_row = find("notes.txt");
+                        let rows_ok = app.ws_win.rows[i_alpha].mtime == mtime_of("alpha.jsonl")
+                            && app.ws_win.rows[i_alpha].mtime.is_some()
+                            && notes_row.is_some_and(|i| app.ws_win.rows[i].mtime.is_none())
+                            && app.workspace_row_path(i_alpha) == Some(root.join("alpha.jsonl"))
+                            && app.workspace_row_path(rows_len).is_none();
                         let summary_ok = rows_len == 4
                             && counts.total == 4
                             && counts.same == 2
@@ -15481,6 +15494,7 @@ r-2
                             && app.ws_win.filter_max == "99"
                             && app.ws_win.filter_status == "same";
                         let ok = summary_ok
+                            && rows_ok
                             && path_ok
                             && combo_ok
                             && bad_ok
@@ -15491,9 +15505,9 @@ r-2
                         if !ok {
                             quit(app);
                             return Step::Fail(format!(
-                                "summary {summary_ok}, path {path_ok}, combo {combo_ok}, \
-                                 bad {bad_ok}, clear {clear_ok}, range {range_ok}, \
-                                 saved {saved_ok}, restored {restored_ok}"
+                                "summary {summary_ok}, rows {rows_ok}, path {path_ok}, \
+                                 combo {combo_ok}, bad {bad_ok}, clear {clear_ok}, \
+                                 range {range_ok}, saved {saved_ok}, restored {restored_ok}"
                             ));
                         }
                         quit(app);

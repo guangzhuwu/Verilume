@@ -212,10 +212,13 @@ scriptable principles.
   and lists only the paths that moved. **Diff…** picks a second manifest and compares it with the
   one in the field without writing either: a path only the older side names is `removed`, a path
   only the newer side names is `added`, and a path on both sides with a different stamp is
-  `changed`, the same reading and the same order as the CLI's `workspace diff A B`. Clicking any
-  row opens the file it names, a command-click adds a row to the choice and a shift-click takes the
-  run from the last one touched. **Open selection**, **Search selection** and **Replace selection**
-  then show what the choice would do before any of it happens: how many files it reaches, what they
+  `changed`, the same reading and the same order as the CLI's `workspace diff A B`. The virtualized
+  list shows status, path, extension, size and modified time; a click chooses a row, a
+  command-click adds it to the choice and a shift-click takes the run from the last one touched,
+  while a double-click or Enter opens the file the row names and the right-click menu opens it,
+  shows it in its folder or copies its path. **Open selection**, **Search selection** and
+  **Replace selection** then show what the choice would do before any of it happens: how many files
+  it reaches, what they
   weigh together and which names they are, and the open plan adds how many rows the cap of 50 tabs
   leaves out.
   **Apply** runs an open plan through the same entry a tab, a drag and the command line use; a
@@ -238,7 +241,8 @@ scriptable principles.
 - **Current boundary:** The manifest, its incremental refresh, the two comparisons, the parallel search,
   the stats command and the folder audit are the shipped CLI MVP of Workspace / Corpus mode. The GUI
   workspace window opens a manifest, lists its rows, refreshes it in place, compares it with a
-  second manifest, opens a row's file on click, and opens, searches, replaces or checks duplicates
+  second manifest, opens a row's file on double-click or Enter, and opens, searches, replaces or
+  checks duplicates
   among a chosen set of rows through a plan it shows first. It also audits the whole manifest, or
   the chosen rows, on a worker,
   grouped by the status word the command line prints; the GUI continues to edit single files and the

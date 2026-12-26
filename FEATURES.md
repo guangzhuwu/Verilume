@@ -749,9 +749,11 @@ keyboard shortcuts.
   atomically through the same temp path the CLI uses, and then lists only the paths that moved;
   **Diff…** picks a second manifest and compares
   it with the one in the field, writing neither file, so the pair reads the same way and in the same
-  direction as the CLI's `workspace diff A B`; clicking any row opens the file it names, a
-  command-click adds a row to the choice and a shift-click takes the run from the last one
-  touched. **Open selection**, **Search selection** and **Replace selection** then show the plan
+  direction as the CLI's `workspace diff A B`. The virtualized list carries status, path, extension,
+  size and modified time; a click chooses a row, a command-click adds it to the choice and a
+  shift-click takes the run from the last one touched, while a double-click or Enter opens the file
+  the row names and the right-click menu opens it, shows it in its folder or copies its path.
+  **Open selection**, **Search selection** and **Replace selection** then show the plan
   before it runs: how many files, how many bytes together, the first names, and for an open plan how
   many rows the 50-tab cap leaves out. **Apply** opens them through the same entry a tab and a drag
   use; a search plan hands the same list to Find in Files as its whole scope, so no folder is walked
@@ -1831,8 +1833,10 @@ A row that names two classes has one half fixed in code and the other half warne
   search, the stats command and the folder audit are available today. The GUI workspace window opens
   a manifest, lists every path it names with its status word, refreshes the manifest in place from
   the folder (through the same atomic temp path the CLI uses), compares it with a second manifest
-  without writing either file, opens the file one row names on
-  click, and opens a chosen set of rows only after the plan says what it will reach. It prints the
+  without writing either file, lists status, path, extension, size and modified time in a
+  virtualized list, chooses rows on click, opens the file one row names on double-click or Enter
+  (or through the row's menu, which also shows it in its folder and copies its path), and opens a
+  chosen set of rows only after the plan says what it will reach. It prints the
   total bytes, extension breakdown and manifest date, filters the list by path, extension, byte
   range and status without dropping hidden chosen rows, and restores its state with the session.
   The audit runs
