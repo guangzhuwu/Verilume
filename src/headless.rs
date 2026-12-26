@@ -180,6 +180,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         changed. Columns pair up by header name. Exit code 0 when they are the
         same, 1 when they differ.
   keydiff BEFORE AFTER [--key F[,F...]] [--all-findings] [--patch OUT] [-o OUT]
+  keydiff --against BEFORE FILE... [-r DIR [--names PAT] [--except PAT]]
+          [--key F[,F...]] [--all-findings]
         Two JSON Lines files compared by the field their records are keyed on
         (`id`, or a comma list of them), whatever the order of the records and
         of the fields inside one: which records were corrected and which field
@@ -192,6 +194,13 @@ COMMAND --help (or -h) prints only that command's part of this help;
         --json writes every finding and then the counts. --all-findings names
         every record rather than the first 20 of each kind, and reports the
         records that agree instead of only counting them.
+        With --against BEFORE, every FILE or every file `-r DIR` reaches
+        (limited by --names, cleared by --except) is compared against BEFORE in
+        one run: each report names the file and the reference, work files are
+        skipped, a file that cannot be read is named while the rest continue,
+        and closing counts on stderr give the files and total findings. --json
+        writes each finding naming both files and then that pair's total
+        record. A batch refuses --patch and -o, which write one pair's output.
         Exit code 0 when the records agree, 1 when one differs, 2 for an error.
   csv FILE cut COLS | drop COLS | sort --by COL [--desc] | where COND... |
            stats COL | group COL [--sum COL] | replace COL PATTERN REPLACEMENT
@@ -7844,17 +7853,7 @@ fn said(f: &crate::keydiff::Finding) -> String {
     }
 }
 
-fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
-    let a = Args::parse(
-        args,
-        &["--all-findings"],
-        &["--key", "--patch", "-o", "--output"],
-    )?;
-    let all = a.flag(&["--all-findings"]);
-    SAY_ALL.with(|s| s.set(all));
-    let [first, second] = &a.rest[..] else {
-        return fail("needs two files: BEFORE AFTER");
-    };
+fn key_values(a: &Args) -> Res<Vec<String>> {
     let key: Vec<String> = match a.opt(&["--key"]) {
         Some(k) => k
             .split(',')
@@ -7867,19 +7866,39 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
     if key.is_empty() {
         return fail("--key wants the field records are matched on, as in --key id");
     }
-    let (pa, pb) = (Path::new(first), Path::new(second));
-    let (ta, _) = open(pa)?;
-    let (tb, _) = open(pb)?;
-    let patch = a.opt(&["--patch"]).map(PathBuf::from);
-    let mut file = match &patch {
+    Ok(key)
+}
+
+/// How one `keydiff` pair is compared and reported.
+struct KeydiffPair<'a> {
+    paths: (&'a Path, &'a Path),
+    key: &'a [String],
+    all: bool,
+    as_json: bool,
+    many: bool,
+    patch: Option<&'a Path>,
+}
+
+/// Compares one pair of JSON Lines files by `key` and reports it on `w`: the records either side
+/// holds and what became of each. `pair.patch` writes the merge patch for the pair, and
+/// `pair.many` names the file and reference as a report standing on its own in a batch does.
+fn keydiff_report<W: Write + ?Sized>(
+    w: &mut W,
+    ta: &TextBuf,
+    tb: &TextBuf,
+    pair: &KeydiffPair,
+) -> Res<crate::keydiff::Stats> {
+    let paths = pair.paths;
+    let (pa, pb) = paths;
+    let (key, all, as_json, many, patch) =
+        (pair.key, pair.all, pair.as_json, pair.many, pair.patch);
+    let mut file = match patch {
         Some(p) => Some(
             crate::decompress::create_guarded(p, 1 << 20)
                 .map_err(|e| Fail(format!("{}: {e}", display_path(p))))?,
         ),
         None => None,
     };
-    let as_json = json();
-    let mut stats = crate::keydiff::Stats::default();
     let mut patched = 0usize;
     // A patch the volume refused is not a patch, and the count of records it claims to hold would
     // otherwise be the only evidence of lines nobody has.
@@ -7894,12 +7913,17 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
         crate::keydiff::Status::Removed => 2,
         crate::keydiff::Status::Added => 3,
     };
-    let r = with_output(a.opt(&["-o", "--output"]), out, |w| {
-        let Some(st) =
-            crate::keydiff::compare(&ta, &tb, (pa, pb), &key, all, &CancelToken::new(), |f| {
+    let r = (|| -> Res<crate::keydiff::Stats> {
+        let Some(stats) =
+            crate::keydiff::compare(ta, tb, paths, key, all, &CancelToken::new(), |f| {
                 let k = kind(f.status);
                 if as_json {
-                    listed.push(crate::json_findings::keydiff_finding_record(&f).to_string());
+                    let rec = if many {
+                        crate::json_findings::keydiff_batch_finding_record(pa, pb, &f)
+                    } else {
+                        crate::json_findings::keydiff_finding_record(&f)
+                    };
+                    listed.push(rec.to_string());
                 } else if shown[k] < named_limit() {
                     shown[k] += 1;
                     listed.push(said(&f));
@@ -7920,14 +7944,13 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
         else {
             return fail("cancelled");
         };
-        stats = st;
-        if let Some(p) = &patch {
+        if let Some(p) = patch {
             if let Some(f) = file.as_mut() {
                 f.flush()
                     .map_err(|e| Fail(format!("{}: {e}", display_path(p))))?;
             }
         }
-        if let (Some(p), Some(e)) = (&patch, patch_failed) {
+        if let (Some(p), Some(e)) = (patch, patch_failed) {
             return fail(format!("{}: {e}", display_path(p)));
         }
         if stats.records_before + stats.records_after == 0 {
@@ -7949,12 +7972,16 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 crate::json_findings::keydiff_total_record(
                     pa,
                     pb,
-                    &key,
+                    key,
                     &stats,
-                    patch.as_ref().map(|_| patched),
+                    patch.map(|_| patched),
                 )
             )?;
-            return Ok(());
+            return Ok(stats);
+        }
+        if many {
+            writeln!(w, "file: {}", display_path(pb))?;
+            writeln!(w, "against: {}", display_path(pa))?;
         }
         writeln!(
             w,
@@ -8030,7 +8057,7 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 writeln!(w, "warning: {x}")?;
             }
         }
-        if let Some(p) = &patch {
+        if let Some(p) = patch {
             writeln!(
                 w,
                 "patch: {patched} record{} to {}",
@@ -8053,17 +8080,167 @@ fn cmd_keydiff(args: &[String], out: &mut dyn Write) -> Res<i32> {
                 "the records agree: every key of the first file is in the second holding the same fields."
             )?;
         }
-        Ok(())
-    });
+        Ok(stats)
+    })();
     if r.is_err() {
         // A patch cut short corrects some of the records and reads as the whole of them.
         drop(file.take());
+        if let Some(p) = patch {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    r
+}
+
+/// One `keydiff` pair, BEFORE then AFTER, with its report on the console or `-o OUT`.
+fn keydiff_one(args: &[String], out: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &["--all-findings"],
+        &["--key", "--patch", "-o", "--output"],
+    )?;
+    let all = a.flag(&["--all-findings"]);
+    SAY_ALL.with(|s| s.set(all));
+    let [first, second] = &a.rest[..] else {
+        return fail("needs two files: BEFORE AFTER");
+    };
+    let key = key_values(&a)?;
+    let (pa, pb) = (Path::new(first), Path::new(second));
+    let (ta, _) = open(pa)?;
+    let (tb, _) = open(pb)?;
+    let patch = a.opt(&["--patch"]).map(PathBuf::from);
+    let as_json = json();
+    let pair = KeydiffPair {
+        paths: (pa, pb),
+        key: &key,
+        all,
+        as_json,
+        many: false,
+        patch: patch.as_deref(),
+    };
+    let mut stats = None;
+    let r = with_output(a.opt(&["-o", "--output"]), out, |w| {
+        stats = Some(keydiff_report(w, &ta, &tb, &pair)?);
+        Ok(())
+    });
+    if r.is_err() {
         if let Some(p) = &patch {
             let _ = std::fs::remove_file(p);
         }
     }
     r?;
-    Ok((stats.findings() > 0) as i32)
+    Ok((stats.unwrap().findings() > 0) as i32)
+}
+
+/// Compares JSON Lines records by key: two files as they are, or with `--against BEFORE`,
+/// every FILE or every file `-r DIR` reaches against one reference. A batch prints each
+/// comparison in turn, skips Verilume work files, names a failed file while the rest
+/// continue, and closes with the file and finding totals on stderr. A run that writes one
+/// patch or output takes BEFORE AFTER only.
+fn cmd_keydiff(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(
+        args,
+        &["--all-findings"],
+        &[
+            "--key",
+            "--patch",
+            "-o",
+            "--output",
+            "--against",
+            "-r",
+            "--recursive",
+            "--names",
+            "--except",
+        ],
+    )?;
+    let recursive = a.opt(&["-r", "--recursive"]);
+    let names = a.opt(&["--names"]);
+    let except = a.opt(&["--except"]);
+    if (names.is_some() || except.is_some()) && recursive.is_none() {
+        return fail("--names and --except go with -r DIR");
+    }
+    let against = a.opt(&["--against"]);
+    if against.is_none() && recursive.is_none() {
+        return keydiff_one(args, out);
+    }
+    let Some(reference) = against.map(Path::new) else {
+        return fail("--against BEFORE names the records to compare each file with");
+    };
+    if a.opt(&["--patch"]).is_some() {
+        return fail("--patch OUT writes one patch: give BEFORE AFTER instead of a batch");
+    }
+    if a.opt(&["-o", "--output"]).is_some() {
+        return fail("-o OUT writes one comparison: give BEFORE AFTER instead of a batch");
+    }
+    let files = file_list(&a.rest, recursive, names, except, err)?;
+    if files.is_empty() {
+        return fail(match recursive {
+            Some(d) => format!("{d} holds no file to check"),
+            None => "needs FILE".into(),
+        });
+    }
+    let all = a.flag(&["--all-findings"]);
+    SAY_ALL.with(|s| s.set(all));
+    let key = key_values(&a)?;
+    let as_json = json();
+    let (tref, _) = open(reference)?;
+    let (mut clean, mut dirty, mut skipped, mut failed, mut listed) = (0u64, 0, 0, 0, 0u64);
+    for path in &files {
+        if crate::replace_files::ours(path) {
+            skipped += 1;
+            continue;
+        }
+        let tfile = match open(path) {
+            Ok((buf, _)) => buf,
+            Err(Fail(m)) => {
+                failed += 1;
+                writeln!(err, "{m}")?;
+                continue;
+            }
+        };
+        let pair = KeydiffPair {
+            paths: (reference, path),
+            key: &key,
+            all,
+            as_json,
+            many: true,
+            patch: None,
+        };
+        match keydiff_report(out, &tref, &tfile, &pair) {
+            Ok(stats) => {
+                let found = stats.findings();
+                if found == 0 {
+                    clean += 1;
+                } else {
+                    dirty += 1;
+                    listed += found;
+                }
+            }
+            Err(Fail(m)) => {
+                failed += 1;
+                let here = display_path(path);
+                let named = format!("{here}: ");
+                if m.starts_with(&named) {
+                    writeln!(err, "{m}")?;
+                } else {
+                    writeln!(err, "{here}: {m}")?;
+                }
+            }
+        }
+    }
+    writeln!(
+        err,
+        "files: {} (clean {clean}, findings {dirty}, skipped {skipped}, failed {failed})",
+        files.len()
+    )?;
+    writeln!(err, "findings: {listed}")?;
+    Ok(if failed > 0 {
+        2
+    } else if listed > 0 {
+        1
+    } else {
+        0
+    })
 }
 
 fn cmd_jsonl(args: &[String], out: &mut dyn Write) -> Res<i32> {
@@ -11093,7 +11270,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "diff-dir" => cmd_dir_diff(rest, out, err),
         "only-in" => cmd_only_in(rest, out),
         "diff-table" => cmd_diff_table(rest, out),
-        "keydiff" => cmd_keydiff(rest, out),
+        "keydiff" => cmd_keydiff(rest, out, err),
         "transform" => cmd_transform(rest, out),
         "hash" => cmd_hash(rest, out),
         "dupes" => cmd_dupes(rest, out, err),
@@ -11963,6 +12140,197 @@ mod tests {
         );
         assert_eq!(run_args(&["keydiff", &a]).0, 2);
         assert_eq!(run_args(&["keydiff", &a, &b, "--nope"]).0, 2);
+    }
+
+    #[test]
+    fn keydiff_batch_compares_a_folder_against_a_reference() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("corpus");
+        std::fs::create_dir_all(&dir).unwrap();
+        let reference = file(
+            &d,
+            "ref.jsonl",
+            b"{\"id\":1,\"answer\":5}\n{\"id\":2,\"answer\":7}\n{\"id\":3}\n",
+        );
+        let clean = file(
+            &d,
+            "corpus/clean.jsonl",
+            b"{\"id\":3}\n{\"id\":2,\"answer\":7}\n{\"id\":1,\"answer\":5}\n",
+        );
+        let changed = file(
+            &d,
+            "corpus/changed.jsonl",
+            b"{\"id\":1,\"answer\":6}\n{\"id\":2,\"answer\":7}\n{\"id\":3}\n",
+        );
+        let bad = file(&d, "corpus/bad.jsonl", b"\xFF\xFE{\x00}\x00");
+        let skip = file(&d, "corpus/skip.jsonl", b"{\"id\":9}\n");
+        let temp = file(&d, "corpus/clean.jsonl.verilume.tmp", b"{\"id\":1}\n");
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "keydiff",
+            "-r",
+            &dir_s,
+            "--against",
+            &reference,
+            "--names",
+            "*",
+            "--except",
+            "skip.jsonl",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        let ref_s = display_path(Path::new(&reference));
+        let clean_s = display_path(Path::new(&clean));
+        let changed_s = display_path(Path::new(&changed));
+        let clean_block = format!(
+            concat!(
+                "file: {}\nagainst: {}\n",
+                "records: 3 -> 3  keyed on id\n",
+                "same 3, changed 0 (0 fields), removed 0, added 0\n",
+                "the records agree: every key of the first file is in the second ",
+                "holding the same fields.\n",
+            ),
+            clean_s, ref_s
+        );
+        let changed_block = format!(
+            concat!(
+                "file: {}\nagainst: {}\n",
+                "records: 3 -> 3  keyed on id\n",
+                "same 2, changed 1 (1 fields), removed 0, added 0\n\n",
+                "changed  {{\"id\":1}}  answer: 5 → 6\n",
+            ),
+            changed_s, ref_s
+        );
+        assert!(out.contains(&clean_block), "{out}");
+        assert!(out.contains(&changed_block), "{out}");
+        assert!(!out.contains(&display_path(Path::new(&skip))), "{out}");
+        assert!(!out.contains(&display_path(Path::new(&temp))), "{out}");
+        assert!(!out.contains(&display_path(Path::new(&bad))), "{out}");
+        assert!(err.contains(&display_path(Path::new(&bad))), "{err}");
+        assert!(
+            err.ends_with("files: 4 (clean 1, findings 1, skipped 1, failed 1)\nfindings: 1\n"),
+            "{err}"
+        );
+        let (code, out, err) = run_args(&[
+            "keydiff",
+            "-r",
+            &dir_s,
+            "--against",
+            &reference,
+            "--names",
+            "*",
+            "--except",
+            "skip.jsonl",
+            "--json",
+        ]);
+        assert_eq!(code, 2, "{err}");
+        let recs: Vec<serde_json::Value> = out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 3, "{out}");
+        assert!(recs.iter().all(|r| r["first"] == serde_json::json!(ref_s)));
+        assert!(recs.iter().any(|r| {
+            r["status"] == "changed"
+                && r["second"] == serde_json::json!(changed_s)
+                && r["changes"][0]["field"] == "answer"
+        }));
+        assert!(recs.iter().any(|r| {
+            r["status"] == "total"
+                && r["second"] == serde_json::json!(clean_s)
+                && r["findings"] == 0
+        }));
+        assert!(recs.iter().any(|r| {
+            r["status"] == "total"
+                && r["second"] == serde_json::json!(changed_s)
+                && r["findings"] == 1
+        }));
+        assert!(
+            err.ends_with("files: 4 (clean 1, findings 1, skipped 1, failed 1)\nfindings: 1\n"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&skip).unwrap(), b"{\"id\":9}\n");
+        assert_eq!(std::fs::read(&temp).unwrap(), b"{\"id\":1}\n");
+    }
+
+    #[test]
+    fn keydiff_batch_guards_folder_options() {
+        let d = tempfile::tempdir().unwrap();
+        let reference = file(&d, "ref.jsonl", b"{\"id\":1,\"answer\":5}\n");
+        let clean = file(&d, "clean.jsonl", b"{\"id\":1,\"answer\":5}\n");
+        let dir = d.path().join("corpus");
+        std::fs::create_dir_all(&dir).unwrap();
+        file(&d, "corpus/one.jsonl", b"{\"id\":1,\"answer\":5}\n");
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&["keydiff", "-r", &dir_s]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("--against"), "{err}");
+        let (code, out, err) = run_args(&["keydiff", &reference, &clean, "--names", "*.jsonl"]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("go with -r"), "{err}");
+        let empty = d.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let empty_s = empty.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "keydiff",
+            "-r",
+            &empty_s,
+            "--against",
+            &reference,
+            "--names",
+            "*",
+        ]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("holds no file"), "{err}");
+        let (code, out, err) = run_args(&["keydiff", "--against", &reference]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("needs FILE"), "{err}");
+        let kept = d.path().join("kept.jsonl");
+        let kept_s = kept.to_string_lossy().into_owned();
+        let (code, out, err) = run_args(&[
+            "keydiff",
+            "-r",
+            &dir_s,
+            "--against",
+            &reference,
+            "--patch",
+            &kept_s,
+        ]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("BEFORE AFTER"), "{err}");
+        assert!(!kept.exists());
+        let (code, out, err) = run_args(&[
+            "keydiff",
+            "-r",
+            &dir_s,
+            "--against",
+            &reference,
+            "-o",
+            &kept_s,
+        ]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains("BEFORE AFTER"), "{err}");
+        assert!(!kept.exists());
+        let (code, out, err) = run_args(&["keydiff", "--against", &reference, &clean]);
+        assert_eq!(code, 0, "{err}");
+        let ref_s = display_path(Path::new(&reference));
+        let clean_s = display_path(Path::new(&clean));
+        assert!(
+            out.starts_with(&format!("file: {clean_s}\nagainst: {ref_s}\n")),
+            "{out}"
+        );
+        assert!(out.contains("the records agree"), "{out}");
+        assert_eq!(
+            err,
+            "files: 1 (clean 1, findings 0, skipped 0, failed 0)\nfindings: 0\n"
+        );
+        let missing = d
+            .path()
+            .join("missing.jsonl")
+            .to_string_lossy()
+            .into_owned();
+        let (code, out, err) = run_args(&["keydiff", "--against", &missing, &clean]);
+        assert_eq!((code, out.as_str()), (2, ""), "{err}");
+        assert!(err.contains(&display_path(Path::new(&missing))), "{err}");
     }
 
     #[test]

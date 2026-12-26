@@ -54,6 +54,14 @@ Current release notes and downloads live in
   the clean, finding, skipped and failed files and the total findings; `--json` writes one record
   per file. `-o` writes one comparison, so a batch refuses it, and the exit code is 2 when a file
   failed, 1 when any shape differs and 0 otherwise.
+- **A folder's records checked against a reference**: `verilume-cli keydiff --against BEFORE
+  FILE... [-r DIR [--names PAT] [--except PAT]] [--key F[,F...]] [--all-findings]` compares each
+  file's records against `BEFORE` in one run: each report names the file and the reference, work
+  files are skipped, a file that cannot be read is named while the rest continue, and closing
+  counts on stderr give the clean, finding, skipped and failed files and the total findings;
+  `--json` writes each finding naming both files and then that pair's total record. `--patch` and
+  `-o` write one pair's output, so a batch refuses them, and the exit code is 2 when a file failed,
+  1 when any record differs and 0 otherwise.
 - **Evaluation-set near-duplicate and leakage check**: `verilume-cli eval-check EVAL
   [--against TRAIN] [--field PATH] [--threshold 0.8] [--top N]` streams JSON Lines evaluation
   records through a MinHash and banded-LSH index, without holding the records in memory. Without

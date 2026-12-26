@@ -90,6 +90,15 @@ pub fn keydiff_finding_record(f: &Finding) -> Value {
     })
 }
 
+/// One `keydiff --json` finding in a batch: the same record naming both files, so a stream of
+/// several comparisons reads without guessing which pair each finding came from.
+pub fn keydiff_batch_finding_record(first: &Path, second: &Path, f: &Finding) -> Value {
+    let mut rec = keydiff_finding_record(f);
+    rec["first"] = json!(display_path(first));
+    rec["second"] = json!(display_path(second));
+    rec
+}
+
 /// The closing `keydiff --json` record: what the comparison counted and how many records held by
 /// more than one key were matched in step.
 pub fn keydiff_total_record(

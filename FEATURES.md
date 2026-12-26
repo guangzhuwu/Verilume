@@ -1536,7 +1536,12 @@ keyboard shortcuts.
   form `repair --merge-patch` reads, so a diff of the corrected file against its target comes back
   empty. Any size, through the same hash buckets on disk; exit code 0 when the records agree,
   `--json` for the findings and the totals, `--all-findings` to name every record rather than the
-  first 20 of each kind.
+  first 20 of each kind. With `--against BEFORE`, every `FILE` or every file `-r DIR` reaches
+  (limited by `--names`, cleared by `--except`) is compared against `BEFORE` in one run: each
+  report names the file and the reference, work files are skipped, a file that cannot be read is
+  named while the rest continue, and closing counts on stderr give the files and total findings;
+  `--json` writes each finding naming both files and then that pair's total record. `--patch` and
+  `-o` write one pair's output, so a batch refuses them, and the exit code is 2 when a file failed.
 - **Compare JSON with…** (File): two JSON files compared by structure, key order and formatting
   ignored (`verilume-cli jsondiff`).
 - **Tables find their header**: Excel's `sep=;` line, comment and title lines before the table

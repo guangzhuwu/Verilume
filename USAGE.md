@@ -89,6 +89,8 @@ verilume-cli diff-dir A B [--by content|size] [--names '*.c;*.h'] [-i] [--hidden
 verilume-cli only-in A B [-t] [--mask RE]                       lines of A nowhere in B
 verilume-cli diff-table A B --on COL                            tables compared by key
 verilume-cli keydiff BEFORE AFTER [--key F[,F...]] [--patch OUT]   JSON Lines records compared by key
+verilume-cli keydiff --against BEFORE FILE... [-r DIR [--names PAT] [--except PAT]] [--key F[,F...]] [--all-findings]
+                                                                a folder's records compared against one corpus
 verilume-cli sort [-r] [-n] [-i] [-u] [--natural] [--length] [-k FIELD [-t SEP]] FILE / uniq [-c] FILE / words FILE    any size, temp runs; -k by column; words gives count word
 verilume-cli transform --op upper|lower|title|toggle|numbers|noblanks|merge|trim FILE  text ops, streamed
 verilume-cli hash FILE... [--algo sha256|all]           the SHA-2 digests, as shasum writes them
@@ -439,7 +441,13 @@ writes the whole difference as an RFC 7386 merge patch, which is exactly what
 records that came or went, which no patch can say. The buckets live on disk, so a corpus of any size
 diffs; lines that are no JSON object, records that hold no key, and keys that more than one record
 holds are counted and said rather than guessed with. The exit code is 0 when the records agree and
-1 when one differs.
+1 when one differs. With `--against BEFORE`, every `FILE` or every file `-r DIR` reaches (limited
+by `--names`, cleared by `--except`) is compared against `BEFORE` in one run: each report names
+the file and the reference, work files are skipped, a file that cannot be read is named on stderr
+while the rest continue, and closing counts give the clean, finding, skipped and failed files and
+the total findings. `--json` writes each finding naming both files and then that pair's total
+record. `--patch` and `-o` write one pair's output, so a batch refuses them, and the exit code is
+2 when a file failed.
 `JSON findings…` (View) answers the parse, schema, shape, key and duplicate questions in the
 window: choose the first file and an optional second, set the key fields, and **Check** lists the
 findings with kind chips and a text filter. The duplicate check compares each record's text from
