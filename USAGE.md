@@ -178,7 +178,8 @@ its value, bare word values (identifiers, including hyphens and dots) inside obj
 repaired only when the rest of the line is plain JSON, so ambiguous or dirtier lines are left
 alone), Python's `True`, `False` and `None`, JavaScript's
 `undefined` (written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity`, lowercase
-`nan`, `inf`, `-inf` and `+inf` (written as `null`), single-quoted strings, smart-quoted strings
+`nan`, `inf`, `-inf` and `+inf` (written as `null`), loose numbers (`+1`, `.5`, `1.` and `1.e2`,
+normalized to `1`, `0.5`, `1.0` and `1.0e2`), single-quoted strings, smart-quoted strings
 (`“…”` and `‘…’`, written with ASCII
 double quotes), unescaped double quotes inside double-quoted strings, objects whose bare keys
 are identifiers, numbers or signed numbers (hyphens and dots allowed), raw control

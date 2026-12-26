@@ -4,7 +4,8 @@
 //! after quoted object keys, bare word values
 //! (identifiers, including hyphens and dots) inside objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
-//! numbers (`NaN`, `Infinity`, `-Infinity`, `nan`, `inf`, `-inf`, `+inf`), single-quoted,
+//! numbers (`NaN`, `Infinity`, `-Infinity`, `nan`, `inf`, `-inf`, `+inf`), loose numbers (`+1`,
+//! `.5`, `1.` and `1.e2`, normalized to plain JSON), single-quoted,
 //! smart-quoted, unescaped double quotes
 //! inside double-quoted strings, and objects whose bare keys are identifiers, numbers or signed
 //! numbers (hyphens and dots allowed), raw control
@@ -40,6 +41,7 @@ pub struct FixCounts {
     pub python_literal: u64,
     pub js_literal: u64,
     pub non_finite: u64,
+    pub number_syntax: u64,
     pub single_quote: u64,
     pub smart_quote: u64,
     pub unescaped_quote: u64,
@@ -61,6 +63,7 @@ impl FixCounts {
             + self.python_literal
             + self.js_literal
             + self.non_finite
+            + self.number_syntax
             + self.single_quote
             + self.smart_quote
             + self.unescaped_quote
@@ -83,6 +86,7 @@ impl FixCounts {
             ("python literal", self.python_literal),
             ("JS literal", self.js_literal),
             ("non-finite", self.non_finite),
+            ("number syntax", self.number_syntax),
             ("single-quoted string", self.single_quote),
             ("smart-quoted string", self.smart_quote),
             ("unescaped quote", self.unescaped_quote),
@@ -111,6 +115,7 @@ impl FixCounts {
         self.python_literal += from.python_literal;
         self.js_literal += from.js_literal;
         self.non_finite += from.non_finite;
+        self.number_syntax += from.number_syntax;
         self.single_quote += from.single_quote;
         self.smart_quote += from.smart_quote;
         self.unescaped_quote += from.unescaped_quote;
@@ -291,6 +296,7 @@ fn fix_lines_into(
                                 counts.missing_comma += repairs.missing_commas;
                                 counts.missing_colon += repairs.missing_colons;
                                 counts.unquoted_value += repairs.unquoted_values;
+                                counts.number_syntax += repairs.number_syntax;
                                 Outcome::Repaired(counts, comma_fixed.clone())
                             } else if let Some(repairs) = plain_repair(line, &mut comma_fixed) {
                                 Outcome::Repaired(
@@ -299,6 +305,7 @@ fn fix_lines_into(
                                         missing_comma: repairs.missing_commas,
                                         missing_colon: repairs.missing_colons,
                                         unquoted_value: repairs.unquoted_values,
+                                        number_syntax: repairs.number_syntax,
                                         ..FixCounts::default()
                                     },
                                     comma_fixed.clone(),
@@ -315,6 +322,7 @@ fn fix_lines_into(
                                         missing_comma: repairs.missing_commas,
                                         missing_colon: repairs.missing_colons,
                                         unquoted_value: repairs.unquoted_values,
+                                        number_syntax: repairs.number_syntax,
                                         ..FixCounts::default()
                                     },
                                     comma_fixed.clone(),
@@ -547,11 +555,16 @@ struct PlainRepairs {
     missing_commas: u64,
     missing_colons: u64,
     unquoted_values: u64,
+    number_syntax: u64,
 }
 
 impl PlainRepairs {
     fn touched(self) -> u64 {
-        self.trailing_semicolons + self.missing_commas + self.missing_colons + self.unquoted_values
+        self.trailing_semicolons
+            + self.missing_commas
+            + self.missing_colons
+            + self.unquoted_values
+            + self.number_syntax
     }
 }
 
@@ -562,7 +575,7 @@ fn skip_json_ws(input: &[u8], i: &mut usize) {
 }
 
 fn starts_json_value(b: u8) -> bool {
-    matches!(b, b'"' | b'{' | b'[' | b'-' | b'0'..=b'9') || is_ident_start(b)
+    matches!(b, b'"' | b'{' | b'[' | b'-' | b'+' | b'.' | b'0'..=b'9') || is_ident_start(b)
 }
 
 fn parse_json_string(input: &[u8], i: &mut usize, out: &mut Vec<u8>) -> Option<()> {
@@ -592,28 +605,44 @@ fn parse_json_string(input: &[u8], i: &mut usize, out: &mut Vec<u8>) -> Option<(
     None
 }
 
-fn parse_json_number(input: &[u8], i: &mut usize, out: &mut Vec<u8>) -> Option<()> {
+fn parse_json_number(
+    input: &[u8],
+    i: &mut usize,
+    out: &mut Vec<u8>,
+    repairs: &mut PlainRepairs,
+) -> Option<()> {
     let start = *i;
-    if input.get(*i) == Some(&b'-') {
-        *i += 1;
-    }
-    let digits = *i;
+    let negative = match input.get(*i)? {
+        b'+' => {
+            *i += 1;
+            false
+        }
+        b'-' => {
+            *i += 1;
+            true
+        }
+        _ => false,
+    };
+    let int_start = *i;
     while input.get(*i).is_some_and(|b| b.is_ascii_digit()) {
         *i += 1;
     }
-    if *i == digits {
-        return None;
-    }
+    let int_end = *i;
+    let mut has_dot = false;
+    let mut frac_start = *i;
     if input.get(*i) == Some(&b'.') {
+        has_dot = true;
         *i += 1;
-        let frac = *i;
+        frac_start = *i;
         while input.get(*i).is_some_and(|b| b.is_ascii_digit()) {
             *i += 1;
         }
-        if *i == frac {
-            return None;
-        }
     }
+    let frac_end = *i;
+    if int_end == int_start && (!has_dot || frac_end == frac_start) {
+        return None;
+    }
+    let exp_start = *i;
     if matches!(input.get(*i), Some(b'e' | b'E')) {
         *i += 1;
         if matches!(input.get(*i), Some(b'+' | b'-')) {
@@ -627,7 +656,28 @@ fn parse_json_number(input: &[u8], i: &mut usize, out: &mut Vec<u8>) -> Option<(
             return None;
         }
     }
-    out.extend_from_slice(&input[start..*i]);
+    let changed =
+        input[start] == b'+' || int_end == int_start || (has_dot && frac_end == frac_start);
+    if changed {
+        repairs.number_syntax += 1;
+    }
+    if negative {
+        out.push(b'-');
+    }
+    if int_end == int_start {
+        out.push(b'0');
+    } else {
+        out.extend_from_slice(&input[int_start..int_end]);
+    }
+    if has_dot {
+        out.push(b'.');
+        if frac_end == frac_start {
+            out.push(b'0');
+        } else {
+            out.extend_from_slice(&input[frac_start..frac_end]);
+        }
+    }
+    out.extend_from_slice(&input[exp_start..*i]);
     Some(())
 }
 
@@ -675,7 +725,9 @@ fn parse_json_value(
         b'{' => parse_json_object(input, i, out, repairs).map(|()| TokenKind::Other),
         b'[' => parse_json_array(input, i, out, repairs).map(|()| TokenKind::Other),
         b'"' => parse_json_string(input, i, out).map(|()| TokenKind::Other),
-        b'-' | b'0'..=b'9' => parse_json_number(input, i, out).map(|()| TokenKind::Primitive),
+        b'-' | b'+' | b'.' | b'0'..=b'9' => {
+            parse_json_number(input, i, out, repairs).map(|()| TokenKind::Primitive)
+        }
         &b if is_ident_start(b) => parse_bare_word(input, i, out, repairs, allow_bare),
         _ => None,
     }
@@ -1296,6 +1348,7 @@ mod tests {
                 python_literal: 3,
                 js_literal: 0,
                 non_finite: 3,
+                number_syntax: 0,
                 single_quote: 0,
                 smart_quote: 0,
                 unescaped_quote: 0,
@@ -1598,6 +1651,49 @@ mod tests {
     }
 
     #[test]
+    fn loose_number_syntax_is_normalized() {
+        let input = concat!(
+            "{\"a\": +1, \"b\": .5}\n",
+            "{\"a\": -.5, \"b\": 1.}\n",
+            "{\"a\": +0.25, \"b\": 1.e2}\n",
+            "{\"a\": [+1, .5, -0.5, 1.]}\n",
+            "+1\n",
+            ".5\n",
+            "1.\n",
+            "{\"a\": +01}\n",
+            "{\"a\": 1.2.3}\n",
+            "{\"a\": 1e+2}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1, \"b\": 0.5}\n",
+                "{\"a\": -0.5, \"b\": 1.0}\n",
+                "{\"a\": 0.25, \"b\": 1.0e2}\n",
+                "{\"a\": [1, 0.5, -0.5, 1.0]}\n",
+                "1\n",
+                "0.5\n",
+                "1.0\n",
+                "{\"a\": +01}\n",
+                "{\"a\": 1.2.3}\n",
+                "{\"a\": 1e+2}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 7, 2));
+        assert_eq!(r.fixes.number_syntax, 12);
+        assert!(
+            r.fixes.detail().contains("number syntax 12"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 2));
+        assert_eq!(r2.fixes.number_syntax, 0);
+    }
+
+    #[test]
     fn trailing_semicolons_after_json_values_are_removed() {
         let input = concat!(
             "{\"a\": 1};\n",
@@ -1778,6 +1874,7 @@ mod tests {
                 python_literal: 2,
                 js_literal: 1,
                 non_finite: 0,
+                number_syntax: 0,
                 single_quote: 9,
                 smart_quote: 0,
                 unescaped_quote: 0,

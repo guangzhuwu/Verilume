@@ -213,6 +213,7 @@ fn fix_counts(f: &FixCounts) -> Value {
         "python_literal": f.python_literal,
         "js_literal": f.js_literal,
         "non_finite": f.non_finite,
+        "number_syntax": f.number_syntax,
         "single_quote": f.single_quote,
         "smart_quote": f.smart_quote,
         "unescaped_quote": f.unescaped_quote,

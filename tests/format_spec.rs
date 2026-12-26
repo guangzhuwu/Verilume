@@ -1566,8 +1566,8 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let fixes = json!({
         "trailing_comma": 1, "trailing_semicolon": 0, "missing_comma": 0,
         "missing_colon": 0,
-        "python_literal": 0, "js_literal": 0,
-        "non_finite": 0, "single_quote": 1, "smart_quote": 0, "unescaped_quote": 0, "comment": 0,
+        "python_literal": 0, "js_literal": 0, "non_finite": 0, "number_syntax": 0,
+        "single_quote": 1, "smart_quote": 0, "unescaped_quote": 0, "comment": 0,
         "unwrapped": 0, "unquoted_key": 0, "unquoted_value": 0, "control_char": 0,
         "bad_escape": 0, "bom": 0,
     });
@@ -1606,6 +1606,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &semis, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["trailing_semicolon"], 1, "{out}");
+    let numbers = put(d.path(), "numbers.jsonl", "{\"a\": +1}\n");
+    let (code, out, err) = run(&["jsonl-fix", &numbers, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["number_syntax"], 1, "{out}");
     let bare = put(d.path(), "bare.jsonl", "{\"model\": gpt-4o}\n");
     let (code, out, err) = run(&["jsonl-fix", &bare, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
@@ -2066,6 +2070,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`python_literal`",
         "`js_literal`",
         "`non_finite`",
+        "`number_syntax`",
         "`single_quote`",
         "`smart_quote`",
         "`unescaped_quote`",

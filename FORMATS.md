@@ -609,7 +609,7 @@ count lines already valid, rewritten to valid JSON (a comment-only line that was
 double-encoded line unwrapped with `--unwrap` counts here), and still invalid; `fixes` has one count
 per kind (`trailing_comma`, `trailing_semicolon`, `missing_comma`, `missing_colon`,
 `python_literal`, `js_literal`,
-`non_finite`,
+`non_finite`, `number_syntax`,
 `single_quote`, `smart_quote`, `unescaped_quote`, `comment`, `unwrapped`, `unquoted_key`,
 `unquoted_value`, `control_char`, `bad_escape`, `bom`);
 `problems` lists at most

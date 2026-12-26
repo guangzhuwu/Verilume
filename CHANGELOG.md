@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Loose numbers in JSON Lines normalized**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now rewrite JSON5-style numbers when the rest of the line is plain JSON:
+  `+1` becomes `1`, `.5` becomes `0.5`, `-.5` becomes `-0.5`, `1.` becomes `1.0` and `1.e2`
+  becomes `1.0e2`, while `+01` and `1.2.3` stay unrepaired. The repair is counted as
+  `number_syntax` / `number syntax N`, and FORMATS.md, USAGE.md, FEATURES.md, the READMEs, the
+  module doc and the embedded help describe the rule. Red: the new unit test failed with loose
+  numbers left unchanged. Reverse mutation: removing the plus and dot value starts failed the
+  unit test; restored and green. Green: full gates pass: lib 1255, bins 368, self-test 494 passed
+  and 49 skipped.
 - **Trailing semicolons in JSON Lines removed**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now drop a trailing semicolon after a line's JSON value, so `{"a": 1};`
   becomes `{"a": 1}` and `{'b': 2};` combines with the single-quote repair. A semicolon followed
