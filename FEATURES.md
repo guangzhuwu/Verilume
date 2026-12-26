@@ -1104,7 +1104,10 @@ keyboard shortcuts.
   are streamed through a MinHash sketch and banded-LSH index rather than held in memory. Each pair
   is reported with both lines, offsets and an estimated similarity at or above `--threshold` (0.8,
   from 0 to 1); `--top N` cuts the text list (10) while `--json` writes a record per pair and a
-  closing total. It exits 1 when any pair is found and 2 when no record held text to compare.
+  closing total. `--keep OUT` writes the evaluation file again with matched records left out and
+  every other line copied byte for byte; a record is compared only with earlier kept records (or
+  with the training records under `--against`), and the report names the lines kept and records
+  dropped. It exits 1 when any pair is found and 2 when no record held text to compare.
 - **Repair records in bulk**: `verilume-cli repair TARGET --patches PATCH --in-place --key id`
   writes corrected records back into a JSON Lines file by key. Each line of the patch replaces
   only the fields it names in the record it names, so key order, escapes, numbers, the other

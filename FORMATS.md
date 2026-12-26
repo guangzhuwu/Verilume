@@ -526,7 +526,8 @@ nothing and 2 when a ledger cannot be read, disagrees about its key, or holds no
 
 ### Evaluation checks
 
-`eval-check EVAL [--against TRAIN] [--field PATH] [--threshold N] [--top N] [--json]` prints one
+`eval-check EVAL [--against TRAIN] [--field PATH] [--threshold N] [--top N] [--keep OUT]
+[--json]` prints one
 record per matching pair, `{"status","eval","eval_line","eval_at","against","match_line","match_at",
 "similarity"}`. `status` is `"duplicate"` without `--against` and `"leak"` with it; `eval` and
 `against` (or null) are the paths as displayed, lines are 1-based physical lines, offsets are
@@ -536,8 +537,15 @@ record is `{"status":"total","eval","against","field","threshold","records":{"ev
 or null, and `records` counts each line, the ones that held usable text, the ones whose text was
 empty or absent, and the ones that were not JSON or UTF-8. `--top N` cuts the pair records and
 leaves `matches` whole; `capped` says the run reached 10000 matches, and the text mode also says
-so on stderr. The command returns 0 when no pair is found, 1 when any is found, and 2 on an error
-or when no record held text to compare.
+so on stderr. With `--keep OUT`, `OUT` receives the evaluation file without the matched records
+(within the file, a record is compared only with earlier kept records; with `--against`, only
+with the training records), and every other line — blank, not JSON or UTF-8 included — is copied
+byte for byte. The total record then also carries `{"clean":{"out","kept","dropped"}}`, where
+`out` is the displayed output path, `kept` counts the lines written, and `dropped` counts every
+matched record even when `matches` reached its cap. `--keep` refuses to overwrite `EVAL`, `TRAIN`
+or the report output, and the report output refuses to overwrite `EVAL` or `TRAIN`. The command
+returns 0 when no pair is found, 1 when any is found, and 2 on an error or when no record held
+text to compare.
 
 ### Other JSON commands
 
@@ -593,12 +601,12 @@ offered here".
 
 The following switches can never be passed through MCP: `--in-place`, `--apply`, `--force`,
 `--bak`, `--revert`, `--replay`, `--merge`, `--merge-patch`, `--all-files` and `--relocate`. The
-server is read-only by default. Output switches `-o`, `--out`, `--output`, `--out-dir`, `--patch`
-and `--patch-dir` write nothing unless `--allow-write` is given, and then only a new file under one
-of the allowed roots and not through a symlink. `--root DIR` may be repeated to set the readable
-folders (the working directory if none is given); a path that escapes every root or follows a link
-out of one is refused. `--settings FILE` chooses the privacy settings, `--no-redact` turns
-redaction off, and `--limit N` caps tool output bytes.
+server is read-only by default. Output switches `-o`, `--out`, `--output`, `--out-dir`, `--patch`,
+`--patch-dir` and `--keep` write nothing unless `--allow-write` is given, and then only a new file
+under one of the allowed roots and not through a symlink. `--root DIR` may be repeated to set the
+readable folders (the working directory if none is given); a path that escapes every root or
+follows a link out of one is refused. `--settings FILE` chooses the privacy settings, `--no-redact`
+turns redaction off, and `--limit N` caps tool output bytes.
 
 `tools/call` returns
 `{"content":[{"type":"text","text":"..."}],"isError":false|true,"structuredContent":{...}}`. A

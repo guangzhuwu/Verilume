@@ -97,20 +97,21 @@ const NEVER: [&str; 10] = [
 ];
 
 /// Switches whose value is a file or folder the command writes.
-const WRITE: [&str; 6] = [
+const WRITE: [&str; 7] = [
     "-o",
     "--out",
     "--output",
     "--out-dir",
     "--patch",
     "--patch-dir",
+    "--keep",
 ];
 
 /// The placeholders in a synopsis that stand for something on disk, which is what a root is
 /// compared against. Anything else a command asks for is text — a pattern, a column, a time.
-const PATHS: [&str; 18] = [
+const PATHS: [&str; 20] = [
     "FILE", "FILES", "OUT", "DIR", "A", "B", "PATH", "FOLDER", "TARGET", "TARGETS", "LEFT",
-    "RIGHT", "BEFORE", "AFTER", "LEDGER", "PATCH", "CASE", "INDEX",
+    "RIGHT", "BEFORE", "AFTER", "LEDGER", "PATCH", "CASE", "INDEX", "EVAL", "TRAIN",
 ];
 
 /// How much of a command's own error text is passed back beside the result.
@@ -1790,6 +1791,57 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("does not overwrite"));
+    }
+
+    #[test]
+    fn eval_check_keep_is_a_write_and_only_makes_a_new_file_inside_the_roots() {
+        let d = tempfile::tempdir().unwrap();
+        let record = "{\"question\":\"What is the capital of France?\"}\n";
+        let _eval = file(&d, "eval.jsonl", &format!("{record}{record}"));
+        let call = req(
+            json!(1),
+            "tools/call",
+            json!({"name": "verilume_eval-check", "arguments": {
+                "eval": "eval.jsonl", "keep": "kept.jsonl"}}),
+        );
+        let mut s = Server::new(vec![d.path().to_path_buf()], None, false);
+        let r = results(&mut s, &call);
+        assert_eq!(r["isError"], json!(true), "{:?}", r["content"]);
+        assert!(
+            r["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("--allow-write"),
+            "{:?}",
+            r["content"]
+        );
+        assert!(!d.path().join("kept.jsonl").exists());
+
+        let mut w = Server::new(vec![d.path().to_path_buf()], None, true);
+        let r = results(&mut w, &call);
+        assert_eq!(r["isError"], json!(false), "{:?}", r["content"]);
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("kept.jsonl")).unwrap(),
+            record
+        );
+        let again = results(&mut w, &call);
+        assert_eq!(again["isError"], json!(true), "{:?}", again["content"]);
+        assert!(again["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("does not overwrite"));
+
+        let outside = tempfile::tempdir().unwrap();
+        let escaped = outside.path().join("kept.jsonl");
+        let away = req(
+            json!(2),
+            "tools/call",
+            json!({"name": "verilume_eval-check", "arguments": {
+                "eval": "eval.jsonl", "keep": escaped}}),
+        );
+        let r = results(&mut w, &away);
+        assert_eq!(r["isError"], json!(true), "{:?}", r["content"]);
+        assert!(!escaped.exists());
     }
 
     #[test]

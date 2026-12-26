@@ -295,6 +295,15 @@ pub struct Report {
     pub capped: bool,
 }
 
+/// What a cleaning run found and wrote: the same report a check gives, plus the lines kept and
+/// the records left out. `dropped` counts matches even after the findings list is capped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cleaned {
+    pub report: Report,
+    pub kept: u64,
+    pub dropped: u64,
+}
+
 fn non_empty(s: String) -> Option<String> {
     if s.trim().is_empty() {
         None
@@ -416,18 +425,19 @@ fn validate_options(opts: &Options) -> io::Result<()> {
     Ok(())
 }
 
-fn scan_file(
+fn scan_lines(
     buf: &TextBuf,
     opts: &Options,
     cancel: &CancelToken,
     progress: Option<&Progress>,
     base: u64,
-    mut visit: impl FnMut(u64, u64, Sketch),
+    mut line_at: impl FnMut(u64, u64, u64, Option<Sketch>) -> io::Result<()>,
 ) -> io::Result<Option<ReadStats>> {
     let mut stats = ReadStats::default();
     let mut r = LineReader::new(buf);
     let mut line_no = 0u64;
     let mut seen = 0u32;
+    let bom = buf.codec.bom_len as u64;
     loop {
         seen += 1;
         if seen.is_multiple_of(4096) {
@@ -442,45 +452,71 @@ fn scan_file(
             break;
         };
         line_no += 1;
-        if line.trim_ascii().is_empty() {
-            continue;
-        }
-        stats.records += 1;
-        let owned;
-        let text = if buf.codec.unit() == 1 {
-            match std::str::from_utf8(line) {
-                Ok(s) => s,
+        let mut sketch = None;
+        if !line.trim_ascii().is_empty() {
+            stats.records += 1;
+            let decoded: String;
+            let text = if buf.codec.unit() == 1 {
+                std::str::from_utf8(line).ok()
+            } else {
+                decoded = buf.codec.decode_lossy(line);
+                Some(decoded.as_str())
+            };
+            let Some(text) = text else {
+                stats.bad += 1;
+                let end = bom + r.taken();
+                line_at(line_no, off, end, None)?;
+                continue;
+            };
+            let value: Value = match serde_json::from_str(text) {
+                Ok(v) => v,
                 Err(_) => {
                     stats.bad += 1;
+                    let end = bom + r.taken();
+                    line_at(line_no, off, end, None)?;
                     continue;
                 }
-            }
-        } else {
-            owned = buf.codec.decode_lossy(line);
-            &owned
-        };
-        let value: Value = match serde_json::from_str(text) {
-            Ok(v) => v,
-            Err(_) => {
-                stats.bad += 1;
+            };
+            let Some(text) = record_text(&value, opts.field.as_deref()) else {
+                stats.missing += 1;
+                let end = bom + r.taken();
+                line_at(line_no, off, end, None)?;
                 continue;
-            }
-        };
-        let Some(text) = record_text(&value, opts.field.as_deref()) else {
-            stats.missing += 1;
-            continue;
-        };
-        let Some(sketch) = Sketch::new(&text) else {
-            stats.missing += 1;
-            continue;
-        };
-        stats.used += 1;
-        visit(line_no, off, sketch);
+            };
+            sketch = match Sketch::new(&text) {
+                Some(sketch) => {
+                    stats.used += 1;
+                    Some(sketch)
+                }
+                None => {
+                    stats.missing += 1;
+                    None
+                }
+            };
+        }
+        let end = bom + r.taken();
+        line_at(line_no, off, end, sketch)?;
     }
     if let Some(p) = progress {
         p.set_done(base + r.taken());
     }
     Ok(Some(stats))
+}
+
+fn scan_file(
+    buf: &TextBuf,
+    opts: &Options,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+    base: u64,
+    mut visit: impl FnMut(u64, u64, Sketch),
+) -> io::Result<Option<ReadStats>> {
+    scan_lines(buf, opts, cancel, progress, base, |line, at, _, sketch| {
+        if let Some(sketch) = sketch {
+            visit(line, at, sketch);
+        }
+        Ok(())
+    })
 }
 
 /// Checks one file for records that repeat or nearly repeat an earlier record.
@@ -576,6 +612,162 @@ pub fn check_against(
         corpus: Some(corpus),
         findings,
         capped,
+    }))
+}
+
+struct CleanRun {
+    scanned: ReadStats,
+    findings: Vec<Finding>,
+    capped: bool,
+    kept: u64,
+    dropped: u64,
+}
+
+/// The index a cleaning run compares against, and whether a record it keeps joins that index.
+struct CleanIndex {
+    index: Index,
+    insert_kept: bool,
+}
+
+impl CleanIndex {
+    fn clean_file(
+        &mut self,
+        buf: &TextBuf,
+        out: &mut dyn io::Write,
+        opts: &Options,
+        cancel: &CancelToken,
+        progress: Option<&Progress>,
+        base: u64,
+    ) -> io::Result<Option<CleanRun>> {
+        let bom = buf.codec.bom_len as u64;
+        if bom > 0 {
+            let head = buf
+                .read(0..bom)
+                .ok_or_else(|| io::Error::other("could not read the file"))?;
+            out.write_all(&head)?;
+        }
+        let mut findings = Vec::new();
+        let mut capped = false;
+        let mut kept = 0u64;
+        let mut dropped = 0u64;
+        let mut scratch = Vec::new();
+        let stats = scan_lines(
+            buf,
+            opts,
+            cancel,
+            progress,
+            base,
+            |line, at, end, sketch| {
+                if let Some(sketch) = sketch {
+                    if let Some((id, similarity)) = self.index.best(&sketch.sig, opts.threshold) {
+                        if findings.len() < FINDINGS_MAX {
+                            let (right, right_at) = self.index.record(id);
+                            findings.push(Finding {
+                                left: line,
+                                left_at: at,
+                                right,
+                                right_at,
+                                similarity,
+                            });
+                        } else {
+                            capped = true;
+                        }
+                        dropped += 1;
+                        return Ok(());
+                    }
+                    if self.insert_kept {
+                        self.index.insert(line, at, sketch.sig);
+                    }
+                }
+                let n = buf
+                    .read_to(at..end, &mut scratch)
+                    .ok_or_else(|| io::Error::other("could not read the file"))?;
+                out.write_all(&scratch[..n])?;
+                kept += 1;
+                Ok(())
+            },
+        )?;
+        let Some(scanned) = stats else {
+            return Ok(None);
+        };
+        Ok(Some(CleanRun {
+            scanned,
+            findings,
+            capped,
+            kept,
+            dropped,
+        }))
+    }
+}
+
+/// Writes `buf` without the records that repeat or nearly repeat an earlier kept record; every
+/// other line, including bad JSON and blank lines, is copied byte for byte.
+pub fn clean_within(
+    buf: &TextBuf,
+    out: &mut dyn io::Write,
+    opts: &Options,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+) -> io::Result<Option<Cleaned>> {
+    validate_options(opts)?;
+    if let Some(p) = progress {
+        p.set_total(buf.len());
+    }
+    let mut index = CleanIndex {
+        index: Index::new(),
+        insert_kept: true,
+    };
+    let Some(run) = index.clean_file(buf, out, opts, cancel, progress, 0)? else {
+        return Ok(None);
+    };
+    Ok(Some(Cleaned {
+        report: Report {
+            scanned: run.scanned,
+            corpus: None,
+            findings: run.findings,
+            capped: run.capped,
+        },
+        kept: run.kept,
+        dropped: run.dropped,
+    }))
+}
+
+/// Writes `eval` without the records that also appear in `train`; every other line is copied byte
+/// for byte.
+pub fn clean_against(
+    eval: &TextBuf,
+    train: &TextBuf,
+    out: &mut dyn io::Write,
+    opts: &Options,
+    cancel: &CancelToken,
+    progress: Option<&Progress>,
+) -> io::Result<Option<Cleaned>> {
+    validate_options(opts)?;
+    if let Some(p) = progress {
+        p.set_total(train.len() + eval.len());
+    }
+    let mut index = CleanIndex {
+        index: Index::new(),
+        insert_kept: false,
+    };
+    let Some(corpus) = scan_file(train, opts, cancel, progress, 0, |line, at, sketch| {
+        index.index.insert(line, at, sketch.sig);
+    })?
+    else {
+        return Ok(None);
+    };
+    let Some(run) = index.clean_file(eval, out, opts, cancel, progress, train.len())? else {
+        return Ok(None);
+    };
+    Ok(Some(Cleaned {
+        report: Report {
+            scanned: run.scanned,
+            corpus: Some(corpus),
+            findings: run.findings,
+            capped: run.capped,
+        },
+        kept: run.kept,
+        dropped: run.dropped,
     }))
 }
 
@@ -723,11 +915,140 @@ mod tests {
             ..Options::default()
         };
         assert!(check_within(&t, &bad, &CancelToken::new(), None).is_err());
+        assert!(clean_within(&t, &mut Vec::new(), &bad, &CancelToken::new(), None).is_err());
         let cancel = CancelToken::new();
         cancel.cancel();
         let (_g, t) = buf(&b"{\"text\":\"x\"}\n".repeat(5000));
         assert!(check_within(&t, &Options::default(), &cancel, None)
             .unwrap()
             .is_none());
+        assert!(
+            clean_within(&t, &mut Vec::new(), &Options::default(), &cancel, None)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn cleaning_keeps_the_first_record_and_copies_every_other_line() {
+        let text = concat!(
+            "{\"text\":\"The capital of France is Paris, a city on the Seine.\"}\r\n",
+            "\n",
+            "{\"text\":\"  the CAPITAL of France is Paris a city on the Seine \"}\r\n",
+            "not json\r\n",
+            "{\"text\":\"Bananas are yellow tropical fruits rich in potassium.\"}\r\n",
+        );
+        let (_f, t) = buf(text.as_bytes());
+        let mut out = Vec::new();
+        let c = clean_within(&t, &mut out, &Options::default(), &CancelToken::new(), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(c.report.scanned.records, 4);
+        assert_eq!(c.report.scanned.used, 3);
+        assert_eq!(c.report.scanned.bad, 1);
+        assert_eq!(c.report.findings.len(), 1);
+        assert_eq!(
+            (c.report.findings[0].left, c.report.findings[0].right),
+            (3, 1)
+        );
+        assert_eq!(c.dropped, 1);
+        assert_eq!(c.kept, 4);
+        let want = concat!(
+            "{\"text\":\"The capital of France is Paris, a city on the Seine.\"}\r\n",
+            "\n",
+            "not json\r\n",
+            "{\"text\":\"Bananas are yellow tropical fruits rich in potassium.\"}\r\n",
+        );
+        assert_eq!(String::from_utf8(out).unwrap(), want);
+    }
+
+    #[test]
+    fn cleaning_against_a_corpus_drops_only_the_leaked_record() {
+        let train = concat!(
+            "{\"text\":\"Explain the water cycle in detail.\"}\n",
+            "{\"text\":\"Unrelated training example about baking bread.\"}\n",
+        );
+        let eval = concat!(
+            "{\"id\":1,\"text\":\"Explain the water cycle in detail.\"}\n",
+            "not json\n",
+            "{\"id\":2,\"text\":\"What is the capital of Japan?\"}\n",
+        );
+        let (_ft, train_buf) = buf(train.as_bytes());
+        let (_fe, eval_buf) = buf(eval.as_bytes());
+        let mut out = Vec::new();
+        let c = clean_against(
+            &eval_buf,
+            &train_buf,
+            &mut out,
+            &Options::default(),
+            &CancelToken::new(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(c.report.corpus.as_ref().unwrap().used, 2);
+        assert_eq!(c.report.findings.len(), 1);
+        assert_eq!(
+            (c.report.findings[0].left, c.report.findings[0].right),
+            (1, 1)
+        );
+        assert_eq!(c.dropped, 1);
+        assert_eq!(c.kept, 2);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "not json\n",
+                "{\"id\":2,\"text\":\"What is the capital of Japan?\"}\n",
+            )
+        );
+    }
+
+    fn chain() -> (String, String, String) {
+        let base: Vec<String> = (0..120).map(|i| format!("w{i}")).collect();
+        let make = |repl: &[(usize, &str)]| {
+            let mut words = base.clone();
+            for &(i, word) in repl {
+                words[i] = word.to_string();
+            }
+            words.join(" ")
+        };
+        let b = [(10, "b10"), (11, "b11"), (12, "b12")];
+        let c = [
+            (10, "b10"),
+            (11, "b11"),
+            (12, "b12"),
+            (80, "c80"),
+            (81, "c81"),
+            (82, "c82"),
+        ];
+        (make(&[]), make(&b), make(&c))
+    }
+
+    #[test]
+    fn cleaning_compares_a_record_with_the_kept_one_and_not_the_dropped_one() {
+        let (a, b, c) = chain();
+        let text = format!("{{\"text\":\"{a}\"}}\n{{\"text\":\"{b}\"}}\n{{\"text\":\"{c}\"}}\n");
+        let (_f, t) = buf(text.as_bytes());
+        let check = check_within(&t, &Options::default(), &CancelToken::new(), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(check.findings.len(), 2);
+        assert_eq!((check.findings[1].left, check.findings[1].right), (3, 2));
+        let mut out = Vec::new();
+        let cleaned = clean_within(&t, &mut out, &Options::default(), &CancelToken::new(), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(cleaned.report.findings.len(), 1);
+        assert_eq!(
+            (
+                cleaned.report.findings[0].left,
+                cleaned.report.findings[0].right
+            ),
+            (2, 1)
+        );
+        assert_eq!(cleaned.kept, 2);
+        assert_eq!(cleaned.dropped, 1);
+        let want = format!("{{\"text\":\"{a}\"}}\n{{\"text\":\"{c}\"}}\n");
+        assert_eq!(String::from_utf8(out).unwrap(), want);
     }
 }

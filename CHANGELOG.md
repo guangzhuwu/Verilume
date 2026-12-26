@@ -20,7 +20,11 @@ Current release notes and downloads live in
   `input`, and `--field` names another field (a dotted path reaches nested values). Each pair is
   reported with its lines, offsets and estimated similarity at or above the threshold, JSON gives
   one record per pair and a closing total, and the text report lists ten pairs unless `--top` says
-  otherwise. The command reads only and exits 1 when a pair is found. **View → JSON findings…**
+  otherwise. With `--keep OUT`, it writes the evaluation file again without the matched records,
+  copying every other line byte for byte, and compares each record only with earlier kept records
+  (or with the training records under `--against`); the report names the lines kept and records
+  dropped. It leaves its inputs untouched and refuses to write over them or its report, and exits
+  1 when a pair is found. **View → JSON findings…**
   runs the same check as a **Duplicates** kind, with **Text field** and **Similarity** boxes, and
   **Export eval JSON…** writes the same JSON Lines as `--json`.
 - **Chat dataset validation**: Check JSON gains a **Chat records** box and
