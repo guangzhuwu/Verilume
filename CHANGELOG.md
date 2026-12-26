@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unknown backslash escapes kept as literals**: `verilume-cli jsonl-fix` and **Save fixed
+  copy…** now repair a backslash before a character that is not a JSON escape (`\q`, `\d`), a
+  short `\u`, or a malformed `\xHH` by writing the backslash as a literal backslash, so text
+  with unescaped folder separators or regexes can be repaired instead of staying invalid; the
+  byte after the backslash is read again as content, so a raw control character or UTF-8 byte
+  takes its usual path. The repair is counted as `bad_escape` / `bad escape N`, a line that
+  still fails validation is left as it was and its tentative repairs are not counted, and
+  valid JSON Lines are copied byte for byte. USAGE.md, FEATURES.md and the embedded help
+  describe the rule. Red: the new unit test failed with unknown escapes left invalid. Reverse
+  mutation: writing a single backslash instead of a literal one failed the unit test; restored
+  and green. Green: full gates pass: lib 1244, bins 368, self-test 494 passed and 49 skipped.
 - **Unescaped quotes in JSON Lines strings escaped**: `verilume-cli jsonl-fix` and **Save fixed
   copy…** now escape a double quote inside a double-quoted string when the text after it cannot
   end the string, so records with inner quotation marks (`"say "hi" now"`) can be repaired

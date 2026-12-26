@@ -176,8 +176,10 @@ trailing comma before a closing bracket, Python's `True`, `False` and `None`, Ja
 `null`), single-quoted strings, smart-quoted strings (`“…”` and `‘…’`, written with ASCII
 double quotes), unescaped double quotes inside double-quoted strings, objects whose bare keys are
 identifiers, raw control
-characters inside strings, `\'` and `\xHH` escapes, and a byte order mark at the start of a
-line. Comments inside strings are untouched, a block comment without its closing `*/` is not
+characters inside strings, `\'` and `\xHH` escapes, and unknown or incomplete escapes (`\q`, a
+short `\u`, a malformed `\xHH`), which keep their backslash as a literal, and a byte order mark
+at the start of a line. Comments inside strings are untouched, a block comment without its
+closing `*/` is not
 stripped, and a line that held only a comment is removed while its line break goes with it. An
 unescaped double quote inside a double-quoted string is escaped when the text after it cannot end
 the string; a quote followed by another string opener that does not end it is left for the line

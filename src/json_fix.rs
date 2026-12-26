@@ -2,10 +2,10 @@
 //! trailing commas, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
 //! numbers (`NaN`, `Infinity`, `-Infinity`), single-quoted, smart-quoted, unescaped double quotes
 //! inside double-quoted strings, and objects whose bare keys are identifiers, raw control
-//! characters inside strings, `\'` and `\xHH` escapes, and a
-//! byte order mark at the start of a line. A line that is already valid, and every blank line, is
-//! copied unchanged; a line that cannot be made valid is kept as it was and reported, and a line
-//! that held only a comment is removed.
+//! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
+//! their backslash as a literal, and a byte order mark at the start of a line. A line that is
+//! already valid, and every blank line, is copied unchanged; a line that cannot be made valid is
+//! kept as it was and reported, and a line that held only a comment is removed.
 
 use std::io;
 
@@ -417,6 +417,12 @@ fn push_control(out: &mut Vec<u8>, b: u8) {
     }
 }
 
+/// Keeps a backslash as a literal one; the caller re-reads the byte after it as content.
+fn keep_backslash(out: &mut Vec<u8>, counts: &mut FixCounts) {
+    out.extend_from_slice(b"\\\\");
+    counts.bad_escape += 1;
+}
+
 fn push_hex_escape(out: &mut Vec<u8>, v: u8) {
     match v {
         b'"' => out.extend_from_slice(b"\\\""),
@@ -526,7 +532,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                             out.extend_from_slice(&line[i..i + 6]);
                             i += 6;
                         } else {
-                            out.push(b);
+                            keep_backslash(out, &mut counts);
                             i += 1;
                         }
                     }
@@ -547,12 +553,12 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                             counts.bad_escape += 1;
                             i += 4;
                         } else {
-                            out.push(b);
+                            keep_backslash(out, &mut counts);
                             i += 1;
                         }
                     }
                     _ => {
-                        out.push(b);
+                        keep_backslash(out, &mut counts);
                         i += 1;
                     }
                 }
@@ -928,6 +934,43 @@ mod tests {
         let (out, r) = run(br#"{"s":"\x22\x5c"}"#);
         assert_eq!(String::from_utf8(out).unwrap(), r#"{"s":"\"\\"}"#);
         assert_eq!(r.fixes.bad_escape, 2);
+    }
+
+    #[test]
+    fn unknown_and_incomplete_escapes_keep_their_backslash() {
+        let input = concat!(
+            "{\"text\": \"root\\alpha\\omega\\gamma\"}\n",
+            "{\"re\": \"\\d+\\w?\"}\n",
+            "{\"u\": \"\\u12\"}\n",
+            "{\"u\": \"\\u12x4\"}\n",
+            "{\"x\": \"\\xZZ\"}\n",
+            "{\"q\": \"\\q\"}\n",
+            "{\"ok\": \"root\\\\alpha\\\\omega\\\\gamma\"}\n",
+            "{\"uok\": \"\\u0041\"}\n",
+            "{\"broken\": \"\\q\"\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "{\"text\": \"root\\\\alpha\\\\omega\\\\gamma\"}\n",
+                "{\"re\": \"\\\\d+\\\\w?\"}\n",
+                "{\"u\": \"\\\\u12\"}\n",
+                "{\"u\": \"\\\\u12x4\"}\n",
+                "{\"x\": \"\\\\xZZ\"}\n",
+                "{\"q\": \"\\\\q\"}\n",
+                "{\"ok\": \"root\\\\alpha\\\\omega\\\\gamma\"}\n",
+                "{\"uok\": \"\\u0041\"}\n",
+                "{\"broken\": \"\\q\"\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (9, 2, 6, 1));
+        assert_eq!(r.fixes.bad_escape, 9);
+        assert!(
+            r.fixes.detail().contains("bad escape 9"),
+            "{}",
+            r.fixes.detail()
+        );
     }
 
     #[test]

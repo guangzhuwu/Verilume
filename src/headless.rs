@@ -473,10 +473,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         +Infinity (written as null), single-quoted strings, smart-quoted strings,
         unescaped double quotes inside double-quoted strings and objects whose
         bare keys are identifiers, raw control characters inside strings, \\' and
-        \\xHH escapes, and a byte order mark at the start of a line. Comments
-        inside strings are untouched, a line holding only a comment is removed with
-        its line break, and an unescaped double quote is escaped when the text
-        after it cannot end the string; a line that is already valid, and a blank
+        \\xHH escapes, unknown or incomplete escapes that keep their backslash as a
+        literal, and a byte order mark at the start of a line. Comments inside
+        strings are untouched, a line holding only a comment is removed with its
+        line break, and an unescaped double quote is escaped when the text after
+        it cannot end the string; a line that is already valid, and a blank
         line, is copied byte for byte; a line that
         cannot be made valid is left as it was and listed on stderr, and none of
         its tentative repairs are counted. --unwrap turns a valid JSON string whose
@@ -16160,6 +16161,31 @@ mod tests {
         assert_eq!(v["fixes"]["single_quote"], 1);
         assert_eq!(std::fs::read(&dirty).unwrap(), original);
         assert_eq!(std::fs::read(&copy).unwrap(), b"{\"x\": 1}\n{\"ok\": 2}\n");
+    }
+
+    #[test]
+    fn jsonl_fix_keeps_unknown_escapes_as_literal_backslashes() {
+        let d = tempfile::tempdir().unwrap();
+        let dirty = file(
+            &d,
+            "escapes.jsonl",
+            b"{\"re\": \"\\d+\\w?\"}\n{\"ok\": \"\\\\d\"}\n",
+        );
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--dry-run", "--json"]);
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(v["repaired"], 1);
+        assert_eq!(v["fixes"]["bad_escape"], 2);
+        let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--in-place"]);
+        assert_eq!((code, out.as_str()), (0, ""), "{err}");
+        assert!(
+            err.contains("bad escape 2"),
+            "missing bad-escape count: {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&dirty).unwrap(),
+            "{\"re\": \"\\\\d+\\\\w?\"}\n{\"ok\": \"\\\\d\"}\n"
+        );
     }
 
     #[test]
