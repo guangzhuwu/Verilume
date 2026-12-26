@@ -10,6 +10,13 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Signed NaN in JSON Lines becomes null**: `verilume-cli jsonl-fix` and **Save fixed copy…**
+  now map `+NaN` and `-NaN` to `null` like `NaN`, `+Infinity` and `-Infinity`, keeping quoted
+  text and longer words untouched. The repair uses the same `non_finite` / `non-finite N`
+  count, and USAGE.md, FEATURES.md, the module doc and the embedded help describe the rule.
+  Red: the new unit test failed with signed NaN left unchanged. Reverse mutation: removing the
+  signed `NaN` prefix failed the unit test; restored and green. Green: full gates pass: lib
+  1259, bins 368, self-test 494 passed and 49 skipped.
 - **Digit separators in JSON Lines removed from numbers**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now rewrite `1_000`, `0.000_1`, `1_0.2_5e1_0` and `0xFF_FF` as `1000`,
   `0.0001`, `10.25e10` and `65535`, while leading, trailing, doubled or misplaced underscores

@@ -1106,7 +1106,7 @@ keyboard shortcuts.
   line by line: comments, trailing commas, trailing semicolons after a value, missing commas
   between members or elements, missing colons after keys, and bare identifier values
   (including hyphens and dots) inside objects or arrays when the rest of the line is plain JSON,
-  Python `True`/`False`/`None`, JavaScript `undefined`, `NaN`, lowercase
+  Python `True`/`False`/`None`, JavaScript `undefined`, `NaN` (also signed), lowercase
   `nan`/`inf` and infinities, loose numbers (`+1`, `.5`, `1.` and `1.e2` normalized to plain
   JSON), radix integers (`0x1F`, `0b101`, `0o17` up to 128 bits written in decimal), digit
   separators (`1_000`, `0xFF_FF` written without underscores), single-quoted

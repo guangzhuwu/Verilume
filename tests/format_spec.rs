@@ -1623,6 +1623,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &separators, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["number_syntax"], 1, "{out}");
+    let signed_nan = put(d.path(), "signed_nan.jsonl", "{\"a\": +NaN}\n");
+    let (code, out, err) = run(&["jsonl-fix", &signed_nan, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["non_finite"], 1, "{out}");
     let bare = put(d.path(), "bare.jsonl", "{\"model\": gpt-4o}\n");
     let (code, out, err) = run(&["jsonl-fix", &bare, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

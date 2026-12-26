@@ -4,7 +4,8 @@
 //! after object keys, bare word values
 //! (identifiers, including hyphens and dots) inside objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
-//! numbers (`NaN`, `Infinity`, `-Infinity`, `nan`, `inf`, `-inf`, `+inf`), loose numbers (`+1`,
+//! numbers (`NaN`, `+NaN`, `-NaN`, `Infinity`, `-Infinity`, `+Infinity`, lowercase `nan`,
+//! `inf`, `-inf`, `+inf`), loose numbers (`+1`,
 //! `.5`, `1.` and `1.e2`, normalized to plain JSON), radix integers (`0x1F`, `0b101` and `0o17`,
 //! written as decimal when they fit in 128 bits), digit separators (`1_000`, `0xFF_FF`, written
 //! without underscores), single-quoted,
@@ -1202,7 +1203,9 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 i += 9;
             }
             b'-' | b'+'
-                if (line[i + 1..].starts_with(b"inf") || line[i + 1..].starts_with(b"nan"))
+                if (line[i + 1..].starts_with(b"NaN")
+                    || line[i + 1..].starts_with(b"inf")
+                    || line[i + 1..].starts_with(b"nan"))
                     && boundary_before(line, i)
                     && boundary_after(line, i + 4) =>
             {
@@ -1647,6 +1650,39 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
+    }
+
+    #[test]
+    fn signed_uppercase_nan_literals_become_null() {
+        let input = concat!(
+            "{\"a\": +NaN, \"b\": -NaN}\n",
+            "{\"a\": [+NaN, -NaN, +nan, -nan, +Infinity, -Infinity]}\n",
+            "[+NaN]\n",
+            "-NaN\n",
+            "{\"a\": \"+NaN\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": null, \"b\": null}\n",
+                "{\"a\": [null, null, null, null, null, null]}\n",
+                "[null]\n",
+                "null\n",
+                "{\"a\": \"+NaN\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 1, 4, 0));
+        assert_eq!(r.fixes.non_finite, 10);
+        assert!(
+            r.fixes.detail().contains("non-finite 10"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 0));
+        assert_eq!(r2.fixes.non_finite, 0);
     }
 
     #[test]

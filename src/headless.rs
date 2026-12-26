@@ -474,8 +474,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         its value, and bare word values (identifiers, including
         hyphens and dots) inside objects and arrays when the rest of the line is
         plain JSON, Python's True, False and None,
-        JavaScript's undefined (written as null), NaN, Infinity, -Infinity,
-        +Infinity, nan, inf, -inf and +inf (written as null), loose numbers
+        JavaScript's undefined (written as null), NaN (also +NaN and -NaN),
+        Infinity, -Infinity, +Infinity, nan, inf, -inf and +inf (written as null),
+        loose numbers
         (+1, .5, 1. and 1.e2, normalized to plain JSON), radix integers
         (0x1F, 0b101 and 0o17, written as decimal when they fit in 128 bits),
         digit separators (1_000, 0xFF_FF, written without underscores),
