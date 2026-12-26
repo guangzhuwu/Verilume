@@ -469,7 +469,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         comments (// to the end of the line and /* ... */ on the same line), a
         trailing comma before a closing bracket, a missing comma between object
-        members or array elements and bare word values (identifiers, including
+        members or array elements, a missing colon between a quoted object key and
+        its value, and bare word values (identifiers, including
         hyphens and dots) inside objects and arrays when the rest of the line is
         plain JSON, Python's True, False and None,
         JavaScript's undefined (written as null), NaN, Infinity, -Infinity,
@@ -16095,6 +16096,7 @@ mod tests {
                 "fixes": {
                     "trailing_comma": 1,
                     "missing_comma": 0,
+                    "missing_colon": 0,
                     "python_literal": 1,
                     "js_literal": 0,
                     "non_finite": 0,
@@ -16418,6 +16420,7 @@ mod tests {
                 "fixes": {
                     "trailing_comma": 1,
                     "missing_comma": 0,
+                    "missing_colon": 0,
                     "python_literal": 0,
                     "js_literal": 0,
                     "non_finite": 0,

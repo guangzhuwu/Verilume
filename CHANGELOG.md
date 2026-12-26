@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Missing colons in JSON Lines objects repaired**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now insert a missing colon between a quoted object key and its value when
+  the rest of the line is plain JSON, so `{"a" 1, "b" 2}` becomes `{"a": 1, "b": 2}` and
+  `{"a" "x"}` becomes `{"a": "x"}`; keys with no value, an empty value and a key followed by
+  another key with a colon stay unrepaired. The repair is counted as `missing_colon` /
+  `missing colon N`, and FORMATS.md, USAGE.md, FEATURES.md, the READMEs, the module doc and the
+  embedded help describe the rule. Red: the new unit test failed with missing colons left
+  unchanged. Reverse mutation: disabling the missing colon branch failed the unit test;
+  restored and green. Green: full gates pass: lib 1253, bins 368, self-test 494 passed and
+  49 skipped.
 - **Numeric and signed keys in JSON Lines quoted**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now quote bare object keys that start with a digit or a minus sign before
   a digit, so `{1: "one"}` becomes `{"1": "one"}`, `{1.5: "x"}` becomes `{"1.5": "x"}` and

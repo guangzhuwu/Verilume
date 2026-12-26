@@ -172,7 +172,8 @@ failed to check.
 `jsonl-fix FILE...` repairs the usual syntax dirt in JSON Lines, line by line and streaming:
 comments (`//` to the end of the line and `/* ... */` on the same line), a
 trailing comma before a closing bracket, a missing comma between object members or array elements,
-bare word values (identifiers, including hyphens and dots) inside objects and arrays (both
+a missing colon between a quoted object key and its value, bare word values (identifiers,
+including hyphens and dots) inside objects and arrays (both
 repaired only when the rest of the line is plain JSON, so ambiguous or dirtier lines are left
 alone), Python's `True`, `False` and `None`, JavaScript's
 `undefined` (written as `null`), `NaN`, `Infinity`, `-Infinity` and `+Infinity`, lowercase

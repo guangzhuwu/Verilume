@@ -1,5 +1,6 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `/* ... */`),
-//! trailing commas, missing commas between object members or array elements and bare word values
+//! trailing commas, missing commas between object members or array elements and missing colons
+//! after quoted object keys, bare word values
 //! (identifiers, including hyphens and dots) inside objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
 //! numbers (`NaN`, `Infinity`, `-Infinity`, `nan`, `inf`, `-inf`, `+inf`), single-quoted,
@@ -33,6 +34,7 @@ pub struct FixOptions {
 pub struct FixCounts {
     pub trailing_comma: u64,
     pub missing_comma: u64,
+    pub missing_colon: u64,
     pub python_literal: u64,
     pub js_literal: u64,
     pub non_finite: u64,
@@ -52,6 +54,7 @@ impl FixCounts {
     pub fn total(&self) -> u64 {
         self.trailing_comma
             + self.missing_comma
+            + self.missing_colon
             + self.python_literal
             + self.js_literal
             + self.non_finite
@@ -72,6 +75,7 @@ impl FixCounts {
         let kinds = [
             ("trailing comma", self.trailing_comma),
             ("missing comma", self.missing_comma),
+            ("missing colon", self.missing_colon),
             ("python literal", self.python_literal),
             ("JS literal", self.js_literal),
             ("non-finite", self.non_finite),
@@ -98,6 +102,7 @@ impl FixCounts {
     pub fn add(&mut self, from: &FixCounts) {
         self.trailing_comma += from.trailing_comma;
         self.missing_comma += from.missing_comma;
+        self.missing_colon += from.missing_colon;
         self.python_literal += from.python_literal;
         self.js_literal += from.js_literal;
         self.non_finite += from.non_finite;
@@ -278,12 +283,14 @@ fn fix_lines_into(
                         Some(Err(after)) => {
                             if let Some(repairs) = plain_repair(&fixed, &mut comma_fixed) {
                                 counts.missing_comma += repairs.missing_commas;
+                                counts.missing_colon += repairs.missing_colons;
                                 counts.unquoted_value += repairs.unquoted_values;
                                 Outcome::Repaired(counts, comma_fixed.clone())
                             } else if let Some(repairs) = plain_repair(line, &mut comma_fixed) {
                                 Outcome::Repaired(
                                     FixCounts {
                                         missing_comma: repairs.missing_commas,
+                                        missing_colon: repairs.missing_colons,
                                         unquoted_value: repairs.unquoted_values,
                                         ..FixCounts::default()
                                     },
@@ -298,6 +305,7 @@ fn fix_lines_into(
                                 Outcome::Repaired(
                                     FixCounts {
                                         missing_comma: repairs.missing_commas,
+                                        missing_colon: repairs.missing_colons,
                                         unquoted_value: repairs.unquoted_values,
                                         ..FixCounts::default()
                                     },
@@ -528,12 +536,13 @@ enum TokenKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct PlainRepairs {
     missing_commas: u64,
+    missing_colons: u64,
     unquoted_values: u64,
 }
 
 impl PlainRepairs {
     fn touched(self) -> u64 {
-        self.missing_commas + self.unquoted_values
+        self.missing_commas + self.missing_colons + self.unquoted_values
     }
 }
 
@@ -687,12 +696,17 @@ fn parse_json_object(
         parse_json_string(input, i, out)?;
         let ws_start = *i;
         skip_json_ws(input, i);
-        if input.get(*i) != Some(&b':') {
+        if input.get(*i) == Some(&b':') {
+            out.extend_from_slice(&input[ws_start..*i]);
+            out.push(b':');
+            *i += 1;
+        } else if input.get(*i).is_some_and(|&b| starts_json_value(b)) {
+            repairs.missing_colons += 1;
+            out.push(b':');
+            out.extend_from_slice(&input[ws_start..*i]);
+        } else {
             return None;
         }
-        out.extend_from_slice(&input[ws_start..*i]);
-        out.push(b':');
-        *i += 1;
         let ws_start = *i;
         skip_json_ws(input, i);
         out.extend_from_slice(&input[ws_start..*i]);
@@ -1258,6 +1272,7 @@ mod tests {
             FixCounts {
                 trailing_comma: 2,
                 missing_comma: 0,
+                missing_colon: 0,
                 python_literal: 3,
                 js_literal: 0,
                 non_finite: 3,
@@ -1516,6 +1531,53 @@ mod tests {
     }
 
     #[test]
+    fn missing_colons_after_quoted_keys_are_inserted() {
+        let input = concat!(
+            "{\"a\" 1, \"b\" 2}\n",
+            "{\"a\" \"x\"}\n",
+            "{\"a\" [1, 2], \"b\" {\"c\" 3}}\n",
+            "{\"a\" true}\n",
+            "{\"a\" bare}\n",
+            "{\"a\": 1}\n",
+            "{\"a\" 1 \"b\" 2}\n",
+            "{\"a\"}\n",
+            "{\"a\":, \"b\": 2}\n",
+            "{\"a\" \"b\": 2}\n",
+            "{a 1, b 2}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1, \"b\": 2}\n",
+                "{\"a\": \"x\"}\n",
+                "{\"a\": [1, 2], \"b\": {\"c\": 3}}\n",
+                "{\"a\": true}\n",
+                "{\"a\": \"bare\"}\n",
+                "{\"a\": 1}\n",
+                "{\"a\": 1, \"b\": 2}\n",
+                "{\"a\"}\n",
+                "{\"a\":, \"b\": 2}\n",
+                "{\"a\" \"b\": 2}\n",
+                "{a 1, b 2}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 6, 4));
+        assert_eq!(r.fixes.missing_colon, 10);
+        assert_eq!(r.fixes.missing_comma, 1);
+        assert_eq!(r.fixes.unquoted_value, 1);
+        assert!(
+            r.fixes.detail().contains("missing colon 10"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 4));
+        assert_eq!(r2.fixes.missing_colon, 0);
+    }
+
+    #[test]
     fn missing_commas_between_members_and_elements_are_inserted() {
         let input = concat!(
             "{\"a\": 1 \"b\": 2}\n",
@@ -1653,6 +1715,7 @@ mod tests {
             FixCounts {
                 trailing_comma: 1,
                 missing_comma: 0,
+                missing_colon: 0,
                 python_literal: 2,
                 js_literal: 1,
                 non_finite: 0,
