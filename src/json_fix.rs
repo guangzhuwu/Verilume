@@ -3,7 +3,8 @@
 //! trailing commas, trailing semicolons after a line's JSON value, missing commas between object
 //! members or array elements and missing colons
 //! after object keys, bare word values
-//! (identifiers, including hyphens and dots) inside objects and arrays when the rest of the line
+//! (identifiers, including hyphens, dots, `@` and `+`) inside objects and arrays when the rest of
+//! the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
 //! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
 //! non-finite
@@ -14,7 +15,7 @@
 //! without underscores), single-quoted,
 //! smart-quoted, unescaped double quotes
 //! inside double-quoted strings, and objects whose bare keys are identifiers, numbers or signed
-//! numbers (hyphens and dots allowed), raw control
+//! numbers (hyphens, dots, `@` and `+` allowed), raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
 //! their backslash as a literal, and a byte order mark at the start of a line. A line that is
 //! already valid, and every blank line, is copied unchanged; a line that cannot be made valid is
@@ -523,12 +524,12 @@ fn is_ident_char(b: u8) -> bool {
 }
 
 fn is_bare_word_char(b: u8) -> bool {
-    is_ident_char(b) || matches!(b, b'-' | b'.')
+    is_ident_char(b) || matches!(b, b'-' | b'.' | b'@' | b'+')
 }
 
 fn is_bare_key_start(input: &[u8], i: usize) -> bool {
     match input.get(i) {
-        Some(&b) if is_ident_start(b) || b.is_ascii_digit() => true,
+        Some(&b) if is_ident_start(b) || b.is_ascii_digit() || b == b'@' => true,
         Some(b'-') => input.get(i + 1).is_some_and(|b| b.is_ascii_digit()),
         _ => false,
     }
@@ -601,7 +602,7 @@ fn skip_json_ws(input: &[u8], i: &mut usize) {
 fn starts_json_value(b: u8) -> bool {
     matches!(
         b,
-        b'"' | b'{' | b'[' | b'(' | b'-' | b'+' | b'.' | b'0'..=b'9'
+        b'"' | b'{' | b'[' | b'(' | b'-' | b'+' | b'.' | b'0'..=b'9' | b'@'
     ) || is_ident_start(b)
 }
 
@@ -888,7 +889,7 @@ fn parse_json_value(
         b'-' | b'+' | b'.' | b'0'..=b'9' => {
             parse_json_number(input, i, out, repairs).map(|()| TokenKind::Primitive)
         }
-        &b if is_ident_start(b) => parse_bare_word(input, i, out, repairs, allow_bare),
+        &b if is_ident_start(b) || b == b'@' => parse_bare_word(input, i, out, repairs, allow_bare),
         _ => None,
     }
 }
@@ -1253,6 +1254,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 && stack.last() == Some(&b'{')
                 && (is_ident_start(b)
                     || b.is_ascii_digit()
+                    || b == b'@'
                     || (b == b'-' && line.get(i + 1).is_some_and(|c| c.is_ascii_digit()))) =>
             {
                 let mut end = i + 1;
@@ -1703,6 +1705,41 @@ mod tests {
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 2));
         assert_eq!(r2.fixes.missing_comma, 0);
+    }
+
+    #[test]
+    fn bare_email_values_and_at_keys_are_quoted() {
+        let input = concat!(
+            "{email: alice@example.com}\n",
+            "{email: bob+tag@example.org, id: 1}\n",
+            "{user@example.com: 1, @type: note}\n",
+            "{handle: @alice, domain: @example.com}\n",
+            "{\"email\": \"carol+tag@example.com\"}\n",
+            "{a+b: 1}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"email\": \"alice@example.com\"}\n",
+                "{\"email\": \"bob+tag@example.org\", \"id\": 1}\n",
+                "{\"user@example.com\": 1, \"@type\": \"note\"}\n",
+                "{\"handle\": \"@alice\", \"domain\": \"@example.com\"}\n",
+                "{\"email\": \"carol+tag@example.com\"}\n",
+                "{\"a+b\": 1}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 5, 0));
+        assert_eq!(r.fixes.unquoted_key, 8);
+        assert_eq!(r.fixes.unquoted_value, 5);
+        assert!(
+            r.fixes.detail().contains("unquoted key 8"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 0));
     }
 
     #[test]

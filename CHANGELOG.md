@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted emails and at-keys in JSON Lines are quoted**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now accept `@` and `+` inside bare word values and bare keys, so
+  `{email: alice+tag@example.com}` and `{@type: note}` become valid JSON while strings are
+  untouched. The repair uses the same `unquoted_key` and `unquoted_value` counts, and USAGE.md,
+  FEATURES.md, the READMEs, the module doc and the embedded help describe the rule. Red: the
+  new unit test failed with email lines left unchanged. Reverse mutation: removing `@` and `+`
+  from bare word characters failed the unit test; restored and green. Green: full gates pass:
+  lib 1262, bins 368, self-test 494 passed and 49 skipped.
 - **Hash comments in JSON Lines are stripped**: `verilume-cli jsonl-fix` and **Save fixed copy…**
   now strip `#` to the end of the line outside strings, trim spaces before it, and drop a line
   that held only a comment; `#` inside valid or single-quoted strings stays part of the text.
