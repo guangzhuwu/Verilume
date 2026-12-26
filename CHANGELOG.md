@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Trailing semicolons in JSON Lines removed**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now drop a trailing semicolon after a line's JSON value, so `{"a": 1};`
+  becomes `{"a": 1}` and `{'b': 2};` combines with the single-quote repair. A semicolon followed
+  by more JSON, repeated semicolons and a line with no value stay unrepaired. The repair is
+  counted as `trailing_semicolon` / `trailing semicolon N`, and FORMATS.md, USAGE.md,
+  FEATURES.md, the READMEs, the module doc and the embedded help describe the rule. Red: the new
+  unit test failed with trailing semicolons left unchanged. Reverse mutation: disabling the
+  semicolon branch failed the unit test; restored and green. Green: full gates pass: lib 1254,
+  bins 368, self-test 494 passed and 49 skipped.
 - **Missing colons in JSON Lines objects repaired**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now insert a missing colon between a quoted object key and its value when
   the rest of the line is plain JSON, so `{"a" 1, "b" 2}` becomes `{"a": 1, "b": 2}` and
