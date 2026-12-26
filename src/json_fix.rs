@@ -5,7 +5,8 @@
 //! (identifiers, including hyphens and dots) inside objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
 //! numbers (`NaN`, `Infinity`, `-Infinity`, `nan`, `inf`, `-inf`, `+inf`), loose numbers (`+1`,
-//! `.5`, `1.` and `1.e2`, normalized to plain JSON), single-quoted,
+//! `.5`, `1.` and `1.e2`, normalized to plain JSON), radix integers (`0x1F`, `0b101` and `0o17`,
+//! written as decimal when they fit in 128 bits), single-quoted,
 //! smart-quoted, unescaped double quotes
 //! inside double-quoted strings, and objects whose bare keys are identifiers, numbers or signed
 //! numbers (hyphens and dots allowed), raw control
@@ -636,6 +637,42 @@ fn parse_json_number(
         }
         _ => false,
     };
+    let radix = match (input.get(*i).copied(), input.get(*i + 1).copied()) {
+        (Some(b'0'), Some(b'x' | b'X')) => Some(16u32),
+        (Some(b'0'), Some(b'o' | b'O')) => Some(8u32),
+        (Some(b'0'), Some(b'b' | b'B')) => Some(2u32),
+        _ => None,
+    };
+    if let Some(radix) = radix {
+        *i += 2;
+        let mut digits = 0usize;
+        let mut value: u128 = 0;
+        while let Some(&b) = input.get(*i) {
+            let digit = match b {
+                b'0'..=b'9' => u32::from(b - b'0'),
+                b'a'..=b'f' => u32::from(b - b'a') + 10,
+                b'A'..=b'F' => u32::from(b - b'A') + 10,
+                _ => break,
+            };
+            if digit >= radix {
+                break;
+            }
+            value = value
+                .checked_mul(u128::from(radix))?
+                .checked_add(u128::from(digit))?;
+            digits += 1;
+            *i += 1;
+        }
+        if digits == 0 {
+            return None;
+        }
+        repairs.number_syntax += 1;
+        if negative {
+            out.push(b'-');
+        }
+        out.extend_from_slice(value.to_string().as_bytes());
+        return Some(());
+    }
     let int_start = *i;
     while input.get(*i).is_some_and(|b| b.is_ascii_digit()) {
         *i += 1;
@@ -1765,6 +1802,51 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 2));
+        assert_eq!(r2.fixes.number_syntax, 0);
+    }
+
+    #[test]
+    fn radix_integers_are_written_as_decimal() {
+        let input = concat!(
+            "{\"a\": 0x1F}\n",
+            "{\"a\": -0X10, \"b\": 0b101, \"c\": 0o17}\n",
+            "{\"a\": 0xFFFFFFFFFFFFFFFF}\n",
+            "[\"0x1F\", 0x0, 0b0, 0o0]\n",
+            "{\"a\": +0xA}\n",
+            "{\"a\": 0x}\n",
+            "{\"a\": 0x1G}\n",
+            "{\"a\": 0b102}\n",
+            "{\"a\": 0o18}\n",
+            "{\"a\": 0x1.5}\n",
+            "{\"a\": 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 31}\n",
+                "{\"a\": -16, \"b\": 5, \"c\": 15}\n",
+                "{\"a\": 18446744073709551615}\n",
+                "[\"0x1F\", 0, 0, 0]\n",
+                "{\"a\": 10}\n",
+                "{\"a\": 0x}\n",
+                "{\"a\": 0x1G}\n",
+                "{\"a\": 0b102}\n",
+                "{\"a\": 0o18}\n",
+                "{\"a\": 0x1.5}\n",
+                "{\"a\": 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 0, 5, 6));
+        assert_eq!(r.fixes.number_syntax, 9);
+        assert!(
+            r.fixes.detail().contains("number syntax 9"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 6));
         assert_eq!(r2.fixes.number_syntax, 0);
     }
 

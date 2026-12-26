@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Radix integers in JSON Lines written as decimal**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now rewrite `0x1F`, `0b101` and `0o17` as `31`, `5` and `15`, with
+  optional sign, upper- or lowercase prefix, and up to 128 bits; malformed digits, trailing
+  fractions and larger values stay unrepaired. The repair is counted as `number_syntax` /
+  `number syntax N`, and USAGE.md, FEATURES.md, the READMEs, the module doc and the embedded
+  help describe the rule. Red: the new unit test failed with radix integers left unchanged.
+  Reverse mutation: disabling the radix branch failed the unit test; restored and green. Green:
+  full gates pass: lib 1257, bins 368, self-test 494 passed and 49 skipped.
 - **Bare keys without colons in JSON Lines repaired**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now quote bare object keys that lack a colon and insert the colon, so
   `{a 1, b 2}` becomes `{"a": 1, "b": 2}` and `{"a": 1 b 2}` becomes `{"a": 1, "b": 2}`;
