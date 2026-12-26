@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Full-width digits and number signs in JSON Lines become ASCII**: `verilume-cli
+  jsonl-fix` and **Save fixed copy…** now rewrite full-width digits `０`–`９`, plus `＋`,
+  minus `－` and decimal point `．` outside strings as ASCII, so `{"a": １２３, "b": ４．５}`
+  and `[－１, ＋２, ０．２５]` become valid JSON while full-width characters inside strings
+  stay untouched. The repair has a new `full_width_number` / `full-width number N` count,
+  and USAGE.md, FEATURES.md, the READMEs, FORMATS.md, the module doc and the embedded help
+  describe the rule. Red: the new unit test failed because the `full_width_number` count
+  did not exist yet. Reverse mutation: disabling the numeric helper failed the unit test;
+  restored and green. Green: full gates pass: lib 1275, bins 368, self-test 494 passed
+  and 49 skipped.
 - **Full-width braces, brackets and parentheses in JSON Lines become ASCII**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now rewrite `｛`, `｝`, `［`, `］`, `（`
   and `）` outside strings as ASCII `{`, `}`, `[`, `]`, `(` and `)`, so `｛"a": 1｝`,

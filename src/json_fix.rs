@@ -18,7 +18,8 @@
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
 //! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
 //! full-width commas, colons, semicolons, braces, brackets and parentheses outside strings
-//! (`，`, `：`, `；`, `｛`, `｝`, `［`, `］`, `（`, `）` written as ASCII), horizontal
+//! (`，`, `：`, `；`, `｛`, `｝`, `［`, `］`, `（`, `）` written as ASCII), full-width digits,
+//! plus, minus and decimal point (`０`–`９`, `＋`, `－`, `．` written as ASCII), horizontal
 //! Unicode spaces (`U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+202F`, `U+205F`, `U+3000`
 //! written as ASCII spaces),
 //! unescaped double quotes
@@ -66,6 +67,7 @@ pub struct FixCounts {
     pub string_prefix: u64,
     pub smart_quote: u64,
     pub full_width: u64,
+    pub full_width_number: u64,
     pub unicode_space: u64,
     pub unescaped_quote: u64,
     pub comment: u64,
@@ -94,6 +96,7 @@ impl FixCounts {
             + self.string_prefix
             + self.smart_quote
             + self.full_width
+            + self.full_width_number
             + self.unicode_space
             + self.unescaped_quote
             + self.comment
@@ -123,6 +126,7 @@ impl FixCounts {
             ("string prefix", self.string_prefix),
             ("smart-quoted string", self.smart_quote),
             ("full-width punctuation", self.full_width),
+            ("full-width number", self.full_width_number),
             ("Unicode space", self.unicode_space),
             ("unescaped quote", self.unescaped_quote),
             ("comment", self.comment),
@@ -158,6 +162,7 @@ impl FixCounts {
         self.string_prefix += from.string_prefix;
         self.smart_quote += from.smart_quote;
         self.full_width += from.full_width;
+        self.full_width_number += from.full_width_number;
         self.unicode_space += from.unicode_space;
         self.unescaped_quote += from.unescaped_quote;
         self.comment += from.comment;
@@ -616,6 +621,18 @@ fn unicode_space_len(input: &[u8], i: usize) -> Option<usize> {
         '\u{2000}'..='\u{200a}' => Some(c.len_utf8()),
         _ => None,
     }
+}
+
+fn full_width_numeric(input: &[u8], i: usize) -> Option<(u8, usize)> {
+    let c = utf8_char(input, i)?;
+    let ascii = match c {
+        '\u{ff10}'..='\u{ff19}' => b'0' + (c as u32 - '\u{ff10}' as u32) as u8,
+        '\u{ff0b}' => b'+',
+        '\u{ff0d}' => b'-',
+        '\u{ff0e}' => b'.',
+        _ => return None,
+    };
+    Some((ascii, c.len_utf8()))
 }
 
 fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
@@ -1443,6 +1460,12 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             i += len;
             continue;
         }
+        if let Some((ascii, len)) = full_width_numeric(line, i) {
+            out.push(ascii);
+            counts.full_width_number += 1;
+            i += len;
+            continue;
+        }
         match b {
             b'"' => {
                 out.push(b);
@@ -1890,6 +1913,7 @@ mod tests {
                 string_prefix: 0,
                 smart_quote: 0,
                 full_width: 0,
+                full_width_number: 0,
                 unicode_space: 0,
                 unescaped_quote: 0,
                 comment: 0,
@@ -2738,6 +2762,7 @@ mod tests {
                 string_prefix: 0,
                 smart_quote: 0,
                 full_width: 0,
+                full_width_number: 0,
                 unicode_space: 0,
                 unescaped_quote: 0,
                 comment: 0,
@@ -3158,6 +3183,39 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (8, 8, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn full_width_digits_and_number_signs_become_ascii() {
+        let input = concat!(
+            "{\"a\": １２３, \"b\": ４．５}\n",
+            "[－１, ＋２, ０．２５]\n",
+            "{\"s\": \"１２３＋－．inside\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 123, \"b\": 4.5}\n",
+                "[-1, 2, 0.25]\n",
+                "{\"s\": \"１２３＋－．inside\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 1, 2, 0));
+        assert_eq!(r.fixes.full_width_number, 14);
+        assert_eq!(r.fixes.number_syntax, 1);
+        assert!(
+            r.fixes.detail().contains("full-width number 14"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (3, 3, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

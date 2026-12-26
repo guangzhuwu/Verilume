@@ -1569,7 +1569,8 @@ fn finding_commands_print_documented_json_and_exit_codes() {
         "missing_colon": 0,
         "python_literal": 0, "js_literal": 0, "sql_literal": 0, "non_finite": 0,
         "number_syntax": 0,
-        "single_quote": 1, "smart_quote": 0, "full_width": 0, "unicode_space": 0,
+        "single_quote": 1, "smart_quote": 0, "full_width": 0,
+        "full_width_number": 0, "unicode_space": 0,
         "unescaped_quote": 0, "comment": 0,
         "template_string": 0, "string_prefix": 0,
         "unwrapped": 0, "unquoted_key": 0, "unquoted_value": 0, "control_char": 0,
@@ -1673,6 +1674,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &full, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["full_width"], 8, "{out}");
+    let fwnum = put(d.path(), "fullwidthnum.jsonl", "{\"n\": １２．５}\n");
+    let (code, out, err) = run(&["jsonl-fix", &fwnum, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["full_width_number"], 4, "{out}");
     let bomws = put(d.path(), "bomws.jsonl", "  \u{feff}{\"a\": 1}\n");
     let (code, out, err) = run(&["jsonl-fix", &bomws, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
@@ -2161,6 +2166,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`string_prefix`",
         "`smart_quote`",
         "`full_width`",
+        "`full_width_number`",
         "`unicode_space`",
         "`unescaped_quote`",
         "`comment`",

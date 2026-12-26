@@ -487,7 +487,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         fr/rf; raw strings keep backslashes literal), backtick template strings
         (written as JSON strings), smart-quoted strings, full-width commas, colons,
         semicolons, braces, brackets and parentheses outside strings
-        (，, ：, ；, ｛, ｝, ［, ］, （, ） written as ASCII), horizontal
+        (，, ：, ；, ｛, ｝, ［, ］, （, ） written as ASCII), full-width digits, plus,
+        minus and decimal point (０–９, ＋, －, ． written as ASCII), horizontal
         Unicode spaces (U+00A0, U+1680, U+2000–U+200A, U+202F, U+205F and U+3000
         written as ASCII spaces),
         unescaped double quotes inside double-quoted strings, unescaped apostrophes
@@ -16125,6 +16126,7 @@ mod tests {
                     "string_prefix": 0,
                     "smart_quote": 0,
                     "full_width": 0,
+                    "full_width_number": 0,
                     "unicode_space": 0,
                     "unescaped_quote": 0,
                     "comment": 0,
@@ -16457,6 +16459,7 @@ mod tests {
                     "string_prefix": 0,
                     "smart_quote": 0,
                     "full_width": 0,
+                    "full_width_number": 0,
                     "unicode_space": 0,
                     "unescaped_quote": 0,
                     "comment": 0,
