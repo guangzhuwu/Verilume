@@ -1564,9 +1564,9 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &dirty, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     let fixes = json!({
-        "trailing_comma": 1, "python_literal": 0, "js_literal": 0, "non_finite": 0,
-        "single_quote": 1, "smart_quote": 0, "unescaped_quote": 0, "comment": 0, "unwrapped": 0,
-        "unquoted_key": 0, "control_char": 0, "bad_escape": 0, "bom": 0,
+        "trailing_comma": 1, "missing_comma": 0, "python_literal": 0, "js_literal": 0,
+        "non_finite": 0, "single_quote": 1, "smart_quote": 0, "unescaped_quote": 0, "comment": 0,
+        "unwrapped": 0, "unquoted_key": 0, "control_char": 0, "bad_escape": 0, "bom": 0,
     });
     assert_eq!(
         one_json(&out),
@@ -1591,6 +1591,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &quotes, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unescaped_quote"], 2, "{out}");
+    let commas = put(d.path(), "commas.jsonl", "{\"a\": 1 \"b\": 2}\n[1 2]\n");
+    let (code, out, err) = run(&["jsonl-fix", &commas, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["missing_comma"], 2, "{out}");
     let smart = put(d.path(), "smart.jsonl", "{“a”: “b”}\n");
     let (code, out, err) = run(&["jsonl-fix", &smart, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
@@ -2041,6 +2045,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`unrepaired`",
         "`fixes`",
         "`trailing_comma`",
+        "`missing_comma`",
         "`python_literal`",
         "`js_literal`",
         "`non_finite`",

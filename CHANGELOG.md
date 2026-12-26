@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Missing commas in JSON Lines inserted**: `verilume-cli jsonl-fix` and **Save fixed copy…**
+  now insert a missing comma between two object members (`{"a": 1 "b": 2}`) or two array
+  elements (`[1 2 3]`, `["a" "b"]`) when the rest of the line is plain JSON, so the common
+  hand-edited record can be repaired instead of staying invalid. Commas are inserted only when
+  a strict parse of the line succeeds after them, so ambiguous or dirtier lines (`[truefalse]`,
+  trailing commas, comments) are left as they were and counted as unrepaired. The repair is
+  counted as `missing_comma` / `missing comma N`, and FORMATS.md, USAGE.md, FEATURES.md, the
+  READMEs and the embedded help describe the rule. Red: the new unit test failed with missing
+  commas left unchanged. Reverse mutation: removing the inserted comma from both branches left
+  the lines unchanged and failed the unit test; restored and green. Green: full gates pass:
+  lib 1246, bins 368, self-test 494 passed and 49 skipped.
 - **Unknown backslash escapes kept as literals**: `verilume-cli jsonl-fix` and **Save fixed
   copy…** now repair a backslash before a character that is not a JSON escape (`\q`, `\d`), a
   short `\u`, or a malformed `\xHH` by writing the backslash as a literal backslash, so text

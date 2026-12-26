@@ -207,6 +207,7 @@ pub fn eval_check_total_record(
 fn fix_counts(f: &FixCounts) -> Value {
     json!({
         "trailing_comma": f.trailing_comma,
+        "missing_comma": f.missing_comma,
         "python_literal": f.python_literal,
         "js_literal": f.js_literal,
         "non_finite": f.non_finite,

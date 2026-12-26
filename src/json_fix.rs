@@ -1,5 +1,6 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `/* ... */`),
-//! trailing commas, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
+//! trailing commas, missing commas between object members or array elements when the rest of the
+//! line is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
 //! numbers (`NaN`, `Infinity`, `-Infinity`), single-quoted, smart-quoted, unescaped double quotes
 //! inside double-quoted strings, and objects whose bare keys are identifiers, raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
@@ -28,6 +29,7 @@ pub struct FixOptions {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FixCounts {
     pub trailing_comma: u64,
+    pub missing_comma: u64,
     pub python_literal: u64,
     pub js_literal: u64,
     pub non_finite: u64,
@@ -45,6 +47,7 @@ pub struct FixCounts {
 impl FixCounts {
     pub fn total(&self) -> u64 {
         self.trailing_comma
+            + self.missing_comma
             + self.python_literal
             + self.js_literal
             + self.non_finite
@@ -63,6 +66,7 @@ impl FixCounts {
     pub fn detail(&self) -> String {
         let kinds = [
             ("trailing comma", self.trailing_comma),
+            ("missing comma", self.missing_comma),
             ("python literal", self.python_literal),
             ("JS literal", self.js_literal),
             ("non-finite", self.non_finite),
@@ -87,6 +91,7 @@ impl FixCounts {
     /// Adds another run's counts into this one.
     pub fn add(&mut self, from: &FixCounts) {
         self.trailing_comma += from.trailing_comma;
+        self.missing_comma += from.missing_comma;
         self.python_literal += from.python_literal;
         self.js_literal += from.js_literal;
         self.non_finite += from.non_finite;
@@ -196,6 +201,7 @@ fn fix_lines_into(
     }
     let mut r = LineReader::new(buf);
     let mut fixed = Vec::new();
+    let mut comma_fixed = Vec::new();
     let mut pending: Option<(u64, Pending)> = None;
     let mut n = 0u32;
     loop {
@@ -243,11 +249,14 @@ fn fix_lines_into(
                 let mut counts = repair_line(line, &mut fixed);
                 if counts.comment > 0 && fixed.is_empty() {
                     Outcome::Dropped(counts)
-                } else if fixed.as_slice() == line {
-                    Outcome::Unrepaired(original)
                 } else {
-                    match crate::json_check::check_line_bytes(&fixed) {
-                        Ok(()) => {
+                    let fixed_result = if fixed.as_slice() == line {
+                        None
+                    } else {
+                        Some(crate::json_check::check_line_bytes(&fixed))
+                    };
+                    match fixed_result {
+                        Some(Ok(())) => {
                             if options.unwrap {
                                 if let Some(inner) = unwrap_double_encoded(&fixed) {
                                     counts.unwrapped += 1;
@@ -259,8 +268,41 @@ fn fix_lines_into(
                                 Outcome::Repaired(counts, fixed.clone())
                             }
                         }
-                        Err(after) => {
-                            Outcome::Unrepaired(format!("still invalid after fixes: {after}"))
+                        Some(Err(after)) => {
+                            if let Some(n) = insert_missing_commas(line, &mut comma_fixed)
+                                .filter(|&n| n > 0)
+                                .filter(|_| {
+                                    crate::json_check::check_line_bytes(&comma_fixed).is_ok()
+                                })
+                            {
+                                Outcome::Repaired(
+                                    FixCounts {
+                                        missing_comma: n,
+                                        ..FixCounts::default()
+                                    },
+                                    comma_fixed.clone(),
+                                )
+                            } else {
+                                Outcome::Unrepaired(format!("still invalid after fixes: {after}"))
+                            }
+                        }
+                        None => {
+                            if let Some(n) = insert_missing_commas(line, &mut comma_fixed)
+                                .filter(|&n| n > 0)
+                                .filter(|_| {
+                                    crate::json_check::check_line_bytes(&comma_fixed).is_ok()
+                                })
+                            {
+                                Outcome::Repaired(
+                                    FixCounts {
+                                        missing_comma: n,
+                                        ..FixCounts::default()
+                                    },
+                                    comma_fixed.clone(),
+                                )
+                            } else {
+                                Outcome::Unrepaired(original)
+                            }
                         }
                     }
                 }
@@ -468,6 +510,257 @@ fn quote_ends_string(line: &[u8], i: usize, stack: &[u8], expect_key: bool) -> b
         return false;
     }
     matches!(line[j], b',' | b'}' | b']')
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TokenKind {
+    Primitive,
+    Other,
+}
+
+fn skip_json_ws(input: &[u8], i: &mut usize) {
+    while *i < input.len() && matches!(input[*i], b' ' | b'\t' | b'\r' | b'\n') {
+        *i += 1;
+    }
+}
+
+fn starts_json_value(b: u8) -> bool {
+    matches!(
+        b,
+        b'"' | b'{' | b'[' | b'-' | b'0'..=b'9' | b't' | b'f' | b'n'
+    )
+}
+
+fn parse_json_string(input: &[u8], i: &mut usize, out: &mut Vec<u8>) -> Option<()> {
+    if input.get(*i) != Some(&b'"') {
+        return None;
+    }
+    let start = *i;
+    *i += 1;
+    while *i < input.len() {
+        match input[*i] {
+            b'\\' => {
+                *i += 1;
+                if *i >= input.len() {
+                    return None;
+                }
+                *i += 1;
+            }
+            b'"' => {
+                *i += 1;
+                out.extend_from_slice(&input[start..*i]);
+                return Some(());
+            }
+            b if b < 0x20 => return None,
+            _ => *i += 1,
+        }
+    }
+    None
+}
+
+fn parse_json_number(input: &[u8], i: &mut usize, out: &mut Vec<u8>) -> Option<()> {
+    let start = *i;
+    if input.get(*i) == Some(&b'-') {
+        *i += 1;
+    }
+    let digits = *i;
+    while input.get(*i).is_some_and(|b| b.is_ascii_digit()) {
+        *i += 1;
+    }
+    if *i == digits {
+        return None;
+    }
+    if input.get(*i) == Some(&b'.') {
+        *i += 1;
+        let frac = *i;
+        while input.get(*i).is_some_and(|b| b.is_ascii_digit()) {
+            *i += 1;
+        }
+        if *i == frac {
+            return None;
+        }
+    }
+    if matches!(input.get(*i), Some(b'e' | b'E')) {
+        *i += 1;
+        if matches!(input.get(*i), Some(b'+' | b'-')) {
+            *i += 1;
+        }
+        let exponent = *i;
+        while input.get(*i).is_some_and(|b| b.is_ascii_digit()) {
+            *i += 1;
+        }
+        if *i == exponent {
+            return None;
+        }
+    }
+    out.extend_from_slice(&input[start..*i]);
+    Some(())
+}
+
+fn copy_json_literal(input: &[u8], i: &mut usize, out: &mut Vec<u8>, lit: &[u8]) -> Option<()> {
+    if !input[*i..].starts_with(lit) {
+        return None;
+    }
+    out.extend_from_slice(lit);
+    *i += lit.len();
+    Some(())
+}
+
+fn parse_json_value(
+    input: &[u8],
+    i: &mut usize,
+    out: &mut Vec<u8>,
+    missing: &mut u64,
+) -> Option<TokenKind> {
+    match input.get(*i)? {
+        b'{' => parse_json_object(input, i, out, missing).map(|()| TokenKind::Other),
+        b'[' => parse_json_array(input, i, out, missing).map(|()| TokenKind::Other),
+        b'"' => parse_json_string(input, i, out).map(|()| TokenKind::Other),
+        b't' => copy_json_literal(input, i, out, b"true").map(|()| TokenKind::Primitive),
+        b'f' => copy_json_literal(input, i, out, b"false").map(|()| TokenKind::Primitive),
+        b'n' => copy_json_literal(input, i, out, b"null").map(|()| TokenKind::Primitive),
+        b'-' | b'0'..=b'9' => parse_json_number(input, i, out).map(|()| TokenKind::Primitive),
+        _ => None,
+    }
+}
+
+fn parse_json_object(
+    input: &[u8],
+    i: &mut usize,
+    out: &mut Vec<u8>,
+    missing: &mut u64,
+) -> Option<()> {
+    out.push(b'{');
+    *i += 1;
+    let ws_start = *i;
+    skip_json_ws(input, i);
+    if input.get(*i) == Some(&b'}') {
+        out.extend_from_slice(&input[ws_start..*i]);
+        out.push(b'}');
+        *i += 1;
+        return Some(());
+    }
+    out.extend_from_slice(&input[ws_start..*i]);
+    loop {
+        if input.get(*i) != Some(&b'"') {
+            return None;
+        }
+        parse_json_string(input, i, out)?;
+        let ws_start = *i;
+        skip_json_ws(input, i);
+        if input.get(*i) != Some(&b':') {
+            return None;
+        }
+        out.extend_from_slice(&input[ws_start..*i]);
+        out.push(b':');
+        *i += 1;
+        let ws_start = *i;
+        skip_json_ws(input, i);
+        out.extend_from_slice(&input[ws_start..*i]);
+        parse_json_value(input, i, out, missing)?;
+        let ws_start = *i;
+        skip_json_ws(input, i);
+        match input.get(*i) {
+            Some(b',') => {
+                out.extend_from_slice(&input[ws_start..*i]);
+                out.push(b',');
+                *i += 1;
+                let ws_start = *i;
+                skip_json_ws(input, i);
+                if input.get(*i) == Some(&b'}') {
+                    return None;
+                }
+                out.extend_from_slice(&input[ws_start..*i]);
+            }
+            Some(b'}') => {
+                out.extend_from_slice(&input[ws_start..*i]);
+                out.push(b'}');
+                *i += 1;
+                return Some(());
+            }
+            Some(b'"') => {
+                *missing += 1;
+                out.push(b',');
+                out.extend_from_slice(&input[ws_start..*i]);
+            }
+            _ => return None,
+        }
+    }
+}
+
+fn parse_json_array(
+    input: &[u8],
+    i: &mut usize,
+    out: &mut Vec<u8>,
+    missing: &mut u64,
+) -> Option<()> {
+    out.push(b'[');
+    *i += 1;
+    let ws_start = *i;
+    skip_json_ws(input, i);
+    if input.get(*i) == Some(&b']') {
+        out.extend_from_slice(&input[ws_start..*i]);
+        out.push(b']');
+        *i += 1;
+        return Some(());
+    }
+    out.extend_from_slice(&input[ws_start..*i]);
+    loop {
+        let kind = parse_json_value(input, i, out, missing)?;
+        let ws_start = *i;
+        skip_json_ws(input, i);
+        match input.get(*i) {
+            Some(b',') => {
+                out.extend_from_slice(&input[ws_start..*i]);
+                out.push(b',');
+                *i += 1;
+                let ws_start = *i;
+                skip_json_ws(input, i);
+                if input.get(*i) == Some(&b']') {
+                    return None;
+                }
+                out.extend_from_slice(&input[ws_start..*i]);
+            }
+            Some(b']') => {
+                out.extend_from_slice(&input[ws_start..*i]);
+                out.push(b']');
+                *i += 1;
+                return Some(());
+            }
+            Some(&b) if starts_json_value(b) => {
+                let no_gap = *i == ws_start;
+                if kind == TokenKind::Primitive
+                    && no_gap
+                    && matches!(b, b'-' | b'0'..=b'9' | b't' | b'f' | b'n')
+                {
+                    return None;
+                }
+                *missing += 1;
+                out.push(b',');
+                out.extend_from_slice(&input[ws_start..*i]);
+            }
+            _ => return None,
+        }
+    }
+}
+
+/// Inserts commas where a strict JSON parser would otherwise find two adjacent values or an
+/// object value followed by another key. Returns `None` when the line is not otherwise plain JSON.
+fn insert_missing_commas(input: &[u8], out: &mut Vec<u8>) -> Option<u64> {
+    out.clear();
+    let mut i = 0;
+    let mut missing = 0;
+    let ws_start = i;
+    skip_json_ws(input, &mut i);
+    out.extend_from_slice(&input[ws_start..i]);
+    parse_json_value(input, &mut i, out, &mut missing)?;
+    let ws_start = i;
+    skip_json_ws(input, &mut i);
+    out.extend_from_slice(&input[ws_start..i]);
+    if i != input.len() {
+        return None;
+    }
+    Some(missing)
 }
 
 /// Repairs one line's bytes into `out` and says what was done.
@@ -892,6 +1185,7 @@ mod tests {
             r.fixes,
             FixCounts {
                 trailing_comma: 2,
+                missing_comma: 0,
                 python_literal: 3,
                 js_literal: 0,
                 non_finite: 3,
@@ -971,6 +1265,60 @@ mod tests {
             "{}",
             r.fixes.detail()
         );
+    }
+
+    #[test]
+    fn missing_commas_between_members_and_elements_are_inserted() {
+        let input = concat!(
+            "{\"a\": 1 \"b\": 2}\n",
+            "{\"a\": \"x\" \"b\": \"y\"}\n",
+            "{\"a\": true \"b\": false}\n",
+            "{\"a\": [1, 2] \"b\": {\"c\": 3}}\n",
+            "{\"a\": 1 \"b\": 2 \"c\": 3}\n",
+            "{\"a\":1\"b\":2}\n",
+            "[1 2 3]\n",
+            "[\"a\" \"b\"]\n",
+            "[[1] [2] {\"k\": 4}]\n",
+            "[true false null]\n",
+            "{\"a\":1,\"b\":2}\n",
+            "{\"a\": 1,}\n",
+            "{\"a\": 1 \"b\"}\n",
+            "[truefalse]\n",
+            "[\"a\" \"b\"] trailing\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1, \"b\": 2}\n",
+                "{\"a\": \"x\", \"b\": \"y\"}\n",
+                "{\"a\": true, \"b\": false}\n",
+                "{\"a\": [1, 2], \"b\": {\"c\": 3}}\n",
+                "{\"a\": 1, \"b\": 2, \"c\": 3}\n",
+                "{\"a\":1,\"b\":2}\n",
+                "[1, 2, 3]\n",
+                "[\"a\", \"b\"]\n",
+                "[[1], [2], {\"k\": 4}]\n",
+                "[true, false, null]\n",
+                "{\"a\":1,\"b\":2}\n",
+                "{\"a\": 1}\n",
+                "{\"a\": 1 \"b\"}\n",
+                "[truefalse]\n",
+                "[\"a\" \"b\"] trailing\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (15, 1, 11, 3));
+        assert_eq!(r.fixes.missing_comma, 14);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("missing comma 14"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (12, 0, 3));
+        assert_eq!(r2.fixes.missing_comma, 0);
     }
 
     #[test]
@@ -1056,6 +1404,7 @@ mod tests {
             r.fixes,
             FixCounts {
                 trailing_comma: 1,
+                missing_comma: 0,
                 python_literal: 2,
                 js_literal: 1,
                 non_finite: 0,
@@ -1198,7 +1547,7 @@ mod tests {
                 "[\"a \\\"b\\\" c\"]\n",
                 "{\"key\\\" with \\\"quote\": 1}\n",
                 "{\"q\": \"say \\\"hi\\\"\"}\n",
-                "[\"a\" \"b\"]\n",
+                "[\"a\", \"b\"]\n",
                 "{\"q\": \"unclosed \"quote}\n",
                 "{\"q\": \"trailing \"} more\"}\n",
                 "{\"q\":\"比例 \\\"1:2\\\" ok\"}\n",
@@ -1206,8 +1555,9 @@ mod tests {
                 "{\"say \\\"hi\\\"\": 1}\n",
             )
         );
-        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 6, 3));
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 7, 2));
         assert_eq!(r.fixes.unescaped_quote, 12);
+        assert_eq!(r.fixes.missing_comma, 1);
         assert!(
             r.fixes.detail().contains("unescaped quote 12"),
             "{}",
