@@ -67,6 +67,11 @@ Current release notes and downloads live in
   click chooses a row, a double-click or Enter opens it in the main window, and the right-click
   menu opens it, shows it in its folder or copies its path. Refresh and diff rows take their size
   and time from the newer side.
+- **Search the manifest's own files from the window**: the Workspace window searches the files a
+  manifest names on a worker through the same bounded parallel search the CLI runs, with match
+  case, whole word, regular expression, file-name and except masks. Hits are grouped under each
+  file and a click opens that file at the matched line, while the summary reports files searched,
+  changed, missing, unreadable, binary or over the size cap. Cancel keeps the hits found so far.
 - **Japanese and Korean files open as themselves**: Shift-JIS and EUC-KR joined the encodings a file
   can be read as, and a log in either is now sniffed from its own bytes instead of landing in a
   Western code page, where every third character is a mark. The two pages trail with bytes the reader

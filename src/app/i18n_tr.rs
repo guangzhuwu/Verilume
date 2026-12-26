@@ -2658,4 +2658,8 @@ pub static TR: &[(&str, &str)] = &[
     ("{list}, and {n} more", "{list} ve {n} tane daha"),
     ("Manifest written {at}.", "Manifest {at} tarihinde yazıldı."),
     ("{n} chosen rows are hidden by the filter and stay in the choice.", "Seçilen {n} satır filtre tarafından gizlendi ve seçimde kalıyor."),
+    ("Search workspace", "Çalışma alanında ara"),
+    ("Search the files this manifest names.", "Bu belgenin adlandırdığı dosyalarda ara."),
+    ("Changed: {changed}; missing: {missing}; unreadable: {unreadable}; binary: {binary}; too large: {large}.", "Değişen: {changed}; eksik: {missing}; okunamayan: {unreadable}; ikili: {binary}; çok büyük: {large}."),
+    ("First unreadable file: {why}", "İlk okunamayan dosya: {why}"),
 ];

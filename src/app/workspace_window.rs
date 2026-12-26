@@ -140,6 +140,8 @@ pub(crate) struct WorkspaceUi {
     /// Extension tallies and manifest timestamp of the list on screen, for the top summary.
     pub exts: Vec<(String, u64)>,
     pub indexed: Option<u64>,
+    /// The pattern, options and grouped answer of the window's own search.
+    pub search: super::workspace_search::SearchUi,
 }
 
 impl VerilumeApp {
@@ -521,6 +523,10 @@ impl VerilumeApp {
         self.ws_win.audit = None;
         self.ws_win.exts.clear();
         self.ws_win.indexed = None;
+        // Search rows name files under the old root and old list, so they go with it; the
+        // pattern and its options stay so the person can run the same question again.
+        self.ws_win.search.view = None;
+        self.ws_win.search.error = None;
     }
 
     pub(super) fn workspace_window(&mut self, ctx: &egui::Context) {
@@ -678,7 +684,13 @@ impl VerilumeApp {
                             stop = true;
                         }
                         ui.spinner();
-                        ui.label(tr("Reading the manifest…"));
+                        let running = self
+                            .ws_win
+                            .task
+                            .and_then(|id| self.tasks.iter().find(|t| t.id == id))
+                            .map(|t| t.label.clone())
+                            .unwrap_or_else(|| tr("Reading the manifest…").to_string());
+                        ui.label(running);
                     }
                     // Audits are asked for in the same breath as the plans, because the question
                     // "what is wrong in these files" is what a person asks after choosing them.
@@ -841,6 +853,7 @@ impl VerilumeApp {
                     ui.weak(note);
                 }
                 self.workspace_plan_block(ui);
+                self.workspace_search_block(ui, &font);
                 // The audit comes before the list because it is the shorter answer: a person who
                 // asked what is wrong reads that first, then scrolls for the files themselves.
                 self.workspace_audit_block(ui, &font);

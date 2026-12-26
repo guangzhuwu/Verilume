@@ -216,7 +216,12 @@ scriptable principles.
   list shows status, path, extension, size and modified time; a click chooses a row, a
   command-click adds it to the choice and a shift-click takes the run from the last one touched,
   while a double-click or Enter opens the file the row names and the right-click menu opens it,
-  shows it in its folder or copies its path. **Open selection**, **Search selection** and
+  shows it in its folder or copies its path. Search controls in the same window run the same
+  bounded parallel search on a worker, with match case, whole word, regular expression,
+  file-name and except masks; hits are grouped under each file and a click opens it at the matched
+  line, while the summary names files searched and those changed, missing, unreadable, binary or
+  over the size cap, and Cancel keeps the hits found so far.
+  **Open selection**, **Search selection** and
   **Replace selection** then show what the choice would do before any of it happens: how many files
   it reaches, what they
   weigh together and which names they are, and the open plan adds how many rows the cap of 50 tabs
@@ -241,7 +246,8 @@ scriptable principles.
 - **Current boundary:** The manifest, its incremental refresh, the two comparisons, the parallel search,
   the stats command and the folder audit are the shipped CLI MVP of Workspace / Corpus mode. The GUI
   workspace window opens a manifest, lists its rows, refreshes it in place, compares it with a
-  second manifest, opens a row's file on double-click or Enter, and opens, searches, replaces or
+  second manifest, opens a row's file on double-click or Enter, searches its files on a worker
+  with hits that open at their line, and opens, searches, replaces or
   checks duplicates
   among a chosen set of rows through a plan it shows first. It also audits the whole manifest, or
   the chosen rows, on a worker,

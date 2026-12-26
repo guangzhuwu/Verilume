@@ -2657,4 +2657,8 @@ pub static PT: &[(&str, &str)] = &[
     ("{list}, and {n} more", "{list}, e mais {n}"),
     ("Manifest written {at}.", "Manifesto escrito em {at}."),
     ("{n} chosen rows are hidden by the filter and stay in the choice.", "{n} linhas escolhidas estão ocultas pelo filtro e permanecem na seleção."),
+    ("Search workspace", "Pesquisar no espaço de trabalho"),
+    ("Search the files this manifest names.", "Pesquisar nos arquivos que este manifesto nomeia."),
+    ("Changed: {changed}; missing: {missing}; unreadable: {unreadable}; binary: {binary}; too large: {large}.", "Alterados: {changed}; ausentes: {missing}; ilegíveis: {unreadable}; binários: {binary}; grandes demais: {large}."),
+    ("First unreadable file: {why}", "Primeiro arquivo ilegível: {why}"),
 ];

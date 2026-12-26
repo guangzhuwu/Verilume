@@ -74,6 +74,8 @@ pub enum TaskOutcome {
     Workspace(Box<super::workspace_window::Loaded>),
     /// What an audit of the whole manifest, or of the chosen rows, came back with.
     WorkspaceAudit(Box<super::workspace_audit::Audited>),
+    /// What searching the manifest's own files came back with, grouped by file.
+    WorkspaceSearch(Box<super::workspace_search::Found>),
 }
 
 pub struct TempTable {
@@ -232,6 +234,7 @@ impl VerilumeApp {
         if self.ws_win.task == Some(id) {
             self.ws_win.busy = false;
             self.ws_win.task = None;
+            self.ws_win.search.running = false;
         }
         if self.print.task == Some(id) {
             self.print.busy = false;
@@ -270,6 +273,7 @@ impl VerilumeApp {
             TaskOutcome::Dupes(d) => self.on_dupes_done(*d),
             TaskOutcome::Workspace(l) => self.on_workspace_done(*l),
             TaskOutcome::WorkspaceAudit(a) => self.on_audit_done(*a),
+            TaskOutcome::WorkspaceSearch(f) => self.on_search_done(*f),
         }
     }
 

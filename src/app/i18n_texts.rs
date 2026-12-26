@@ -3033,4 +3033,9 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["{list}, and {n} more", "{list}, и ещё {n}", "{list}, va yana {n}"],
     ["Manifest written {at}.", "Манифест записан {at}.", "Manifest {at} sanasida yozilgan."],
     ["{n} chosen rows are hidden by the filter and stay in the choice.", "Скрыто фильтром выбранных строк: {n} — они остаются в выборе.", "Filtr tanlagan {n} qatorni yashirdi, ular tanlovda qoladi."],
+    // Workspace window search: the manifest's own files, grouped by file.
+    ["Search workspace", "Искать в рабочей папке", "Ish papkasida qidirish"],
+    ["Search the files this manifest names.", "Искать в файлах, названных этим манифестом.", "Ushbu manifest ko'rsatgan fayllarda qidirish."],
+    ["Changed: {changed}; missing: {missing}; unreadable: {unreadable}; binary: {binary}; too large: {large}.", "Изменено: {changed}; отсутствует: {missing}; нечитаемых: {unreadable}; двоичных: {binary}; слишком больших: {large}.", "O'zgargan: {changed}; yo'q: {missing}; o'qib bo'lmaydigan: {unreadable}; ikkilik: {binary}; juda katta: {large}."],
+    ["First unreadable file: {why}", "Первый нечитаемый файл: {why}", "Birinchi o'qib bo'lmaydigan fayl: {why}"],
 ];

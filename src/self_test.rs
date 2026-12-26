@@ -15521,6 +15521,205 @@ r-2
                 }
             }),
         );
+        // A search of the manifest's own files: the library runs it on a worker, groups its
+        // hits under the file that holds them, and opens a hit at its line in the main window.
+        s(
+            "workspace search: hits group by file and a hit opens its line",
+            Box::new(|app, c| {
+                use crate::app::same_path;
+                use crate::app::workspace_search::HitRow;
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+
+                let root = c.file("wssrch");
+                let index = c.file("wssrch-index.jsonl");
+                let late = c.waited() > Duration::from_secs(30);
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                    app.ws_win.search.view = None;
+                    app.ws_win.search.error = None;
+                    app.ws_win.search.pattern.clear();
+                    app.ws_win.search.running = false;
+                    app.ws_win.rows.clear();
+                    app.ws_win.counts = Default::default();
+                    app.ws_win.loaded = false;
+                    app.ws_win.busy = false;
+                    app.ws_win.task = None;
+                    app.ws_win.open = false;
+                    app.ws_win.manifest.clear();
+                    app.ws_win.root = None;
+                    app.ws_win.sel.clear();
+                    app.ws_win.audit = None;
+                    app.ws_win.plan = None;
+                    app.ws_win.error = None;
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(
+                                root.join("alpha.txt"),
+                                "needle one\nplain\nneedle two\n",
+                            )?;
+                            std::fs::write(root.join("beta.txt"), "other\nneedle three\n")?;
+                            std::fs::write(root.join("ready.txt"), "nothing\n")?;
+                            std::fs::write(root.join("bin.bin"), b"needle\0\x01")?;
+                            Ok(())
+                        })();
+                        if made.is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the fixture".into());
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        app.ws_win.manifest = verilume::file::display_path(&index);
+                        app.ws_win.open = true;
+                        app.ws_win.search.pattern.clear();
+                        app.ws_win.search.view = None;
+                        app.ws_win.search.error = None;
+                        app.ws_win.search.case_sensitive = false;
+                        app.ws_win.search.whole_word = false;
+                        app.ws_win.search.regex = false;
+                        app.ws_win.search.names.clear();
+                        app.ws_win.search.except.clear();
+                        app.start_workspace_load();
+                        c.mark = 1;
+                        Step::Wait
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the reader did not answer".into())
+                            } else {
+                                c.waiting("the manifest list to be read")
+                            };
+                        }
+                        if !app.ws_win.loaded {
+                            let said = app.ws_win.error.clone().unwrap_or_default();
+                            quit(app);
+                            return Step::Fail(format!("the reader stopped short: {said}"));
+                        }
+                        // The pattern is upper case while the files hold lower case, so this
+                        // proves the default search is case-insensitive as the box promises.
+                        app.ws_win.search.pattern = "NEEDLE".into();
+                        app.start_workspace_search();
+                        if !app.ws_win.busy
+                            || app.ws_win.task.is_none()
+                            || !app.ws_win.search.running
+                        {
+                            let said = app.ws_win.search.error.clone().unwrap_or_default();
+                            quit(app);
+                            return Step::Fail(format!("the search did not start: {said}"));
+                        }
+                        c.mark_now();
+                        c.mark = 2;
+                        c.waiting("the manifest search to answer")
+                    }
+                    2 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the search did not answer".into())
+                            } else {
+                                c.waiting("the manifest search to answer")
+                            };
+                        }
+                        let Some(v) = app.ws_win.search.view.as_ref() else {
+                            let said = app.ws_win.search.error.clone().unwrap_or_default();
+                            quit(app);
+                            return Step::Fail(format!("the search gave no answer: {said}"));
+                        };
+                        let s = &v.summary;
+                        let counts = (
+                            s.hits,
+                            s.matched_files,
+                            s.searched,
+                            s.skipped_binary,
+                            s.stopped_at_limit,
+                            v.cancelled,
+                        );
+                        let shape: Vec<(String, u64)> = v
+                            .rows
+                            .iter()
+                            .map(|r| match r {
+                                HitRow::File { path, hits } => {
+                                    (format!("file:{path}"), *hits as u64)
+                                }
+                                HitRow::Hit { path, line, text } => {
+                                    let has = text.contains("needle");
+                                    (format!("hit:{path}:{line}:{has}"), *line)
+                                }
+                            })
+                            .collect();
+                        let want_shape = vec![
+                            ("file:alpha.txt".to_string(), 2),
+                            ("hit:alpha.txt:1:true".to_string(), 1),
+                            ("hit:alpha.txt:3:true".to_string(), 3),
+                            ("file:beta.txt".to_string(), 1),
+                            ("hit:beta.txt:2:true".to_string(), 2),
+                        ];
+                        let targets = (
+                            app.workspace_hit_target(0),
+                            app.workspace_hit_target(1),
+                            app.workspace_hit_target(4),
+                            app.workspace_hit_target(5),
+                        );
+                        let target_want = (
+                            Some((root.join("alpha.txt"), None)),
+                            Some((root.join("alpha.txt"), Some(1))),
+                            Some((root.join("beta.txt"), Some(2))),
+                            None,
+                        );
+                        let hit_ok = counts == (3, 2, 3, 1, false, false)
+                            && !app.ws_win.search.running
+                            && shape == want_shape
+                            && targets == target_want;
+                        if !hit_ok {
+                            quit(app);
+                            return Step::Fail(format!(
+                                "counts {counts:?}, running {}, rows {shape:?}, \
+                                 targets {targets:?}",
+                                app.ws_win.search.running
+                            ));
+                        }
+                        c.mark = 3;
+                        app.open_workspace_hit(1);
+                        let active = app.active;
+                        let got = app
+                            .docs
+                            .get(active)
+                            .and_then(|d| d.path.clone())
+                            .unwrap_or_default();
+                        let doc_id = app.docs.get(active).map(|d| d.id);
+                        let want = root.join("alpha.txt");
+                        let opened = same_path(&got, &want);
+                        quit(app);
+                        if let Some(id) = doc_id {
+                            app.close_tab(id, true);
+                        }
+                        check(
+                            opened && got.is_absolute(),
+                            format!("hit opened {got:?}, want {want:?}"),
+                        )
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
         // The audit the window asks for. The judgement is the library's, which the command line
         // runs too, so what is proved here is the window: that it holds the same numbers, leaves
         // the clean files under the chip, opens the file a line names, and says so when it was cut

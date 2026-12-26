@@ -753,6 +753,11 @@ keyboard shortcuts.
   size and modified time; a click chooses a row, a command-click adds it to the choice and a
   shift-click takes the run from the last one touched, while a double-click or Enter opens the file
   the row names and the right-click menu opens it, shows it in its folder or copies its path.
+  A row of search controls in the same window runs `workspace::search` on a worker with match case,
+  whole word, regular expression, file-name and except masks; hits are grouped under each file and
+  a click opens that file at the matched line in the main editor, while the summary names files
+  searched and those changed, missing, unreadable, binary or over the size cap, and a cancelled
+  run keeps the hits it found.
   **Open selection**, **Search selection** and **Replace selection** then show the plan
   before it runs: how many files, how many bytes together, the first names, and for an open plan how
   many rows the 50-tab cap leaves out. **Apply** opens them through the same entry a tab and a drag
@@ -1835,7 +1840,8 @@ A row that names two classes has one half fixed in code and the other half warne
   the folder (through the same atomic temp path the CLI uses), compares it with a second manifest
   without writing either file, lists status, path, extension, size and modified time in a
   virtualized list, chooses rows on click, opens the file one row names on double-click or Enter
-  (or through the row's menu, which also shows it in its folder and copies its path), and opens a
+  (or through the row's menu, which also shows it in its folder and copies its path), searches the
+  manifest's files on a worker with hits grouped by file that open at their line, and opens a
   chosen set of rows only after the plan says what it will reach. It prints the
   total bytes, extension breakdown and manifest date, filters the list by path, extension, byte
   range and status without dropping hidden chosen rows, and restores its state with the session.

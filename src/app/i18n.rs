@@ -222,6 +222,7 @@ mod tests {
         "app" / "workspace_window.rs",
         "app" / "workspace_audit.rs",
         "app" / "workspace_plan.rs",
+        "app" / "workspace_search.rs",
         "app" / "export.rs",
         "app" / "extras.rs",
         "app" / "fields_panel.rs",

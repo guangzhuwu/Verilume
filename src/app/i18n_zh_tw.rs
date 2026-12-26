@@ -2649,4 +2649,8 @@ pub static ZH_TW: &[(&str, &str)] = &[
     ("{list}, and {n} more", "{list}，另有 {n} 種"),
     ("Manifest written {at}.", "清單寫入於 {at}。"),
     ("{n} chosen rows are hidden by the filter and stay in the choice.", "有 {n} 列已選但被篩選隱藏，仍保留在所選範圍內。"),
+    ("Search workspace", "搜尋工作區"),
+    ("Search the files this manifest names.", "搜尋本清單列出的檔案。"),
+    ("Changed: {changed}; missing: {missing}; unreadable: {unreadable}; binary: {binary}; too large: {large}.", "相對索引已變更：{changed}；缺少：{missing}；無法讀取：{unreadable}；二進位：{binary}；過大：{large}。"),
+    ("First unreadable file: {why}", "第一個無法讀取的檔案：{why}"),
 ];

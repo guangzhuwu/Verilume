@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::encoding::Codec;
 use crate::find_files::{open_text, search_text, wildcard};
-use crate::jobs::CancelToken;
+use crate::jobs::{CancelToken, Progress};
 use crate::search::{Matcher, Query};
 use crate::text::TextBuf;
 
@@ -135,6 +135,19 @@ pub fn search(
     opts: &SearchOpts,
     cancel: &CancelToken,
 ) -> io::Result<SearchOutcome> {
+    search_with_progress(index, query, opts, None, cancel)
+}
+
+/// The same search, reporting the manifest entries submitted and finished in order through
+/// `progress`. A manifest header does not say how many entries it holds, so the total is the
+/// number read so far and is set to the count finished once the walk ends.
+pub fn search_with_progress(
+    index: &Path,
+    query: &Query,
+    opts: &SearchOpts,
+    progress: Option<&Progress>,
+    cancel: &CancelToken,
+) -> io::Result<SearchOutcome> {
     if opts.limit == 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -204,6 +217,9 @@ pub fn search(
                 };
                 next_seq += 1;
                 in_flight += 1;
+                if let Some(p) = progress {
+                    p.set_total(next_seq as u64);
+                }
                 let (lock, cv) = &*pair;
                 let mut q = lock.lock().unwrap_or_else(|p| p.into_inner());
                 q.tasks.push_back(task);
@@ -220,6 +236,9 @@ pub fn search(
             pending.insert(res.seq, res.outcome);
             while let Some(outcome) = pending.remove(&next_out) {
                 next_out += 1;
+                if let Some(p) = progress {
+                    p.set_done(next_out as u64);
+                }
                 if outcome.changed {
                     summary.changed += 1;
                 }
@@ -259,6 +278,10 @@ pub fn search(
         }
         if stopped {
             summary.stopped_at_limit = true;
+        }
+        if let Some(p) = progress {
+            p.set_total(next_out as u64);
+            p.set_done(next_out as u64);
         }
         summary.hits = hits.len() as u64;
         Ok(SearchOutcome { summary, hits })
@@ -587,6 +610,40 @@ mod tests {
         .unwrap();
         assert_eq!(o.summary.changed, 1);
         assert_eq!(o.hits.len(), 1);
+    }
+
+    #[test]
+    fn search_with_progress_finishes_every_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        put(root, "a.txt", b"needle one\n");
+        put(root, "b.txt", b"nothing\n");
+        put(root, "c.txt", b"needle two\n");
+        let index = dir.path().join("index.jsonl");
+        let opts = IndexOpts {
+            names: &[],
+            except: &[],
+            hidden: false,
+            max_files: None,
+            cancel: &CancelToken::new(),
+        };
+        write_index(root, &index, &opts).unwrap();
+        let progress = Progress::default();
+        let o = search_with_progress(
+            &index,
+            &query("needle"),
+            &SearchOpts {
+                jobs: 2,
+                ..Default::default()
+            },
+            Some(&progress),
+            &CancelToken::new(),
+        )
+        .unwrap();
+        assert_eq!(o.hits.len(), 2);
+        assert_eq!(progress.total(), 3);
+        assert_eq!(progress.done(), 3);
+        assert_eq!(progress.fraction(), 1.0);
     }
 
     #[test]
