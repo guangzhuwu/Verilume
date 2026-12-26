@@ -156,6 +156,14 @@ Current release notes and downloads live in
   object on each row, and the report notices name the ledgers checked. The workspace window
   offers the same check with **Use repair ledgers…** and **Clear**, shows the chosen ledgers above
   the audit rows, and exports them in the same JSON and Markdown reports.
+- **JSON schema drift and shape checks in a workspace audit**: `workspace audit INDEX --schema`
+  counts what JSON records do not agree on — fields missing from some records, fields holding
+  more than one kind of value, and close names that read as each other misspelled — while
+  `--shape REF` compares each audited JSON file's shape with the JSON records of a reference file,
+  naming fields dropped, added, changed in kind and held by every record on one side only. Both
+  are opt-in and write nothing; `--json` carries `schema` and `shape`, the exported report notices
+  name them, and the workspace window offers **JSON schema findings** and **Use shape reference…**
+  with **Clear** above the rows.
 - **A folder of exports seen whole in one window**: **File → Workspace / Corpus manifest…** opens a
   manifest, walks every path it names on a worker, and lists the file with the same status word
   the CLI comparison prints for it (`same`, `changed`, `missing`, `unreadable`), so the answer a

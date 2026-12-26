@@ -580,11 +580,15 @@ fn workspace_commands_print_the_documented_json_and_exit_codes() {
         "truncated",
         "cancelled",
         "ledgers",
+        "schema",
+        "shape",
         "rows",
     ] {
         assert!(audit.get(key).is_some(), "no {key} in {audit}");
     }
     assert_eq!(audit["ledgers"], json!([]));
+    assert_eq!(audit["schema"], json!(false));
+    assert!(audit["shape"].is_null());
     assert_eq!(audit["command"], "workspace audit");
     assert_eq!(audit["findings"], 1);
     assert_eq!(audit["ok"], 3);
@@ -716,6 +720,172 @@ fn workspace_audit_checks_repair_ledgers_without_writing() {
     assert!(rec["notices"]
         .to_string()
         .contains("checked against repair ledgers:"));
+}
+
+#[test]
+fn workspace_audit_checks_json_schema_and_shape_without_writing() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("corpus");
+    fs::create_dir_all(&root).unwrap();
+    let reference_text = concat!(
+        "{\"id\":1,\"answer\":\"a\",\"score\":1}\n",
+        "{\"id\":2,\"answer\":\"b\",\"score\":2}\n"
+    );
+    let clean = put(&root, "clean.jsonl", reference_text);
+    let drift = put(
+        &root,
+        "drift.jsonl",
+        concat!(
+            "{\"id\":1,\"answer\":\"a\",\"score\":1,\"extra\":\"x\"}\n",
+            "{\"id\":2,\"answe\":\"b\",\"score\":\"high\"}\n"
+        ),
+    );
+    let renamed = put(
+        &root,
+        "renamed.jsonl",
+        concat!(
+            "{\"id\":1,\"answe\":\"a\",\"score\":\"high\"}\n",
+            "{\"id\":2,\"answe\":\"b\",\"score\":2}\n"
+        ),
+    );
+    let reference = put(d.path(), "reference.json", reference_text);
+    let index = d.path().join("corpus.jsonl");
+    let (code, out, err) = run(&[
+        "workspace",
+        "index",
+        root.to_str().unwrap(),
+        "--out",
+        index.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "{out} {err}");
+    let index_s = index.to_str().unwrap();
+    let reference_s = reference.as_str();
+    let before: Vec<Vec<u8>> = [&clean, &drift, &renamed]
+        .iter()
+        .map(|p| fs::read(p).unwrap())
+        .collect();
+
+    let (code, out, err) = run(&["workspace", "audit", index_s, "--json"]);
+    assert_eq!(code, 0, "{out} {err}");
+    let plain = one_json(&out);
+    assert_eq!(plain["schema"], json!(false));
+    assert!(plain["shape"].is_null());
+
+    let (code, out, err) = run(&["workspace", "audit", index_s, "--schema", "--json"]);
+    assert_eq!(code, 1, "{out} {err}");
+    let schema = one_json(&out);
+    assert_eq!(schema["schema"], json!(true));
+    assert!(schema["shape"].is_null());
+    let rows = schema["rows"].as_array().unwrap();
+    let row = |rows: &[Value], name: &str| {
+        rows.iter()
+            .find(|r| r["path"] == name)
+            .unwrap_or_else(|| panic!("no row for {name}"))
+            .clone()
+    };
+    assert_eq!(row(rows, "clean.jsonl")["status"], AuditStatus::Ok.word());
+    let drifted = row(rows, "drift.jsonl");
+    assert_eq!(drifted["status"], AuditStatus::Findings.word());
+    assert_eq!(drifted["findings"], 5);
+    assert_eq!(
+        drifted["details"],
+        json!([
+            "schema: not in every record: answer (1 of 2)",
+            "schema: not in every record: extra (1 of 2)",
+            "schema: not in every record: answe (1 of 2)",
+            "schema: more than one kind of value: score (string | number)",
+            "schema: names that read as each other misspelled: answer, answe (1 edits)",
+        ])
+    );
+
+    let (code, out, err) = run(&[
+        "workspace",
+        "audit",
+        index_s,
+        "--shape",
+        reference_s,
+        "--json",
+    ]);
+    assert_eq!(code, 1, "{out} {err}");
+    let shaped = one_json(&out);
+    assert_eq!(shaped["schema"], json!(false));
+    assert_eq!(
+        shaped["shape"],
+        json!(verilume::file::display_path(Path::new(reference_s)))
+    );
+    let rows = shaped["rows"].as_array().unwrap();
+    assert_eq!(row(rows, "clean.jsonl")["status"], AuditStatus::Ok.word());
+    let moved = row(rows, "renamed.jsonl");
+    assert_eq!(moved["status"], AuditStatus::Findings.word());
+    assert_eq!(moved["findings"], 3);
+    assert_eq!(
+        moved["details"],
+        json!([
+            "shape: only in the reference: answer (2 of 2)",
+            "shape: only in this file: answe (2 of 2)",
+            "shape: kind changed: score: number -> string | number",
+        ])
+    );
+
+    let report_md = d.path().join("audit.md");
+    let (code, out, err) = run(&[
+        "workspace",
+        "audit",
+        index_s,
+        "--schema",
+        "--shape",
+        reference_s,
+        "--report",
+        report_md.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1, "{out} {err}");
+    assert!(out.contains("JSON schema findings were counted"), "{out}");
+    assert!(out.contains("checked against JSON shape:"), "{out}");
+    let md = fs::read_to_string(&report_md).unwrap();
+    assert!(md.contains("JSON schema findings were counted"), "{md}");
+    assert!(md.contains("JSON shapes checked against:"), "{md}");
+    let rec = read_json(&d.path().join("audit.json"));
+    let notices = rec["notices"].to_string();
+    assert!(
+        notices.contains("JSON schema findings were counted"),
+        "{notices}"
+    );
+    assert!(
+        notices.contains("JSON shapes checked against:"),
+        "{notices}"
+    );
+
+    let (code, _, err) = run(&[
+        "workspace",
+        "audit",
+        index_s,
+        "--shape",
+        reference_s,
+        "--report",
+        reference_s,
+    ]);
+    assert_eq!(code, 2);
+    assert!(err.contains("--report would write over"), "{err}");
+    let missing_shape = d.path().join("missing-shape.jsonl");
+    let (code, out, err) = run(&[
+        "workspace",
+        "audit",
+        index_s,
+        "--shape",
+        missing_shape.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 2, "{out} {err}");
+    assert!(one_json(&out)["error"]
+        .as_str()
+        .unwrap()
+        .contains("workspace audit"));
+
+    let after: Vec<Vec<u8>> = [&clean, &drift, &renamed]
+        .iter()
+        .map(|p| fs::read(p).unwrap())
+        .collect();
+    assert_eq!(after, before);
 }
 
 #[test]

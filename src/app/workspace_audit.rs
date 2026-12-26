@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use egui::FontId;
 
@@ -165,6 +165,8 @@ impl Audited {
                 truncated: false,
                 cancelled: false,
                 ledgers: Vec::new(),
+                schema: false,
+                shape: None,
             },
             named: None,
             error: Some(error),
@@ -236,6 +238,8 @@ impl VerilumeApp {
             return;
         };
         let ledgers = self.ws_win.audit_ledgers.clone();
+        let schema = self.ws_win.audit_schema;
+        let shape = self.ws_win.audit_shape.clone();
         self.ws_win.error = None;
         // The answer on screen is about files this scope named. A new scope, or a list that has
         // since been replaced, makes those rows mean something else.
@@ -245,10 +249,16 @@ impl VerilumeApp {
             AuditScope::Everything => tr("Audit workspace").into(),
             AuditScope::Selection => tr("Audit selection").into(),
         };
+        let request = AuditRequest {
+            index,
+            scope,
+            want,
+            ledgers,
+            schema,
+            shape,
+        };
         let id = self.spawn_task(label, move |progress: &Progress, cancel| {
-            TaskOutcome::WorkspaceAudit(Box::new(read_audit(
-                &index, scope, want, ledgers, progress, cancel,
-            )))
+            TaskOutcome::WorkspaceAudit(Box::new(read_audit(request, progress, cancel)))
         });
         self.ws_win.task = Some(id);
     }
@@ -297,6 +307,56 @@ impl VerilumeApp {
             return;
         }
         self.ws_win.audit_ledgers = ledgers;
+        self.ws_win.audit = None;
+        self.ws_win.error = None;
+    }
+
+    /// Turns JSON schema drift on or off for the next audit. A changed answer clears the audit on
+    /// screen, because those rows answered a different question.
+    pub(crate) fn set_audit_schema(&mut self, on: bool) {
+        if self.ws_win.busy || self.ws_win.audit_schema == on {
+            return;
+        }
+        self.ws_win.audit_schema = on;
+        self.ws_win.audit = None;
+        self.ws_win.error = None;
+    }
+
+    /// Replaces the shape reference with the file chosen through the native picker.
+    pub(crate) fn pick_audit_shape(&mut self) {
+        if self.ws_win.busy {
+            return;
+        }
+        let Some(picked) = native_dialog::file()
+            .set_title(tr("Choose the shape reference"))
+            .add_filter("JSON Lines", &["jsonl"])
+            .add_filter("JSON", &["json", "ndjson"])
+            .add_filter("*", &["*"])
+            .pick_file()
+        else {
+            return;
+        };
+        self.set_audit_shape(Some(picked));
+    }
+
+    /// Drops the shape reference, and with it the audit that was compared against it.
+    pub(crate) fn clear_audit_shape(&mut self) {
+        if self.ws_win.busy {
+            return;
+        }
+        self.set_audit_shape(None);
+    }
+
+    pub(crate) fn set_audit_shape(&mut self, shape: Option<PathBuf>) {
+        let same = match (&self.ws_win.audit_shape, &shape) {
+            (Some(a), Some(b)) => same_path(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.ws_win.audit_shape = shape;
         self.ws_win.audit = None;
         self.ws_win.error = None;
     }
@@ -474,6 +534,15 @@ impl VerilumeApp {
                  and reads ok because no checker looks inside it.",
                 &[("list", &checked_formats().join(", "))],
             ));
+            if a.run.schema {
+                ui.weak(tr("JSON schema findings were counted."));
+            }
+            if let Some(shape) = &a.run.shape {
+                ui.weak(trf(
+                    "Shape reference: {name}",
+                    &[("name", &file_name(shape))],
+                ));
+            }
             if !a.run.ledgers.is_empty() {
                 let names = a
                     .run
@@ -589,23 +658,42 @@ impl VerilumeApp {
     }
 }
 
+/// One audit the window hands a worker: the manifest, the scope it covers and the checks the
+/// toolbar turned on.
+struct AuditRequest {
+    index: PathBuf,
+    scope: AuditScope,
+    want: Vec<String>,
+    ledgers: Vec<PathBuf>,
+    schema: bool,
+    shape: Option<PathBuf>,
+}
+
 /// Opens the index and audits the files this scope covers, in a worker thread. A selection is
 /// resolved against the manifest rather than the window's own rows because `changed` is measured
 /// against the stamp the index was built with: a row on screen holds what the file is now, and a
 /// file compared with itself is always clean.
-fn read_audit(
-    index: &Path,
-    scope: AuditScope,
-    want: Vec<String>,
-    ledgers: Vec<PathBuf>,
-    progress: &Progress,
-    cancel: &CancelToken,
-) -> Audited {
+fn read_audit(request: AuditRequest, progress: &Progress, cancel: &CancelToken) -> Audited {
+    let AuditRequest {
+        index,
+        scope,
+        want,
+        ledgers,
+        schema,
+        shape,
+    } = request;
     // The reason the index failed is shown in the folder's own words, the way a failed read of the
     // manifest reports it everywhere else in this window.
-    let mut m = match Manifest::open(index) {
+    let mut m = match Manifest::open(&index) {
         Ok(m) => m,
         Err(e) => return Audited::failed(scope, e.to_string()),
+    };
+    let shape_reference = match &shape {
+        Some(path) => match verilume::workspace::read_shape_reference(path, cancel) {
+            Ok(reference) => Some(reference),
+            Err(e) => return Audited::failed(scope, e),
+        },
+        None => None,
     };
     let root = m.root();
     let wanted: Option<HashSet<&str>> = match scope {
@@ -650,6 +738,8 @@ fn read_audit(
     let opts = AuditOpts {
         progress: Some(progress),
         max: AUDIT_MAX,
+        schema,
+        shape: shape_reference.as_ref(),
         ..AuditOpts::new(cancel)
     };
     // The bar covers the reading rather than the walk, because a manifest header does not say how
@@ -732,6 +822,8 @@ pub(crate) fn audit_json(run: &AuditRun, scope: AuditScope, named: Option<u64>) 
             .iter()
             .map(|p| display_path(p))
             .collect::<Vec<String>>(),
+        "schema": run.schema,
+        "shape": run.shape.as_ref().map(|p| display_path(p)),
         "ok": c.ok,
         "findings": c.findings,
         "changed": c.changed,
@@ -763,6 +855,12 @@ pub(crate) fn audit_markdown(run: &AuditRun, scope: AuditScope, named: Option<u6
     let mut out = String::new();
     let _ = writeln!(out, "# workspace audit ({})\n", scope.key());
     let _ = writeln!(out, "root: {}", display_path(&run.root));
+    if run.schema {
+        let _ = writeln!(out, "JSON schema findings were counted");
+    }
+    if let Some(shape) = &run.shape {
+        let _ = writeln!(out, "JSON shape reference: {}", display_path(shape));
+    }
     if !run.ledgers.is_empty() {
         let names = run
             .ledgers

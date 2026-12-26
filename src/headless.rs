@@ -312,8 +312,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         Exit code 0 when something matched, 1 when nothing did, 2 for an error.
   workspace stats INDEX [--json]
         Files, bytes and the extension breakdown of a workspace manifest.
-  workspace audit INDEX [--ledger LEDGER]... [--limit N] [--max N] [--jobs N]
-          [--quiet] [--json] [--report OUT]
+  workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF]
+          [--limit N] [--max N] [--jobs N] [--quiet] [--json] [--report OUT]
         Opens every file the manifest names and says what is wrong in it, one row per file:
         findings (a CSV record with the wrong field count, an unclosed quote, a JSON line that
         does not parse), changed (the file moved since the index), missing (no file behind the
@@ -323,12 +323,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         shares one per-file measuring with search, so the two cannot disagree about a changed or a
         binary file. --ledger names a repair ledger whose newest round each audited file must
         still agree with; repeatable, read-only, and a file whose rounds are undone is reported
-        as such. --max caps files opened (1,000,000), --jobs workers (CPUs, at most 16),
-        --limit rows shown to a person (1000; --json emits every row and --quiet none). The counts
-        cover every file; only the printed rows stop at --limit. --report OUT also saves the run
-        as a Markdown and JSON report pair beside each other, the same two forms the window
-        exports; OUT ending in .json names the JSON half. Exit code 0 when nothing needs a
-        person, 1 when some file has findings, changed, missing or unreadable, 2 for an error.
+        as such. --schema also counts what JSON records disagree about: fields missing from some
+        records, fields with more than one kind of value, and close names that read as each other
+        misspelled. --shape REF also compares each JSON file's shape with the JSON records of REF,
+        naming fields lost or added, kinds that moved and fields no longer held by every record.
+        Neither option writes anything. --max caps files opened (1,000,000), --jobs workers (CPUs,
+        at most 16), --limit rows shown to a person (1000; --json emits every row and --quiet
+        none). The counts cover every file; only the printed rows stop at --limit. --report OUT
+        also saves the run as a Markdown and JSON report pair beside each other, the same two
+        forms the window exports; OUT ending in .json names the JSON half. Exit code 0 when
+        nothing needs a person, 1 when some file has findings, changed, missing or unreadable, 2
+        for an error.
   saved [--settings FILE]
         The searches saved in Verilume (the search bar's star menu);
         filter, count and grep --saved NAME run one. Exit code 1 when there
@@ -339,8 +344,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
     gives {file, replaced}, and with -r one per file it passed over too);
     workspace refresh and diff give one record with the counts and a rows array of
     {path, status, from, to}, where from and to are {size, mtime, mtime_ns};
-    workspace audit gives one record with the status counts, the ledgers it checked and a rows
-    array of {path, status, findings, details, ledger?, error?, size?, mtime_ns?};
+    workspace audit gives one record with the status counts, the ledgers it checked, whether
+    schema findings were counted, the shape reference and a rows array of
+    {path, status, findings, details, ledger?, error?, size?, mtime_ns?};
     errors as {\"error\": …}.
   -- ends the options: a pattern after it may start with a dash.
 
@@ -4735,14 +4741,21 @@ fn audit_counts(c: &crate::workspace::AuditCounts) -> String {
 fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
     let a = Args::parse(
         args,
-        &["--quiet"],
-        &["--limit", "--max", "--jobs", "--report", "--ledger"],
+        &["--quiet", "--schema"],
+        &[
+            "--limit", "--max", "--jobs", "--report", "--ledger", "--shape",
+        ],
     )?;
     let [index] = &a.rest[..] else {
         return fail("needs INDEX");
     };
     let report_at = match a.opt(&["--report"]) {
         Some("") => return fail("--report needs a file name"),
+        Some(t) => Some(PathBuf::from(t)),
+        None => None,
+    };
+    let shape_at = match a.opt(&["--shape"]) {
+        Some("") => return fail("--shape needs a file name"),
         Some(t) => Some(PathBuf::from(t)),
         None => None,
     };
@@ -4757,6 +4770,7 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
     if let Some(out) = &report_at {
         let mut guarded: Vec<&Path> = vec![Path::new(index.as_str())];
         guarded.extend(ledgers.iter().map(PathBuf::as_path));
+        guarded.extend(shape_at.iter().map(PathBuf::as_path));
         guard_report_path(out, &guarded)?;
     }
     let jobs = match a.opt(&["--jobs"]) {
@@ -4788,7 +4802,15 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
     };
     // A quiet run keeps its silence out of the machine form: `--json` already lists every row.
     let quiet = a.flag(&["--quiet"]) && !json();
+    let schema = a.flag(&["--schema"]);
     let cancel = CancelToken::new();
+    let shape_reference = match &shape_at {
+        Some(path) => Some(
+            crate::workspace::read_shape_reference(path, &cancel)
+                .map_err(|e| Fail(format!("workspace audit: {e}")))?,
+        ),
+        None => None,
+    };
     let opts = crate::workspace::AuditOpts {
         cancel: &cancel,
         progress: None,
@@ -4796,6 +4818,8 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
         jobs,
         max,
         max_file: None,
+        schema,
+        shape: shape_reference.as_ref(),
     };
     let run = if ledgers.is_empty() {
         crate::workspace::audit_disk(Path::new(index), &opts)
@@ -4822,11 +4846,19 @@ fn workspace_audit(args: &[String], out: &mut dyn Write, err: &mut dyn Write) ->
             "truncated": run.truncated,
             "cancelled": run.cancelled,
             "ledgers": run.ledgers.iter().map(|p| display_path(p)).collect::<Vec<_>>(),
+            "schema": run.schema,
+            "shape": run.shape.as_ref().map(|p| display_path(p)),
             "rows": run.rows,
         });
         writeln!(out, "{rec}")?;
     } else {
         writeln!(out, "workspace audit {index}: {}", audit_counts(c))?;
+        if run.schema {
+            writeln!(out, "JSON schema findings were counted")?;
+        }
+        if let Some(shape) = &run.shape {
+            writeln!(out, "checked against JSON shape: {}", display_path(shape))?;
+        }
         if !run.ledgers.is_empty() {
             let names = run
                 .ledgers

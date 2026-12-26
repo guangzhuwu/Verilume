@@ -16697,6 +16697,244 @@ r-2
             }),
         );
         s(
+            "workspace audit: schema drift and shape reference report without writing",
+            Box::new(|app, c| {
+                use crate::app::same_path;
+                use crate::app::workspace_audit::{
+                    audit_json, audit_line, audit_markdown, audit_report, AuditScope,
+                };
+                use verilume::file::display_path;
+                use verilume::jobs::CancelToken;
+                use verilume::workspace::{write_index, IndexOpts};
+
+                let root = c.file("wsaudit-json");
+                let index = c.file("wsaudit-json-index.jsonl");
+                let reference = c.file("wsaudit-json-reference.jsonl");
+                let reference_text = concat!(
+                    "{\"id\":1,\"answer\":\"a\",\"score\":1}\n",
+                    "{\"id\":2,\"answer\":\"b\",\"score\":2}\n"
+                );
+                let late = c.waited() > Duration::from_secs(40);
+                let quit = |app: &mut VerilumeApp| {
+                    let _ = std::fs::remove_dir_all(&root);
+                    let _ = std::fs::remove_file(&index);
+                    let _ = std::fs::remove_file(&reference);
+                    app.ws_win.audit = None;
+                    app.ws_win.audit_schema = false;
+                    app.ws_win.audit_shape = None;
+                    app.ws_win.busy = false;
+                    app.ws_win.task = None;
+                    app.ws_win.sel.clear();
+                    app.ws_win.rows.clear();
+                    app.ws_win.open = false;
+                    app.ws_win.loaded = false;
+                    app.ws_win.error = None;
+                    app.ws_win.manifest.clear();
+                };
+                match c.mark {
+                    0 => {
+                        let _ = std::fs::remove_dir_all(&root);
+                        let _ = std::fs::remove_file(&index);
+                        let _ = std::fs::remove_file(&reference);
+                        let made = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&root)?;
+                            std::fs::write(&reference, reference_text)?;
+                            std::fs::write(root.join("clean.jsonl"), reference_text)?;
+                            std::fs::write(
+                                root.join("drift.jsonl"),
+                                concat!(
+                                    "{\"id\":1,\"answer\":\"a\",\"score\":1,\"extra\":\"x\"}\n",
+                                    "{\"id\":2,\"answe\":\"b\",\"score\":\"high\"}\n"
+                                ),
+                            )?;
+                            std::fs::write(
+                                root.join("renamed.jsonl"),
+                                concat!(
+                                    "{\"id\":1,\"answe\":\"a\",\"score\":\"high\"}\n",
+                                    "{\"id\":2,\"answe\":\"b\",\"score\":2}\n"
+                                ),
+                            )
+                        })();
+                        if let Err(e) = made {
+                            quit(app);
+                            return Step::Fail(format!("fixture: {e}"));
+                        }
+                        let cancel = CancelToken::new();
+                        let opts = IndexOpts {
+                            names: &[],
+                            except: &[],
+                            hidden: false,
+                            max_files: None,
+                            cancel: &cancel,
+                        };
+                        if write_index(&root, &index, &opts).is_err() {
+                            quit(app);
+                            return Step::Fail("could not write the index".into());
+                        }
+                        app.ws_win.manifest = display_path(&index);
+                        app.ws_win.audit_schema = true;
+                        app.ws_win.audit_shape = Some(reference.clone());
+                        app.workspace_audit(AuditScope::Everything);
+                        c.mark_now();
+                        c.mark = 1;
+                        c.waiting("the JSON audit to answer")
+                    }
+                    1 => {
+                        if app.ws_win.busy {
+                            return if late {
+                                quit(app);
+                                Step::Fail("the JSON audit did not answer".into())
+                            } else {
+                                c.waiting("the JSON audit to answer")
+                            };
+                        }
+                        if app.ws_win.audit.is_none() {
+                            quit(app);
+                            return Step::Fail("the JSON audit came back with no answer".into());
+                        }
+                        let (shape, said) = {
+                            let Some(a) = app.ws_win.audit.as_ref() else {
+                                unreachable!("checked above");
+                            };
+                            let get =
+                                |name: &str| a.run.rows.iter().find(|r| r.path == name).cloned();
+                            let clean = get("clean.jsonl");
+                            let drift = get("drift.jsonl");
+                            let renamed = get("renamed.jsonl");
+                            let clean_ok = clean.as_ref().is_some_and(|r| {
+                                r.status == verilume::workspace::AuditStatus::Ok
+                                    && r.findings == 0
+                                    && r.details.is_empty()
+                            });
+                            let drift_ok = drift.as_ref().is_some_and(|r| {
+                                r.status == verilume::workspace::AuditStatus::Findings
+                                    && r.findings == 9
+                                    && r.details.iter().any(|d| {
+                                        d == "schema: not in every record: answer (1 of 2)"
+                                    })
+                                    && r.details.iter().any(|d| {
+                                        d == "shape: kind changed: score: number -> string | number"
+                                    })
+                                    && r.details
+                                        .iter()
+                                        .any(|d| d == "shape: only in this file: extra (1 of 2)")
+                                    && r.details.iter().any(|d| {
+                                        d.contains("held by every record on one side only: answer")
+                                    })
+                            });
+                            let renamed_ok = renamed.as_ref().is_some_and(|r| {
+                                r.status == verilume::workspace::AuditStatus::Findings
+                                    && r.findings == 4
+                                    && r.details.iter().any(|d| {
+                                        d == concat!(
+                                            "schema: more than one kind of value: ",
+                                            "score (string | number)"
+                                        )
+                                    })
+                                    && r.details.iter().any(|d| {
+                                        d == "shape: only in the reference: answer (2 of 2)"
+                                    })
+                                    && r.details
+                                        .iter()
+                                        .any(|d| d == "shape: only in this file: answe (2 of 2)")
+                            });
+                            let kept = a.run.schema
+                                && a.run
+                                    .shape
+                                    .as_ref()
+                                    .is_some_and(|p| same_path(p, &reference));
+                            let lines = drift.as_ref().map(audit_line).unwrap_or_default();
+                            let line_ok = lines.contains("findings")
+                                && lines.contains("drift.jsonl")
+                                && lines.contains("schema:");
+                            let json = audit_json(&a.run, a.scope, a.named);
+                            let md = audit_markdown(&a.run, a.scope, a.named);
+                            let report = audit_report(&a.run, a.scope, a.named);
+                            let reports_ok = json.contains("\"schema\":true")
+                                && json.contains("\"shape\":")
+                                && json.contains("schema: not in every record")
+                                && json.contains("shape: kind changed")
+                                && md.contains("JSON schema findings were counted")
+                                && md.contains("JSON shape reference:")
+                                && md.contains("schema: not in every record")
+                                && md.contains("more than one kind of value")
+                                && report
+                                    .notices
+                                    .iter()
+                                    .any(|n| n == "JSON schema findings were counted")
+                                && report
+                                    .notices
+                                    .iter()
+                                    .any(|n| n.contains("JSON shapes checked against:"))
+                                && report
+                                    .rows
+                                    .iter()
+                                    .any(|r| r.reason.contains("shape: only in the reference"));
+                            let unchanged = std::fs::read_to_string(root.join("clean.jsonl"))
+                                .is_ok_and(|t| t == reference_text)
+                                && std::fs::read_to_string(root.join("drift.jsonl"))
+                                    .is_ok_and(|t| t.contains("\"extra\":\"x\""))
+                                && std::fs::read_to_string(root.join("renamed.jsonl"))
+                                    .is_ok_and(|t| t.contains("\"answe\":\"a\""))
+                                && std::fs::read_to_string(&reference)
+                                    .is_ok_and(|t| t == reference_text);
+                            let counts_ok = a.run.counts.ok == 1 && a.run.counts.findings == 2;
+                            let cancel = CancelToken::new();
+                            let agrees =
+                                verilume::workspace::read_shape_reference(&reference, &cancel)
+                                    .ok()
+                                    .is_some_and(|baseline| {
+                                        let opts = verilume::workspace::AuditOpts {
+                                            schema: true,
+                                            shape: Some(&baseline),
+                                            ..verilume::workspace::AuditOpts::new(&cancel)
+                                        };
+                                        match verilume::workspace::audit_disk(&index, &opts) {
+                                            Ok(r) => {
+                                                r.counts == a.run.counts
+                                                    && r.rows == a.run.rows
+                                                    && r.schema == a.run.schema
+                                                    && r.shape == a.run.shape
+                                            }
+                                            Err(_) => false,
+                                        }
+                                    });
+                            (
+                                clean_ok
+                                    && drift_ok
+                                    && renamed_ok
+                                    && kept
+                                    && line_ok
+                                    && reports_ok
+                                    && unchanged
+                                    && counts_ok
+                                    && agrees,
+                                format!(
+                                    "clean {clean_ok}, drift {drift_ok}, renamed {renamed_ok}, \
+                                     kept {kept}, line {line_ok}, reports {reports_ok}, \
+                                     unchanged {unchanged}, counts {counts_ok}, agrees {agrees}"
+                                ),
+                            )
+                        };
+                        let cleared = {
+                            app.clear_audit_shape();
+                            let shape_cleared = app.ws_win.audit.is_none()
+                                && app.ws_win.audit_shape.is_none()
+                                && app.ws_win.audit_schema;
+                            app.set_audit_schema(false);
+                            shape_cleared
+                                && app.ws_win.audit.is_none()
+                                && !app.ws_win.audit_schema
+                                && app.ws_win.error.is_none()
+                        };
+                        quit(app);
+                        check(cleared && shape, format!("{said}; cleared {cleared}"))
+                    }
+                    _ => Step::Fail("unreachable".into()),
+                }
+            }),
+        );
+        s(
             "export audit report: markdown and json land where chosen",
             Box::new(|app, c| {
                 use crate::app::workspace_audit::AuditScope;

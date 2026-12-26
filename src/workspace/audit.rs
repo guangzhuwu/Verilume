@@ -20,9 +20,12 @@ use serde::Serialize;
 
 use crate::csv;
 use crate::csv_check;
-use crate::file::display_path;
+use crate::encoding;
+use crate::file::{display_path, OpenMode, Source};
+use crate::index::LineIndex;
 use crate::jobs::{CancelToken, Progress};
 use crate::json_check;
+use crate::json_fields::{self, Fields};
 use crate::repair::{self, FileState, ReconAsk};
 use crate::report::{Report as SharedReport, Row as ReportRow, Status};
 use crate::text::TextBuf;
@@ -166,6 +169,58 @@ pub struct AuditRow {
     pub ledger: Option<LedgerCheck>,
 }
 
+/// A baseline JSON corpus read once before an audit starts. Every worker compares its JSON files
+/// with the same census, so the reference is read once per run rather than once per file.
+pub struct ShapeReference {
+    pub path: PathBuf,
+    pub fields: Fields,
+}
+
+/// Reads the JSON records of a reference file, compressed or not, into a census the audit can
+/// compare other files against. A file that holds no JSON records is refused rather than treated as
+/// an empty shape, because every field of every audited file would then read as added.
+pub fn read_shape_reference(path: &Path, cancel: &CancelToken) -> Result<ShapeReference, String> {
+    let unpacked = match crate::decompress::detect(path) {
+        Some(kind) => {
+            let temp = crate::decompress::unpack(path, kind, cancel, &Progress::default())
+                .map_err(|e| format!("{}: {e}", display_path(path)))?
+                .ok_or_else(|| "cancelled".to_string())?;
+            Some(temp)
+        }
+        None => None,
+    };
+    let source_path = unpacked.as_deref().unwrap_or(path);
+    let read = (|| -> Result<Fields, String> {
+        let src = Source::open(source_path, OpenMode::Auto)
+            .map_err(|e| format!("{}: {e}", display_path(path)))?;
+        let n = src.len().min(1 << 20);
+        let sample = src
+            .read(0..n)
+            .map_err(|e| format!("{}: {e}", display_path(path)))?;
+        let det = encoding::detect(&sample, n == src.len());
+        if det.looks_binary {
+            return Err(format!("{}: not text", display_path(path)));
+        }
+        let len = src.len();
+        let mut buf = TextBuf::new(Arc::new(src), LineIndex::new(len), det.codec);
+        buf.blocking = true;
+        let fields = json_fields::field_stats(&buf, cancel, None)
+            .map_err(|e| format!("{}: {e}", display_path(path)))?
+            .ok_or_else(|| "cancelled".to_string())?;
+        if fields.records == 0 {
+            return Err(format!("{}: no JSON records", display_path(path)));
+        }
+        Ok(fields)
+    })();
+    if let Some(temp) = unpacked {
+        let _ = std::fs::remove_file(temp);
+    }
+    read.map(|fields| ShapeReference {
+        path: path.to_path_buf(),
+        fields,
+    })
+}
+
 /// How much an audit may do.
 pub struct AuditOpts<'a> {
     pub cancel: &'a CancelToken,
@@ -180,6 +235,10 @@ pub struct AuditOpts<'a> {
     pub max: u64,
     /// Bytes a file may be and still be taken in. A longer one is `skipped` with the cap named.
     pub max_file: Option<u64>,
+    /// Also count the fields JSON records do not agree on: missing, mixed kinds and close names.
+    pub schema: bool,
+    /// Also compare the shape of each JSON file against this reference corpus.
+    pub shape: Option<&'a ShapeReference>,
 }
 
 impl<'a> AuditOpts<'a> {
@@ -193,6 +252,8 @@ impl<'a> AuditOpts<'a> {
             jobs: default_jobs(),
             max: super::DEFAULT_MAX_FILES,
             max_file: None,
+            schema: false,
+            shape: None,
         }
     }
 }
@@ -213,6 +274,10 @@ pub struct AuditRun {
     /// The repair ledgers the run checked files against, in the order they were given. Empty when
     /// the audit only ran the format checkers.
     pub ledgers: Vec<PathBuf>,
+    /// Whether JSON schema drift was counted in each file's verdict.
+    pub schema: bool,
+    /// The corpus JSON shapes were compared against, when one was given.
+    pub shape: Option<PathBuf>,
 }
 
 /// The extensions an audit has a checker for. A file outside this list is reported against the
@@ -230,6 +295,15 @@ pub fn audit_report(run: &AuditRun, scope: &str, named: Option<u64>) -> SharedRe
     report.notice(format!("scope: {scope}"));
     report.notice(format!("workspace root: {}", display_path(&run.root)));
     report.notice(format!("checked formats: {}", checked_formats().join(", ")));
+    if run.schema {
+        report.notice("JSON schema findings were counted".to_string());
+    }
+    if let Some(shape) = &run.shape {
+        report.notice(format!(
+            "JSON shapes checked against: {}",
+            display_path(shape)
+        ));
+    }
     if !run.ledgers.is_empty() {
         let names = run
             .ledgers
@@ -419,6 +493,7 @@ fn audit_entries_with(
 ) -> AuditRun {
     let look = (entries.len() as u64).min(opts.max) as usize;
     let ledger_paths = drift.map(|d| d.ledgers.clone()).unwrap_or_default();
+    let shape_path = opts.shape.map(|s| s.path.clone());
     let workers = opts.jobs.clamp(1, MAX_JOBS).min(look.max(1));
     let next = Arc::new(AtomicUsize::new(0));
     let mut slots: Vec<Option<AuditRow>> = entries.iter().map(|_| None).collect();
@@ -489,6 +564,8 @@ fn audit_entries_with(
                 truncated: look < entries.len(),
                 cancelled: true,
                 ledgers: ledger_paths,
+                schema: opts.schema,
+                shape: shape_path,
             };
         };
         counts.add(row.status);
@@ -502,6 +579,8 @@ fn audit_entries_with(
         rows,
         counts,
         ledgers: ledger_paths,
+        schema: opts.schema,
+        shape: shape_path,
     }
 }
 
@@ -901,8 +980,6 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
     };
     let mut ranked: Vec<(u64, &String)> = tally.iter().map(|(m, n)| (*n, m)).collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
-    let over = ranked.len() > opts.limit;
-    ranked.truncate(opts.limit.max(1));
     let mut details: Vec<String> = ranked
         .iter()
         .map(|(n, message)| {
@@ -913,6 +990,36 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
             }
         })
         .collect();
+    let mut extra_findings = 0u64;
+    if opts.schema || opts.shape.is_some() {
+        match json_fields::field_stats(text, opts.cancel, None) {
+            Ok(Some(fields)) => {
+                if opts.schema {
+                    let d = fields.drift();
+                    extra_findings += d.findings() as u64;
+                    details.extend(schema_lines(&d, fields.records));
+                }
+                if let Some(shape) = opts.shape {
+                    if fields.records == 0 {
+                        extra_findings += 1;
+                        details.push("shape: no JSON records to compare".to_string());
+                    } else {
+                        let d = shape.fields.shape_diff(&fields);
+                        extra_findings += d.findings() as u64;
+                        details.extend(shape_lines(&d));
+                    }
+                }
+            }
+            Ok(None) => return Ok(None),
+            Err(e) => {
+                extra_findings += 1;
+                details.push(format!("JSON fields: {e}"));
+            }
+        }
+    }
+    let max = opts.limit.max(1);
+    let over = details.len() > max;
+    details.truncate(max);
     if checked.capped {
         details.push(format!(
             "the first {} problems only",
@@ -920,11 +1027,59 @@ fn json(text: &TextBuf, opts: &AuditOpts, lines: bool) -> io::Result<Option<Repo
         ));
     }
     Ok(Some(Report {
-        findings: found,
+        findings: found + extra_findings,
         details,
         first_line: first_at.map(|at| line_at(text, at)),
         over,
     }))
+}
+
+/// The schema drift of a corpus as detail lines, each naming its kind before the field, so a row
+/// says which question a finding answered as well as which field failed it.
+fn schema_lines(d: &json_fields::Drift, records: u64) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (path, seen) in &d.missing {
+        lines.push(format!(
+            "schema: not in every record: {path} ({seen} of {records})"
+        ));
+    }
+    for (path, types) in &d.mixed {
+        lines.push(format!(
+            "schema: more than one kind of value: {path} ({types})"
+        ));
+    }
+    for (a, b, edits) in &d.clashes {
+        lines.push(format!(
+            "schema: names that read as each other misspelled: {a}, {b} ({edits} edits)"
+        ));
+    }
+    lines
+}
+
+/// The ways a corpus differs from the reference shape as detail lines. The reference is the first
+/// side, so a field only it held was dropped and a field only this file holds was added.
+fn shape_lines(d: &json_fields::ShapeDiff) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (path, (seen, records)) in &d.dropped {
+        lines.push(format!(
+            "shape: only in the reference: {path} ({seen} of {records})"
+        ));
+    }
+    for (path, (seen, records)) in &d.added {
+        lines.push(format!(
+            "shape: only in this file: {path} ({seen} of {records})"
+        ));
+    }
+    for (path, was, now) in &d.kinds {
+        lines.push(format!("shape: kind changed: {path}: {was} -> {now}"));
+    }
+    for (path, x, y) in &d.optional {
+        lines.push(format!(
+            "shape: held by every record on one side only: {path}: {} of {}, {} of {}",
+            x.0, x.1, y.0, y.1
+        ));
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -963,6 +1118,8 @@ mod tests {
             jobs: 2,
             max,
             max_file: None,
+            schema: false,
+            shape: None,
         }
     }
 
@@ -1538,5 +1695,138 @@ mod tests {
         let cancel = CancelToken::new();
         let why = audit_disk_with_ledgers(&at, &opts(&cancel, 100), &[one, two]).unwrap_err();
         assert!(!why.is_empty());
+    }
+
+    /// Schema drift is opt-in, so a plain audit says nothing about it and the same files checked
+    /// with `schema` name the missing field, the mixed kind and the close names without writing.
+    #[test]
+    fn schema_findings_are_opt_in_and_leave_files_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        let drift_bytes = concat!(
+            "{\"id\":1,\"answer\":\"a\",\"score\":1,\"extra\":\"x\"}\n",
+            "{\"id\":2,\"answe\":\"b\",\"score\":\"high\"}\n"
+        );
+        let clean_bytes = "{\"id\":1,\"answer\":\"a\",\"score\":1}\n";
+        put(&folder, "drift.jsonl", drift_bytes.as_bytes());
+        put(&folder, "clean.jsonl", clean_bytes.as_bytes());
+        index(&folder, &at);
+
+        let cancel = CancelToken::new();
+        let plain = audit_disk(&at, &opts(&cancel, 100)).unwrap();
+        assert_eq!(row(&plain, "drift.jsonl").status, AuditStatus::Ok);
+        assert!(!plain.schema && plain.shape.is_none());
+
+        let mut schema_opts = opts(&cancel, 100);
+        schema_opts.schema = true;
+        let run = audit_disk(&at, &schema_opts).unwrap();
+        assert!(run.schema && run.shape.is_none());
+        assert_eq!(row(&run, "clean.jsonl").status, AuditStatus::Ok);
+        let drift = row(&run, "drift.jsonl");
+        assert_eq!(drift.status, AuditStatus::Findings);
+        assert_eq!(drift.findings, 5);
+        assert_eq!(
+            drift.details,
+            vec![
+                "schema: not in every record: answer (1 of 2)".to_string(),
+                "schema: not in every record: extra (1 of 2)".to_string(),
+                "schema: not in every record: answe (1 of 2)".to_string(),
+                "schema: more than one kind of value: score (string | number)".to_string(),
+                "schema: names that read as each other misspelled: answer, answe (1 edits)"
+                    .to_string(),
+            ],
+            "{:?}",
+            drift.details
+        );
+        assert_eq!(
+            fs::read(folder.join("drift.jsonl")).unwrap(),
+            drift_bytes.as_bytes()
+        );
+        assert_eq!(
+            fs::read(folder.join("clean.jsonl")).unwrap(),
+            clean_bytes.as_bytes()
+        );
+    }
+
+    /// A reference corpus makes every JSON file in the audit answer how its shape moved: fields
+    /// lost or gained, kinds that changed and fields that stopped filling every record. The same
+    /// files without a reference are clean, so the findings come from the comparison alone.
+    #[test]
+    fn shape_reference_reports_dropped_added_changed_and_optional_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        let at = dir.path().join("idx.jsonl");
+        let reference_path = dir.path().join("reference.jsonl");
+        let reference_bytes = concat!(
+            "{\"id\":1,\"answer\":\"a\",\"score\":1}\n",
+            "{\"id\":2,\"answer\":\"b\",\"score\":2}\n"
+        );
+        fs::write(&reference_path, reference_bytes).unwrap();
+        put(&folder, "clean.jsonl", reference_bytes.as_bytes());
+        let renamed = concat!(
+            "{\"id\":1,\"answe\":\"a\",\"score\":\"high\"}\n",
+            "{\"id\":2,\"answe\":\"b\",\"score\":2}\n"
+        );
+        put(&folder, "renamed.jsonl", renamed.as_bytes());
+        let optional = concat!(
+            "{\"id\":1,\"answer\":\"a\",\"score\":1}\n",
+            "{\"id\":2,\"answer\":\"b\"}\n"
+        );
+        put(&folder, "optional.jsonl", optional.as_bytes());
+        index(&folder, &at);
+
+        let cancel = CancelToken::new();
+        let plain = audit_disk(&at, &opts(&cancel, 100)).unwrap();
+        assert_eq!(row(&plain, "renamed.jsonl").status, AuditStatus::Ok);
+
+        let reference = read_shape_reference(&reference_path, &cancel).unwrap();
+        assert_eq!(reference.fields.records, 2);
+        let mut shaped = opts(&cancel, 100);
+        shaped.shape = Some(&reference);
+        let run = audit_disk(&at, &shaped).unwrap();
+        assert_eq!(run.shape.as_deref(), Some(reference_path.as_path()));
+        assert!(!run.schema);
+        assert_eq!(row(&run, "clean.jsonl").status, AuditStatus::Ok);
+
+        let moved = row(&run, "renamed.jsonl");
+        assert_eq!(moved.status, AuditStatus::Findings);
+        assert_eq!(moved.findings, 3);
+        assert_eq!(
+            moved.details,
+            vec![
+                "shape: only in the reference: answer (2 of 2)".to_string(),
+                "shape: only in this file: answe (2 of 2)".to_string(),
+                "shape: kind changed: score: number -> string | number".to_string(),
+            ],
+            "{:?}",
+            moved.details
+        );
+
+        let partly = row(&run, "optional.jsonl");
+        assert_eq!(partly.status, AuditStatus::Findings);
+        assert_eq!(partly.findings, 1);
+        assert_eq!(
+            partly.details,
+            vec!["shape: held by every record on one side only: score: 2 of 2, 1 of 2".to_string()]
+        );
+        assert_eq!(
+            fs::read(folder.join("renamed.jsonl")).unwrap(),
+            renamed.as_bytes()
+        );
+    }
+
+    /// A reference with no JSON records would make every audited field read as added, so it is
+    /// refused before the walk starts rather than reported as a shape.
+    #[test]
+    fn a_shape_reference_without_records_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let empty = dir.path().join("empty.jsonl");
+        fs::write(&empty, b"null\n").unwrap();
+        let cancel = CancelToken::new();
+        let why = read_shape_reference(&empty, &cancel).err().unwrap();
+        assert!(why.contains("no JSON records"), "{why}");
+        let missing = dir.path().join("missing.jsonl");
+        assert!(read_shape_reference(&missing, &cancel).is_err());
     }
 }

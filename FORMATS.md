@@ -257,7 +257,8 @@ For `workspace audit`, audit statuses map onto report statuses as follows: audit
 audit `findings` and `changed` to `findings`; audit `missing` and `unreadable` to `refused`; audit
 `skipped` and `skipped_binary` to `cancelled`. A run that was cancelled or did not open its input
 adds a `cancelled` row. Notices include the scope, the workspace root, the checked formats
-(`csv, tsv, psv, json, jsonl, ndjson`) and, when repair ledgers were checked, the ledger paths.
+(`csv, tsv, psv, json, jsonl, ndjson`), whether JSON schema findings were counted, the JSON shape
+reference when one was given, and, when repair ledgers were checked, the ledger paths.
 
 ### Report JSON
 
@@ -451,14 +452,21 @@ error.
 `workspace search --json` prints one record per hit, `{"file","line","offset","text"}`, and returns
 0 for at least one hit, 1 for none, 2 on an error.
 
-`workspace audit INDEX [--ledger LEDGER]... [--json]` prints
+`workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--json]` prints
 `{"command":"workspace audit","root","ok","findings","changed","missing","unreadable","skipped",
-"skipped_binary","over_limit","truncated","cancelled","ledgers","rows"}`. Each row has `path`,
+"skipped_binary","over_limit","truncated","cancelled","ledgers","schema","shape","rows"}`.
+Each row has `path`,
 `status` (one of `ok`, `findings`, `changed`, `missing`, `unreadable`, `skipped`,
 `skipped_binary`), `findings` (count), `details` (array), and optional `error`, `size`, `mtime_ns`.
 When repair ledgers were checked, a readable row also carries `ledger`: `{rounds, entries, records,
 changes, says_otherwise, not_in_file, drift: [{key, field, says, meant}], undone}`. `ledgers` lists
-the checked ledger paths. Nothing in the audit writes to a file; a drifted or undone row reports
+the checked ledger paths. `schema` says whether JSON schema drift findings were counted; `shape` is
+the JSON shape reference path or null. With `--schema`, a JSON or JSON Lines file reports fields
+missing from some records, fields holding more than one kind of value, and close names that read as
+each other misspelled. With `--shape REF`, each JSON or JSON Lines file is compared with the
+reference's records and reports fields only in the reference, only in this file, changed in kind,
+or held by every record on one side only; a reference with no JSON records is refused. Nothing in
+the audit writes to a file; a drifted or undone row reports
 what the newest round holds and leaves the bytes alone. The command returns 0 when no attention
 is needed (`findings`, `changed`, `missing` and `unreadable` are all zero), 1 when any of them is
 non-zero, and 2 on an error. `--report OUT` writes a report pair in addition to stdout.

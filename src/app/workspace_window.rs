@@ -23,7 +23,7 @@ use verilume::workspace::{
     Status, DEFAULT_LIMIT,
 };
 
-use super::filter_panel::fmt_count;
+use super::filter_panel::{file_name, fmt_count};
 use super::folder_tree::How;
 use super::i18n::{tr, trf};
 use super::native_dialog;
@@ -133,6 +133,10 @@ pub(crate) struct WorkspaceUi {
     /// Repair ledgers the next audit checks each file against. Kept across manifest reloads: the
     /// campaign belongs to the files rather than to the index that happens to name them.
     pub audit_ledgers: Vec<PathBuf>,
+    /// Whether the next audit counts what JSON records disagree about.
+    pub audit_schema: bool,
+    /// A JSON corpus the next audit compares each JSON file's shape against.
+    pub audit_shape: Option<PathBuf>,
     /// Row filters. Empty fields mean the filter does not narrow that dimension; hidden rows stay
     /// in `sel`, so a filter never silently changes what a plan would act on.
     pub filter_path: String,
@@ -552,6 +556,9 @@ impl VerilumeApp {
         let mut audit_all = false;
         let mut pick_ledgers = false;
         let mut clear_ledgers = false;
+        let mut schema_toggle: Option<bool> = None;
+        let mut pick_shape = false;
+        let mut clear_shape = false;
         let mut clear_filter = false;
         let mut pick: Option<(usize, How)> = None;
         let mut open_row: Option<usize> = None;
@@ -745,6 +752,42 @@ impl VerilumeApp {
                             .clicked()
                         {
                             clear_ledgers = true;
+                        }
+                    }
+                    let mut on = self.ws_win.audit_schema;
+                    if ui
+                        .add_enabled(
+                            idle,
+                            egui::Checkbox::new(&mut on, tr("JSON schema findings")),
+                        )
+                        .on_hover_text(tr(
+                            "Count what JSON records do not agree on: fields missing from some \
+                             records, fields with more than one kind of value, and close names \
+                             that read as each other misspelled.",
+                        ))
+                        .changed()
+                    {
+                        schema_toggle = Some(on);
+                    }
+                    if ui
+                        .add_enabled(idle, egui::Button::new(tr("Use shape reference…")))
+                        .on_hover_text(tr(
+                            "Compare each audited JSON file's shape with the JSON records of this \
+                             reference file, without writing anything.",
+                        ))
+                        .clicked()
+                    {
+                        pick_shape = true;
+                    }
+                    if let Some(shape) = &self.ws_win.audit_shape {
+                        let name = file_name(shape);
+                        ui.weak(trf("Shape reference: {name}", &[("name", &name)]));
+                        if ui
+                            .add_enabled(idle, egui::Button::new(tr("Clear")))
+                            .on_hover_text(tr("Forget the shape reference."))
+                            .clicked()
+                        {
+                            clear_shape = true;
                         }
                     }
                     if self.ws_win.offer_index && ui.button(tr("Index a folder…")).clicked() {
@@ -945,6 +988,15 @@ impl VerilumeApp {
         }
         if clear_ledgers {
             self.clear_audit_ledgers();
+        }
+        if let Some(on) = schema_toggle {
+            self.set_audit_schema(on);
+        }
+        if pick_shape {
+            self.pick_audit_shape();
+        }
+        if clear_shape {
+            self.clear_audit_shape();
         }
         if clear_filter {
             self.clear_workspace_filter();

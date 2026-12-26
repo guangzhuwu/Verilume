@@ -733,15 +733,21 @@ keyboard shortcuts.
   records, and reports missing, binary, unreadable, over-limit and changed-since-index files on stderr;
   exit code 0 means a match, 1 no match, 2 an error. `verilume-cli workspace stats INDEX [--json]`
   reports file count, bytes and the extension breakdown.
-  `verilume-cli workspace audit INDEX [--ledger LEDGER]... [--limit N] [--max N] [--jobs N]
-  [--quiet] [--json]` opens every file the manifest names and prints one row per file
+  `verilume-cli workspace audit INDEX [--ledger LEDGER]... [--schema] [--shape REF] [--limit N]
+  [--max N] [--jobs N] [--quiet] [--json]` opens every file the manifest names and prints one row
+  per file
   saying what is wrong in it (`findings`, `changed`, `missing`, `unreadable`, `skipped` and
   `skipped_binary`), with the details kept as short descriptions and each finding row naming the
   line its first complaint sits on as `first_line` and in the exported report; the counts cover
   every file and the printed rows stop at `--limit`. `--ledger` (repeatable) checks each readable
   file against the newest round that repair ledger records without writing anything: drift, a lost
   record and an undone file become findings naming the key, field and expected value, `--json` adds
-  `ledgers` and a per-row `ledger` object, and the report notices name the ledgers checked. It
+  `ledgers` and a per-row `ledger` object, and the report notices name the ledgers checked.
+  `--schema` and `--shape REF` are opt-in read-only checks for JSON and JSON Lines files: schema
+  drift names fields missing from some records, fields holding more than one kind of value and
+  close names that read as each other misspelled; a shape reference names fields only in the
+  reference, only in the file, changed in kind or held by every record on one side only. `--json`
+  adds `schema` and `shape`, and a reference with no JSON records is refused. It
   shares one per-file measuring with `search`,
   so a search and an audit
   cannot disagree about a changed or a binary file, and only the extensions with a checker (csv, tsv, psv,
@@ -792,7 +798,10 @@ keyboard shortcuts.
   holds 50,000 rows and counts the
   index past them, so the header says how many files were never opened rather than implying they
   passed; a run cut short keeps the rows it finished and says so in the Markdown and JSON exports,
-  which go through the same temp path and space guard a save uses. **Status:** this is the
+  which go through the same temp path and space guard a save uses. **JSON schema findings** and
+  **Use shape reference…** with **Clear** apply the same opt-in schema drift and shape checks to
+  the window's audit, show them above the rows, and carry `schema` and `shape` in the exported
+  JSON and Markdown. **Status:** this is the
   shipped CLI MVP of Workspace / Corpus mode plus the GUI browse, refresh, second-manifest diff,
   row-open and planned batch actions, which reach opening, searching, replacing and duplicate
   comparison, and the audit of a whole manifest or of a chosen set of rows.
@@ -1860,7 +1869,9 @@ A row that names two classes has one half fixed in code and the other half warne
   not yet implemented. **Use repair ledgers…** and **Clear** in the workspace window choose the
   repair ledgers an audit checks, show the chosen ledgers above the rows, and carry them in the
   exported reports, so drift, a lost record and an undone file are read beside format findings
-  without touching any file.
+  without touching any file. **JSON schema findings** and **Use shape reference…** with **Clear**
+  add the same opt-in JSON schema drift and shape comparison to the window's audit and carry them
+  in the exported reports.
   `workspace index` caps at 1,000,000 files by default
   and reports when the cap is reached; `workspace search` is read-only and does not apply replacements, and
   `workspace refresh` updates the manifest only, never the files it names. `workspace diff` compares what
