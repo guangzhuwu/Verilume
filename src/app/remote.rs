@@ -397,7 +397,7 @@ fn open_parts(src: &Source) -> Result<Box<RemoteOpened>, RemoteFail> {
     let source = Arc::new(verilume::file::Source::remote(reader, len, None));
     let n = len.min(1 << 20);
     let sample = source
-        .read(0..n)
+        .read_cached(0..n)
         .map_err(|e| RemoteFail::Error(tr_remote(&e.to_string())))?;
     let detected = verilume::encoding::detect(&sample, n == len);
     let block = verilume::index::BLOCK;

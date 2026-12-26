@@ -449,6 +449,19 @@ impl Source {
         }
     }
 
+    /// Blocking read that leaves the blocks in the cache for the first screen.
+    pub fn read_cached(&self, r: Range<u64>) -> io::Result<Bytes<'_>> {
+        let r = self.clamp(r);
+        if r.is_empty() {
+            return Ok(Bytes::borrowed(&[]));
+        }
+        match &self.backing {
+            Backing::Empty => Ok(Bytes::borrowed(&[])),
+            Backing::Mapped(m) => m.read(r),
+            Backing::Chunked(c) => c.read_cached(r).map(Bytes::owned),
+        }
+    }
+
     /// Non-blocking read for the UI thread. `None` means "not available yet" (queued) or failed.
     pub fn try_read(&self, r: Range<u64>) -> Option<Bytes<'_>> {
         let r = self.clamp(r);
@@ -556,8 +569,11 @@ impl ChunkedInner {
         Ok(())
     }
 
-    fn load_block(&self, b: u64) -> io::Result<Arc<Vec<u8>>> {
-        self.load_blocks(b, b).map(|mut v| v.remove(0))
+    fn append_block(&self, r: &Range<u64>, b: u64, data: &[u8], out: &mut Vec<u8>) {
+        let br = self.block_range(b);
+        let s = r.start.max(br.start) - br.start;
+        let e = r.end.min(br.end) - br.start;
+        out.extend_from_slice(&data[s as usize..e as usize]);
     }
 
     /// Loads blocks `first..=last` with one read (one request for a remote file) and caches
@@ -611,32 +627,51 @@ impl Chunked {
     }
 
     fn read_blocking(&self, r: Range<u64>) -> io::Result<Vec<u8>> {
-        let n = (r.end - r.start) as usize;
         if r.end - r.start >= DIRECT_READ_MIN {
-            let mut buf = vec![0u8; n];
+            let mut buf = vec![0u8; (r.end - r.start) as usize];
             self.inner.read_direct(r.start, &mut buf).inspect_err(|_| {
                 self.inner.failed.store(true, Ordering::Relaxed);
             })?;
             return Ok(buf);
         }
-        let mut out = Vec::with_capacity(n);
-        if n == 0 {
+        self.read_cached(r)
+    }
+
+    fn read_cached(&self, r: Range<u64>) -> io::Result<Vec<u8>> {
+        let mut out = Vec::with_capacity((r.end - r.start) as usize);
+        if r.is_empty() {
             return Ok(out);
         }
         let first = r.start / self.inner.block;
         let last = (r.end - 1) / self.inner.block;
-        for b in first..=last {
-            let cached = self.inner.cache.lock().unwrap().get(b);
-            let data = match cached {
-                Some(d) => d,
-                None => self.inner.load_block(b).inspect_err(|_| {
-                    self.inner.failed.store(true, Ordering::Relaxed);
-                })?,
-            };
-            let br = self.inner.block_range(b);
-            let s = r.start.max(br.start) - br.start;
-            let e = r.end.min(br.end) - br.start;
-            out.extend_from_slice(&data[s as usize..e as usize]);
+        let mut b = first;
+        while b <= last {
+            if let Some(data) = self.inner.cache.lock().unwrap().get(b) {
+                self.inner.append_block(&r, b, &data, &mut out);
+                b += 1;
+                continue;
+            }
+            let mut end = b;
+            while end < last && end - b < 15 {
+                if self
+                    .inner
+                    .cache
+                    .lock()
+                    .unwrap()
+                    .map
+                    .contains_key(&(end + 1))
+                {
+                    break;
+                }
+                end += 1;
+            }
+            let loaded = self.inner.load_blocks(b, end).inspect_err(|_| {
+                self.inner.failed.store(true, Ordering::Relaxed);
+            })?;
+            for (i, data) in loaded.iter().enumerate() {
+                self.inner.append_block(&r, b + i as u64, data, &mut out);
+            }
+            b = end + 1;
         }
         Ok(out)
     }
@@ -1137,10 +1172,11 @@ mod tests {
             &data[edge as usize..edge as usize + 200]
         );
         assert_eq!(s.read(edge..edge + 200).unwrap().len(), 200);
+        let requests = asked.lock().unwrap().clone();
         assert_eq!(
-            asked.lock().unwrap().len(),
-            2,
-            "two blocks the first time, none the second"
+            requests,
+            vec![REMOTE_BLOCK * 2..REMOTE_BLOCK * 4],
+            "two blocks in one request, none the second time"
         );
         // Workers' large reads go straight to the reader.
         let mut buf = vec![0u8; 2 << 20];
@@ -1152,6 +1188,25 @@ mod tests {
                 .unwrap()
                 .is_remote()
         );
+    }
+
+    #[test]
+    fn a_remote_sample_is_kept_for_the_first_screen() {
+        let data: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let s = Source::remote(
+            Box::new(Counting(data.clone(), asked.clone())),
+            data.len() as u64,
+            None,
+        );
+        let sample = s.read_cached(0..(1 << 20)).unwrap();
+        assert_eq!(&sample[..], &data[..1 << 20]);
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert_eq!(s.bytes_read(), 1 << 20);
+        let first = s.try_read(0..REMOTE_BLOCK).unwrap();
+        assert_eq!(&first[..], &data[..REMOTE_BLOCK as usize]);
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert_eq!(s.bytes_read(), 1 << 20);
     }
 
     #[test]

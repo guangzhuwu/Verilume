@@ -355,6 +355,11 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **A remote file's first screen no longer reads its first block twice**: opening a web, S3 or SSH
+  file in place could read its first megabyte for the encoding and line lengths, bypass the block
+  cache, and then load block 0 again for the first screen, so the open counted up to 256 KiB more
+  than the sample and a slow connection paid a second request. The sample now fills the block
+  cache, and a blocking read across neighbouring blocks asks for them in one request.
 - **A folder in the way is refused in words**: a repair, a merge or a replace whose file is a folder
   printed `Is a directory (os error 21)`, the operating system's own text with its capital and its
   number, while the window named the same thing in a plain phrase. Both now say "is a directory".
