@@ -1113,7 +1113,9 @@ keyboard shortcuts.
   `nan`/`inf` and infinities, loose numbers (`+1`, `.5`, `1.` and `1.e2` normalized to plain
   JSON), radix integers (`0x1F`, `0b101`, `0o17` up to 128 bits written in decimal), digit
   separators (`1_000`, `0xFF_FF` written without underscores), single-quoted
-  strings, backtick template strings (written as JSON strings), smart-quoted strings
+  strings, Python-prefixed strings (`b`, `u`, `f`, `r`, `rb`/`br`, `fr`/`rf`; raw strings keep
+  backslashes literal), backtick template strings (written as JSON strings), smart-quoted
+  strings
   (`“…”` / `‘…’`),
   unescaped double
   quotes inside double-quoted strings, objects whose bare keys are identifiers, numbers or

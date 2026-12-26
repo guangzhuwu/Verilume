@@ -610,8 +610,8 @@ double-encoded line unwrapped with `--unwrap` counts here), and still invalid; `
 per kind (`trailing_comma`, `trailing_semicolon`, `missing_comma`, `missing_colon`,
 `python_literal`, `js_literal`,
 `non_finite`, `number_syntax`,
-`single_quote`, `template_string`, `smart_quote`, `unescaped_quote`, `comment`, `unwrapped`,
-`unquoted_key`,
+`single_quote`, `template_string`, `string_prefix`, `smart_quote`, `unescaped_quote`, `comment`,
+`unwrapped`, `unquoted_key`,
 `unquoted_value`, `control_char`, `bad_escape`, `bom`);
 `problems` lists at most
 10000 unrepaired lines as `{"line","at","message"}`, with 1-based `line`, the line's starting

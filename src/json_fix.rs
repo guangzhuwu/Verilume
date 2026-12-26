@@ -12,9 +12,10 @@
 //! `inf`, `-inf`, `+inf`), loose numbers (`+1`,
 //! `.5`, `1.` and `1.e2`, normalized to plain JSON), radix integers (`0x1F`, `0b101` and `0o17`,
 //! written as decimal when they fit in 128 bits), digit separators (`1_000`, `0xFF_FF`, written
-//! without underscores), single-quoted,
-//! backtick-quoted template strings (written as JSON strings, escapes resolved, `${...}`
-//! kept as text), smart-quoted, unescaped double quotes
+//! without underscores), single-quoted, Python string prefixes (`b`, `u`, `f`, `r`, `rb`/`br`
+//! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
+//! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
+//! unescaped double quotes
 //! inside double-quoted strings, and objects whose bare keys are identifiers, numbers or signed
 //! numbers (hyphens, dots, `@` and `+` allowed), raw control
 //! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
@@ -52,6 +53,7 @@ pub struct FixCounts {
     pub number_syntax: u64,
     pub single_quote: u64,
     pub template_string: u64,
+    pub string_prefix: u64,
     pub smart_quote: u64,
     pub unescaped_quote: u64,
     pub comment: u64,
@@ -75,6 +77,7 @@ impl FixCounts {
             + self.number_syntax
             + self.single_quote
             + self.template_string
+            + self.string_prefix
             + self.smart_quote
             + self.unescaped_quote
             + self.comment
@@ -99,6 +102,7 @@ impl FixCounts {
             ("number syntax", self.number_syntax),
             ("single-quoted string", self.single_quote),
             ("template string", self.template_string),
+            ("string prefix", self.string_prefix),
             ("smart-quoted string", self.smart_quote),
             ("unescaped quote", self.unescaped_quote),
             ("comment", self.comment),
@@ -129,6 +133,7 @@ impl FixCounts {
         self.number_syntax += from.number_syntax;
         self.single_quote += from.single_quote;
         self.template_string += from.template_string;
+        self.string_prefix += from.string_prefix;
         self.smart_quote += from.smart_quote;
         self.unescaped_quote += from.unescaped_quote;
         self.comment += from.comment;
@@ -552,6 +557,56 @@ fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
             }
         }
         return j;
+    }
+}
+
+fn string_prefix(line: &[u8], i: usize) -> Option<(usize, bool)> {
+    if !boundary_before(line, i) {
+        return None;
+    }
+    let quote = |at: usize| matches!(line.get(at), Some(b'"' | b'\''));
+    match line[i] {
+        b'r' | b'R' => {
+            if quote(i + 1) {
+                Some((1, true))
+            } else if matches!(line.get(i + 1), Some(b'b' | b'B' | b'f' | b'F')) && quote(i + 2) {
+                Some((2, true))
+            } else {
+                None
+            }
+        }
+        b'b' | b'B' | b'u' | b'U' => {
+            if quote(i + 1) {
+                Some((1, false))
+            } else if matches!(line.get(i + 1), Some(b'r' | b'R')) && quote(i + 2) {
+                Some((2, true))
+            } else {
+                None
+            }
+        }
+        b'f' | b'F' => {
+            if quote(i + 1) {
+                Some((1, false))
+            } else if matches!(line.get(i + 1), Some(b'r' | b'R')) && quote(i + 2) {
+                Some((2, true))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn push_raw_escape(out: &mut Vec<u8>, b: u8, counts: &mut FixCounts) {
+    out.extend_from_slice(b"\\\\");
+    match b {
+        b'"' => out.extend_from_slice(b"\\\""),
+        b'\\' => out.extend_from_slice(b"\\\\"),
+        b if b < 0x20 => {
+            push_control(out, b);
+            counts.control_char += 1;
+        }
+        _ => out.push(b),
     }
 }
 
@@ -1083,6 +1138,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
         counts.bom += 1;
     }
     let mut quote: Option<u8> = None;
+    let mut raw = false;
     // 1 when the open string was started by “ or ”, 2 by ‘ or ’; it closes on the matching curly
     // quote and writes ASCII double-quoted JSON.
     let mut smart: u8 = 0;
@@ -1119,10 +1175,19 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             }
             if b == b'\\' {
                 let Some(&e) = line.get(i + 1) else {
-                    out.push(b);
+                    if raw {
+                        out.extend_from_slice(b"\\\\");
+                    } else {
+                        out.push(b);
+                    }
                     i += 1;
                     continue;
                 };
+                if raw {
+                    push_raw_escape(out, e, &mut counts);
+                    i += 2;
+                    continue;
+                }
                 match e {
                     b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {
                         out.push(b);
@@ -1187,6 +1252,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 }
                 out.push(b'"');
                 quote = None;
+                raw = false;
                 expect_key = false;
                 i += 1;
             } else if (q == b'\'' || q == b'`') && b == b'"' {
@@ -1202,21 +1268,36 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             }
             continue;
         }
+        if let Some((len, is_raw)) = string_prefix(line, i) {
+            let q = line[i + len];
+            out.push(b'"');
+            quote = Some(q);
+            raw = is_raw;
+            if q == b'\'' {
+                counts.single_quote += 1;
+            }
+            counts.string_prefix += 1;
+            i += len + 1;
+            continue;
+        }
         match b {
             b'"' => {
                 out.push(b);
                 quote = Some(b'"');
+                raw = false;
                 i += 1;
             }
             b'\'' => {
                 out.push(b'"');
                 quote = Some(b'\'');
+                raw = false;
                 counts.single_quote += 1;
                 i += 1;
             }
             b'`' => {
                 out.push(b'"');
                 quote = Some(b'`');
+                raw = false;
                 counts.template_string += 1;
                 i += 1;
             }
@@ -1565,6 +1646,7 @@ mod tests {
                 number_syntax: 0,
                 single_quote: 0,
                 template_string: 0,
+                string_prefix: 0,
                 smart_quote: 0,
                 unescaped_quote: 0,
                 comment: 0,
@@ -2337,6 +2419,7 @@ mod tests {
                 number_syntax: 0,
                 single_quote: 9,
                 template_string: 0,
+                string_prefix: 0,
                 smart_quote: 0,
                 unescaped_quote: 0,
                 comment: 0,
@@ -2534,6 +2617,66 @@ mod tests {
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 1));
         assert_eq!(r2.fixes.template_string, 0);
+    }
+
+    #[test]
+    fn python_string_prefixes_are_dropped_and_raw_strings_stay_literal() {
+        let input = concat!(
+            r#"{"a": b"bytes"}"#,
+            "\n",
+            r#"{"a": u'unicode'}"#,
+            "\n",
+            r#"{"a": f"hello {name}"}"#,
+            "\n",
+            r#"{"a": rb'raw\n'}"#,
+            "\n",
+            r#"{"a": R"say \"hi\""}"#,
+            "\n",
+            r#"{"a": b'\x41'}"#,
+            "\n",
+            r#"{"ok": "b\"x\""}"#,
+            "\n",
+            r#"{"bad": R"unclosed}"#,
+            "\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                r#"{"a": "bytes"}"#,
+                "\n",
+                r#"{"a": "unicode"}"#,
+                "\n",
+                r#"{"a": "hello {name}"}"#,
+                "\n",
+                r#"{"a": "raw\\n"}"#,
+                "\n",
+                r#"{"a": "say \\\"hi\\\""}"#,
+                "\n",
+                r#"{"a": "A"}"#,
+                "\n",
+                r#"{"ok": "b\"x\""}"#,
+                "\n",
+                r#"{"bad": R"unclosed}"#,
+                "\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 1, 6, 1));
+        assert_eq!(r.fixes.string_prefix, 6);
+        assert_eq!(r.fixes.single_quote, 3);
+        assert_eq!(r.fixes.bad_escape, 1);
+        assert!(
+            r.fixes.detail().contains("string prefix 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (8, 7, 0, 1)
+        );
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]

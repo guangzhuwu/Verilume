@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Python string prefixes in JSON Lines are dropped**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now turn `b"bytes"`, `u'unicode'`, `f"hello {name}"`, `r"raw\n"` and
+  `rb`/`br`/`fr`/`rf` strings into JSON strings; raw strings keep backslashes literal and an
+  unclosed prefixed string stays unrepaired. The repair has a new `string_prefix` /
+  `string prefix N` count, and USAGE.md, FEATURES.md, the READMEs, FORMATS.md, the module doc
+  and the embedded help describe the rule. Red: the new unit test failed with prefixed
+  strings left unchanged. Reverse mutation: disabling prefix detection failed the unit test;
+  restored and green. Green: full gates pass: lib 1264, bins 368, self-test 494 passed and 49
+  skipped.
 - **Backtick template strings in JSON Lines become JSON strings**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now rewrite `` `text` `` as `"text"`, escaping double quotes and
   backslashes, keeping `${name}` as literal text and leaving an unclosed backtick unchanged.
