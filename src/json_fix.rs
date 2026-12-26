@@ -1,7 +1,7 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `/* ... */`),
 //! trailing commas, trailing semicolons after a line's JSON value, missing commas between object
 //! members or array elements and missing colons
-//! after quoted object keys, bare word values
+//! after object keys, bare word values
 //! (identifiers, including hyphens and dots) inside objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None`, JavaScript's `undefined`, non-finite
 //! numbers (`NaN`, `Infinity`, `-Infinity`, `nan`, `inf`, `-inf`, `+inf`), loose numbers (`+1`,
@@ -295,6 +295,7 @@ fn fix_lines_into(
                                 counts.trailing_semicolon += repairs.trailing_semicolons;
                                 counts.missing_comma += repairs.missing_commas;
                                 counts.missing_colon += repairs.missing_colons;
+                                counts.unquoted_key += repairs.unquoted_keys;
                                 counts.unquoted_value += repairs.unquoted_values;
                                 counts.number_syntax += repairs.number_syntax;
                                 Outcome::Repaired(counts, comma_fixed.clone())
@@ -304,6 +305,7 @@ fn fix_lines_into(
                                         trailing_semicolon: repairs.trailing_semicolons,
                                         missing_comma: repairs.missing_commas,
                                         missing_colon: repairs.missing_colons,
+                                        unquoted_key: repairs.unquoted_keys,
                                         unquoted_value: repairs.unquoted_values,
                                         number_syntax: repairs.number_syntax,
                                         ..FixCounts::default()
@@ -321,6 +323,7 @@ fn fix_lines_into(
                                         trailing_semicolon: repairs.trailing_semicolons,
                                         missing_comma: repairs.missing_commas,
                                         missing_colon: repairs.missing_colons,
+                                        unquoted_key: repairs.unquoted_keys,
                                         unquoted_value: repairs.unquoted_values,
                                         number_syntax: repairs.number_syntax,
                                         ..FixCounts::default()
@@ -514,6 +517,14 @@ fn is_bare_word_char(b: u8) -> bool {
     is_ident_char(b) || matches!(b, b'-' | b'.')
 }
 
+fn is_bare_key_start(input: &[u8], i: usize) -> bool {
+    match input.get(i) {
+        Some(&b) if is_ident_start(b) || b.is_ascii_digit() => true,
+        Some(b'-') => input.get(i + 1).is_some_and(|b| b.is_ascii_digit()),
+        _ => false,
+    }
+}
+
 fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
     loop {
         while j < line.len() && matches!(line[j], b' ' | b'\t' | b'\r' | b'\n') {
@@ -554,6 +565,7 @@ struct PlainRepairs {
     trailing_semicolons: u64,
     missing_commas: u64,
     missing_colons: u64,
+    unquoted_keys: u64,
     unquoted_values: u64,
     number_syntax: u64,
 }
@@ -563,6 +575,7 @@ impl PlainRepairs {
         self.trailing_semicolons
             + self.missing_commas
             + self.missing_colons
+            + self.unquoted_keys
             + self.unquoted_values
             + self.number_syntax
     }
@@ -751,10 +764,21 @@ fn parse_json_object(
     }
     out.extend_from_slice(&input[ws_start..*i]);
     loop {
-        if input.get(*i) != Some(&b'"') {
-            return None;
+        match input.get(*i) {
+            Some(b'"') => parse_json_string(input, i, out)?,
+            _ if is_bare_key_start(input, *i) => {
+                let start = *i;
+                *i += 1;
+                while input.get(*i).is_some_and(|&b| is_bare_word_char(b)) {
+                    *i += 1;
+                }
+                repairs.unquoted_keys += 1;
+                out.push(b'"');
+                out.extend_from_slice(&input[start..*i]);
+                out.push(b'"');
+            }
+            _ => return None,
         }
-        parse_json_string(input, i, out)?;
         let ws_start = *i;
         skip_json_ws(input, i);
         if input.get(*i) == Some(&b':') {
@@ -793,6 +817,11 @@ fn parse_json_object(
                 return Some(());
             }
             Some(b'"') => {
+                repairs.missing_commas += 1;
+                out.push(b',');
+                out.extend_from_slice(&input[ws_start..*i]);
+            }
+            _ if is_bare_key_start(input, *i) => {
                 repairs.missing_commas += 1;
                 out.push(b',');
                 out.extend_from_slice(&input[ws_start..*i]);
@@ -1632,13 +1661,58 @@ mod tests {
                 "{\"a\"}\n",
                 "{\"a\":, \"b\": 2}\n",
                 "{\"a\" \"b\": 2}\n",
-                "{a 1, b 2}\n",
+                "{\"a\": 1, \"b\": 2}\n",
             )
         );
-        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 6, 4));
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 7, 3));
+        assert_eq!(r.fixes.missing_colon, 12);
+        assert_eq!(r.fixes.missing_comma, 1);
+        assert_eq!(r.fixes.unquoted_key, 2);
+        assert_eq!(r.fixes.unquoted_value, 1);
+        assert!(
+            r.fixes.detail().contains("missing colon 12"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 3));
+        assert_eq!(r2.fixes.missing_colon, 0);
+    }
+
+    #[test]
+    fn bare_keys_without_colons_are_quoted_with_a_colon_inserted() {
+        let input = concat!(
+            "{a 1, b 2}\n",
+            "{a [1, 2], b {\"c\" 3}}\n",
+            "{1 2, -3 4}\n",
+            "{a}\n",
+            "{a: 1, b 2}\n",
+            "{true 1}\n",
+            "{\"a\": 1 b 2}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1, \"b\": 2}\n",
+                "{\"a\": [1, 2], \"b\": {\"c\": 3}}\n",
+                "{\"1\": 2, \"-3\": 4}\n",
+                "{a}\n",
+                "{\"a\": 1, \"b\": 2}\n",
+                "{\"true\": 1}\n",
+                "{\"a\": 1, \"b\": 2}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 0, 6, 1));
+        assert_eq!(r.fixes.unquoted_key, 10);
         assert_eq!(r.fixes.missing_colon, 10);
         assert_eq!(r.fixes.missing_comma, 1);
-        assert_eq!(r.fixes.unquoted_value, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted key 10"),
+            "{}",
+            r.fixes.detail()
+        );
         assert!(
             r.fixes.detail().contains("missing colon 10"),
             "{}",
@@ -1646,7 +1720,8 @@ mod tests {
         );
         let (again, r2) = run(&out);
         assert_eq!(again, out);
-        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 4));
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
+        assert_eq!(r2.fixes.unquoted_key, 0);
         assert_eq!(r2.fixes.missing_colon, 0);
     }
 

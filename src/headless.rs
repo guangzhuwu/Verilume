@@ -470,7 +470,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         comments (// to the end of the line and /* ... */ on the same line), a
         trailing comma before a closing bracket, a trailing semicolon after the
         line's JSON value, a missing comma between object
-        members or array elements, a missing colon between a quoted object key and
+        members or array elements, a missing colon between an object key and
         its value, and bare word values (identifiers, including
         hyphens and dots) inside objects and arrays when the rest of the line is
         plain JSON, Python's True, False and None,

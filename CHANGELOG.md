@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Bare keys without colons in JSON Lines repaired**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now quote bare object keys that lack a colon and insert the colon, so
+  `{a 1, b 2}` becomes `{"a": 1, "b": 2}` and `{"a": 1 b 2}` becomes `{"a": 1, "b": 2}`;
+  keys with no value stay unrepaired. The repair uses `unquoted_key` and `missing_colon`, and
+  USAGE.md, FEATURES.md, the module doc and the embedded help describe the wider rule. Red: the
+  new unit test failed with bare keys left unchanged. Reverse mutation: disabling bare key starts
+  failed the unit test; restored and green. Green: full gates pass: lib 1256, bins 368, self-test
+  494 passed and 49 skipped.
 - **Loose numbers in JSON Lines normalized**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now rewrite JSON5-style numbers when the rest of the line is plain JSON:
   `+1` becomes `1`, `.5` becomes `0.5`, `-.5` becomes `-0.5`, `1.` becomes `1.0` and `1.e2`

@@ -1104,7 +1104,7 @@ keyboard shortcuts.
   `prompt`/`completion` pair, and `verilume-cli validate FILE --chat` does the same from the
   console. **Save fixed copy…** writes a JSON Lines document with its usual syntax dirt repaired
   line by line: comments, trailing commas, trailing semicolons after a value, missing commas
-  between members or elements, missing colons after quoted keys, and bare identifier values
+  between members or elements, missing colons after keys, and bare identifier values
   (including hyphens and dots) inside objects or arrays when the rest of the line is plain JSON,
   Python `True`/`False`/`None`, JavaScript `undefined`, `NaN`, lowercase
   `nan`/`inf` and infinities, loose numbers (`+1`, `.5`, `1.` and `1.e2` normalized to plain
