@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell redirections to bare filenames stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote shell
+  commands whose only marker is a single `>` or `<`
+  (`echo hi > out.txt`, `pwd > out`, `cat < in.txt`,
+  `echo hi < in`) as one string. Standalone `>` and `<` are now
+  counted as shell command markers. USAGE.md, FEATURES.md, module doc,
+  embedded help and the format spec fixture describe the rule. Red: the
+  new unit test failed because all four lines stayed unquoted. Reverse
+  mutation: removing `>` and `<` from the marker list failed the test;
+  restored and green. Green: full gates pass: lib 1348, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec 14
+  passed.
 - **Negated plain shell commands stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep negated
   commands whole even when they have no flag or punctuation

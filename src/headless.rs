@@ -498,8 +498,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         shell words and assignments (echo a,b, cp a,b c,
         IFS=, read -ra parts <<< \"$line\", export IFS=,), semicolon
         chains into test commands (echo a; [ -f b ]), chained literal commands
-        (true && echo ok), pipes, redirects, ; / && / || command chains,
-        -- separators, parenthesized subshell commands
+        (true && echo ok), pipes, redirects (echo hi > out.txt,
+        cat < in.txt), ; / && / || command chains, -- separators,
+        parenthesized subshell commands
         ((cd /tmp && ls), including after && / || / ; / |), arithmetic commands
         (for example ((i++)) and ((count++)) && echo ok), C-style for loops
         (for ((i=0; i<10; i++)); do echo $i; done), command substitutions

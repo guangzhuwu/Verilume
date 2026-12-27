@@ -27,7 +27,8 @@
 //! comma-bearing shell words and assignments (`echo a,b`, `cp a,b c`,
 //! `IFS=, read -ra parts <<< "$line"`, `export IFS=,`), semicolon chains into test commands
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
-//! pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
+//! pipes, redirects (`echo hi > out.txt`, `cat < in.txt`),
+//! `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
 //! and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), C-style
 //! for loops (`for ((i=0; i<10; i++)); do echo $i; done`), command
@@ -3059,7 +3060,7 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
         && token
             .iter()
             .any(|&b| matches!(b, b'/' | b'=' | b'|' | b'<' | b'>' | b'$' | b'`' | b'\\')))
-        || matches!(token, b"|" | b"||" | b"&" | b"&&" | b"{}")
+        || matches!(token, b"|" | b"||" | b"&" | b"&&" | b"{}" | b">" | b"<")
 }
 
 fn shell_key_ahead(input: &[u8], start: usize) -> bool {
@@ -5783,6 +5784,32 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_redirection_to_bare_names_stays_whole() {
+        let input = concat!(
+            "{\"cmd\": echo hi > out.txt}\n",
+            "{\"cmd\": pwd > out}\n",
+            "{\"cmd\": cat < in.txt}\n",
+            "{\"cmd\": echo hi < in}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo hi > out.txt\"}\n",
+                "{\"cmd\": \"pwd > out\"}\n",
+                "{\"cmd\": \"cat < in.txt\"}\n",
+                "{\"cmd\": \"echo hi < in\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 0, 4, 0));
+        assert_eq!(r.fixes.unquoted_value, 4);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
