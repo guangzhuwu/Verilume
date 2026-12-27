@@ -1790,6 +1790,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let v = one_json(&out);
     assert_eq!(v["fixes"]["comment"], 2, "{out}");
     assert_eq!(v["fixes"]["full_width"], 1, "{out}");
+    let numsfx = put(d.path(), "numsuffix.jsonl", "{\"a\": 1.5f, \"b\": 0xFFL}\n");
+    let (code, out, err) = run(&["jsonl-fix", &numsfx, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["number_syntax"], 2, "{out}");
     let bomws = put(d.path(), "bomws.jsonl", "  \u{feff}{\"a\": 1}\n");
     let (code, out, err) = run(&["jsonl-fix", &bomws, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

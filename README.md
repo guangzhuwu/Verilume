@@ -282,7 +282,7 @@ data, investigate logs, and give agents a bounded view. Markdown review and safe
   array dropped, loose numbers and non-finite words (including spaces after a leading sign
   and full-width `＋`/`－` signs), leading zeros in
   numbers, radix integers,
-  digit separators,
+  digit separators, numeric type suffixes,
   Python
   tuple literals, Python string prefixes, backtick template strings, uppercase SQL
   `TRUE`/`FALSE`/`NULL`, Ruby `nil` and symbols (`:ok`), full-width punctuation, quotes,

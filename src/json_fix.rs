@@ -24,7 +24,8 @@
 //! normalized to plain JSON), integer parts with leading zeros (`007`,
 //! written as `7`), radix integers (`0x1F`, `0b101` and `0o17`,
 //! written as decimal when they fit in 128 bits), digit separators (`1_000`, `0xFF_FF`, written
-//! without underscores), single-quoted, Python string prefixes (`b`, `u`, `f`, `r`, `rb`/`br`
+//! without underscores), numeric type suffixes (`1.5f`, `2D`, `3L`, `10u`, `4m`, `5n`, written
+//! without the suffix), single-quoted, Python string prefixes (`b`, `u`, `f`, `r`, `rb`/`br`
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
 //! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
 //! full-width commas, colons, semicolons, equals signs, braces, brackets, parentheses and
@@ -1271,6 +1272,18 @@ fn scan_number_digits(input: &[u8], i: &mut usize, radix: u32) -> (Vec<u8>, bool
     (digits, underscored)
 }
 
+fn number_type_suffix_len(input: &[u8], i: usize) -> Option<usize> {
+    let b = *input.get(i)?;
+    if !matches!(
+        b,
+        b'f' | b'F' | b'd' | b'D' | b'm' | b'M' | b'l' | b'L' | b'u' | b'U' | b'n'
+    ) {
+        return None;
+    }
+    let end = i + 1;
+    (end >= input.len() || !is_word(input[end])).then_some(1)
+}
+
 fn parse_json_number(
     input: &[u8],
     i: &mut usize,
@@ -1303,6 +1316,9 @@ fn parse_json_number(
         let (digits, _) = scan_number_digits(input, i, radix);
         if digits.is_empty() {
             return None;
+        }
+        if let Some(len) = number_type_suffix_len(input, *i) {
+            *i += len;
         }
         let mut value: u128 = 0;
         for digit in digits {
@@ -1345,6 +1361,10 @@ fn parse_json_number(
             return None;
         }
     }
+    let suffix_len = number_type_suffix_len(input, *i);
+    if let Some(len) = suffix_len {
+        *i += len;
+    }
     let leading_zero = int_digits.len() > 1 && int_digits[0] == 0;
     let changed = spaced_sign
         || input[start] == b'+'
@@ -1353,7 +1373,8 @@ fn parse_json_number(
         || (has_dot && frac_digits.is_empty())
         || int_underscored
         || frac_underscored
-        || exp_underscored;
+        || exp_underscored
+        || suffix_len.is_some();
     if changed {
         repairs.number_syntax += 1;
     }
@@ -3198,6 +3219,41 @@ mod tests {
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 1));
         assert_eq!(r2.fixes.number_syntax, 0);
+    }
+
+    #[test]
+    fn numeric_type_suffixes_are_dropped() {
+        let input = concat!(
+            "{\"a\": 1.5f, \"b\": 2D, \"c\": 3L, \"d\": 10u, \"e\": 4m, \"f\": 5n}\n",
+            "{\"a\": 0xFFL, \"b\": 0b1010u, \"c\": 0o17l}\n",
+            "{\"a\": 1_000L, \"b\": 1e3f, \"c\": -2.5d, \"d\": +3U}\n",
+            "{\"s\": \"1.5f\", \"t\": \"2L\"}\n",
+            "{\"a\": 1x}\n",
+            "{\"a\": 2f3}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1.5, \"b\": 2, \"c\": 3, \"d\": 10, \"e\": 4, \"f\": 5}\n",
+                "{\"a\": 255, \"b\": 10, \"c\": 15}\n",
+                "{\"a\": 1000, \"b\": 1e3, \"c\": -2.5, \"d\": 3}\n",
+                "{\"s\": \"1.5f\", \"t\": \"2L\"}\n",
+                "{\"a\": 1x}\n",
+                "{\"a\": 2f3}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 3, 2));
+        assert_eq!(r.fixes.number_syntax, 13);
+        assert!(
+            r.fixes.detail().contains("number syntax 13"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 2));
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]

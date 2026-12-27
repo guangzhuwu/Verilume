@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Single-letter numeric type suffixes are dropped**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now strip the C, Java, C# and
+  JavaScript-style type suffix after a number when a boundary follows it, so `1.5f`, `2D`,
+  `3L`, `10u`, `4m`, `5n`, `0xFFL`, `0b1010u`, `1_000L` and `1e3f` become plain JSON numbers;
+  strings such as `"1.5f"` stay untouched, and `1x`, `2f3` are still reported. The repair is
+  counted under `number_syntax`, and USAGE.md, FEATURES.md, README.md, README.zh.md, the module
+  doc and the embedded help describe the rule. Red: the new unit test failed because every
+  suffixed number stayed invalid. Reverse mutation: returning a zero suffix length failed the
+  unit test; restored and green. Green: full gates pass: lib 1293, bins 368, self-test 494
+  passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **SQL-style `--` and full-width `＃` comments are stripped**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now treat `--` outside strings at a line
   start or after a delimiter as a comment to the end of the line, and full-width `＃` like `#`,
