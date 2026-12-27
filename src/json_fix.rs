@@ -59,7 +59,8 @@
 //! (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
 //! `git checkout -- file.txt`, `curl -s https://example.com`, `ping -c 1 ::1`,
 //! `ssh ::1`, `echo 2001:db8::1`, `echo foo:bar`, `docker pull nginx:latest`,
-//! `git show HEAD:file.txt`, `cp //server/share/file /tmp/`, `FOO=bar npm test`), and
+//! `git show HEAD:file.txt`, `cp //server/share/file /tmp/`, `echo key: value`,
+//! `echo note: check logs`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs (including protocol-relative `//cdn.example.com/app.js`), local file
 //! paths (absolute, relative, home `~/`, double-slash `//server/share` and Windows drive
@@ -81,7 +82,9 @@
 //! phrases such as `200 OK` and `404 Not Found`, bracketed IPv6 endpoints such as
 //! `[::1]:8080` (also with a path), query-like values containing `=` such as `a=b&c=d` and
 //! `page=2`, colon messages such as `ERROR: failed` and `note: check logs` (when a colon is
-//! followed by a space and a word), marker-bearing values such as `C#`, `F#`, `foo#bar` and
+//! followed by a space and a word), spaced colon phrases in a shell command such as
+//! `echo key: value` staying whole unless the key is quoted or the value after the colon is a
+//! `true`/`false`/`null` literal, marker-bearing values such as `C#`, `F#`, `foo#bar` and
 //! `foo//bar` (a `#`, `＃` or `//` attached to a word stays in the value; an attached `/*`
 //! leaves the line unreported), slash-bearing values such as `1/2`, `text/plain`,
 //! `Mozilla/5.0` and `foo/bar` (a token with a slash, not ending in it and without a
@@ -3165,10 +3168,25 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
         )
 }
 
+fn shell_colon_prose_after(input: &[u8], colon: usize) -> bool {
+    if !matches!(input.get(colon + 1), Some(b' ' | b'\t')) {
+        return false;
+    }
+    let Some(k) = shell_next_non_ws(input, colon + 1) else {
+        return false;
+    };
+    if !(is_ident_start(input[k]) || input[k] == b'@' || is_unicode_word_start(input, k)) {
+        return false;
+    }
+    let word = &input[k..bare_word_end(input, k)];
+    !matches!(word, b"true" | b"false" | b"null")
+}
+
 fn shell_key_ahead(input: &[u8], start: usize) -> bool {
     if input.get(start) == Some(&b'-') {
         return false;
     }
+    let quoted = matches!(input.get(start), Some(b'"' | b'\''));
     let mut end = match input.get(start) {
         Some(b'"') => match shell_double_quote_end(input, start) {
             Some(end) => end,
@@ -3211,6 +3229,9 @@ fn shell_key_ahead(input: &[u8], start: usize) -> bool {
         end += 1;
     }
     if input.get(end) != Some(&b':') {
+        return false;
+    }
+    if !quoted && shell_colon_prose_after(input, end) {
         return false;
     }
     matches!(
@@ -7098,6 +7119,62 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (11, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_commands_with_spaced_colon_phrases_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo key: value}\n",
+            "{\"cmd\": echo foo: bar}\n",
+            "{\"cmd\": echo status: ok}\n",
+            "{\"cmd\": echo note: check logs}\n",
+            "{\"cmd\": echo key: value, \"ok\": true}\n",
+            "[echo key: value]\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo key: value\"}\n",
+                "{\"cmd\": \"echo foo: bar\"}\n",
+                "{\"cmd\": \"echo status: ok\"}\n",
+                "{\"cmd\": \"echo note: check logs\"}\n",
+                "{\"cmd\": \"echo key: value\", \"ok\": true}\n",
+                "[\"echo key: value\"]\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 0, 6, 0));
+        assert_eq!(r.fixes.unquoted_value, 6);
+        assert_eq!(r.fixes.missing_comma, 0);
+        assert_eq!(r.fixes.unquoted_key, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_colon_key_guards_keep_member_splits() {
+        let input = concat!(
+            "{\"cmd\": ls -la \"ok\": value}\n",
+            "{\"msg\": hello note: true}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"ls -la\", \"ok\": \"value\"}\n",
+                "{\"msg\": \"hello\", \"note\": true}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (2, 0, 2, 0));
+        assert_eq!(r.fixes.unquoted_value, 3);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert_eq!(r.fixes.missing_comma, 2);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (2, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

@@ -188,7 +188,10 @@ assignment colons before another token such as `awk -F: -v x=1 '{print $1}'` and
 `awk -F, -v OFS=: '{print $1}'`, IPv6 addresses such as `ping -c 1 ::1` and
 `echo 2001:db8::1`, colon-bearing shell words such as `echo foo:bar`,
 `docker pull nginx:latest`, `git show HEAD:file.txt` and
-`cp //server/share/file /tmp/`, letter-prefixed
+`cp //server/share/file /tmp/`, spaced colon phrases such as
+`echo key: value` and `echo note: check logs` (an unquoted word followed
+by a colon, space and word stays in the command, while a quoted key or a
+`true` value after the colon still starts a member), letter-prefixed
 options such as
 `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, escaped apostrophes
 such as `echo 'it'\''s'`, ANSI-C quoted words such as `echo $'it\'s'` (also inside

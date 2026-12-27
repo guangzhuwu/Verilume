@@ -10,6 +10,27 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Spaced colon phrases stay in shell commands**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep unquoted
+  shell commands with a spaced colon phrase (`echo key: value`,
+  `echo foo: bar`, `echo status: ok`, `echo note: check logs`,
+  `curl -H X-Test: value https://example.com`) as one string value
+  instead of splitting them into false JSON fields, including inside
+  arrays and before another member (`echo key: value, "ok": true`).
+  An unquoted word followed by a colon, space and bare prose word no
+  longer ends a command, while a quoted key such as `"ok": value` or a
+  `true`/`false`/`null` literal after the colon still starts a member,
+  so `{"a": foo b: 2}` keeps its missing-comma split. USAGE.md,
+  FEATURES.md, module doc, embedded help and the format spec fixture
+  describe the rule. Red: the new unit test failed because all six
+  lines split into false fields or array elements. Reverse mutations:
+  removing the prose exemption failed all six lines; dropping the
+  quoted-key guard, allowing literal values as prose, or dropping the
+  word-start guard each failed the new guard lines or existing
+  missing-comma tests; all restored and green. Green: full gates pass:
+  lib 1367, bins 368, self-test 494 passed and 49 skipped, cargo test
+  --test format_spec 14 passed.
+
 - **Double-slash paths stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep
   double-slash paths such as `//server/share` in unquoted shell
