@@ -279,7 +279,8 @@ data, investigate logs, and give agents a bounded view. Markdown review and safe
   closing braces, brackets or parentheses at the end of a line when the rest reads as JSON, trailing
   commas, semicolons after values, semicolons inside objects and arrays written as commas or
   dropped before closing brackets, leading commas or semicolons at the start of an object or
-  array dropped, loose numbers, leading zeros in numbers, radix integers,
+  array dropped, loose numbers (including spaces after a leading sign), leading zeros in
+  numbers, radix integers,
   digit separators,
   Python
   tuple literals, Python string prefixes, backtick template strings, uppercase SQL

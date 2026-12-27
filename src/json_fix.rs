@@ -18,8 +18,9 @@
 //! symbols (`:ok` or `:"in progress"`, written as strings),
 //! non-finite
 //! numbers (`NaN`, `+NaN`, `-NaN`, `Infinity`, `-Infinity`, `+Infinity`, lowercase `nan`,
-//! `inf`, `-inf`, `+inf`), loose numbers (`+1`,
-//! `.5`, `1.` and `1.e2`, normalized to plain JSON), integer parts with leading zeros (`007`,
+//! `inf`, `-inf`, `+inf`, also with spaces after a leading sign),
+//! loose numbers (`+1`, `.5`, `1.` and `1.e2`, also with spaces after a leading sign,
+//! normalized to plain JSON), integer parts with leading zeros (`007`,
 //! written as `7`), radix integers (`0x1F`, `0b101` and `0o17`,
 //! written as decimal when they fit in 128 bits), digit separators (`1_000`, `0xFF_FF`, written
 //! without underscores), single-quoted, Python string prefixes (`b`, `u`, `f`, `r`, `rb`/`br`
@@ -555,6 +556,23 @@ fn boundary_before(line: &[u8], at: usize) -> bool {
 
 fn boundary_after(line: &[u8], end: usize) -> bool {
     end >= line.len() || !is_word(line[end])
+}
+
+fn signed_non_finite_end(line: &[u8], i: usize) -> Option<usize> {
+    if !matches!(line.get(i), Some(b'+' | b'-')) || !boundary_before(line, i) {
+        return None;
+    }
+    let mut k = i + 1;
+    while line.get(k).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+        k += 1;
+    }
+    for word in [b"Infinity".as_slice(), b"NaN", b"inf", b"nan"] {
+        let end = k + word.len();
+        if line[k..].starts_with(word) && boundary_after(line, end) {
+            return Some(end);
+        }
+    }
+    None
 }
 
 fn hex_val(b: u8) -> Option<u8> {
@@ -1217,14 +1235,17 @@ fn parse_json_number(
     repairs: &mut PlainRepairs,
 ) -> Option<()> {
     let start = *i;
+    let mut spaced_sign = false;
     let negative = match input.get(*i)? {
-        b'+' => {
+        b'+' | b'-' => {
+            let negative = input[*i] == b'-';
             *i += 1;
-            false
-        }
-        b'-' => {
-            *i += 1;
-            true
+            let sign_end = *i;
+            while input.get(*i).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+                *i += 1;
+            }
+            spaced_sign = *i > sign_end;
+            negative
         }
         _ => false,
     };
@@ -1282,7 +1303,8 @@ fn parse_json_number(
         }
     }
     let leading_zero = int_digits.len() > 1 && int_digits[0] == 0;
-    let changed = input[start] == b'+'
+    let changed = spaced_sign
+        || input[start] == b'+'
         || int_digits.is_empty()
         || leading_zero
         || (has_dot && frac_digits.is_empty())
@@ -1969,25 +1991,15 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                     i += 1;
                 }
             }
-            b'-' | b'+'
-                if line[i + 1..].starts_with(b"Infinity")
-                    && boundary_before(line, i)
-                    && boundary_after(line, i + 9) =>
-            {
-                out.extend_from_slice(b"null");
-                counts.non_finite += 1;
-                i += 9;
-            }
-            b'-' | b'+'
-                if (line[i + 1..].starts_with(b"NaN")
-                    || line[i + 1..].starts_with(b"inf")
-                    || line[i + 1..].starts_with(b"nan"))
-                    && boundary_before(line, i)
-                    && boundary_after(line, i + 4) =>
-            {
-                out.extend_from_slice(b"null");
-                counts.non_finite += 1;
-                i += 4;
+            b'-' | b'+' => {
+                if let Some(end) = signed_non_finite_end(line, i) {
+                    out.extend_from_slice(b"null");
+                    counts.non_finite += 1;
+                    i = end;
+                } else {
+                    out.push(b);
+                    i += 1;
+                }
             }
             _ if line[i..].starts_with(b"Infinity")
                 && boundary_before(line, i)
@@ -3021,6 +3033,58 @@ mod tests {
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
         assert_eq!(r2.fixes.unquoted_key, 0);
         assert_eq!(r2.fixes.missing_colon, 0);
+    }
+
+    #[test]
+    fn spaced_number_signs_are_normalized() {
+        let input = concat!(
+            "{\"a\": - 1, \"b\": + 2}\n",
+            "{\"a\": - 1.5, \"b\": + .5}\n",
+            "{\"a\": [+ 3, - 4, - 0x10, + 0b11]}\n",
+            "{\"a\": - 0.25e+2}\n",
+            "- 7\n",
+            "{\"a\": \"- 1\"}\n",
+            "{\"a\": - Infinity, \"b\": + nan}\n",
+            "{\"a\": -  NaN, \"b\": +  inf}\n",
+            "{\"a\": - }\n",
+            "{\"a\": - 1 2}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": -1, \"b\": 2}\n",
+                "{\"a\": -1.5, \"b\": 0.5}\n",
+                "{\"a\": [3, -4, -16, 3]}\n",
+                "{\"a\": -0.25e+2}\n",
+                "-7\n",
+                "{\"a\": \"- 1\"}\n",
+                "{\"a\": null, \"b\": null}\n",
+                "{\"a\": null, \"b\": null}\n",
+                "{\"a\": - }\n",
+                "{\"a\": - 1 2}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 7, 2));
+        assert_eq!(r.fixes.number_syntax, 10);
+        assert_eq!(r.fixes.non_finite, 4);
+        assert!(
+            r.fixes.detail().contains("number syntax 10"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert!(
+            r.fixes.detail().contains("non-finite 4"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (10, 8, 0, 2)
+        );
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]

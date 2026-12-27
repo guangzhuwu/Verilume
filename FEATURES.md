@@ -1120,7 +1120,8 @@ keyboard shortcuts.
   one-element array, `(1)` unwrapped), JavaScript `undefined`, SQL uppercase `TRUE`/`FALSE`/
   `NULL`, Ruby `nil` and symbols (`:ok`, `:"in progress"`), `NaN` (also signed), lowercase
   `nan`/`inf` and infinities, loose numbers (`+1`, `.5`, `1.` and `1.e2` normalized to plain
-  JSON), integer parts with leading zeros (`007` written as `7`), radix integers (`0x1F`,
+  JSON), all with optional spaces after a leading sign, integer parts with leading zeros
+  (`007` written as `7`), radix integers (`0x1F`,
   `0b101`, `0o17` up to 128 bits written in decimal), digit
   separators (`1_000`, `0xFF_FF` written without underscores), single-quoted
   strings, Python-prefixed strings (`b`, `u`, `f`, `r`, `rb`/`br`, `fr`/`rf`; raw strings keep

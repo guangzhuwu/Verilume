@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Spaces after a leading sign in loose numbers are normalized**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now repair values like `{"n": - 1}`,
+  `{"n": + .5}` and `{"n": - 0x10}`, and non-finite words written with a space after the sign
+  (`- Infinity`, `+  nan`) become `null`; `"- 1"` strings stay untouched. The repair is counted
+  under `number_syntax` and `non_finite`, and USAGE.md, FEATURES.md, the READMEs, the module doc
+  and the embedded help describe the rule. Red: the new unit test failed because spaced signs
+  stayed unrepaired. Reverse mutation: dropping the sign-space skip failed the unit test;
+  restored and green. Green: full gates pass: lib 1289, bins 368, self-test 494 passed and
+  49 skipped.
 - **Leading commas and semicolons in JSON containers are dropped**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now drop a stray `,` or `;` at the start of an
   object or array, including full-width `，` and `；`, so `{, "a": 1}`, `[; 1]` and

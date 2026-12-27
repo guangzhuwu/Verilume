@@ -1692,6 +1692,16 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &numbers, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["number_syntax"], 1, "{out}");
+    let spaced_numbers = put(
+        d.path(),
+        "spaced_numbers.jsonl",
+        "{\"a\": - 1, \"b\": + .5}\n{\"a\": - Infinity}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &spaced_numbers, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let v = one_json(&out);
+    assert_eq!(v["fixes"]["number_syntax"], 2, "{out}");
+    assert_eq!(v["fixes"]["non_finite"], 1, "{out}");
     let leading = put(d.path(), "leadingzero.jsonl", "{\"id\": 007}\n");
     let (code, out, err) = run(&["jsonl-fix", &leading, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

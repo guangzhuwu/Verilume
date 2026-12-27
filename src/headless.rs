@@ -488,9 +488,11 @@ COMMAND --help (or -h) prints only that command's part of this help;
         (written as true, false and null), Ruby's nil (written as null), Ruby symbols
         (:ok and :\"in progress\", written as strings), NaN (also +NaN and
         -NaN),
-        Infinity, -Infinity, +Infinity, nan, inf, -inf and +inf (written as null),
+        Infinity, -Infinity, +Infinity, nan, inf, -inf and +inf (written as null, also with
+        spaces after a leading sign),
         loose numbers
-        (+1, .5, 1. and 1.e2, normalized to plain JSON), integer parts with leading
+        (+1, .5, 1. and 1.e2, also with spaces after a leading sign, normalized to plain JSON),
+        integer parts with leading
         zeros (007 written as 7), radix integers
         (0x1F, 0b101 and 0o17, written as decimal when they fit in 128 bits),
         digit separators (1_000, 0xFF_FF, written without underscores),
