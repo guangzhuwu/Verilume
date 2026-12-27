@@ -196,7 +196,8 @@ spaces after a leading sign or a full-width `＋`/`－` sign, integer parts with
 leading zeros (`007`, `02134`, written as `7`, `2134`), radix integers (`0x1F`,
 `0b101` and `0o17`, written as decimal when they fit in 128 bits), digit separators (`1_000`,
 `0xFF_FF`, written without underscores), numeric type suffixes (`1.5f`, `2D`, `3L`, `10u`,
-`4m`, `5n`, written without the suffix), single-quoted strings, Python-prefixed strings
+`4m`, `5n`, Rust widths like `2u32` and `2.0f64`, and C forms like `10UL` and `3LL`, written
+without the suffix), single-quoted strings, Python-prefixed strings
 (`b`, `u`, `f`, `r`, `rb`/`br` and `fr`/`rf`, with raw strings keeping backslashes literal),
 backtick-quoted template strings (written as JSON strings, `${...}` kept as text), smart-quoted
 strings (`“…”` and `‘…’`, written with ASCII double quotes), full-width commas, colons,

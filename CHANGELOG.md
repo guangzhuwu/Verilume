@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Rust width and C combined numeric suffixes are dropped**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now also strip multi-letter type suffixes
+  after a number when a boundary follows: Rust widths such as `2.0f64`, `2u32` and `5usize`,
+  and C forms such as `10UL`, `3LL` and `4ULL`, including after radix and exponent forms;
+  `2f3`, `1x` and `1u32x` stay reported and strings such as `"2u32"` stay untouched. The
+  repair is counted under `number_syntax`, and USAGE.md, FEATURES.md, the module doc, the
+  embedded help and the format spec fixture describe the rule. Red: the new unit test failed
+  because every multi-letter suffix stayed invalid. Reverse mutation: uppercasing the suffix
+  token before matching failed the unit test; restored and green. Green: full gates pass:
+  lib 1294, bins 368, self-test 494 passed and 49 skipped, cargo test --test format_spec 14
+  passed.
 - **Single-letter numeric type suffixes are dropped**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now strip the C, Java, C# and
   JavaScript-style type suffix after a number when a boundary follows it, so `1.5f`, `2D`,

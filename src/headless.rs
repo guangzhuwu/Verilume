@@ -497,7 +497,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         zeros (007 written as 7), radix integers
         (0x1F, 0b101 and 0o17, written as decimal when they fit in 128 bits),
         digit separators (1_000, 0xFF_FF, written without underscores),
-        numeric type suffixes (1.5f, 2D, 3L, 10u, 4m and 5n, written without the suffix),
+        numeric type suffixes (f, d, m, l, u, n, Rust widths u32/f64 and C forms UL/LL,
+        written without the suffix),
         single-quoted strings, Python string prefixes (b, u, f and r, or rb/br and
         fr/rf; raw strings keep backslashes literal), backtick template strings
         (written as JSON strings), smart-quoted strings, full-width commas, colons,

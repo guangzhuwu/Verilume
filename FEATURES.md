@@ -1126,7 +1126,8 @@ keyboard shortcuts.
   (`007` written as `7`), radix integers (`0x1F`,
   `0b101`, `0o17` up to 128 bits written in decimal), digit
   separators (`1_000`, `0xFF_FF` written without underscores), numeric type suffixes
-  (`1.5f`, `2D`, `3L`, `10u`, `4m`, `5n` written without the suffix), single-quoted
+  (`1.5f`, `2D`, `3L`, `10u`, `4m`, `5n`, Rust widths `2u32`/`2.0f64`, C forms `10UL`/`3LL`
+  written without the suffix), single-quoted
   strings, Python-prefixed strings (`b`, `u`, `f`, `r`, `rb`/`br`, `fr`/`rf`; raw strings keep
   backslashes literal), backtick template strings (written as JSON strings), smart-quoted
   strings (`“…”` / `‘…’`), full-width commas, colons, semicolons, equals signs, braces,

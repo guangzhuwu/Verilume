@@ -24,7 +24,8 @@
 //! normalized to plain JSON), integer parts with leading zeros (`007`,
 //! written as `7`), radix integers (`0x1F`, `0b101` and `0o17`,
 //! written as decimal when they fit in 128 bits), digit separators (`1_000`, `0xFF_FF`, written
-//! without underscores), numeric type suffixes (`1.5f`, `2D`, `3L`, `10u`, `4m`, `5n`, written
+//! without underscores), numeric type suffixes (single letters such as `1.5f`, `3L`, `10u`,
+//! Rust widths such as `2u32` and `2.0f64`, and C forms such as `10UL` and `3LL`, written
 //! without the suffix), single-quoted, Python string prefixes (`b`, `u`, `f`, `r`, `rb`/`br`
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
 //! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
@@ -1273,15 +1274,42 @@ fn scan_number_digits(input: &[u8], i: &mut usize, radix: u32) -> (Vec<u8>, bool
 }
 
 fn number_type_suffix_len(input: &[u8], i: usize) -> Option<usize> {
-    let b = *input.get(i)?;
-    if !matches!(
-        b,
-        b'f' | b'F' | b'd' | b'D' | b'm' | b'M' | b'l' | b'L' | b'u' | b'U' | b'n'
-    ) {
+    let mut end = i;
+    while input.get(end).is_some_and(u8::is_ascii_alphanumeric) {
+        end += 1;
+    }
+    if end == i || (end < input.len() && is_word(input[end])) {
         return None;
     }
-    let end = i + 1;
-    (end >= input.len() || !is_word(input[end])).then_some(1)
+    let lowered = input[i..end].to_ascii_lowercase();
+    matches!(
+        lowered.as_slice(),
+        b"f" | b"d"
+            | b"m"
+            | b"l"
+            | b"u"
+            | b"n"
+            | b"ll"
+            | b"ul"
+            | b"lu"
+            | b"ull"
+            | b"llu"
+            | b"i8"
+            | b"i16"
+            | b"i32"
+            | b"i64"
+            | b"i128"
+            | b"isize"
+            | b"u8"
+            | b"u16"
+            | b"u32"
+            | b"u64"
+            | b"u128"
+            | b"usize"
+            | b"f32"
+            | b"f64"
+    )
+    .then_some(end - i)
 }
 
 fn parse_json_number(
@@ -3241,6 +3269,41 @@ mod tests {
                 "{\"s\": \"1.5f\", \"t\": \"2L\"}\n",
                 "{\"a\": 1x}\n",
                 "{\"a\": 2f3}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 3, 2));
+        assert_eq!(r.fixes.number_syntax, 13);
+        assert!(
+            r.fixes.detail().contains("number syntax 13"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 2));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn long_numeric_type_suffixes_are_dropped() {
+        let input = concat!(
+            "{\"a\": 1.0f64, \"b\": 2u32, \"c\": 10UL, \"d\": 3LL, \"e\": 4ULL, \"f\": 5usize}\n",
+            "{\"a\": 6i8, \"b\": 7isize, \"c\": 8f32, \"d\": 9.5F64}\n",
+            "{\"a\": 0xFFu8, \"b\": 0b1010UL, \"c\": 0o17usize}\n",
+            "{\"a\": 2f3, \"b\": 1x}\n",
+            "{\"a\": 1u32x}\n",
+            "{\"s\": \"2u32\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1.0, \"b\": 2, \"c\": 10, \"d\": 3, \"e\": 4, \"f\": 5}\n",
+                "{\"a\": 6, \"b\": 7, \"c\": 8, \"d\": 9.5}\n",
+                "{\"a\": 255, \"b\": 10, \"c\": 15}\n",
+                "{\"a\": 2f3, \"b\": 1x}\n",
+                "{\"a\": 1u32x}\n",
+                "{\"s\": \"2u32\"}\n",
             )
         );
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 3, 2));
