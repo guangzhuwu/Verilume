@@ -64,8 +64,10 @@
 //! `ssh ::1`, `echo 2001:db8::1`, `echo foo:bar`, `docker pull nginx:latest`,
 //! `git show HEAD:file.txt`, `cp //server/share/file /tmp/`, `echo key: value`,
 //! `echo note: check logs`, `ls --`, `tar -- directory`, `FOO=bar npm test`), and
-//! unquoted dates and times, including a date and time split by a space and slash-separated
-//! dates, UUIDs, URLs (including protocol-relative `//cdn.example.com/app.js`), local file
+//! unquoted dates and times, including a date and time split by a space, slash-separated dates
+//! and times, and times with a spaced AM/PM marker (`12:30 PM`, `9:00 a.m.`, `12:30 PM EST`,
+//! `01/02/2024 3:45 PM`), UUIDs, URLs (including protocol-relative `//cdn.example.com/app.js`),
+//! local file
 //! paths (absolute, relative, home `~/`, double-slash `//server/share` and Windows drive
 //! paths, with backslashes escaped), percentages such as `50%`, `50 %`, `-3.5%`, `20% off`
 //! and `10% per year`, `host:port`
@@ -956,12 +958,66 @@ fn time_like(input: &[u8]) -> bool {
     i == input.len()
 }
 
+fn time_value_boundary(input: &[u8], after: usize) -> bool {
+    let mut next = after;
+    while input.get(next).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
+        next += 1;
+    }
+    match input.get(next) {
+        None => true,
+        Some(&b',' | b'}' | b']' | b')' | b';' | b'\r' | b'\n' | b'"' | b'\'') => true,
+        Some(_) => false,
+    }
+}
+
+fn meridiem_end(input: &[u8], end: usize) -> Option<usize> {
+    let mut k = end;
+    while input.get(k) == Some(&b' ') {
+        k += 1;
+    }
+    if k == end {
+        return None;
+    }
+    let first = *input.get(k)?;
+    if !matches!(first, b'a' | b'A' | b'p' | b'P') {
+        return None;
+    }
+    let mut after = if matches!(input.get(k + 1), Some(b'm' | b'M')) {
+        k + 2
+    } else if input.get(k + 1) == Some(&b'.')
+        && matches!(input.get(k + 2), Some(b'm' | b'M'))
+        && input.get(k + 3) == Some(&b'.')
+    {
+        k + 4
+    } else {
+        return None;
+    };
+    let mut zone = after;
+    while input.get(zone) == Some(&b' ') {
+        zone += 1;
+    }
+    if zone > after {
+        let mut letters = zone;
+        while input.get(letters).is_some_and(u8::is_ascii_uppercase) {
+            letters += 1;
+        }
+        let count = letters - zone;
+        if (2..=5).contains(&count) && time_value_boundary(input, letters) {
+            after = letters;
+        }
+    }
+    time_value_boundary(input, after).then_some(after)
+}
+
 fn date_value_end(input: &[u8], start: usize) -> Option<usize> {
     let (end, has_date) = match date_like_end(input, start) {
         Some(end) => (end, input[start..end].contains(&b'-')),
         None => (slash_date_end(input, start)?, true),
     };
     if !has_date {
+        if time_like(&input[start..end]) {
+            return Some(meridiem_end(input, end).unwrap_or(end));
+        }
         return Some(end);
     }
     let mut spaced = end;
@@ -975,10 +1031,35 @@ fn date_value_end(input: &[u8], start: usize) -> Option<usize> {
         return Some(end);
     };
     if time_like(&input[spaced..time_end]) {
-        Some(time_end)
+        Some(meridiem_end(input, time_end).unwrap_or(time_end))
     } else {
         Some(end)
     }
+}
+
+fn meridiem_time_end(input: &[u8], start: usize) -> Option<usize> {
+    let (end, has_date) = match date_like_end(input, start) {
+        Some(end) => (end, input[start..end].contains(&b'-')),
+        None => (slash_date_end(input, start)?, true),
+    };
+    if !has_date {
+        if time_like(&input[start..end]) {
+            return meridiem_end(input, end);
+        }
+        return None;
+    }
+    let mut spaced = end;
+    while input.get(spaced) == Some(&b' ') {
+        spaced += 1;
+    }
+    if spaced == end {
+        return None;
+    }
+    let time_end = date_like_end(input, spaced)?;
+    if !time_like(&input[spaced..time_end]) {
+        return None;
+    }
+    meridiem_end(input, time_end)
 }
 
 fn ipv4_like_end(input: &[u8], start: usize) -> Option<usize> {
@@ -4054,6 +4135,14 @@ fn parse_json_value(
     bare: BareWords,
 ) -> Option<TokenKind> {
     if bare.allowed() {
+        if let Some(end) = meridiem_time_end(input, *i) {
+            out.push(b'"');
+            out.extend_from_slice(&input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
         if let Some(end) = user_agent_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
@@ -10182,6 +10271,54 @@ mod tests {
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (11, 9, 0, 2)
         );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn spaced_meridiem_times_become_strings() {
+        let input = concat!(
+            "{\"time\": 12:30 PM}\n",
+            "{\"time\": 3:45 PM}\n",
+            "{\"time\": 12:30:45 PM}\n",
+            "{\"time\": 12:30 AM}\n",
+            "{\"time\": 3:45 pm}\n",
+            "{\"time\": 12:30 p.m.}\n",
+            "{\"time\": 9:00 a.m., \"ok\": true}\n",
+            "{\"date\": 2024-01-01 12:30 PM}\n",
+            "{\"date\": 2024-01-01 12:30:45 p.m.}\n",
+            "{\"date\": 01/02/2024 3:45 PM}\n",
+            "{\"time\": 12:30 PM, \"next\": 1}\n",
+            "[12:30 PM, 3:45 AM]\n",
+            "{\"time\": 12:30 PM EST}\n",
+            "{\"msg\": meet at 12:30 PM}\n",
+            "12:30 PM\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"time\": \"12:30 PM\"}\n",
+                "{\"time\": \"3:45 PM\"}\n",
+                "{\"time\": \"12:30:45 PM\"}\n",
+                "{\"time\": \"12:30 AM\"}\n",
+                "{\"time\": \"3:45 pm\"}\n",
+                "{\"time\": \"12:30 p.m.\"}\n",
+                "{\"time\": \"9:00 a.m.\", \"ok\": true}\n",
+                "{\"date\": \"2024-01-01 12:30 PM\"}\n",
+                "{\"date\": \"2024-01-01 12:30:45 p.m.\"}\n",
+                "{\"date\": \"01/02/2024 3:45 PM\"}\n",
+                "{\"time\": \"12:30 PM\", \"next\": 1}\n",
+                "[\"12:30 PM\", \"3:45 AM\"]\n",
+                "{\"time\": \"12:30 PM EST\"}\n",
+                "{\"msg\": \"meet at 12:30 PM\"}\n",
+                "\"12:30 PM\"\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (15, 0, 15, 0));
+        assert_eq!(r.fixes.unquoted_value, 16);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (15, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

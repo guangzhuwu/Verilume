@@ -237,7 +237,9 @@ substitutions (`$(date)`), backtick command substitutions
 (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
 `git checkout -- file.txt`,
 `curl -s https://example.com`, `FOO=bar npm test`), and unquoted
-dates and times, including a date and time split by a space and slash-separated dates, UUIDs,
+dates and times, including a date and time split by a space, slash-separated dates, and
+times with a spaced AM/PM marker (`12:30 PM`, `9:00 a.m.`, `12:30 PM EST`,
+`01/02/2024 3:45 PM`), UUIDs,
 URLs (including protocol-relative `//cdn.example.com/app.js`), local file paths (absolute,
 relative, home `~/`, double-slash `//server/share` and Windows drive paths, with backslashes
 escaped), percentages (`50%`, `50 %`, `-3.5%`, `20% off` and `10% per year`),

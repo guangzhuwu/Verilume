@@ -10,6 +10,24 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Spaced AM/PM times stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep unquoted
+  times with a spaced AM/PM marker (`12:30 PM`, `3:45 pm`,
+  `12:30:45 PM`, `12:30 p.m.`, `9:00 a.m., "ok": true`,
+  `12:30 PM EST`, and a date before the time such as
+  `2024-01-01 12:30 PM` or `01/02/2024 3:45 PM`) as one string value
+  instead of leaving the value unrepaired or splitting `PM: EST` into a
+  false field. A lower-case or dotted marker and a short uppercase zone
+  stay with the time, and an array or top-level scalar carries the same
+  shape. USAGE.md, FEATURES.md, module doc, embedded help and the format
+  spec fixture describe the rule. Red: the new unit test failed because
+  `12:30 PM` was left unrepaired and `12:30 PM EST` split into two
+  fields. Reverse mutations: removing the early helper call, the dotted
+  marker, the zone, the comma boundary, the date branch or the
+  single-value meridiem each failed the new test; all restored and
+  green. Green: full gates pass: lib 1369, bins 368, self-test 494
+  passed and 49 skipped, cargo test --test format_spec 14 passed.
+
 - **Trailing and single-command double dashes stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep trailing and
   separating `--` in shell commands (`ls --`, `git log --`, `echo --`,
