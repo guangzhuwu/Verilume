@@ -2,8 +2,8 @@
 //! of the line and `/* ... */`),
 //! trailing commas, repeated commas outside strings, runs of trailing semicolons after a line's
 //! JSON value, missing commas between object
-//! members or array elements and missing colons
-//! after object keys, bare word values
+//! members or array elements, missing colons after object keys and `=` or `=>` written as `:`
+//! between a key and its value, bare word values
 //! (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and
 //! unquoted dates, times and UUIDs) inside
 //! objects and arrays when the rest of the line
@@ -60,6 +60,7 @@ pub struct FixCounts {
     pub trailing_semicolon: u64,
     pub missing_comma: u64,
     pub missing_colon: u64,
+    pub equals_separator: u64,
     pub python_literal: u64,
     pub js_literal: u64,
     pub sql_literal: u64,
@@ -89,6 +90,7 @@ impl FixCounts {
             + self.trailing_semicolon
             + self.missing_comma
             + self.missing_colon
+            + self.equals_separator
             + self.python_literal
             + self.js_literal
             + self.sql_literal
@@ -119,6 +121,7 @@ impl FixCounts {
             ("trailing semicolon", self.trailing_semicolon),
             ("missing comma", self.missing_comma),
             ("missing colon", self.missing_colon),
+            ("equals separator", self.equals_separator),
             ("python literal", self.python_literal),
             ("JS literal", self.js_literal),
             ("SQL literal", self.sql_literal),
@@ -155,6 +158,7 @@ impl FixCounts {
         self.trailing_semicolon += from.trailing_semicolon;
         self.missing_comma += from.missing_comma;
         self.missing_colon += from.missing_colon;
+        self.equals_separator += from.equals_separator;
         self.python_literal += from.python_literal;
         self.js_literal += from.js_literal;
         self.sql_literal += from.sql_literal;
@@ -344,6 +348,7 @@ fn fix_lines_into(
                                 counts.trailing_semicolon += repairs.trailing_semicolons;
                                 counts.missing_comma += repairs.missing_commas;
                                 counts.missing_colon += repairs.missing_colons;
+                                counts.equals_separator += repairs.equals_separators;
                                 counts.unquoted_key += repairs.unquoted_keys;
                                 counts.unquoted_value += repairs.unquoted_values;
                                 counts.python_literal += repairs.python_literals;
@@ -355,6 +360,7 @@ fn fix_lines_into(
                                         trailing_semicolon: repairs.trailing_semicolons,
                                         missing_comma: repairs.missing_commas,
                                         missing_colon: repairs.missing_colons,
+                                        equals_separator: repairs.equals_separators,
                                         unquoted_key: repairs.unquoted_keys,
                                         unquoted_value: repairs.unquoted_values,
                                         python_literal: repairs.python_literals,
@@ -374,6 +380,7 @@ fn fix_lines_into(
                                         trailing_semicolon: repairs.trailing_semicolons,
                                         missing_comma: repairs.missing_commas,
                                         missing_colon: repairs.missing_colons,
+                                        equals_separator: repairs.equals_separators,
                                         unquoted_key: repairs.unquoted_keys,
                                         unquoted_value: repairs.unquoted_values,
                                         python_literal: repairs.python_literals,
@@ -826,7 +833,7 @@ fn quote_ends_string(line: &[u8], i: usize, stack: &[u8], expect_key: bool) -> b
         return true;
     }
     if expect_key && stack.last() == Some(&b'{') {
-        return line[j] == b':' || line[j..].starts_with("：".as_bytes());
+        return line[j] == b':' || line[j] == b'=' || line[j..].starts_with("：".as_bytes());
     }
     if stack.is_empty() {
         return false;
@@ -850,6 +857,7 @@ struct PlainRepairs {
     trailing_semicolons: u64,
     missing_commas: u64,
     missing_colons: u64,
+    equals_separators: u64,
     unquoted_keys: u64,
     unquoted_values: u64,
     python_literals: u64,
@@ -861,6 +869,7 @@ impl PlainRepairs {
         self.trailing_semicolons
             + self.missing_commas
             + self.missing_colons
+            + self.equals_separators
             + self.unquoted_keys
             + self.unquoted_values
             + self.python_literals
@@ -1232,6 +1241,14 @@ fn parse_json_object(
             out.extend_from_slice(&input[ws_start..*i]);
             out.push(b':');
             *i += 1;
+        } else if input.get(*i) == Some(&b'=') {
+            out.extend_from_slice(&input[ws_start..*i]);
+            out.push(b':');
+            *i += 1;
+            if input.get(*i) == Some(&b'>') {
+                *i += 1;
+            }
+            repairs.equals_separators += 1;
         } else if starts_json_value(input, *i) {
             repairs.missing_colons += 1;
             out.push(b':');
@@ -1995,6 +2012,7 @@ mod tests {
                 trailing_semicolon: 0,
                 missing_comma: 0,
                 missing_colon: 0,
+                equals_separator: 0,
                 python_literal: 3,
                 js_literal: 0,
                 sql_literal: 0,
@@ -2439,6 +2457,44 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+    }
+
+    #[test]
+    fn equals_and_arrow_separators_become_colons() {
+        let input = concat!(
+            "{a=1, b=2}\n",
+            "{\"a\"=>1, \"b\"=>2}\n",
+            "{'a'=>1, 'b'=2}\n",
+            "{\"a\" = \"b\", \"c\" = \"d\"}\n",
+            "[{\"x\"=1}]\n",
+            "{\"s\": \"a=1\", \"t\": \"x=>y\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\":1, \"b\":2}\n",
+                "{\"a\":1, \"b\":2}\n",
+                "{\"a\":1, \"b\":2}\n",
+                "{\"a\" : \"b\", \"c\" : \"d\"}\n",
+                "[{\"x\":1}]\n",
+                "{\"s\": \"a=1\", \"t\": \"x=>y\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 5, 0));
+        assert_eq!(r.fixes.unquoted_key, 2);
+        assert_eq!(r.fixes.single_quote, 2);
+        assert_eq!(r.fixes.missing_colon, 0);
+        assert_eq!(r.fixes.equals_separator, 9);
+        assert!(
+            r.fixes.detail().contains("equals separator 9"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 0));
+        assert_eq!(r2.fixes.equals_separator, 0);
     }
 
     #[test]
@@ -2908,6 +2964,7 @@ mod tests {
                 trailing_semicolon: 0,
                 missing_comma: 0,
                 missing_colon: 0,
+                equals_separator: 0,
                 python_literal: 2,
                 js_literal: 1,
                 sql_literal: 0,

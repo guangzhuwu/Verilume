@@ -471,8 +471,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         trailing comma before a closing bracket, repeated commas outside strings, a run of
         trailing semicolons after the
         line's JSON value, a missing comma between object
-        members or array elements, a missing colon between an object key and
-        its value, and bare word values (identifiers, including letters from other
+        members or array elements, a missing colon or an = or => separator between an object key
+        and its value, and bare word values (identifiers, including letters from other
         scripts, hyphens, dots, @ and +, and unquoted dates, times and UUIDs) inside objects
         and arrays when the rest of the line is
         plain JSON, Python's True, False and None, Python tuple literals (() and
@@ -16118,6 +16118,7 @@ mod tests {
                     "trailing_semicolon": 0,
                     "missing_comma": 0,
                     "missing_colon": 0,
+                    "equals_separator": 0,
                     "python_literal": 1,
                     "js_literal": 0,
                     "sql_literal": 0,
@@ -16451,6 +16452,7 @@ mod tests {
                     "trailing_semicolon": 0,
                     "missing_comma": 0,
                     "missing_colon": 0,
+                    "equals_separator": 0,
                     "python_literal": 0,
                     "js_literal": 0,
                     "sql_literal": 0,

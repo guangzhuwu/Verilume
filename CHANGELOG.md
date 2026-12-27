@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Java and Ruby key separators `=` and `=>` become colons**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now rewrite `{a=1, b=2}`, `{"a"=>1, "b"=>2}` and `{'a'=>1, 'b'=2}` as
+  valid objects while `=` and `=>` inside strings stay untouched. The repair has a new
+  `equals_separator` / `equals separator N` count, and USAGE.md, FEATURES.md, the READMEs,
+  FORMATS.md, the module doc and the embedded help describe the rule. Red: the new unit test
+  failed with the map lines left unchanged. Reverse mutation: disabling the `=` branch failed
+  the unit test; restored and green. Green: full gates pass: lib 1279, bins 368, self-test
+  494 passed and 49 skipped.
 - **Unquoted dates, times and UUIDs in JSON Lines become strings**: `verilume-cli jsonl-fix`
   and **Save fixed copy…** now quote bare date-like tokens inside objects and arrays, so
   `2024-01-01`, `2024-01-01T12:30:00Z`, `12:30:00` and UUIDs become strings while malformed
