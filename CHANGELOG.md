@@ -10,6 +10,25 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Trailing and single-command double dashes stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep trailing and
+  separating `--` in shell commands (`ls --`, `git log --`, `echo --`,
+  `ls -- "file"`, `ls -- /tmp`, `tar -- directory`, `./deploy.sh -- prod`,
+  `/bin/ls -- /tmp`, and `ls --, "ok": true`) as one string value instead
+  of dropping everything from `--` onward. A boundary character such as
+  `}` or `,` right after `--` no longer turns it into a comment, a single
+  known command or command path before `--` stays a command, and `--`
+  does not absorb the following JSON comma. A single plain prose word
+  such as `{"note": hello -- comment}` or `https://example.com -- note`
+  still strips its comment. USAGE.md, FEATURES.md, module doc, embedded
+  help and the format spec fixture describe the rule. Red: the new unit
+  test failed because all eight lines lost `--` and their arguments, and
+  `ls --, "ok": true` lost the member. Reverse mutations: dropping the
+  single-command rule, reverting the boundary characters, or allowing
+  `--` to absorb a comma each failed the new test; all restored and
+  green. Green: full gates pass: lib 1368, bins 368, self-test 494
+  passed and 49 skipped, cargo test --test format_spec 14 passed.
+
 - **Spaced colon phrases stay in shell commands**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep unquoted
   shell commands with a spaced colon phrase (`echo key: value`,

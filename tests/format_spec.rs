@@ -1825,11 +1825,15 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": echo //server/share}\n",
             "{\"cmd\": cp //server/share/file /tmp/}\n",
             "{\"cmd\": //server/share}\n",
+            "{\"cmd\": git log --}\n",
+            "{\"cmd\": ls -- \"file\"}\n",
+            "{\"cmd\": tar -- directory}\n",
+            "{\"cmd\": ls --, \"ok\": true}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 126, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 130, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",

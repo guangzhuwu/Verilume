@@ -43,7 +43,10 @@
 //! `cut -d, -f1 file`, `cut -d: -f1 file`), semicolon chains into test commands
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects (`echo hi > out.txt`, `cat < in.txt`),
-//! `;` / `&&` / `||` command chains, `--` separators,
+//! `;` / `&&` / `||` command chains, `--` separators (trailing `ls --`,
+//! `git log --`, one-command forms such as `ls -- "file"`, `ls -- /tmp`,
+//! `tar -- directory`, `./deploy.sh -- prod`, and `ls --, "ok": true`; a
+//! single plain word such as `hello -- comment` still starts a comment),
 //! compact shell operators without spaces (`a&&b`, `foo||bar`, `echo a&&echo b`,
 //! `true||false`), parenthesized subshell commands (`(cd /tmp && ls)`, including after
 //! `&&`, `||`, `;` and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), C-style
@@ -60,7 +63,7 @@
 //! `git checkout -- file.txt`, `curl -s https://example.com`, `ping -c 1 ::1`,
 //! `ssh ::1`, `echo 2001:db8::1`, `echo foo:bar`, `docker pull nginx:latest`,
 //! `git show HEAD:file.txt`, `cp //server/share/file /tmp/`, `echo key: value`,
-//! `echo note: check logs`, `FOO=bar npm test`), and
+//! `echo note: check logs`, `ls --`, `tar -- directory`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs (including protocol-relative `//cdn.example.com/app.js`), local file
 //! paths (absolute, relative, home `~/`, double-slash `//server/share` and Windows drive
@@ -2786,21 +2789,145 @@ fn shell_tokens_before(line: &[u8], i: usize) -> usize {
     count
 }
 
+const SHELL_COMMANDS: &[&[u8]] = &[
+    b"apt",
+    b"apt-get",
+    b"awk",
+    b"bash",
+    b"brew",
+    b"cargo",
+    b"cat",
+    b"cd",
+    b"chmod",
+    b"chown",
+    b"cmake",
+    b"cp",
+    b"curl",
+    b"cut",
+    b"date",
+    b"dd",
+    b"df",
+    b"diff",
+    b"dig",
+    b"docker",
+    b"du",
+    b"echo",
+    b"env",
+    b"ffmpeg",
+    b"find",
+    b"git",
+    b"grep",
+    b"gzip",
+    b"head",
+    b"helm",
+    b"htop",
+    b"java",
+    b"javac",
+    b"jq",
+    b"kill",
+    b"kubectl",
+    b"less",
+    b"ln",
+    b"ls",
+    b"make",
+    b"man",
+    b"mkdir",
+    b"mount",
+    b"mv",
+    b"nc",
+    b"nmap",
+    b"node",
+    b"npm",
+    b"npx",
+    b"openssl",
+    b"patch",
+    b"perl",
+    b"ping",
+    b"pip",
+    b"pip3",
+    b"pkill",
+    b"ps",
+    b"psql",
+    b"python",
+    b"python3",
+    b"rm",
+    b"rsync",
+    b"scp",
+    b"sed",
+    b"sha256sum",
+    b"sh",
+    b"sleep",
+    b"sort",
+    b"ssh",
+    b"stat",
+    b"sudo",
+    b"systemctl",
+    b"tail",
+    b"tar",
+    b"tee",
+    b"terraform",
+    b"timeout",
+    b"tmux",
+    b"touch",
+    b"tr",
+    b"tree",
+    b"uname",
+    b"unzip",
+    b"vim",
+    b"watch",
+    b"wc",
+    b"wget",
+    b"which",
+    b"xargs",
+    b"xz",
+    b"yq",
+    b"zip",
+    b"zsh",
+];
+
+fn shell_single_command(line: &[u8], i: usize) -> bool {
+    let mut k = i;
+    while k > 0 && matches!(line[k - 1], b' ' | b'\t') {
+        k -= 1;
+    }
+    let mut start = k;
+    while start > 0 && is_shell_word_char(line[start - 1]) {
+        start -= 1;
+    }
+    let word = &line[start..k];
+    word.starts_with(b"./")
+        || word.starts_with(b"../")
+        || word.starts_with(b"~/")
+        || word.starts_with(b"/bin/")
+        || word.starts_with(b"/sbin/")
+        || word.starts_with(b"/usr/bin/")
+        || word.starts_with(b"/usr/local/bin/")
+        || word.starts_with(b"/usr/sbin/")
+        || SHELL_COMMANDS.contains(&word)
+}
+
 fn shell_dash_option(line: &[u8], i: usize) -> bool {
     let after = i + 2;
     let attached = line
         .get(after)
         .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_');
-    let standalone = after >= line.len() || matches!(line[after], b' ' | b'\t' | b'\r' | b'\n');
+    let boundary = after >= line.len()
+        || matches!(
+            line[after],
+            b' ' | b'\t' | b'\r' | b'\n' | b',' | b'}' | b']' | b')' | b';'
+        );
     let mut next = after;
     while line.get(next).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
         next += 1;
     }
     let before_flag = next > after && line.get(next) == Some(&b'-');
-    if !(attached || before_flag || standalone) || !shell_context_before(line, i) {
+    if !(attached || before_flag || boundary) || !shell_context_before(line, i) {
         return false;
     }
-    attached || before_flag || shell_tokens_before(line, i) >= 2
+    if attached || before_flag {
+        return true;
+    }
+    shell_tokens_before(line, i) >= 2 || shell_single_command(line, i)
 }
 
 fn shell_word_start(input: &[u8], start: usize) -> bool {
@@ -3047,6 +3174,7 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
             let assignment_comma = input.get(k.wrapping_sub(1)) == Some(&b'=')
                 && shell_assignment_word(&input[start..k]);
             let option_comma = input.get(start) == Some(&b'-')
+                && input.get(start..k) != Some(&b"--"[..])
                 && input.get(k + 1).is_none_or(|&c| {
                     matches!(
                         c,
@@ -5877,6 +6005,41 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (11, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn trailing_double_dash_in_shell_commands_stays_whole() {
+        let input = concat!(
+            "{\"cmd\": ls --}\n",
+            "{\"cmd\": git log --}\n",
+            "{\"cmd\": echo --}\n",
+            "{\"cmd\": ls -- \"file\"}\n",
+            "{\"cmd\": ls -- /tmp}\n",
+            "{\"cmd\": tar -- directory}\n",
+            "{\"cmd\": ls --, \"ok\": true}\n",
+            "{\"cmd\": ./deploy.sh -- prod}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"ls --\"}\n",
+                "{\"cmd\": \"git log --\"}\n",
+                "{\"cmd\": \"echo --\"}\n",
+                "{\"cmd\": \"ls -- \\\"file\\\"\"}\n",
+                "{\"cmd\": \"ls -- /tmp\"}\n",
+                "{\"cmd\": \"tar -- directory\"}\n",
+                "{\"cmd\": \"ls --\", \"ok\": true}\n",
+                "{\"cmd\": \"./deploy.sh -- prod\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        assert_eq!(r.fixes.comment, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

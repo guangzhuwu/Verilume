@@ -1121,7 +1121,10 @@ keyboard shortcuts.
   `awk -F, -v OFS=: '{print $1}'`, IPv6 addresses such as `ping -c 1 ::1` and
   `echo 2001:db8::1`, colon-bearing shell words such as `echo foo:bar`,
   `docker pull nginx:latest`, `git show HEAD:file.txt` and
-  `cp //server/share/file /tmp/`, spaced colon phrases such as
+  `cp //server/share/file /tmp/`, trailing and separating `--` in commands
+  (`ls --`, `git log --`, `ls -- "file"`, `ls -- /tmp`, `tar -- directory`,
+  `./deploy.sh -- prod`, `ls --, "ok": true`; a single plain word such as
+  `hello -- comment` still sheds its comment), spaced colon phrases such as
   `echo key: value` and `echo note: check logs` (an unquoted word followed
   by a colon, space and word stays in the command, while a quoted key or a
   `true` value after the colon still starts a member), letter-prefixed options such as
