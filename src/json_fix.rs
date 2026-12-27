@@ -20,7 +20,9 @@
 //! and `10% per year`, `host:port`
 //! endpoints such as `localhost:8080` and `api.example.com:443`, scheme-less endpoints
 //! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, durations
-//! (`12ms`, `1.5s`, `350µs`), spaced durations (`5 minutes`, `2 days ago`), byte sizes
+//! (`12ms`, `1.5s`, `350µs`), spaced durations (`5 minutes`, `2 days ago`), numeric-led prose
+//! phrases (`10 out of 10`, `2 slices of bread`, `3 retries remaining`, `1 in 10`, `3 times
+//! faster`, `5 more items`), byte sizes
 //! (`10KB`, `1.5MB`, `2GiB`), spaced units (`30 °C`, `60 mph`, `10 KB`, `50 Mbps`),
 //! measurement units
 //! such as degrees (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`), mass and length (`10kg`, `5cm`,
@@ -1510,6 +1512,167 @@ fn spaced_unit_value_end(input: &[u8], start: usize) -> Option<usize> {
         return None;
     }
     Some(unit_end)
+}
+
+fn numeric_phrase_word(token: &[u8]) -> bool {
+    const WORDS: &[&[u8]] = &[
+        b"of",
+        b"out",
+        b"in",
+        b"to",
+        b"per",
+        b"at",
+        b"by",
+        b"on",
+        b"for",
+        b"from",
+        b"with",
+        b"without",
+        b"plus",
+        b"minus",
+        b"times",
+        b"over",
+        b"under",
+        b"above",
+        b"below",
+        b"more",
+        b"less",
+        b"fewer",
+        b"left",
+        b"remaining",
+        b"remains",
+        b"remain",
+        b"ago",
+        b"later",
+        b"before",
+        b"after",
+        b"faster",
+        b"slower",
+        b"earlier",
+        b"longer",
+        b"shorter",
+        b"and",
+        b"or",
+        b"each",
+        b"every",
+        b"items",
+        b"item",
+        b"slices",
+        b"slice",
+        b"retries",
+        b"retry",
+        b"attempts",
+        b"attempt",
+        b"steps",
+        b"step",
+        b"users",
+        b"user",
+        b"days",
+        b"day",
+        b"hours",
+        b"hour",
+        b"minutes",
+        b"minute",
+        b"seconds",
+        b"second",
+        b"weeks",
+        b"week",
+        b"months",
+        b"month",
+        b"years",
+        b"year",
+        b"new",
+        b"old",
+        b"big",
+        b"small",
+        b"large",
+        b"short",
+        b"long",
+        b"high",
+        b"low",
+        b"good",
+        b"bad",
+        b"free",
+        b"total",
+        b"done",
+        b"ready",
+        b"open",
+        b"closed",
+        b"active",
+        b"failed",
+        b"passed",
+        b"running",
+        b"pending",
+        b"online",
+        b"offline",
+    ];
+    WORDS.iter().any(|word| token.eq_ignore_ascii_case(word))
+}
+
+fn numeric_phrase_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut end = number_prefix_end(input, start)?;
+    let mut words = 0usize;
+    loop {
+        let mut k = end;
+        while input.get(k).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
+            k += 1;
+        }
+        if k == end {
+            break;
+        }
+        let Some(&b) = input.get(k) else {
+            break;
+        };
+        if matches!(
+            b,
+            b',' | b';'
+                | b'}'
+                | b']'
+                | b')'
+                | b'\r'
+                | b'\n'
+                | b':'
+                | b'='
+                | b'/'
+                | b'"'
+                | b'\''
+                | b'\\'
+        ) {
+            break;
+        }
+        let token_end = bare_word_end(input, k);
+        if token_end == k {
+            break;
+        }
+        let token = &input[k..token_end];
+        if matches!(token, b"true" | b"false" | b"null") {
+            break;
+        }
+        let all_number = token.iter().any(u8::is_ascii_digit)
+            && token
+                .iter()
+                .all(|&c| c.is_ascii_digit() || matches!(c, b'.' | b'+' | b'-'));
+        let ascii_alpha = token.iter().all(|&c| c.is_ascii_alphabetic());
+        let known_word = ascii_alpha && numeric_phrase_word(token);
+        let wide_word = token.iter().all(|&c| c >= 0x80);
+        let extra_word = ascii_alpha && words > 0 && token.len() > 1;
+        let has_letter = known_word || wide_word || extra_word;
+        if !all_number && !has_letter {
+            break;
+        }
+        let mut after = token_end;
+        while input.get(after).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
+            after += 1;
+        }
+        if matches!(input.get(after), Some(b':' | b'=')) {
+            break;
+        }
+        if known_word || wide_word {
+            words += 1;
+        }
+        end = token_end;
+    }
+    (words > 0 && value_boundary_after(input, end)).then_some(end)
 }
 
 fn duration_phrase_end(input: &[u8], start: usize) -> Option<usize> {
@@ -3031,6 +3194,14 @@ fn parse_json_value(
             return Some(TokenKind::Other);
         }
         if let Some(end) = duration_phrase_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = numeric_phrase_value_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
@@ -4902,6 +5073,65 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (15, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn numeric_led_prose_phrases_become_strings() {
+        let input = concat!(
+            "{\"msg\": 10 out of 10}\n",
+            "{\"msg\": 2 slices of bread}\n",
+            "{\"msg\": 3 retries remaining}\n",
+            "{\"msg\": 1 plus 2}\n",
+            "{\"msg\": 1 in 10}\n",
+            "{\"msg\": 2 of 3}\n",
+            "{\"msg\": 3 times faster}\n",
+            "{\"msg\": 5 more items}\n",
+            "{\"msg\": 10 items left}\n",
+            "{\"msg\": 10 out of 10, \"ok\": true}\n",
+            "[10 out of 10, 2 slices of bread]\n",
+            "{\"msg\": 10 out of 10 b: 2}\n",
+            "{\"a\": 1, \"b\": 2}\n",
+            "[1 2 3]\n",
+            "{\"a\": 1 \"b\": 2}\n",
+            "{\"a\": 1.5 times faster}\n",
+            "{\"a\": -3 retries remaining}\n",
+            "{\"a\": 1 b: 2}\n",
+            "{\"a\": 10% of users}\n",
+            "{\"a\": 10 days ago}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"msg\": \"10 out of 10\"}\n",
+                "{\"msg\": \"2 slices of bread\"}\n",
+                "{\"msg\": \"3 retries remaining\"}\n",
+                "{\"msg\": \"1 plus 2\"}\n",
+                "{\"msg\": \"1 in 10\"}\n",
+                "{\"msg\": \"2 of 3\"}\n",
+                "{\"msg\": \"3 times faster\"}\n",
+                "{\"msg\": \"5 more items\"}\n",
+                "{\"msg\": \"10 items left\"}\n",
+                "{\"msg\": \"10 out of 10\", \"ok\": true}\n",
+                "[\"10 out of 10\", \"2 slices of bread\"]\n",
+                "{\"msg\": \"10 out of 10\", \"b\": 2}\n",
+                "{\"a\": 1, \"b\": 2}\n",
+                "[1, 2, 3]\n",
+                "{\"a\": 1, \"b\": 2}\n",
+                "{\"a\": \"1.5 times faster\"}\n",
+                "{\"a\": \"-3 retries remaining\"}\n",
+                "{\"a\": 1, \"b\": 2}\n",
+                "{\"a\": \"10% of users\"}\n",
+                "{\"a\": \"10 days ago\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (20, 1, 19, 0));
+        assert_eq!(r.fixes.unquoted_value, 17);
+        assert_eq!(r.fixes.missing_comma, 5);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (20, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

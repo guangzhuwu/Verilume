@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Numeric-led prose phrases are quoted whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted prose
+  values that start with a number (`10 out of 10`, `2 slices of bread`,
+  `3 retries remaining`, `1 in 10`, `3 times faster`, `5 more items`) as one
+  string instead of splitting them into bogus JSON members. Numbers whose
+  trailing words look like keys still repair missing commas and keys
+  (`{"a": 1 b 2}`), and unknown unit-like suffixes (`5 minutesx`) stay
+  unrepaired. USAGE.md, FEATURES.md, the module doc, embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed
+  because numeric-led phrases split into keys or stayed unrepaired. Reverse
+  mutation: disabling the numeric phrase guard failed the test; restored and
+  green. Green: full gates pass: lib 1323, bins 368, self-test 494 passed
+  and 49 skipped, cargo test --test format_spec 14 passed.
 - **Semicolon-separated shell commands are quoted whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep semicolons
   inside unquoted shell commands instead of splitting the command into
