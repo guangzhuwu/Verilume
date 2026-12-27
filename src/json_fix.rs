@@ -12,11 +12,13 @@
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 //! (single-quoted shell tokens kept single-quoted, including options after a colon such as
-//! `git log --pretty=format:'%h %s'`, letter-prefixed options such as
+//! `git log --pretty=format:'%h %s'` or with a space `cmd --opt: 'a b'`,
+//! letter-prefixed options such as
 //! `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, escaped apostrophes
 //! such as `echo 'it'\''s'`, ANSI-C quoted words such as `echo $'it\'s'`
 //! (also inside expansions: `echo $(printf $'it\'s')`, `echo ${A:-$'it\'s'}`,
-//! and after a colon: `cmd --opt:$'a b'`), and attached quotes such as
+//! and after a colon: `cmd --opt:$'a b'` or with a space `cmd --opt: $'a b'`),
+//! and attached quotes such as
 //! `echo foo"bar"` and
 //! `echo foo'bar'`), double-quoted shell arguments with
 //! command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
@@ -3234,10 +3236,22 @@ fn shell_key_colon(line: &[u8], j: usize) -> bool {
     {
         return false;
     }
-    if next.is_some_and(|b| b.is_ascii_digit()) && prev.is_some_and(|b| b.is_ascii_alphanumeric()) {
-        return false;
+    let mut word = j;
+    while word > 0 && is_shell_word_char(line[word - 1]) {
+        word -= 1;
     }
-    true
+    if word < j && line[word] == b'-' {
+        let mut after = j + 1;
+        while line.get(after).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
+            after += 1;
+        }
+        if matches!(line.get(after), Some(b'"' | b'\''))
+            || (line.get(after) == Some(&b'$') && line.get(after + 1) == Some(&b'\''))
+        {
+            return false;
+        }
+    }
+    !(next.is_some_and(|b| b.is_ascii_digit()) && prev.is_some_and(|b| b.is_ascii_alphanumeric()))
 }
 
 fn shell_option_comma_before(line: &[u8], comma: usize) -> bool {
@@ -6442,6 +6456,34 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_quoted_options_after_spaced_colon_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": cmd --opt: 'a b'}\n",
+            "{\"cmd\": git log --pretty=format: '%h %s' -1}\n",
+            "{\"cmd\": cmd --opt: $'a b'}\n",
+            "{\"cmd\": echo --sep: 'x y'}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"cmd --opt: 'a b'\"}\n",
+                "{\"cmd\": \"git log --pretty=format: '%h %s' -1\"}\n",
+                "{\"cmd\": \"cmd --opt: $'a b'\"}\n",
+                "{\"cmd\": \"echo --sep: 'x y'\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 0, 4, 0));
+        assert_eq!(r.fixes.unquoted_value, 4);
+        assert_eq!(r.fixes.single_quote, 0);
+        assert_eq!(r.fixes.unescaped_quote, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

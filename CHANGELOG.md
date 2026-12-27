@@ -10,6 +10,22 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Spaced colon options keep quoted arguments whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep quoted
+  arguments after an option's colon and a space (`cmd --opt: 'a b'`,
+  `git log --pretty=format: '%h %s' -1`, `cmd --opt: $'a b'`) whole
+  instead of rewriting their single quotes as double quotes. Only
+  option words keep the colon in the shell command, so dirty JSON keys
+  such as `b: 'two'` still become fields. USAGE.md, FEATURES.md, module
+  doc, embedded help and the format spec fixture describe the rule.
+  Red: the new unit test failed because all four lines rewrote the
+  quotes; a first unrestricted version regressed a dirty-JSON quoting
+  test, so the rule now requires the word before the colon to start
+  with `-`. Reverse mutation: disabling that option check failed the
+  test; restored and green. Green: full gates pass: lib 1361, bins 368,
+  self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
+
 - **ANSI-C options after a colon stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep ANSI-C
   quoted words attached after a colon (`cmd --opt:$'a b'`,
