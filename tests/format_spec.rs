@@ -1693,6 +1693,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &measurements, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 4, "{out}");
+    let currencies = put(
+        d.path(),
+        "currencies.jsonl",
+        "{\"euro\": €20}\n{\"group\": $1,299.99}\n{\"code\": 100USD}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &currencies, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 3, "{out}");
     let statuses = put(
         d.path(),
         "statuses.jsonl",

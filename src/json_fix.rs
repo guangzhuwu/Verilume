@@ -20,7 +20,8 @@
 //! such as degrees (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`), mass and length (`10kg`, `5cm`,
 //! `10km`), speed (`60mph`), power and voltage (`100W`, `5V`), frequency (`60Hz`),
 //! pressure (`101kPa`) and data rates (`50Mbps`), dimensions such as `1920x1080` and
-//! `3840×2160`, and HTTP status
+//! `3840×2160`, currency amounts such as `€20`, `$19.99`, `-$5`, `$1,299.99`, `100USD`,
+//! `USD 100`, `99¢` and `25gbp`, and HTTP status
 //! phrases such as `200 OK` and `404 Not Found`, bracketed IPv6 endpoints such as
 //! `[::1]:8080` (also with a path), query-like values containing `=` such as `a=b&c=d` and
 //! `page=2`, colon messages such as `ERROR: failed` and `note: check logs` (when a colon is
@@ -1154,6 +1155,109 @@ fn dimension_value_end(input: &[u8], start: usize) -> Option<usize> {
     ((1..=5).contains(&height) && value_boundary_after(input, i)).then_some(i)
 }
 
+fn currency_symbol_len(input: &[u8], i: usize) -> Option<usize> {
+    let c = utf8_char(input, i)?;
+    matches!(
+        c,
+        '$' | '€' | '£' | '¥' | '￥' | '＄' | '￡' | '₹' | '₩' | '₽' | '₺' | '₿' | '¢'
+    )
+    .then_some(c.len_utf8())
+}
+
+fn currency_code_len(input: &[u8], i: usize) -> Option<usize> {
+    const CODES: &[&[u8]] = &[
+        b"USD", b"EUR", b"GBP", b"JPY", b"CNY", b"AUD", b"CAD", b"CHF", b"HKD", b"SGD", b"NZD",
+        b"SEK", b"NOK", b"DKK", b"PLN", b"CZK", b"HUF", b"RUB", b"INR", b"BRL", b"MXN", b"KRW",
+        b"TRY", b"ZAR", b"AED", b"SAR", b"THB", b"MYR", b"IDR", b"PHP", b"VND", b"TWD", b"ILS",
+        b"CLP", b"COP", b"ARS", b"BTC", b"ETH",
+    ];
+    CODES
+        .iter()
+        .any(|code| {
+            input
+                .get(i..i + 3)
+                .is_some_and(|s| s.eq_ignore_ascii_case(code))
+        })
+        .then_some(3)
+}
+
+fn currency_amount_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut i = start;
+    if matches!(input.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let int_start = i;
+    while input.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    let has_digits = i > int_start;
+    let mut first_group = true;
+    while input.get(i) == Some(&b',') && has_digits {
+        if first_group && !(1..=3).contains(&(i - int_start)) {
+            break;
+        }
+        let group_start = i + 1;
+        let group_end = group_start + 3;
+        let Some(group) = input.get(group_start..group_end) else {
+            break;
+        };
+        if !group.iter().all(u8::is_ascii_digit)
+            || input.get(group_end).is_some_and(u8::is_ascii_digit)
+        {
+            break;
+        }
+        i = group_end;
+        first_group = false;
+    }
+    let mut has_frac = false;
+    if input.get(i) == Some(&b'.') {
+        let frac_start = i + 1;
+        let mut j = frac_start;
+        while input.get(j).is_some_and(u8::is_ascii_digit) {
+            j += 1;
+        }
+        if j == frac_start {
+            return None;
+        }
+        has_frac = true;
+        i = j;
+    }
+    (has_digits || has_frac).then_some(i)
+}
+
+fn currency_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut i = start;
+    if matches!(input.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let prefix_end = currency_symbol_len(input, i)
+        .map(|len| i + len)
+        .or_else(|| currency_code_len(input, i).map(|len| i + len));
+    if let Some(prefix_end) = prefix_end {
+        let mut amount_start = prefix_end;
+        while input
+            .get(amount_start)
+            .is_some_and(|b| matches!(b, b' ' | b'\t'))
+        {
+            amount_start += 1;
+        }
+        let end = currency_amount_end(input, amount_start)?;
+        return value_boundary_after(input, end).then_some(end);
+    }
+    let amount_end = currency_amount_end(input, start)?;
+    let mut suffix_start = amount_end;
+    while input
+        .get(suffix_start)
+        .is_some_and(|b| matches!(b, b' ' | b'\t'))
+    {
+        suffix_start += 1;
+    }
+    let suffix_len = currency_symbol_len(input, suffix_start)
+        .or_else(|| currency_code_len(input, suffix_start))?;
+    let end = suffix_start + suffix_len;
+    value_boundary_after(input, end).then_some(end)
+}
+
 fn unit_suffix_end(input: &[u8], start: usize) -> Option<usize> {
     let rest = input.get(start..)?;
     if rest.starts_with(b"ns") || rest.starts_with(b"us") || rest.starts_with(b"ms") {
@@ -2267,6 +2371,14 @@ fn parse_json_value(
         if let Some(end) = dimension_value_end(input, *i) {
             out.push(b'"');
             out.extend_from_slice(&input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = currency_value_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
             repairs.unquoted_values += 1;
             *i = end;
@@ -3874,6 +3986,51 @@ mod tests {
         assert_eq!(r.fixes.number_syntax, 3);
         assert!(
             r.fixes.detail().contains("unquoted value 17"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn currency_values_become_strings() {
+        let input = concat!(
+            "{\"euro\": €20, \"pound\": £5, \"yen\": ¥100, \"dollar\": $19.99}\n",
+            "{\"neg\": -$5, \"signed\": $-5, \"spaced\": $ 5, \"cent\": 99¢}\n",
+            "{\"group\": $1,299.99, \"code\": 100USD, \"spaced_code\": 50 EUR}\n",
+            "{\"prefix\": USD 100, \"prefix_tight\": EUR50, \"lower\": 25gbp}\n",
+            "{\"why\": ₹250, \"won\": ₩15000, \"ruble\": ₽100, \"btc\": ₿0.5}\n",
+            "{\"quoted\": \"€20\", \"n\": 20}\n",
+            "{price: €20}\n",
+            "{\"bad\": €, \"bad2\": 100USDX, \"bad3\": -$x, \"plain\": 20}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"euro\": \"€20\", \"pound\": \"£5\", \"yen\": \"¥100\", ",
+                "\"dollar\": \"$19.99\"}\n",
+                "{\"neg\": \"-$5\", \"signed\": \"$-5\", \"spaced\": \"$ 5\", ",
+                "\"cent\": \"99¢\"}\n",
+                "{\"group\": \"$1,299.99\", \"code\": \"100USD\", ",
+                "\"spaced_code\": \"50 EUR\"}\n",
+                "{\"prefix\": \"USD 100\", \"prefix_tight\": \"EUR50\", ",
+                "\"lower\": \"25gbp\"}\n",
+                "{\"why\": \"₹250\", \"won\": \"₩15000\", \"ruble\": \"₽100\", ",
+                "\"btc\": \"₿0.5\"}\n",
+                "{\"quoted\": \"€20\", \"n\": 20}\n",
+                "{\"price\": \"€20\"}\n",
+                "{\"bad\": €, \"bad2\": 100USDX, \"bad3\": -$x, \"plain\": 20}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 1, 6, 1));
+        assert_eq!(r.fixes.unquoted_value, 19);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 19"),
             "{}",
             r.fixes.detail()
         );

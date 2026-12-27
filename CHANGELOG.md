@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Currency amounts are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted currency amounts
+  inside objects and arrays: symbol prefixes and suffixes (`€20`, `£5`, `¥100`, `$19.99`,
+  `₹250`, `₩15000`, `₽100`, `₿0.5`, `99¢`), signs and spacing (`-$5`, `$-5`, `$ 5`),
+  grouped thousands (`$1,299.99`), and ISO code prefixes or suffixes (`100USD`, `50 EUR`,
+  `USD 100`, `EUR50`, `25gbp`). A bare symbol, a trailing letter (`100USDX`) or a bad sign
+  (`-$x`) stays reported, and existing number, unit, dimension and percentage rules keep their
+  shape. Each quoted value is counted once under `unquoted_value`, and USAGE.md, FEATURES.md,
+  the module doc, the embedded help and the format spec fixture describe the rule. Red: the
+  new unit test failed because currency values stayed unquoted. Reverse mutation: disabling
+  the currency guard failed the unit test; restored and green. Green: full gates pass: lib
+  1313, bins 368, self-test 494 passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Measurement units and dimensions are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted measurements
   inside objects and arrays: temperatures (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`,
