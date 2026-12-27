@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Negated shell commands stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote commands
+  that start with `!` (`! grep -q foo file`, `! test -f a`,
+  `! [ -f a ]`, `! [[ $x == a* ]]`, `! git diff --quiet`,
+  `! grep -q 'foo bar' file`) as one string. The shell command scanner
+  reads `!` followed by whitespace as a negation prefix and scans the
+  command after it, keeping quoted arguments and test brackets intact.
+  USAGE.md, FEATURES.md, module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because all
+  lines stayed unquoted. Reverse mutation: disabling the negation branch
+  failed the test; restored and green. Green: full gates pass: lib 1345,
+  bins 368, self-test 494 passed and 49 skipped, cargo test --test
+  format_spec 14 passed.
 - **Shell arithmetic commands stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell
   arithmetic commands whole (`((i++))`, `((--count))`,

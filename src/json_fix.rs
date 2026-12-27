@@ -16,7 +16,8 @@
 //! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
 //! (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
 //! `[ -f a ] && echo yes`, `[[ $x == a* ]]`,
-//! `[[ $path =~ ^/usr/(bin|sbin) ]]`), shell `case` statements
+//! `[[ $path =~ ^/usr/(bin|sbin) ]]`), negated shell commands (`! grep -q foo file`,
+//! `! [ -f a ]`), shell `case` statements
 //! (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
 //! (`find . -exec rm {} \;`), brace groups and function bodies
 //! (`function foo { echo hi; }`, `foo () { echo hi; }`,
@@ -3248,6 +3249,14 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
 }
 
 fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Option<usize> {
+    if input.get(start) == Some(&b'!')
+        && input
+            .get(start + 1)
+            .is_some_and(|&b| matches!(b, b' ' | b'\t'))
+    {
+        let inner = shell_next_non_ws(input, start + 1)?;
+        return shell_command_end_mode(input, inner, allow_plain);
+    }
     let group = input.get(start) == Some(&b'(');
     let bracket_start = input.get(start) == Some(&b'[');
     let brace_start = input.get(start) == Some(&b'{')
@@ -5714,6 +5723,39 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_negated_commands_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": ! grep -q foo file}\n",
+            "{\"cmd\": ! test -f a}\n",
+            "{\"cmd\": ! [ -f a ]}\n",
+            "{\"cmd\": ! [[ $x == a* ]]}\n",
+            "{\"cmd\": ! git diff --quiet}\n",
+            "{\"cmd\": ! grep -q 'foo bar' file}\n",
+            "{\"cmd\": ! [ -f \"a b\" ]}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"! grep -q foo file\"}\n",
+                "{\"cmd\": \"! test -f a\"}\n",
+                "{\"cmd\": \"! [ -f a ]\"}\n",
+                "{\"cmd\": \"! [[ $x == a* ]]\"}\n",
+                "{\"cmd\": \"! git diff --quiet\"}\n",
+                "{\"cmd\": \"! grep -q 'foo bar' file\"}\n",
+                "{\"cmd\": \"! [ -f \\\"a b\\\" ]\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 0, 7, 0));
+        assert_eq!(r.fixes.unquoted_value, 7);
+        assert_eq!(r.fixes.single_quote, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
