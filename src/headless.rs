@@ -482,7 +482,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         scripts, hyphens, dots, @ and +, and unquoted dates and times (including a date and
         time split by a space and slash-separated dates), UUIDs, URLs and IPv4, MAC
         or IPv6 network addresses) inside objects
-        and arrays when the rest of the line is
+        and arrays, including runs of words separated by spaces or tabs in an object value
+        written as one quoted string with tabs escaped, when the rest of the line is
         plain JSON, Python's True, False and None, Python tuple literals (() and
         (1, 2) as arrays, (1,) as a one-element array, (1) unwrapped),
         JavaScript's undefined (written as null), SQL's uppercase TRUE, FALSE and NULL

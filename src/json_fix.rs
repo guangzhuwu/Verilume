@@ -11,7 +11,8 @@
 //! (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs and IPv4, MAC or IPv6 network addresses) inside
-//! objects and arrays when the rest of the line
+//! objects and arrays, including runs of words separated by spaces or tabs in an object value
+//! written as one quoted string with tabs escaped, when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
 //! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
 //! SQL's uppercase `TRUE` / `FALSE` / `NULL`, Ruby's `nil` (written as `null`) and Ruby
@@ -1492,12 +1493,25 @@ fn starts_with_json_literal(word: &[u8]) -> bool {
     word.starts_with(b"true") || word.starts_with(b"false") || word.starts_with(b"null")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BareWords {
+    None,
+    Separate,
+    Joined,
+}
+
+impl BareWords {
+    fn allowed(self) -> bool {
+        self != Self::None
+    }
+}
+
 fn parse_bare_word(
     input: &[u8],
     i: &mut usize,
     out: &mut Vec<u8>,
     repairs: &mut PlainRepairs,
-    allow_bare: bool,
+    bare: BareWords,
 ) -> Option<TokenKind> {
     let start = *i;
     let word_end = bare_word_end(input, start);
@@ -1507,12 +1521,45 @@ fn parse_bare_word(
         *i = word_end;
         return Some(TokenKind::Primitive);
     }
-    if allow_bare && !starts_with_json_literal(word) {
-        let end = colon_address_end(input, start)
+    if bare.allowed() && !starts_with_json_literal(word) {
+        let mut end = colon_address_end(input, start)
             .filter(|&end| end > word_end)
             .unwrap_or(word_end);
+        if bare == BareWords::Joined {
+            loop {
+                let mut k = end;
+                while input.get(k).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+                    k += 1;
+                }
+                if k == end {
+                    break;
+                }
+                let Some(&next) = input.get(k) else { break };
+                if !(next.is_ascii_alphanumeric()
+                    || matches!(next, b'_' | b'$' | b'@')
+                    || is_unicode_word_start(input, k))
+                {
+                    break;
+                }
+                let token_end = bare_word_end(input, k);
+                if token_end == k
+                    || input.get(token_end).is_some_and(|&b| {
+                        !matches!(b, b' ' | b'\t' | b',' | b'}' | b']' | b')' | b';')
+                    })
+                {
+                    break;
+                }
+                end = token_end;
+            }
+        }
         out.push(b'"');
-        out.extend_from_slice(&input[start..end]);
+        for &b in &input[start..end] {
+            if b == b'\t' {
+                out.extend_from_slice(b"\\t");
+            } else {
+                out.push(b);
+            }
+        }
         out.push(b'"');
         repairs.unquoted_values += 1;
         *i = end;
@@ -1526,7 +1573,7 @@ fn parse_python_parens(
     i: &mut usize,
     out: &mut Vec<u8>,
     repairs: &mut PlainRepairs,
-    allow_bare: bool,
+    bare: BareWords,
 ) -> Option<()> {
     *i += 1;
     let ws_start = *i;
@@ -1541,8 +1588,13 @@ fn parse_python_parens(
     let mut body = leading.to_vec();
     let mut elements = 0u64;
     let mut trailing_comma = false;
+    let element_bare = if bare.allowed() {
+        BareWords::Separate
+    } else {
+        BareWords::None
+    };
     loop {
-        parse_json_value(input, i, &mut body, repairs, allow_bare)?;
+        parse_json_value(input, i, &mut body, repairs, element_bare)?;
         elements += 1;
         let ws_start = *i;
         skip_json_ws(input, i);
@@ -1584,12 +1636,12 @@ fn parse_json_value(
     i: &mut usize,
     out: &mut Vec<u8>,
     repairs: &mut PlainRepairs,
-    allow_bare: bool,
+    bare: BareWords,
 ) -> Option<TokenKind> {
     match input.get(*i)? {
         b'{' => parse_json_object(input, i, out, repairs).map(|()| TokenKind::Other),
         b'[' => parse_json_array(input, i, out, repairs).map(|()| TokenKind::Other),
-        b'(' => parse_python_parens(input, i, out, repairs, allow_bare).map(|()| TokenKind::Other),
+        b'(' => parse_python_parens(input, i, out, repairs, bare).map(|()| TokenKind::Other),
         b'"' => parse_json_string(input, i, out).map(|()| TokenKind::Other),
         b'-' | b'+' | b'.' => {
             parse_json_number(input, i, out, repairs).map(|()| TokenKind::Primitive)
@@ -1624,10 +1676,8 @@ fn parse_json_value(
             *i = end;
             Some(TokenKind::Other)
         }
-        &b if is_ident_start(b) || b == b'@' => parse_bare_word(input, i, out, repairs, allow_bare),
-        _ if is_unicode_word_start(input, *i) => {
-            parse_bare_word(input, i, out, repairs, allow_bare)
-        }
+        &b if is_ident_start(b) || b == b'@' => parse_bare_word(input, i, out, repairs, bare),
+        _ if is_unicode_word_start(input, *i) => parse_bare_word(input, i, out, repairs, bare),
         _ => None,
     }
 }
@@ -1686,7 +1736,7 @@ fn parse_json_object(
         let ws_start = *i;
         skip_json_ws(input, i);
         out.extend_from_slice(&input[ws_start..*i]);
-        parse_json_value(input, i, out, repairs, true)?;
+        parse_json_value(input, i, out, repairs, BareWords::Joined)?;
         let ws_start = *i;
         skip_json_ws(input, i);
         match input.get(*i) {
@@ -1740,7 +1790,7 @@ fn parse_json_array(
     }
     out.extend_from_slice(&input[ws_start..*i]);
     loop {
-        let kind = parse_json_value(input, i, out, repairs, true)?;
+        let kind = parse_json_value(input, i, out, repairs, BareWords::Separate)?;
         let ws_start = *i;
         skip_json_ws(input, i);
         match input.get(*i) {
@@ -1785,7 +1835,7 @@ fn repair_plain_json(input: &[u8], out: &mut Vec<u8>) -> Option<PlainRepairs> {
     let ws_start = i;
     skip_json_ws(input, &mut i);
     out.extend_from_slice(&input[ws_start..i]);
-    parse_json_value(input, &mut i, out, &mut repairs, false)?;
+    parse_json_value(input, &mut i, out, &mut repairs, BareWords::None)?;
     let ws_start = i;
     skip_json_ws(input, &mut i);
     out.extend_from_slice(&input[ws_start..i]);
@@ -2767,24 +2817,65 @@ mod tests {
                 "{\"a\": \"hello\", \"b\": 2}\n",
                 "{\"a\": [\"foo\", \"bar\"]}\n",
                 "{\"a\": \"ok\"}\n",
-                "{\"a\": hello world}\n",
+                "{\"a\": \"hello world\"}\n",
                 "[truefalse]\n",
                 "{\"a\": true, \"b\": null}\n",
             )
         );
-        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 7, 2));
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 8, 1));
         assert_eq!(r.fixes.missing_comma, 2);
         assert_eq!(r.fixes.python_literal, 2);
         assert_eq!(r.fixes.unquoted_key, 2);
         assert!(
-            r.fixes.detail().contains("unquoted value 11"),
+            r.fixes.detail().contains("unquoted value 12"),
             "{}",
             r.fixes.detail()
         );
         let (again, r2) = run(&out);
         assert_eq!(again, out);
-        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 2));
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 1));
         assert_eq!(r2.fixes.missing_comma, 0);
+    }
+
+    #[test]
+    fn unquoted_multiword_values_become_strings() {
+        let input = concat!(
+            "{\"msg\": hello world}\n",
+            "{\"name\": John Doe, \"city\": New York}\n",
+            "{\"words\": hello   world, \"n\": 2}\n",
+            "[hello world, foo-bar]\n",
+            "{text: Hello World, n: 1}\n",
+            "{\"a\": hello/world}\n",
+            "{\"a\": 1 2}\n",
+            "{\"s\": \"hello world\"}\n",
+            "{\"a\": hello world \"b\": 2}\n",
+            "{\"sep\": hello\tworld}\n",
+            "{\"a\": true story}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"msg\": \"hello world\"}\n",
+                "{\"name\": \"John Doe\", \"city\": \"New York\"}\n",
+                "{\"words\": \"hello   world\", \"n\": 2}\n",
+                "[\"hello\", \"world\", \"foo-bar\"]\n",
+                "{\"text\": \"Hello World\", \"n\": 1}\n",
+                "{\"a\": hello/world}\n",
+                "{\"a\": 1 2}\n",
+                "{\"s\": \"hello world\"}\n",
+                "{\"a\": \"hello world\", \"b\": 2}\n",
+                "{\"sep\": \"hello\\tworld\"}\n",
+                "{\"a\": true story}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 7, 3));
+        assert_eq!(r.fixes.unquoted_value, 10);
+        assert_eq!(r.fixes.missing_comma, 2);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 3));
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]

@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted multiword object values are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a run of bare words separated by
+  spaces or tabs in an object value as one JSON string, so `{"msg": hello world}` becomes
+  `{"msg": "hello world"}`, `{"name": John Doe, "city": New York}` quotes both values and
+  interior spacing is kept; tabs inside the run are written as `\t`. Arrays keep their
+  missing-comma repair, so `[foo bar]` still becomes `["foo", "bar"]`, and `hello/world`,
+  `1 2` and `true story` are still reported. The run is counted once under `unquoted_value`,
+  and USAGE.md, FEATURES.md, the module doc, the embedded help and the format spec fixture
+  describe the rule. Red: the new unit test failed because object multiword values stayed
+  unrepaired, and a tab case failed until tabs were escaped. Reverse mutation: rejecting `}` as
+  a token boundary failed the unit test; restored and green. Green: full gates pass: lib 1296,
+  bins 368, self-test 494 passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Long Unicode escapes become characters**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now decode Python and Go `\UXXXXXXXX`
   escapes and Rust and JavaScript `\u{...}` escapes inside strings, writing the character as
