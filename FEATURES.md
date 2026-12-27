@@ -1115,8 +1115,8 @@ keyboard shortcuts.
   between letters, dots, `@` and `+`, and
   unquoted dates and times, including a date and time split by a space and slash-separated
   dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
-  paths, with backslashes escaped), percentages (`50%`, `-3.5%`), `host:port` endpoints such
-  as `localhost:8080` and `api.example.com:443`, scheme-less endpoints with a path such as
+  paths, with backslashes escaped), percentages (`50%`, `50 %`, `-3.5%`, `20% off` and
+  `10% per year`), `host:port` endpoints such as
   `api.example.com/v1/users` and `localhost:8080/health`, durations (`12ms`, `1.5s`,
   `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`, `512B`), measurement units such as
   temperatures (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`, `98.6℉`), mass and length (`10kg`,

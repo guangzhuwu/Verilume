@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Percentages with spacing and trailing words are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted
+  percentage values with spaces before the sign (`50 %`, `-3.5 %`) and trailing
+  words (`50% off`, `20% discount`, `10% per year`) as one string, preserving the
+  original spacing. A word followed by `:` or `=` is not consumed, so a missing
+  comma before a bare key is still inserted (`{"missing": 50% b: 2}` becomes
+  `{"missing": "50%", "b": 2}`), and attached words (`50%bad`) stay reported.
+  USAGE.md, FEATURES.md, the module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because spaced and
+  phrase percentages stayed unquoted and `10% per year` was split into members.
+  Reverse mutation: stopping trailing-word consumption failed the test;
+  restored and green. Green: full gates pass: lib 1316, bins 368, self-test 494
+  passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Full User-Agent strings are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted `Mozilla/5.0 (...)`
   user-agent values with balanced parentheses, keeping semicolons and commas inside

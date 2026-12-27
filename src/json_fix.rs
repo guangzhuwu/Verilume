@@ -13,7 +13,8 @@
 //! dots, `@` and `+`, and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
-//! paths, with backslashes escaped), percentages such as `50%` and `-3.5%`, `host:port`
+//! paths, with backslashes escaped), percentages such as `50%`, `50 %`, `-3.5%`, `20% off`
+//! and `10% per year`, `host:port`
 //! endpoints such as `localhost:8080` and `api.example.com:443`, scheme-less endpoints
 //! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, durations
 //! (`12ms`, `1.5s`, `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`), measurement units
@@ -1084,12 +1085,39 @@ fn number_prefix_end(input: &[u8], start: usize) -> Option<usize> {
 }
 
 fn percent_value_end(input: &[u8], start: usize) -> Option<usize> {
-    let mut i = number_prefix_end(input, start)?;
-    if input.get(i) != Some(&b'%') {
+    let skip_spaces = |mut i: usize| {
+        while input.get(i).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+            i += 1;
+        }
+        i
+    };
+    let number_end = number_prefix_end(input, start)?;
+    let pct = skip_spaces(number_end);
+    if input.get(pct) != Some(&b'%') {
         return None;
     }
-    i += 1;
-    value_boundary_after(input, i).then_some(i)
+    let mut end = pct + 1;
+    let mut i = end;
+    loop {
+        let word = skip_spaces(i);
+        if word == i {
+            break;
+        }
+        let mut word_end = word;
+        while input.get(word_end).is_some_and(|b| b.is_ascii_alphabetic()) {
+            word_end += 1;
+        }
+        if word_end == word {
+            break;
+        }
+        let after = skip_spaces(word_end);
+        if matches!(input.get(after), Some(b':' | b'=')) {
+            break;
+        }
+        end = word_end;
+        i = word_end;
+    }
+    value_boundary_after(input, end).then_some(end)
 }
 
 fn degree_unit_end(input: &[u8], start: usize) -> Option<usize> {
@@ -4548,6 +4576,49 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn percent_phrases_and_spaced_signs_become_strings() {
+        let input = concat!(
+            "{\"discount\": 50% off}\n",
+            "{\"sale\": 20% discount, \"q\": 1}\n",
+            "{\"space\": 50 %, \"change\": -3.5 %}\n",
+            "{\"phrase\": 10% per year}\n",
+            "[15% off, +2 %]\n",
+            "{rate: 25% off}\n",
+            "{\"missing\": 50% b: 2}\n",
+            "{\"quoted\": \"50% off\", \"n\": 50}\n",
+            "{\"word\": 50%bad}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"discount\": \"50% off\"}\n",
+                "{\"sale\": \"20% discount\", \"q\": 1}\n",
+                "{\"space\": \"50 %\", \"change\": \"-3.5 %\"}\n",
+                "{\"phrase\": \"10% per year\"}\n",
+                "[\"15% off\", \"+2 %\"]\n",
+                "{\"rate\": \"25% off\"}\n",
+                "{\"missing\": \"50%\", \"b\": 2}\n",
+                "{\"quoted\": \"50% off\", \"n\": 50}\n",
+                "{\"word\": 50%bad}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (9, 1, 7, 1));
+        assert_eq!(r.fixes.unquoted_value, 9);
+        assert_eq!(r.fixes.unquoted_key, 2);
+        assert_eq!(r.fixes.missing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 9"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 1));
         assert_eq!(r2.fixes.total(), 0);
     }
 
