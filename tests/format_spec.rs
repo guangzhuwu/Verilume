@@ -1761,11 +1761,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": . env.sh}\n",
             "{\"cmd\": while :; do sleep 1; done}\n",
             "{\"cmd\": : > out.txt}\n",
+            "{\"cmd\": cd \"$(dirname \"$0\")\"}\n",
+            "{\"cmd\": cd \"$(dirname \"$0\")\" && pwd}\n",
+            "{\"cmd\": echo \"$(date \"+%Y-%m-%d\")\"}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 65, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 68, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",

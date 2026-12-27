@@ -12,7 +12,9 @@
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 //! (single-quoted shell tokens kept single-quoted, including options after a colon such as
-//! `git log --pretty=format:'%h %s'`), shell globs (`ls *.log`,
+//! `git log --pretty=format:'%h %s'`), double-quoted shell arguments with
+//! command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
+//! `echo "${HOME:-"fallback"}"`), shell globs (`ls *.log`,
 //! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
 //! (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
 //! `[ -f a ] && echo yes`, `[[ $x == a* ]]`,
@@ -2769,6 +2771,9 @@ fn shell_double_quote_end(input: &[u8], open: usize) -> Option<usize> {
     while k < input.len() {
         match input[k] {
             b'\\' => k += 2,
+            b'$' if input.get(k + 1) == Some(&b'(') => k = shell_paren_end(input, k + 1)?,
+            b'$' if input.get(k + 1) == Some(&b'{') => k = shell_brace_end(input, k + 1)?,
+            b'`' => k = shell_backtick_end(input, k)?,
             b'"' => return Some(k + 1),
             _ => k += 1,
         }
@@ -5843,6 +5848,48 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_double_quotes_with_command_substitutions_stay_whole() {
+        let input = concat!(
+            r#"{"cmd": cd "$(dirname "$0")"}"#,
+            "\n",
+            r#"{"cmd": cd "$(dirname "$0")" && pwd}"#,
+            "\n",
+            r#"{"cmd": echo "$(date "+%Y-%m-%d")"}"#,
+            "\n",
+            r#"{"cmd": echo "$(printf "%s" x)"}"#,
+            "\n",
+            r#"{"cmd": echo "${HOME:-/tmp}"}"#,
+            "\n",
+            r#"{"cmd": echo "${HOME:-"fallback"}"}"#,
+            "\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                r#"{"cmd": "cd \"$(dirname \"$0\")\""}"#,
+                "\n",
+                r#"{"cmd": "cd \"$(dirname \"$0\")\" && pwd"}"#,
+                "\n",
+                r#"{"cmd": "echo \"$(date \"+%Y-%m-%d\")\""}"#,
+                "\n",
+                r#"{"cmd": "echo \"$(printf \"%s\" x)\""}"#,
+                "\n",
+                r#"{"cmd": "echo \"${HOME:-/tmp}\""}"#,
+                "\n",
+                r#"{"cmd": "echo \"${HOME:-\"fallback\"}\""}"#,
+                "\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 0, 6, 0));
+        assert_eq!(r.fixes.unquoted_value, 6);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

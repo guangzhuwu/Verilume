@@ -1114,7 +1114,9 @@ keyboard shortcuts.
   and bare identifier values (including letters from other scripts, hyphens, apostrophes
   between letters, dots, `@` and `+`, unquoted shell commands with flags, paths, quoted
   arguments (single-quoted shell tokens kept single-quoted, including options after a colon
-  such as `git log --pretty=format:'%h %s'`), shell globs (`ls *.log`,
+  such as `git log --pretty=format:'%h %s'`), double-quoted shell arguments with
+  command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
+  `echo "${HOME:-"fallback"}"`), shell globs (`ls *.log`,
   `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
   (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
   `[ -f a ] && echo yes`, `[[ $x == a* ]]`,

@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell double quotes with nested substitutions stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep double-quoted
+  shell arguments containing nested quotes inside command substitutions
+  or parameter expansions (`cd "$(dirname "$0")"`,
+  `cd "$(dirname "$0")" && pwd`, `echo "$(date "+%Y-%m-%d")"`,
+  `echo "$(printf "%s" x)"`, `echo "${HOME:-"fallback"}"`) as one
+  string. The double-quote scanner now steps over `$(...)`, `${...}`
+  and backtick substitutions instead of closing at their inner quotes.
+  USAGE.md, FEATURES.md, module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because those
+  lines stayed unquoted or split at the inner quote. Reverse mutation:
+  restoring the old double-quote scanner failed the test; restored and
+  green. Green: full gates pass: lib 1351, bins 368, self-test 494 passed
+  and 49 skipped, cargo test --test format_spec 14 passed.
 - **Shell dot and colon builtins stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell dot
   sourcing and colon builtins whole (`. env.sh`, `. .env`,
