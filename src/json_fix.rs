@@ -17,8 +17,9 @@
 //! without underscores), single-quoted, Python string prefixes (`b`, `u`, `f`, `r`, `rb`/`br`
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
 //! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
-//! full-width commas, colons, semicolons, braces, brackets and parentheses outside strings
-//! (`，`, `：`, `；`, `｛`, `｝`, `［`, `］`, `（`, `）` written as ASCII), full-width digits,
+//! full-width commas, colons, semicolons, braces, brackets, parentheses and quotation marks
+//! outside strings (`，`, `：`, `；`, `｛`, `｝`, `［`, `］`, `（`, `）`, `＂`, `＇` written as
+//! ASCII; the quotation marks delimit JSON strings), full-width digits,
 //! plus, minus and decimal point (`０`–`９`, `＋`, `－`, `．` written as ASCII), horizontal
 //! Unicode spaces (`U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+202F`, `U+205F`, `U+3000`
 //! written as ASCII spaces),
@@ -1317,28 +1318,29 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
     while i < n {
         let b = line[i];
         if let Some(q) = quote {
-            if smart == 1 && line[i..].starts_with("”".as_bytes()) {
-                out.push(b'"');
-                quote = None;
-                smart = 0;
-                expect_key = false;
-                i += 3;
-                continue;
+            let smart_close: Option<&[u8]> = match smart {
+                1 => Some("”".as_bytes()),
+                2 => Some("’".as_bytes()),
+                3 => Some("＂".as_bytes()),
+                4 => Some("＇".as_bytes()),
+                _ => None,
+            };
+            if let Some(end) = smart_close {
+                if line[i..].starts_with(end) {
+                    out.push(b'"');
+                    quote = None;
+                    smart = 0;
+                    expect_key = false;
+                    i += end.len();
+                    continue;
+                }
             }
-            if smart == 2 && line[i..].starts_with("’".as_bytes()) {
-                out.push(b'"');
-                quote = None;
-                smart = 0;
-                expect_key = false;
-                i += 3;
-                continue;
-            }
-            if smart == 1 && b == b'"' {
+            if (smart == 1 || smart == 3) && b == b'"' {
                 out.extend_from_slice(b"\\\"");
                 i += 1;
                 continue;
             }
-            if smart == 2 && b == b'\'' {
+            if (smart == 2 || smart == 4) && b == b'\'' {
                 out.push(b'\'');
                 i += 1;
                 continue;
@@ -1756,6 +1758,20 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 quote = Some(b'\'');
                 smart = 2;
                 counts.smart_quote += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with("＂".as_bytes()) => {
+                out.push(b'"');
+                quote = Some(b'"');
+                smart = 3;
+                counts.full_width += 1;
+                i += 3;
+            }
+            _ if line[i..].starts_with("＇".as_bytes()) => {
+                out.push(b'"');
+                quote = Some(b'\'');
+                smart = 4;
+                counts.full_width += 1;
                 i += 3;
             }
             _ => {
@@ -2842,6 +2858,42 @@ mod tests {
         // An unmatched smart quote is not guessed at: the line stays as it was.
         let (out, r) = run("{“bad”: “unterminated}\n".as_bytes());
         assert_eq!(out, "{“bad”: “unterminated}\n".as_bytes());
+        assert_eq!((r.lines, r.repaired, r.unrepaired), (1, 0, 1));
+    }
+
+    #[test]
+    fn full_width_quotes_become_json_string_delimiters() {
+        let input = concat!(
+            "{＂name＂: ＂Alice＂, ＂n＂: 1}\n",
+            "{＇a＇: ＇b＇}\n",
+            "{＂k＂: 1,}\n",
+            "{\"text\": \"他说＂你好＂\"}\n",
+            "{\"text\": \"他说＂你好＂\",}\n",
+            "{＂quote＂: ＂she said \"hi\"＂}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            concat!(
+                "{\"name\": \"Alice\", \"n\": 1}\n",
+                "{\"a\": \"b\"}\n",
+                "{\"k\": 1}\n",
+                "{\"text\": \"他说＂你好＂\"}\n",
+                "{\"text\": \"他说＂你好＂\"}\n",
+                "{\"quote\": \"she said \\\"hi\\\"\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 5, 0));
+        assert_eq!(r.fixes.trailing_comma, 2);
+        assert_eq!(r.fixes.full_width, 8);
+        assert!(
+            r.fixes.detail().contains("full-width punctuation 8"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert!(r.problems.is_empty());
+        let (out, r) = run("{＂bad＂: ＂unterminated}\n".as_bytes());
+        assert_eq!(out, "{＂bad＂: ＂unterminated}\n".as_bytes());
         assert_eq!((r.lines, r.repaired, r.unrepaired), (1, 0, 1));
     }
 

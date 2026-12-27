@@ -188,8 +188,9 @@ JSON `true`, `false` and `null`), `NaN` (also `+NaN` and `-NaN`), `Infinity`, `-
 (`b`, `u`, `f`, `r`, `rb`/`br` and `fr`/`rf`, with raw strings keeping backslashes literal),
 backtick-quoted template strings (written as JSON strings, `${...}` kept as text), smart-quoted
 strings (`“…”` and `‘…’`, written with ASCII double quotes), full-width commas, colons,
-semicolons, braces, brackets and parentheses outside strings (`，`, `：`, `；`, `｛`, `｝`,
-`［`, `］`, `（`, `）`, written as ASCII `,`, `:`, `;`, `{`, `}`, `[`, `]`, `(`, `)`),
+semicolons, braces, brackets, parentheses and quotation marks outside strings (`，`, `：`,
+`；`, `｛`, `｝`, `［`, `］`, `（`, `）`, `＂`, `＇`, written as ASCII `,`, `:`, `;`, `{`, `}`,
+`[`, `]`, `(`, `)`, or as JSON string delimiters for `＂…＂` and `＇…＇`),
 full-width digits, plus, minus and decimal point (`０`–`９`, `＋`, `－`, `．`, written as
 ASCII), horizontal Unicode spaces (`U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+202F`,
 `U+205F` and `U+3000`, written as ASCII spaces), unescaped

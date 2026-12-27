@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Full-width quotation marks in JSON Lines become string delimiters**: `verilume-cli
+  jsonl-fix` and **Save fixed copy…** now treat `＂` and `＇` outside strings like the curly
+  quotes, so `{＂name＂: ＂Alice＂, ＂n＂: 1}` and `{＇a＇: ＇b＇}` become valid JSON while
+  full-width quotes inside strings are untouched. The repair is counted under `full_width`,
+  and USAGE.md, FEATURES.md, the READMEs, the module doc and the embedded help describe the
+  rule. Red: the new unit test failed with full-width quote lines left unchanged. Reverse
+  mutation: disabling the `＂` closer failed the unit test; restored and green. Green:
+  full gates pass: lib 1276, bins 368, self-test 494 passed and 49 skipped.
 - **Full-width digits and number signs in JSON Lines become ASCII**: `verilume-cli
   jsonl-fix` and **Save fixed copy…** now rewrite full-width digits `０`–`９`, plus `＋`,
   minus `－` and decimal point `．` outside strings as ASCII, so `{"a": １２３, "b": ４．５}`
