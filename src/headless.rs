@@ -468,7 +468,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
           [--quarantine-dir DIR]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         comments (//, #, -- and full-width ＃ to the end of the line and /* ... */ on the
-        same line), a
+        same line, unless attached to a word value), a
         trailing comma before a closing bracket or after the line's JSON value, repeated commas
         outside strings, a run of
         trailing semicolons after the
@@ -489,8 +489,10 @@ COMMAND --help (or -h) prints only that command's part of this help;
         byte sizes (10KB, 1.5MB, 2GiB, 512B) and HTTP status phrases such as 200 OK and
         404 Not Found, bracketed IPv6 endpoints such as [::1], [::1]:8080 and
         [::1]:8080/health, query-like values containing = such as a=b&c=d and page=2,
-        colon messages such as ERROR: failed and note: check logs, words ending in ! or ?
-        such as done! and retry?, and IPv4, MAC or IPv6 network addresses) inside objects
+        colon messages such as ERROR: failed and note: check logs, marker-bearing values
+        such as C#, F#, foo#bar and foo//bar (#, ＃ or // attached to a word stays in it; an
+        attached /* leaves the line unreported), words ending in ! or ? such as done! and
+        retry?, and IPv4, MAC or IPv6 network addresses) inside objects
         and arrays, including runs of words separated by spaces or tabs in an object value
         written as one quoted string with tabs escaped, when the rest of the line is
         plain JSON, Python's True, False and None, Python tuple literals (() and
@@ -526,8 +528,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         \\xHH escapes, Python \\UXXXXXXXX and Rust/JavaScript \\u{...} escapes, unknown or
         incomplete escapes that keep their backslash as a literal, and a byte order mark at the
         start of a line or after leading spaces
-        or tabs. Comments inside
-        strings are untouched, a line holding only a comment is removed with its
+        or tabs. Comments inside strings are untouched, a comment marker attached to a word
+        stays with it rather than starting a comment, a line holding only a comment is removed
+        with its
         line break, and an unescaped double quote is escaped when the text after
         it cannot end the string; a line that is already valid, and a blank
         line, is copied byte for byte; a line that

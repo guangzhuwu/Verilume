@@ -1121,8 +1121,10 @@ keyboard shortcuts.
   `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`, `512B`) and HTTP status phrases such as
   `200 OK` and `404 Not Found`, bracketed IPv6 endpoints such as `[::1]`, `[::1]:8080`
   and `[::1]:8080/health`, query-like values containing `=` such as `a=b&c=d` and `page=2`,
-  colon messages such as `ERROR: failed` and `note: check logs`, words ending in `!` or `?`
-  such as `done!` and `retry?`, and IPv4, MAC or IPv6 network addresses)
+  colon messages such as `ERROR: failed` and `note: check logs`, marker-bearing values such
+  as `C#`, `F#`, `foo#bar` and `foo//bar` (a `#`, `＃` or `//` attached to a word stays in
+  it; an attached `/*` leaves the line unreported), words ending in `!` or `?` such as
+  `done!` and `retry?`, and IPv4, MAC or IPv6 network addresses)
   inside objects or arrays, including runs of words separated by spaces or tabs in an object
   value written as one quoted string with tabs escaped
   when the rest of the line is

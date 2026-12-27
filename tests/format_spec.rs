@@ -1725,6 +1725,15 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &colons, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
+    let markers = put(
+        d.path(),
+        "markers.jsonl",
+        "{\"lang\": C#}\n{\"path\": foo//bar}\n{\"note\": 1}#keep\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &markers, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["comment"], 1, "{out}");
     let datetime = put(
         d.path(),
         "datetime.jsonl",

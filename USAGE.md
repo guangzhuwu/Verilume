@@ -189,8 +189,10 @@ backslashes escaped), percentages (`50%`, `-3.5%`), `host:port` endpoints such a
 byte sizes (`10KB`, `1.5MB`, `2GiB`, `512B`) and HTTP status phrases such as `200 OK` and
 `404 Not Found`, bracketed IPv6 endpoints such as `[::1]`, `[::1]:8080` and
 `[::1]:8080/health`, query-like values containing `=` such as `a=b&c=d` and `page=2`, colon
-messages such as `ERROR: failed` and `note: check logs`, words ending in `!` or `?` such as
-`done!` and `retry?`, and IPv4, MAC or IPv6 network addresses) inside objects and arrays,
+messages such as `ERROR: failed` and `note: check logs`, marker-bearing values such as `C#`,
+`F#`, `foo#bar` and `foo//bar` (a `#`, `＃` or `//` attached to a word stays in it; an
+attached `/*` leaves the line unreported), words ending in `!` or `?` such as `done!` and
+`retry?`, and IPv4, MAC or IPv6 network addresses) inside objects and arrays,
 including runs of words separated by spaces or tabs in an object value
 written as one quoted string with tabs escaped
 (both
@@ -226,7 +228,9 @@ separated by spaces or tabs before a colon, raw control
 characters inside strings, `\'`, `\xHH`, Python `\UXXXXXXXX` and Rust/JavaScript `\u{...}`
 escapes, and unknown or incomplete escapes (`\q`, a short `\u`, a malformed `\xHH`, an
 out-of-range `\U` or `\u{...}`), which keep their backslash as a literal, and a byte order mark
-at the start of a line or after leading spaces or tabs. Comments inside strings are untouched, a
+at the start of a line or after leading spaces or tabs. Comments inside strings are untouched,
+a comment marker attached to a word (`C#`, `foo#bar`, `foo//bar`, `foo/*x*/bar`) is kept with
+it rather than starting a comment, a
 block comment without its
 closing `*/` is not
 stripped, and a line that held only a comment is removed while its line break goes with it. An

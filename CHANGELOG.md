@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Comment markers attached to unquoted values stay**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep `#`, `＃`, `//` and `/*`
+  markers attached to an unquoted word instead of cutting the line at them: `C#`, `F#`,
+  `foo#bar`, `foo//bar` and `C#/dotnet` are quoted whole, and an attached `/*` such as
+  `foo/*x*/bar` leaves the line reported instead of turning it into `foobar`. Markers
+  after whitespace or a closing delimiter still start comments (`# banner`, `# trailing
+  note`, `{"a": 1}#tight`), strings are untouched, and URL and comment rules keep their
+  shape. Each quoted value is counted once under `unquoted_value`, and USAGE.md, FEATURES.md,
+  the module doc, the embedded help and the format spec fixture describe the rule. Red:
+  the new unit test failed because `C#` became `"C"`, `foo//bar` became `"foo"` and
+  `foo/*x*/bar` became `"foobar"`. Reverse mutation: returning no attached-marker value
+  failed the unit test; restored and green. Green: full gates pass: lib 1309, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Colon messages are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted colon messages inside
   objects and arrays, such as `ERROR: failed`, `WARN: retry later` and label-like text

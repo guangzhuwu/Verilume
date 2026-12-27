@@ -1,5 +1,5 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//`, `#`, `--` and
-//! full-width `＃` to the end of the line and `/* ... */`),
+//! full-width `＃` to the end of the line and `/* ... */`, unless attached to a word value),
 //! trailing commas before a closing bracket or after a line's JSON value, repeated commas outside
 //! strings, runs of trailing semicolons after a line's
 //! JSON value, semicolons inside objects and arrays written as commas or dropped before a
@@ -19,7 +19,9 @@
 //! phrases such as `200 OK` and `404 Not Found`, bracketed IPv6 endpoints such as
 //! `[::1]:8080` (also with a path), query-like values containing `=` such as `a=b&c=d` and
 //! `page=2`, colon messages such as `ERROR: failed` and `note: check logs` (when a colon is
-//! followed by a space and a word), words ending in `!` or `?` (`done!`, `retry?`), and
+//! followed by a space and a word), marker-bearing values such as `C#`, `F#`, `foo#bar` and
+//! `foo//bar` (a `#`, `＃` or `//` attached to a word stays in the value; an attached `/*`
+//! leaves the line unreported), words ending in `!` or `?` (`done!`, `retry?`), and
 //! IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
@@ -1258,6 +1260,22 @@ fn equals_value_end(input: &[u8], start: usize) -> Option<usize> {
     (seen_equals && value_boundary_after(input, end)).then_some(end)
 }
 
+fn attached_marker_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let first = input.get(start).copied()?;
+    if !(is_ident_start(first) || first == b'@' || is_unicode_word_start(input, start)) {
+        return None;
+    }
+    let mut end = start;
+    while let Some(len) = path_char_len(input, end) {
+        end += len;
+    }
+    let token = &input[start..end];
+    let marked = token.contains(&b'#')
+        || (token.windows(2).any(|w| w == b"//") && !token.ends_with(b"//"))
+        || token.windows(3).any(|w| w == "＃".as_bytes());
+    (marked && value_boundary_after(input, end)).then_some(end)
+}
+
 fn colon_message_end(input: &[u8], start: usize) -> Option<usize> {
     let first = input.get(start).copied()?;
     if !(is_ident_start(first) || first == b'@' || is_unicode_word_start(input, start)) {
@@ -1359,13 +1377,25 @@ fn sql_comment_start(line: &[u8], i: usize) -> bool {
             ))
 }
 
+fn comment_attached_to_value(input: &[u8], i: usize) -> bool {
+    if i == 0 {
+        return false;
+    }
+    let mut start = i - 1;
+    while start > 0 && (input[start] & 0xc0) == 0x80 {
+        start -= 1;
+    }
+    path_char_len(input, start).is_some_and(|len| start + len == i)
+}
+
 fn line_comment_start(line: &[u8], i: usize) -> bool {
     let Some(&b) = line.get(i) else {
         return false;
     };
-    line[i..].starts_with(b"//")
-        || b == b'#'
-        || line[i..].starts_with("＃".as_bytes())
+    let attached = comment_attached_to_value(line, i);
+    (!attached && line[i..].starts_with(b"//"))
+        || (!attached && b == b'#')
+        || (!attached && line[i..].starts_with("＃".as_bytes()))
         || sql_comment_start(line, i)
 }
 
@@ -2117,6 +2147,14 @@ fn parse_json_value(
             *i = end;
             return Some(TokenKind::Other);
         }
+        if let Some(end) = attached_marker_value_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
     }
     match input.get(*i)? {
         b'{' => parse_json_object(input, i, out, repairs).map(|()| TokenKind::Other),
@@ -2802,21 +2840,21 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.js_literal += 1;
                 i += 9;
             }
-            _ if line[i..].starts_with(b"//") => {
+            _ if !comment_attached_to_value(line, i) && line[i..].starts_with(b"//") => {
                 while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
                     out.pop();
                 }
                 counts.comment += 1;
                 i = n;
             }
-            _ if line[i] == b'#' => {
+            _ if !comment_attached_to_value(line, i) && line[i] == b'#' => {
                 while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
                     out.pop();
                 }
                 counts.comment += 1;
                 i = n;
             }
-            _ if line[i..].starts_with("＃".as_bytes()) => {
+            _ if !comment_attached_to_value(line, i) && line[i..].starts_with("＃".as_bytes()) => {
                 while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
                     out.pop();
                 }
@@ -2824,7 +2862,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.full_width += 1;
                 i = n;
             }
-            _ if line[i..].starts_with(b"/*") => {
+            _ if !comment_attached_to_value(line, i) && line[i..].starts_with(b"/*") => {
                 if let Some(rel) = line[i + 2..].windows(2).position(|w| w == b"*/") {
                     counts.comment += 1;
                     i += 2 + rel + 2;
@@ -5074,6 +5112,57 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
+    }
+
+    #[test]
+    fn comment_markers_attached_to_values_are_quoted_not_truncated() {
+        let input = concat!(
+            "{\"lang\": C#}\n",
+            "{\"lang2\": F#}\n",
+            "{\"frag\": foo#bar}\n",
+            "{\"path\": foo//bar}\n",
+            "{\"both\": C#/dotnet}\n",
+            "{\"comment\": 1} # trailing note\n",
+            "{\"comment2\": 2}#tight\n",
+            "# banner\n",
+            "   # indented\n",
+            "{\"s\": \"keep # and // raw\"}\n",
+            "{\"url\": http://example.com/a?b=1#frag}\n",
+            "{\"badmix\": foo/*x*/bar}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"lang\": \"C#\"}\n",
+                "{\"lang2\": \"F#\"}\n",
+                "{\"frag\": \"foo#bar\"}\n",
+                "{\"path\": \"foo//bar\"}\n",
+                "{\"both\": \"C#/dotnet\"}\n",
+                "{\"comment\": 1}\n",
+                "{\"comment2\": 2}\n",
+                "{\"s\": \"keep # and // raw\"}\n",
+                "{\"url\": \"http://example.com/a?b=1#frag\"}\n",
+                "{\"badmix\": foo/*x*/bar}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (12, 1, 10, 1));
+        assert_eq!(r.fixes.comment, 4);
+        assert_eq!(r.fixes.unquoted_value, 6);
+        assert!(
+            r.fixes.detail().contains("comment 4"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert!(
+            r.fixes.detail().contains("unquoted value 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]
