@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Bracketed IPv6 endpoints are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted bracketed IPv6
+  values inside objects and arrays: `[::1]`, `[::1]:8080`, `[fe80::1]:443` and
+  `[::1]:8080/health`, with ports from 1 to 65535. An out-of-range port (`[::1]:70000`) or
+  a non-hex host (`[zzzz::1]`) stays reported, and quoted endpoints are untouched. Each
+  endpoint is counted once under `unquoted_value`, and USAGE.md, FEATURES.md, the module
+  doc, the embedded help and the format spec fixture describe the rule. Red: the new unit
+  test failed because bracketed IPv6 endpoints stayed unrepaired. Reverse mutation: ignoring
+  a bracketed IPv6 port failed the unit test; restored and green. Green: full gates pass:
+  lib 1305, bins 368, self-test 494 passed and 49 skipped, cargo test --test format_spec 14
+  passed.
 - **HTTP status phrases are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted HTTP status phrases
   such as `200 OK`, `404 Not Found` and `500 Internal Server Error` inside objects and

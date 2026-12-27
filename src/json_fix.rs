@@ -16,8 +16,8 @@
 //! endpoints such as `localhost:8080` and `api.example.com:443`, scheme-less endpoints
 //! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, durations
 //! (`12ms`, `1.5s`, `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`) and HTTP status
-//! phrases such as `200 OK` and `404 Not Found`, and IPv4, MAC or IPv6 network addresses)
-//! inside
+//! phrases such as `200 OK` and `404 Not Found`, bracketed IPv6 endpoints such as
+//! `[::1]:8080` (also with a path), and IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
@@ -1236,6 +1236,32 @@ fn endpoint_value_end(input: &[u8], start: usize) -> Option<usize> {
     (end > body).then_some(end)
 }
 
+fn bracketed_ipv6_end(input: &[u8], start: usize) -> Option<usize> {
+    if input.get(start) != Some(&b'[') {
+        return None;
+    }
+    let inner_end = colon_address_end(input, start + 1)?;
+    if input.get(inner_end) != Some(&b']') {
+        return None;
+    }
+    let mut end = inner_end + 1;
+    if input.get(end) == Some(&b':') {
+        end = port_end(input, end)?;
+    }
+    if input.get(end) == Some(&b'/') {
+        let body = end + 1;
+        let mut path_end = body;
+        while let Some(len) = endpoint_char_len(input, path_end) {
+            path_end += len;
+        }
+        if path_end == body {
+            return None;
+        }
+        end = path_end;
+    }
+    value_boundary_after(input, end).then_some(end)
+}
+
 fn unicode_space_len(input: &[u8], i: usize) -> Option<usize> {
     let c = utf8_char(input, i)?;
     match c {
@@ -1985,6 +2011,14 @@ fn parse_json_value(
             return Some(TokenKind::Other);
         }
         if let Some(end) = http_status_end(input, *i) {
+            out.push(b'"');
+            out.extend_from_slice(&input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = bracketed_ipv6_end(input, *i) {
             out.push(b'"');
             out.extend_from_slice(&input[*i..end]);
             out.push(b'"');
@@ -3530,6 +3564,46 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unquoted_bracketed_ipv6_endpoints_become_strings() {
+        let input = concat!(
+            "{\"local\": [::1]:8080, \"link\": [fe80::1]:443}\n",
+            "{\"loop\": [::1], \"full\": [2001:db8::1]:8443}\n",
+            "{\"health\": [::1]:8080/health, \"path\": [fe80::1]:443/metrics}\n",
+            "[[::1]:9000]\n",
+            "{\"quoted\": \"[::1]:8080\", \"n\": 1}\n",
+            "{addr: [::1]:8080}\n",
+            "{\"badport\": [::1]:70000}\n",
+            "{\"badhost\": [zzzz::1]:8080}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"local\": \"[::1]:8080\", \"link\": \"[fe80::1]:443\"}\n",
+                "{\"loop\": \"[::1]\", \"full\": \"[2001:db8::1]:8443\"}\n",
+                "{\"health\": \"[::1]:8080/health\", \"path\": \"[fe80::1]:443/metrics\"}\n",
+                "[\"[::1]:9000\"]\n",
+                "{\"quoted\": \"[::1]:8080\", \"n\": 1}\n",
+                "{\"addr\": \"[::1]:8080\"}\n",
+                "{\"badport\": [::1]:70000}\n",
+                "{\"badhost\": [zzzz::1]:8080}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 1, 5, 2));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 8"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 2));
         assert_eq!(r2.fixes.total(), 0);
     }
 
