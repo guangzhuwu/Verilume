@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Semicolon-separated shell commands are quoted whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep semicolons
+  inside unquoted shell commands instead of splitting the command into
+  bogus JSON members (`echo a; echo b`, `cd /tmp; ls -la`,
+  `for i in 1 2; do echo $i; done`) while semicolon JSON separators
+  (`{"a": 1; "b": 2}`), bare-key JSON dirt (`{"a": foo; b: 2}`),
+  quoted semicolons and trailing semicolons keep their existing repairs.
+  Arrays of one shell command also stay whole. USAGE.md, FEATURES.md, the
+  module doc, embedded help and the format spec fixture describe the rule.
+  Red: the new unit test failed because commands split at semicolons.
+  Reverse mutation: disabling semicolon preservation failed the test;
+  restored and green. Green: full gates pass: lib 1322, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec 14
+  passed.
 - **Shell commands are quoted whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted shell
   commands with flags, paths, quoted arguments, pipes, redirects and `&&` / `||`

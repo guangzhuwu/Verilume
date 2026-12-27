@@ -11,9 +11,9 @@
 //! line when the rest reads as JSON, bare word values
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments, pipes,
-//! redirects, `&&` / `||` chains and `--` separators (`kill -9 1234`,
-//! `git status --short`, `git checkout -- file.txt`, `curl -s https://example.com`,
-//! `FOO=bar npm test`), and
+//! redirects, `;` / `&&` / `||` command chains and `--` separators
+//! (`kill -9 1234`, `echo a; echo b`, `git status --short`,
+//! `git checkout -- file.txt`, `curl -s https://example.com`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
 //! paths, with backslashes escaped), percentages such as `50%`, `50 %`, `-3.5%`, `20% off`
@@ -2657,6 +2657,73 @@ fn shell_key_ahead(input: &[u8], start: usize) -> bool {
     )
 }
 
+fn shell_next_non_ws(line: &[u8], mut k: usize) -> Option<usize> {
+    while k < line.len() && matches!(line[k], b' ' | b'\t') {
+        k += 1;
+    }
+    (k < line.len()).then_some(k)
+}
+
+fn shell_key_colon(line: &[u8], j: usize) -> bool {
+    if line.get(j + 1) == Some(&b'/') && line.get(j + 2) == Some(&b'/') {
+        return false;
+    }
+    let prev = j.checked_sub(1).and_then(|p| line.get(p)).copied();
+    let next = line.get(j + 1).copied();
+    if matches!(prev, Some(b'"' | b'\'')) {
+        return true;
+    }
+    if next.is_some_and(|b| b.is_ascii_digit()) && prev.is_some_and(|b| b.is_ascii_alphanumeric()) {
+        return false;
+    }
+    true
+}
+
+fn shell_value_start_before(line: &[u8], i: usize) -> Option<usize> {
+    let mut k = i;
+    loop {
+        while k > 0 && matches!(line[k - 1], b' ' | b'\t') {
+            k -= 1;
+        }
+        if k == 0 {
+            return None;
+        }
+        let prev = line[k - 1];
+        if matches!(prev, b'"' | b'\'') {
+            k = shell_quote_open_before(line, k)?;
+            continue;
+        }
+        if matches!(
+            prev,
+            b',' | b'{' | b'[' | b'}' | b']' | b'\r' | b'\n' | b';'
+        ) {
+            return shell_next_non_ws(line, k);
+        }
+        if prev == b':' && shell_key_colon(line, k - 1) {
+            return shell_next_non_ws(line, k);
+        }
+        let mut j = k;
+        while j > 0 && is_shell_word_char(line[j - 1]) {
+            j -= 1;
+        }
+        if j == k {
+            k -= 1;
+            continue;
+        }
+        k = j;
+    }
+}
+
+fn shell_semicolon_in_command(line: &[u8], i: usize) -> bool {
+    let Some(start) = shell_value_start_before(line, i) else {
+        return false;
+    };
+    if start >= i {
+        return false;
+    }
+    shell_command_end(line, start).is_some_and(|end| end > i)
+}
+
 fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
     if !shell_word_start(input, start) {
         return None;
@@ -2670,6 +2737,7 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
     let mut tokens = 1usize;
     let mut marker = shell_token_is_marker(first);
     let mut i = first_end;
+    let mut joined = false;
     loop {
         let ws_start = i;
         while input.get(i).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
@@ -2678,10 +2746,32 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         let Some(&b) = input.get(i) else {
             break;
         };
-        if matches!(b, b',' | b';' | b'}' | b']' | b')' | b'\r' | b'\n' | b':') {
+        if b == b';' {
+            let after = i + 1;
+            let mut next = after;
+            while input.get(next).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
+                next += 1;
+            }
+            let next_ok = next < input.len()
+                && !matches!(
+                    input[next],
+                    b',' | b';' | b'}' | b']' | b')' | b'\r' | b'\n' | b':'
+                )
+                && (shell_word_start(input, next) || matches!(input[next], b'"' | b'\''))
+                && !shell_key_ahead(input, next);
+            if !next_ok {
+                break;
+            }
+            marker = true;
+            end = after;
+            i = after;
+            joined = true;
+            continue;
+        }
+        if matches!(b, b',' | b'}' | b']' | b')' | b'\r' | b'\n' | b':') {
             break;
         }
-        if i == ws_start {
+        if i == ws_start && !joined {
             return None;
         }
         if shell_key_ahead(input, i) {
@@ -2694,6 +2784,7 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         tokens += 1;
         end = token_end;
         i = token_end;
+        joined = false;
     }
     (marker && tokens >= 2).then_some(end)
 }
@@ -3577,7 +3668,11 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 i += 1;
             }
             b';' if matches!(stack.last(), Some(b'{' | b'[')) => {
-                push_semicolon(line, i + 1, out, &mut counts, &stack, &mut expect_key);
+                if shell_semicolon_in_command(line, i) {
+                    out.push(b';');
+                } else {
+                    push_semicolon(line, i + 1, out, &mut counts, &stack, &mut expect_key);
+                }
                 i += 1;
             }
             b if expect_key
@@ -4760,6 +4855,53 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (11, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn semicolons_inside_shell_commands_stay_in_the_command() {
+        let input = concat!(
+            "{\"cmd\": echo a; echo b}\n",
+            "{\"cmd\": echo a;echo b}\n",
+            "{\"cmd\": cd /tmp; ls -la}\n",
+            "{\"cmd\": echo a && echo b; echo c}\n",
+            "{\"cmd\": echo a; echo b, \"ok\": true}\n",
+            "{\"cmd\": echo \"a;b\"}\n",
+            "{\"cmd\": echo 'a;b'}\n",
+            "{\"cmd\": for i in 1 2; do echo $i; done}\n",
+            "{\"cmd\": if true; then echo ok; fi}\n",
+            "{\"cmd\": pwd; ls -la}\n",
+            "{\"cmd\": echo a; \"next\": 1}\n",
+            "{\"a\": foo; b: 2}\n",
+            "{\"a\": 1; \"b\": 2}\n",
+            "{\"cmd\": echo a;}\n",
+            "[echo a; echo b]\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo a; echo b\"}\n",
+                "{\"cmd\": \"echo a;echo b\"}\n",
+                "{\"cmd\": \"cd /tmp; ls -la\"}\n",
+                "{\"cmd\": \"echo a && echo b; echo c\"}\n",
+                "{\"cmd\": \"echo a; echo b\", \"ok\": true}\n",
+                "{\"cmd\": \"echo \\\"a;b\\\"\"}\n",
+                "{\"cmd\": \"echo \\\"a;b\\\"\"}\n",
+                "{\"cmd\": \"for i in 1 2; do echo $i; done\"}\n",
+                "{\"cmd\": \"if true; then echo ok; fi\"}\n",
+                "{\"cmd\": \"pwd; ls -la\"}\n",
+                "{\"cmd\": \"echo a\", \"next\": 1}\n",
+                "{\"a\": \"foo\", \"b\": 2}\n",
+                "{\"a\": 1, \"b\": 2}\n",
+                "{\"cmd\": \"echo a\"}\n",
+                "[\"echo a; echo b\"]\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (15, 0, 15, 0));
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (15, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
