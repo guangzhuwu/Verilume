@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell brace placeholders stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote shell
+  commands that use `{}` placeholders (`find . -name '*.log' -exec rm {} \;`,
+  `find . -exec echo {} +`, `xargs -I {} cp {} dest/`, `echo {}`,
+  `rm -f {}`) as one string, including placeholders inside quoted
+  `sh -c 'echo {}'` arguments and escaped `\;` terminators. The token
+  scanner consumes `{}` as a single token and treats it as a shell marker.
+  USAGE.md, FEATURES.md, module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because those
+  lines stayed unrepaired. Reverse mutation: consuming only `{` failed
+  the test; restored and green. Green: full gates pass: lib 1335, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec
+  14 passed.
 - **Shell `case` statements stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a
   `case` statement as one string (`case "$x" in a) echo a;; b) echo b;; esac`,

@@ -1727,11 +1727,13 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": echo a\\ b}\n",
             "{\"cmd\": case $x in a) echo a;; b) echo b;; esac}\n",
             "{\"cmd\": case $f in *.log) echo 'log';; esac}\n",
+            "{\"cmd\": find . -name '*.log' -exec rm {} \\;}\n",
+            "{\"cmd\": xargs -I {} rm -f {}}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 31, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 33, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",

@@ -15,7 +15,8 @@
 //! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
 //! (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
 //! `[ -f a ] && echo yes`), shell `case` statements
-//! (`case "$x" in a) echo a;; b) echo b;; esac`), semicolon chains into test commands
+//! (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
+//! (`find . -exec rm {} \;`), semicolon chains into test commands
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
@@ -2855,6 +2856,10 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                     k = shell_brace_end(input, k + 1)?;
                     continue;
                 }
+                if b == b'{' && input.get(k + 1) == Some(&b'}') {
+                    k += 2;
+                    continue;
+                }
                 if b == b'`' {
                     k = shell_backtick_end(input, k)?;
                     continue;
@@ -2950,7 +2955,7 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
         && token
             .iter()
             .any(|&b| matches!(b, b'/' | b'=' | b'|' | b'<' | b'>' | b'$' | b'`' | b'\\')))
-        || matches!(token, b"|" | b"||" | b"&" | b"&&")
+        || matches!(token, b"|" | b"||" | b"&" | b"&&" | b"{}")
 }
 
 fn shell_key_ahead(input: &[u8], start: usize) -> bool {
@@ -5632,6 +5637,36 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (12, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_brace_placeholders_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": find . -type f -name \"*.log\" -exec rm {} \\;}\n",
+            "{\"cmd\": find . -name '*.tmp' -exec echo {} +}\n",
+            "{\"cmd\": xargs -I {} cp {} dest/}\n",
+            "{\"cmd\": echo {}}\n",
+            "{\"cmd\": rm -f {}}\n",
+            "{\"cmd\": find . -name '*.log' -exec sh -c 'echo {}' \\;}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"find . -type f -name \\\"*.log\\\" -exec rm {} \\\\;\"}\n",
+                "{\"cmd\": \"find . -name '*.tmp' -exec echo {} +\"}\n",
+                "{\"cmd\": \"xargs -I {} cp {} dest/\"}\n",
+                "{\"cmd\": \"echo {}\"}\n",
+                "{\"cmd\": \"rm -f {}\"}\n",
+                "{\"cmd\": \"find . -name '*.log' -exec sh -c 'echo {}' \\\\;\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 0, 6, 0));
+        assert_eq!(r.fixes.unquoted_value, 6);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

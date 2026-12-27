@@ -1117,7 +1117,8 @@ keyboard shortcuts.
   `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
   (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
   `[ -f a ] && echo yes`), shell `case` statements
-  (`case "$x" in a) echo a;; b) echo b;; esac`), semicolon chains into test commands
+  (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
+  (`find . -exec rm {} \;`), semicolon chains into test commands
   (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`), pipes, redirects,
   `;` / `&&` / `||` command chains, `--` separators,
   parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
