@@ -10,6 +10,21 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Semicolon chains into shell tests stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a `;`
+  chain whose next command is a bracket test (`echo a; [ -f b ]`,
+  `[ -f a ]; [ -d b ] && echo yes`, `cd /tmp; [ -d x ] && echo yes`)
+  and a JSON-literal command chained by an operator (`true; [ -f a ]`,
+  `true && echo ok`, `false || echo fallback`) instead of splitting the
+  line or leaving it unrepaired. The backward scan returns the opening
+  test bracket itself, while non-test array openers still start at the
+  first element. USAGE.md, FEATURES.md, module doc, embedded help and
+  the format spec fixture describe the rule. Red: the new unit test
+  failed because those lines split or stayed unrepaired. Reverse
+  mutation: removing bracket-test lookahead after `;` failed the test;
+  restored and green. Green: full gates pass: lib 1332, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec
+  14 passed.
 - **Shell conditionals and bracket globs stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote `if` and
   `while` commands whose tests use `[ ... ]` or `[[ ... ]]`

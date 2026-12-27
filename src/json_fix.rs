@@ -14,8 +14,9 @@
 //! (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
 //! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
 //! (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
-//! `[ -f a ] && echo yes`), pipes, redirects, `;` / `&&` / `||` command chains,
-//! `--` separators,
+//! `[ -f a ] && echo yes`), semicolon chains into test commands
+//! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
+//! pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
 //! and `|`), command substitutions (`$(date)`), backtick command substitutions
 //! (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
@@ -3046,7 +3047,11 @@ fn shell_value_start_before(line: &[u8], i: usize) -> Option<usize> {
                 && (is_shell_word_char(line[before - 1])
                     || matches!(line[before - 1], b'[' | b'&' | b'|')))
             {
-                return shell_next_non_ws(line, k);
+                return if test_open {
+                    Some(k - 1)
+                } else {
+                    shell_next_non_ws(line, k)
+                };
             }
             k -= 1;
             continue;
@@ -3109,7 +3114,10 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         shell_token_end(input, start)?
     };
     let first = &input[start..first_end];
-    if first.is_empty() || starts_with_json_literal(first) {
+    let literal_command = starts_with_json_literal(first)
+        && shell_next_non_ws(input, first_end)
+            .is_some_and(|next| matches!(input[next], b';' | b'&' | b'|' | b'<' | b'>'));
+    if first.is_empty() || (starts_with_json_literal(first) && !literal_command) {
         return None;
     }
     let mut end = first_end;
@@ -3140,7 +3148,8 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
                 )
                 && (shell_word_start(input, next)
                     || matches!(input[next], b'"' | b'\'')
-                    || (input[next] == b'(' && shell_subshell_end(input, next).is_some()))
+                    || (input[next] == b'(' && shell_subshell_end(input, next).is_some())
+                    || (input[next] == b'[' && shell_command_end(input, next).is_some()))
                 && !shell_key_ahead(input, next);
             if !next_ok {
                 break;
@@ -5494,6 +5503,44 @@ mod tests {
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 0, 10, 0));
         assert_eq!(r.fixes.unquoted_value, 9);
         assert_eq!(r.fixes.single_quote, 1);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_semicolon_chains_before_tests_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo a; [ -f b ]}\n",
+            "{\"cmd\": echo a; [ -f b ] && echo yes}\n",
+            "{\"cmd\": [ -f a ]; [ -d b ] && echo yes}\n",
+            "{\"cmd\": cd /tmp; [ -d x ] && echo yes}\n",
+            "{\"cmd\": true; [ -f a ] || echo no}\n",
+            "{\"cmd\": echo a; [ -f b ] && echo yes; echo done}\n",
+            "{\"cmd\": echo a; echo b}\n",
+            "{\"cmd\": [ -f a ]; echo yes}\n",
+            "{\"cmd\": true && echo ok}\n",
+            "{\"cmd\": false || echo fallback}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo a; [ -f b ]\"}\n",
+                "{\"cmd\": \"echo a; [ -f b ] && echo yes\"}\n",
+                "{\"cmd\": \"[ -f a ]; [ -d b ] && echo yes\"}\n",
+                "{\"cmd\": \"cd /tmp; [ -d x ] && echo yes\"}\n",
+                "{\"cmd\": \"true; [ -f a ] || echo no\"}\n",
+                "{\"cmd\": \"echo a; [ -f b ] && echo yes; echo done\"}\n",
+                "{\"cmd\": \"echo a; echo b\"}\n",
+                "{\"cmd\": \"[ -f a ]; echo yes\"}\n",
+                "{\"cmd\": \"true && echo ok\"}\n",
+                "{\"cmd\": \"false || echo fallback\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 0, 10, 0));
+        assert_eq!(r.fixes.unquoted_value, 10);
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
