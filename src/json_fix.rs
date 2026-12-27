@@ -5,7 +5,8 @@
 //! JSON value, semicolons inside objects and arrays written as commas or dropped before a
 //! closing bracket, missing commas between object
 //! members or array elements, missing colons after object keys and `=` or `=>` written as `:`
-//! between a key and its value, bare word values
+//! between a key and its value, missing closing braces, brackets or parentheses at the end of a
+//! line when the rest reads as JSON, bare word values
 //! (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs and IPv4, MAC or IPv6 network addresses) inside
@@ -65,6 +66,7 @@ pub struct FixCounts {
     pub semicolon_separator: u64,
     pub missing_comma: u64,
     pub missing_colon: u64,
+    pub missing_bracket: u64,
     pub equals_separator: u64,
     pub python_literal: u64,
     pub js_literal: u64,
@@ -98,6 +100,7 @@ impl FixCounts {
             + self.semicolon_separator
             + self.missing_comma
             + self.missing_colon
+            + self.missing_bracket
             + self.equals_separator
             + self.python_literal
             + self.js_literal
@@ -132,6 +135,7 @@ impl FixCounts {
             ("semicolon separator", self.semicolon_separator),
             ("missing comma", self.missing_comma),
             ("missing colon", self.missing_colon),
+            ("missing bracket", self.missing_bracket),
             ("equals separator", self.equals_separator),
             ("python literal", self.python_literal),
             ("JS literal", self.js_literal),
@@ -172,6 +176,7 @@ impl FixCounts {
         self.semicolon_separator += from.semicolon_separator;
         self.missing_comma += from.missing_comma;
         self.missing_colon += from.missing_colon;
+        self.missing_bracket += from.missing_bracket;
         self.equals_separator += from.equals_separator;
         self.python_literal += from.python_literal;
         self.js_literal += from.js_literal;
@@ -2188,6 +2193,27 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             out.pop();
         }
     }
+    if quote.is_none() {
+        if matches!(stack.last(), Some(b'{' | b'[')) {
+            if let Some(pos) = out.iter().rposition(|b| !matches!(b, b' ' | b'\t')) {
+                if out[pos] == b',' {
+                    out.remove(pos);
+                    counts.trailing_comma += 1;
+                }
+            }
+        }
+        while let Some(&open) = stack.last() {
+            let close = match open {
+                b'{' => b'}',
+                b'[' => b']',
+                b'(' => b')',
+                _ => break,
+            };
+            out.push(close);
+            stack.pop();
+            counts.missing_bracket += 1;
+        }
+    }
     counts
 }
 
@@ -2323,6 +2349,7 @@ mod tests {
                 semicolon_separator: 0,
                 missing_comma: 0,
                 missing_colon: 0,
+                missing_bracket: 0,
                 equals_separator: 0,
                 python_literal: 3,
                 js_literal: 0,
@@ -2389,7 +2416,7 @@ mod tests {
             "{\"q\": \"\\q\"}\n",
             "{\"ok\": \"root\\\\alpha\\\\omega\\\\gamma\"}\n",
             "{\"uok\": \"\\u0041\"}\n",
-            "{\"broken\": \"\\q\"\n",
+            "{\"broken\": \"\\q\n",
         );
         let (out, r) = run(input.as_bytes());
         assert_eq!(
@@ -2403,7 +2430,7 @@ mod tests {
                 "{\"q\": \"\\\\q\"}\n",
                 "{\"ok\": \"root\\\\alpha\\\\omega\\\\gamma\"}\n",
                 "{\"uok\": \"\\u0041\"}\n",
-                "{\"broken\": \"\\q\"\n",
+                "{\"broken\": \"\\q\n",
             )
         );
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (9, 2, 6, 1));
@@ -3391,6 +3418,7 @@ mod tests {
                 semicolon_separator: 0,
                 missing_comma: 0,
                 missing_colon: 0,
+                missing_bracket: 0,
                 equals_separator: 0,
                 python_literal: 2,
                 js_literal: 1,
@@ -4200,6 +4228,48 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (6, 6, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn missing_closing_brackets_at_the_end_are_added() {
+        let input = concat!(
+            "{\"a\": 1\n",
+            "{\"a\": [1, 2\n",
+            "[1, 2\n",
+            "{\"a\": 1 // note\n",
+            "{\"a\": \"unterminated\n",
+            "{\"a\": 1}\n",
+            "{\"a\": 1,\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1}\n",
+                "{\"a\": [1, 2]}\n",
+                "[1, 2]\n",
+                "{\"a\": 1}\n",
+                "{\"a\": \"unterminated\n",
+                "{\"a\": 1}\n",
+                "{\"a\": 1}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 1, 5, 1));
+        assert_eq!(r.fixes.missing_bracket, 6);
+        assert_eq!(r.fixes.comment, 1);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("missing bracket 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (7, 6, 0, 1)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

@@ -175,7 +175,8 @@ trailing comma before a closing bracket or after a line's JSON value, repeated c
 strings, a run of trailing
 semicolons after a line's JSON value, semicolons inside objects and arrays written as commas or
 dropped before a closing bracket, a missing comma between object members or array elements,
-a missing colon or `=` / `=>` separator between an object key and its value, bare word values
+a missing colon or `=` / `=>` separator between an object key and its value, missing closing
+braces, brackets or parentheses at the end of a line when the rest reads as JSON, bare word values
 (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and unquoted
 dates and times, including a date and time split by a space and slash-separated dates, UUIDs,
 URLs and IPv4, MAC or IPv6 network addresses) inside objects and arrays

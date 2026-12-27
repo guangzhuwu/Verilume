@@ -212,6 +212,7 @@ fn fix_counts(f: &FixCounts) -> Value {
         "semicolon_separator": f.semicolon_separator,
         "missing_comma": f.missing_comma,
         "missing_colon": f.missing_colon,
+        "missing_bracket": f.missing_bracket,
         "equals_separator": f.equals_separator,
         "python_literal": f.python_literal,
         "js_literal": f.js_literal,

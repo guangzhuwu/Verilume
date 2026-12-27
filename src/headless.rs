@@ -474,7 +474,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         line's JSON value, semicolons inside objects and arrays written as commas or dropped
         before a closing bracket, a missing comma between object
         members or array elements, a missing colon or an = or => separator between an object key
-        and its value, and bare word values (identifiers, including letters from other
+        and its value, a missing closing brace, bracket or parenthesis at the end of a line
+        when the rest of the line is JSON, and
+        bare word values (identifiers, including letters from other
         scripts, hyphens, dots, @ and +, and unquoted dates and times (including a date and
         time split by a space and slash-separated dates), UUIDs, URLs and IPv4, MAC
         or IPv6 network addresses) inside objects
@@ -16108,6 +16110,38 @@ mod tests {
         let (code, out, err) = run_args(&["jsonl-fix", &dirty, "--dry-run", "--json"]);
         assert_eq!((code, err.as_str()), (1, ""), "{out}");
         let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        let fixes = serde_json::json!({
+            "trailing_comma": 1,
+            "duplicate_comma": 0,
+            "trailing_semicolon": 0,
+            "semicolon_separator": 0,
+            "missing_comma": 0,
+            "missing_colon": 0,
+            "missing_bracket": 0,
+            "equals_separator": 0,
+            "python_literal": 1,
+            "js_literal": 0,
+            "sql_literal": 0,
+            "ruby_literal": 0,
+            "ruby_symbol": 0,
+            "non_finite": 0,
+            "number_syntax": 0,
+            "single_quote": 0,
+            "template_string": 0,
+            "string_prefix": 0,
+            "smart_quote": 0,
+            "full_width": 0,
+            "full_width_number": 0,
+            "unicode_space": 0,
+            "unescaped_quote": 0,
+            "comment": 0,
+            "unwrapped": 0,
+            "unquoted_key": 0,
+            "unquoted_value": 0,
+            "control_char": 0,
+            "bad_escape": 0,
+            "bom": 0
+        });
         assert_eq!(
             v,
             serde_json::json!({
@@ -16118,37 +16152,7 @@ mod tests {
                 "valid": 0,
                 "repaired": 2,
                 "unrepaired": 1,
-                "fixes": {
-                    "trailing_comma": 1,
-                    "duplicate_comma": 0,
-                    "trailing_semicolon": 0,
-                    "semicolon_separator": 0,
-                    "missing_comma": 0,
-                    "missing_colon": 0,
-                    "equals_separator": 0,
-                    "python_literal": 1,
-                    "js_literal": 0,
-                    "sql_literal": 0,
-                    "ruby_literal": 0,
-                    "ruby_symbol": 0,
-                    "non_finite": 0,
-                    "number_syntax": 0,
-                    "single_quote": 0,
-                    "template_string": 0,
-                    "string_prefix": 0,
-                    "smart_quote": 0,
-                    "full_width": 0,
-                    "full_width_number": 0,
-                    "unicode_space": 0,
-                    "unescaped_quote": 0,
-                    "comment": 0,
-                    "unwrapped": 0,
-                    "unquoted_key": 0,
-                    "unquoted_value": 0,
-                    "control_char": 0,
-                    "bad_escape": 0,
-                    "bom": 0
-                },
+                "fixes": fixes,
                 "problems": [{"line": 2, "at": 9, "message": "a value is missing after the key"}],
                 "capped": false
             })
@@ -16442,6 +16446,38 @@ mod tests {
         assert_eq!(records[0]["fixes"]["single_quote"], 1);
         assert_eq!(records[1]["file"], display_path(Path::new(&clean)));
         assert_eq!(records[1]["changed"], false);
+        let fixes = serde_json::json!({
+            "trailing_comma": 1,
+            "duplicate_comma": 0,
+            "trailing_semicolon": 0,
+            "semicolon_separator": 0,
+            "missing_comma": 0,
+            "missing_colon": 0,
+            "missing_bracket": 0,
+            "equals_separator": 0,
+            "python_literal": 0,
+            "js_literal": 0,
+            "sql_literal": 0,
+            "ruby_literal": 0,
+            "ruby_symbol": 0,
+            "non_finite": 0,
+            "number_syntax": 0,
+            "single_quote": 1,
+            "template_string": 0,
+            "string_prefix": 0,
+            "smart_quote": 0,
+            "full_width": 0,
+            "full_width_number": 0,
+            "unicode_space": 0,
+            "unescaped_quote": 0,
+            "comment": 0,
+            "unwrapped": 0,
+            "unquoted_key": 0,
+            "unquoted_value": 0,
+            "control_char": 0,
+            "bad_escape": 0,
+            "bom": 0
+        });
         assert_eq!(
             records[2],
             serde_json::json!({
@@ -16455,37 +16491,7 @@ mod tests {
                 "valid": 2,
                 "repaired": 1,
                 "unrepaired": 0,
-                "fixes": {
-                    "trailing_comma": 1,
-                    "duplicate_comma": 0,
-                    "trailing_semicolon": 0,
-                    "semicolon_separator": 0,
-                    "missing_comma": 0,
-                    "missing_colon": 0,
-                    "equals_separator": 0,
-                    "python_literal": 0,
-                    "js_literal": 0,
-                    "sql_literal": 0,
-                    "ruby_literal": 0,
-                    "ruby_symbol": 0,
-                    "non_finite": 0,
-                    "number_syntax": 0,
-                    "single_quote": 1,
-                    "template_string": 0,
-                    "string_prefix": 0,
-                    "smart_quote": 0,
-                    "full_width": 0,
-                    "full_width_number": 0,
-                    "unicode_space": 0,
-                    "unescaped_quote": 0,
-                    "comment": 0,
-                    "unwrapped": 0,
-                    "unquoted_key": 0,
-                    "unquoted_value": 0,
-                    "control_char": 0,
-                    "bad_escape": 0,
-                    "bom": 0
-                }
+                "fixes": fixes
             })
         );
         assert_eq!(std::fs::read(&a).unwrap(), b"{'a': 1,}\n{\"ok\": true}\n");

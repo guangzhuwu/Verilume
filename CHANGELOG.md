@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Missing closing brackets in JSON Lines are added at the end of a line**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now close an object, array or tuple left open
+  at the end of a line when the rest reads as JSON, so `{"a": 1`, `{"a": [1, 2`, `[1, 2` and
+  `{"a": 1 // note` become valid; a trailing comma before an added closer (`{"a": 1,`) is dropped,
+  and unclosed strings stay reported. The repair has a new `missing_bracket` /
+  `missing bracket N` count, and USAGE.md, FEATURES.md, the READMEs, FORMATS.md, the module doc
+  and the embedded help describe the rule. Red: the new unit test failed because truncated
+  containers stayed unrepaired. Reverse mutation: removing the closing block failed the unit
+  test; restored and green. Green: full gates pass: lib 1287, bins 368, self-test 494 passed
+  and 49 skipped.
 - **Semicolons inside JSON objects and arrays become commas or vanish**: `verilume-cli jsonl-fix`
   and **Save fixed copy…** now write member or element separators like `{"a": 1; "b": 2}` and
   `[1; 2]` as commas, drop trailing semicolons before `}` or `]`, and accept full-width `；` the

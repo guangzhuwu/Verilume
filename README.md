@@ -275,7 +275,8 @@ data, investigate logs, and give agents a bounded view. Markdown review and safe
   order, spacing, escapes and non-record lines, refuses ambiguous or conflicting patches, is idempotent,
   and supports dry runs, verification, revert, replay and batch campaigns.
 - **Fix syntax:** `jsonl-fix` repairs the usual JSON Lines dirt (including comments, smart-quoted
-  strings, unescaped quotes, missing commas, missing colons, `=` and `=>` separators, trailing
+  strings, unescaped quotes, missing commas, missing colons, `=` and `=>` separators, missing
+  closing braces, brackets or parentheses at the end of a line when the rest reads as JSON, trailing
   commas, semicolons after values, semicolons inside objects and arrays written as commas or
   dropped before closing brackets, loose numbers, leading zeros in numbers, radix integers,
   digit separators,
