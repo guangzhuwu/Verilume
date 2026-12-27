@@ -10,6 +10,22 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell dot and colon builtins stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell dot
+  sourcing and colon builtins whole (`. env.sh`, `. .env`,
+  `while :; do sleep 1; done`, `if true; then :; fi`,
+  `case $x in a) :;; esac`, `: > out.txt`, `! :`,
+  `for ((i=0; i<10; i++)); do :; done`) as one string. Dot and colon
+  tokens are recognized at shell word starts, standalone colon after a
+  command word does not end the command, and backward scans skip over a
+  standalone colon instead of treating it as a JSON key separator.
+  USAGE.md, FEATURES.md, module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because all
+  eight lines stayed unquoted. Reverse mutation: making the standalone
+  colon check always false failed the test at the `while :` line;
+  restored and green. Green: full gates pass: lib 1350, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec 14
+  passed.
 - **Shell option delimiters with commas and colons stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep common
   delimiter options whole (`cut -d, -f1 file`,

@@ -505,7 +505,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         parenthesized subshell commands
         ((cd /tmp && ls), including after && / || / ; / |), arithmetic commands
         (for example ((i++)) and ((count++)) && echo ok), C-style for loops
-        (for ((i=0; i<10; i++)); do echo $i; done), command substitutions
+        (for ((i=0; i<10; i++)); do echo $i; done), dot and colon builtins
+        (. env.sh, while :; do sleep 1; done, : > out.txt), command substitutions
         ($(date)), backtick substitutions (echo `date`), shell assignments
         (x=$(date), PATH=$(pwd)/bin:$PATH, FOO='a b'), quoted shell
         assignment chains (FOO=\"a b\"; echo \"$FOO\",

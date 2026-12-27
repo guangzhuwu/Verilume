@@ -32,7 +32,8 @@
 //! `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
 //! and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), C-style
-//! for loops (`for ((i=0; i<10; i++)); do echo $i; done`), command
+//! for loops (`for ((i=0; i<10; i++)); do echo $i; done`), dot and colon
+//! builtins (`. env.sh`, `while :; do sleep 1; done`, `: > out.txt`), command
 //! substitutions (`$(date)`), backtick command substitutions
 //! (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
 //! `FOO='a b'`), quoted shell assignment chains (`FOO="a b"; echo "$FOO"`,
@@ -2746,7 +2747,7 @@ fn shell_dash_option(line: &[u8], i: usize) -> bool {
 
 fn shell_word_start(input: &[u8], start: usize) -> bool {
     match input.get(start) {
-        Some(&b) if is_ident_start(b) || matches!(b, b'/' | b'~' | b'.') => true,
+        Some(&b) if is_ident_start(b) || matches!(b, b'/' | b'~' | b'.' | b':') => true,
         Some(&b) if b >= 0x80 => is_unicode_word_start(input, start),
         _ => false,
     }
@@ -3068,7 +3069,10 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
         && token
             .iter()
             .any(|&b| matches!(b, b'/' | b'=' | b'|' | b'<' | b'>' | b'$' | b'`' | b'\\')))
-        || matches!(token, b"|" | b"||" | b"&" | b"&&" | b"{}" | b">" | b"<")
+        || matches!(
+            token,
+            b"|" | b"||" | b"&" | b"&&" | b"{}" | b">" | b"<" | b"."
+        )
 }
 
 fn shell_key_ahead(input: &[u8], start: usize) -> bool {
@@ -3126,6 +3130,36 @@ fn shell_next_non_ws(line: &[u8], mut k: usize) -> Option<usize> {
         k += 1;
     }
     (k < line.len()).then_some(k)
+}
+
+fn shell_standalone_colon(input: &[u8], i: usize) -> bool {
+    input.get(i) == Some(&b':')
+        && input.get(i + 1).is_none_or(|&b| {
+            matches!(
+                b,
+                b' ' | b'\t'
+                    | b'\r'
+                    | b'\n'
+                    | b';'
+                    | b'&'
+                    | b'|'
+                    | b'}'
+                    | b']'
+                    | b')'
+                    | b','
+                    | b'>'
+                    | b'<'
+            )
+        })
+}
+
+fn shell_colon_builtin(line: &[u8], i: usize) -> bool {
+    shell_standalone_colon(line, i)
+        && (i == 0
+            || matches!(
+                line[i - 1],
+                b' ' | b'\t' | b';' | b'&' | b'|' | b'(' | b'{' | b'\r' | b'\n'
+            ))
 }
 
 fn shell_key_colon(line: &[u8], j: usize) -> bool {
@@ -3227,7 +3261,7 @@ fn shell_value_start_before(line: &[u8], i: usize) -> Option<usize> {
         if matches!(prev, b',' | b'{' | b'}' | b'\r' | b'\n' | b';') {
             return shell_next_non_ws(line, k);
         }
-        if prev == b':' && shell_key_colon(line, k - 1) {
+        if prev == b':' && shell_key_colon(line, k - 1) && !shell_colon_builtin(line, k - 1) {
             return shell_next_non_ws(line, k);
         }
         let mut j = k;
@@ -3451,7 +3485,9 @@ fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Opti
             joined = false;
             continue;
         }
-        if matches!(b, b',' | b'}' | b']' | b')' | b'\r' | b'\n' | b':') {
+        if matches!(b, b',' | b'}' | b']' | b')' | b'\r' | b'\n')
+            || (b == b':' && !shell_standalone_colon(input, i))
+        {
             break;
         }
         if i == ws_start && !joined {
@@ -5807,6 +5843,40 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_dot_and_colon_builtins_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": . env.sh}\n",
+            "{\"cmd\": . .env}\n",
+            "{\"cmd\": while :; do sleep 1; done}\n",
+            "{\"cmd\": if true; then :; fi}\n",
+            "{\"cmd\": case $x in a) :;; esac}\n",
+            "{\"cmd\": : > out.txt}\n",
+            "{\"cmd\": ! :}\n",
+            "{\"cmd\": for ((i=0; i<10; i++)); do :; done}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \". env.sh\"}\n",
+                "{\"cmd\": \". .env\"}\n",
+                "{\"cmd\": \"while :; do sleep 1; done\"}\n",
+                "{\"cmd\": \"if true; then :; fi\"}\n",
+                "{\"cmd\": \"case $x in a) :;; esac\"}\n",
+                "{\"cmd\": \": > out.txt\"}\n",
+                "{\"cmd\": \"! :\"}\n",
+                "{\"cmd\": \"for ((i=0; i<10; i++)); do :; done\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

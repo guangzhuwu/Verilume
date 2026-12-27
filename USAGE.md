@@ -203,7 +203,8 @@ pipes, redirects (`echo hi > out.txt`, `cat < in.txt`),
 `;` / `&&` / `||` command chains, `--` separators,
 parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
 and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), C-style
-for loops (`for ((i=0; i<10; i++)); do echo $i; done`), command
+for loops (`for ((i=0; i<10; i++)); do echo $i; done`), dot and colon
+builtins (`. env.sh`, `while :; do sleep 1; done`, `: > out.txt`), command
 substitutions (`$(date)`), backtick command substitutions
 (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
 `FOO='a b'`), quoted shell assignment chains (`FOO="a b"; echo "$FOO"`,
