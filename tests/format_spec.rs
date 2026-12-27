@@ -1780,6 +1780,16 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let v = one_json(&out);
     assert_eq!(v["fixes"]["non_finite"], 1, "{out}");
     assert_eq!(v["fixes"]["full_width_number"], 1, "{out}");
+    let sqlcmt = put(
+        d.path(),
+        "sqlcomments.jsonl",
+        "{\"a\": 1} -- note\n＃ top\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &sqlcmt, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let v = one_json(&out);
+    assert_eq!(v["fixes"]["comment"], 2, "{out}");
+    assert_eq!(v["fixes"]["full_width"], 1, "{out}");
     let bomws = put(d.path(), "bomws.jsonl", "  \u{feff}{\"a\": 1}\n");
     let (code, out, err) = run(&["jsonl-fix", &bomws, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

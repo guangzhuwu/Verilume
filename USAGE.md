@@ -170,7 +170,8 @@ Verilume leaves beside a file (`.verilume.tmp`, `.bigtext.tmp`, `.bak.tmp`, `.ba
 The exit code is 0 when every file is clean, 1 when any file has a problem and 2 when a file
 failed to check.
 `jsonl-fix FILE...` repairs the usual syntax dirt in JSON Lines, line by line and streaming:
-comments (`//` and `#` to the end of the line and `/* ... */` on the same line), a
+comments (`//`, `#`, `--` and full-width `＃` to the end of the line and `/* ... */` on the
+same line), a
 trailing comma before a closing bracket or after a line's JSON value, repeated commas outside
 strings, a run of trailing
 semicolons after a line's JSON value, semicolons inside objects and arrays written as commas or

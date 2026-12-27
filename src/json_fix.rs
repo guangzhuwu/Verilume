@@ -1,5 +1,5 @@
-//! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `#` to the end
-//! of the line and `/* ... */`),
+//! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//`, `#`, `--` and
+//! full-width `＃` to the end of the line and `/* ... */`),
 //! trailing commas before a closing bracket or after a line's JSON value, repeated commas outside
 //! strings, runs of trailing semicolons after a line's
 //! JSON value, semicolons inside objects and arrays written as commas or dropped before a
@@ -944,6 +944,25 @@ fn full_width_numeric(input: &[u8], i: usize) -> Option<(u8, usize)> {
     Some((ascii, c.len_utf8()))
 }
 
+fn sql_comment_start(line: &[u8], i: usize) -> bool {
+    line[i..].starts_with(b"--")
+        && (i == 0
+            || matches!(
+                line[i - 1],
+                b' ' | b'\t' | b'\r' | b'\n' | b'{' | b'}' | b'[' | b']' | b',' | b';'
+            ))
+}
+
+fn line_comment_start(line: &[u8], i: usize) -> bool {
+    let Some(&b) = line.get(i) else {
+        return false;
+    };
+    line[i..].starts_with(b"//")
+        || b == b'#'
+        || line[i..].starts_with("＃".as_bytes())
+        || sql_comment_start(line, i)
+}
+
 fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
     loop {
         while j < line.len() {
@@ -954,6 +973,9 @@ fn skip_ws_and_comments(line: &[u8], mut j: usize) -> usize {
             } else {
                 break;
             }
+        }
+        if line_comment_start(line, j) {
+            return line.len();
         }
         if line[j..].starts_with(b"/*") {
             if let Some(rel) = line[j + 2..].windows(2).position(|w| w == b"*/") {
@@ -2019,6 +2041,13 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                     i += 1;
                 }
             }
+            _ if sql_comment_start(line, i) => {
+                while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
+                    out.pop();
+                }
+                counts.comment += 1;
+                i = n;
+            }
             b'-' | b'+' => {
                 if let Some(end) = signed_non_finite_end(line, i) {
                     out.extend_from_slice(b"null");
@@ -2137,6 +2166,14 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                     out.pop();
                 }
                 counts.comment += 1;
+                i = n;
+            }
+            _ if line[i..].starts_with("＃".as_bytes()) => {
+                while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
+                    out.pop();
+                }
+                counts.comment += 1;
+                counts.full_width += 1;
                 i = n;
             }
             _ if line[i..].starts_with(b"/*") => {
@@ -3741,6 +3778,57 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
+    }
+
+    #[test]
+    fn sql_style_and_full_width_hash_comments_are_removed() {
+        let input = concat!(
+            "-- leading note\n",
+            "{\"a\": 1} -- trailing note\n",
+            "{\"a\": 2, -- after comma\n",
+            "[1, 2] -- end\n",
+            "{\"a\": \"x\" -- after string\n",
+            "{\"a\": \"x\" // after string\n",
+            "{\"s\": \"a -- b\"}\n",
+            "{\"a\": foo--bar}\n",
+            "{\"a\": 1} ＃ full-width note\n",
+            "＃ only comment\n",
+            "{\"s\": \"＃ keep\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1}\n",
+                "{\"a\": 2}\n",
+                "[1, 2]\n",
+                "{\"a\": \"x\"}\n",
+                "{\"a\": \"x\"}\n",
+                "{\"s\": \"a -- b\"}\n",
+                "{\"a\": \"foo--bar\"}\n",
+                "{\"a\": 1}\n",
+                "{\"s\": \"＃ keep\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 2, 9, 0));
+        assert_eq!(r.fixes.comment, 8);
+        assert_eq!(r.fixes.full_width, 2);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert_eq!(r.fixes.unquoted_value, 1);
+        assert!(
+            r.fixes.detail().contains("comment 8"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert!(
+            r.fixes.detail().contains("full-width punctuation 2"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]

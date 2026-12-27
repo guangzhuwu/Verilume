@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **SQL-style `--` and full-width `＃` comments are stripped**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now treat `--` outside strings at a line
+  start or after a delimiter as a comment to the end of the line, and full-width `＃` like `#`,
+  so trailing comments after values or strings are removed and comment-only lines are dropped;
+  `foo--bar` stays a bare value quoted as text and `"a -- b"` strings stay untouched. The repair
+  is counted under `comment` (and `full_width` for `＃`), and USAGE.md, FEATURES.md, the module
+  doc and the embedded help describe the rule. Red: the new unit test failed because both
+  comment markers stayed in place. Reverse mutation: matching `!!` instead of `--` failed the
+  unit test; restored and green. Green: full gates pass: lib 1292, bins 368, self-test 494
+  passed and 49 skipped.
 - **Full-width signs before non-finite words become null**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now repair non-finite values written with a
   full-width `＋` or `－` sign, with or without spaces after it, so `{"a": ＋inf}`, `{"b": －NaN}`
