@@ -198,9 +198,10 @@ leading zeros (`007`, `02134`, written as `7`, `2134`), radix integers (`0x1F`,
 (`b`, `u`, `f`, `r`, `rb`/`br` and `fr`/`rf`, with raw strings keeping backslashes literal),
 backtick-quoted template strings (written as JSON strings, `${...}` kept as text), smart-quoted
 strings (`“…”` and `‘…’`, written with ASCII double quotes), full-width commas, colons,
-semicolons, braces, brackets, parentheses and quotation marks outside strings (`，`, `：`,
-`；`, `｛`, `｝`, `［`, `］`, `（`, `）`, `＂`, `＇`, written as ASCII `,`, `:`, `;`, `{`, `}`,
-`[`, `]`, `(`, `)`, or as JSON string delimiters for `＂…＂` and `＇…＇`),
+semicolons, equals signs, braces, brackets, parentheses and quotation marks outside strings
+(`，`, `：`, `；`, `＝`, `｛`, `｝`, `［`, `］`, `（`, `）`, `＂`, `＇`, written as ASCII `,`,
+`:`, `;`, `=`, `{`, `}`, `[`, `]`, `(`, `)`, or as JSON string delimiters for `＂…＂` and
+`＇…＇`),
 full-width digits, plus, minus and decimal point (`０`–`９`, `＋`, `－`, `．`, written as
 ASCII), horizontal Unicode spaces (`U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+202F`,
 `U+205F` and `U+3000`, written as ASCII spaces), unescaped

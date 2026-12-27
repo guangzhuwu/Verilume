@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Full-width equals signs in JSON Lines become separators**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now normalize a full-width `＝` outside
+  strings like ASCII `=` and `=>`, so `{"a" ＝ 1}`, `{"a"＝>2}` and `{'a' ＝ 'b'}` become valid
+  objects while `"a＝b"` strings stay untouched. The repair is counted under `full_width` and
+  `equals_separator`, and USAGE.md, FEATURES.md, the module doc and the embedded help describe
+  the rule. Red: the new unit test failed because full-width equals stayed bare. Reverse
+  mutation: writing `#` instead of `=` failed the unit test; restored and green. Green: full
+  gates pass: lib 1290, bins 368, self-test 494 passed and 49 skipped.
 - **Spaces after a leading sign in loose numbers are normalized**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now repair values like `{"n": - 1}`,
   `{"n": + .5}` and `{"n": - 0x10}`, and non-finite words written with a space after the sign

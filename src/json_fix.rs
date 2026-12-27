@@ -26,8 +26,9 @@
 //! without underscores), single-quoted, Python string prefixes (`b`, `u`, `f`, `r`, `rb`/`br`
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
 //! strings (written as JSON strings, escapes resolved, `${...}` kept as text), smart-quoted,
-//! full-width commas, colons, semicolons, braces, brackets, parentheses and quotation marks
-//! outside strings (`，`, `：`, `；`, `｛`, `｝`, `［`, `］`, `（`, `）`, `＂`, `＇` written as
+//! full-width commas, colons, semicolons, equals signs, braces, brackets, parentheses and
+//! quotation marks outside strings (`，`, `：`, `；`, `＝`, `｛`, `｝`, `［`, `］`, `（`, `）`,
+//! `＂`, `＇` written as
 //! ASCII; the quotation marks delimit JSON strings), full-width digits,
 //! plus, minus and decimal point (`０`–`９`, `＋`, `－`, `．` written as ASCII), horizontal
 //! Unicode spaces (`U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+202F`, `U+205F`, `U+3000`
@@ -1096,7 +1097,10 @@ fn quote_ends_string(line: &[u8], i: usize, stack: &[u8], expect_key: bool) -> b
         return true;
     }
     if expect_key && stack.last() == Some(&b'{') {
-        return line[j] == b':' || line[j] == b'=' || line[j..].starts_with("：".as_bytes());
+        return line[j] == b':'
+            || line[j] == b'='
+            || line[j..].starts_with("：".as_bytes())
+            || line[j..].starts_with("＝".as_bytes());
     }
     if stack.is_empty() {
         return false;
@@ -2124,6 +2128,11 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 out.push(b':');
                 counts.full_width += 1;
                 expect_key = false;
+                i += 3;
+            }
+            _ if line[i..].starts_with("＝".as_bytes()) => {
+                out.push(b'=');
+                counts.full_width += 1;
                 i += 3;
             }
             _ if line[i..].starts_with("，".as_bytes()) => {
@@ -3973,6 +3982,44 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (8, 8, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn full_width_equals_separators_become_colons() {
+        let input = concat!(
+            "{\"a\" ＝ 1, \"b\" ＝ \"x\"}\n",
+            "{\"a\"＝>2}\n",
+            "{'a' ＝ 'b'}\n",
+            "{\"s\": \"＝>\", \"t\": \"a＝b\"}\n",
+            "{\"a\"： 1, \"b\" ＝ 2}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\" : 1, \"b\" : \"x\"}\n",
+                "{\"a\":2}\n",
+                "{\"a\" : \"b\"}\n",
+                "{\"s\": \"＝>\", \"t\": \"a＝b\"}\n",
+                "{\"a\": 1, \"b\" : 2}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 1, 4, 0));
+        assert_eq!(r.fixes.full_width, 6);
+        assert_eq!(r.fixes.equals_separator, 5);
+        assert_eq!(r.fixes.single_quote, 2);
+        assert!(
+            r.fixes.detail().contains("equals separator 5"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (5, 5, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

@@ -1126,9 +1126,10 @@ keyboard shortcuts.
   separators (`1_000`, `0xFF_FF` written without underscores), single-quoted
   strings, Python-prefixed strings (`b`, `u`, `f`, `r`, `rb`/`br`, `fr`/`rf`; raw strings keep
   backslashes literal), backtick template strings (written as JSON strings), smart-quoted
-  strings (`“…”` / `‘…’`), full-width commas, colons, semicolons, braces, brackets,
-  parentheses and quotation marks outside strings (`，`, `：`, `；`, `｛`, `｝`, `［`, `］`, `（`,
-  `）` written as ASCII, `＂…＂` and `＇…＇` as JSON string delimiters), full-width digits, plus,
+  strings (`“…”` / `‘…’`), full-width commas, colons, semicolons, equals signs, braces,
+  brackets, parentheses and quotation marks outside strings (`，`, `：`, `；`, `＝`, `｛`, `｝`,
+  `［`, `］`, `（`, `）` written as ASCII, `＂…＂` and `＇…＇` as JSON string delimiters),
+  full-width digits, plus,
   minus and decimal point (`０`–`９`, `＋`, `－`, `．` written
   as ASCII), horizontal Unicode spaces (`U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+202F`,
   `U+205F`, `U+3000` written as ASCII spaces),

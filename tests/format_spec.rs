@@ -1768,6 +1768,12 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &fwnum, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["full_width_number"], 4, "{out}");
+    let fweq = put(d.path(), "fullwidtheq.jsonl", "{\"a\" ＝ 1}\n");
+    let (code, out, err) = run(&["jsonl-fix", &fweq, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let v = one_json(&out);
+    assert_eq!(v["fixes"]["full_width"], 1, "{out}");
+    assert_eq!(v["fixes"]["equals_separator"], 1, "{out}");
     let bomws = put(d.path(), "bomws.jsonl", "  \u{feff}{\"a\": 1}\n");
     let (code, out, err) = run(&["jsonl-fix", &bomws, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
