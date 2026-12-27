@@ -10,6 +10,22 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell double-bracket tests stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote `[[ ... ]]`
+  test commands as one string (`[[ $x == a* ]]`,
+  `[[ $path =~ ^/usr/(bin|sbin) ]]`, `[[ -n "$x" && -f "$x" ]]`,
+  `[[ $a == b* ]] && echo yes`, `[[ $x =~ "foo bar" ]]`), and a
+  double-bracket test at the start of a value is no longer read as a
+  nested JSON array. A double-bracket close counts as a test-command
+  marker, balanced parentheses inside a token are consumed for regex
+  groups, and the raw pass copies a recognized bracket command untouched.
+  USAGE.md, FEATURES.md, module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed with
+  `[[ $x == a* ]]` turned into a nested array and the regex query
+  unrepaired. Reverse mutation: refusing double-bracket closure failed
+  the test; restored and green. Green: full gates pass: lib 1339, bins
+  368, self-test 494 passed and 49 skipped, cargo test --test format_spec
+  14 passed.
 - **Shell brace expansions stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote shell
   brace expansions (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`,

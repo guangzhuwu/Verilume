@@ -14,7 +14,8 @@
 //! (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
 //! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
 //! (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
-//! `[ -f a ] && echo yes`), shell `case` statements
+//! `[ -f a ] && echo yes`, `[[ $x == a* ]]`,
+//! `[[ $path =~ ^/usr/(bin|sbin) ]]`), shell `case` statements
 //! (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
 //! (`find . -exec rm {} \;`), brace groups and function bodies
 //! (`function foo { echo hi; }`, `{ echo a; echo b; }`), array assignments
@@ -2910,6 +2911,10 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                     k = shell_paren_end(input, k)?;
                     continue;
                 }
+                if b == b'(' && k > start {
+                    k = shell_paren_end(input, k)?;
+                    continue;
+                }
                 if b == b'{' && input.get(k + 1) == Some(&b'}') {
                     k += 2;
                     continue;
@@ -3207,6 +3212,7 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
     let mut command_position = false;
     let mut marker = group || brace_start || first_case || shell_token_is_marker(first);
     let mut test_group = first == b"[" || first == b"[[";
+    let double_test = first == b"[[";
     let mut test_flag = false;
     let mut i = first_end;
     let mut joined = false;
@@ -3262,11 +3268,8 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
             continue;
         }
         if b == b']' && test_group {
-            let close = if input.get(i + 1) == Some(&b']') {
-                i + 2
-            } else {
-                i + 1
-            };
+            let double_close = input.get(i + 1) == Some(&b']');
+            let close = if double_close { i + 2 } else { i + 1 };
             let boundary = input.get(close).is_none_or(|&next| {
                 matches!(
                     next,
@@ -3288,6 +3291,9 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
                 tokens += 1;
                 end = close;
                 i = close;
+                if double_test && double_close {
+                    test_flag = true;
+                }
                 test_group = false;
                 joined = false;
                 continue;
@@ -4235,6 +4241,11 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 i += 1;
             }
             b'[' => {
+                if let Some(end) = shell_command_end(line, i) {
+                    out.extend_from_slice(&line[i..end]);
+                    i = end;
+                    continue;
+                }
                 out.push(b);
                 stack.push(b'[');
                 expect_key = false;
@@ -5940,6 +5951,34 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_double_bracket_tests_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": [[ $x == a* ]]}\n",
+            "{\"cmd\": [[ $path =~ ^/usr/(bin|sbin) ]]}\n",
+            "{\"cmd\": [[ -n \"$x\" && -f \"$x\" ]]}\n",
+            "{\"cmd\": [[ $a == b* ]] && echo yes}\n",
+            "{\"cmd\": [[ $x =~ \"foo bar\" ]]}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"[[ $x == a* ]]\"}\n",
+                "{\"cmd\": \"[[ $path =~ ^/usr/(bin|sbin) ]]\"}\n",
+                "{\"cmd\": \"[[ -n \\\"$x\\\" && -f \\\"$x\\\" ]]\"}\n",
+                "{\"cmd\": \"[[ $a == b* ]] && echo yes\"}\n",
+                "{\"cmd\": \"[[ $x =~ \\\"foo bar\\\" ]]\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 5, 0));
+        assert_eq!(r.fixes.unquoted_value, 5);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

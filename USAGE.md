@@ -184,7 +184,8 @@ dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
 `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
 (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
-`[ -f a ] && echo yes`), shell `case` statements
+`[ -f a ] && echo yes`, `[[ $x == a* ]]`,
+`[[ $path =~ ^/usr/(bin|sbin) ]]`), shell `case` statements
 (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
 (`find . -exec rm {} \;`), brace groups and function bodies
 (`function foo { echo hi; }`, `{ echo a; echo b; }`), array assignments
