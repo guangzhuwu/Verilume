@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell single-quoted tokens stay single-quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep
+  single-quoted shell tokens verbatim inside unquoted commands
+  (`echo '$HOME'`, `find . -name '*.log'`, `sh -c '...'`, subshells)
+  instead of rewriting them as double-quoted JSON escapes, which would
+  expand `$` and backticks and change what the command does. Standalone
+  single-quoted JSON strings still convert to double quotes. USAGE.md,
+  FEATURES.md, the module doc, embedded help and the format spec fixture
+  describe the rule. Red: the new unit test failed because shell single
+  quotes became double quotes. Reverse mutation: disabling span
+  preservation failed the test; restored and green. Green: full gates
+  pass: lib 1327, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
 - **Parenthesized shell commands keep their parentheses**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a
   parenthesized subshell command whole (`(cd /tmp && ls)`, including

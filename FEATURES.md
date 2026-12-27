@@ -1113,11 +1113,12 @@ keyboard shortcuts.
   closing braces, brackets or parentheses at the end of a line when the rest reads as JSON,
   and bare identifier values (including letters from other scripts, hyphens, apostrophes
   between letters, dots, `@` and `+`, unquoted shell commands with flags, paths, quoted
-  arguments, pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
+  arguments (single-quoted shell tokens kept single-quoted), pipes, redirects,
+  `;` / `&&` / `||` command chains, `--` separators,
   parenthesized subshell commands (`(cd /tmp && ls)`), command substitutions
   (`$(date)`), backtick command substitutions (``echo `date` ``),
   parameter expansions (`${HOME}/bin`) and process substitutions (`<(sort a)`)
-  (`kill -9 1234`, `echo a; echo b`, `git status --short`,
+  (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
   `git checkout -- file.txt`, `curl -s https://example.com`,
   `FOO=bar npm test`), and
   unquoted dates and times, including a date and time split by a space and slash-separated

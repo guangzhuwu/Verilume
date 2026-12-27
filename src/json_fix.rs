@@ -10,12 +10,13 @@
 //! between a key and its value, missing closing braces, brackets or parentheses at the end of a
 //! line when the rest reads as JSON, bare word values
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
-//! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments, pipes,
-//! redirects, `;` / `&&` / `||` command chains, `--` separators, parenthesized subshell
-//! commands (`(cd /tmp && ls)`), command substitutions (`$(date)`), backtick command
-//! substitutions (``echo `date` ``), parameter expansions
+//! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
+//! (single-quoted shell tokens kept single-quoted), pipes, redirects, `;` / `&&` / `||`
+//! command chains, `--` separators, parenthesized subshell commands (`(cd /tmp && ls)`),
+//! command substitutions (`$(date)`), backtick command substitutions (``echo `date` ``),
+//! parameter expansions
 //! (`${HOME}/bin`) and process substitutions (`<(sort a)`), with examples
-//! (`kill -9 1234`, `echo a; echo b`, `git status --short`,
+//! (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
 //! `git checkout -- file.txt`, `curl -s https://example.com`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
@@ -3083,11 +3084,18 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
     (marker && tokens >= 2).then_some(end)
 }
 
-fn shell_command_backtick_end(line: &[u8], i: usize) -> Option<usize> {
-    let end = shell_backtick_end(line, i)?;
+fn shell_command_span_end(line: &[u8], i: usize, end: usize) -> Option<usize> {
     let start = shell_value_start_before(line, i)?;
     (start < i && shell_command_end(line, start).is_some_and(|command_end| command_end >= end))
         .then_some(end)
+}
+
+fn shell_command_backtick_end(line: &[u8], i: usize) -> Option<usize> {
+    shell_command_span_end(line, i, shell_backtick_end(line, i)?)
+}
+
+fn shell_command_single_quote_end(line: &[u8], i: usize) -> Option<usize> {
+    shell_command_span_end(line, i, shell_single_quote_end(line, i)?)
 }
 
 fn multiword_bare_key_end(input: &[u8], start: usize) -> Option<usize> {
@@ -3848,6 +3856,13 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
         }
         if b == b'`' {
             if let Some(end) = shell_command_backtick_end(line, i) {
+                out.extend_from_slice(&line[i..end]);
+                i = end;
+                continue;
+            }
+        }
+        if b == b'\'' {
+            if let Some(end) = shell_command_single_quote_end(line, i) {
                 out.extend_from_slice(&line[i..end]);
                 i = end;
                 continue;
@@ -5208,7 +5223,7 @@ mod tests {
                 "{\"cmd\": \"echo a && echo b; echo c\"}\n",
                 "{\"cmd\": \"echo a; echo b\", \"ok\": true}\n",
                 "{\"cmd\": \"echo \\\"a;b\\\"\"}\n",
-                "{\"cmd\": \"echo \\\"a;b\\\"\"}\n",
+                "{\"cmd\": \"echo 'a;b'\"}\n",
                 "{\"cmd\": \"for i in 1 2; do echo $i; done\"}\n",
                 "{\"cmd\": \"if true; then echo ok; fi\"}\n",
                 "{\"cmd\": \"pwd; ls -la\"}\n",
@@ -5305,6 +5320,45 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_single_quoted_tokens_stay_single_quoted() {
+        let input = concat!(
+            "{\"cmd\": echo '$HOME'}\n",
+            "{\"cmd\": echo '*.log'}\n",
+            "{\"cmd\": find . -name '*.log'}\n",
+            "{\"cmd\": grep -r 'a b' .}\n",
+            "{\"cmd\": echo 'a\"b'}\n",
+            "{\"cmd\": echo 'a\\b'}\n",
+            "{\"cmd\": echo 'a;b'}\n",
+            "{\"cmd\": sh -c 'echo $HOME && cd /tmp'}\n",
+            "{\"cmd\": (cd /tmp && echo '$HOME')}\n",
+            "{\"name\": 'Alice'}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo '$HOME'\"}\n",
+                "{\"cmd\": \"echo '*.log'\"}\n",
+                "{\"cmd\": \"find . -name '*.log'\"}\n",
+                "{\"cmd\": \"grep -r 'a b' .\"}\n",
+                "{\"cmd\": \"echo 'a\\\"b'\"}\n",
+                "{\"cmd\": \"echo 'a\\\\b'\"}\n",
+                "{\"cmd\": \"echo 'a;b'\"}\n",
+                "{\"cmd\": \"sh -c 'echo $HOME && cd /tmp'\"}\n",
+                "{\"cmd\": \"(cd /tmp && echo '$HOME')\"}\n",
+                "{\"name\": \"Alice\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 0, 10, 0));
+        assert_eq!(r.fixes.unquoted_value, 9);
+        assert_eq!(r.fixes.single_quote, 1);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
