@@ -15,8 +15,9 @@
 //! `git log --pretty=format:'%h %s'`, letter-prefixed options such as
 //! `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, escaped apostrophes
 //! such as `echo 'it'\''s'`, ANSI-C quoted words such as `echo $'it\'s'`
-//! (also inside expansions: `echo $(printf $'it\'s')`, `echo ${A:-$'it\'s'}`), and
-//! attached quotes such as `echo foo"bar"` and
+//! (also inside expansions: `echo $(printf $'it\'s')`, `echo ${A:-$'it\'s'}`,
+//! and after a colon: `cmd --opt:$'a b'`), and attached quotes such as
+//! `echo foo"bar"` and
 //! `echo foo'bar'`), double-quoted shell arguments with
 //! command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
 //! `echo "${HOME:-"fallback"}"`), shell globs (`ls *.log`,
@@ -3229,7 +3230,8 @@ fn shell_key_colon(line: &[u8], j: usize) -> bool {
     if matches!(prev, Some(b'"' | b'\'')) {
         return true;
     }
-    if matches!(next, Some(b'"' | b'\'')) {
+    if matches!(next, Some(b'"' | b'\'')) || (next == Some(b'$') && line.get(j + 2) == Some(&b'\''))
+    {
         return false;
     }
     if next.is_some_and(|b| b.is_ascii_digit()) && prev.is_some_and(|b| b.is_ascii_alphanumeric()) {
@@ -6072,6 +6074,34 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_ansi_c_options_after_colon_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": git log --pretty=format:$'%h %s' -1}\n",
+            "{\"cmd\": cmd --opt:$'a b'}\n",
+            "{\"cmd\": echo foo:$'a b'}\n",
+            "{\"cmd\": echo foo:$'it\\'s'}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"git log --pretty=format:$'%h %s' -1\"}\n",
+                "{\"cmd\": \"cmd --opt:$'a b'\"}\n",
+                "{\"cmd\": \"echo foo:$'a b'\"}\n",
+                "{\"cmd\": \"echo foo:$'it\\\\'s'\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 0, 4, 0));
+        assert_eq!(r.fixes.unquoted_value, 4);
+        assert_eq!(r.fixes.single_quote, 0);
+        assert_eq!(r.fixes.unescaped_quote, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
