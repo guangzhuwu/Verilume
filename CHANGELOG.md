@@ -10,6 +10,21 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Measurement units and dimensions are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted measurements
+  inside objects and arrays: temperatures (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`,
+  `98.6℉`), mass and length (`10kg`, `5cm`, `10km`), speed (`60mph`), power and voltage
+  (`100W`, `5V`), frequency (`60Hz`), pressure (`101kPa`), data rates (`50Mbps`) and
+  dimensions such as `1920x1080`, `8x10` and `3840×2160` (up to five digits a side). A
+  trailing letter (`30°Cx`) or a space (`30 °C`) stays reported, and ambiguous numeric
+  type suffixes (`3L`, `4m`), hex literals (`0x10`) and existing duration, size, percentage
+  and status rules keep their shape. Each quoted value is counted once under
+  `unquoted_value`, and USAGE.md, FEATURES.md, the module doc, the embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed because all
+  measurement values and dimensions stayed unquoted. Reverse mutation: disabling the
+  measurement unit path and disabling the dimension path each failed the unit test;
+  restored and green. Green: full gates pass: lib 1312, bins 368, self-test 494 passed
+  and 49 skipped, cargo test --test format_spec 14 passed.
 - **Hash-bearing values are quoted instead of stripped as comments**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep a `#` or `＃` that starts a
   value after a colon or a list position instead of cutting the line there:

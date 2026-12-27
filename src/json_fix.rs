@@ -16,7 +16,11 @@
 //! paths, with backslashes escaped), percentages such as `50%` and `-3.5%`, `host:port`
 //! endpoints such as `localhost:8080` and `api.example.com:443`, scheme-less endpoints
 //! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, durations
-//! (`12ms`, `1.5s`, `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`) and HTTP status
+//! (`12ms`, `1.5s`, `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`), measurement units
+//! such as degrees (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`), mass and length (`10kg`, `5cm`,
+//! `10km`), speed (`60mph`), power and voltage (`100W`, `5V`), frequency (`60Hz`),
+//! pressure (`101kPa`) and data rates (`50Mbps`), dimensions such as `1920x1080` and
+//! `3840×2160`, and HTTP status
 //! phrases such as `200 OK` and `404 Not Found`, bracketed IPv6 endpoints such as
 //! `[::1]:8080` (also with a path), query-like values containing `=` such as `a=b&c=d` and
 //! `page=2`, colon messages such as `ERROR: failed` and `note: check logs` (when a colon is
@@ -1085,6 +1089,71 @@ fn percent_value_end(input: &[u8], start: usize) -> Option<usize> {
     value_boundary_after(input, i).then_some(i)
 }
 
+fn degree_unit_end(input: &[u8], start: usize) -> Option<usize> {
+    match utf8_char(input, start)? {
+        ch @ ('℃' | '℉') => {
+            let end = start + ch.len_utf8();
+            value_boundary_after(input, end).then_some(end)
+        }
+        '°' => {
+            let mut end = start + '°'.len_utf8();
+            if matches!(input.get(end), Some(b'C' | b'F')) {
+                end += 1;
+            }
+            value_boundary_after(input, end).then_some(end)
+        }
+        _ => None,
+    }
+}
+
+fn measurement_unit_end(input: &[u8], start: usize) -> Option<usize> {
+    if let Some(end) = degree_unit_end(input, start) {
+        return Some(end);
+    }
+    const UNITS: &[&[u8]] = &[
+        b"mm", b"cm", b"km", b"ft", b"yd", b"mi", b"in", b"mg", b"kg", b"g", b"lb", b"lbs", b"oz",
+        b"mph", b"kph", b"mW", b"kW", b"MW", b"GW", b"W", b"Wh", b"kWh", b"MWh", b"mV", b"kV",
+        b"V", b"mA", b"kA", b"Ah", b"mAh", b"A", b"Hz", b"kHz", b"MHz", b"GHz", b"THz", b"Pa",
+        b"kPa", b"MPa", b"bar", b"psi", b"atm", b"deg", b"rad", b"rpm", b"dB", b"px", b"pt", b"em",
+        b"rem", b"fps", b"dpi", b"ppi", b"bps", b"kbps", b"Mbps", b"Gbps", b"Bps", b"KBps",
+        b"MBps", b"J", b"kJ", b"cal", b"kcal", b"min", b"sec", b"hr", b"mol", b"cd",
+    ];
+    let rest = input.get(start..)?;
+    UNITS
+        .iter()
+        .filter(|unit| rest.starts_with(unit))
+        .map(|unit| start + unit.len())
+        .filter(|&end| value_boundary_after(input, end))
+        .max()
+}
+
+fn dimension_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut i = start;
+    while input.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    let width = i - start;
+    if !(1..=5).contains(&width) || input.get(start) == Some(&b'0') {
+        return None;
+    }
+    if input.get(i).is_some_and(|b| matches!(b, b'x' | b'X')) {
+        i += 1;
+    } else if input
+        .get(i..)
+        .is_some_and(|rest| rest.starts_with("×".as_bytes()))
+    {
+        i += "×".len();
+    } else {
+        return None;
+    }
+    let height_start = i;
+    while input.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    let height = i - height_start;
+    ((1..=5).contains(&height) && value_boundary_after(input, i)).then_some(i)
+}
+
 fn unit_suffix_end(input: &[u8], start: usize) -> Option<usize> {
     let rest = input.get(start..)?;
     if rest.starts_with(b"ns") || rest.starts_with(b"us") || rest.starts_with(b"ms") {
@@ -1099,6 +1168,9 @@ fn unit_suffix_end(input: &[u8], start: usize) -> Option<usize> {
         if input.get(after) == Some(&b's') {
             return Some(after + 1);
         }
+    }
+    if let Some(end) = measurement_unit_end(input, start) {
+        return Some(end);
     }
     let mut len = 0;
     while len < 3 && input.get(start + len).is_some_and(u8::is_ascii_alphabetic) {
@@ -2185,6 +2257,14 @@ fn parse_json_value(
             return Some(TokenKind::Other);
         }
         if let Some(end) = unit_value_end(input, *i) {
+            out.push(b'"');
+            out.extend_from_slice(&input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = dimension_value_end(input, *i) {
             out.push(b'"');
             out.extend_from_slice(&input[*i..end]);
             out.push(b'"');
@@ -3756,6 +3836,50 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn measurement_units_and_dimensions_become_strings() {
+        let input = concat!(
+            "{\"temp\": 30°C, \"cold\": -5°C, \"f\": 98.6°F, \"angle\": 90°}\n",
+            "{\"mass\": 10kg, \"len\": 5cm, \"dist\": 10km, \"speed\": 60mph}\n",
+            "{\"power\": 100W, \"volt\": 5V, \"freq\": 60Hz, \"res\": 1920x1080}\n",
+            "{\"next\": [30°C, 10kg, 1920×1080], \"rate\": 50Mbps}\n",
+            "{\"quoted\": \"30°C\", \"n\": 10}\n",
+            "{temp: 20°C}\n",
+            "{\"bad\": 30°Cx, \"space\": 30 °C}\n",
+            "{\"hex\": 0x10, \"suffix\": 3L, \"m\": 4m}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"temp\": \"30°C\", \"cold\": \"-5°C\", \"f\": \"98.6°F\", ",
+                "\"angle\": \"90°\"}\n",
+                "{\"mass\": \"10kg\", \"len\": \"5cm\", \"dist\": \"10km\", ",
+                "\"speed\": \"60mph\"}\n",
+                "{\"power\": \"100W\", \"volt\": \"5V\", \"freq\": \"60Hz\", ",
+                "\"res\": \"1920x1080\"}\n",
+                "{\"next\": [\"30°C\", \"10kg\", \"1920×1080\"], \"rate\": \"50Mbps\"}\n",
+                "{\"quoted\": \"30°C\", \"n\": 10}\n",
+                "{\"temp\": \"20°C\"}\n",
+                "{\"bad\": 30°Cx, \"space\": 30 °C}\n",
+                "{\"hex\": 16, \"suffix\": 3, \"m\": 4}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 1, 6, 1));
+        assert_eq!(r.fixes.unquoted_value, 17);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert_eq!(r.fixes.number_syntax, 3);
+        assert!(
+            r.fixes.detail().contains("unquoted value 17"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 1));
         assert_eq!(r2.fixes.total(), 0);
     }
 

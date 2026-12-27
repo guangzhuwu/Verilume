@@ -1685,6 +1685,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &units, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
+    let measurements = put(
+        d.path(),
+        "measurements.jsonl",
+        "{\"temp\": 30°C}\n{\"mass\": 10kg}\n{\"speed\": 60mph}\n{\"res\": 1920x1080}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &measurements, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 4, "{out}");
     let statuses = put(
         d.path(),
         "statuses.jsonl",
