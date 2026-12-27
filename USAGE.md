@@ -173,7 +173,8 @@ failed to check.
 comments (`//` and `#` to the end of the line and `/* ... */` on the same line), a
 trailing comma before a closing bracket or after a line's JSON value, repeated commas outside
 strings, a run of trailing
-semicolons after a line's JSON value, a missing comma between object members or array elements,
+semicolons after a line's JSON value, semicolons inside objects and arrays written as commas or
+dropped before a closing bracket, a missing comma between object members or array elements,
 a missing colon or `=` / `=>` separator between an object key and its value, bare word values
 (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and unquoted
 dates and times, including a date and time split by a space and slash-separated dates, UUIDs,

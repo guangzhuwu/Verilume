@@ -471,7 +471,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         trailing comma before a closing bracket or after the line's JSON value, repeated commas
         outside strings, a run of
         trailing semicolons after the
-        line's JSON value, a missing comma between object
+        line's JSON value, semicolons inside objects and arrays written as commas or dropped
+        before a closing bracket, a missing comma between object
         members or array elements, a missing colon or an = or => separator between an object key
         and its value, and bare word values (identifiers, including letters from other
         scripts, hyphens, dots, @ and +, and unquoted dates and times (including a date and
@@ -16121,6 +16122,7 @@ mod tests {
                     "trailing_comma": 1,
                     "duplicate_comma": 0,
                     "trailing_semicolon": 0,
+                    "semicolon_separator": 0,
                     "missing_comma": 0,
                     "missing_colon": 0,
                     "equals_separator": 0,
@@ -16457,6 +16459,7 @@ mod tests {
                     "trailing_comma": 1,
                     "duplicate_comma": 0,
                     "trailing_semicolon": 0,
+                    "semicolon_separator": 0,
                     "missing_comma": 0,
                     "missing_colon": 0,
                     "equals_separator": 0,

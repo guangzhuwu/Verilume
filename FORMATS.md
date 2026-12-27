@@ -607,7 +607,8 @@ for a rewrite (`--in-place`, or `-o` naming the input); `changed` says whether a
 or was rewritten; `lines` counts non-empty lines read; `valid`, `repaired` and `unrepaired`
 count lines already valid, rewritten to valid JSON (a comment-only line that was removed or a
 double-encoded line unwrapped with `--unwrap` counts here), and still invalid; `fixes` has one count
-per kind (`trailing_comma`, `duplicate_comma`, `trailing_semicolon`, `missing_comma`,
+per kind (`trailing_comma`, `duplicate_comma`, `trailing_semicolon`, `semicolon_separator`,
+`missing_comma`,
 `missing_colon`, `equals_separator`,
 `python_literal`, `js_literal`, `sql_literal`, `ruby_literal`, `ruby_symbol`,
 `non_finite`, `number_syntax`,

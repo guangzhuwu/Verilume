@@ -1105,7 +1105,8 @@ keyboard shortcuts.
   console. **Save fixed copy…** writes a JSON Lines document with its usual syntax dirt repaired
   line by line: comments (`//`, `#` and `/* ... */`), trailing commas (before a closing bracket
   or after a value), repeated commas outside
-  strings, runs of trailing semicolons after a value, missing commas
+  strings, runs of trailing semicolons after a value, semicolons inside objects and arrays
+  written as commas or dropped before a closing bracket, missing commas
   between members or elements, missing colons or `=` / `=>` separators after keys, and bare
   identifier values (including letters from other scripts, hyphens, dots, `@` and `+`, and
   unquoted dates and times, including a date and time split by a space and slash-separated

@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Semicolons inside JSON objects and arrays become commas or vanish**: `verilume-cli jsonl-fix`
+  and **Save fixed copy…** now write member or element separators like `{"a": 1; "b": 2}` and
+  `[1; 2]` as commas, drop trailing semicolons before `}` or `]`, and accept full-width `；` the
+  same way, while `"x;y"` strings stay untouched. The repair has a new `semicolon_separator` /
+  `semicolon separator N` count, and USAGE.md, FEATURES.md, the READMEs, FORMATS.md, the module
+  doc and the embedded help describe the rule. Red: the new unit test failed because container
+  semicolons stayed bare. Reverse mutation: writing `;` instead of `,` failed the unit test;
+  restored and green. Green: full gates pass: lib 1286, bins 368, self-test 494 passed and
+  49 skipped.
 - **Space-split date times and slash dates in JSON Lines become strings**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted values like
   `2024-01-01 12:30`, `2024-01-01 12:30:45.123`, `2024-01-01 12:30:45+08:00`, `01/02/2024` and
