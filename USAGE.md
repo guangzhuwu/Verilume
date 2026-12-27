@@ -181,7 +181,8 @@ a missing colon or `=` / `=>` separator between an object key and its value, mis
 braces, brackets or parentheses at the end of a line when the rest reads as JSON, bare word values
 (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
-(single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
+(single-quoted shell tokens kept single-quoted, including options after a colon such as
+`git log --pretty=format:'%h %s'`), shell globs (`ls *.log`,
 `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
 (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
 `[ -f a ] && echo yes`, `[[ $x == a* ]]`,

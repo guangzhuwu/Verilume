@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell single-quoted options after colons stay single-quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep
+  single-quoted shell options after a colon
+  (`git log --pretty=format:'%h %s' -5`, `git log --pretty:'%h %s' -4`,
+  `cmd --opt:'a b'`) single-quoted. The shell colon classifier no longer
+  treats a colon immediately before a quote as a JSON key separator, so
+  the raw pass recognizes the shell span and leaves it as shell text.
+  USAGE.md, FEATURES.md, module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because all
+  three lines converted single quotes to double quotes. Reverse
+  mutation: treating a colon before a quote as a key failed the test;
+  restored and green. Green: full gates pass: lib 1343, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec 14
+  passed.
 - **Quoted shell assignment chains stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep
   double-quoted assignment values and commands in chains

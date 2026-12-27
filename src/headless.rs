@@ -482,7 +482,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         bare word values (identifiers, including letters from other
         scripts, hyphens, apostrophes between letters, dots, @ and +, unquoted shell
         commands with flags, paths, quoted arguments (single-quoted shell tokens kept
-        single-quoted), shell globs (ls *.log, cat file?.txt, ls [ab]*.log), shell
+        single-quoted, including options after a colon such as
+        git log --pretty=format:'%h %s'), shell globs (ls *.log, cat file?.txt, ls
+        [ab]*.log), shell
         conditionals and test brackets (if [ -f a ]; then echo yes; fi,
         while [ -f a ]; do rm a; done, [ -f a ] && echo yes, [[ $x == a* ]],
         [[ $path =~ ^/usr/(bin|sbin) ]]), shell case

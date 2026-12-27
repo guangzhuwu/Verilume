@@ -11,7 +11,8 @@
 //! line when the rest reads as JSON, bare word values
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
-//! (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
+//! (single-quoted shell tokens kept single-quoted, including options after a colon such as
+//! `git log --pretty=format:'%h %s'`), shell globs (`ls *.log`,
 //! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
 //! (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
 //! `[ -f a ] && echo yes`, `[[ $x == a* ]]`,
@@ -3121,6 +3122,9 @@ fn shell_key_colon(line: &[u8], j: usize) -> bool {
     if matches!(prev, Some(b'"' | b'\'')) {
         return true;
     }
+    if matches!(next, Some(b'"' | b'\'')) {
+        return false;
+    }
     if next.is_some_and(|b| b.is_ascii_digit()) && prev.is_some_and(|b| b.is_ascii_alphanumeric()) {
         return false;
     }
@@ -5677,6 +5681,31 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_single_quoted_options_after_colon_stay_single_quoted() {
+        let input = concat!(
+            "{\"cmd\": git log --pretty=format:'%h %s' -5}\n",
+            "{\"cmd\": git log --pretty:'%h %s' -4}\n",
+            "{\"cmd\": cmd --opt:'a b'}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"git log --pretty=format:'%h %s' -5\"}\n",
+                "{\"cmd\": \"git log --pretty:'%h %s' -4\"}\n",
+                "{\"cmd\": \"cmd --opt:'a b'\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 0, 3, 0));
+        assert_eq!(r.fixes.unquoted_value, 3);
+        assert_eq!(r.fixes.single_quote, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
