@@ -1114,8 +1114,9 @@ keyboard shortcuts.
   and bare identifier values (including letters from other scripts, hyphens, apostrophes
   between letters, dots, `@` and `+`, unquoted shell commands with flags, paths, quoted
   arguments (single-quoted shell tokens kept single-quoted, including options after a colon
-  such as `git log --pretty=format:'%h %s'`, and letter-prefixed options such as
-  `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`), double-quoted shell
+  such as `git log --pretty=format:'%h %s'`, letter-prefixed options such as
+  `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, and escaped
+  apostrophes such as `echo 'it'\''s'`), double-quoted shell
   arguments with command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
   `echo "${HOME:-"fallback"}"`), shell globs (`ls *.log`,
   `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets

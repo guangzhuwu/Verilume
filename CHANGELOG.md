@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Escaped apostrophes in shell words stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell words
+  that escape an apostrophe by closing and reopening single quotes
+  (`echo 'it'\''s'`, `echo 'can'\''t stop'`, `grep -F 'it'\''s' file`)
+  whole instead of turning the quotes into double-quoted JSON pieces.
+  The shell tokenizer now scans quoted tokens through adjacent quoted
+  and escaped segments, and quoted JSON keys still stop at their
+  closing quote. USAGE.md, FEATURES.md, module doc, embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed
+  because all three lines stayed unquoted. Reverse mutation: restoring
+  the single-quote shortcut failed the test; restored and green. Green:
+  full gates pass: lib 1355, bins 368, self-test 494 passed and 49
+  skipped, cargo test --test format_spec 14 passed.
+
 - **Empty C-style for loop headers stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep C-style
   `for` loops with empty headers (`for ((;;)); do break; done`,

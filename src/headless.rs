@@ -483,8 +483,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         scripts, hyphens, apostrophes between letters, dots, @ and +, unquoted shell
         commands with flags, paths, quoted arguments (single-quoted shell tokens kept
         single-quoted, including options after a colon such as
-        git log --pretty=format:'%h %s', and letter-prefixed options such as
-        awk -F',' '{print $1}' file and grep -F'foo bar' file), double-quoted
+        git log --pretty=format:'%h %s', letter-prefixed options such as
+        awk -F',' '{print $1}' file and grep -F'foo bar' file, and escaped
+        apostrophes such as echo 'it'\\''s'), double-quoted
         shell arguments with command substitutions or parameter expansions
         (cd \"$(dirname \"$0\")\", echo \"${HOME:-\"fallback\"}\"), shell
         globs (ls *.log, cat file?.txt, ls

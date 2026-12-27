@@ -12,8 +12,9 @@
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 //! (single-quoted shell tokens kept single-quoted, including options after a colon such as
-//! `git log --pretty=format:'%h %s'`, and letter-prefixed options such as
-//! `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`), double-quoted shell arguments with
+//! `git log --pretty=format:'%h %s'`, letter-prefixed options such as
+//! `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, and escaped apostrophes
+//! such as `echo 'it'\''s'`), double-quoted shell arguments with
 //! command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
 //! `echo "${HOME:-"fallback"}"`), shell globs (`ls *.log`,
 //! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
@@ -2898,119 +2899,114 @@ fn shell_expansion_end(input: &[u8], start: usize) -> Option<usize> {
 }
 
 fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
-    match input.get(start)? {
-        b'"' => shell_double_quote_end(input, start),
-        b'\'' => shell_single_quote_end(input, start),
-        _ => {
-            let mut k = start;
-            let mut bracket = 0usize;
-            while let Some(&b) = input.get(k) {
-                if b == b'\\' && k + 1 < input.len() {
-                    k += 2;
-                    continue;
-                }
-                if b == b'$' && input.get(k + 1) == Some(&b'(') {
-                    k = shell_paren_end(input, k + 1)?;
-                    continue;
-                }
-                if matches!(b, b'<' | b'>') && input.get(k + 1) == Some(&b'(') {
-                    k = shell_paren_end(input, k + 1)?;
-                    continue;
-                }
-                if b == b'$' && input.get(k + 1) == Some(&b'{') {
-                    k = shell_brace_end(input, k + 1)?;
-                    continue;
-                }
-                if b == b'(' && k > start && input.get(k + 1) == Some(&b')') {
-                    k += 2;
-                    continue;
-                }
-                if b == b'(' && k > start && input.get(k - 1) == Some(&b'=') {
-                    k = shell_paren_end(input, k)?;
-                    continue;
-                }
-                if b == b'(' && k > start {
-                    k = shell_paren_end(input, k)?;
-                    continue;
-                }
-                if b == b'{' && input.get(k + 1) == Some(&b'}') {
-                    k += 2;
-                    continue;
-                }
-                if b == b'{' {
-                    if let Some(end) = shell_brace_expansion_end(input, k) {
-                        k = end;
-                        continue;
-                    }
-                }
-                if b == b'`' {
-                    k = shell_backtick_end(input, k)?;
-                    continue;
-                }
-                if b == b'"' {
-                    k = shell_double_quote_end(input, k)?;
-                    continue;
-                }
-                if b == b'\'' {
-                    k = shell_single_quote_end(input, k)?;
-                    continue;
-                }
-                if b == b'[' {
-                    bracket += 1;
-                    k += 1;
-                    continue;
-                }
-                if b == b']' && bracket > 0 {
-                    bracket -= 1;
-                    k += 1;
-                    continue;
-                }
-                if b == b',' {
-                    let assignment_comma = input.get(k.wrapping_sub(1)) == Some(&b'=')
-                        && shell_assignment_word(&input[start..k]);
-                    let option_comma = input.get(start) == Some(&b'-')
-                        && input.get(k + 1).is_none_or(|&c| {
-                            matches!(
-                                c,
-                                b' ' | b'\t' | b'\r' | b'\n' | b',' | b';' | b'}' | b']' | b')'
-                            )
-                        });
-                    let next_word = input.get(k + 1).is_some_and(|&c| {
-                        !matches!(
-                            c,
-                            b' ' | b'\t'
-                                | b'\r'
-                                | b'\n'
-                                | b','
-                                | b';'
-                                | b'}'
-                                | b']'
-                                | b')'
-                                | b'"'
-                                | b'\''
-                                | b'{'
-                                | b'['
-                                | b':'
-                                | b'\\'
-                        )
-                    });
-                    if assignment_comma || option_comma || next_word {
-                        k += 1;
-                        continue;
-                    }
-                    break;
-                }
-                if matches!(
-                    b,
-                    b' ' | b'\t' | b'\r' | b'\n' | b';' | b'&' | b'|' | b'}' | b']' | b')'
-                ) {
-                    break;
-                }
-                k += 1;
-            }
-            (k > start).then_some(k)
+    input.get(start)?;
+    let mut k = start;
+    let mut bracket = 0usize;
+    while let Some(&b) = input.get(k) {
+        if b == b'\\' && k + 1 < input.len() {
+            k += 2;
+            continue;
         }
+        if b == b'$' && input.get(k + 1) == Some(&b'(') {
+            k = shell_paren_end(input, k + 1)?;
+            continue;
+        }
+        if matches!(b, b'<' | b'>') && input.get(k + 1) == Some(&b'(') {
+            k = shell_paren_end(input, k + 1)?;
+            continue;
+        }
+        if b == b'$' && input.get(k + 1) == Some(&b'{') {
+            k = shell_brace_end(input, k + 1)?;
+            continue;
+        }
+        if b == b'(' && k > start && input.get(k + 1) == Some(&b')') {
+            k += 2;
+            continue;
+        }
+        if b == b'(' && k > start && input.get(k - 1) == Some(&b'=') {
+            k = shell_paren_end(input, k)?;
+            continue;
+        }
+        if b == b'(' && k > start {
+            k = shell_paren_end(input, k)?;
+            continue;
+        }
+        if b == b'{' && input.get(k + 1) == Some(&b'}') {
+            k += 2;
+            continue;
+        }
+        if b == b'{' {
+            if let Some(end) = shell_brace_expansion_end(input, k) {
+                k = end;
+                continue;
+            }
+        }
+        if b == b'`' {
+            k = shell_backtick_end(input, k)?;
+            continue;
+        }
+        if b == b'"' {
+            k = shell_double_quote_end(input, k)?;
+            continue;
+        }
+        if b == b'\'' {
+            k = shell_single_quote_end(input, k)?;
+            continue;
+        }
+        if b == b'[' {
+            bracket += 1;
+            k += 1;
+            continue;
+        }
+        if b == b']' && bracket > 0 {
+            bracket -= 1;
+            k += 1;
+            continue;
+        }
+        if b == b',' {
+            let assignment_comma = input.get(k.wrapping_sub(1)) == Some(&b'=')
+                && shell_assignment_word(&input[start..k]);
+            let option_comma = input.get(start) == Some(&b'-')
+                && input.get(k + 1).is_none_or(|&c| {
+                    matches!(
+                        c,
+                        b' ' | b'\t' | b'\r' | b'\n' | b',' | b';' | b'}' | b']' | b')'
+                    )
+                });
+            let next_word = input.get(k + 1).is_some_and(|&c| {
+                !matches!(
+                    c,
+                    b' ' | b'\t'
+                        | b'\r'
+                        | b'\n'
+                        | b','
+                        | b';'
+                        | b'}'
+                        | b']'
+                        | b')'
+                        | b'"'
+                        | b'\''
+                        | b'{'
+                        | b'['
+                        | b':'
+                        | b'\\'
+                )
+            });
+            if assignment_comma || option_comma || next_word {
+                k += 1;
+                continue;
+            }
+            break;
+        }
+        if matches!(
+            b,
+            b' ' | b'\t' | b'\r' | b'\n' | b';' | b'&' | b'|' | b'}' | b']' | b')'
+        ) {
+            break;
+        }
+        k += 1;
     }
+    (k > start).then_some(k)
 }
 
 fn shell_token_is_glob(token: &[u8]) -> bool {
@@ -3091,7 +3087,11 @@ fn shell_key_ahead(input: &[u8], start: usize) -> bool {
         return false;
     }
     let mut end = match input.get(start) {
-        Some(b'"' | b'\'') => match shell_token_end(input, start) {
+        Some(b'"') => match shell_double_quote_end(input, start) {
+            Some(end) => end,
+            None => return false,
+        },
+        Some(b'\'') => match shell_single_quote_end(input, start) {
             Some(end) => end,
             None => return false,
         },
@@ -5899,6 +5899,38 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (2, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_escaped_single_quote_words_stay_whole() {
+        let input = concat!(
+            r#"{"cmd": echo 'it'\''s'}"#,
+            "\n",
+            r#"{"cmd": echo 'can'\''t stop'}"#,
+            "\n",
+            r#"{"cmd": grep -F 'it'\''s' file}"#,
+            "\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                r#"{"cmd": "echo 'it'\\''s'"}"#,
+                "\n",
+                r#"{"cmd": "echo 'can'\\''t stop'"}"#,
+                "\n",
+                r#"{"cmd": "grep -F 'it'\\''s' file"}"#,
+                "\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 0, 3, 0));
+        assert_eq!(r.fixes.unquoted_value, 3);
+        assert_eq!(r.fixes.single_quote, 0);
+        assert_eq!(r.fixes.unescaped_quote, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
