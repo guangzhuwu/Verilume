@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell arithmetic commands stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell
+  arithmetic commands whole (`((i++))`, `((--count))`,
+  `((total += value))`, `((count++)) && echo ok`) as one string
+  instead of stripping their parentheses or leaving them unrepaired.
+  The scanner recognizes a doubled parenthesis group with arithmetic
+  operators, while Python tuple literals still become JSON arrays.
+  USAGE.md, FEATURES.md, module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because
+  `((i++))` lost its parentheses and `((--count))` and a chained command
+  stayed unrepaired. Reverse mutation: returning no arithmetic span
+  failed the test; restored and green. Green: full gates pass: lib 1344,
+  bins 368, self-test 494 passed and 49 skipped, cargo test --test
+  format_spec 14 passed.
 - **Shell single-quoted options after colons stay single-quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep
   single-quoted shell options after a colon

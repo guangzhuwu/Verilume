@@ -28,7 +28,8 @@
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
-//! and `|`), command substitutions (`$(date)`), backtick command substitutions
+//! and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), command
+//! substitutions (`$(date)`), backtick command substitutions
 //! (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
 //! `FOO='a b'`), quoted shell assignment chains (`FOO="a b"; echo "$FOO"`,
 //! `x="a b"; y="c d"; echo "$y"`), backslash-escaped shell tokens (`echo a\;b`,
@@ -3195,6 +3196,35 @@ fn shell_punctuation_in_command(line: &[u8], i: usize) -> bool {
     shell_command_end(line, start).is_some_and(|end| end > i)
 }
 
+fn shell_arithmetic_end(input: &[u8], start: usize) -> Option<usize> {
+    if input.get(start) != Some(&b'(') || input.get(start + 1) != Some(&b'(') {
+        return None;
+    }
+    let close = shell_paren_end(input, start)?;
+    let inner = input.get(start + 2..close.checked_sub(2)?)?;
+    let mut operator = false;
+    for &b in inner {
+        match b {
+            b' '
+            | b'\t'
+            | b'0'..=b'9'
+            | b'a'..=b'z'
+            | b'A'..=b'Z'
+            | b'_'
+            | b'$'
+            | b'['
+            | b']'
+            | b'('
+            | b')'
+            | b'.' => {}
+            b'+' | b'-' | b'*' | b'/' | b'%' | b'=' | b'<' | b'>' | b'!' | b'&' | b'|' | b'^'
+            | b'~' | b'?' | b':' => operator = true,
+            _ => return None,
+        }
+    }
+    operator.then_some(close)
+}
+
 fn shell_subshell_end(input: &[u8], start: usize) -> Option<usize> {
     if input.get(start) != Some(&b'(') {
         return None;
@@ -3228,7 +3258,10 @@ fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Opti
         return None;
     }
     let first_end = if group {
-        shell_subshell_end(input, start)?
+        match shell_arithmetic_end(input, start) {
+            Some(end) => end,
+            None => shell_subshell_end(input, start)?,
+        }
     } else {
         shell_token_end(input, start)?
     };
@@ -5681,6 +5714,32 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_arithmetic_commands_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": ((i++))}\n",
+            "{\"cmd\": ((--count))}\n",
+            "{\"cmd\": ((total += value))}\n",
+            "{\"cmd\": ((count++)) && echo ok}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"((i++))\"}\n",
+                "{\"cmd\": \"((--count))\"}\n",
+                "{\"cmd\": \"((total += value))\"}\n",
+                "{\"cmd\": \"((count++)) && echo ok\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 0, 4, 0));
+        assert_eq!(r.fixes.unquoted_value, 4);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
