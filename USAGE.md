@@ -180,7 +180,9 @@ dropped, a missing comma between object members or array elements,
 a missing colon or `=` / `=>` separator between an object key and its value, missing closing
 braces, brackets or parentheses at the end of a line when the rest reads as JSON, bare word values
 (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
-dots, `@` and `+`, and unquoted
+dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments, pipes,
+redirects and `&&` / `||` chains (`kill -9 1234`, `git status --short`,
+`curl -s https://example.com`, `FOO=bar npm test`), and unquoted
 dates and times, including a date and time split by a space and slash-separated dates, UUIDs,
 URLs, local file paths (absolute, relative, home `~/` and Windows drive paths, with
 backslashes escaped), percentages (`50%`, `50 %`, `-3.5%`, `20% off` and `10% per year`),

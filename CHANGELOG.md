@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell commands are quoted whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted shell
+  commands with flags, paths, quoted arguments, pipes, redirects and `&&` / `||`
+  chains as one string (`kill -9 1234`, `git status --short`, `npm run build --
+  --watch`, `curl -s https://example.com`, `FOO=bar npm test`), escaping inner
+  double quotes and keeping `--` options instead of truncating them as comments.
+  Ambiguous prose and math (`hello world`, `a = b`, `a + b`) and JSON literals
+  still take their existing paths. USAGE.md, FEATURES.md, the module doc,
+  embedded help and the format spec fixture describe the rule. Red: the new unit
+  test failed because commands stayed split or truncated. Reverse mutation:
+  disabling the shell guard failed the test; restored and green. Green: full
+  gates pass: lib 1320, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
 - **Spaced measurement units are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted
   measurements whose unit is separated by a space (`30 °C`, `-5 °C`, `98.6 °F`,

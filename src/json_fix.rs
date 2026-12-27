@@ -10,7 +10,9 @@
 //! between a key and its value, missing closing braces, brackets or parentheses at the end of a
 //! line when the rest reads as JSON, bare word values
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
-//! dots, `@` and `+`, and
+//! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments, pipes,
+//! redirects and `&&` / `||` chains (`kill -9 1234`, `git status --short`,
+//! `curl -s https://example.com`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
 //! paths, with backslashes escaped), percentages such as `50%`, `50 %`, `-3.5%`, `20% off`
@@ -977,6 +979,14 @@ fn colon_address_end(input: &[u8], start: usize) -> Option<usize> {
     (hex > 0 && (compressed || colons >= 5)).then_some(end)
 }
 
+fn url_value_start(line: &[u8], i: usize) -> bool {
+    let mut j = i;
+    while j > 0 && matches!(line[j - 1], b' ' | b'\t') {
+        j -= 1;
+    }
+    j == 0 || matches!(line[j - 1], b':' | b',' | b'[' | b'{')
+}
+
 fn url_like_end(input: &[u8], start: usize) -> Option<usize> {
     if !boundary_before(input, start) || !input.get(start).is_some_and(u8::is_ascii_alphabetic) {
         return None;
@@ -1918,6 +1928,7 @@ fn sql_comment_start(line: &[u8], i: usize) -> bool {
                 line[i - 1],
                 b' ' | b'\t' | b'\r' | b'\n' | b'{' | b'}' | b'[' | b']' | b',' | b';'
             ))
+        && !shell_dash_option(line, i)
 }
 
 fn comment_attached_to_value(input: &[u8], i: usize) -> bool {
@@ -2427,10 +2438,217 @@ fn push_quoted_span(out: &mut Vec<u8>, bytes: &[u8]) {
     for &b in bytes {
         match b {
             b'\\' => out.extend_from_slice(b"\\\\"),
+            b'"' => out.extend_from_slice(b"\\\""),
             b'\t' => out.extend_from_slice(b"\\t"),
             _ => out.push(b),
         }
     }
+}
+
+fn is_shell_word_char(b: u8) -> bool {
+    is_bare_word_char(b) || matches!(b, b'/' | b'~' | b'=' | b'%' | b'\\')
+}
+
+fn shell_context_before(line: &[u8], i: usize) -> bool {
+    let mut k = i;
+    loop {
+        while k > 0 && matches!(line[k - 1], b' ' | b'\t') {
+            k -= 1;
+        }
+        if k == 0 {
+            return false;
+        }
+        let prev = line[k - 1];
+        if matches!(prev, b'"' | b'\'') {
+            let quote = prev;
+            if k < 2 {
+                return false;
+            }
+            let mut j = k - 2;
+            let mut open = None;
+            loop {
+                if line[j] == quote {
+                    let mut backslashes = 0;
+                    let mut b = j;
+                    while b > 0 && line[b - 1] == b'\\' {
+                        backslashes += 1;
+                        b -= 1;
+                    }
+                    if quote == b'\'' || backslashes % 2 == 0 {
+                        open = Some(j);
+                        break;
+                    }
+                }
+                if j == 0 {
+                    break;
+                }
+                j -= 1;
+            }
+            let Some(open) = open else {
+                return false;
+            };
+            k = open;
+            continue;
+        }
+        return is_shell_word_char(prev);
+    }
+}
+
+fn shell_dash_option(line: &[u8], i: usize) -> bool {
+    let after = i + 2;
+    let attached = line
+        .get(after)
+        .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_');
+    let mut next = after;
+    while line.get(next).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
+        next += 1;
+    }
+    let before_flag = next > after && line.get(next) == Some(&b'-');
+    (attached || before_flag) && shell_context_before(line, i)
+}
+
+fn shell_word_start(input: &[u8], start: usize) -> bool {
+    match input.get(start) {
+        Some(&b) if is_ident_start(b) || matches!(b, b'/' | b'~' | b'.') => true,
+        Some(&b) if b >= 0x80 => is_unicode_word_start(input, start),
+        _ => false,
+    }
+}
+
+fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
+    match input.get(start)? {
+        b'"' | b'\'' => {
+            let quote = input[start];
+            let mut k = start + 1;
+            while k < input.len() {
+                let b = input[k];
+                if quote == b'"' && b == b'\\' {
+                    k += 2;
+                    continue;
+                }
+                if b == quote {
+                    return Some(k + 1);
+                }
+                k += 1;
+            }
+            None
+        }
+        _ => {
+            let mut k = start;
+            while let Some(&b) = input.get(k) {
+                if matches!(
+                    b,
+                    b' ' | b'\t' | b'\r' | b'\n' | b',' | b';' | b'}' | b']' | b')' | b'"' | b'\''
+                ) {
+                    break;
+                }
+                k += 1;
+            }
+            (k > start).then_some(k)
+        }
+    }
+}
+
+fn shell_token_is_marker(token: &[u8]) -> bool {
+    let Some(&first) = token.first() else {
+        return false;
+    };
+    if token.len() > 1 && matches!(first, b'-' | b'+' | b'/' | b'~' | b'"' | b'\'') {
+        return true;
+    }
+    (token.len() > 1
+        && token
+            .iter()
+            .any(|&b| matches!(b, b'/' | b'=' | b'|' | b'<' | b'>')))
+        || matches!(token, b"|" | b"||" | b"&" | b"&&")
+}
+
+fn shell_key_ahead(input: &[u8], start: usize) -> bool {
+    let mut end = match input.get(start) {
+        Some(b'"' | b'\'') => match shell_token_end(input, start) {
+            Some(end) => end,
+            None => return false,
+        },
+        Some(_) => {
+            let mut end = start;
+            while let Some(&b) = input.get(end) {
+                if b == b':'
+                    || matches!(
+                        b,
+                        b' ' | b'\t'
+                            | b'\r'
+                            | b'\n'
+                            | b','
+                            | b';'
+                            | b'}'
+                            | b']'
+                            | b')'
+                            | b'"'
+                            | b'\''
+                    )
+                {
+                    break;
+                }
+                end += 1;
+            }
+            if end == start {
+                return false;
+            }
+            end
+        }
+        None => return false,
+    };
+    while input.get(end).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
+        end += 1;
+    }
+    if input.get(end) != Some(&b':') {
+        return false;
+    }
+    matches!(
+        input.get(end + 1),
+        None | Some(b' ' | b'\t' | b'\r' | b'\n' | b',' | b'}' | b']')
+    )
+}
+
+fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
+    if !shell_word_start(input, start) {
+        return None;
+    }
+    let first_end = shell_token_end(input, start)?;
+    let first = &input[start..first_end];
+    if first.is_empty() || starts_with_json_literal(first) {
+        return None;
+    }
+    let mut end = first_end;
+    let mut tokens = 1usize;
+    let mut marker = shell_token_is_marker(first);
+    let mut i = first_end;
+    loop {
+        let ws_start = i;
+        while input.get(i).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
+            i += 1;
+        }
+        let Some(&b) = input.get(i) else {
+            break;
+        };
+        if matches!(b, b',' | b';' | b'}' | b']' | b')' | b'\r' | b'\n' | b':') {
+            break;
+        }
+        if i == ws_start {
+            return None;
+        }
+        if shell_key_ahead(input, i) {
+            break;
+        }
+        let token_end = shell_token_end(input, i)?;
+        if shell_token_is_marker(&input[i..token_end]) {
+            marker = true;
+        }
+        tokens += 1;
+        end = token_end;
+        i = token_end;
+    }
+    (marker && tokens >= 2).then_some(end)
 }
 
 fn multiword_bare_key_end(input: &[u8], start: usize) -> Option<usize> {
@@ -2618,7 +2836,7 @@ fn parse_json_value(
     bare: BareWords,
 ) -> Option<TokenKind> {
     if bare.allowed() {
-        if let Some(end) = path_value_end(input, *i) {
+        if let Some(end) = user_agent_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
@@ -2626,7 +2844,15 @@ fn parse_json_value(
             *i = end;
             return Some(TokenKind::Other);
         }
-        if let Some(end) = user_agent_end(input, *i) {
+        if let Some(end) = shell_command_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = path_value_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
@@ -3199,7 +3425,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             i += len;
             continue;
         }
-        if b.is_ascii_alphabetic() {
+        if b.is_ascii_alphabetic() && url_value_start(line, i) {
             if let Some(end) = url_like_end(line, i) {
                 out.push(b'"');
                 out.extend_from_slice(&line[i..end]);
@@ -4360,6 +4586,91 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_commands_with_flags_and_paths_become_strings() {
+        let input = concat!(
+            "{\"cmd\": kill -9 1234}\n",
+            "{\"cmd\": kill -9 1234, \"ok\": true}\n",
+            "{\"cmd\": git status --short}\n",
+            "{\"cmd\": npm run build -- --watch}\n",
+            "{\"cmd\": python script.py --flag value}\n",
+            "{\"cmd\": ls -la /tmp}\n",
+            "{\"cmd\": rm -rf /tmp/x}\n",
+            "{\"cmd\": grep -r foo /var/log}\n",
+            "{\"cmd\": curl -s https://example.com}\n",
+            "{\"cmd\": chmod +x script.sh}\n",
+            "{\"cmd\": docker run -it ubuntu bash}\n",
+            "{\"cmd\": sudo -u root ls -la /tmp}\n",
+            "{\"cmd\": /bin/ls -la /tmp}\n",
+            "{\"cmd\": grep -rn \"foo bar\" /tmp}\n",
+            "{\"cmd\": cat file.txt | sort | uniq -c}\n",
+            "{\"cmd\": echo hi > /tmp/out.txt}\n",
+            "{\"cmd\": echo a && echo b}\n",
+            "{\"cmd\": echo a || echo b}\n",
+            "{\"cmd\": FOO=bar npm test}\n",
+            "{\"cmd\": ./script.sh --flag}\n",
+            "{\"cmd\": ~/bin/run -v}\n",
+            "{\"cmd\": echo \"hi there\"}\n",
+            "{\"cmd\": echo \"hi there\", \"ok\": true}\n",
+            "{\"cmd\": ls -la \"ok\": true}\n",
+            "{\"cmd\": echo \"hi\" --flag}\n",
+            "{\"cmd\": echo hello world}\n",
+            "{\"cmd\": npm test}\n",
+            "{\"cmd\": \"sudo apt-get update\"}\n",
+            "{\"msg\": hello world}\n",
+            "{\"a\": foo b: 2}\n",
+            "{\"a\": true story}\n",
+            "{\"a\": 1} -- trailing note\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"kill -9 1234\"}\n",
+                "{\"cmd\": \"kill -9 1234\", \"ok\": true}\n",
+                "{\"cmd\": \"git status --short\"}\n",
+                "{\"cmd\": \"npm run build -- --watch\"}\n",
+                "{\"cmd\": \"python script.py --flag value\"}\n",
+                "{\"cmd\": \"ls -la /tmp\"}\n",
+                "{\"cmd\": \"rm -rf /tmp/x\"}\n",
+                "{\"cmd\": \"grep -r foo /var/log\"}\n",
+                "{\"cmd\": \"curl -s https://example.com\"}\n",
+                "{\"cmd\": \"chmod +x script.sh\"}\n",
+                "{\"cmd\": \"docker run -it ubuntu bash\"}\n",
+                "{\"cmd\": \"sudo -u root ls -la /tmp\"}\n",
+                "{\"cmd\": \"/bin/ls -la /tmp\"}\n",
+                "{\"cmd\": \"grep -rn \\\"foo bar\\\" /tmp\"}\n",
+                "{\"cmd\": \"cat file.txt | sort | uniq -c\"}\n",
+                "{\"cmd\": \"echo hi > /tmp/out.txt\"}\n",
+                "{\"cmd\": \"echo a && echo b\"}\n",
+                "{\"cmd\": \"echo a || echo b\"}\n",
+                "{\"cmd\": \"FOO=bar npm test\"}\n",
+                "{\"cmd\": \"./script.sh --flag\"}\n",
+                "{\"cmd\": \"~/bin/run -v\"}\n",
+                "{\"cmd\": \"echo \\\"hi there\\\"\"}\n",
+                "{\"cmd\": \"echo \\\"hi there\\\"\", \"ok\": true}\n",
+                "{\"cmd\": \"ls -la\", \"ok\": true}\n",
+                "{\"cmd\": \"echo \\\"hi\\\" --flag\"}\n",
+                "{\"cmd\": \"echo hello world\"}\n",
+                "{\"cmd\": \"npm test\"}\n",
+                "{\"cmd\": \"sudo apt-get update\"}\n",
+                "{\"msg\": \"hello world\"}\n",
+                "{\"a\": \"foo\", \"b\": 2}\n",
+                "{\"a\": true story}\n",
+                "{\"a\": 1}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (32, 1, 30, 1));
+        assert_eq!(r.fixes.unquoted_value, 29);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert_eq!(r.fixes.missing_comma, 2);
+        assert_eq!(r.fixes.comment, 1);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (31, 0, 1));
         assert_eq!(r2.fixes.total(), 0);
     }
 
