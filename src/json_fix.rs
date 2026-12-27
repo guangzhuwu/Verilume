@@ -12,7 +12,10 @@
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 //! (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
-//! `cat file?.txt`), pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
+//! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
+//! (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
+//! `[ -f a ] && echo yes`), pipes, redirects, `;` / `&&` / `||` command chains,
+//! `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
 //! and `|`), command substitutions (`$(date)`), backtick command substitutions
 //! (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
@@ -2831,6 +2834,7 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
         b'\'' => shell_single_quote_end(input, start),
         _ => {
             let mut k = start;
+            let mut bracket = 0usize;
             while let Some(&b) = input.get(k) {
                 if b == b'\\' && k + 1 < input.len() {
                     k += 2;
@@ -2860,6 +2864,16 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                     k = shell_single_quote_end(input, k)?;
                     continue;
                 }
+                if b == b'[' {
+                    bracket += 1;
+                    k += 1;
+                    continue;
+                }
+                if b == b']' && bracket > 0 {
+                    bracket -= 1;
+                    k += 1;
+                    continue;
+                }
                 if matches!(
                     b,
                     b' ' | b'\t' | b'\r' | b'\n' | b',' | b';' | b'}' | b']' | b')'
@@ -2882,6 +2896,16 @@ fn shell_token_is_glob(token: &[u8]) -> bool {
         .enumerate()
         .any(|(i, &b)| b == b'?' && i + 1 < token.len());
     if question {
+        return true;
+    }
+    let bracket = token.iter().enumerate().any(|(i, &b)| {
+        b == b'['
+            && token[i + 1..]
+                .iter()
+                .position(|&c| c == b']')
+                .is_some_and(|close| close > 0)
+    });
+    if bracket {
         return true;
     }
     token.contains(&b'*')
@@ -3009,10 +3033,25 @@ fn shell_value_start_before(line: &[u8], i: usize) -> Option<usize> {
             k = shell_quote_open_before(line, k)?;
             continue;
         }
-        if matches!(
-            prev,
-            b',' | b'{' | b'[' | b'}' | b']' | b'\r' | b'\n' | b';'
-        ) {
+        if prev == b'[' {
+            let test_open = line
+                .get(k)
+                .is_some_and(|&b| matches!(b, b' ' | b'\t' | b'['));
+            let mut before = k - 1;
+            while before > 0 && matches!(line[before - 1], b' ' | b'\t') {
+                before -= 1;
+            }
+            if !(test_open
+                && before > 0
+                && (is_shell_word_char(line[before - 1])
+                    || matches!(line[before - 1], b'[' | b'&' | b'|')))
+            {
+                return shell_next_non_ws(line, k);
+            }
+            k -= 1;
+            continue;
+        }
+        if matches!(prev, b',' | b'{' | b'}' | b'\r' | b'\n' | b';') {
             return shell_next_non_ws(line, k);
         }
         if prev == b':' && shell_key_colon(line, k - 1) {
@@ -3060,7 +3099,8 @@ fn shell_subshell_end(input: &[u8], start: usize) -> Option<usize> {
 
 fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
     let group = input.get(start) == Some(&b'(');
-    if !group && !shell_word_start(input, start) {
+    let bracket_start = input.get(start) == Some(&b'[');
+    if !group && !bracket_start && !shell_word_start(input, start) {
         return None;
     }
     let first_end = if group {
@@ -3075,6 +3115,8 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
     let mut end = first_end;
     let mut tokens = if group { 2usize } else { 1usize };
     let mut marker = group || shell_token_is_marker(first);
+    let mut test_group = first == b"[" || first == b"[[";
+    let mut test_flag = false;
     let mut i = first_end;
     let mut joined = false;
     loop {
@@ -3109,6 +3151,38 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
             joined = true;
             continue;
         }
+        if b == b']' && test_group {
+            let close = if input.get(i + 1) == Some(&b']') {
+                i + 2
+            } else {
+                i + 1
+            };
+            let boundary = input.get(close).is_none_or(|&next| {
+                matches!(
+                    next,
+                    b' ' | b'\t'
+                        | b'\r'
+                        | b'\n'
+                        | b';'
+                        | b','
+                        | b'}'
+                        | b']'
+                        | b')'
+                        | b'&'
+                        | b'|'
+                        | b'>'
+                        | b'<'
+                )
+            });
+            if boundary {
+                tokens += 1;
+                end = close;
+                i = close;
+                test_group = false;
+                joined = false;
+                continue;
+            }
+        }
         if matches!(b, b',' | b'}' | b']' | b')' | b'\r' | b'\n' | b':') {
             break;
         }
@@ -3124,15 +3198,28 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         } else {
             shell_token_end(input, i)?
         };
-        if group_token || shell_token_is_marker(&input[i..token_end]) {
+        let token = &input[i..token_end];
+        if group_token || shell_token_is_marker(token) {
             marker = true;
+        }
+        if token == b"[" || token == b"[[" {
+            test_group = true;
+        } else if test_group
+            && token.len() >= 2
+            && token[0] == b'-'
+            && token[1].is_ascii_alphabetic()
+        {
+            test_flag = true;
         }
         tokens += 1;
         end = token_end;
         i = token_end;
         joined = false;
     }
-    (marker && (tokens >= 2 || (tokens == 1 && shell_assignment_word(first)))).then_some(end)
+    (marker
+        && (!bracket_start || test_flag)
+        && (tokens >= 2 || (tokens == 1 && shell_assignment_word(first))))
+    .then_some(end)
 }
 
 fn shell_command_span_end(line: &[u8], i: usize, end: usize) -> Option<usize> {
@@ -5407,6 +5494,44 @@ mod tests {
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 0, 10, 0));
         assert_eq!(r.fixes.unquoted_value, 9);
         assert_eq!(r.fixes.single_quote, 1);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_conditionals_and_bracket_globs_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": if [ -f a ]; then echo yes; fi}\n",
+            "{\"cmd\": if [ -f a ] && [ -d b ]; then echo yes; fi}\n",
+            "{\"cmd\": while [ -f a ]; do rm a; done}\n",
+            "{\"cmd\": if [[ -f a ]]; then echo yes; fi}\n",
+            "{\"cmd\": [ -f a ]}\n",
+            "{\"cmd\": [ -f a ] && echo yes}\n",
+            "{\"cmd\": ls [ab]*.log}\n",
+            "{\"cmd\": ls [a-z]*.log}\n",
+            "{\"cmd\": cp file[0-9].txt backup/}\n",
+            "{\"cmd\": echo [ab]}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"if [ -f a ]; then echo yes; fi\"}\n",
+                "{\"cmd\": \"if [ -f a ] && [ -d b ]; then echo yes; fi\"}\n",
+                "{\"cmd\": \"while [ -f a ]; do rm a; done\"}\n",
+                "{\"cmd\": \"if [[ -f a ]]; then echo yes; fi\"}\n",
+                "{\"cmd\": \"[ -f a ]\"}\n",
+                "{\"cmd\": \"[ -f a ] && echo yes\"}\n",
+                "{\"cmd\": \"ls [ab]*.log\"}\n",
+                "{\"cmd\": \"ls [a-z]*.log\"}\n",
+                "{\"cmd\": \"cp file[0-9].txt backup/\"}\n",
+                "{\"cmd\": \"echo [ab]\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 0, 10, 0));
+        assert_eq!(r.fixes.unquoted_value, 10);
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));

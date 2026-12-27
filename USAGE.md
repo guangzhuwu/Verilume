@@ -182,7 +182,10 @@ braces, brackets or parentheses at the end of a line when the rest reads as JSON
 (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
-`cat file?.txt`), pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
+`cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
+(`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
+`[ -f a ] && echo yes`), pipes, redirects, `;` / `&&` / `||` command chains,
+`--` separators,
 parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
 and `|`), command substitutions (`$(date)`), backtick command substitutions
 (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,

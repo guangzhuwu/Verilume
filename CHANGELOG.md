@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell conditionals and bracket globs stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote `if` and
+  `while` commands whose tests use `[ ... ]` or `[[ ... ]]`
+  (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`),
+  a leading test command (`[ -f a ] && echo yes`) and bracket globs
+  (`ls [ab]*.log`, `cp file[0-9].txt backup/`, `echo [ab]`). The
+  backward command scan carries past test brackets and chain operators,
+  while a bracketed test at value start needs a flag so JSON arrays are
+  untouched. USAGE.md, FEATURES.md, module doc, embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed
+  because those lines stayed unrepaired. Reverse mutation: disabling
+  the test-bracket close failed the test; restored and green. Green:
+  full gates pass: lib 1331, bins 368, self-test 494 passed and 49
+  skipped, cargo test --test format_spec 14 passed.
 - **Shell assignment commands become strings whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a bare
   shell assignment value as one string (`x=$(date)`, `x=$(cd /tmp && ls)`,

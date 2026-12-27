@@ -482,7 +482,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         bare word values (identifiers, including letters from other
         scripts, hyphens, apostrophes between letters, dots, @ and +, unquoted shell
         commands with flags, paths, quoted arguments (single-quoted shell tokens kept
-        single-quoted), shell globs (ls *.log, cat file?.txt), pipes, redirects,
+        single-quoted), shell globs (ls *.log, cat file?.txt, ls [ab]*.log), shell
+        conditionals and test brackets (if [ -f a ]; then echo yes; fi,
+        while [ -f a ]; do rm a; done, [ -f a ] && echo yes), pipes, redirects,
         ; / && / || command chains, -- separators, parenthesized subshell commands
         ((cd /tmp && ls), including after && / || / ; / |), command substitutions
         ($(date)), backtick substitutions (echo `date`), shell assignments
