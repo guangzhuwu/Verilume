@@ -231,8 +231,7 @@ Verilume 自身的能力围绕四条工作流组织：修复数据集、检查�
 - **语法修复：** `jsonl-fix` 逐行修复 JSON Lines 常见语法脏数据（含注释、弯引号字符串、未转义引号、
   缺失逗号、缺失冒号、`=` 或 `=>` 分隔符、尾随逗号与分号、数字写法、前导零、进制整数、数字分隔符、
   Python 元组字面量、Python 字符串前缀、反引号模板字符串、SQL 大写 `TRUE`/`FALSE`/`NULL`、
-  Ruby `nil`、
-  全角标点、引号、数字与 Unicode 空格、裸单词值
+  Ruby `nil` 与符号（`:ok`）、全角标点、引号、数字与 Unicode 空格、裸单词值
   （含中文等非 ASCII 标识符、未加引号的邮箱、日期、时间、UUID、URL 与 IPv4、MAC、IPv6 网络地址），
   `--unwrap`
   可还原双重编码记录），`csv-fix` 逐条修复 CSV/TSV

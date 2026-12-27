@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Ruby symbols in JSON Lines become strings**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now write bare symbols like `:ok` and quoted symbols like `:"in progress"`
+  inside objects and arrays as JSON strings, while `"x:y"` strings and a compact key colon such
+  as `{"compact":ok}` stay untouched. The repair has a new `ruby_symbol` / `ruby symbol N`
+  count, and USAGE.md, FEATURES.md, the READMEs, FORMATS.md, the module doc and the embedded
+  help describe the rule. Red: the new unit test failed because symbols were left unquoted.
+  Reverse mutation: skipping the character after a symbol failed the unit test; restored and
+  green. Green: full gates pass: lib 1284, bins 368, self-test 494 passed and 49 skipped.
 - **Ruby `nil` in JSON Lines becomes null**: `verilume-cli jsonl-fix` and **Save fixed copy…**
   now write bare `nil` values as JSON `null` inside objects and arrays, while `nilly` and
   `a-nil` are still treated as words and quoted, and `"nil"` strings stay untouched. The repair

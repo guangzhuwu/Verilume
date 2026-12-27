@@ -10,7 +10,8 @@
 //! objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
 //! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
-//! SQL's uppercase `TRUE` / `FALSE` / `NULL`, Ruby's `nil` (written as `null`),
+//! SQL's uppercase `TRUE` / `FALSE` / `NULL`, Ruby's `nil` (written as `null`) and Ruby
+//! symbols (`:ok` or `:"in progress"`, written as strings),
 //! non-finite
 //! numbers (`NaN`, `+NaN`, `-NaN`, `Infinity`, `-Infinity`, `+Infinity`, lowercase `nan`,
 //! `inf`, `-inf`, `+inf`), loose numbers (`+1`,
@@ -66,6 +67,7 @@ pub struct FixCounts {
     pub js_literal: u64,
     pub sql_literal: u64,
     pub ruby_literal: u64,
+    pub ruby_symbol: u64,
     pub non_finite: u64,
     pub number_syntax: u64,
     pub single_quote: u64,
@@ -97,6 +99,7 @@ impl FixCounts {
             + self.js_literal
             + self.sql_literal
             + self.ruby_literal
+            + self.ruby_symbol
             + self.non_finite
             + self.number_syntax
             + self.single_quote
@@ -129,6 +132,7 @@ impl FixCounts {
             ("JS literal", self.js_literal),
             ("SQL literal", self.sql_literal),
             ("ruby literal", self.ruby_literal),
+            ("ruby symbol", self.ruby_symbol),
             ("non-finite", self.non_finite),
             ("number syntax", self.number_syntax),
             ("single-quoted string", self.single_quote),
@@ -167,6 +171,7 @@ impl FixCounts {
         self.js_literal += from.js_literal;
         self.sql_literal += from.sql_literal;
         self.ruby_literal += from.ruby_literal;
+        self.ruby_symbol += from.ruby_symbol;
         self.non_finite += from.non_finite;
         self.number_syntax += from.number_syntax;
         self.single_quote += from.single_quote;
@@ -1741,6 +1746,39 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 expect_key = false;
                 i += 1;
             }
+            b':' if (i == 0
+                || matches!(
+                    line[i - 1],
+                    b' ' | b'\t' | b'\r' | b'\n' | b'[' | b'{' | b','
+                ))
+                && line.get(i + 1).is_some_and(|&c| {
+                    matches!(c, b'"' | b'\'') || c.is_ascii_alphabetic() || c == b'_'
+                }) =>
+            {
+                if matches!(line[i + 1], b'"' | b'\'') {
+                    counts.ruby_symbol += 1;
+                    i += 1;
+                    continue;
+                }
+                let mut end = i + 1;
+                while end < n && is_ident_char(line[end]) {
+                    end += 1;
+                }
+                if matches!(line.get(end), Some(b'?' | b'!')) {
+                    end += 1;
+                }
+                if line.get(end).is_none_or(|&c| !is_bare_word_char(c)) {
+                    out.push(b'"');
+                    out.extend_from_slice(&line[i + 1..end]);
+                    out.push(b'"');
+                    counts.ruby_symbol += 1;
+                    i = end;
+                    continue;
+                }
+                out.push(b);
+                expect_key = false;
+                i += 1;
+            }
             b':' => {
                 out.push(b);
                 expect_key = false;
@@ -2154,6 +2192,7 @@ mod tests {
                 js_literal: 0,
                 sql_literal: 0,
                 ruby_literal: 0,
+                ruby_symbol: 0,
                 non_finite: 3,
                 number_syntax: 0,
                 single_quote: 0,
@@ -3220,6 +3259,7 @@ mod tests {
                 js_literal: 1,
                 sql_literal: 0,
                 ruby_literal: 0,
+                ruby_symbol: 0,
                 non_finite: 0,
                 number_syntax: 0,
                 single_quote: 9,
@@ -3892,6 +3932,48 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (5, 5, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn ruby_symbols_become_strings() {
+        let input = concat!(
+            "{\"status\": :ok}\n",
+            "{\"compact\":ok}\n",
+            "{\"items\": [:a, :b_c]}\n",
+            "{\"note\": :\"in progress\"}\n",
+            "{\"quoted\": :'single'}\n",
+            "{\"s\": \"x:y\", \"plain\": ok}\n",
+            "{\"plain\": \"a:b\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"status\": \"ok\"}\n",
+                "{\"compact\":\"ok\"}\n",
+                "{\"items\": [\"a\", \"b_c\"]}\n",
+                "{\"note\": \"in progress\"}\n",
+                "{\"quoted\": \"single\"}\n",
+                "{\"s\": \"x:y\", \"plain\": \"ok\"}\n",
+                "{\"plain\": \"a:b\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 1, 6, 0));
+        assert_eq!(r.fixes.ruby_symbol, 5);
+        assert_eq!(r.fixes.unquoted_value, 2);
+        assert_eq!(r.fixes.single_quote, 1);
+        assert!(
+            r.fixes.detail().contains("ruby symbol 5"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (7, 7, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

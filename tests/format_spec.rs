@@ -1568,6 +1568,7 @@ fn finding_commands_print_documented_json_and_exit_codes() {
         "missing_comma": 0,
         "missing_colon": 0, "equals_separator": 0,
         "python_literal": 0, "js_literal": 0, "sql_literal": 0, "ruby_literal": 0,
+        "ruby_symbol": 0,
         "non_finite": 0,
         "number_syntax": 0,
         "single_quote": 1, "smart_quote": 0, "full_width": 0,
@@ -1637,6 +1638,16 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     assert_eq!(code, 0, "{err}");
     let v = one_json(&out);
     assert_eq!(v["fixes"]["ruby_literal"], 1, "{out}");
+    assert_eq!(v["fixes"]["unquoted_value"], 0, "{out}");
+    let symbols = put(
+        d.path(),
+        "symbols.jsonl",
+        "{\"a\": :ok}\n{\"b\": :\"in progress\"}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &symbols, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let v = one_json(&out);
+    assert_eq!(v["fixes"]["ruby_symbol"], 2, "{out}");
     assert_eq!(v["fixes"]["unquoted_value"], 0, "{out}");
     let bare_keys = put(d.path(), "bare_keys.jsonl", "{a 1, b 2}\n");
     let (code, out, err) = run(&["jsonl-fix", &bare_keys, "--dry-run", "--json"]);
@@ -2204,6 +2215,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`js_literal`",
         "`sql_literal`",
         "`ruby_literal`",
+        "`ruby_symbol`",
         "`non_finite`",
         "`number_syntax`",
         "`single_quote`",

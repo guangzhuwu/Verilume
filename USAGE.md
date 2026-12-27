@@ -182,7 +182,8 @@ repaired only when the rest of the line is plain JSON, so ambiguous or dirtier l
 alone), Python's `True`, `False` and `None`, Python tuple literals (`()` and `(1, 2)` written
 as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's
 `undefined` (written as `null`), SQL's uppercase `TRUE`, `FALSE` and `NULL` (written as
-JSON `true`, `false` and `null`), Ruby's `nil` (written as `null`), `NaN` (also `+NaN` and
+JSON `true`, `false` and `null`), Ruby's `nil` (written as `null`), Ruby symbols (`:ok` and
+`:"in progress"`, written as strings), `NaN` (also `+NaN` and
 `-NaN`), `Infinity`, `-Infinity` and
 `+Infinity`, lowercase `nan`, `inf`, `-inf` and `+inf` (written as `null`), loose numbers (`+1`,
 `.5`, `1.` and `1.e2`, normalized to `1`, `0.5`, `1.0` and `1.0e2`), integer parts with

@@ -480,7 +480,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         plain JSON, Python's True, False and None, Python tuple literals (() and
         (1, 2) as arrays, (1,) as a one-element array, (1) unwrapped),
         JavaScript's undefined (written as null), SQL's uppercase TRUE, FALSE and NULL
-        (written as true, false and null), Ruby's nil (written as null), NaN (also +NaN and
+        (written as true, false and null), Ruby's nil (written as null), Ruby symbols
+        (:ok and :\"in progress\", written as strings), NaN (also +NaN and
         -NaN),
         Infinity, -Infinity, +Infinity, nan, inf, -inf and +inf (written as null),
         loose numbers
@@ -16126,6 +16127,7 @@ mod tests {
                     "js_literal": 0,
                     "sql_literal": 0,
                     "ruby_literal": 0,
+                    "ruby_symbol": 0,
                     "non_finite": 0,
                     "number_syntax": 0,
                     "single_quote": 0,
@@ -16461,6 +16463,7 @@ mod tests {
                     "js_literal": 0,
                     "sql_literal": 0,
                     "ruby_literal": 0,
+                    "ruby_symbol": 0,
                     "non_finite": 0,
                     "number_syntax": 0,
                     "single_quote": 1,
