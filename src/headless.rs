@@ -512,8 +512,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         between letters inside single-quoted strings, and objects whose
         bare keys are identifiers, numbers or signed numbers (letters from other
         scripts, hyphens, dots, @ and + allowed), raw control characters inside strings, \\' and
-        \\xHH escapes, unknown or incomplete escapes that keep their backslash as a
-        literal, and a byte order mark at the start of a line or after leading spaces
+        \\xHH escapes, Python \\UXXXXXXXX and Rust/JavaScript \\u{...} escapes, unknown or
+        incomplete escapes that keep their backslash as a literal, and a byte order mark at the
+        start of a line or after leading spaces
         or tabs. Comments inside
         strings are untouched, a line holding only a comment is removed with its
         line break, and an unescaped double quote is escaped when the text after

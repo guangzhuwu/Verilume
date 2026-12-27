@@ -1742,6 +1742,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &apos, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unescaped_quote"], 1, "{out}");
+    let uni = put(
+        d.path(),
+        "unicode-escapes.jsonl",
+        "{\"a\": \"\\U0001F600\"}\n{\"b\": \"\\u{41}\"}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &uni, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["bad_escape"], 2, "{out}");
     let bare = put(d.path(), "bare.jsonl", "{\"model\": gpt-4o}\n");
     let (code, out, err) = run(&["jsonl-fix", &bare, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

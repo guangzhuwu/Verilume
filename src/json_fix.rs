@@ -40,9 +40,9 @@
 //! inside double-quoted strings, unescaped apostrophes between letters inside single-quoted
 //! strings, and objects whose bare keys are identifiers, numbers or signed
 //! numbers (letters from other scripts, hyphens, dots, `@` and `+` allowed), raw control
-//! characters inside strings, `\'` and `\xHH` escapes, unknown or incomplete escapes that keep
-//! their backslash as a literal, and a byte order mark at the start of a line or after leading
-//! spaces or tabs. A line that is
+//! characters inside strings, `\'`, `\xHH`, `\UXXXXXXXX` and `\u{...}` escapes, unknown or
+//! incomplete escapes that keep their backslash as a literal, and a byte order mark at the start
+//! of a line or after leading spaces or tabs. A line that is
 //! already valid, and every blank line, is copied unchanged; a line that cannot be made valid is
 //! kept as it was and reported, and a line that held only a comment is removed.
 
@@ -629,6 +629,52 @@ fn push_hex_escape(out: &mut Vec<u8>, v: u8) {
         0x20..=0x7e => out.push(v),
         other => out.extend_from_slice(format!("\\u{other:04x}").as_bytes()),
     }
+}
+
+fn hex_digits_value(digits: &[u8]) -> Option<u32> {
+    let mut value = 0u32;
+    for &b in digits {
+        let digit = hex_val(b)?;
+        value = value.checked_mul(16)?.checked_add(u32::from(digit))?;
+    }
+    Some(value)
+}
+
+fn push_unicode_scalar(out: &mut Vec<u8>, c: char) {
+    match c {
+        '"' => out.extend_from_slice(b"\\\""),
+        '\\' => out.extend_from_slice(b"\\\\"),
+        '\n' | '\r' | '\t' | '\u{08}' | '\u{0c}' => push_control(out, c as u8),
+        c if (c as u32) < 0x20 => {
+            out.extend_from_slice(format!("\\u{:04x}", c as u32).as_bytes());
+        }
+        c => {
+            let mut buf = [0u8; 4];
+            out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+        }
+    }
+}
+
+fn unicode_escape_end(line: &[u8], i: usize) -> Option<(char, usize)> {
+    if line.get(i + 1) == Some(&b'U') {
+        let digits = line.get(i + 2..i + 10)?;
+        if !digits.iter().all(|x| x.is_ascii_hexdigit()) {
+            return None;
+        }
+        let c = hex_digits_value(digits).and_then(char::from_u32)?;
+        return Some((c, 10));
+    }
+    if line.get(i + 1) == Some(&b'u') && line.get(i + 2) == Some(&b'{') {
+        let mut k = i + 3;
+        while k < line.len() && k - (i + 3) < 6 && line[k].is_ascii_hexdigit() {
+            k += 1;
+        }
+        if k > i + 3 && line.get(k) == Some(&b'}') {
+            let c = hex_digits_value(&line[i + 3..k]).and_then(char::from_u32)?;
+            return Some((c, k + 1 - i));
+        }
+    }
+    None
 }
 
 fn is_ident_start(b: u8) -> bool {
@@ -1847,9 +1893,30 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                         i += 2;
                     }
                     b'u' => {
-                        if i + 6 <= n && line[i + 2..i + 6].iter().all(|x| x.is_ascii_hexdigit()) {
+                        if line.get(i + 2) == Some(&b'{') {
+                            if let Some((c, len)) = unicode_escape_end(line, i) {
+                                push_unicode_scalar(out, c);
+                                counts.bad_escape += 1;
+                                i += len;
+                            } else {
+                                keep_backslash(out, &mut counts);
+                                i += 1;
+                            }
+                        } else if i + 6 <= n
+                            && line[i + 2..i + 6].iter().all(|x| x.is_ascii_hexdigit())
+                        {
                             out.extend_from_slice(&line[i..i + 6]);
                             i += 6;
+                        } else {
+                            keep_backslash(out, &mut counts);
+                            i += 1;
+                        }
+                    }
+                    b'U' => {
+                        if let Some((c, len)) = unicode_escape_end(line, i) {
+                            push_unicode_scalar(out, c);
+                            counts.bad_escape += 1;
+                            i += len;
                         } else {
                             keep_backslash(out, &mut counts);
                             i += 1;
@@ -2553,6 +2620,54 @@ mod tests {
         let (out, r) = run(br#"{"s":"\x22\x5c"}"#);
         assert_eq!(String::from_utf8(out).unwrap(), r#"{"s":"\"\\"}"#);
         assert_eq!(r.fixes.bad_escape, 2);
+    }
+
+    #[test]
+    fn long_unicode_escapes_become_characters() {
+        let input = concat!(
+            r#"{"a": "\U0001F600"}"#,
+            "\n",
+            r#"{"a": "\u{1F600}"}"#,
+            "\n",
+            r#"{"a": "\u{41}\u{000042}"}"#,
+            "\n",
+            r#"{"a": "\U00000022\U0000005c"}"#,
+            "\n",
+            r#"{"a": "\U0000000a\u{9}"}"#,
+            "\n",
+            r#"{"a": "\U00110000\u{D800}\u{1234567}\u{}"}"#,
+            "\n",
+            r#"{"a": "\\U0001F600"}"#,
+            "\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": \"😀\"}\n",
+                "{\"a\": \"😀\"}\n",
+                "{\"a\": \"AB\"}\n",
+                r#"{"a": "\"\\"}"#,
+                "\n",
+                r#"{"a": "\n\t"}"#,
+                "\n",
+                r#"{"a": "\\U00110000\\u{D800}\\u{1234567}\\u{}"}"#,
+                "\n",
+                r#"{"a": "\\U0001F600"}"#,
+                "\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 1, 6, 0));
+        assert_eq!(r.fixes.bad_escape, 12);
+        assert!(
+            r.fixes.detail().contains("bad escape 12"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]

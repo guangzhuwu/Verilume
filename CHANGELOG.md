@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Long Unicode escapes become characters**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now decode Python and Go `\UXXXXXXXX`
+  escapes and Rust and JavaScript `\u{...}` escapes inside strings, writing the character as
+  UTF-8, or as a JSON escape when it is a quote, backslash or control; out-of-range, surrogate
+  or malformed forms keep their backslash as before. `\U0001F600` and `\u{1F600}` become the
+  same emoji, `\U00000022` becomes `\"`, and strings containing a literal `\\U0001F600` stay
+  untouched. The repair is counted under `bad_escape`, and USAGE.md, FEATURES.md, the module
+  doc, embedded help and format spec fixture describe the rule. Red: the new unit test failed
+  because every long escape kept its backslash. Reverse mutation: skipping one byte too far
+  failed the unit test; restored and green. Green: full gates pass: lib 1295, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Rust width and C combined numeric suffixes are dropped**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now also strip multi-letter type suffixes
   after a number when a boundary follows: Rust widths such as `2.0f64`, `2u32` and `5usize`,
