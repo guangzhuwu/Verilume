@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted network addresses in JSON Lines become strings**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now quote bare IPv4 addresses, colon-separated MAC addresses and IPv6
+  addresses inside objects and arrays, so `192.168.1.1`, `aa:bb:cc:dd:ee:ff` and `fe80::1`
+  become strings while `1.2.3` and malformed `aa:bb` stay reported. The repair is counted under
+  `unquoted_value`, and USAGE.md, FEATURES.md, the READMEs, the module doc and the embedded
+  help describe the rule. Red: the new unit test failed with network tokens left unquoted.
+  Reverse mutation: disabling the colon-address condition failed the unit test; restored and
+  green. Green: full gates pass: lib 1281, bins 368, self-test 494 passed and 49 skipped.
 - **Trailing commas after JSON Lines values are removed**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now drop a comma left after a line's top-level value, so `{"a": 1},`
   and `[1, 2],   ` become valid lines while commas before a closing bracket and between

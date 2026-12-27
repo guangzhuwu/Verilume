@@ -1108,7 +1108,7 @@ keyboard shortcuts.
   strings, runs of trailing semicolons after a value, missing commas
   between members or elements, missing colons or `=` / `=>` separators after keys, and bare
   identifier values (including letters from other scripts, hyphens, dots, `@` and `+`, and
-  unquoted dates, times and UUIDs) inside objects or arrays
+  unquoted dates, times, UUIDs and IPv4, MAC or IPv6 network addresses) inside objects or arrays
   when the rest of the line is
   plain JSON,
   Python `True`/`False`/`None` and tuple literals (`()` and `(1, 2)` as arrays, `(1,)` as a

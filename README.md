@@ -281,7 +281,8 @@ data, investigate logs, and give agents a bounded view. Markdown review and safe
   tuple literals, Python string prefixes, backtick template strings, uppercase SQL
   `TRUE`/`FALSE`/`NULL`, full-width punctuation, quotes, digits and number signs, horizontal
   Unicode spaces, and bare
-  word values (including non-ASCII identifiers, unquoted emails, dates and UUIDs), and `--unwrap`
+  word values (including non-ASCII identifiers, unquoted emails, dates, UUIDs and network
+  addresses), and `--unwrap`
   records) line
   by line and
   `csv-fix` repairs

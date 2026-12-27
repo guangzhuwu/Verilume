@@ -6,7 +6,7 @@
 //! members or array elements, missing colons after object keys and `=` or `=>` written as `:`
 //! between a key and its value, bare word values
 //! (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and
-//! unquoted dates, times and UUIDs) inside
+//! unquoted dates, times, UUIDs and IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
 //! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
@@ -683,6 +683,60 @@ fn date_like_end(input: &[u8], start: usize) -> Option<usize> {
     marked.then_some(end)
 }
 
+fn ipv4_like_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut end = start;
+    for part in 0..4 {
+        if part > 0 {
+            if input.get(end) != Some(&b'.') {
+                return None;
+            }
+            end += 1;
+        }
+        let begin = end;
+        while input.get(end).is_some_and(u8::is_ascii_digit) {
+            end += 1;
+        }
+        let len = end - begin;
+        if len == 0 || len > 3 {
+            return None;
+        }
+        let val = input[begin..end]
+            .iter()
+            .fold(0u16, |acc, &d| acc * 10 + u16::from(d - b'0'));
+        if val > 255 {
+            return None;
+        }
+    }
+    if input
+        .get(end)
+        .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b':'))
+    {
+        return None;
+    }
+    Some(end)
+}
+
+fn colon_address_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut end = start;
+    let mut hex = 0usize;
+    let mut colons = 0usize;
+    while let Some(&b) = input.get(end) {
+        if b.is_ascii_hexdigit() {
+            hex += 1;
+            end += 1;
+        } else if b == b':' {
+            colons += 1;
+            end += 1;
+        } else if b == b'.' {
+            end += 1;
+        } else {
+            break;
+        }
+    }
+    let compressed = input[start..end].windows(2).any(|w| w == b"::");
+    (hex > 0 && (compressed || colons >= 5)).then_some(end)
+}
+
 fn unicode_space_len(input: &[u8], i: usize) -> Option<usize> {
     let c = utf8_char(input, i)?;
     match c {
@@ -1099,16 +1153,19 @@ fn parse_bare_word(
     allow_bare: bool,
 ) -> Option<TokenKind> {
     let start = *i;
-    let end = bare_word_end(input, start);
-    let word = &input[start..end];
+    let word_end = bare_word_end(input, start);
+    let word = &input[start..word_end];
     if word == b"true" || word == b"false" || word == b"null" {
         out.extend_from_slice(word);
-        *i = end;
+        *i = word_end;
         return Some(TokenKind::Primitive);
     }
     if allow_bare && !starts_with_json_literal(word) {
+        let end = colon_address_end(input, start)
+            .filter(|&end| end > word_end)
+            .unwrap_or(word_end);
         out.push(b'"');
-        out.extend_from_slice(word);
+        out.extend_from_slice(&input[start..end]);
         out.push(b'"');
         repairs.unquoted_values += 1;
         *i = end;
@@ -1201,7 +1258,24 @@ fn parse_json_value(
                     return Some(TokenKind::Other);
                 }
             }
+            if let Some(end) = ipv4_like_end(input, *i) {
+                out.push(b'"');
+                out.extend_from_slice(&input[*i..end]);
+                out.push(b'"');
+                repairs.unquoted_values += 1;
+                *i = end;
+                return Some(TokenKind::Other);
+            }
             parse_json_number(input, i, out, repairs).map(|()| TokenKind::Primitive)
+        }
+        b':' => {
+            let end = colon_address_end(input, *i)?;
+            out.push(b'"');
+            out.extend_from_slice(&input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            Some(TokenKind::Other)
         }
         &b if is_ident_start(b) || b == b'@' => parse_bare_word(input, i, out, repairs, allow_bare),
         _ if is_unicode_word_start(input, *i) => {
@@ -2225,6 +2299,46 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 1));
+        assert_eq!(r2.fixes.unquoted_value, 0);
+    }
+
+    #[test]
+    fn unquoted_network_addresses_become_strings() {
+        let input = concat!(
+            "{\"ip\": 192.168.1.1, \"gateway\": 10.0.0.1}\n",
+            "{\"mac\": aa:bb:cc:dd:ee:ff, \"upper\": AA:BB:CC:DD:EE:FF}\n",
+            "{\"v6\": fe80::1, \"full\": 2001:db8::8a2e:370:7334}\n",
+            "[192.168.0.1, ::1, fe80::1]\n",
+            "{\"s\": \"192.168.1.1\", \"n\": 1.2}\n",
+            "{\"bad\": 1.2.3}\n",
+            "{\"pair\": aa:bb}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"ip\": \"192.168.1.1\", \"gateway\": \"10.0.0.1\"}\n",
+                "{\"mac\": \"aa:bb:cc:dd:ee:ff\", \"upper\": \"AA:BB:CC:DD:EE:FF\"}\n",
+                "{\"v6\": \"fe80::1\", \"full\": \"2001:db8::8a2e:370:7334\"}\n",
+                "[\"192.168.0.1\", \"::1\", \"fe80::1\"]\n",
+                "{\"s\": \"192.168.1.1\", \"n\": 1.2}\n",
+                "{\"bad\": 1.2.3}\n",
+                "{\"pair\": aa:bb}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 1, 4, 2));
+        assert_eq!(r.fixes.unquoted_value, 9);
+        assert!(
+            r.fixes.detail().contains("unquoted value 9"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (7, 5, 0, 2)
+        );
         assert_eq!(r2.fixes.unquoted_value, 0);
     }
 

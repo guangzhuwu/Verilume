@@ -1615,6 +1615,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &date, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 1, "{out}");
+    let addresses = put(
+        d.path(),
+        "addresses.jsonl",
+        "{\"ip\": 192.168.1.1}\n{\"mac\": aa:bb:cc:dd:ee:ff}\n{\"v6\": fe80::1}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &addresses, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 3, "{out}");
     let bare_keys = put(d.path(), "bare_keys.jsonl", "{a 1, b 2}\n");
     let (code, out, err) = run(&["jsonl-fix", &bare_keys, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
