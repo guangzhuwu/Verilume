@@ -1806,11 +1806,22 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": nc -z ::1 22}\n",
             "{\"cmd\": echo 2001:db8::1}\n",
             "{\"cmd\": echo fe80::1}\n",
+            "{\"cmd\": echo foo:bar}\n",
+            "{\"cmd\": echo localhost:8080}\n",
+            "{\"cmd\": echo status:ok}\n",
+            "{\"cmd\": echo 12:34}\n",
+            "{\"cmd\": echo user:pass}\n",
+            "{\"cmd\": echo node:20}\n",
+            "{\"cmd\": printf foo:bar}\n",
+            "{\"cmd\": make target:dep}\n",
+            "{\"cmd\": docker pull nginx:latest}\n",
+            "{\"cmd\": git show HEAD:file.txt}\n",
+            "{\"cmd\": docker tag app:latest myimage:v1}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 110, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 121, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",

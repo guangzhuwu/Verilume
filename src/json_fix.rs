@@ -57,7 +57,8 @@
 //! (`${HOME}/bin`) and process substitutions (`<(sort a)`), with examples
 //! (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
 //! `git checkout -- file.txt`, `curl -s https://example.com`, `ping -c 1 ::1`,
-//! `ssh ::1`, `echo 2001:db8::1`, `FOO=bar npm test`), and
+//! `ssh ::1`, `echo 2001:db8::1`, `echo foo:bar`, `docker pull nginx:latest`,
+//! `git show HEAD:file.txt`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
 //! paths, with backslashes escaped), percentages such as `50%`, `50 %`, `-3.5%`, `20% off`
@@ -3122,7 +3123,7 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
     {
         return true;
     }
-    if token.len() > 1 && colon_address_end(token, 0) == Some(token.len()) {
+    if token.len() > 1 && token.contains(&b':') {
         return true;
     }
     (token.len() > 1
@@ -7025,6 +7026,49 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_commands_with_colon_words_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo foo:bar}\n",
+            "{\"cmd\": echo localhost:8080}\n",
+            "{\"cmd\": echo status:ok}\n",
+            "{\"cmd\": echo 12:34}\n",
+            "{\"cmd\": echo user:pass}\n",
+            "{\"cmd\": echo node:20}\n",
+            "{\"cmd\": printf foo:bar}\n",
+            "{\"cmd\": make target:dep}\n",
+            "{\"cmd\": docker pull nginx:latest}\n",
+            "{\"cmd\": git show HEAD:file.txt}\n",
+            "{\"cmd\": docker tag app:latest myimage:v1}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo foo:bar\"}\n",
+                "{\"cmd\": \"echo localhost:8080\"}\n",
+                "{\"cmd\": \"echo status:ok\"}\n",
+                "{\"cmd\": \"echo 12:34\"}\n",
+                "{\"cmd\": \"echo user:pass\"}\n",
+                "{\"cmd\": \"echo node:20\"}\n",
+                "{\"cmd\": \"printf foo:bar\"}\n",
+                "{\"cmd\": \"make target:dep\"}\n",
+                "{\"cmd\": \"docker pull nginx:latest\"}\n",
+                "{\"cmd\": \"git show HEAD:file.txt\"}\n",
+                "{\"cmd\": \"docker tag app:latest myimage:v1\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 0, 11, 0));
+        assert_eq!(r.fixes.unquoted_value, 11);
+        assert_eq!(r.fixes.missing_colon, 0);
+        assert_eq!(r.fixes.missing_comma, 0);
+        assert_eq!(r.fixes.unquoted_key, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (11, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

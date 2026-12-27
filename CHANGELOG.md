@@ -10,6 +10,21 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Colon-bearing shell arguments stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep
+  colon-bearing arguments in unquoted shell commands (`echo foo:bar`,
+  `echo localhost:8080`, `make target:dep`, `docker pull nginx:latest`,
+  `git show HEAD:file.txt`, `docker tag app:latest myimage:v1`) as
+  one string value instead of splitting them into false JSON fields.
+  A shell token longer than one byte that contains a colon now counts
+  as a marker, while a standalone `:` remains unchanged. USAGE.md,
+  FEATURES.md, module doc, embedded help and the format spec fixture
+  describe the rule. Red: the new unit test failed because all eleven
+  lines split into false fields. Reverse mutation: restoring the
+  IPv6-only marker rule failed all eleven lines again, then restored
+  and green. Green: full gates pass: lib 1364, bins 368, self-test 494
+  passed and 49 skipped, cargo test --test format_spec 14 passed.
+
 - **IPv6 addresses inside shell commands stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep bare IPv6
   arguments in unquoted shell commands (`ping -c 1 ::1`, `ssh ::1`,

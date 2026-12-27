@@ -486,7 +486,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         git log --pretty=format:'%h %s' or with a space cmd --opt: 'a b', and option
         or assignment colons before another token such as awk -F: -v x=1 '{print $1}'
         or awk -F, -v OFS=: '{print $1}', IPv6 addresses such as ping -c 1 ::1
-        or echo 2001:db8::1,
+        or echo 2001:db8::1, colon-bearing shell words such as echo foo:bar,
+        docker pull nginx:latest and git show HEAD:file.txt,
         letter-prefixed options such as
         awk -F',' '{print $1}' file and grep -F'foo bar' file, escaped
         apostrophes such as echo 'it'\\''s', ANSI-C quoted words such as
