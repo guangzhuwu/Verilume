@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted dates, times and UUIDs in JSON Lines become strings**: `verilume-cli jsonl-fix`
+  and **Save fixed copy…** now quote bare date-like tokens inside objects and arrays, so
+  `2024-01-01`, `2024-01-01T12:30:00Z`, `12:30:00` and UUIDs become strings while malformed
+  numbers such as `1.2.3` stay reported and valid numbers like `1e-2` stay numbers. The repair
+  is counted under `unquoted_value`, and USAGE.md, FEATURES.md, the READMEs, the module doc
+  and the embedded help describe the rule. Red: the new unit test failed with the tokens left
+  unquoted. Reverse mutation: disabling the date-like scan failed the unit test; restored and
+  green. Green: full gates pass: lib 1278, bins 368, self-test 494 passed and 49 skipped.
 - **Leading zeros in JSON number integer parts are dropped**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now strip leading zeros from integer parts, so `007` and `02134`
   become `7` and `2134`, and `[00, -007, 00.5]` becomes `[0, -7, 0.5]`, while zeros in

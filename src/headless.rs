@@ -473,7 +473,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         line's JSON value, a missing comma between object
         members or array elements, a missing colon between an object key and
         its value, and bare word values (identifiers, including letters from other
-        scripts, hyphens, dots, @ and +) inside objects and arrays when the rest of the line is
+        scripts, hyphens, dots, @ and +, and unquoted dates, times and UUIDs) inside objects
+        and arrays when the rest of the line is
         plain JSON, Python's True, False and None, Python tuple literals (() and
         (1, 2) as arrays, (1,) as a one-element array, (1) unwrapped),
         JavaScript's undefined (written as null), SQL's uppercase TRUE, FALSE and NULL

@@ -1607,6 +1607,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &colons, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["missing_colon"], 1, "{out}");
+    let date = put(d.path(), "date.jsonl", "{\"d\": 2024-01-01}\n");
+    let (code, out, err) = run(&["jsonl-fix", &date, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 1, "{out}");
     let bare_keys = put(d.path(), "bare_keys.jsonl", "{a 1, b 2}\n");
     let (code, out, err) = run(&["jsonl-fix", &bare_keys, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

@@ -174,7 +174,8 @@ comments (`//` and `#` to the end of the line and `/* ... */` on the same line),
 trailing comma before a closing bracket, repeated commas outside strings, a run of trailing
 semicolons after a line's JSON value, a missing comma between object members or array elements,
 a missing colon between an object key and its value, bare word values (identifiers, including
-letters from other scripts, hyphens, dots, `@` and `+`) inside objects and arrays
+letters from other scripts, hyphens, dots, `@` and `+`, and unquoted dates, times and UUIDs)
+inside objects and arrays
 (both
 repaired only when the rest of the line is plain JSON, so ambiguous or dirtier lines are left
 alone), Python's `True`, `False` and `None`, Python tuple literals (`()` and `(1, 2)` written

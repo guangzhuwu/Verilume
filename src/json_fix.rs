@@ -4,7 +4,8 @@
 //! JSON value, missing commas between object
 //! members or array elements and missing colons
 //! after object keys, bare word values
-//! (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`) inside
+//! (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and
+//! unquoted dates, times and UUIDs) inside
 //! objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
 //! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
@@ -616,6 +617,61 @@ fn bare_word_end(input: &[u8], start: usize) -> usize {
     end
 }
 
+fn is_plain_json_number(s: &[u8]) -> bool {
+    let mut i = 0;
+    if s.get(i) == Some(&b'-') {
+        i += 1;
+    }
+    match s.get(i) {
+        Some(b'0') => i += 1,
+        Some(b'1'..=b'9') => {
+            i += 1;
+            while s.get(i).is_some_and(u8::is_ascii_digit) {
+                i += 1;
+            }
+        }
+        _ => return false,
+    }
+    if s.get(i) == Some(&b'.') {
+        i += 1;
+        if !s.get(i).is_some_and(u8::is_ascii_digit) {
+            return false;
+        }
+        while s.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+    }
+    if matches!(s.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(s.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        if !s.get(i).is_some_and(u8::is_ascii_digit) {
+            return false;
+        }
+        while s.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+    }
+    i == s.len()
+}
+
+fn date_like_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut end = start;
+    let mut marked = false;
+    while let Some(&b) = input.get(end) {
+        if b.is_ascii_alphanumeric() {
+            end += 1;
+        } else if matches!(b, b'-' | b':' | b'+' | b'.') {
+            marked |= matches!(b, b'-' | b':');
+            end += 1;
+        } else {
+            break;
+        }
+    }
+    marked.then_some(end)
+}
+
 fn unicode_space_len(input: &[u8], i: usize) -> Option<usize> {
     let c = utf8_char(input, i)?;
     match c {
@@ -1116,7 +1172,20 @@ fn parse_json_value(
         b'[' => parse_json_array(input, i, out, repairs).map(|()| TokenKind::Other),
         b'(' => parse_python_parens(input, i, out, repairs, allow_bare).map(|()| TokenKind::Other),
         b'"' => parse_json_string(input, i, out).map(|()| TokenKind::Other),
-        b'-' | b'+' | b'.' | b'0'..=b'9' => {
+        b'-' | b'+' | b'.' => {
+            parse_json_number(input, i, out, repairs).map(|()| TokenKind::Primitive)
+        }
+        b'0'..=b'9' => {
+            if let Some(end) = date_like_end(input, *i) {
+                if !is_plain_json_number(&input[*i..end]) {
+                    out.push(b'"');
+                    out.extend_from_slice(&input[*i..end]);
+                    out.push(b'"');
+                    repairs.unquoted_values += 1;
+                    *i = end;
+                    return Some(TokenKind::Other);
+                }
+            }
             parse_json_number(input, i, out, repairs).map(|()| TokenKind::Primitive)
         }
         &b if is_ident_start(b) || b == b'@' => parse_bare_word(input, i, out, repairs, allow_bare),
@@ -2093,6 +2162,40 @@ mod tests {
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 2));
         assert_eq!(r2.fixes.missing_comma, 0);
+    }
+
+    #[test]
+    fn unquoted_dates_times_and_uuids_become_strings() {
+        let input = concat!(
+            "{\"d\": 2024-01-01, \"ts\": 2024-01-01T12:30:00Z}\n",
+            "{\"id\": 550e8400-e29b-41d4-a716-446655440000, \"t\": 12:30:00}\n",
+            "{\"offset\": 2024-01-01T12:30:00+08:00, \"f\": 12:30:00.123}\n",
+            "[2024-01-01]\n",
+            "{\"s\": \"2024-01-01\", \"n\": 1.2.3}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"d\": \"2024-01-01\", \"ts\": \"2024-01-01T12:30:00Z\"}\n",
+                "{\"id\": \"550e8400-e29b-41d4-a716-446655440000\", \"t\": \"12:30:00\"}\n",
+                "{\"offset\": \"2024-01-01T12:30:00+08:00\", \"f\": \"12:30:00.123\"}\n",
+                "[\"2024-01-01\"]\n",
+                "{\"s\": \"2024-01-01\", \"n\": 1.2.3}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 4, 1));
+        assert_eq!(r.fixes.unquoted_value, 7);
+        assert!(
+            r.fixes.detail().contains("unquoted value 7"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert_eq!(r.problems.len(), 1);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 1));
+        assert_eq!(r2.fixes.unquoted_value, 0);
     }
 
     #[test]
