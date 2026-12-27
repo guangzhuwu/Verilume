@@ -17,7 +17,8 @@
 //! and `10% per year`, `host:port`
 //! endpoints such as `localhost:8080` and `api.example.com:443`, scheme-less endpoints
 //! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, durations
-//! (`12ms`, `1.5s`, `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`), measurement units
+//! (`12ms`, `1.5s`, `350µs`), spaced durations (`5 minutes`, `2 days ago`), byte sizes
+//! (`10KB`, `1.5MB`, `2GiB`), measurement units
 //! such as degrees (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`), mass and length (`10kg`, `5cm`,
 //! `10km`), speed (`60mph`), power and voltage (`100W`, `5V`), frequency (`60Hz`),
 //! pressure (`101kPa`) and data rates (`50Mbps`), dimensions such as `1920x1080` and
@@ -1473,6 +1474,97 @@ fn unit_value_end(input: &[u8], start: usize) -> Option<usize> {
     value_boundary_after(input, unit_end).then_some(unit_end)
 }
 
+fn duration_phrase_end(input: &[u8], start: usize) -> Option<usize> {
+    const WORDS: &[&[u8]] = &[
+        b"ns",
+        b"nsec",
+        b"nsecs",
+        b"nanosecond",
+        b"nanoseconds",
+        b"us",
+        b"usec",
+        b"usecs",
+        b"microsecond",
+        b"microseconds",
+        b"ms",
+        b"msec",
+        b"msecs",
+        b"millisecond",
+        b"milliseconds",
+        b"millis",
+        b"s",
+        b"sec",
+        b"secs",
+        b"second",
+        b"seconds",
+        b"min",
+        b"mins",
+        b"minute",
+        b"minutes",
+        b"h",
+        b"hr",
+        b"hrs",
+        b"hour",
+        b"hours",
+        b"d",
+        b"day",
+        b"days",
+        b"w",
+        b"wk",
+        b"wks",
+        b"week",
+        b"weeks",
+        b"mo",
+        b"mos",
+        b"month",
+        b"months",
+        b"y",
+        b"yr",
+        b"yrs",
+        b"year",
+        b"years",
+    ];
+    let skip_spaces = |mut i: usize| {
+        while input.get(i).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+            i += 1;
+        }
+        i
+    };
+    let number_end = number_prefix_end(input, start)?;
+    let word_start = skip_spaces(number_end);
+    if word_start == number_end {
+        return None;
+    }
+    let mut word_end = word_start;
+    while input.get(word_end).is_some_and(u8::is_ascii_alphabetic) {
+        word_end += 1;
+    }
+    if word_end == word_start
+        || !WORDS
+            .iter()
+            .any(|w| input[word_start..word_end].eq_ignore_ascii_case(w))
+    {
+        return None;
+    }
+    let after = skip_spaces(word_end);
+    if matches!(input.get(after), Some(b':' | b'=')) {
+        return None;
+    }
+    let mut ago_end = after;
+    while input.get(ago_end).is_some_and(u8::is_ascii_alphabetic) {
+        ago_end += 1;
+    }
+    let mut end = word_end;
+    if ago_end > after && input[after..ago_end].eq_ignore_ascii_case(b"ago") {
+        let after_ago = skip_spaces(ago_end);
+        if matches!(input.get(after_ago), Some(b':' | b'=')) {
+            return None;
+        }
+        end = ago_end;
+    }
+    value_boundary_after(input, end).then_some(end)
+}
+
 fn http_status_end(input: &[u8], start: usize) -> Option<usize> {
     let mut i = start;
     let mut code = 0u16;
@@ -2540,6 +2632,14 @@ fn parse_json_value(
             return Some(TokenKind::Other);
         }
         if let Some(end) = endpoint_value_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = duration_phrase_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
@@ -4135,6 +4235,51 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn spaced_duration_phrases_become_strings() {
+        let input = concat!(
+            "{\"duration\": 5 minutes}\n",
+            "{\"ttl\": 30 days, \"retry\": 2 hours}\n",
+            "{\"short\": 500 ms, \"up\": 5s}\n",
+            "{\"ago\": 2 days ago, \"mins\": 10 MINUTES}\n",
+            "[15 minutes, 1.5 secs]\n",
+            "{wait: 3 hrs}\n",
+            "{\"quoted\": \"5 minutes\", \"n\": 5}\n",
+            "{\"missing\": 5 min b: 2}\n",
+            "{\"word\": 5 minutesx, \"bare\": 5}\n",
+            "{\"colon\": 5 min: 2}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"duration\": \"5 minutes\"}\n",
+                "{\"ttl\": \"30 days\", \"retry\": \"2 hours\"}\n",
+                "{\"short\": \"500 ms\", \"up\": \"5s\"}\n",
+                "{\"ago\": \"2 days ago\", \"mins\": \"10 MINUTES\"}\n",
+                "[\"15 minutes\", \"1.5 secs\"]\n",
+                "{\"wait\": \"3 hrs\"}\n",
+                "{\"quoted\": \"5 minutes\", \"n\": 5}\n",
+                "{\"missing\": \"5 min\", \"b\": 2}\n",
+                "{\"word\": 5 minutesx, \"bare\": 5}\n",
+                "{\"colon\": 5, \"min\": 2}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 8, 1));
+        assert_eq!(r.fixes.unquoted_value, 11);
+        assert_eq!(r.fixes.unquoted_key, 3);
+        assert_eq!(r.fixes.missing_comma, 2);
+        assert!(
+            r.fixes.detail().contains("unquoted value 11"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 1));
         assert_eq!(r2.fixes.total(), 0);
     }
 

@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Spaced durations are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted
+  durations with a space and a time word (`5 minutes`, `500 ms`, `3 hrs`,
+  `10 MINUTES`, `2 days ago`) as one string, preserving case and spacing.
+  Seconds, minutes, hours, days, weeks, months, years and their common
+  abbreviations are covered. A word followed by `:` or `=` is left as a
+  separate key so missing commas still repair (`{"missing": 5 min b: 2}`
+  becomes `{"missing": "5 min", "b": 2}`), and unknown suffixes (`5 minutesx`)
+  stay unrepaired. USAGE.md, FEATURES.md, the module doc, embedded help and
+  the format spec fixture describe the rule. Red: the new unit test failed
+  because spaced durations stayed unquoted and arrays or keys were split.
+  Reverse mutation: disabling duration word matching failed the test;
+  restored and green. Green: full gates pass: lib 1317, bins 368, self-test
+  494 passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Percentages with spacing and trailing words are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted
   percentage values with spaces before the sign (`50 %`, `-3.5 %`) and trailing
