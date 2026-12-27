@@ -13,8 +13,9 @@
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 //! (single-quoted shell tokens kept single-quoted, including options after a colon such as
 //! `git log --pretty=format:'%h %s'`, letter-prefixed options such as
-//! `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, and escaped apostrophes
-//! such as `echo 'it'\''s'`), double-quoted shell arguments with
+//! `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, escaped apostrophes
+//! such as `echo 'it'\''s'`, and attached quotes such as `echo foo"bar"` and
+//! `echo foo'bar'`), double-quoted shell arguments with
 //! command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
 //! `echo "${HOME:-"fallback"}"`), shell globs (`ls *.log`,
 //! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
@@ -3074,9 +3075,12 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
         return true;
     }
     (token.len() > 1
-        && token
-            .iter()
-            .any(|&b| matches!(b, b'/' | b'=' | b'|' | b'<' | b'>' | b'$' | b'`' | b'\\')))
+        && token.iter().any(|&b| {
+            matches!(
+                b,
+                b'/' | b'=' | b'|' | b'<' | b'>' | b'$' | b'`' | b'\\' | b'"' | b'\''
+            )
+        }))
         || matches!(
             token,
             b"|" | b"||" | b"&" | b"&&" | b"{}" | b">" | b"<" | b"."
@@ -5955,6 +5959,42 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_words_with_attached_quotes_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo foo\"bar\"}\n",
+            "{\"cmd\": echo foo\"bar\"baz}\n",
+            "{\"cmd\": echo \"foo\"\"bar\"}\n",
+            "{\"cmd\": echo pre\"mid\"post}\n",
+            "{\"cmd\": echo foo'bar'}\n",
+            "{\"cmd\": echo pre'mid'post}\n",
+            "{\"cmd\": echo --flag=\"value\"}\n",
+            "{\"cmd\": git log --pretty=format:\"%h %s\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo foo\\\"bar\\\"\"}\n",
+                "{\"cmd\": \"echo foo\\\"bar\\\"baz\"}\n",
+                "{\"cmd\": \"echo \\\"foo\\\"\\\"bar\\\"\"}\n",
+                "{\"cmd\": \"echo pre\\\"mid\\\"post\"}\n",
+                "{\"cmd\": \"echo foo'bar'\"}\n",
+                "{\"cmd\": \"echo pre'mid'post\"}\n",
+                "{\"cmd\": \"echo --flag=\\\"value\\\"\"}\n",
+                "{\"cmd\": \"git log --pretty=format:\\\"%h %s\\\"\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        assert_eq!(r.fixes.single_quote, 0);
+        assert_eq!(r.fixes.unescaped_quote, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Attached shell quotes stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell words
+  whose quotes are attached to letters (`echo foo"bar"`, `echo foo'bar'`,
+  `echo pre"mid"post`) whole instead of splitting them into extra fields or
+  leaving the line unrepaired. Shell tokens that contain quoting now count
+  as shell markers even when the quote is not the first character. USAGE.md,
+  FEATURES.md, module doc, embedded help and the format spec fixture
+  describe the rule. Red: the new unit test failed because two lines split
+  and two stayed unrepaired. Reverse mutation: dropping quotes from the
+  marker check failed the test; restored and green. Green: full gates pass:
+  lib 1357, bins 368, self-test 494 passed and 49 skipped, cargo test
+  --test format_spec 14 passed.
+
 - **Semicolons after shell brace tokens stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell commands
   whole when a semicolon or comma follows a brace expansion or parameter
