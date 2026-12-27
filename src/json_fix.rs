@@ -36,7 +36,8 @@
 //! compact shell operators without spaces (`a&&b`, `foo||bar`, `echo a&&echo b`,
 //! `true||false`), parenthesized subshell commands (`(cd /tmp && ls)`, including after
 //! `&&`, `||`, `;` and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), C-style
-//! for loops (`for ((i=0; i<10; i++)); do echo $i; done`), dot and colon
+//! for loops (`for ((i=0; i<10; i++)); do echo $i; done`, including empty
+//! headers such as `for ((;;)); do break; done`), dot and colon
 //! builtins (`. env.sh`, `while :; do sleep 1; done`, `: > out.txt`), command
 //! substitutions (`$(date)`), backtick command substitutions
 //! (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
@@ -3303,6 +3304,7 @@ fn shell_arithmetic_end(input: &[u8], start: usize) -> Option<usize> {
     let close = shell_paren_end(input, start)?;
     let inner = input.get(start + 2..close.checked_sub(2)?)?;
     let mut operator = false;
+    let mut semicolons = 0usize;
     for &b in inner {
         match b {
             b' '
@@ -3316,14 +3318,14 @@ fn shell_arithmetic_end(input: &[u8], start: usize) -> Option<usize> {
             | b']'
             | b'('
             | b')'
-            | b'.'
-            | b';' => {}
+            | b'.' => {}
+            b';' => semicolons += 1,
             b'+' | b'-' | b'*' | b'/' | b'%' | b'=' | b'<' | b'>' | b'!' | b'&' | b'|' | b'^'
             | b'~' | b'?' | b':' => operator = true,
             _ => return None,
         }
     }
-    operator.then_some(close)
+    (operator || semicolons >= 2).then_some(close)
 }
 
 fn shell_subshell_end(input: &[u8], start: usize) -> Option<usize> {
@@ -5875,6 +5877,28 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_empty_c_style_for_loops_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": for ((;;)); do break; done}\n",
+            "{\"cmd\": for (( ; ; )); do echo x; break; done}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"for ((;;)); do break; done\"}\n",
+                "{\"cmd\": \"for (( ; ; )); do echo x; break; done\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (2, 0, 2, 0));
+        assert_eq!(r.fixes.unquoted_value, 2);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (2, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

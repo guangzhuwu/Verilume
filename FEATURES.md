@@ -1139,7 +1139,8 @@ keyboard shortcuts.
   compact shell operators without spaces (`a&&b`, `foo||bar`, `echo a&&echo b`,
   `true||false`), parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`,
   `||`, `;` and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), C-style
-  for loops (`for ((i=0; i<10; i++)); do echo $i; done`), dot and colon
+  for loops (`for ((i=0; i<10; i++)); do echo $i; done`, including empty
+  headers such as `for ((;;)); do break; done`), dot and colon
   builtins (`. env.sh`, `while :; do sleep 1; done`, `: > out.txt`), command
   substitutions (`$(date)`), backtick command substitutions
   (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,

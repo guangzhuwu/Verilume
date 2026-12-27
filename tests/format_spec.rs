@@ -1758,6 +1758,8 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": awk -F, '{print $1}' file}\n",
             "{\"cmd\": cut -d: -f1 file}\n",
             "{\"cmd\": for ((i=0; i<10; i++)); do echo $i; done}\n",
+            "{\"cmd\": for ((;;)); do break; done}\n",
+            "{\"cmd\": for (( ; ; )); do echo x; break; done}\n",
             "{\"cmd\": . env.sh}\n",
             "{\"cmd\": while :; do sleep 1; done}\n",
             "{\"cmd\": : > out.txt}\n",
@@ -1774,7 +1776,7 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 74, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 76, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",
