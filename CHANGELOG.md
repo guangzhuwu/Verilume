@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Parenthesized shell commands keep their parentheses**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a
+  parenthesized subshell command whole (`(cd /tmp && ls)`, including
+  pipelines, chains, semicolons, redirects, quoted arguments, backticks
+  and nested groups) instead of stripping the parentheses as a Python
+  tuple wrapper, which changed the command's meaning. Tuples such as
+  `(1, 2)`, `(1,)` and `(1)` still repair as before. USAGE.md,
+  FEATURES.md, the module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because
+  `(cd /tmp && ls)` became `cd /tmp && ls` and backticks were rewritten.
+  Reverse mutation: disabling group support failed the test; restored
+  and green. Green: full gates pass: lib 1326, bins 368, self-test 494
+  passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Backtick shell substitutions are quoted whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep command
   substitutions written with backticks intact inside unquoted shell

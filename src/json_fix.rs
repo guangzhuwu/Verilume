@@ -11,8 +11,9 @@
 //! line when the rest reads as JSON, bare word values
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments, pipes,
-//! redirects, `;` / `&&` / `||` command chains, `--` separators, command substitutions
-//! (`$(date)`), backtick command substitutions (``echo `date` ``), parameter expansions
+//! redirects, `;` / `&&` / `||` command chains, `--` separators, parenthesized subshell
+//! commands (`(cd /tmp && ls)`), command substitutions (`$(date)`), backtick command
+//! substitutions (``echo `date` ``), parameter expansions
 //! (`${HOME}/bin`) and process substitutions (`<(sort a)`), with examples
 //! (`kill -9 1234`, `echo a; echo b`, `git status --short`,
 //! `git checkout -- file.txt`, `curl -s https://example.com`, `FOO=bar npm test`), and
@@ -2994,18 +2995,41 @@ fn shell_semicolon_in_command(line: &[u8], i: usize) -> bool {
     shell_command_end(line, start).is_some_and(|end| end > i)
 }
 
-fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
-    if !shell_word_start(input, start) {
+fn shell_subshell_end(input: &[u8], start: usize) -> Option<usize> {
+    if input.get(start) != Some(&b'(') {
         return None;
     }
-    let first_end = shell_token_end(input, start)?;
+    let close = shell_paren_end(input, start)?;
+    let inner_close = close - 1;
+    let inner_start = shell_next_non_ws(input, start + 1)?;
+    if inner_start >= inner_close {
+        return None;
+    }
+    let inner_end = shell_command_end(input, inner_start)?;
+    (inner_end <= inner_close
+        && input[inner_end..inner_close]
+            .iter()
+            .all(|&b| matches!(b, b' ' | b'\t')))
+    .then_some(close)
+}
+
+fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
+    let group = input.get(start) == Some(&b'(');
+    if !group && !shell_word_start(input, start) {
+        return None;
+    }
+    let first_end = if group {
+        shell_subshell_end(input, start)?
+    } else {
+        shell_token_end(input, start)?
+    };
     let first = &input[start..first_end];
     if first.is_empty() || starts_with_json_literal(first) {
         return None;
     }
     let mut end = first_end;
-    let mut tokens = 1usize;
-    let mut marker = shell_token_is_marker(first);
+    let mut tokens = if group { 2usize } else { 1usize };
+    let mut marker = group || shell_token_is_marker(first);
     let mut i = first_end;
     let mut joined = false;
     loop {
@@ -5281,6 +5305,44 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_subshell_commands_stay_parenthesized() {
+        let input = concat!(
+            "{\"cmd\": (cd /tmp && ls)}\n",
+            "{\"cmd\": (cd /tmp && ls) | head -5}\n",
+            "{\"cmd\": (cd /tmp) && ls -la}\n",
+            "{\"cmd\": (cd /tmp); ls -la}\n",
+            "{\"cmd\": (echo a; echo b)}\n",
+            "{\"cmd\": (export FOO=bar; echo $FOO)}\n",
+            "{\"cmd\": (cd /tmp && echo \"hi there\")}\n",
+            "{\"cmd\": (cd /tmp && echo `date`)}\n",
+            "{\"cmd\": (cd /tmp && ls) > /tmp/out.txt}\n",
+            "{\"cmd\": (cd /tmp && ls), \"ok\": true}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"(cd /tmp && ls)\"}\n",
+                "{\"cmd\": \"(cd /tmp && ls) | head -5\"}\n",
+                "{\"cmd\": \"(cd /tmp) && ls -la\"}\n",
+                "{\"cmd\": \"(cd /tmp); ls -la\"}\n",
+                "{\"cmd\": \"(echo a; echo b)\"}\n",
+                "{\"cmd\": \"(export FOO=bar; echo $FOO)\"}\n",
+                "{\"cmd\": \"(cd /tmp && echo \\\"hi there\\\")\"}\n",
+                "{\"cmd\": \"(cd /tmp && echo `date`)\"}\n",
+                "{\"cmd\": \"(cd /tmp && ls) > /tmp/out.txt\"}\n",
+                "{\"cmd\": \"(cd /tmp && ls)\", \"ok\": true}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 0, 10, 0));
+        assert_eq!(r.fixes.unquoted_value, 10);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

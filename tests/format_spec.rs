@@ -1708,11 +1708,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": diff <(sort a) <(sort b)}\n",
             "{\"cmd\": echo `date`}\n",
             "{\"cmd\": echo `date +%Y`}\n",
+            "{\"cmd\": (cd /tmp && ls)}\n",
+            "{\"cmd\": (cd /tmp && ls) | head -5}\n",
+            "{\"cmd\": (cd /tmp) && ls -la}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 12, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 15, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",
