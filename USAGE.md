@@ -171,7 +171,8 @@ The exit code is 0 when every file is clean, 1 when any file has a problem and 2
 failed to check.
 `jsonl-fix FILE...` repairs the usual syntax dirt in JSON Lines, line by line and streaming:
 comments (`//`, `#`, `--` and full-width `＃` to the end of the line and `/* ... */` on the
-same line), a
+same line; a `//` that begins a double-slash path such as `//server/share` or
+`//cdn.example.com/app.js` stays in the value), a
 trailing comma before a closing bracket or after a line's JSON value, repeated commas outside
 strings, a run of trailing
 semicolons after a line's JSON value, semicolons inside objects and arrays written as commas or
@@ -186,7 +187,8 @@ dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 assignment colons before another token such as `awk -F: -v x=1 '{print $1}'` and
 `awk -F, -v OFS=: '{print $1}'`, IPv6 addresses such as `ping -c 1 ::1` and
 `echo 2001:db8::1`, colon-bearing shell words such as `echo foo:bar`,
-`docker pull nginx:latest` and `git show HEAD:file.txt`, letter-prefixed
+`docker pull nginx:latest`, `git show HEAD:file.txt` and
+`cp //server/share/file /tmp/`, letter-prefixed
 options such as
 `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, escaped apostrophes
 such as `echo 'it'\''s'`, ANSI-C quoted words such as `echo $'it\'s'` (also inside
@@ -230,8 +232,9 @@ substitutions (`$(date)`), backtick command substitutions
 `git checkout -- file.txt`,
 `curl -s https://example.com`, `FOO=bar npm test`), and unquoted
 dates and times, including a date and time split by a space and slash-separated dates, UUIDs,
-URLs, local file paths (absolute, relative, home `~/` and Windows drive paths, with
-backslashes escaped), percentages (`50%`, `50 %`, `-3.5%`, `20% off` and `10% per year`),
+URLs (including protocol-relative `//cdn.example.com/app.js`), local file paths (absolute,
+relative, home `~/`, double-slash `//server/share` and Windows drive paths, with backslashes
+escaped), percentages (`50%`, `50 %`, `-3.5%`, `20% off` and `10% per year`),
 `host:port` endpoints such as
 `localhost:8080` and `api.example.com:443`, scheme-less endpoints with a path such as
 `api.example.com/v1/users` and `localhost:8080/health`, durations (`12ms`, `1.5s`, `350µs`),

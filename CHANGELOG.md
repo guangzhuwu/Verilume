@@ -10,6 +10,27 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Double-slash paths stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep
+  double-slash paths such as `//server/share` in unquoted shell
+  commands, bare values and array elements (`echo //server/share`,
+  `cp //server/share/file /tmp/`, `//server/share/file.txt`) and
+  protocol-relative URLs such as `//cdn.example.com/app.js` whole
+  instead of stripping them as comments or leaving values missing.
+  A `//` token with an inner slash after a value boundary, not after
+  `}` or `]`, is preserved as a path while `//note` and trailing
+  `//see/docs` comments still strip. USAGE.md, FEATURES.md, module
+  doc, embedded help and the format spec fixture describe the rule.
+  Red: the new unit test failed because three commands truncated and
+  three double-slash values stayed unrepaired. Reverse mutations:
+  removing the comment exemption truncated three commands and dropped
+  an array element; removing the path branch left four values
+  unrepaired; dropping the inner-slash check kept `echo //note`;
+  removing the closing-bracket guard kept two trailing comments; all
+  restored and green. Green: full gates pass: lib 1365, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec
+  14 passed.
+
 - **Colon-bearing shell arguments stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep
   colon-bearing arguments in unquoted shell commands (`echo foo:bar`,

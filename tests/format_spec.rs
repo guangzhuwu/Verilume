@@ -1648,11 +1648,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let paths = put(
         d.path(),
         "paths.jsonl",
-        "{\"path\": /var/log/app.log}\n{\"win\": C:\\logs\\app.log}\n",
+        concat!(
+            "{\"path\": /var/log/app.log}\n{\"win\": C:\\logs\\app.log}\n",
+            "{\"unc\": //server/share/file.txt}\n",
+        ),
     );
     let (code, out, err) = run(&["jsonl-fix", &paths, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 3, "{out}");
     let percents = put(
         d.path(),
         "percents.jsonl",
@@ -1817,11 +1820,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": docker pull nginx:latest}\n",
             "{\"cmd\": git show HEAD:file.txt}\n",
             "{\"cmd\": docker tag app:latest myimage:v1}\n",
+            "{\"cmd\": echo //server/share}\n",
+            "{\"cmd\": cp //server/share/file /tmp/}\n",
+            "{\"cmd\": //server/share}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 121, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 124, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",
@@ -1956,11 +1962,11 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let urls = put(
         d.path(),
         "urls.jsonl",
-        "{\"url\": https://example.com/a?b=1#f}\n",
+        "{\"url\": https://example.com/a?b=1#f}\n{\"cdn\": //cdn.example.com/app.js}\n",
     );
     let (code, out, err) = run(&["jsonl-fix", &urls, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 1, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
     let ruby = put(d.path(), "ruby.jsonl", "{\"a\": nil}\n");
     let (code, out, err) = run(&["jsonl-fix", &ruby, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

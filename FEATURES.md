@@ -1103,7 +1103,9 @@ keyboard shortcuts.
   content parts, assistant `tool_calls` and `tool_call_id`, ShareGPT `conversations`, or the legacy
   `prompt`/`completion` pair, and `verilume-cli validate FILE --chat` does the same from the
   console. **Save fixed copy…** writes a JSON Lines document with its usual syntax dirt repaired
-  line by line: comments (`//`, `#`, `--`, full-width `＃` and `/* ... */`), trailing commas
+  line by line: comments (`//`, `#`, `--`, full-width `＃` and `/* ... */`; a `//`
+  that begins a double-slash path such as `//server/share` or `//cdn.example.com/app.js`
+  stays in the value), trailing commas
   (before a closing bracket
   or after a value), repeated commas outside
   strings, runs of trailing semicolons after a value, semicolons inside objects and arrays
@@ -1118,8 +1120,8 @@ keyboard shortcuts.
   or assignment colons before another token such as `awk -F: -v x=1 '{print $1}'` and
   `awk -F, -v OFS=: '{print $1}'`, IPv6 addresses such as `ping -c 1 ::1` and
   `echo 2001:db8::1`, colon-bearing shell words such as `echo foo:bar`,
-  `docker pull nginx:latest` and `git show HEAD:file.txt`,
-  letter-prefixed options such as
+  `docker pull nginx:latest`, `git show HEAD:file.txt` and
+  `cp //server/share/file /tmp/`, letter-prefixed options such as
   `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, escaped apostrophes
   such as `echo 'it'\''s'`, ANSI-C quoted words such as `echo $'it\'s'` (also inside
   expansions: `echo $(printf $'it\'s')`, `echo ${A:-$'it\'s'}`, and after a colon:
@@ -1162,7 +1164,8 @@ keyboard shortcuts.
   `git checkout -- file.txt`, `curl -s https://example.com`,
   `FOO=bar npm test`), and
   unquoted dates and times, including a date and time split by a space and slash-separated
-  dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
+  dates, UUIDs, URLs (including protocol-relative `//cdn.example.com/app.js`), local file
+  paths (absolute, relative, home `~/`, double-slash `//server/share` and Windows drive
   paths, with backslashes escaped), percentages (`50%`, `50 %`, `-3.5%`, `20% off` and
   `10% per year`), `host:port` endpoints such as
   `api.example.com/v1/users` and `localhost:8080/health`, durations (`12ms`, `1.5s`,

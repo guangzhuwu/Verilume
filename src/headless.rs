@@ -468,8 +468,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
           [--quarantine-dir DIR]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         comments (//, #, -- and full-width ＃ to the end of the line and /* ... */ on the
-        same line, unless attached to a word value or # and ＃ start a value after a colon or
-        in a list), a
+        same line, unless attached to a word value, # and ＃ start a value after a colon or
+        in a list, or a double-slash path such as //server/share or //cdn.example.com/app.js
+        appears in the value), a
         trailing comma before a closing bracket or after the line's JSON value, repeated commas
         outside strings, a run of
         trailing semicolons after the
@@ -487,7 +488,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         or assignment colons before another token such as awk -F: -v x=1 '{print $1}'
         or awk -F, -v OFS=: '{print $1}', IPv6 addresses such as ping -c 1 ::1
         or echo 2001:db8::1, colon-bearing shell words such as echo foo:bar,
-        docker pull nginx:latest and git show HEAD:file.txt,
+        docker pull nginx:latest, git show HEAD:file.txt and
+        cp //server/share/file /tmp/,
         letter-prefixed options such as
         awk -F',' '{print $1}' file and grep -F'foo bar' file, escaped
         apostrophes such as echo 'it'\\''s', ANSI-C quoted words such as
@@ -535,8 +537,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         git status --short,
         git checkout -- file.txt, FOO=bar npm test), and unquoted dates and
         times (including a date and
-        time split by a space and slash-separated dates), UUIDs, URLs, local file paths
-        (absolute, relative, home ~/ and Windows drive paths, with backslashes escaped),
+        time split by a space and slash-separated dates), UUIDs, URLs (including
+        protocol-relative //cdn.example.com/app.js), local file paths (absolute, relative,
+        home ~/, double-slash //server/share and Windows drive paths, with backslashes escaped),
         percentages (50%, 50 %, -3.5%, 20% off and 10% per year), host:port endpoints such
         as localhost:8080 and
         api.example.com:443, scheme-less endpoints with a path such as

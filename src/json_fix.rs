@@ -1,6 +1,7 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//`, `#`, `--` and
-//! full-width `＃` to the end of the line and `/* ... */`, unless attached to a word value or
-//! `#`/`＃` starts a value after a colon or in an array or tuple),
+//! full-width `＃` to the end of the line and `/* ... */`, unless attached to a word value,
+//! `#`/`＃` starts a value after a colon or in an array or tuple, or a double-slash path such as
+//! `//server/share` or `//cdn.example.com/app.js` appears in the value),
 //! trailing commas before a closing bracket or after a line's JSON value, repeated commas outside
 //! strings, runs of trailing semicolons after a line's
 //! JSON value, semicolons inside objects and arrays written as commas or dropped before a
@@ -58,9 +59,10 @@
 //! (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
 //! `git checkout -- file.txt`, `curl -s https://example.com`, `ping -c 1 ::1`,
 //! `ssh ::1`, `echo 2001:db8::1`, `echo foo:bar`, `docker pull nginx:latest`,
-//! `git show HEAD:file.txt`, `FOO=bar npm test`), and
+//! `git show HEAD:file.txt`, `cp //server/share/file /tmp/`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
-//! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
+//! dates, UUIDs, URLs (including protocol-relative `//cdn.example.com/app.js`), local file
+//! paths (absolute, relative, home `~/`, double-slash `//server/share` and Windows drive
 //! paths, with backslashes escaped), percentages such as `50%`, `50 %`, `-3.5%`, `20% off`
 //! and `10% per year`, `host:port`
 //! endpoints such as `localhost:8080` and `api.example.com:443`, scheme-less endpoints
@@ -1878,6 +1880,29 @@ fn path_char_len(input: &[u8], i: usize) -> Option<usize> {
     }
 }
 
+fn double_slash_path_start(input: &[u8], i: usize) -> bool {
+    if i == 0 || !input[i..].starts_with(b"//") {
+        return false;
+    }
+    let mut prev = i;
+    while prev > 0 && matches!(input[prev - 1], b' ' | b'\t') {
+        prev -= 1;
+    }
+    if prev > 0 && matches!(input[prev - 1], b'}' | b']') {
+        return false;
+    }
+    let body = i + 2;
+    let mut end = body;
+    let mut inner_slash = false;
+    while let Some(len) = path_char_len(input, end) {
+        if input[end] == b'/' {
+            inner_slash = true;
+        }
+        end += len;
+    }
+    end > body && inner_slash
+}
+
 fn path_value_end(input: &[u8], start: usize) -> Option<usize> {
     let rest = input.get(start..)?;
     let prefix = if rest.starts_with(b"../") || rest.starts_with(b"..\\") {
@@ -1886,6 +1911,7 @@ fn path_value_end(input: &[u8], start: usize) -> Option<usize> {
         || rest.starts_with(b".\\")
         || rest.starts_with(b"~/")
         || rest.starts_with(b"~\\")
+        || (rest.starts_with(b"//") && double_slash_path_start(input, start))
     {
         2
     } else if rest.starts_with(b"/") && !rest.starts_with(b"//") {
@@ -4787,7 +4813,10 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.js_literal += 1;
                 i += 9;
             }
-            _ if !comment_attached_to_value(line, i) && line[i..].starts_with(b"//") => {
+            _ if !comment_attached_to_value(line, i)
+                && !double_slash_path_start(line, i)
+                && line[i..].starts_with(b"//") =>
+            {
                 while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
                     out.pop();
                 }
@@ -9007,6 +9036,49 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
+    }
+
+    #[test]
+    fn double_slash_paths_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo //server/share}\n",
+            "{\"cmd\": cp //server/share/file /tmp/}\n",
+            "{\"cmd\": ls //server/share}\n",
+            "{\"cmd\": //server/share}\n",
+            "{\"path\": //server/share/file.txt}\n",
+            "{\"url\": //cdn.example.com/app.js}\n",
+            "{\"a\": 1} // trailing\n",
+            "{\"cmd\": ls /*}\n",
+            "{\"list\": [1, //server/share]}\n",
+            "{\"cmd\": echo //note}\n",
+            "{\"a\": 2} //see/docs\n",
+            "[1, 2] //see/docs\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo //server/share\"}\n",
+                "{\"cmd\": \"cp //server/share/file /tmp/\"}\n",
+                "{\"cmd\": \"ls //server/share\"}\n",
+                "{\"cmd\": \"//server/share\"}\n",
+                "{\"path\": \"//server/share/file.txt\"}\n",
+                "{\"url\": \"//cdn.example.com/app.js\"}\n",
+                "{\"a\": 1}\n",
+                "{\"cmd\": \"ls /*\"}\n",
+                "{\"list\": [1, \"//server/share\"]}\n",
+                "{\"cmd\": \"echo\"}\n",
+                "{\"a\": 2}\n",
+                "[1, 2]\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (12, 0, 12, 0));
+        assert_eq!(r.fixes.comment, 4);
+        assert_eq!(r.fixes.unquoted_value, 9);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (12, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]
