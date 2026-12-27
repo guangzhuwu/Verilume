@@ -14,7 +14,8 @@
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
 //! paths, with backslashes escaped), percentages such as `50%` and `-3.5%`, `host:port`
 //! endpoints such as `localhost:8080` and `api.example.com:443`, scheme-less endpoints
-//! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, and IPv4,
+//! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, durations
+//! (`12ms`, `1.5s`, `350µs`) and byte sizes (`10KB`, `1.5MB`, `2GiB`), and IPv4,
 //! MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
@@ -1034,7 +1035,7 @@ fn host_port_end(input: &[u8], start: usize) -> Option<usize> {
     value_boundary_after(input, end).then_some(end)
 }
 
-fn percent_value_end(input: &[u8], start: usize) -> Option<usize> {
+fn number_prefix_end(input: &[u8], start: usize) -> Option<usize> {
     let mut i = start;
     if matches!(input.get(i), Some(b'+' | b'-')) {
         i += 1;
@@ -1056,14 +1057,57 @@ fn percent_value_end(input: &[u8], start: usize) -> Option<usize> {
             return None;
         }
     }
-    if !has_int && !has_frac {
-        return None;
-    }
+    (has_int || has_frac).then_some(i)
+}
+
+fn percent_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut i = number_prefix_end(input, start)?;
     if input.get(i) != Some(&b'%') {
         return None;
     }
     i += 1;
     value_boundary_after(input, i).then_some(i)
+}
+
+fn unit_suffix_end(input: &[u8], start: usize) -> Option<usize> {
+    let rest = input.get(start..)?;
+    if rest.starts_with(b"ns") || rest.starts_with(b"us") || rest.starts_with(b"ms") {
+        return Some(start + 2);
+    }
+    if rest.starts_with(b"s") || rest.starts_with(b"h") {
+        return Some(start + 1);
+    }
+    let micro = utf8_char(input, start).filter(|c| matches!(c, '\u{00b5}' | '\u{03bc}'));
+    if let Some(c) = micro {
+        let after = start + c.len_utf8();
+        if input.get(after) == Some(&b's') {
+            return Some(after + 1);
+        }
+    }
+    let mut len = 0;
+    while len < 3 && input.get(start + len).is_some_and(u8::is_ascii_alphabetic) {
+        len += 1;
+    }
+    if len == 0 {
+        return None;
+    }
+    let unit = &input[start..start + len];
+    let is_size = unit == b"B"
+        || unit.eq_ignore_ascii_case(b"kb")
+        || unit.eq_ignore_ascii_case(b"mb")
+        || unit.eq_ignore_ascii_case(b"gb")
+        || unit.eq_ignore_ascii_case(b"tb")
+        || unit.eq_ignore_ascii_case(b"kib")
+        || unit.eq_ignore_ascii_case(b"mib")
+        || unit.eq_ignore_ascii_case(b"gib")
+        || unit.eq_ignore_ascii_case(b"tib");
+    is_size.then_some(start + len)
+}
+
+fn unit_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let num_end = number_prefix_end(input, start)?;
+    let unit_end = unit_suffix_end(input, num_end)?;
+    value_boundary_after(input, unit_end).then_some(unit_end)
 }
 
 fn path_char_len(input: &[u8], i: usize) -> Option<usize> {
@@ -1887,6 +1931,14 @@ fn parse_json_value(
         if let Some(end) = endpoint_value_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = unit_value_end(input, *i) {
+            out.push(b'"');
+            out.extend_from_slice(&input[*i..end]);
             out.push(b'"');
             repairs.unquoted_values += 1;
             *i = end;
@@ -3354,6 +3406,46 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 3));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unquoted_durations_and_sizes_become_strings() {
+        let input = concat!(
+            "{\"latency\": 12ms, \"took\": 1.5s, \"wait\": 350µs, \"delta\": -12ms}\n",
+            "{\"cpu\": 250ns, \"ttl\": 2h, \"greek\": 90μs}\n",
+            "{\"size\": 10KB, \"mem\": 1.5MB, \"disk\": 2GiB, \"small\": 512B}\n",
+            "[4us, 1MiB, 10KB]\n",
+            "{\"quoted\": \"12ms\", \"n\": 10}\n",
+            "{latency: 5s}\n",
+            "{\"badunit\": 12msx, \"space\": 12 ms, \"bare\": 12}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"latency\": \"12ms\", \"took\": \"1.5s\", \"wait\": \"350µs\", ",
+                "\"delta\": \"-12ms\"}\n",
+                "{\"cpu\": \"250ns\", \"ttl\": \"2h\", \"greek\": \"90μs\"}\n",
+                "{\"size\": \"10KB\", \"mem\": \"1.5MB\", \"disk\": \"2GiB\", ",
+                "\"small\": \"512B\"}\n",
+                "[\"4us\", \"1MiB\", \"10KB\"]\n",
+                "{\"quoted\": \"12ms\", \"n\": 10}\n",
+                "{\"latency\": \"5s\"}\n",
+                "{\"badunit\": 12msx, \"space\": 12 ms, \"bare\": 12}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 1, 5, 1));
+        assert_eq!(r.fixes.unquoted_value, 15);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 15"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
         assert_eq!(r2.fixes.total(), 0);
     }
 

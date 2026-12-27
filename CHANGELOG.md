@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Log durations and byte sizes are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted duration values
+  (`12ms`, `1.5s`, `350µs`, `250ns`, `2h`, also signed) and byte sizes (`10KB`, `1.5MB`,
+  `2GiB`, `512B`) inside objects and arrays. A token followed by more letters (`12msx`) or
+  spaced from its unit (`12 ms`) stays reported, quoted values are untouched, and the existing
+  numeric type suffix rule (`4m`, `-2.5d`) is unchanged. Each value is counted once under
+  `unquoted_value`, and USAGE.md, FEATURES.md, the module doc, the embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed because durations and
+  sizes stayed unrepaired. Reverse mutation: dropping the unit suffix failed the unit test;
+  restored and green. Green: full gates pass: lib 1303, bins 368, self-test 494 passed and 49
+  skipped, cargo test --test format_spec 14 passed.
 - **Scheme-less endpoints with a path are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted scheme-less
   endpoints that carry a path, such as `api.example.com/v1/users`, `example.com/home` and
