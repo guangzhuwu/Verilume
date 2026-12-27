@@ -1799,11 +1799,18 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": awk -F, -v OFS=: '{print $1}' file}\n",
             "{\"cmd\": awk -F: -v x=1 '{print $1}' file}\n",
             "{\"cmd\": cut -d: -f1 -f2 'a b'}\n",
+            "{\"cmd\": ping -c 1 ::1}\n",
+            "{\"cmd\": ping6 ::1}\n",
+            "{\"cmd\": ping ::1}\n",
+            "{\"cmd\": ssh ::1}\n",
+            "{\"cmd\": nc -z ::1 22}\n",
+            "{\"cmd\": echo 2001:db8::1}\n",
+            "{\"cmd\": echo fe80::1}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 103, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 110, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",

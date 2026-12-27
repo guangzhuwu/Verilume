@@ -184,7 +184,8 @@ dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 (single-quoted shell tokens kept single-quoted, including options after a colon such as
 `git log --pretty=format:'%h %s'` or with a space `cmd --opt: 'a b'`, and option or
 assignment colons before another token such as `awk -F: -v x=1 '{print $1}'` and
-`awk -F, -v OFS=: '{print $1}'`, letter-prefixed
+`awk -F, -v OFS=: '{print $1}'`, IPv6 addresses such as `ping -c 1 ::1` and
+`echo 2001:db8::1`, letter-prefixed
 options such as
 `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, escaped apostrophes
 such as `echo 'it'\''s'`, ANSI-C quoted words such as `echo $'it\'s'` (also inside

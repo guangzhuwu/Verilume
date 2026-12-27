@@ -56,7 +56,8 @@
 //! `echo C:\\temp\\file`), parameter expansions
 //! (`${HOME}/bin`) and process substitutions (`<(sort a)`), with examples
 //! (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
-//! `git checkout -- file.txt`, `curl -s https://example.com`, `FOO=bar npm test`), and
+//! `git checkout -- file.txt`, `curl -s https://example.com`, `ping -c 1 ::1`,
+//! `ssh ::1`, `echo 2001:db8::1`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
 //! paths, with backslashes escaped), percentages such as `50%`, `50 %`, `-3.5%`, `20% off`
@@ -3121,6 +3122,9 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
     {
         return true;
     }
+    if token.len() > 1 && colon_address_end(token, 0) == Some(token.len()) {
+        return true;
+    }
     (token.len() > 1
         && token.iter().any(|&b| {
             matches!(
@@ -3598,7 +3602,9 @@ fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Opti
             continue;
         }
         if matches!(b, b',' | b'}' | b']' | b')' | b'\r' | b'\n')
-            || (b == b':' && !shell_standalone_colon(input, i))
+            || (b == b':'
+                && !shell_standalone_colon(input, i)
+                && colon_address_end(input, i).is_none())
         {
             break;
         }
@@ -6987,6 +6993,38 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_commands_with_ipv6_addresses_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": ping -c 1 ::1}\n",
+            "{\"cmd\": ping6 ::1}\n",
+            "{\"cmd\": ping ::1}\n",
+            "{\"cmd\": ssh ::1}\n",
+            "{\"cmd\": nc -z ::1 22}\n",
+            "{\"cmd\": echo 2001:db8::1}\n",
+            "{\"cmd\": echo fe80::1}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"ping -c 1 ::1\"}\n",
+                "{\"cmd\": \"ping6 ::1\"}\n",
+                "{\"cmd\": \"ping ::1\"}\n",
+                "{\"cmd\": \"ssh ::1\"}\n",
+                "{\"cmd\": \"nc -z ::1 22\"}\n",
+                "{\"cmd\": \"echo 2001:db8::1\"}\n",
+                "{\"cmd\": \"echo fe80::1\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 0, 7, 0));
+        assert_eq!(r.fixes.unquoted_value, 7);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

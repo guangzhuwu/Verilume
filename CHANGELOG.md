@@ -10,6 +10,23 @@ Current release notes and downloads live in
 
 ### Added
 
+- **IPv6 addresses inside shell commands stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep bare IPv6
+  arguments in unquoted shell commands (`ping -c 1 ::1`, `ssh ::1`,
+  `nc -z ::1 22`, `echo 2001:db8::1`, `echo fe80::1`) as one string
+  value instead of leaving the line unrepaired or splitting it into
+  false fields. Colon-address tokens inside shell commands are now
+  shell markers, and a colon that starts an IPv6 or MAC address no
+  longer ends command parsing. USAGE.md, FEATURES.md, module doc,
+  embedded help and the format spec fixture describe the rule. Red: the
+  new unit test failed because five lines stayed unrepaired and two
+  split into fields. Reverse mutation: disabling the address marker
+  rule failed the test on the two `echo` lines; restoring it and
+  disabling the colon-start rule failed it on the five `ping`/`ssh`/
+  `nc` lines; both restored and green. Green: full gates pass: lib
+  1363, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
+
 - **Option and assignment colons keep later quotes single**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep later
   single-quoted shell arguments single-quoted when an earlier option or
