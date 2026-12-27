@@ -18,7 +18,8 @@
 //! `[[ $path =~ ^/usr/(bin|sbin) ]]`), shell `case` statements
 //! (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
 //! (`find . -exec rm {} \;`), brace groups and function bodies
-//! (`function foo { echo hi; }`, `{ echo a; echo b; }`), array assignments
+//! (`function foo { echo hi; }`, `foo () { echo hi; }`,
+//! `foo() ( echo hi )`, `{ echo a; echo b; }`), array assignments
 //! (`array=(a b c)`, `arr+=(more)`), brace expansions
 //! (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`, `echo {1..5}`),
 //! semicolon chains into test commands
@@ -3173,7 +3174,7 @@ fn shell_subshell_end(input: &[u8], start: usize) -> Option<usize> {
     if inner_start >= inner_close {
         return None;
     }
-    let inner_end = shell_command_end(input, inner_start)?;
+    let inner_end = shell_command_end_mode(input, inner_start, true)?;
     (inner_end <= inner_close
         && input[inner_end..inner_close]
             .iter()
@@ -3182,6 +3183,10 @@ fn shell_subshell_end(input: &[u8], start: usize) -> Option<usize> {
 }
 
 fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
+    shell_command_end_mode(input, start, false)
+}
+
+fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Option<usize> {
     let group = input.get(start) == Some(&b'(');
     let bracket_start = input.get(start) == Some(&b'[');
     let brace_start = input.get(start) == Some(&b'{')
@@ -3334,8 +3339,11 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
             joined = true;
             continue;
         }
-        let group_token = input.get(i) == Some(&b'(');
-        let token_end = if group_token {
+        let empty_parens = input.get(i) == Some(&b'(') && input.get(i + 1) == Some(&b')');
+        let group_token = input.get(i) == Some(&b'(') && !empty_parens;
+        let token_end = if empty_parens {
+            i + 2
+        } else if group_token {
             shell_subshell_end(input, i)?
         } else {
             shell_token_end(input, i)?
@@ -3370,7 +3378,7 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         i = token_end;
         joined = false;
     }
-    (marker
+    ((marker || allow_plain)
         && brace_depth == 0
         && (!bracket_start || test_flag)
         && (tokens >= 2 || (tokens == 1 && shell_assignment_word(first))))
@@ -5972,6 +5980,34 @@ mod tests {
                 "{\"cmd\": \"[[ -n \\\"$x\\\" && -f \\\"$x\\\" ]]\"}\n",
                 "{\"cmd\": \"[[ $a == b* ]] && echo yes\"}\n",
                 "{\"cmd\": \"[[ $x =~ \\\"foo bar\\\" ]]\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 5, 0));
+        assert_eq!(r.fixes.unquoted_value, 5);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_function_declaration_variants_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": foo () { echo hi; }}\n",
+            "{\"cmd\": function foo () { echo hi; }}\n",
+            "{\"cmd\": foo() ( echo hi )}\n",
+            "{\"cmd\": function foo () ( echo hi )}\n",
+            "{\"cmd\": foo () { echo hi; }; foo}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"foo () { echo hi; }\"}\n",
+                "{\"cmd\": \"function foo () { echo hi; }\"}\n",
+                "{\"cmd\": \"foo() ( echo hi )\"}\n",
+                "{\"cmd\": \"function foo () ( echo hi )\"}\n",
+                "{\"cmd\": \"foo () { echo hi; }; foo\"}\n",
             )
         );
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 5, 0));

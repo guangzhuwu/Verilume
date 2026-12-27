@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell function declaration variants stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote function
+  declarations with space-separated parentheses or subshell bodies
+  (`foo () { echo hi; }`, `function foo () { echo hi; }`,
+  `foo() ( echo hi )`, `function foo () ( echo hi )`,
+  `foo () { echo hi; }; foo`) as one string. The command scanner accepts
+  `()` as a function token, and a subshell body can hold a plain command
+  without a chain marker. USAGE.md, FEATURES.md, module doc, embedded
+  help and the format spec fixture describe the rule. Red: the new unit
+  test failed because all five lines stayed unquoted. Reverse mutation:
+  refusing a plain command in a function subshell failed the test;
+  restored and green. Green: full gates pass: lib 1340, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec
+  14 passed.
 - **Shell double-bracket tests stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote `[[ ... ]]`
   test commands as one string (`[[ $x == a* ]]`,

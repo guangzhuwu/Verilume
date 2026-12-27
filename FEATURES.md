@@ -1120,7 +1120,8 @@ keyboard shortcuts.
   `[[ $path =~ ^/usr/(bin|sbin) ]]`), shell `case` statements
   (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
   (`find . -exec rm {} \;`), brace groups and function bodies
-  (`function foo { echo hi; }`, `{ echo a; echo b; }`), array assignments
+  (`function foo { echo hi; }`, `foo () { echo hi; }`,
+  `foo() ( echo hi )`, `{ echo a; echo b; }`), array assignments
   (`array=(a b c)`, `arr+=(more)`), brace expansions
   (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`, `echo {1..5}`),
   semicolon chains into test commands
