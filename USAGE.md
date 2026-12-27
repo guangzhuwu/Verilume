@@ -190,7 +190,8 @@ chained literal commands (`true && echo ok`), pipes, redirects,
 parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
 and `|`), command substitutions (`$(date)`), backtick command substitutions
 (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
-`FOO='a b'`), parameter expansions (`${HOME}/bin`) and process substitutions
+`FOO='a b'`), backslash-escaped shell tokens (`echo a\;b`,
+`echo C:\\temp\\file`), parameter expansions (`${HOME}/bin`) and process substitutions
 (`<(sort a)`)
 (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
 `git checkout -- file.txt`,

@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Backslash-escaped shell tokens stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted
+  shell commands whose arguments contain escaped characters
+  (`echo a\;b`, `echo a\ b`, `echo a\"b`, `echo foo\,bar`,
+  `echo C:\\temp\\file`, `echo a\&b`) instead of leaving the line
+  unrepaired. A token carrying a backslash counts as a shell marker,
+  so the whole command is preserved with each backslash escaped in the
+  JSON string. USAGE.md, FEATURES.md, module doc, embedded help and
+  the format spec fixture describe the rule. Red: the new unit test
+  failed because those lines stayed unrepaired. Reverse mutation:
+  removing the backslash marker failed the test; restored and green.
+  Green: full gates pass: lib 1333, bins 368, self-test 494 passed
+  and 49 skipped, cargo test --test format_spec 14 passed.
 - **Semicolon chains into shell tests stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a `;`
   chain whose next command is a bracket test (`echo a; [ -f b ]`,

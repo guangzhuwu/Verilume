@@ -20,7 +20,8 @@
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
 //! and `|`), command substitutions (`$(date)`), backtick command substitutions
 //! (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
-//! `FOO='a b'`), parameter expansions
+//! `FOO='a b'`), backslash-escaped shell tokens (`echo a\;b`,
+//! `echo C:\\temp\\file`), parameter expansions
 //! (`${HOME}/bin`) and process substitutions (`<(sort a)`), with examples
 //! (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
 //! `git checkout -- file.txt`, `curl -s https://example.com`, `FOO=bar npm test`), and
@@ -2947,7 +2948,7 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
     (token.len() > 1
         && token
             .iter()
-            .any(|&b| matches!(b, b'/' | b'=' | b'|' | b'<' | b'>' | b'$' | b'`')))
+            .any(|&b| matches!(b, b'/' | b'=' | b'|' | b'<' | b'>' | b'$' | b'`' | b'\\')))
         || matches!(token, b"|" | b"||" | b"&" | b"&&")
 }
 
@@ -5506,6 +5507,40 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_backslash_escaped_tokens_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo a\\;b}\n",
+            "{\"cmd\": echo a\\ b}\n",
+            "{\"cmd\": echo a\\\"b}\n",
+            "{\"cmd\": echo foo\\)bar}\n",
+            "{\"cmd\": echo foo\\,bar}\n",
+            "{\"cmd\": echo C:\\\\temp\\\\file}\n",
+            "{\"cmd\": echo a\\|b}\n",
+            "{\"cmd\": echo a\\&b}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo a\\\\;b\"}\n",
+                "{\"cmd\": \"echo a\\\\ b\"}\n",
+                "{\"cmd\": \"echo a\\\\\\\"b\"}\n",
+                "{\"cmd\": \"echo foo\\\\)bar\"}\n",
+                "{\"cmd\": \"echo foo\\\\,bar\"}\n",
+                "{\"cmd\": \"echo C:\\\\\\\\temp\\\\\\\\file\"}\n",
+                "{\"cmd\": \"echo a\\\\|b\"}\n",
+                "{\"cmd\": \"echo a\\\\&b\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
