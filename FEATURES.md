@@ -1169,9 +1169,10 @@ keyboard shortcuts.
   (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
   `git checkout -- file.txt`, `curl -s https://example.com`,
   `FOO=bar npm test`), and
-  unquoted dates and times, including a date and time split by a space, slash-separated
-  dates, and times with a spaced AM/PM marker (`12:30 PM`, `9:00 a.m.`, `12:30 PM EST`,
-  `01/02/2024 3:45 PM`), UUIDs, URLs (including protocol-relative
+  unquoted dates and times, including a date and time split by a space (`2024-01-01 12:30`,
+  `01/02/2024 12:30`), slash-separated dates, times with a spaced AM/PM marker
+  (`12:30 PM`, `9:00 a.m.`, `12:30 PM EST`) and a spaced upper-case zone (`12:30 UTC`),
+  UUIDs, URLs (including protocol-relative
   `//cdn.example.com/app.js`), local file
   paths (absolute, relative, home `~/`, double-slash `//server/share` and Windows drive
   paths, with backslashes escaped), percentages (`50%`, `50 %`, `-3.5%`, `20% off` and

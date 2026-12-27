@@ -1958,11 +1958,13 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"time\": 12:30 PM}\n",
             "{\"time\": 9:00 a.m., \"ok\": true}\n",
             "{\"date\": 01/02/2024 3:45 PM}\n",
+            "{\"d\": 01/02/2024 12:30}\n",
+            "{\"t\": 12:30 UTC}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &datetime, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 5, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 7, "{out}");
     let addresses = put(
         d.path(),
         "addresses.jsonl",

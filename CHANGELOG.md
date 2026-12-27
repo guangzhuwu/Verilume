@@ -10,6 +10,23 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Slash-date times and spaced zones stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep a slash-date
+  time (`01/02/2024 12:30`, `01/02/2024 12:30:45`), a time with a spaced
+  upper-case zone (`12:30 UTC`, `12:30:45 UTC`, `12:30 GMT`, `9:00 am
+  EST`) and a slash date with both (`01/02/2024 12:30 UTC`) as one
+  string value instead of splitting `01/02/2024 12:30` into a false
+  `"12"` field or leaving zoned times unrepaired. Arrays and
+  top-level scalars carry the same shape. USAGE.md, FEATURES.md, module
+  doc, embedded help and the format spec fixture describe the rule.
+  Red: the new unit test failed because slash-date times split and
+  zoned times stayed unchanged. Reverse mutations: removing the early
+  helper call, requiring a suffix on dated times, disabling the spaced
+  zone, the dotted marker, the comma boundary or the scalar zone each
+  failed the time tests; all restored and green. Green: full gates
+  pass: lib 1370, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
+
 - **Spaced AM/PM times stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep unquoted
   times with a spaced AM/PM marker (`12:30 PM`, `3:45 pm`,

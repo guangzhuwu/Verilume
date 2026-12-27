@@ -64,9 +64,10 @@
 //! `ssh ::1`, `echo 2001:db8::1`, `echo foo:bar`, `docker pull nginx:latest`,
 //! `git show HEAD:file.txt`, `cp //server/share/file /tmp/`, `echo key: value`,
 //! `echo note: check logs`, `ls --`, `tar -- directory`, `FOO=bar npm test`), and
-//! unquoted dates and times, including a date and time split by a space, slash-separated dates
-//! and times, and times with a spaced AM/PM marker (`12:30 PM`, `9:00 a.m.`, `12:30 PM EST`,
-//! `01/02/2024 3:45 PM`), UUIDs, URLs (including protocol-relative `//cdn.example.com/app.js`),
+//! unquoted dates and times, including a date and time split by a space (`2024-01-01 12:30`,
+//! `01/02/2024 12:30`), slash-separated dates, times with a spaced AM/PM marker (`12:30 PM`,
+//! `9:00 a.m.`, `12:30 PM EST`) and a spaced upper-case zone (`12:30 UTC`), UUIDs, URLs
+//! (including protocol-relative `//cdn.example.com/app.js`),
 //! local file
 //! paths (absolute, relative, home `~/`, double-slash `//server/share` and Windows drive
 //! paths, with backslashes escaped), percentages such as `50%`, `50 %`, `-3.5%`, `20% off`
@@ -970,43 +971,47 @@ fn time_value_boundary(input: &[u8], after: usize) -> bool {
     }
 }
 
-fn meridiem_end(input: &[u8], end: usize) -> Option<usize> {
-    let mut k = end;
-    while input.get(k) == Some(&b' ') {
-        k += 1;
-    }
-    if k == end {
-        return None;
-    }
-    let first = *input.get(k)?;
-    if !matches!(first, b'a' | b'A' | b'p' | b'P') {
-        return None;
-    }
-    let mut after = if matches!(input.get(k + 1), Some(b'm' | b'M')) {
-        k + 2
-    } else if input.get(k + 1) == Some(&b'.')
-        && matches!(input.get(k + 2), Some(b'm' | b'M'))
-        && input.get(k + 3) == Some(&b'.')
-    {
-        k + 4
-    } else {
-        return None;
-    };
+fn spaced_zone_end(input: &[u8], after: usize) -> Option<usize> {
     let mut zone = after;
     while input.get(zone) == Some(&b' ') {
         zone += 1;
     }
-    if zone > after {
-        let mut letters = zone;
-        while input.get(letters).is_some_and(u8::is_ascii_uppercase) {
-            letters += 1;
-        }
-        let count = letters - zone;
-        if (2..=5).contains(&count) && time_value_boundary(input, letters) {
-            after = letters;
-        }
+    if zone == after {
+        return None;
     }
-    time_value_boundary(input, after).then_some(after)
+    let mut letters = zone;
+    while input.get(letters).is_some_and(u8::is_ascii_uppercase) {
+        letters += 1;
+    }
+    let count = letters - zone;
+    ((2..=5).contains(&count) && time_value_boundary(input, letters)).then_some(letters)
+}
+
+fn time_suffix_end(input: &[u8], end: usize) -> Option<usize> {
+    let mut k = end;
+    while input.get(k) == Some(&b' ') {
+        k += 1;
+    }
+    let marker = if k == end {
+        None
+    } else if matches!(input.get(k), Some(b'a' | b'A' | b'p' | b'P'))
+        && matches!(input.get(k + 1), Some(b'm' | b'M'))
+    {
+        Some(k + 2)
+    } else if matches!(input.get(k), Some(b'a' | b'A' | b'p' | b'P'))
+        && input.get(k + 1) == Some(&b'.')
+        && matches!(input.get(k + 2), Some(b'm' | b'M'))
+        && input.get(k + 3) == Some(&b'.')
+    {
+        Some(k + 4)
+    } else {
+        None
+    };
+    let accepted = match marker {
+        Some(after) => spaced_zone_end(input, after).unwrap_or(after),
+        None => spaced_zone_end(input, end)?,
+    };
+    time_value_boundary(input, accepted).then_some(accepted)
 }
 
 fn date_value_end(input: &[u8], start: usize) -> Option<usize> {
@@ -1016,7 +1021,7 @@ fn date_value_end(input: &[u8], start: usize) -> Option<usize> {
     };
     if !has_date {
         if time_like(&input[start..end]) {
-            return Some(meridiem_end(input, end).unwrap_or(end));
+            return Some(time_suffix_end(input, end).unwrap_or(end));
         }
         return Some(end);
     }
@@ -1031,20 +1036,20 @@ fn date_value_end(input: &[u8], start: usize) -> Option<usize> {
         return Some(end);
     };
     if time_like(&input[spaced..time_end]) {
-        Some(meridiem_end(input, time_end).unwrap_or(time_end))
+        Some(time_suffix_end(input, time_end).unwrap_or(time_end))
     } else {
         Some(end)
     }
 }
 
-fn meridiem_time_end(input: &[u8], start: usize) -> Option<usize> {
+fn date_time_value_end(input: &[u8], start: usize) -> Option<usize> {
     let (end, has_date) = match date_like_end(input, start) {
         Some(end) => (end, input[start..end].contains(&b'-')),
         None => (slash_date_end(input, start)?, true),
     };
     if !has_date {
         if time_like(&input[start..end]) {
-            return meridiem_end(input, end);
+            return time_suffix_end(input, end);
         }
         return None;
     }
@@ -1059,7 +1064,7 @@ fn meridiem_time_end(input: &[u8], start: usize) -> Option<usize> {
     if !time_like(&input[spaced..time_end]) {
         return None;
     }
-    meridiem_end(input, time_end)
+    Some(time_suffix_end(input, time_end).unwrap_or(time_end))
 }
 
 fn ipv4_like_end(input: &[u8], start: usize) -> Option<usize> {
@@ -4135,7 +4140,7 @@ fn parse_json_value(
     bare: BareWords,
 ) -> Option<TokenKind> {
     if bare.allowed() {
-        if let Some(end) = meridiem_time_end(input, *i) {
+        if let Some(end) = date_time_value_end(input, *i) {
             out.push(b'"');
             out.extend_from_slice(&input[*i..end]);
             out.push(b'"');
@@ -10319,6 +10324,44 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (15, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn slash_date_times_and_spaced_zones_become_strings() {
+        let input = concat!(
+            "{\"d\": 01/02/2024 12:30}\n",
+            "{\"d\": 01/02/2024 12:30:45}\n",
+            "{\"t\": 12:30 UTC}\n",
+            "{\"t\": 12:30:45 UTC}\n",
+            "{\"d\": 01/02/2024 12:30 UTC}\n",
+            "{\"t\": 12:30 GMT}\n",
+            "{\"t\": 9:00 am EST}\n",
+            "[01/02/2024 12:30, 2024-01-01 12:30]\n",
+            "01/02/2024 12:30\n",
+            "12:30 UTC\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"d\": \"01/02/2024 12:30\"}\n",
+                "{\"d\": \"01/02/2024 12:30:45\"}\n",
+                "{\"t\": \"12:30 UTC\"}\n",
+                "{\"t\": \"12:30:45 UTC\"}\n",
+                "{\"d\": \"01/02/2024 12:30 UTC\"}\n",
+                "{\"t\": \"12:30 GMT\"}\n",
+                "{\"t\": \"9:00 am EST\"}\n",
+                "[\"01/02/2024 12:30\", \"2024-01-01 12:30\"]\n",
+                "\"01/02/2024 12:30\"\n",
+                "\"12:30 UTC\"\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 0, 10, 0));
+        assert_eq!(r.fixes.unquoted_value, 11);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
