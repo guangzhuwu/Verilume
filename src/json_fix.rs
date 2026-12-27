@@ -17,7 +17,7 @@
 //! (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
 //! `[ -f a ] && echo yes`, `[[ $x == a* ]]`,
 //! `[[ $path =~ ^/usr/(bin|sbin) ]]`), negated shell commands (`! grep -q foo file`,
-//! `! [ -f a ]`), shell `case` statements
+//! `! [ -f a ]`, `! pwd`, `! true`), shell `case` statements
 //! (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
 //! (`find . -exec rm {} \;`), brace groups and function bodies
 //! (`function foo { echo hi; }`, `foo () { echo hi; }`,
@@ -3287,7 +3287,7 @@ fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Opti
             .is_some_and(|&b| matches!(b, b' ' | b'\t'))
     {
         let inner = shell_next_non_ws(input, start + 1)?;
-        return shell_command_end_mode(input, inner, allow_plain);
+        return shell_command_end_mode(input, inner, true);
     }
     let group = input.get(start) == Some(&b'(');
     let bracket_start = input.get(start) == Some(&b'[');
@@ -3310,7 +3310,7 @@ fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Opti
     let literal_command = starts_with_json_literal(first)
         && shell_next_non_ws(input, first_end)
             .is_some_and(|next| matches!(input[next], b';' | b'&' | b'|' | b'<' | b'>'));
-    if first.is_empty() || (starts_with_json_literal(first) && !literal_command) {
+    if first.is_empty() || (starts_with_json_literal(first) && !literal_command && !allow_plain) {
         return None;
     }
     let mut end = first_end;
@@ -3489,8 +3489,8 @@ fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Opti
     ((marker || allow_plain)
         && brace_depth == 0
         && (!bracket_start || test_flag)
-        && (tokens >= 2 || (tokens == 1 && shell_assignment_word(first))))
-    .then_some(end)
+        && (tokens >= 2 || (tokens == 1 && (shell_assignment_word(first) || allow_plain))))
+        .then_some(end)
 }
 
 fn shell_command_span_end(line: &[u8], i: usize, end: usize) -> Option<usize> {
@@ -5783,6 +5783,32 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_negated_plain_commands_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": ! true}\n",
+            "{\"cmd\": ! false}\n",
+            "{\"cmd\": ! pwd}\n",
+            "{\"cmd\": ! echo hi}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"! true\"}\n",
+                "{\"cmd\": \"! false\"}\n",
+                "{\"cmd\": \"! pwd\"}\n",
+                "{\"cmd\": \"! echo hi\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 0, 4, 0));
+        assert_eq!(r.fixes.unquoted_value, 4);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

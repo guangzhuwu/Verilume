@@ -488,7 +488,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         conditionals and test brackets (if [ -f a ]; then echo yes; fi,
         while [ -f a ]; do rm a; done, [ -f a ] && echo yes, [[ $x == a* ]],
         [[ $path =~ ^/usr/(bin|sbin) ]]), negated shell commands
-        (! grep -q foo file, ! [ -f a ]), shell case
+        (! grep -q foo file, ! [ -f a ], ! pwd, ! true), shell case
         statements (case $x in a) echo a;; b) echo b;; esac), brace
         placeholders (find . -exec rm {} \\;), brace groups and function
         bodies (function foo { echo hi; }, foo () { echo hi; },

@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Negated plain shell commands stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep negated
+  commands whole even when they have no flag or punctuation
+  (`! true`, `! false`, `! pwd`, `! echo hi`). A `!` followed by
+  whitespace now scans the command after it as a plain shell command,
+  accepting a single bare command or JSON literal name after the
+  negation. USAGE.md, FEATURES.md, module doc, embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed
+  because all four lines stayed unquoted. Reverse mutation: restoring the
+  negation branch to pass the outer plain flag failed the test; restored
+  and green. Green: full gates pass: lib 1347, bins 368, self-test 494
+  passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **C-style shell for loops stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep C-style
   shell for loops (`for ((i=0; i<10; i++)); do echo $i; done`,
