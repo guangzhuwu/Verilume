@@ -496,7 +496,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         assignments (array=(a b c), arr+=(more)), brace expansions
         (echo {a,b,c}, mkdir -p /data/{raw,processed}, echo {1..5}), comma-bearing
         shell words and assignments (echo a,b, cp a,b c,
-        IFS=, read -ra parts <<< \"$line\", export IFS=,), semicolon
+        IFS=, read -ra parts <<< \"$line\", export IFS=,),
+        delimiter option arguments (cut -d, -f1 file,
+        cut -d: -f1 file), semicolon
         chains into test commands (echo a; [ -f b ]), chained literal commands
         (true && echo ok), pipes, redirects (echo hi > out.txt,
         cat < in.txt), ; / && / || command chains, -- separators,

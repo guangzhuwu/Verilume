@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell option delimiters with commas and colons stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep common
+  delimiter options whole (`cut -d, -f1 file`,
+  `awk -F, '{print $1}' file`, `cut -d: -f1 file`, `cut -d,`) as one
+  string. Trailing commas in option tokens and colons inside option
+  tokens are read as part of the shell word rather than as JSON
+  separators or bare keys, and single-quoted format arguments after a
+  delimiter option stay single-quoted. USAGE.md, FEATURES.md, module
+  doc, embedded help and the format spec fixture describe the rule.
+  Red: the new unit test failed because comma options split into JSON
+  keys and colon options stayed unquoted. Reverse mutation: dropping the
+  option-comma token branch failed the test; restored and green. Green:
+  full gates pass: lib 1349, bins 368, self-test 494 passed and 49
+  skipped, cargo test --test format_spec 14 passed.
 - **Shell redirections to bare filenames stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote shell
   commands whose only marker is a single `>` or `<`

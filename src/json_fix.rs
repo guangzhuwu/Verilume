@@ -25,7 +25,8 @@
 //! (`array=(a b c)`, `arr+=(more)`), brace expansions
 //! (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`, `echo {1..5}`),
 //! comma-bearing shell words and assignments (`echo a,b`, `cp a,b c`,
-//! `IFS=, read -ra parts <<< "$line"`, `export IFS=,`), semicolon chains into test commands
+//! `IFS=, read -ra parts <<< "$line"`, `export IFS=,`,
+//! `cut -d, -f1 file`, `cut -d: -f1 file`), semicolon chains into test commands
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects (`echo hi > out.txt`, `cat < in.txt`),
 //! `;` / `&&` / `||` command chains, `--` separators,
@@ -2958,6 +2959,13 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                 if b == b',' {
                     let assignment_comma = input.get(k.wrapping_sub(1)) == Some(&b'=')
                         && shell_assignment_word(&input[start..k]);
+                    let option_comma = input.get(start) == Some(&b'-')
+                        && input.get(k + 1).is_none_or(|&c| {
+                            matches!(
+                                c,
+                                b' ' | b'\t' | b'\r' | b'\n' | b',' | b';' | b'}' | b']' | b')'
+                            )
+                        });
                     let next_word = input.get(k + 1).is_some_and(|&c| {
                         !matches!(
                             c,
@@ -2977,7 +2985,7 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                                 | b'\\'
                         )
                     });
-                    if assignment_comma || next_word {
+                    if assignment_comma || option_comma || next_word {
                         k += 1;
                         continue;
                     }
@@ -3064,6 +3072,9 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
 }
 
 fn shell_key_ahead(input: &[u8], start: usize) -> bool {
+    if input.get(start) == Some(&b'-') {
+        return false;
+    }
     let mut end = match input.get(start) {
         Some(b'"' | b'\'') => match shell_token_end(input, start) {
             Some(end) => end,
@@ -3135,6 +3146,14 @@ fn shell_key_colon(line: &[u8], j: usize) -> bool {
     true
 }
 
+fn shell_option_comma_before(line: &[u8], comma: usize) -> bool {
+    let mut start = comma;
+    while start > 0 && is_shell_word_char(line[start - 1]) {
+        start -= 1;
+    }
+    start < comma && (line[start] == b'-' || shell_assignment_word(&line[start..comma]))
+}
+
 fn shell_paren_open_before(line: &[u8], end: usize) -> Option<usize> {
     if line.get(end.checked_sub(1)?) != Some(&b')') {
         return None;
@@ -3198,6 +3217,10 @@ fn shell_value_start_before(line: &[u8], i: usize) -> Option<usize> {
                     shell_next_non_ws(line, k)
                 };
             }
+            k -= 1;
+            continue;
+        }
+        if prev == b',' && shell_option_comma_before(line, k - 1) {
             k -= 1;
             continue;
         }
@@ -6359,6 +6382,35 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_option_delimiters_with_commas_and_colons_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": cut -d, -f1 file}\n",
+            "{\"cmd\": awk -F, '{print $1}' file}\n",
+            "{\"cmd\": cut -d: -f1 file}\n",
+            "{\"cmd\": cut -d,}\n",
+            "{\"cmd\": cut -d:}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"cut -d, -f1 file\"}\n",
+                "{\"cmd\": \"awk -F, '{print $1}' file\"}\n",
+                "{\"cmd\": \"cut -d: -f1 file\"}\n",
+                "{\"cmd\": \"cut -d,\"}\n",
+                "{\"cmd\": \"cut -d:\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 5, 0));
+        assert_eq!(r.fixes.unquoted_value, 5);
+        assert_eq!(r.fixes.single_quote, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
