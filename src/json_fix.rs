@@ -13,8 +13,9 @@
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 //! (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
 //! `cat file?.txt`), pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
-//! parenthesized subshell commands (`(cd /tmp && ls)`), command substitutions (`$(date)`),
-//! backtick command substitutions (``echo `date` ``),
+//! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
+//! and `|`), command substitutions (`$(date)`), backtick command substitutions
+//! (``echo `date` ``),
 //! parameter expansions
 //! (`${HOME}/bin`) and process substitutions (`<(sort a)`), with examples
 //! (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
@@ -3075,7 +3076,9 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
                     input[next],
                     b',' | b';' | b'}' | b']' | b')' | b'\r' | b'\n' | b':'
                 )
-                && (shell_word_start(input, next) || matches!(input[next], b'"' | b'\''))
+                && (shell_word_start(input, next)
+                    || matches!(input[next], b'"' | b'\'')
+                    || (input[next] == b'(' && shell_subshell_end(input, next).is_some()))
                 && !shell_key_ahead(input, next);
             if !next_ok {
                 break;
@@ -3095,8 +3098,13 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         if shell_key_ahead(input, i) {
             break;
         }
-        let token_end = shell_token_end(input, i)?;
-        if shell_token_is_marker(&input[i..token_end]) {
+        let group_token = input.get(i) == Some(&b'(');
+        let token_end = if group_token {
+            shell_subshell_end(input, i)?
+        } else {
+            shell_token_end(input, i)?
+        };
+        if group_token || shell_token_is_marker(&input[i..token_end]) {
             marker = true;
         }
         tokens += 1;
@@ -5382,6 +5390,40 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_subshells_inside_command_chains_stay_parenthesized() {
+        let input = concat!(
+            "{\"cmd\": pwd && (cd /tmp && ls)}\n",
+            "{\"cmd\": pwd && (cd /tmp && ls) | head -5}\n",
+            "{\"cmd\": cd /tmp; (ls -la)}\n",
+            "{\"cmd\": echo a || (echo b && exit 1)}\n",
+            "{\"cmd\": (cd /tmp && ls) && (pwd || true)}\n",
+            "{\"cmd\": echo hi | (grep h && wc -l)}\n",
+            "{\"cmd\": pwd && (cd /tmp && echo '$HOME')}\n",
+            "{\"cmd\": pwd && (cd /tmp && echo `date`)}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"pwd && (cd /tmp && ls)\"}\n",
+                "{\"cmd\": \"pwd && (cd /tmp && ls) | head -5\"}\n",
+                "{\"cmd\": \"cd /tmp; (ls -la)\"}\n",
+                "{\"cmd\": \"echo a || (echo b && exit 1)\"}\n",
+                "{\"cmd\": \"(cd /tmp && ls) && (pwd || true)\"}\n",
+                "{\"cmd\": \"echo hi | (grep h && wc -l)\"}\n",
+                "{\"cmd\": \"pwd && (cd /tmp && echo '$HOME')\"}\n",
+                "{\"cmd\": \"pwd && (cd /tmp && echo `date`)\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

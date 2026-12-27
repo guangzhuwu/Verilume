@@ -183,8 +183,9 @@ braces, brackets or parentheses at the end of a line when the rest reads as JSON
 dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
 `cat file?.txt`), pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
-parenthesized subshell commands (`(cd /tmp && ls)`), command substitutions (`$(date)`),
-backtick command substitutions (``echo `date` ``),
+parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
+and `|`), command substitutions (`$(date)`), backtick command substitutions
+(``echo `date` ``),
 parameter expansions (`${HOME}/bin`) and process substitutions (`<(sort a)`)
 (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
 `git checkout -- file.txt`,

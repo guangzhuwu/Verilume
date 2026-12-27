@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Chained subshell commands stay parenthesized**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote
+  parenthesized subshell commands that appear after `&&`, `||`, `;` or
+  `|` in one unquoted command (`pwd && (cd /tmp && ls)`,
+  `echo hi | (grep h && wc -l)`, `cd /tmp; (ls -la)`) instead of
+  leaving the line unrepaired. Raw single quotes and backticks inside
+  such chained subshells are preserved too. USAGE.md, FEATURES.md, the
+  module doc, embedded help and the format spec fixture describe the
+  rule. Red: the new unit test failed because chained subshell lines
+  stayed unrepaired. Reverse mutation: disabling group tokens inside
+  the command loop failed the test; restored and green. Green: full
+  gates pass: lib 1329, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
 - **Shell glob commands are quoted whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted
   shell commands whose arguments are filename globs (`ls *.log`,
