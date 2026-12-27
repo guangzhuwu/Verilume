@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Spaced measurement units are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted
+  measurements whose unit is separated by a space (`30 °C`, `-5 °C`, `98.6 °F`,
+  `60 mph`, `100 W`, `60 Hz`, `10 kg`, `5 km`, `10 KB`, `1.5 MB`, `50 Mbps`)
+  as one string, preserving spacing and case. A unit followed by `:` or `=` is
+  left as a separate key so missing commas still repair
+  (`{"missing": 5 kg b: 2}` becomes `{"missing": "5 kg", "b": 2}`), and attached
+  junk (`30°Cx`) stays unrepaired. USAGE.md, FEATURES.md, the module doc,
+  embedded help and the format spec fixture describe the rule. Red: the new
+  unit test failed because spaced units stayed unquoted and the missing-comma
+  key was split. Reverse mutation: disabling spaced unit matching failed the
+  test; restored and green. Green: full gates pass: lib 1318, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Spaced durations are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted
   durations with a space and a time word (`5 minutes`, `500 ms`, `3 hrs`,

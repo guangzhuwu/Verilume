@@ -18,7 +18,8 @@
 //! endpoints such as `localhost:8080` and `api.example.com:443`, scheme-less endpoints
 //! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, durations
 //! (`12ms`, `1.5s`, `350µs`), spaced durations (`5 minutes`, `2 days ago`), byte sizes
-//! (`10KB`, `1.5MB`, `2GiB`), measurement units
+//! (`10KB`, `1.5MB`, `2GiB`), spaced units (`30 °C`, `60 mph`, `10 KB`, `50 Mbps`),
+//! measurement units
 //! such as degrees (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`), mass and length (`10kg`, `5cm`,
 //! `10km`), speed (`60mph`), power and voltage (`100W`, `5V`), frequency (`60Hz`),
 //! pressure (`101kPa`) and data rates (`50Mbps`), dimensions such as `1920x1080` and
@@ -1474,6 +1475,32 @@ fn unit_value_end(input: &[u8], start: usize) -> Option<usize> {
     value_boundary_after(input, unit_end).then_some(unit_end)
 }
 
+fn spaced_unit_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let number_end = number_prefix_end(input, start)?;
+    let mut unit_start = number_end;
+    while input
+        .get(unit_start)
+        .is_some_and(|b| matches!(b, b' ' | b'\t'))
+    {
+        unit_start += 1;
+    }
+    if unit_start == number_end {
+        return None;
+    }
+    let unit_end = unit_suffix_end(input, unit_start)?;
+    if !value_boundary_after(input, unit_end) {
+        return None;
+    }
+    let mut after = unit_end;
+    while input.get(after).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+        after += 1;
+    }
+    if matches!(input.get(after), Some(b':' | b'=')) {
+        return None;
+    }
+    Some(unit_end)
+}
+
 fn duration_phrase_end(input: &[u8], start: usize) -> Option<usize> {
     const WORDS: &[&[u8]] = &[
         b"ns",
@@ -2640,6 +2667,14 @@ fn parse_json_value(
             return Some(TokenKind::Other);
         }
         if let Some(end) = duration_phrase_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = spaced_unit_value_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
@@ -4274,6 +4309,51 @@ mod tests {
         assert_eq!(r.fixes.missing_comma, 2);
         assert!(
             r.fixes.detail().contains("unquoted value 11"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn spaced_units_and_sizes_become_strings() {
+        let input = concat!(
+            "{\"temp\": 30 °C, \"cold\": -5 °C, \"f\": 98.6 °F}\n",
+            "{\"speed\": 60 mph, \"power\": 100 W, \"freq\": 60 Hz}\n",
+            "{\"mass\": 10 kg, \"dist\": 5 km, \"vol\": 5 V}\n",
+            "{\"size\": 10 KB, \"mem\": 1.5 MB, \"disk\": 2 GiB}\n",
+            "{\"rate\": 50 Mbps, \"pressure\": 101 kPa}\n",
+            "[30 °C, 10 KB, 1920x1080]\n",
+            "{latency: 5s}\n",
+            "{\"quoted\": \"30 °C\", \"n\": 5}\n",
+            "{\"missing\": 5 kg b: 2}\n",
+            "{\"bad\": 30°Cx, \"bare\": 30}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"temp\": \"30 °C\", \"cold\": \"-5 °C\", \"f\": \"98.6 °F\"}\n",
+                "{\"speed\": \"60 mph\", \"power\": \"100 W\", \"freq\": \"60 Hz\"}\n",
+                "{\"mass\": \"10 kg\", \"dist\": \"5 km\", \"vol\": \"5 V\"}\n",
+                "{\"size\": \"10 KB\", \"mem\": \"1.5 MB\", \"disk\": \"2 GiB\"}\n",
+                "{\"rate\": \"50 Mbps\", \"pressure\": \"101 kPa\"}\n",
+                "[\"30 °C\", \"10 KB\", \"1920x1080\"]\n",
+                "{\"latency\": \"5s\"}\n",
+                "{\"quoted\": \"30 °C\", \"n\": 5}\n",
+                "{\"missing\": \"5 kg\", \"b\": 2}\n",
+                "{\"bad\": 30°Cx, \"bare\": 30}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 8, 1));
+        assert_eq!(r.fixes.unquoted_value, 19);
+        assert_eq!(r.fixes.unquoted_key, 2);
+        assert_eq!(r.fixes.missing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 19"),
             "{}",
             r.fixes.detail()
         );

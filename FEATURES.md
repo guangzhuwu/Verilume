@@ -1119,7 +1119,8 @@ keyboard shortcuts.
   `10% per year`), `host:port` endpoints such as
   `api.example.com/v1/users` and `localhost:8080/health`, durations (`12ms`, `1.5s`,
   `350µs`), spaced durations (`5 minutes`, `2 days ago`), byte sizes
-  (`10KB`, `1.5MB`, `2GiB`, `512B`), measurement units such as
+  (`10KB`, `1.5MB`, `2GiB`, `512B`), spaced units (`30 °C`, `60 mph`, `10 KB`,
+  `50 Mbps`), measurement units such as
   temperatures (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`, `98.6℉`), mass and length (`10kg`,
   `5cm`, `10km`), speed (`60mph`), power and voltage (`100W`, `5V`), frequency (`60Hz`),
   pressure (`101kPa`) and data rates (`50Mbps`), dimensions such as `1920x1080` and

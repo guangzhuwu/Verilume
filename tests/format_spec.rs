@@ -1686,11 +1686,12 @@ fn finding_commands_print_documented_json_and_exit_codes() {
         concat!(
             "{\"latency\": 12ms}\n{\"size\": 1.5MB}\n",
             "{\"duration\": 5 minutes}\n{\"ago\": 2 days ago}\n",
+            "{\"temp\": 30 °C}\n{\"rate\": 50 Mbps}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &units, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 4, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 6, "{out}");
     let measurements = put(
         d.path(),
         "measurements.jsonl",
