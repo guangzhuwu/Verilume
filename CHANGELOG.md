@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted host:port endpoints are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted `host:port` values
+  inside objects and arrays, including service names (`redis:6379`), dotted hosts
+  (`db.internal:5432`, `api.example.com:443`), hyphenated names (`my-service:9000`) and IPv4
+  endpoints (`10.0.0.1:8080`), with ports from 1 to 65535. A non-numeric part (`foo:bar`), an
+  out-of-range port (`host:70000`) and a spaced colon (`host: 8080`) stay reported, and quoted
+  endpoints are untouched. Each endpoint is counted once under `unquoted_value`, and USAGE.md,
+  FEATURES.md, the module doc, the embedded help and the format spec fixture describe the
+  rule. Red: the new unit test failed because host:port values stayed unrepaired. Reverse
+  mutation: returning no host:port end failed the unit test; restored and green. Green: full
+  gates pass: lib 1301, bins 368, self-test 494 passed and 49 skipped, cargo test
+  --test format_spec 14 passed.
 - **Unquoted percentages are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted percentage values
   such as `50%`, `-3.5%`, `.5%` and `+2%` inside objects and arrays, keeping the sign and

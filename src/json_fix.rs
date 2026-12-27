@@ -12,8 +12,9 @@
 //! dots, `@` and `+`, and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
-//! paths, with backslashes escaped), percentages such as `50%` and `-3.5%`, and IPv4, MAC or
-//! IPv6 network addresses) inside
+//! paths, with backslashes escaped), percentages such as `50%` and `-3.5%`, `host:port`
+//! endpoints such as `localhost:8080` and `api.example.com:443`, and IPv4, MAC or IPv6
+//! network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
@@ -980,6 +981,49 @@ fn url_like_end(input: &[u8], start: usize) -> Option<usize> {
     (j > body).then_some(j)
 }
 
+fn value_boundary_after(input: &[u8], end: usize) -> bool {
+    matches!(
+        input.get(end),
+        None | Some(b' ' | b'\t' | b',' | b';' | b'}' | b']' | b')' | b'\r' | b'\n')
+    )
+}
+
+fn host_port_end(input: &[u8], start: usize) -> Option<usize> {
+    if !input.get(start).is_some_and(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let mut i = start;
+    while input
+        .get(i)
+        .is_some_and(|&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    {
+        i += 1;
+    }
+    let host_end = i;
+    if matches!(input.get(host_end - 1), Some(b'.' | b'-' | b'_')) {
+        return None;
+    }
+    if input.get(i) != Some(&b':') {
+        return None;
+    }
+    i += 1;
+    let port_start = i;
+    while input.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    let port_len = i - port_start;
+    if port_len == 0 || port_len > 5 {
+        return None;
+    }
+    let port = input[port_start..i]
+        .iter()
+        .fold(0u32, |acc, &d| acc * 10 + u32::from(d - b'0'));
+    if port == 0 || port > 65535 {
+        return None;
+    }
+    value_boundary_after(input, i).then_some(i)
+}
+
 fn percent_value_end(input: &[u8], start: usize) -> Option<usize> {
     let mut i = start;
     if matches!(input.get(i), Some(b'+' | b'-')) {
@@ -1009,11 +1053,7 @@ fn percent_value_end(input: &[u8], start: usize) -> Option<usize> {
         return None;
     }
     i += 1;
-    matches!(
-        input.get(i),
-        None | Some(b' ' | b'\t' | b',' | b';' | b'}' | b']' | b')' | b'\r' | b'\n')
-    )
-    .then_some(i)
+    value_boundary_after(input, i).then_some(i)
 }
 
 fn path_char_len(input: &[u8], i: usize) -> Option<usize> {
@@ -1790,6 +1830,14 @@ fn parse_json_value(
             return Some(TokenKind::Other);
         }
         if let Some(end) = percent_value_end(input, *i) {
+            out.push(b'"');
+            out.extend_from_slice(&input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = host_port_end(input, *i) {
             out.push(b'"');
             out.extend_from_slice(&input[*i..end]);
             out.push(b'"');
@@ -3181,6 +3229,39 @@ mod tests {
             (7, 5, 0, 2)
         );
         assert_eq!(r2.fixes.unquoted_value, 0);
+    }
+
+    #[test]
+    fn unquoted_host_ports_become_strings() {
+        let input = concat!(
+            "{\"host\": localhost:8080, \"db\": db.internal:5432}\n",
+            "{\"cache\": redis:6379, \"svc\": my-service:9000}\n",
+            "[api.example.com:443, 10.0.0.1:8080]\n",
+            "{\"quoted\": \"localhost:8080\", \"n\": 1}\n",
+            "{\"bad\": foo:bar, \"big\": host:70000, \"space\": host: 8080}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"host\": \"localhost:8080\", \"db\": \"db.internal:5432\"}\n",
+                "{\"cache\": \"redis:6379\", \"svc\": \"my-service:9000\"}\n",
+                "[\"api.example.com:443\", \"10.0.0.1:8080\"]\n",
+                "{\"quoted\": \"localhost:8080\", \"n\": 1}\n",
+                "{\"bad\": foo:bar, \"big\": host:70000, \"space\": host: 8080}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 1, 3, 1));
+        assert_eq!(r.fixes.unquoted_value, 6);
+        assert!(
+            r.fixes.detail().contains("unquoted value 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]

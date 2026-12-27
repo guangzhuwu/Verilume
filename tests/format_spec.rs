@@ -1661,6 +1661,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &percents, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
+    let host_ports = put(
+        d.path(),
+        "host_ports.jsonl",
+        "{\"host\": localhost:8080}\n{\"db\": db.internal:5432}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &host_ports, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
     let datetime = put(
         d.path(),
         "datetime.jsonl",
