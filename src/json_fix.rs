@@ -41,7 +41,8 @@
 //! unescaped double quotes
 //! inside double-quoted strings, unescaped apostrophes between letters inside single-quoted
 //! strings, and objects whose bare keys are identifiers, numbers or signed
-//! numbers (letters from other scripts, hyphens, dots, `@` and `+` allowed), raw control
+//! numbers (letters from other scripts, hyphens, dots, `@` and `+` allowed) or runs of words
+//! separated by spaces or tabs before a colon, raw control
 //! characters inside strings, `\'`, `\xHH`, `\UXXXXXXXX` and `\u{...}` escapes, unknown or
 //! incomplete escapes that keep their backslash as a literal, and a byte order mark at the start
 //! of a line or after leading spaces or tabs. A line that is
@@ -1498,6 +1499,53 @@ fn starts_with_json_literal(word: &[u8]) -> bool {
     word.starts_with(b"true") || word.starts_with(b"false") || word.starts_with(b"null")
 }
 
+fn push_quoted_span(out: &mut Vec<u8>, bytes: &[u8]) {
+    for &b in bytes {
+        if b == b'\t' {
+            out.extend_from_slice(b"\\t");
+        } else {
+            out.push(b);
+        }
+    }
+}
+
+fn multiword_bare_key_end(input: &[u8], start: usize) -> Option<usize> {
+    let first_end = bare_word_end(input, start);
+    if first_end == start {
+        return None;
+    }
+    let mut span_end = first_end;
+    let mut end = first_end;
+    let mut more = false;
+    loop {
+        let mut k = end;
+        while input.get(k).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+            k += 1;
+        }
+        if k == end {
+            return None;
+        }
+        if input.get(k) == Some(&b':') {
+            return more.then_some(span_end);
+        }
+        if !is_bare_key_start(input, k) {
+            return None;
+        }
+        let token_end = bare_word_end(input, k);
+        if token_end == k {
+            return None;
+        }
+        match input.get(token_end) {
+            Some(b' ') | Some(b'\t') => {}
+            Some(b':') => return Some(token_end),
+            _ => return None,
+        }
+        more = true;
+        span_end = token_end;
+        end = token_end;
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BareWords {
     None,
@@ -1558,13 +1606,7 @@ fn parse_bare_word(
             }
         }
         out.push(b'"');
-        for &b in &input[start..end] {
-            if b == b'\t' {
-                out.extend_from_slice(b"\\t");
-            } else {
-                out.push(b);
-            }
-        }
+        push_quoted_span(out, &input[start..end]);
         out.push(b'"');
         repairs.unquoted_values += 1;
         *i = end;
@@ -1709,10 +1751,12 @@ fn parse_json_object(
             Some(b'"') => parse_json_string(input, i, out)?,
             _ if is_bare_key_start(input, *i) => {
                 let start = *i;
-                *i = bare_word_end(input, *i);
+                let key_end = multiword_bare_key_end(input, start)
+                    .unwrap_or_else(|| bare_word_end(input, start));
+                *i = key_end;
                 repairs.unquoted_keys += 1;
                 out.push(b'"');
-                out.extend_from_slice(&input[start..*i]);
+                push_quoted_span(out, &input[start..key_end]);
                 out.push(b'"');
             }
             _ => return None,
@@ -2913,6 +2957,42 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unquoted_multiword_keys_become_strings() {
+        let input = concat!(
+            "{first name: John Doe}\n",
+            "{first name : John}\n",
+            "{\"x\": 1, first name: John}\n",
+            "{user name: O'Brien, id: 2}\n",
+            "{first name: hello world, last name: Doe}\n",
+            "{first name}\n",
+            "{a b: 1, c d: 2}\n",
+            "{first name John}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"first name\": \"John Doe\"}\n",
+                "{\"first name\" : \"John\"}\n",
+                "{\"x\": 1, \"first name\": \"John\"}\n",
+                "{\"user name\": \"O'Brien\", \"id\": 2}\n",
+                "{\"first name\": \"hello world\", \"last name\": \"Doe\"}\n",
+                "{\"first\": \"name\"}\n",
+                "{\"a b\": 1, \"c d\": 2}\n",
+                "{\"first\": \"name John\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_key, 11);
+        assert_eq!(r.fixes.unquoted_value, 8);
+        assert_eq!(r.fixes.missing_colon, 2);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

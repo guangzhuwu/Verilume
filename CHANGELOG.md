@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted multiword keys are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a run of bare words separated
+  by spaces or tabs before a colon as one JSON object key, so `{first name: John Doe}` becomes
+  `{"first name": "John Doe"}` and spaces before a colon are kept. A key with no colon is
+  left to the existing missing-colon repair, apostrophes inside keys keep working, and tabs
+  in a key are written as `\t`. Keys are counted under `unquoted_key`, and USAGE.md,
+  FEATURES.md, the module doc, the embedded help and the format spec fixture describe the
+  rule. Red: the new unit test failed because multiword keys stayed unrepaired. Reverse
+  mutation: returning the previous key end failed the unit test; restored and green. Green:
+  full gates pass: lib 1298, bins 368, self-test 494 passed and 49 skipped, cargo test
+  --test format_spec 14 passed.
 - **Unquoted bare values keep inner apostrophes**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep an apostrophe between ASCII
   letters inside a bare word value, so `{"name": O'Brien}` and `{"msg": don't stop}` become

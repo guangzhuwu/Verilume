@@ -213,7 +213,8 @@ ASCII), horizontal Unicode spaces (`U+00A0`, `U+1680`, `U+2000`–`U+200A`, `U+2
 `U+205F` and `U+3000`, written as ASCII spaces), unescaped
 double quotes inside double-quoted strings, unescaped apostrophes between letters inside
 single-quoted strings, objects whose bare keys are identifiers, numbers or signed numbers
-(letters from other scripts, hyphens, dots, `@` and `+` allowed), raw control
+(letters from other scripts, hyphens, dots, `@` and `+` allowed) or runs of words
+separated by spaces or tabs before a colon, raw control
 characters inside strings, `\'`, `\xHH`, Python `\UXXXXXXXX` and Rust/JavaScript `\u{...}`
 escapes, and unknown or incomplete escapes (`\q`, a short `\u`, a malformed `\xHH`, an
 out-of-range `\U` or `\u{...}`), which keep their backslash as a literal, and a byte order mark

@@ -1141,7 +1141,8 @@ keyboard shortcuts.
   `U+205F`, `U+3000` written as ASCII spaces),
   unescaped double quotes inside double-quoted strings, unescaped apostrophes between letters
   inside single-quoted strings, objects whose bare keys are identifiers, numbers or
-  signed numbers (letters from other scripts, hyphens, dots, `@` and `+` allowed), raw control
+  signed numbers (letters from other scripts, hyphens, dots, `@` and `+` allowed) or runs of
+  words separated by spaces or tabs before a colon, raw control
   characters, `\'`, `\xHH`, `\UXXXXXXXX` and `\u{...}` escapes, unknown escapes keeping their
   backslash, and per-line byte order marks (also after leading spaces or tabs), while valid and
   blank lines
