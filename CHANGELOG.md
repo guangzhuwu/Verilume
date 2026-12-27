@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Query-like values with `=` are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted values containing `=`
+  inside objects and arrays, such as query strings (`a=b&c=d`, `user_id=42&active=true`),
+  filter expressions (`page=2`, `x=1+2`) and empty values (`a=`). A leading `=` (`=foo`) or
+  spaced equals (`a = b`) stays reported, URL values keep their own rule, and quoted strings
+  are untouched. Each value is counted once under `unquoted_value`, and USAGE.md,
+  FEATURES.md, the module doc, the embedded help and the format spec fixture describe the
+  rule. Red: the new unit test failed because query-like values stayed unrepaired. Reverse
+  mutation: ignoring the seen equals failed the unit test; restored and green. Green: full
+  gates pass: lib 1307, bins 368, self-test 494 passed and 49 skipped, cargo test --test
+  format_spec 14 passed.
 - **Unquoted words ending in punctuation are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted words that end in
   `!` or `?` inside objects and arrays, keeping the punctuation: `done!`, `retry?`,

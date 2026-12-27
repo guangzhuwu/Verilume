@@ -1709,6 +1709,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &punctuation, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
+    let queries = put(
+        d.path(),
+        "queries.jsonl",
+        "{\"query\": a=b&c=d}\n{\"param\": page=2}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &queries, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
     let datetime = put(
         d.path(),
         "datetime.jsonl",

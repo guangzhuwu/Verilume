@@ -17,7 +17,8 @@
 //! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, durations
 //! (`12ms`, `1.5s`, `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`) and HTTP status
 //! phrases such as `200 OK` and `404 Not Found`, bracketed IPv6 endpoints such as
-//! `[::1]:8080` (also with a path), words ending in `!` or `?` (`done!`, `retry?`), and
+//! `[::1]:8080` (also with a path), query-like values containing `=` such as `a=b&c=d` and
+//! `page=2`, words ending in `!` or `?` (`done!`, `retry?`), and
 //! IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
@@ -1241,6 +1242,21 @@ fn endpoint_value_end(input: &[u8], start: usize) -> Option<usize> {
     (end > body).then_some(end)
 }
 
+fn equals_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut end = start;
+    let mut seen_equals = false;
+    while let Some(len) = path_char_len(input, end) {
+        if !seen_equals && input[end] == b'=' {
+            if end == start {
+                return None;
+            }
+            seen_equals = true;
+        }
+        end += len;
+    }
+    (seen_equals && value_boundary_after(input, end)).then_some(end)
+}
+
 fn bracketed_ipv6_end(input: &[u8], start: usize) -> Option<usize> {
     if input.get(start) != Some(&b'[') {
         return None;
@@ -2034,6 +2050,14 @@ fn parse_json_value(
         if let Some(end) = bracketed_ipv6_end(input, *i) {
             out.push(b'"');
             out.extend_from_slice(&input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = equals_value_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
             repairs.unquoted_values += 1;
             *i = end;
@@ -3655,6 +3679,52 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unquoted_query_like_values_become_strings() {
+        let input = concat!(
+            "{\"query\": a=b&c=d, \"n\": 1}\n",
+            "{\"param\": page=2}\n",
+            "{\"filter\": user_id=42&active=true}\n",
+            "{\"expr\": x=1+2, \"zh\": city=北京&lang=zh}\n",
+            "[a=1, b=2&c=3]\n",
+            "{\"quoted\": \"a=b\", \"n\": 1}\n",
+            "{q: a=b}\n",
+            "{\"url\": https://example.com/?q=1&lang=en}\n",
+            "{\"lead\": =foo}\n",
+            "{\"spaced\": a = b}\n",
+            "{\"empty\": a=}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"query\": \"a=b&c=d\", \"n\": 1}\n",
+                "{\"param\": \"page=2\"}\n",
+                "{\"filter\": \"user_id=42&active=true\"}\n",
+                "{\"expr\": \"x=1+2\", \"zh\": \"city=北京&lang=zh\"}\n",
+                "[\"a=1\", \"b=2&c=3\"]\n",
+                "{\"quoted\": \"a=b\", \"n\": 1}\n",
+                "{\"q\": \"a=b\"}\n",
+                "{\"url\": \"https://example.com/?q=1&lang=en\"}\n",
+                "{\"lead\": =foo}\n",
+                "{\"spaced\": a = b}\n",
+                "{\"empty\": \"a=\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 8, 2));
+        assert_eq!(r.fixes.unquoted_value, 10);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 10"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 2));
         assert_eq!(r2.fixes.total(), 0);
     }
 
