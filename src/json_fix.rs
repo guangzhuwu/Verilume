@@ -12,8 +12,8 @@
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments, pipes,
 //! redirects, `;` / `&&` / `||` command chains, `--` separators, command substitutions
-//! (`$(date)`), parameter expansions (`${HOME}/bin`) and process substitutions
-//! (`<(sort a)`), with examples
+//! (`$(date)`), backtick command substitutions (``echo `date` ``), parameter expansions
+//! (`${HOME}/bin`) and process substitutions (`<(sort a)`), with examples
 //! (`kill -9 1234`, `echo a; echo b`, `git status --short`,
 //! `git checkout -- file.txt`, `curl -s https://example.com`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
@@ -2800,6 +2800,18 @@ fn shell_brace_end(input: &[u8], open: usize) -> Option<usize> {
     None
 }
 
+fn shell_backtick_end(input: &[u8], open: usize) -> Option<usize> {
+    let mut k = open + 1;
+    while k < input.len() {
+        match input[k] {
+            b'\\' => k += 2,
+            b'`' => return Some(k + 1),
+            _ => k += 1,
+        }
+    }
+    None
+}
+
 fn shell_expansion_end(input: &[u8], start: usize) -> Option<usize> {
     match input.get(start)? {
         b'$' if input.get(start + 1) == Some(&b'(') => shell_paren_end(input, start + 1),
@@ -2830,6 +2842,10 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                 }
                 if b == b'$' && input.get(k + 1) == Some(&b'{') {
                     k = shell_brace_end(input, k + 1)?;
+                    continue;
+                }
+                if b == b'`' {
+                    k = shell_backtick_end(input, k)?;
                     continue;
                 }
                 if matches!(
@@ -3041,6 +3057,13 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         joined = false;
     }
     (marker && tokens >= 2).then_some(end)
+}
+
+fn shell_command_backtick_end(line: &[u8], i: usize) -> Option<usize> {
+    let end = shell_backtick_end(line, i)?;
+    let start = shell_value_start_before(line, i)?;
+    (start < i && shell_command_end(line, start).is_some_and(|command_end| command_end >= end))
+        .then_some(end)
 }
 
 fn multiword_bare_key_end(input: &[u8], start: usize) -> Option<usize> {
@@ -3798,6 +3821,13 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             out.extend_from_slice(&line[i..end]);
             i = end;
             continue;
+        }
+        if b == b'`' {
+            if let Some(end) = shell_command_backtick_end(line, i) {
+                out.extend_from_slice(&line[i..end]);
+                i = end;
+                continue;
+            }
         }
         if let Some((len, is_raw)) = string_prefix(line, i) {
             let q = line[i + len];
@@ -5216,6 +5246,41 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (14, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_backtick_substitutions_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo `date`}\n",
+            "{\"cmd\": echo `date +%Y-%m-%d`}\n",
+            "{\"cmd\": echo `git log --oneline | head -5`}\n",
+            "{\"cmd\": echo \"prefix `date` suffix\"}\n",
+            "{\"cmd\": echo pre`date`post}\n",
+            "{\"cmd\": echo `printf \"%s\" hi`}\n",
+            "{\"cmd\": echo `date`; echo done}\n",
+            "{\"tpl\": `x=${name}`}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo `date`\"}\n",
+                "{\"cmd\": \"echo `date +%Y-%m-%d`\"}\n",
+                "{\"cmd\": \"echo `git log --oneline | head -5`\"}\n",
+                "{\"cmd\": \"echo \\\"prefix `date` suffix\\\"\"}\n",
+                "{\"cmd\": \"echo pre`date`post\"}\n",
+                "{\"cmd\": \"echo `printf \\\"%s\\\" hi`\"}\n",
+                "{\"cmd\": \"echo `date`; echo done\"}\n",
+                "{\"tpl\": \"x=${name}\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_value, 7);
+        assert_eq!(r.fixes.template_string, 1);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

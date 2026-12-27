@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Backtick shell substitutions are quoted whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep command
+  substitutions written with backticks intact inside unquoted shell
+  commands (spaced arguments, pipes, embedded quotes and semicolon
+  chains) instead of rewriting them as literal double-quoted strings.
+  Standalone backtick values still become JSON template strings.
+  USAGE.md, FEATURES.md, the module doc, embedded help and the format
+  spec fixture describe the rule. Red: the new unit test failed because
+  backtick substitutions became literal strings. Reverse mutation:
+  disabling raw backtick preservation failed the test; restored and
+  green. Green: full gates pass: lib 1325, bins 368, self-test 494
+  passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Shell substitutions and expansions are quoted whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep unquoted shell
   command substitutions (`echo $(date)`, nested and piped forms), parameter
