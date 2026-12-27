@@ -182,8 +182,9 @@ braces, brackets or parentheses at the end of a line when the rest reads as JSON
 (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 (single-quoted shell tokens kept single-quoted, including options after a colon such as
-`git log --pretty=format:'%h %s'`), double-quoted shell arguments with command
-substitutions or parameter expansions (`cd "$(dirname "$0")"`,
+`git log --pretty=format:'%h %s'`, and letter-prefixed options such as
+`awk -F',' '{print $1}' file` and `grep -F'foo bar' file`), double-quoted shell
+arguments with command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
 `echo "${HOME:-"fallback"}"`), shell globs (`ls *.log`,
 `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
 (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,

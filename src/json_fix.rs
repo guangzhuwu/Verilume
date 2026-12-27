@@ -12,7 +12,8 @@
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 //! (single-quoted shell tokens kept single-quoted, including options after a colon such as
-//! `git log --pretty=format:'%h %s'`), double-quoted shell arguments with
+//! `git log --pretty=format:'%h %s'`, and letter-prefixed options such as
+//! `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`), double-quoted shell arguments with
 //! command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
 //! `echo "${HOME:-"fallback"}"`), shell globs (`ls *.log`,
 //! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
@@ -4347,16 +4348,24 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             }
         }
         if let Some((len, is_raw)) = string_prefix(line, i) {
-            let q = line[i + len];
-            out.push(b'"');
-            quote = Some(q);
-            raw = is_raw;
-            if q == b'\'' {
-                counts.single_quote += 1;
+            let quote_at = i + len;
+            let shell_quote = match line[quote_at] {
+                b'\'' => shell_command_single_quote_end(line, quote_at).is_some(),
+                b'"' => shell_command_double_quote_end(line, quote_at).is_some(),
+                _ => false,
+            };
+            if !shell_quote {
+                let q = line[quote_at];
+                out.push(b'"');
+                quote = Some(q);
+                raw = is_raw;
+                if q == b'\'' {
+                    counts.single_quote += 1;
+                }
+                counts.string_prefix += 1;
+                i += len + 1;
+                continue;
             }
-            counts.string_prefix += 1;
-            i += len + 1;
-            continue;
         }
         if let Some(len) = unicode_space_len(line, i) {
             out.push(b' ');
@@ -5848,6 +5857,48 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_single_quoted_options_after_letters_stay_whole() {
+        let input = concat!(
+            r#"{"cmd": awk -F',' '{print $1}' file}"#,
+            "\n",
+            r#"{"cmd": awk -F',' -v x=1 '{print $1}' file}"#,
+            "\n",
+            r#"{"cmd": grep -F'foo bar' file}"#,
+            "\n",
+            r#"{"cmd": grep -f'pattern' file}"#,
+            "\n",
+            r#"{"cmd": awk -v FS=',' '{print $1}' file}"#,
+            "\n",
+            r#"{"cmd": sed -e 's/a/b/' file}"#,
+            "\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                r#"{"cmd": "awk -F',' '{print $1}' file"}"#,
+                "\n",
+                r#"{"cmd": "awk -F',' -v x=1 '{print $1}' file"}"#,
+                "\n",
+                r#"{"cmd": "grep -F'foo bar' file"}"#,
+                "\n",
+                r#"{"cmd": "grep -f'pattern' file"}"#,
+                "\n",
+                r#"{"cmd": "awk -v FS=',' '{print $1}' file"}"#,
+                "\n",
+                r#"{"cmd": "sed -e 's/a/b/' file"}"#,
+                "\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 0, 6, 0));
+        assert_eq!(r.fixes.unquoted_value, 6);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

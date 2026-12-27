@@ -1764,11 +1764,13 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": cd \"$(dirname \"$0\")\"}\n",
             "{\"cmd\": cd \"$(dirname \"$0\")\" && pwd}\n",
             "{\"cmd\": echo \"$(date \"+%Y-%m-%d\")\"}\n",
+            "{\"cmd\": awk -F',' '{print $1}' file}\n",
+            "{\"cmd\": grep -F'foo bar' file}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 68, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 70, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",

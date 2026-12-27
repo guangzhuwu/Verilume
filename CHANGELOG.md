@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Letter-prefixed single-quoted options stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep single-quoted
+  shell options attached to prefix letters whole
+  (`awk -F',' '{print $1}' file`, `awk -F',' -v x=1 '{print $1}' file`,
+  `grep -F'foo bar' file`, `grep -f'pattern' file`). The raw normalizer
+  no longer reads `F'`, `f'` and similar option text as Python string
+  prefixes when the quote belongs to a shell command, so the letter and
+  single quotes stay intact. USAGE.md, FEATURES.md, module doc, embedded
+  help and the format spec fixture describe the rule. Red: the new unit
+  test failed because the letter was dropped and single quotes became
+  double quotes. Reverse mutation: bypassing the shell-quote guard failed
+  the test; restored and green. Green: full gates pass: lib 1352, bins
+  368, self-test 494 passed and 49 skipped, cargo test --test format_spec
+  14 passed.
 - **Shell double quotes with nested substitutions stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep double-quoted
   shell arguments containing nested quotes inside command substitutions
