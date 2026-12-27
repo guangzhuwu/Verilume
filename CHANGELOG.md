@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Full User-Agent strings are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted `Mozilla/5.0 (...)`
+  user-agent values with balanced parentheses, keeping semicolons and commas inside
+  parentheses as part of the string instead of splitting them as container separators.
+  Desktop, mobile, Firefox, Chrome and bot forms are covered, `Mozilla/5.0` alone and
+  existing slash-bearing values keep their shape, and a missing comma before a following
+  object member is still inserted. Semicolons inside parentheses outside braces and
+  brackets are no longer converted to commas. USAGE.md, FEATURES.md, the module doc,
+  embedded help and the format spec fixture describe the rule. Red: the new unit test
+  failed because every full User-Agent line stayed unquoted. Reverse mutation: disabling
+  the user-agent guard failed the test; restored and green. Green: full gates pass: lib
+  1315, bins 368, self-test 494 passed and 49 skipped, cargo test --test format_spec 14
+  passed.
 - **Phone numbers are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted phone numbers inside
   objects and arrays: international forms (`+1-555-123-4567`, `+44 20 7946 0958`,

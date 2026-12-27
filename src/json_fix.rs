@@ -30,7 +30,8 @@
 //! `foo//bar` (a `#`, `＃` or `//` attached to a word stays in the value; an attached `/*`
 //! leaves the line unreported), slash-bearing values such as `1/2`, `text/plain`,
 //! `Mozilla/5.0` and `foo/bar` (a token with a slash, not ending in it and without a
-//! colon), hash values such as `#urgent`, `#123`, `#ff00aa` and `＃tag` (a `#` or `＃`
+//! colon, and full `Mozilla/5.0 (...)` user-agent strings with balanced parentheses and
+//! semicolons kept), hash values such as `#urgent`, `#123`, `#ff00aa` and `＃tag` (a `#` or `＃`
 //! directly before a word or digit after a colon, or after `[`, `(` or a comma inside an
 //! array or tuple, stays in the value; other `#` and `＃` markers start comments),
 //! words ending in `!` or `?` (`done!`, `retry?`), and
@@ -1358,6 +1359,48 @@ fn phone_value_end(input: &[u8], start: usize) -> Option<usize> {
     value_boundary_after(input, i).then_some(i)
 }
 
+fn user_agent_end(input: &[u8], start: usize) -> Option<usize> {
+    const PREFIX: &[u8] = b"Mozilla/5.0";
+    if !input.get(start..)?.starts_with(PREFIX) {
+        return None;
+    }
+    let mut i = start + PREFIX.len();
+    if !matches!(
+        input.get(i),
+        Some(b' ' | b'\t' | b'(' | b',' | b'}' | b']' | b')' | b'\r' | b'\n')
+    ) {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut end = i;
+    while let Some(&b) = input.get(i) {
+        match b {
+            b' ' | b'\t' => i += 1,
+            b'(' => {
+                depth += 1;
+                i += 1;
+                end = i;
+            }
+            b')' => {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+                i += 1;
+                end = i;
+            }
+            b',' | b'}' | b']' | b'"' | b'\r' | b'\n' if depth == 0 => break,
+            b';' if depth == 0 => break,
+            0x21..=0x7e => {
+                i += 1;
+                end = i;
+            }
+            _ => return None,
+        }
+    }
+    (depth == 0 && end > start + PREFIX.len() && value_boundary_after(input, end)).then_some(end)
+}
+
 fn unit_suffix_end(input: &[u8], start: usize) -> Option<usize> {
     let rest = input.get(start..)?;
     if rest.starts_with(b"ns") || rest.starts_with(b"us") || rest.starts_with(b"ms") {
@@ -2436,6 +2479,14 @@ fn parse_json_value(
             *i = end;
             return Some(TokenKind::Other);
         }
+        if let Some(end) = user_agent_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
         if let Some(end) = phone_value_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
@@ -3089,7 +3140,7 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 push_comma(line, i + 1, out, &mut counts, &stack, &mut expect_key);
                 i += 1;
             }
-            b';' if !stack.is_empty() => {
+            b';' if matches!(stack.last(), Some(b'{' | b'[')) => {
                 push_semicolon(line, i + 1, out, &mut counts, &stack, &mut expect_key);
                 i += 1;
             }
@@ -3287,10 +3338,10 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 i += 3;
             }
             _ if line[i..].starts_with("；".as_bytes()) => {
-                if stack.is_empty() {
-                    out.push(b';');
-                } else {
+                if matches!(stack.last(), Some(b'{' | b'[')) {
                     push_semicolon(line, i + 3, out, &mut counts, &stack, &mut expect_key);
+                } else {
+                    out.push(b';');
                 }
                 counts.full_width += 1;
                 i += 3;
@@ -4188,6 +4239,65 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn full_user_agent_strings_become_strings() {
+        let input = concat!(
+            "{\"ua\": Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ",
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 ",
+            "Safari/537.36}\n",
+            "{\"ua\": Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:120.0) ",
+            "Gecko/20100101 Firefox/120.0}\n",
+            "{\"bot\": Mozilla/5.0 (compatible; Googlebot/2.1; ",
+            "+http://www.google.com/bot.html)}\n",
+            "[Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 ",
+            "Safari/537.36, Mozilla/5.0]\n",
+            "{ua: Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) ",
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 ",
+            "Mobile/15E148 Safari/604.1}\n",
+            "{\"ua\": Mozilla/5.0 (X11; Linux x86_64; rv:120.0) ",
+            "Gecko/20100101 Firefox/120.0, \"id\": 7}\n",
+            "{\"ua\": Mozilla/5.0 (X11; Linux x86_64; rv:120.0) ",
+            "Gecko/20100101 Firefox/120.0 \"id\": 8}\n",
+            "{\"ua\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"ua\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ",
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 ",
+                "Safari/537.36\"}\n",
+                "{\"ua\": \"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:120.0) ",
+                "Gecko/20100101 Firefox/120.0\"}\n",
+                "{\"bot\": \"Mozilla/5.0 (compatible; Googlebot/2.1; ",
+                "+http://www.google.com/bot.html)\"}\n",
+                "[\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 ",
+                "Safari/537.36\", \"Mozilla/5.0\"]\n",
+                "{\"ua\": \"Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like ",
+                "Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ",
+                "Version/17.2 Mobile/15E148 Safari/604.1\"}\n",
+                "{\"ua\": \"Mozilla/5.0 (X11; Linux x86_64; rv:120.0) ",
+                "Gecko/20100101 Firefox/120.0\", \"id\": 7}\n",
+                "{\"ua\": \"Mozilla/5.0 (X11; Linux x86_64; rv:120.0) ",
+                "Gecko/20100101 Firefox/120.0\", \"id\": 8}\n",
+                "{\"ua\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 1, 7, 0));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert_eq!(r.fixes.missing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 8"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

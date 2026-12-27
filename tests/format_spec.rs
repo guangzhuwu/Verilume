@@ -1766,6 +1766,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &slashes, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 3, "{out}");
+    let agents = put(
+        d.path(),
+        "agents.jsonl",
+        "{\"ua\": Mozilla/5.0 (X11; Linux x86_64) Firefox/120.0}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &agents, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 1, "{out}");
     let hashes = put(
         d.path(),
         "hashes.jsonl",
