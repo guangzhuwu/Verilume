@@ -193,8 +193,10 @@ messages such as `ERROR: failed` and `note: check logs`, marker-bearing values s
 `F#`, `foo#bar` and `foo//bar` (a `#`, `＃` or `//` attached to a word stays in it; an
 attached `/*` leaves the line unreported), slash-bearing values such as `1/2`, `text/plain`,
 `Mozilla/5.0` and `foo/bar` (a token with a slash, not ending in it and without a colon),
-words ending in `!` or `?` such as `done!` and
-`retry?`, and IPv4, MAC or IPv6 network addresses) inside objects and arrays,
+hash values such as `#urgent`, `#123`, `#ff00aa` and `＃tag` (a `#` or `＃` directly before
+a word or digit after a colon, or after `[`, `(` or a comma inside an array or tuple, stays
+in the value; other `#` and `＃` markers start comments), words ending in `!` or `?` such as
+`done!` and `retry?`, and IPv4, MAC or IPv6 network addresses) inside objects and arrays,
 including runs of words separated by spaces or tabs in an object value
 written as one quoted string with tabs escaped
 (both
@@ -232,7 +234,7 @@ escapes, and unknown or incomplete escapes (`\q`, a short `\u`, a malformed `\xH
 out-of-range `\U` or `\u{...}`), which keep their backslash as a literal, and a byte order mark
 at the start of a line or after leading spaces or tabs. Comments inside strings are untouched,
 a comment marker attached to a word (`C#`, `foo#bar`, `foo//bar`, `foo/*x*/bar`) is kept with
-it rather than starting a comment, a
+it rather than starting a comment, a `#` or `＃` in a value position stays as a quoted value, a
 block comment without its
 closing `*/` is not
 stripped, and a line that held only a comment is removed while its line break goes with it. An

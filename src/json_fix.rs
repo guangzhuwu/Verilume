@@ -1,5 +1,6 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//`, `#`, `--` and
-//! full-width `＃` to the end of the line and `/* ... */`, unless attached to a word value),
+//! full-width `＃` to the end of the line and `/* ... */`, unless attached to a word value or
+//! `#`/`＃` starts a value after a colon or in an array or tuple),
 //! trailing commas before a closing bracket or after a line's JSON value, repeated commas outside
 //! strings, runs of trailing semicolons after a line's
 //! JSON value, semicolons inside objects and arrays written as commas or dropped before a
@@ -23,7 +24,10 @@
 //! `foo//bar` (a `#`, `＃` or `//` attached to a word stays in the value; an attached `/*`
 //! leaves the line unreported), slash-bearing values such as `1/2`, `text/plain`,
 //! `Mozilla/5.0` and `foo/bar` (a token with a slash, not ending in it and without a
-//! colon), words ending in `!` or `?` (`done!`, `retry?`), and
+//! colon), hash values such as `#urgent`, `#123`, `#ff00aa` and `＃tag` (a `#` or `＃`
+//! directly before a word or digit after a colon, or after `[`, `(` or a comma inside an
+//! array or tuple, stays in the value; other `#` and `＃` markers start comments),
+//! words ending in `!` or `?` (`done!`, `retry?`), and
 //! IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
@@ -1262,6 +1266,53 @@ fn equals_value_end(input: &[u8], start: usize) -> Option<usize> {
     (seen_equals && value_boundary_after(input, end)).then_some(end)
 }
 
+fn hash_marker_len(input: &[u8], i: usize) -> Option<usize> {
+    if input.get(i) == Some(&b'#') {
+        Some(1)
+    } else if input
+        .get(i..)
+        .is_some_and(|rest| rest.starts_with("＃".as_bytes()))
+    {
+        Some("＃".len())
+    } else {
+        None
+    }
+}
+
+fn hash_value_token_start(input: &[u8], i: usize) -> Option<usize> {
+    let body = i + hash_marker_len(input, i)?;
+    let first = input.get(body).copied()?;
+    (first.is_ascii_alphanumeric() || is_ident_start(first) || is_unicode_word_start(input, body))
+        .then_some(body)
+}
+
+fn hash_value_start(line: &[u8], i: usize, stack: &[u8]) -> bool {
+    if hash_value_token_start(line, i).is_none() {
+        return false;
+    }
+    let mut j = i;
+    while j > 0 && matches!(line[j - 1], b' ' | b'\t') {
+        j -= 1;
+    }
+    if j == 0 {
+        return false;
+    }
+    match line[j - 1] {
+        b':' => true,
+        b'[' | b'(' | b',' => matches!(stack.last(), Some(b'[' | b'(')),
+        _ => false,
+    }
+}
+
+fn hash_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let body = hash_value_token_start(input, start)?;
+    let mut end = body;
+    while let Some(len) = path_char_len(input, end) {
+        end += len;
+    }
+    (end > body && value_boundary_after(input, end)).then_some(end)
+}
+
 fn attached_marker_value_end(input: &[u8], start: usize) -> Option<usize> {
     let first = input.get(start).copied()?;
     if !(is_ident_start(first) || first == b'@' || is_unicode_word_start(input, start)) {
@@ -2181,6 +2232,14 @@ fn parse_json_value(
             *i = end;
             return Some(TokenKind::Other);
         }
+        if let Some(end) = hash_value_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
         if let Some(end) = slash_value_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
@@ -2881,14 +2940,20 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.comment += 1;
                 i = n;
             }
-            _ if !comment_attached_to_value(line, i) && line[i] == b'#' => {
+            _ if !comment_attached_to_value(line, i)
+                && !hash_value_start(line, i, &stack)
+                && line[i] == b'#' =>
+            {
                 while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
                     out.pop();
                 }
                 counts.comment += 1;
                 i = n;
             }
-            _ if !comment_attached_to_value(line, i) && line[i..].starts_with("＃".as_bytes()) => {
+            _ if !comment_attached_to_value(line, i)
+                && !hash_value_start(line, i, &stack)
+                && line[i..].starts_with("＃".as_bytes()) =>
+            {
                 while out.last().is_some_and(|b| matches!(b, b' ' | b'\t')) {
                     out.pop();
                 }
@@ -5264,6 +5329,61 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (21, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn hash_bearing_values_are_quoted_not_stripped_as_comments() {
+        let input = concat!(
+            "{\"tag\": #urgent}\n",
+            "{\"id\": #123}\n",
+            "{\"color\": #ff00aa}\n",
+            "{\"todo\": [#todo]}\n",
+            "{\"tags\": [alpha, #bar]}\n",
+            "{\"nested\": {\"tag\": #nested}}\n",
+            "{\"comment\": 1} # trailing note\n",
+            "{\"comment2\": 2}#tight\n",
+            "{\"s\": \"#keep\"}\n",
+            "{\"colors\": [#fff, #000]}\n",
+            "{\"fw\": ＃urgent}\n",
+            "{\"hash\": #banner trailing}\n",
+            "# banner\n",
+            "   # indented\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"tag\": \"#urgent\"}\n",
+                "{\"id\": \"#123\"}\n",
+                "{\"color\": \"#ff00aa\"}\n",
+                "{\"todo\": [\"#todo\"]}\n",
+                "{\"tags\": [\"alpha\", \"#bar\"]}\n",
+                "{\"nested\": {\"tag\": \"#nested\"}}\n",
+                "{\"comment\": 1}\n",
+                "{\"comment2\": 2}\n",
+                "{\"s\": \"#keep\"}\n",
+                "{\"colors\": [\"#fff\", \"#000\"]}\n",
+                "{\"fw\": \"＃urgent\"}\n",
+                "{\"hash\": #banner trailing}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (14, 1, 12, 1));
+        assert_eq!(r.fixes.comment, 4);
+        assert_eq!(r.fixes.unquoted_value, 10);
+        assert!(
+            r.fixes.detail().contains("comment 4"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert!(
+            r.fixes.detail().contains("unquoted value 10"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (11, 0, 1));
         assert_eq!(r2.fixes.total(), 0);
     }
 

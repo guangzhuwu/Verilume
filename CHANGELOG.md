@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Hash-bearing values are quoted instead of stripped as comments**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep a `#` or `＃` that starts a
+  value after a colon or a list position instead of cutting the line there:
+  `{"tag": #urgent}`, `{"id": #123}`, `{"color": #ff00aa}`, `{"todo": [#todo]}`,
+  `{"tags": [alpha, #bar]}` and `{"fw": ＃urgent}` quote the whole value, while `# banner`,
+  indented comments, trailing comments after a value or object such as `{"a": 1} # note`
+  and `{"a": 1}#tight` are still removed, and `{"hash": #banner trailing}` stays reported.
+  Each quoted value is counted once under `unquoted_value`, and USAGE.md, FEATURES.md, the
+  module doc, the embedded help and the format spec fixture describe the rule. Red: the
+  new unit test failed because `#` in value positions was stripped, emptying
+  `{"todo": [#todo]}` and `{"colors": [#fff, #000]}`. Reverse mutation: disabling the hash
+  value guard failed the unit test; restored and green. Green: full gates pass: lib 1311,
+  bins 368, self-test 494 passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Slash-bearing values are quoted whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted tokens that hold a
   slash, such as `1/2`, `3/4`, `100km/h`, `text/plain`, `application/json`, `Mozilla/5.0`,

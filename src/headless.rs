@@ -468,7 +468,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
           [--quarantine-dir DIR]
         Repairs the usual syntax dirt in JSON Lines, line by line and streaming:
         comments (//, #, -- and full-width ＃ to the end of the line and /* ... */ on the
-        same line, unless attached to a word value), a
+        same line, unless attached to a word value or # and ＃ start a value after a colon or
+        in a list), a
         trailing comma before a closing bracket or after the line's JSON value, repeated commas
         outside strings, a run of
         trailing semicolons after the
@@ -493,7 +494,10 @@ COMMAND --help (or -h) prints only that command's part of this help;
         such as C#, F#, foo#bar and foo//bar (#, ＃ or // attached to a word stays in it; an
         attached /* leaves the line unreported), slash-bearing values such as 1/2,
         text/plain, Mozilla/5.0 and foo/bar (a token with a slash, not ending in it and
-        without a colon), words ending in ! or ? such as done! and
+        without a colon), hash values such as #urgent, #123, #ff00aa and ＃tag (a # or ＃
+        directly before a word or digit after a colon, or after [, ( or a comma inside an
+        array or tuple, stays in the value; other # and ＃ markers start comments),
+        words ending in ! or ? such as done! and
         retry?, and IPv4, MAC or IPv6 network addresses) inside objects
         and arrays, including runs of words separated by spaces or tabs in an object value
         written as one quoted string with tabs escaped, when the rest of the line is
