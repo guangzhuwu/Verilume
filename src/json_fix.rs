@@ -22,7 +22,8 @@
 //! `foo() ( echo hi )`, `{ echo a; echo b; }`), array assignments
 //! (`array=(a b c)`, `arr+=(more)`), brace expansions
 //! (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`, `echo {1..5}`),
-//! semicolon chains into test commands
+//! comma-bearing shell words and assignments (`echo a,b`, `cp a,b c`,
+//! `IFS=, read -ra parts <<< "$line"`, `export IFS=,`), semicolon chains into test commands
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
@@ -2948,10 +2949,35 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                     k += 1;
                     continue;
                 }
-                if matches!(
-                    b,
-                    b' ' | b'\t' | b'\r' | b'\n' | b',' | b';' | b'}' | b']' | b')'
-                ) {
+                if b == b',' {
+                    let assignment_comma = input.get(k.wrapping_sub(1)) == Some(&b'=')
+                        && shell_assignment_word(&input[start..k]);
+                    let next_word = input.get(k + 1).is_some_and(|&c| {
+                        !matches!(
+                            c,
+                            b' ' | b'\t'
+                                | b'\r'
+                                | b'\n'
+                                | b','
+                                | b';'
+                                | b'}'
+                                | b']'
+                                | b')'
+                                | b'"'
+                                | b'\''
+                                | b'{'
+                                | b'['
+                                | b':'
+                                | b'\\'
+                        )
+                    });
+                    if assignment_comma || next_word {
+                        k += 1;
+                        continue;
+                    }
+                    break;
+                }
+                if matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b';' | b'}' | b']' | b')') {
                     break;
                 }
                 k += 1;
@@ -3154,7 +3180,7 @@ fn shell_value_start_before(line: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-fn shell_semicolon_in_command(line: &[u8], i: usize) -> bool {
+fn shell_punctuation_in_command(line: &[u8], i: usize) -> bool {
     let Some(start) = shell_value_start_before(line, i) else {
         return false;
     };
@@ -3349,7 +3375,7 @@ fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Opti
             shell_token_end(input, i)?
         };
         let token = &input[i..token_end];
-        if group_token || shell_token_is_marker(token) || token == b"{" {
+        if group_token || shell_token_is_marker(token) || token == b"{" || token.contains(&b',') {
             marker = true;
         }
         if token == b"{" {
@@ -4316,11 +4342,16 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 i += 1;
             }
             b',' => {
-                push_comma(line, i + 1, out, &mut counts, &stack, &mut expect_key);
+                if shell_punctuation_in_command(line, i) {
+                    out.push(b',');
+                    expect_key = false;
+                } else {
+                    push_comma(line, i + 1, out, &mut counts, &stack, &mut expect_key);
+                }
                 i += 1;
             }
             b';' if matches!(stack.last(), Some(b'{' | b'[')) => {
-                if shell_semicolon_in_command(line, i) {
+                if shell_punctuation_in_command(line, i) {
                     out.push(b';');
                 } else {
                     push_semicolon(line, i + 1, out, &mut counts, &stack, &mut expect_key);
@@ -6015,6 +6046,38 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_words_with_commas_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": IFS=, read -ra parts <<< \"$line\"}\n",
+            "{\"cmd\": export IFS=,}\n",
+            "{\"cmd\": FOO=a,b}\n",
+            "{\"cmd\": foo=bar,baz; echo \"$foo\"}\n",
+            "{\"cmd\": IFS=,}\n",
+            "{\"cmd\": echo a,b}\n",
+            "{\"cmd\": cp a,b c}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"IFS=, read -ra parts <<< \\\"$line\\\"\"}\n",
+                "{\"cmd\": \"export IFS=,\"}\n",
+                "{\"cmd\": \"FOO=a,b\"}\n",
+                "{\"cmd\": \"foo=bar,baz; echo \\\"$foo\\\"\"}\n",
+                "{\"cmd\": \"IFS=,\"}\n",
+                "{\"cmd\": \"echo a,b\"}\n",
+                "{\"cmd\": \"cp a,b c\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 0, 7, 0));
+        assert_eq!(r.fixes.unquoted_value, 7);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

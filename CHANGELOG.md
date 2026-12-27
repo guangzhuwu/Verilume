@@ -10,6 +10,21 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell words with commas stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep commas
+  inside shell words and assignment values (`IFS=, read -ra parts`,
+  `export IFS=,`, `FOO=a,b`, `foo=bar,baz; echo "$foo"`,
+  `IFS=,`, `echo a,b`, `cp a,b c`) as one string. The token scanner
+  consumes a comma after an assignment `=` or before a word character,
+  a token carrying a comma marks a shell command, and the raw pass
+  keeps a comma that belongs to a recognized command instead of
+  treating it as a JSON separator. USAGE.md, FEATURES.md, module doc,
+  embedded help and the format spec fixture describe the rule. Red: the
+  new unit test failed because five lines stayed unquoted or lost their
+  comma and `cp a,b c` was split into two keys. Reverse mutation:
+  requiring both comma conditions failed the test; restored and green.
+  Green: full gates pass: lib 1341, bins 368, self-test 494 passed and
+  49 skipped, cargo test --test format_spec 14 passed.
 - **Shell function declaration variants stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote function
   declarations with space-separated parentheses or subshell bodies

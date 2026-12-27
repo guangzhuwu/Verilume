@@ -1739,11 +1739,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": [[ $path =~ ^/usr/(bin|sbin) ]]}\n",
             "{\"cmd\": foo () { echo hi; }}\n",
             "{\"cmd\": foo() ( echo hi )}\n",
+            "{\"cmd\": IFS=, read -ra parts <<< \"$line\"}\n",
+            "{\"cmd\": export IFS=,}\n",
+            "{\"cmd\": echo a,b}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 43, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 46, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",
