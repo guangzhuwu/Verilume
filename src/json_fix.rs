@@ -21,7 +21,9 @@
 //! `page=2`, colon messages such as `ERROR: failed` and `note: check logs` (when a colon is
 //! followed by a space and a word), marker-bearing values such as `C#`, `F#`, `foo#bar` and
 //! `foo//bar` (a `#`, `＃` or `//` attached to a word stays in the value; an attached `/*`
-//! leaves the line unreported), words ending in `!` or `?` (`done!`, `retry?`), and
+//! leaves the line unreported), slash-bearing values such as `1/2`, `text/plain`,
+//! `Mozilla/5.0` and `foo/bar` (a token with a slash, not ending in it and without a
+//! colon), words ending in `!` or `?` (`done!`, `retry?`), and
 //! IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
@@ -1276,6 +1278,30 @@ fn attached_marker_value_end(input: &[u8], start: usize) -> Option<usize> {
     (marked && value_boundary_after(input, end)).then_some(end)
 }
 
+fn slash_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let first = input.get(start).copied()?;
+    if !(first.is_ascii_alphanumeric()
+        || matches!(first, b'+' | b'-' | b'.' | b'_' | b'@')
+        || is_unicode_word_start(input, start))
+    {
+        return None;
+    }
+    let mut end = start;
+    let mut has_slash = false;
+    while let Some(len) = endpoint_char_len(input, end) {
+        if input[end] == b'/' {
+            has_slash = true;
+        }
+        end += len;
+    }
+    let token = &input[start..end];
+    (has_slash
+        && !token.ends_with(b"/")
+        && !token.contains(&b':')
+        && value_boundary_after(input, end))
+    .then_some(end)
+}
+
 fn colon_message_end(input: &[u8], start: usize) -> Option<usize> {
     let first = input.get(start).copied()?;
     if !(is_ident_start(first) || first == b'@' || is_unicode_word_start(input, start)) {
@@ -2148,6 +2174,14 @@ fn parse_json_value(
             return Some(TokenKind::Other);
         }
         if let Some(end) = attached_marker_value_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = slash_value_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
@@ -3381,7 +3415,7 @@ mod tests {
                 "{\"words\": \"hello   world\", \"n\": 2}\n",
                 "[\"hello\", \"world\", \"foo-bar\"]\n",
                 "{\"text\": \"Hello World\", \"n\": 1}\n",
-                "{\"a\": hello/world}\n",
+                "{\"a\": \"hello/world\"}\n",
                 "{\"a\": 1 2}\n",
                 "{\"s\": \"hello world\"}\n",
                 "{\"a\": \"hello world\", \"b\": 2}\n",
@@ -3389,12 +3423,12 @@ mod tests {
                 "{\"a\": true story}\n",
             )
         );
-        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 7, 3));
-        assert_eq!(r.fixes.unquoted_value, 10);
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 8, 2));
+        assert_eq!(r.fixes.unquoted_value, 11);
         assert_eq!(r.fixes.missing_comma, 2);
         let (again, r2) = run(&out);
         assert_eq!(again, out);
-        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 3));
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 2));
         assert_eq!(r2.fixes.total(), 0);
     }
 
@@ -3600,23 +3634,23 @@ mod tests {
                 "{\"query\": \"api.example.com/v1/items?page=1&limit=10\"}\n",
                 "{\"quoted\": \"localhost:8080/health\", \"n\": 1}\n",
                 "{\"url\": \"example.com/home\"}\n",
-                "{\"plain\": example/status}\n",
+                "{\"plain\": \"example/status\"}\n",
                 "{\"badport\": localhost:70000/x}\n",
                 "{\"bare\": \"api.example.com\"}\n",
                 "{\"empty\": api.example.com/}\n",
             )
         );
-        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 7, 3));
-        assert_eq!(r.fixes.unquoted_value, 8);
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 8, 2));
+        assert_eq!(r.fixes.unquoted_value, 9);
         assert_eq!(r.fixes.unquoted_key, 1);
         assert!(
-            r.fixes.detail().contains("unquoted value 8"),
+            r.fixes.detail().contains("unquoted value 9"),
             "{}",
             r.fixes.detail()
         );
         let (again, r2) = run(&out);
         assert_eq!(again, out);
-        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 3));
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 2));
         assert_eq!(r2.fixes.total(), 0);
     }
 
@@ -3939,25 +3973,25 @@ mod tests {
                 "[\"./a.txt\", \"/tmp/b.log\", \"C:\\\\Temp\\\\c.txt\"]\n",
                 "{\"path\": \"/tmp/x\", \"n\": 2}\n",
                 "{\"quoted\": \"/tmp/x\", \"n\": 1}\n",
-                "{\"bare\": foo/bar}\n",
+                "{\"bare\": \"foo/bar\"}\n",
                 "{\"slash\": /}\n",
                 "{\"dots\": ./}\n",
                 "{\"drive\": C:\\}\n",
                 "{\"数据\": \"/资料/题库.jsonl\"}\n",
             )
         );
-        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (13, 1, 8, 4));
-        assert_eq!(r.fixes.unquoted_value, 12);
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (13, 1, 9, 3));
+        assert_eq!(r.fixes.unquoted_value, 13);
         assert_eq!(r.fixes.unquoted_key, 2);
         assert_eq!(r.fixes.missing_comma, 1);
         assert!(
-            r.fixes.detail().contains("unquoted value 12"),
+            r.fixes.detail().contains("unquoted value 13"),
             "{}",
             r.fixes.detail()
         );
         let (again, r2) = run(&out);
         assert_eq!(again, out);
-        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 4));
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 3));
         assert_eq!(r2.fixes.total(), 0);
     }
 
@@ -5166,6 +5200,74 @@ mod tests {
     }
 
     #[test]
+    fn slash_bearing_values_are_quoted_whole() {
+        let input = concat!(
+            "{\"ratio\": 1/2}\n",
+            "{\"frac\": 3/4}\n",
+            "{\"chain\": 1/2/3}\n",
+            "{\"neg\": -1/2}\n",
+            "{\"speed\": 100km/h}\n",
+            "{\"rate\": 10MB/s}\n",
+            "{\"type\": text/plain}\n",
+            "{\"ct\": application/json}\n",
+            "{\"vendor\": application/vnd.api+json}\n",
+            "{\"ua\": Mozilla/5.0}\n",
+            "{\"route\": foo/bar}\n",
+            "{\"api\": users/42}\n",
+            "{\"version\": 1.2.3/rc1}\n",
+            "{\"expr\": true/false}\n",
+            "{\"state\": on/off}\n",
+            "{\"path\": foo/bar/baz}\n",
+            "{\"query\": a/b/c?d=e}\n",
+            "{\"pair\": cat/dog}\n",
+            "{\"score\": 7/10}\n",
+            "{\"cidr\": 192.168.1.0/24}\n",
+            "{\"trailing\": foo/}\n",
+            "{\"comment\": 1} // trailing note\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"ratio\": \"1/2\"}\n",
+                "{\"frac\": \"3/4\"}\n",
+                "{\"chain\": \"1/2/3\"}\n",
+                "{\"neg\": \"-1/2\"}\n",
+                "{\"speed\": \"100km/h\"}\n",
+                "{\"rate\": \"10MB/s\"}\n",
+                "{\"type\": \"text/plain\"}\n",
+                "{\"ct\": \"application/json\"}\n",
+                "{\"vendor\": \"application/vnd.api+json\"}\n",
+                "{\"ua\": \"Mozilla/5.0\"}\n",
+                "{\"route\": \"foo/bar\"}\n",
+                "{\"api\": \"users/42\"}\n",
+                "{\"version\": \"1.2.3/rc1\"}\n",
+                "{\"expr\": \"true/false\"}\n",
+                "{\"state\": \"on/off\"}\n",
+                "{\"path\": \"foo/bar/baz\"}\n",
+                "{\"query\": \"a/b/c?d=e\"}\n",
+                "{\"pair\": \"cat/dog\"}\n",
+                "{\"score\": \"7/10\"}\n",
+                "{\"cidr\": \"192.168.1.0/24\"}\n",
+                "{\"trailing\": foo/}\n",
+                "{\"comment\": 1}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (22, 0, 21, 1));
+        assert_eq!(r.fixes.comment, 1);
+        assert_eq!(r.fixes.unquoted_value, 20);
+        assert!(
+            r.fixes.detail().contains("unquoted value 20"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (21, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
     fn sql_style_and_full_width_hash_comments_are_removed() {
         let input = concat!(
             "-- leading note\n",
@@ -5832,17 +5934,17 @@ mod tests {
                 "{\"d\": \"01/02/2024\"}\n",
                 "{\"d\": \"2024/01/02\"}\n",
                 "{\"d\": \"1/2/2024\"}\n",
-                "{\"ratio\": 1/2}\n",
+                "{\"ratio\": \"1/2\"}\n",
                 "{\"d\": 2024-01-01 nope}\n",
                 "{\"d\": 2024-01-01 12}\n",
-                "{\"ratio\": 1/2/3}\n",
+                "{\"ratio\": \"1/2/3\"}\n",
                 "{\"d\": \"2024-01-01 12:30\"}\n",
             )
         );
-        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 6, 4));
-        assert_eq!(r.fixes.unquoted_value, 6);
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 8, 2));
+        assert_eq!(r.fixes.unquoted_value, 8);
         assert!(
-            r.fixes.detail().contains("unquoted value 6"),
+            r.fixes.detail().contains("unquoted value 8"),
             "{}",
             r.fixes.detail()
         );
@@ -5850,7 +5952,7 @@ mod tests {
         assert_eq!(again, out);
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
-            (11, 7, 0, 4)
+            (11, 9, 0, 2)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

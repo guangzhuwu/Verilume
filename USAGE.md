@@ -191,7 +191,9 @@ byte sizes (`10KB`, `1.5MB`, `2GiB`, `512B`) and HTTP status phrases such as `20
 `[::1]:8080/health`, query-like values containing `=` such as `a=b&c=d` and `page=2`, colon
 messages such as `ERROR: failed` and `note: check logs`, marker-bearing values such as `C#`,
 `F#`, `foo#bar` and `foo//bar` (a `#`, `＃` or `//` attached to a word stays in it; an
-attached `/*` leaves the line unreported), words ending in `!` or `?` such as `done!` and
+attached `/*` leaves the line unreported), slash-bearing values such as `1/2`, `text/plain`,
+`Mozilla/5.0` and `foo/bar` (a token with a slash, not ending in it and without a colon),
+words ending in `!` or `?` such as `done!` and
 `retry?`, and IPv4, MAC or IPv6 network addresses) inside objects and arrays,
 including runs of words separated by spaces or tabs in an object value
 written as one quoted string with tabs escaped

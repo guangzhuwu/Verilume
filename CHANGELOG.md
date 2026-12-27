@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Slash-bearing values are quoted whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted tokens that hold a
+  slash, such as `1/2`, `3/4`, `100km/h`, `text/plain`, `application/json`, `Mozilla/5.0`,
+  `foo/bar`, `users/42` and paths with queries `a/b/c?d=e`, keeping the whole token instead
+  of leaving the line reported. Tokens ending in `/` such as `foo/` or `api.example.com/`
+  and tokens with a colon stay as they were, so invalid ports like `localhost:70000/x` are
+  still reported, and URL, path, comment, marker and date rules keep their shape. Each
+  quoted value is counted once under `unquoted_value`, and USAGE.md, FEATURES.md, the
+  module doc, the embedded help and the format spec fixture describe the rule. Red: the new
+  unit test failed because `1/2`, `text/plain`, `Mozilla/5.0` and `foo/bar` stayed
+  unquoted. Reverse mutation: returning no slash value failed the unit test; restored and
+  green. Green: full gates pass: lib 1310, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
 - **Comment markers attached to unquoted values stay**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep `#`, `＃`, `//` and `/*`
   markers attached to an unquoted word instead of cutting the line at them: `C#`, `F#`,

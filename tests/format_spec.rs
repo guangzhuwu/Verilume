@@ -1734,6 +1734,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
     assert_eq!(one_json(&out)["fixes"]["comment"], 1, "{out}");
+    let slashes = put(
+        d.path(),
+        "slashes.jsonl",
+        "{\"ratio\": 1/2}\n{\"type\": text/plain}\n{\"ua\": Mozilla/5.0}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &slashes, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 3, "{out}");
     let datetime = put(
         d.path(),
         "datetime.jsonl",
