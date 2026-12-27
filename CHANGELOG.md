@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell array assignments stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote shell array
+  assignments (`array=(a b c)`, `arr=("one" "two")`, `empty=()`,
+  `arr+=(more)`, and `declare -a items=(one two); echo "${items[0]}"`)
+  as one string. The token scanner consumes `=(...)` with nested quotes
+  and nested parentheses, and append assignments accept a trailing `+`
+  before `=`. USAGE.md, FEATURES.md, module doc, embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed
+  because those lines stayed unquoted. Reverse mutation: removing the
+  `=(` paren scan failed the test; restored and green. Green: full gates
+  pass: lib 1337, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
 - **Shell brace groups and function bodies stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote shell
   brace groups and function definitions as one string

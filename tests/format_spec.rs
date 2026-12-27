@@ -1731,11 +1731,13 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": xargs -I {} rm -f {}}\n",
             "{\"cmd\": function foo { echo hi; }}\n",
             "{\"cmd\": { echo a; echo b; } | cat}\n",
+            "{\"cmd\": array=(a b c); echo \"${array[@]}\"}\n",
+            "{\"cmd\": arr+=(more)}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 35, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 37, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",

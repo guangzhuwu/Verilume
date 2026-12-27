@@ -1119,7 +1119,8 @@ keyboard shortcuts.
   `[ -f a ] && echo yes`), shell `case` statements
   (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
   (`find . -exec rm {} \;`), brace groups and function bodies
-  (`function foo { echo hi; }`, `{ echo a; echo b; }`), semicolon chains into test commands
+  (`function foo { echo hi; }`, `{ echo a; echo b; }`), array assignments
+  (`array=(a b c)`, `arr+=(more)`), semicolon chains into test commands
   (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`), pipes, redirects,
   `;` / `&&` / `||` command chains, `--` separators,
   parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`

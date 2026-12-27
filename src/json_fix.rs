@@ -17,7 +17,8 @@
 //! `[ -f a ] && echo yes`), shell `case` statements
 //! (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
 //! (`find . -exec rm {} \;`), brace groups and function bodies
-//! (`function foo { echo hi; }`, `{ echo a; echo b; }`), semicolon chains into test commands
+//! (`function foo { echo hi; }`, `{ echo a; echo b; }`), array assignments
+//! (`array=(a b c)`, `arr+=(more)`), semicolon chains into test commands
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
@@ -2861,6 +2862,10 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                     k += 2;
                     continue;
                 }
+                if b == b'(' && k > start && input.get(k - 1) == Some(&b'=') {
+                    k = shell_paren_end(input, k)?;
+                    continue;
+                }
                 if b == b'{' && input.get(k + 1) == Some(&b'}') {
                     k += 2;
                     continue;
@@ -2933,7 +2938,7 @@ fn shell_assignment_word(token: &[u8]) -> bool {
     let Some(eq) = token.iter().position(|&b| b == b'=') else {
         return false;
     };
-    let name = &token[..eq];
+    let name = token[..eq].strip_suffix(b"+").unwrap_or(&token[..eq]);
     name.first()
         .is_some_and(|&b| b.is_ascii_alphabetic() || b == b'_')
         && name[1..]
@@ -5731,6 +5736,38 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_array_assignments_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": array=(a b c)}\n",
+            "{\"cmd\": array=(a b c); echo \"${array[@]}\"}\n",
+            "{\"cmd\": arr=(\"one\" \"two\")}\n",
+            "{\"cmd\": declare -a items=(one two); echo \"${items[0]}\"}\n",
+            "{\"cmd\": empty=()}\n",
+            "{\"cmd\": arr=(a \"b c\" 'd'); echo ${arr[1]}}\n",
+            "{\"cmd\": arr+=(more)}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"array=(a b c)\"}\n",
+                "{\"cmd\": \"array=(a b c); echo \\\"${array[@]}\\\"\"}\n",
+                "{\"cmd\": \"arr=(\\\"one\\\" \\\"two\\\")\"}\n",
+                "{\"cmd\": \"declare -a items=(one two); echo \\\"${items[0]}\\\"\"}\n",
+                "{\"cmd\": \"empty=()\"}\n",
+                "{\"cmd\": \"arr=(a \\\"b c\\\" 'd'); echo ${arr[1]}\"}\n",
+                "{\"cmd\": \"arr+=(more)\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 0, 7, 0));
+        assert_eq!(r.fixes.unquoted_value, 7);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

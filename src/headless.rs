@@ -487,7 +487,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         while [ -f a ]; do rm a; done, [ -f a ] && echo yes), shell case
         statements (case $x in a) echo a;; b) echo b;; esac), brace
         placeholders (find . -exec rm {} \\;), brace groups and function
-        bodies (function foo { echo hi; }, { echo a; echo b; }), semicolon chains
+        bodies (function foo { echo hi; }, { echo a; echo b; }), array
+        assignments (array=(a b c), arr+=(more)), semicolon chains
         into test commands (echo a; [ -f b ]), chained literal commands
         (true && echo ok), pipes, redirects, ; / && / || command chains,
         -- separators, parenthesized subshell commands
