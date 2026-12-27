@@ -1604,6 +1604,18 @@ have, so that file stays removed, and the bullet above covers the menus our own 
   paths and key names are the ones the interface actually shows. `scripts/build-site.py` checks
   that the slug order and each guide's fields match English before writing anything.
 
+### Fixed
+
+- **Percentages with a tab before `%` repair as valid JSON**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now escape a tab
+  between the number and the sign (`50\t% off`, `-3.5\t%`) as `\t` inside
+  the quoted string instead of keeping a literal tab that made the line
+  invalid. The format spec fixture covers the tab form. Red: the new unit
+  test failed because the repaired span kept a literal tab and stayed raw.
+  Reverse mutation: writing the raw span back failed the test; restored and
+  green. Green: full gates pass: lib 1319, bins 368, self-test 494 passed
+  and 49 skipped, cargo test --test format_spec 14 passed.
+
 ## 0.27.0 — 2026-12-23
 
 ### Added

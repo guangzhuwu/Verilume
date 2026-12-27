@@ -1659,11 +1659,12 @@ fn finding_commands_print_documented_json_and_exit_codes() {
         concat!(
             "{\"cpu\": 50%}\n{\"change\": -3.5%}\n{\"discount\": 50% off}\n",
             "{\"space\": 50 %, \"phrase\": 10% per year}\n",
+            "{\"tab\": 50\t% off}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &percents, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 5, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 6, "{out}");
     let host_ports = put(
         d.path(),
         "host_ports.jsonl",

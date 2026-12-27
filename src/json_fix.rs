@@ -2644,7 +2644,7 @@ fn parse_json_value(
         }
         if let Some(end) = percent_value_end(input, *i) {
             out.push(b'"');
-            out.extend_from_slice(&input[*i..end]);
+            push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
             repairs.unquoted_values += 1;
             *i = end;
@@ -4844,6 +4844,22 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn percent_with_tab_before_sign_is_escaped() {
+        let input = "{\"p\": 50\t% off, \"q\": -3.5\t%}\n";
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            "{\"p\": \"50\\t% off\", \"q\": \"-3.5\\t%\"}\n"
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (1, 0, 1, 0));
+        assert_eq!(r.fixes.unquoted_value, 2);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (1, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
