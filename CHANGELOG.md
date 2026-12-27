@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell substitutions and expansions are quoted whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep unquoted shell
+  command substitutions (`echo $(date)`, nested and piped forms), parameter
+  expansions (`echo ${HOME}/bin`, `${HOME:-/tmp}`, nested `${A:-${B}}`) and
+  process substitutions (`diff <(sort a) <(sort b)`, `cat <(ls) | wc -l`)
+  whole as one string instead of turning `$()` into bogus object members or
+  leaving the line unrepaired. The raw normalizer now copies these expansions
+  verbatim. USAGE.md, FEATURES.md, the module doc, embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed because
+  `$(date)` split into a `$` member and expansions stayed unrepaired. Reverse
+  mutation: disabling balanced paren scanning failed the test; restored and
+  green. Green: full gates pass: lib 1324, bins 368, self-test 494 passed and
+  49 skipped, cargo test --test format_spec 14 passed.
 - **Numeric-led prose phrases are quoted whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted prose
   values that start with a number (`10 out of 10`, `2 slices of bread`,

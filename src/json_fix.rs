@@ -11,7 +11,9 @@
 //! line when the rest reads as JSON, bare word values
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments, pipes,
-//! redirects, `;` / `&&` / `||` command chains and `--` separators
+//! redirects, `;` / `&&` / `||` command chains, `--` separators, command substitutions
+//! (`$(date)`), parameter expansions (`${HOME}/bin`) and process substitutions
+//! (`<(sort a)`), with examples
 //! (`kill -9 1234`, `echo a; echo b`, `git status --short`,
 //! `git checkout -- file.txt`, `curl -s https://example.com`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
@@ -2725,27 +2727,111 @@ fn shell_word_start(input: &[u8], start: usize) -> bool {
     }
 }
 
-fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
-    match input.get(start)? {
-        b'"' | b'\'' => {
-            let quote = input[start];
-            let mut k = start + 1;
-            while k < input.len() {
-                let b = input[k];
-                if quote == b'"' && b == b'\\' {
-                    k += 2;
-                    continue;
-                }
-                if b == quote {
-                    return Some(k + 1);
-                }
+fn shell_single_quote_end(input: &[u8], open: usize) -> Option<usize> {
+    let mut k = open + 1;
+    while k < input.len() {
+        if input[k] == b'\'' {
+            return Some(k + 1);
+        }
+        k += 1;
+    }
+    None
+}
+
+fn shell_double_quote_end(input: &[u8], open: usize) -> Option<usize> {
+    let mut k = open + 1;
+    while k < input.len() {
+        match input[k] {
+            b'\\' => k += 2,
+            b'"' => return Some(k + 1),
+            _ => k += 1,
+        }
+    }
+    None
+}
+
+fn shell_paren_end(input: &[u8], open: usize) -> Option<usize> {
+    let mut k = open + 1;
+    let mut depth = 1usize;
+    while k < input.len() {
+        match input[k] {
+            b'\\' => k += 2,
+            b'\'' => k = shell_single_quote_end(input, k)?,
+            b'"' => k = shell_double_quote_end(input, k)?,
+            b'(' => {
+                depth += 1;
                 k += 1;
             }
-            None
+            b')' => {
+                depth -= 1;
+                k += 1;
+                if depth == 0 {
+                    return Some(k);
+                }
+            }
+            _ => k += 1,
         }
+    }
+    None
+}
+
+fn shell_brace_end(input: &[u8], open: usize) -> Option<usize> {
+    let mut k = open + 1;
+    let mut depth = 1usize;
+    while k < input.len() {
+        match input[k] {
+            b'\\' => k += 2,
+            b'\'' => k = shell_single_quote_end(input, k)?,
+            b'"' => k = shell_double_quote_end(input, k)?,
+            b'{' => {
+                depth += 1;
+                k += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                k += 1;
+                if depth == 0 {
+                    return Some(k);
+                }
+            }
+            _ => k += 1,
+        }
+    }
+    None
+}
+
+fn shell_expansion_end(input: &[u8], start: usize) -> Option<usize> {
+    match input.get(start)? {
+        b'$' if input.get(start + 1) == Some(&b'(') => shell_paren_end(input, start + 1),
+        b'$' if input.get(start + 1) == Some(&b'{') => shell_brace_end(input, start + 1),
+        b'<' | b'>' if input.get(start + 1) == Some(&b'(') => shell_paren_end(input, start + 1),
+        _ => None,
+    }
+}
+
+fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
+    match input.get(start)? {
+        b'"' => shell_double_quote_end(input, start),
+        b'\'' => shell_single_quote_end(input, start),
         _ => {
             let mut k = start;
             while let Some(&b) = input.get(k) {
+                if b == b'\\' && k + 1 < input.len() {
+                    k += 2;
+                    continue;
+                }
+                if b == b'$' && input.get(k + 1) == Some(&b'(') {
+                    k = shell_paren_end(input, k + 1)?;
+                    continue;
+                }
+                if matches!(b, b'<' | b'>') && input.get(k + 1) == Some(&b'(') {
+                    k = shell_paren_end(input, k + 1)?;
+                    continue;
+                }
+                if b == b'$' && input.get(k + 1) == Some(&b'{') {
+                    k = shell_brace_end(input, k + 1)?;
+                    continue;
+                }
                 if matches!(
                     b,
                     b' ' | b'\t' | b'\r' | b'\n' | b',' | b';' | b'}' | b']' | b')' | b'"' | b'\''
@@ -2763,13 +2849,18 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
     let Some(&first) = token.first() else {
         return false;
     };
-    if token.len() > 1 && matches!(first, b'-' | b'+' | b'/' | b'~' | b'"' | b'\'') {
+    if token.len() > 1
+        && matches!(
+            first,
+            b'-' | b'+' | b'/' | b'~' | b'"' | b'\'' | b'$' | b'`'
+        )
+    {
         return true;
     }
     (token.len() > 1
         && token
             .iter()
-            .any(|&b| matches!(b, b'/' | b'=' | b'|' | b'<' | b'>')))
+            .any(|&b| matches!(b, b'/' | b'=' | b'|' | b'<' | b'>' | b'$' | b'`')))
         || matches!(token, b"|" | b"||" | b"&" | b"&&")
 }
 
@@ -3701,6 +3792,11 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 out.push(b);
                 i += 1;
             }
+            continue;
+        }
+        if let Some(end) = shell_expansion_end(line, i) {
+            out.extend_from_slice(&line[i..end]);
+            i = end;
             continue;
         }
         if let Some((len, is_raw)) = string_prefix(line, i) {
@@ -5073,6 +5169,53 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (15, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_substitutions_and_expansions_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo $(date)}\n",
+            "{\"cmd\": echo $(date +%Y-%m-%d)}\n",
+            "{\"cmd\": echo $(echo $(date))}\n",
+            "{\"cmd\": echo $(git log --oneline | head -5)}\n",
+            "{\"cmd\": echo \"$(date)\"}\n",
+            "{\"cmd\": echo ${HOME}/bin}\n",
+            "{\"cmd\": echo ${HOME:-/tmp}}\n",
+            "{\"cmd\": echo ${A:-${B}}}\n",
+            "{\"cmd\": diff <(sort a) <(sort b)}\n",
+            "{\"cmd\": cat <(ls) | wc -l}\n",
+            "{\"cmd\": tee >(wc -l) file.txt}\n",
+            "{\"cmd\": echo $(printf \"%s\" hi)}\n",
+            "{\"cmd\": echo $((1 + 2))}\n",
+            "{\"cmd\": export PATH=$(pwd)/bin:$PATH}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo $(date)\"}\n",
+                "{\"cmd\": \"echo $(date +%Y-%m-%d)\"}\n",
+                "{\"cmd\": \"echo $(echo $(date))\"}\n",
+                "{\"cmd\": \"echo $(git log --oneline | head -5)\"}\n",
+                "{\"cmd\": \"echo \\\"$(date)\\\"\"}\n",
+                "{\"cmd\": \"echo ${HOME}/bin\"}\n",
+                "{\"cmd\": \"echo ${HOME:-/tmp}\"}\n",
+                "{\"cmd\": \"echo ${A:-${B}}\"}\n",
+                "{\"cmd\": \"diff <(sort a) <(sort b)\"}\n",
+                "{\"cmd\": \"cat <(ls) | wc -l\"}\n",
+                "{\"cmd\": \"tee >(wc -l) file.txt\"}\n",
+                "{\"cmd\": \"echo $(printf \\\"%s\\\" hi)\"}\n",
+                "{\"cmd\": \"echo $((1 + 2))\"}\n",
+                "{\"cmd\": \"export PATH=$(pwd)/bin:$PATH\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (14, 0, 14, 0));
+        assert_eq!(r.fixes.unquoted_value, 14);
+        assert_eq!(r.fixes.template_string, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (14, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
