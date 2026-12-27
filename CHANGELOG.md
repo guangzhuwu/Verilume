@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Scheme-less endpoints with a path are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted scheme-less
+  endpoints that carry a path, such as `api.example.com/v1/users`, `example.com/home` and
+  `localhost:8080/health`, including query strings like
+  `api.example.com/v1/items?page=1&limit=10` and several in an array. A port still has to be
+  1 to 65535, a host without a port needs a dot, and a plain `example/status` or an empty path
+  (`api.example.com/`) stays reported; quoted endpoints are untouched. Each endpoint is
+  counted once under `unquoted_value`, and USAGE.md, FEATURES.md, the module doc, the embedded
+  help and the format spec fixture describe the rule. Red: the new unit test failed because
+  scheme-less endpoints stayed unrepaired. Reverse mutation: dropping the dot-host check let
+  `example/status` through and failed the unit test; restored and green. Green: full gates
+  pass: lib 1302, bins 368, self-test 494 passed and 49 skipped, cargo test --test format_spec
+  14 passed.
 - **Unquoted host:port endpoints are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted `host:port` values
   inside objects and arrays, including service names (`redis:6379`), dotted hosts

@@ -13,8 +13,9 @@
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
 //! paths, with backslashes escaped), percentages such as `50%` and `-3.5%`, `host:port`
-//! endpoints such as `localhost:8080` and `api.example.com:443`, and IPv4, MAC or IPv6
-//! network addresses) inside
+//! endpoints such as `localhost:8080` and `api.example.com:443`, scheme-less endpoints
+//! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, and IPv4,
+//! MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
@@ -988,7 +989,7 @@ fn value_boundary_after(input: &[u8], end: usize) -> bool {
     )
 }
 
-fn host_port_end(input: &[u8], start: usize) -> Option<usize> {
+fn host_end(input: &[u8], start: usize) -> Option<usize> {
     if !input.get(start).is_some_and(|b| b.is_ascii_alphanumeric()) {
         return None;
     }
@@ -999,14 +1000,17 @@ fn host_port_end(input: &[u8], start: usize) -> Option<usize> {
     {
         i += 1;
     }
-    let host_end = i;
-    if matches!(input.get(host_end - 1), Some(b'.' | b'-' | b'_')) {
+    if matches!(input.get(i - 1), Some(b'.' | b'-' | b'_')) {
         return None;
     }
-    if input.get(i) != Some(&b':') {
+    Some(i)
+}
+
+fn port_end(input: &[u8], colon: usize) -> Option<usize> {
+    if input.get(colon) != Some(&b':') {
         return None;
     }
-    i += 1;
+    let mut i = colon + 1;
     let port_start = i;
     while input.get(i).is_some_and(u8::is_ascii_digit) {
         i += 1;
@@ -1021,7 +1025,13 @@ fn host_port_end(input: &[u8], start: usize) -> Option<usize> {
     if port == 0 || port > 65535 {
         return None;
     }
-    value_boundary_after(input, i).then_some(i)
+    Some(i)
+}
+
+fn host_port_end(input: &[u8], start: usize) -> Option<usize> {
+    let host_end = host_end(input, start)?;
+    let end = port_end(input, host_end)?;
+    value_boundary_after(input, end).then_some(end)
 }
 
 fn percent_value_end(input: &[u8], start: usize) -> Option<usize> {
@@ -1108,6 +1118,35 @@ fn path_value_end(input: &[u8], start: usize) -> Option<usize> {
     let body = start + prefix;
     let mut end = body;
     while let Some(len) = path_char_len(input, end) {
+        end += len;
+    }
+    (end > body).then_some(end)
+}
+
+fn endpoint_char_len(input: &[u8], i: usize) -> Option<usize> {
+    if input.get(i) == Some(&b'?') {
+        return Some(1);
+    }
+    path_char_len(input, i)
+}
+
+fn endpoint_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let host_end = host_end(input, start)?;
+    let has_port = input.get(host_end) == Some(&b':');
+    let after = if has_port {
+        port_end(input, host_end)?
+    } else {
+        host_end
+    };
+    if !has_port && !input[start..host_end].contains(&b'.') {
+        return None;
+    }
+    if input.get(after) != Some(&b'/') {
+        return None;
+    }
+    let body = after + 1;
+    let mut end = body;
+    while let Some(len) = endpoint_char_len(input, end) {
         end += len;
     }
     (end > body).then_some(end)
@@ -1840,6 +1879,14 @@ fn parse_json_value(
         if let Some(end) = host_port_end(input, *i) {
             out.push(b'"');
             out.extend_from_slice(&input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = endpoint_value_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
             repairs.unquoted_values += 1;
             *i = end;
@@ -3261,6 +3308,52 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unquoted_schemeless_endpoints_become_strings() {
+        let input = concat!(
+            "{\"get\": api.example.com/v1/users}\n",
+            "{\"health\": localhost:8080/health}\n",
+            "{\"metrics\": db.internal:5432/metrics}\n",
+            "{\"items\": [example.org/a/b, service.local/status]}\n",
+            "{\"query\": api.example.com/v1/items?page=1&limit=10}\n",
+            "{\"quoted\": \"localhost:8080/health\", \"n\": 1}\n",
+            "{url: example.com/home}\n",
+            "{\"plain\": example/status}\n",
+            "{\"badport\": localhost:70000/x}\n",
+            "{\"bare\": api.example.com}\n",
+            "{\"empty\": api.example.com/}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"get\": \"api.example.com/v1/users\"}\n",
+                "{\"health\": \"localhost:8080/health\"}\n",
+                "{\"metrics\": \"db.internal:5432/metrics\"}\n",
+                "{\"items\": [\"example.org/a/b\", \"service.local/status\"]}\n",
+                "{\"query\": \"api.example.com/v1/items?page=1&limit=10\"}\n",
+                "{\"quoted\": \"localhost:8080/health\", \"n\": 1}\n",
+                "{\"url\": \"example.com/home\"}\n",
+                "{\"plain\": example/status}\n",
+                "{\"badport\": localhost:70000/x}\n",
+                "{\"bare\": \"api.example.com\"}\n",
+                "{\"empty\": api.example.com/}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 7, 3));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 8"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 3));
         assert_eq!(r2.fixes.total(), 0);
     }
 

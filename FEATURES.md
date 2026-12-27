@@ -1116,7 +1116,9 @@ keyboard shortcuts.
   unquoted dates and times, including a date and time split by a space and slash-separated
   dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
   paths, with backslashes escaped), percentages (`50%`, `-3.5%`), `host:port` endpoints such
-  as `localhost:8080` and `api.example.com:443`, and IPv4, MAC or IPv6 network addresses)
+  as `localhost:8080` and `api.example.com:443`, scheme-less endpoints with a path such as
+  `api.example.com/v1/users` and `localhost:8080/health`, and IPv4, MAC or IPv6 network
+  addresses)
   inside objects or arrays, including runs of words separated by spaces or tabs in an object
   value written as one quoted string with tabs escaped
   when the rest of the line is

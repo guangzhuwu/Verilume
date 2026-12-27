@@ -484,7 +484,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         time split by a space and slash-separated dates), UUIDs, URLs, local file paths
         (absolute, relative, home ~/ and Windows drive paths, with backslashes escaped),
         percentages (50%, -3.5%), host:port endpoints such as localhost:8080 and
-        api.example.com:443, and IPv4, MAC or IPv6 network addresses) inside objects
+        api.example.com:443, scheme-less endpoints with a path such as
+        api.example.com/v1/users and localhost:8080/health, and IPv4, MAC or IPv6 network
+        addresses) inside objects
         and arrays, including runs of words separated by spaces or tabs in an object value
         written as one quoted string with tabs escaped, when the rest of the line is
         plain JSON, Python's True, False and None, Python tuple literals (() and
