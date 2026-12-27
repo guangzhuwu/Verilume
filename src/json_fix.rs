@@ -27,7 +27,8 @@
 //! (`function foo { echo hi; }`, `foo () { echo hi; }`,
 //! `foo() ( echo hi )`, `{ echo a; echo b; }`), array assignments
 //! (`array=(a b c)`, `arr+=(more)`), brace expansions
-//! (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`, `echo {1..5}`),
+//! (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`, `echo {1..5}`), semicolons after
+//! brace and parameter expansions (`for i in {1..5}; do echo $i; done`, `echo ${HOME}; echo x`),
 //! comma-bearing shell words and assignments (`echo a,b`, `cp a,b c`,
 //! `IFS=, read -ra parts <<< "$line"`, `export IFS=,`,
 //! `cut -d, -f1 file`, `cut -d: -f1 file`), semicolon chains into test commands
@@ -3221,6 +3222,23 @@ fn shell_paren_open_before(line: &[u8], end: usize) -> Option<usize> {
     None
 }
 
+fn shell_brace_open_before(line: &[u8], end: usize) -> Option<usize> {
+    if line.get(end.checked_sub(1)?) != Some(&b'}') {
+        return None;
+    }
+    let mut open = end - 1;
+    while open > 0 {
+        open -= 1;
+        if line[open] != b'{' || shell_brace_end(line, open) != Some(end) {
+            continue;
+        }
+        if (open > 0 && line[open - 1] == b'$') || shell_brace_expansion_end(line, open).is_some() {
+            return Some(open);
+        }
+    }
+    None
+}
+
 fn shell_value_start_before(line: &[u8], i: usize) -> Option<usize> {
     let mut k = i;
     loop {
@@ -3268,6 +3286,12 @@ fn shell_value_start_before(line: &[u8], i: usize) -> Option<usize> {
         if prev == b',' && shell_option_comma_before(line, k - 1) {
             k -= 1;
             continue;
+        }
+        if prev == b'}' {
+            if let Some(open) = shell_brace_open_before(line, k) {
+                k = open;
+                continue;
+            }
         }
         if matches!(prev, b',' | b'{' | b'}' | b'\r' | b'\n' | b';') {
             return shell_next_non_ws(line, k);
@@ -6482,6 +6506,41 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_punctuation_after_brace_tokens_stays_whole() {
+        let input = concat!(
+            "{\"cmd\": for i in {1..5}; do echo \"$i\"; done}\n",
+            "{\"cmd\": for i in {a,b}; do echo x; done}\n",
+            "{\"cmd\": echo {1..5}; echo x}\n",
+            "{\"cmd\": echo ${HOME}; echo x}\n",
+            "{\"cmd\": echo ${HOME:-/tmp}; echo x}\n",
+            "{\"cmd\": echo ${A:-{x,y}}; echo x}\n",
+            "{\"cmd\": echo foo${HOME}; echo x}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"for i in {1..5}; do echo \\\"$i\\\"; done\"}\n",
+                "{\"cmd\": \"for i in {a,b}; do echo x; done\"}\n",
+                "{\"cmd\": \"echo {1..5}; echo x\"}\n",
+                "{\"cmd\": \"echo ${HOME}; echo x\"}\n",
+                "{\"cmd\": \"echo ${HOME:-/tmp}; echo x\"}\n",
+                "{\"cmd\": \"echo ${A:-{x,y}}; echo x\"}\n",
+                "{\"cmd\": \"echo foo${HOME}; echo x\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 0, 7, 0));
+        assert_eq!(r.fixes.unquoted_value, 7);
+        assert_eq!(r.fixes.semicolon_separator, 0);
+        assert_eq!(r.fixes.missing_colon, 0);
+        assert_eq!(r.fixes.unquoted_key, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

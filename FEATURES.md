@@ -1129,7 +1129,8 @@ keyboard shortcuts.
   (`function foo { echo hi; }`, `foo () { echo hi; }`,
   `foo() ( echo hi )`, `{ echo a; echo b; }`), array assignments
   (`array=(a b c)`, `arr+=(more)`), brace expansions
-  (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`, `echo {1..5}`),
+  (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`, `echo {1..5}`), semicolons after
+  brace and parameter expansions (`for i in {1..5}; do echo $i; done`, `echo ${HOME}; echo x`),
   comma-bearing shell words and assignments (`echo a,b`, `cp a,b c`,
   `IFS=, read -ra parts <<< "$line"`, `export IFS=,`), delimiter option
   arguments (`cut -d, -f1 file`, `cut -d: -f1 file`),

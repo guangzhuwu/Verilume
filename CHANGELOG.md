@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Semicolons after shell brace tokens stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell commands
+  whole when a semicolon or comma follows a brace expansion or parameter
+  expansion (`for i in {1..5}; do echo $i; done`, `echo ${HOME}; echo x`,
+  `echo ${HOME:-/tmp}; echo x`). Backward command-start discovery now
+  recognizes the matching shell `{...}` token instead of treating its `}`
+  as a JSON boundary, so the separator is no longer read as a field break.
+  USAGE.md, FEATURES.md, module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because every
+  line split at the brace token. Reverse mutation: removing the backward
+  brace step failed the test; restored and green. Green: full gates pass:
+  lib 1356, bins 368, self-test 494 passed and 49 skipped, cargo test
+  --test format_spec 14 passed.
+
 - **Escaped apostrophes in shell words stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell words
   that escape an apostrophe by closing and reopening single quotes
