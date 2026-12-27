@@ -1645,6 +1645,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let v = one_json(&out);
     assert_eq!(v["fixes"]["unquoted_key"], 2, "{out}");
     assert_eq!(v["fixes"]["unquoted_value"], 2, "{out}");
+    let paths = put(
+        d.path(),
+        "paths.jsonl",
+        "{\"path\": /var/log/app.log}\n{\"win\": C:\\logs\\app.log}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &paths, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
     let datetime = put(
         d.path(),
         "datetime.jsonl",

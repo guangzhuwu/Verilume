@@ -11,7 +11,8 @@
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
-//! dates, UUIDs, URLs and IPv4, MAC or IPv6 network addresses) inside
+//! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
+//! paths, with backslashes escaped) and IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
@@ -978,6 +979,63 @@ fn url_like_end(input: &[u8], start: usize) -> Option<usize> {
     (j > body).then_some(j)
 }
 
+fn path_char_len(input: &[u8], i: usize) -> Option<usize> {
+    let &b = input.get(i)?;
+    if b < 0x80 {
+        (b.is_ascii_alphanumeric()
+            || matches!(
+                b,
+                b'-' | b'_'
+                    | b'.'
+                    | b'~'
+                    | b'/'
+                    | b'\\'
+                    | b'@'
+                    | b'+'
+                    | b'%'
+                    | b'='
+                    | b'#'
+                    | b'&'
+                    | b'!'
+                    | b'$'
+                    | b':'
+            ))
+        .then_some(1)
+    } else {
+        let c = utf8_char(input, i)?;
+        (!c.is_whitespace() && !c.is_control()).then_some(c.len_utf8())
+    }
+}
+
+fn path_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let rest = input.get(start..)?;
+    let prefix = if rest.starts_with(b"../") || rest.starts_with(b"..\\") {
+        3
+    } else if rest.starts_with(b"./")
+        || rest.starts_with(b".\\")
+        || rest.starts_with(b"~/")
+        || rest.starts_with(b"~\\")
+    {
+        2
+    } else if rest.starts_with(b"/") && !rest.starts_with(b"//") {
+        1
+    } else if rest.len() >= 3
+        && rest[0].is_ascii_alphabetic()
+        && rest[1] == b':'
+        && matches!(rest[2], b'\\' | b'/')
+    {
+        3
+    } else {
+        return None;
+    };
+    let body = start + prefix;
+    let mut end = body;
+    while let Some(len) = path_char_len(input, end) {
+        end += len;
+    }
+    (end > body).then_some(end)
+}
+
 fn unicode_space_len(input: &[u8], i: usize) -> Option<usize> {
     let c = utf8_char(input, i)?;
     match c {
@@ -1501,10 +1559,10 @@ fn starts_with_json_literal(word: &[u8]) -> bool {
 
 fn push_quoted_span(out: &mut Vec<u8>, bytes: &[u8]) {
     for &b in bytes {
-        if b == b'\t' {
-            out.extend_from_slice(b"\\t");
-        } else {
-            out.push(b);
+        match b {
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            _ => out.push(b),
         }
     }
 }
@@ -1685,6 +1743,16 @@ fn parse_json_value(
     repairs: &mut PlainRepairs,
     bare: BareWords,
 ) -> Option<TokenKind> {
+    if bare.allowed() {
+        if let Some(end) = path_value_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+    }
     match input.get(*i)? {
         b'{' => parse_json_object(input, i, out, repairs).map(|()| TokenKind::Other),
         b'[' => parse_json_array(input, i, out, repairs).map(|()| TokenKind::Other),
@@ -3068,6 +3136,57 @@ mod tests {
             (7, 5, 0, 2)
         );
         assert_eq!(r2.fixes.unquoted_value, 0);
+    }
+
+    #[test]
+    fn unquoted_local_paths_become_strings() {
+        let input = concat!(
+            "{\"path\": /var/log/app.log}\n",
+            "{\"rel\": ./config/app.toml, \"up\": ../shared/data.csv}\n",
+            "{\"home\": ~/notes/todo.md, \"dir\": /var/log/}\n",
+            "{\"win\": C:\\logs\\app.log}\n",
+            "{\"winfwd\": C:/logs/app.log}\n",
+            "[./a.txt, /tmp/b.log, C:\\Temp\\c.txt]\n",
+            "{path: /tmp/x \"n\": 2}\n",
+            "{\"quoted\": \"/tmp/x\", \"n\": 1}\n",
+            "{\"bare\": foo/bar}\n",
+            "{\"slash\": /}\n",
+            "{\"dots\": ./}\n",
+            "{\"drive\": C:\\}\n",
+            "{数据: /资料/题库.jsonl}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"path\": \"/var/log/app.log\"}\n",
+                "{\"rel\": \"./config/app.toml\", \"up\": \"../shared/data.csv\"}\n",
+                "{\"home\": \"~/notes/todo.md\", \"dir\": \"/var/log/\"}\n",
+                "{\"win\": \"C:\\\\logs\\\\app.log\"}\n",
+                "{\"winfwd\": \"C:/logs/app.log\"}\n",
+                "[\"./a.txt\", \"/tmp/b.log\", \"C:\\\\Temp\\\\c.txt\"]\n",
+                "{\"path\": \"/tmp/x\", \"n\": 2}\n",
+                "{\"quoted\": \"/tmp/x\", \"n\": 1}\n",
+                "{\"bare\": foo/bar}\n",
+                "{\"slash\": /}\n",
+                "{\"dots\": ./}\n",
+                "{\"drive\": C:\\}\n",
+                "{\"数据\": \"/资料/题库.jsonl\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (13, 1, 8, 4));
+        assert_eq!(r.fixes.unquoted_value, 12);
+        assert_eq!(r.fixes.unquoted_key, 2);
+        assert_eq!(r.fixes.missing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 12"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 4));
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]

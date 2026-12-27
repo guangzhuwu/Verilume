@@ -182,9 +182,10 @@ braces, brackets or parentheses at the end of a line when the rest reads as JSON
 (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 dots, `@` and `+`, and unquoted
 dates and times, including a date and time split by a space and slash-separated dates, UUIDs,
-URLs and IPv4, MAC or IPv6 network addresses) inside objects and arrays, including runs of
-words separated by spaces or tabs in an object value written as one quoted string with tabs
-escaped
+URLs, local file paths (absolute, relative, home `~/` and Windows drive paths, with
+backslashes escaped) and IPv4, MAC or IPv6 network addresses) inside objects and arrays,
+including runs of words separated by spaces or tabs in an object value written as one quoted
+string with tabs escaped
 (both
 repaired only when the rest of the line is plain JSON, so ambiguous or dirtier lines are left
 alone), Python's `True`, `False` and `None`, Python tuple literals (`()` and `(1, 2)` written

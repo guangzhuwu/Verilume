@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted local file paths are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote an unquoted local path inside
+  objects and arrays: absolute Unix paths (`/var/log/app.log`), relative paths
+  (`./config/app.toml`, `../shared/data.csv`), home paths (`~/notes/todo.md`) and Windows
+  drive paths (`C:\logs\app.log` and `C:/logs/app.log`), with backslashes escaped in the
+  string. Bare tokens such as `foo/bar`, `/`, `./` and `C:\` stay reported, and quoted paths
+  are untouched. Each path is counted once under `unquoted_value`, and USAGE.md, FEATURES.md,
+  the module doc, the embedded help and the format spec fixture describe the rule. Red: the
+  new unit test failed because paths stayed unrepaired. Reverse mutation: returning no path
+  end failed the unit test; restored and green. Green: full gates pass: lib 1299, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Unquoted multiword keys are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a run of bare words separated
   by spaces or tabs before a colon as one JSON object key, so `{first name: John Doe}` becomes
