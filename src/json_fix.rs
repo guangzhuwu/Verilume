@@ -8,7 +8,8 @@
 //! members or array elements, missing colons after object keys and `=` or `=>` written as `:`
 //! between a key and its value, missing closing braces, brackets or parentheses at the end of a
 //! line when the rest reads as JSON, bare word values
-//! (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and
+//! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
+//! dots, `@` and `+`, and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs and IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
@@ -724,7 +725,11 @@ fn bare_word_end(input: &[u8], start: usize) -> usize {
     while end < input.len() {
         let b = input[end];
         if b < 0x80 {
-            if is_bare_word_char(b) {
+            let inner_apostrophe = b == b'\''
+                && end > start
+                && input[end - 1].is_ascii_alphabetic()
+                && input.get(end + 1).is_some_and(u8::is_ascii_alphabetic);
+            if is_bare_word_char(b) || inner_apostrophe {
                 end += 1;
             } else {
                 break;
@@ -2875,6 +2880,39 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 3));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unquoted_bare_values_with_inner_apostrophes_become_strings() {
+        let input = concat!(
+            "{\"name\": O'Brien}\n",
+            "{\"msg\": don't stop}\n",
+            "{\"team\": O'Brien and Sons}\n",
+            "{\"a\": O'Brien's, \"b\": can't}\n",
+            "[O'Brien, don't]\n",
+            "{\"quoted\": 'it's fine'}\n",
+            "{\"bad\": foo'}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"name\": \"O'Brien\"}\n",
+                "{\"msg\": \"don't stop\"}\n",
+                "{\"team\": \"O'Brien and Sons\"}\n",
+                "{\"a\": \"O'Brien's\", \"b\": \"can't\"}\n",
+                "[\"O'Brien\", \"don't\"]\n",
+                "{\"quoted\": \"it's fine\"}\n",
+                "{\"bad\": foo'}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 0, 6, 1));
+        assert_eq!(r.fixes.unquoted_value, 7);
+        assert_eq!(r.fixes.single_quote, 1);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
         assert_eq!(r2.fixes.total(), 0);
     }
 

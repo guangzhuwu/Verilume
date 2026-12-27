@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted bare values keep inner apostrophes**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep an apostrophe between ASCII
+  letters inside a bare word value, so `{"name": O'Brien}` and `{"msg": don't stop}` become
+  quoted strings and a multiword run such as `O'Brien and Sons` stays one value. An
+  apostrophe at a word edge, such as `foo'`, is still reported, and single-quoted strings
+  keep their existing repair. The value is counted under `unquoted_value`, and USAGE.md,
+  FEATURES.md, the module doc, the embedded help and the format spec fixture describe the
+  rule. Red: the new unit test failed because apostrophe values stayed unrepaired. Reverse
+  mutation: checking for a digit before the apostrophe failed the unit test; restored and
+  green. Green: full gates pass: lib 1297, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
 - **Unquoted multiword object values are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a run of bare words separated by
   spaces or tabs in an object value as one JSON string, so `{"msg": hello world}` becomes

@@ -479,7 +479,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         and its value, a missing closing brace, bracket or parenthesis at the end of a line
         when the rest of the line is JSON, and
         bare word values (identifiers, including letters from other
-        scripts, hyphens, dots, @ and +, and unquoted dates and times (including a date and
+        scripts, hyphens, apostrophes between letters, dots, @ and +, and unquoted dates and
+        times (including a date and
         time split by a space and slash-separated dates), UUIDs, URLs and IPv4, MAC
         or IPv6 network addresses) inside objects
         and arrays, including runs of words separated by spaces or tabs in an object value

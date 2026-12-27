@@ -1111,7 +1111,8 @@ keyboard shortcuts.
   start of an object or array dropped, missing commas
   between members or elements, missing colons or `=` / `=>` separators after keys, missing
   closing braces, brackets or parentheses at the end of a line when the rest reads as JSON,
-  and bare identifier values (including letters from other scripts, hyphens, dots, `@` and `+`, and
+  and bare identifier values (including letters from other scripts, hyphens, apostrophes
+  between letters, dots, `@` and `+`, and
   unquoted dates and times, including a date and time split by a space and slash-separated
   dates, UUIDs, URLs and IPv4, MAC or IPv6 network addresses) inside objects or
   arrays, including runs of words separated by spaces or tabs in an object value written as
