@@ -15,8 +15,8 @@
 //! `cat file?.txt`), pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
 //! and `|`), command substitutions (`$(date)`), backtick command substitutions
-//! (``echo `date` ``),
-//! parameter expansions
+//! (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
+//! `FOO='a b'`), parameter expansions
 //! (`${HOME}/bin`) and process substitutions (`<(sort a)`), with examples
 //! (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
 //! `git checkout -- file.txt`, `curl -s https://example.com`, `FOO=bar npm test`), and
@@ -2852,9 +2852,17 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                     k = shell_backtick_end(input, k)?;
                     continue;
                 }
+                if b == b'"' {
+                    k = shell_double_quote_end(input, k)?;
+                    continue;
+                }
+                if b == b'\'' {
+                    k = shell_single_quote_end(input, k)?;
+                    continue;
+                }
                 if matches!(
                     b,
-                    b' ' | b'\t' | b'\r' | b'\n' | b',' | b';' | b'}' | b']' | b')' | b'"' | b'\''
+                    b' ' | b'\t' | b'\r' | b'\n' | b',' | b';' | b'}' | b']' | b')'
                 ) {
                     break;
                 }
@@ -2882,6 +2890,18 @@ fn shell_token_is_glob(token: &[u8]) -> bool {
             || token
                 .iter()
                 .any(|&b| matches!(b, b'.' | b'/' | b'-' | b'_')))
+}
+
+fn shell_assignment_word(token: &[u8]) -> bool {
+    let Some(eq) = token.iter().position(|&b| b == b'=') else {
+        return false;
+    };
+    let name = &token[..eq];
+    name.first()
+        .is_some_and(|&b| b.is_ascii_alphabetic() || b == b'_')
+        && name[1..]
+            .iter()
+            .all(|&b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn shell_token_is_marker(token: &[u8]) -> bool {
@@ -3112,7 +3132,7 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         i = token_end;
         joined = false;
     }
-    (marker && tokens >= 2).then_some(end)
+    (marker && (tokens >= 2 || (tokens == 1 && shell_assignment_word(first)))).then_some(end)
 }
 
 fn shell_command_span_end(line: &[u8], i: usize, end: usize) -> Option<usize> {
@@ -5387,6 +5407,45 @@ mod tests {
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 0, 10, 0));
         assert_eq!(r.fixes.unquoted_value, 9);
         assert_eq!(r.fixes.single_quote, 1);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_assignment_commands_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": x=$(date)}\n",
+            "{\"cmd\": x=$(cd /tmp && ls)}\n",
+            "{\"cmd\": x=`date`}\n",
+            "{\"cmd\": PATH=$(pwd)/bin:$PATH}\n",
+            "{\"cmd\": FOO=bar}\n",
+            "{\"cmd\": FOO='a b'}\n",
+            "{\"cmd\": FOO=\"a b\"}\n",
+            "{\"cmd\": name='Alice'}\n",
+            "{\"cmd\": x=$((1 + 2))}\n",
+            "{\"cmd\": x=pre$(date)post}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"x=$(date)\"}\n",
+                "{\"cmd\": \"x=$(cd /tmp && ls)\"}\n",
+                "{\"cmd\": \"x=`date`\"}\n",
+                "{\"cmd\": \"PATH=$(pwd)/bin:$PATH\"}\n",
+                "{\"cmd\": \"FOO=bar\"}\n",
+                "{\"cmd\": \"FOO='a b'\"}\n",
+                "{\"cmd\": \"FOO=\\\"a b\\\"\"}\n",
+                "{\"cmd\": \"name='Alice'\"}\n",
+                "{\"cmd\": \"x=$((1 + 2))\"}\n",
+                "{\"cmd\": \"x=pre$(date)post\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 0, 10, 0));
+        assert_eq!(r.fixes.unquoted_value, 10);
+        assert_eq!(r.fixes.single_quote, 0);
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));

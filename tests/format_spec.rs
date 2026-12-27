@@ -1717,11 +1717,13 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": cat file?.txt}\n",
             "{\"cmd\": pwd && (cd /tmp && ls)}\n",
             "{\"cmd\": cd /tmp; (ls -la)}\n",
+            "{\"cmd\": x=$(date)}\n",
+            "{\"cmd\": FOO='a b'}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 21, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 23, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",

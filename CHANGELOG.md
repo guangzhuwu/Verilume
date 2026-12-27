@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell assignment commands become strings whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a bare
+  shell assignment value as one string (`x=$(date)`, `x=$(cd /tmp && ls)`,
+  ``x=`date` ``, `PATH=$(pwd)/bin:$PATH`, `FOO='a b'`, `FOO="a b"`,
+  `name='Alice'`) instead of leaving the line unrepaired. Quoted pieces
+  embedded in a shell token stay part of that token, and raw single
+  quotes and backticks inside the assignment are preserved. USAGE.md,
+  FEATURES.md, the module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because the
+  assignment lines stayed unrepaired. Reverse mutation: requiring two
+  tokens in the command scanner failed the test; restored and green.
+  Green: full gates pass: lib 1330, bins 368, self-test 494 passed and
+  49 skipped, cargo test --test format_spec 14 passed.
 - **Chained subshell commands stay parenthesized**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote
   parenthesized subshell commands that appear after `&&`, `||`, `;` or

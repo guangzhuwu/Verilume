@@ -485,7 +485,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         single-quoted), shell globs (ls *.log, cat file?.txt), pipes, redirects,
         ; / && / || command chains, -- separators, parenthesized subshell commands
         ((cd /tmp && ls), including after && / || / ; / |), command substitutions
-        ($(date)), backtick substitutions (echo `date`), parameter expansions
+        ($(date)), backtick substitutions (echo `date`), shell assignments
+        (x=$(date), PATH=$(pwd)/bin:$PATH, FOO='a b'), parameter expansions
         (${HOME}/bin) and process substitutions (<(sort a)) (kill -9 1234,
         echo a; echo b, find . -name '*.log',
         git status --short,
