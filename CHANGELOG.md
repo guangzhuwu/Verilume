@@ -10,6 +10,22 @@ Current release notes and downloads live in
 
 ### Added
 
+- **ANSI-C quoted shell words stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep ANSI-C quoted
+  shell words (`echo $'it\'s'`, `echo $'can\'t stop'`,
+  `grep -F $'it\'s' file`, `printf '%s\n' $'a\tb'`,
+  `echo $'it\'s'; echo x`) whole instead of turning the embedded quotes into
+  JSON double quotes or splitting the command. The shell tokenizer reads
+  `$'...'` through backslash escapes, backward quote discovery matches the
+  closing quote to its `$'` opener, and the raw pass leaves the token as shell
+  text. USAGE.md, FEATURES.md, module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because every
+  escaped-apostrophe line was rewritten with double quotes and the semicolon
+  line split into an extra key. Reverse mutation: treating backslash as an
+  ordinary byte inside `$'...'` failed the test; restored and green. Green:
+  full gates pass: lib 1358, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
+
 - **Attached shell quotes stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell words
   whose quotes are attached to letters (`echo foo"bar"`, `echo foo'bar'`,

@@ -1778,11 +1778,16 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": echo ${HOME}; echo x}\n",
             "{\"cmd\": echo foo\"bar\"}\n",
             "{\"cmd\": echo foo'bar'}\n",
+            "{\"cmd\": echo $'it\\'s'}\n",
+            "{\"cmd\": echo $'can\\'t stop'}\n",
+            "{\"cmd\": grep -F $'it\\'s' file}\n",
+            "{\"cmd\": printf '%s\\n' $'a\\tb'}\n",
+            "{\"cmd\": echo $'it\\'s'; echo x}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 82, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 87, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",

@@ -14,7 +14,8 @@
 //! (single-quoted shell tokens kept single-quoted, including options after a colon such as
 //! `git log --pretty=format:'%h %s'`, letter-prefixed options such as
 //! `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, escaped apostrophes
-//! such as `echo 'it'\''s'`, and attached quotes such as `echo foo"bar"` and
+//! such as `echo 'it'\''s'`, ANSI-C quoted words such as `echo $'it\'s'`, and
+//! attached quotes such as `echo foo"bar"` and
 //! `echo foo'bar'`), double-quoted shell arguments with
 //! command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
 //! `echo "${HOME:-"fallback"}"`), shell globs (`ls *.log`,
@@ -2657,6 +2658,18 @@ fn shell_quote_open_before(line: &[u8], k: usize) -> Option<usize> {
     if !matches!(quote, b'"' | b'\'') {
         return None;
     }
+    if quote == b'\'' {
+        let mut j = k;
+        while j > 0 {
+            j -= 1;
+            if line[j] == b'$'
+                && line.get(j + 1) == Some(&b'\'')
+                && shell_ansi_c_quote_end(line, j) == Some(k)
+            {
+                return Some(j);
+            }
+        }
+    }
     let mut j = k - 2;
     loop {
         if line[j] == quote {
@@ -2759,6 +2772,21 @@ fn shell_word_start(input: &[u8], start: usize) -> bool {
         Some(&b) if b >= 0x80 => is_unicode_word_start(input, start),
         _ => false,
     }
+}
+
+fn shell_ansi_c_quote_end(input: &[u8], start: usize) -> Option<usize> {
+    if input.get(start) != Some(&b'$') || input.get(start + 1) != Some(&b'\'') {
+        return None;
+    }
+    let mut k = start + 2;
+    while k < input.len() {
+        match input[k] {
+            b'\\' => k += 2,
+            b'\'' => return Some(k + 1),
+            _ => k += 1,
+        }
+    }
+    None
 }
 
 fn shell_single_quote_end(input: &[u8], open: usize) -> Option<usize> {
@@ -2911,6 +2939,10 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
         }
         if b == b'$' && input.get(k + 1) == Some(&b'(') {
             k = shell_paren_end(input, k + 1)?;
+            continue;
+        }
+        if b == b'$' && input.get(k + 1) == Some(&b'\'') {
+            k = shell_ansi_c_quote_end(input, k)?;
             continue;
         }
         if matches!(b, b'<' | b'>') && input.get(k + 1) == Some(&b'(') {
@@ -3623,6 +3655,10 @@ fn shell_command_double_quote_end(line: &[u8], i: usize) -> Option<usize> {
 
 fn shell_command_single_quote_end(line: &[u8], i: usize) -> Option<usize> {
     shell_command_span_end(line, i, shell_single_quote_end(line, i)?)
+}
+
+fn shell_command_ansi_c_quote_end(line: &[u8], i: usize) -> Option<usize> {
+    shell_command_span_end(line, i, shell_ansi_c_quote_end(line, i)?)
 }
 
 fn multiword_bare_key_end(input: &[u8], start: usize) -> Option<usize> {
@@ -4380,6 +4416,13 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             out.extend_from_slice(&line[i..end]);
             i = end;
             continue;
+        }
+        if b == b'$' && line.get(i + 1) == Some(&b'\'') {
+            if let Some(end) = shell_command_ansi_c_quote_end(line, i) {
+                out.extend_from_slice(&line[i..end]);
+                i = end;
+                continue;
+            }
         }
         if b == b'`' {
             if let Some(end) = shell_command_backtick_end(line, i) {
@@ -5959,6 +6002,36 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_ansi_c_quoted_words_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo $'it\\'s'}\n",
+            "{\"cmd\": echo $'can\\'t stop'}\n",
+            "{\"cmd\": grep -F $'it\\'s' file}\n",
+            "{\"cmd\": printf '%s\\n' $'a\\tb'}\n",
+            "{\"cmd\": echo $'it\\'s'; echo x}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo $'it\\\\'s'\"}\n",
+                "{\"cmd\": \"echo $'can\\\\'t stop'\"}\n",
+                "{\"cmd\": \"grep -F $'it\\\\'s' file\"}\n",
+                "{\"cmd\": \"printf '%s\\\\n' $'a\\\\tb'\"}\n",
+                "{\"cmd\": \"echo $'it\\\\'s'; echo x\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 5, 0));
+        assert_eq!(r.fixes.unquoted_value, 5);
+        assert_eq!(r.fixes.single_quote, 0);
+        assert_eq!(r.fixes.unescaped_quote, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
