@@ -1108,7 +1108,8 @@ keyboard shortcuts.
   strings, runs of trailing semicolons after a value, missing commas
   between members or elements, missing colons or `=` / `=>` separators after keys, and bare
   identifier values (including letters from other scripts, hyphens, dots, `@` and `+`, and
-  unquoted dates, times, UUIDs, URLs and IPv4, MAC or IPv6 network addresses) inside objects or
+  unquoted dates and times, including a date and time split by a space and slash-separated
+  dates, UUIDs, URLs and IPv4, MAC or IPv6 network addresses) inside objects or
   arrays
   when the rest of the line is
   plain JSON,

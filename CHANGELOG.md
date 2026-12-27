@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Space-split date times and slash dates in JSON Lines become strings**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted values like
+  `2024-01-01 12:30`, `2024-01-01 12:30:45.123`, `2024-01-01 12:30:45+08:00`, `01/02/2024` and
+  `2024/01/02` as single strings, instead of splitting `12:30` into a bogus `"12":30` field.
+  Ambiguous forms such as `1/2`, `1/2/3`, `2024-01-01 nope` and `2024-01-01 12` stay reported.
+  The repair is counted under `unquoted_value`, and USAGE.md, FEATURES.md, the READMEs, the
+  module doc and the embedded help describe the rule. Red: the new unit test failed because
+  the space-split time produced a fake field and slash dates stayed bare. Reverse mutation:
+  disabling the time check failed the unit test; restored and green. Green: full gates pass:
+  lib 1285, bins 368, self-test 494 passed and 49 skipped.
 - **Ruby symbols in JSON Lines become strings**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now write bare symbols like `:ok` and quoted symbols like `:"in progress"`
   inside objects and arrays as JSON strings, while `"x:y"` strings and a compact key colon such

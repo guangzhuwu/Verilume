@@ -6,7 +6,8 @@
 //! members or array elements, missing colons after object keys and `=` or `=>` written as `:`
 //! between a key and its value, bare word values
 //! (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and
-//! unquoted dates, times, UUIDs, URLs and IPv4, MAC or IPv6 network addresses) inside
+//! unquoted dates and times, including a date and time split by a space and slash-separated
+//! dates, UUIDs, URLs and IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
 //! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
@@ -692,6 +693,103 @@ fn date_like_end(input: &[u8], start: usize) -> Option<usize> {
     marked.then_some(end)
 }
 
+fn slash_date_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut end = start;
+    let mut parts = [0usize; 3];
+    for (index, part) in parts.iter_mut().enumerate() {
+        if index > 0 {
+            if input.get(end) != Some(&b'/') {
+                return None;
+            }
+            end += 1;
+        }
+        let begin = end;
+        while input.get(end).is_some_and(u8::is_ascii_digit) {
+            end += 1;
+        }
+        *part = end - begin;
+        if *part == 0 || *part > 4 {
+            return None;
+        }
+    }
+    (parts[0] == 4 || parts[2] == 4).then_some(end)
+}
+
+fn count_digits(input: &[u8], i: &mut usize) -> usize {
+    let begin = *i;
+    while input.get(*i).is_some_and(u8::is_ascii_digit) {
+        *i += 1;
+    }
+    *i - begin
+}
+
+fn time_like(input: &[u8]) -> bool {
+    let mut i = 0;
+    let hours = count_digits(input, &mut i);
+    if hours == 0 || hours > 2 || input.get(i) != Some(&b':') {
+        return false;
+    }
+    i += 1;
+    if count_digits(input, &mut i) != 2 {
+        return false;
+    }
+    if input.get(i) == Some(&b':') {
+        i += 1;
+        if count_digits(input, &mut i) != 2 {
+            return false;
+        }
+    }
+    if input.get(i) == Some(&b'.') {
+        i += 1;
+        if count_digits(input, &mut i) == 0 {
+            return false;
+        }
+    }
+    match input.get(i) {
+        Some(b'Z' | b'z') => i += 1,
+        Some(b'+' | b'-') => {
+            i += 1;
+            let offset = count_digits(input, &mut i);
+            if offset != 2 && offset != 4 {
+                return false;
+            }
+            if input.get(i) == Some(&b':') {
+                i += 1;
+                if count_digits(input, &mut i) != 2 {
+                    return false;
+                }
+            }
+        }
+        _ => {}
+    }
+    i == input.len()
+}
+
+fn date_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let (end, has_date) = match date_like_end(input, start) {
+        Some(end) => (end, input[start..end].contains(&b'-')),
+        None => (slash_date_end(input, start)?, true),
+    };
+    if !has_date {
+        return Some(end);
+    }
+    let mut spaced = end;
+    while input.get(spaced) == Some(&b' ') {
+        spaced += 1;
+    }
+    if spaced == end {
+        return Some(end);
+    }
+    let Some(time_end) = date_like_end(input, spaced) else {
+        return Some(end);
+    };
+    if time_like(&input[spaced..time_end]) {
+        Some(time_end)
+    } else {
+        Some(end)
+    }
+}
+
 fn ipv4_like_end(input: &[u8], start: usize) -> Option<usize> {
     let mut end = start;
     for part in 0..4 {
@@ -1285,7 +1383,7 @@ fn parse_json_value(
             parse_json_number(input, i, out, repairs).map(|()| TokenKind::Primitive)
         }
         b'0'..=b'9' => {
-            if let Some(end) = date_like_end(input, *i) {
+            if let Some(end) = date_value_end(input, *i) {
                 if !is_plain_json_number(&input[*i..end]) {
                     out.push(b'"');
                     out.extend_from_slice(&input[*i..end]);
@@ -3974,6 +4072,54 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (7, 7, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn dates_with_times_and_slashes_become_strings() {
+        let input = concat!(
+            "{\"d\": 2024-01-01 12:30}\n",
+            "{\"d\": 2024-01-01 12:30:45.123}\n",
+            "{\"d\": 2024-01-01 12:30:45+08:00}\n",
+            "{\"d\": 01/02/2024}\n",
+            "{\"d\": 2024/01/02}\n",
+            "{\"d\": 1/2/2024}\n",
+            "{\"ratio\": 1/2}\n",
+            "{\"d\": 2024-01-01 nope}\n",
+            "{\"d\": 2024-01-01 12}\n",
+            "{\"ratio\": 1/2/3}\n",
+            "{\"d\": \"2024-01-01 12:30\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"d\": \"2024-01-01 12:30\"}\n",
+                "{\"d\": \"2024-01-01 12:30:45.123\"}\n",
+                "{\"d\": \"2024-01-01 12:30:45+08:00\"}\n",
+                "{\"d\": \"01/02/2024\"}\n",
+                "{\"d\": \"2024/01/02\"}\n",
+                "{\"d\": \"1/2/2024\"}\n",
+                "{\"ratio\": 1/2}\n",
+                "{\"d\": 2024-01-01 nope}\n",
+                "{\"d\": 2024-01-01 12}\n",
+                "{\"ratio\": 1/2/3}\n",
+                "{\"d\": \"2024-01-01 12:30\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 6, 4));
+        assert_eq!(r.fixes.unquoted_value, 6);
+        assert!(
+            r.fixes.detail().contains("unquoted value 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (11, 7, 0, 4)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

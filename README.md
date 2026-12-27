@@ -282,7 +282,8 @@ data, investigate logs, and give agents a bounded view. Markdown review and safe
   `TRUE`/`FALSE`/`NULL`, Ruby `nil` and symbols (`:ok`), full-width punctuation, quotes,
   digits and number signs, horizontal
   Unicode spaces, and bare
-  word values (including non-ASCII identifiers, unquoted emails, dates, UUIDs, URLs and network
+  word values (including non-ASCII identifiers, unquoted emails, dates and times, including
+  space-separated date times and slash dates, UUIDs, URLs and network
   addresses), and `--unwrap`
   records) line
   by line and

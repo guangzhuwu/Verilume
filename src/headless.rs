@@ -474,7 +474,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         line's JSON value, a missing comma between object
         members or array elements, a missing colon or an = or => separator between an object key
         and its value, and bare word values (identifiers, including letters from other
-        scripts, hyphens, dots, @ and +, and unquoted dates, times, UUIDs, URLs and IPv4, MAC
+        scripts, hyphens, dots, @ and +, and unquoted dates and times (including a date and
+        time split by a space and slash-separated dates), UUIDs, URLs and IPv4, MAC
         or IPv6 network addresses) inside objects
         and arrays when the rest of the line is
         plain JSON, Python's True, False and None, Python tuple literals (() and
