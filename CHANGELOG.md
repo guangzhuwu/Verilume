@@ -10,6 +10,16 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted percentages are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted percentage values
+  such as `50%`, `-3.5%`, `.5%` and `+2%` inside objects and arrays, keeping the sign and
+  digits as written. A spaced value like `50 %` and a token such as `50%bad` stay reported,
+  and quoted percentages are untouched. Each value is counted once under `unquoted_value`,
+  and USAGE.md, FEATURES.md, the module doc, the embedded help and the format spec fixture
+  describe the rule. Red: the new unit test failed because percentages stayed unrepaired.
+  Reverse mutation: returning no percentage end failed the unit test; restored and green.
+  Green: full gates pass: lib 1300, bins 368, self-test 494 passed and 49 skipped, cargo
+  test --test format_spec 14 passed.
 - **Unquoted local file paths are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote an unquoted local path inside
   objects and arrays: absolute Unix paths (`/var/log/app.log`), relative paths

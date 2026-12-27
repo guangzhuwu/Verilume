@@ -482,8 +482,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         scripts, hyphens, apostrophes between letters, dots, @ and +, and unquoted dates and
         times (including a date and
         time split by a space and slash-separated dates), UUIDs, URLs, local file paths
-        (absolute, relative, home ~/ and Windows drive paths, with backslashes escaped) and
-        IPv4, MAC or IPv6 network addresses) inside objects
+        (absolute, relative, home ~/ and Windows drive paths, with backslashes escaped),
+        percentages (50%, -3.5%) and IPv4, MAC or IPv6 network addresses) inside objects
         and arrays, including runs of words separated by spaces or tabs in an object value
         written as one quoted string with tabs escaped, when the rest of the line is
         plain JSON, Python's True, False and None, Python tuple literals (() and

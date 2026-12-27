@@ -12,7 +12,8 @@
 //! dots, `@` and `+`, and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
-//! paths, with backslashes escaped) and IPv4, MAC or IPv6 network addresses) inside
+//! paths, with backslashes escaped), percentages such as `50%` and `-3.5%`, and IPv4, MAC or
+//! IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
@@ -979,6 +980,42 @@ fn url_like_end(input: &[u8], start: usize) -> Option<usize> {
     (j > body).then_some(j)
 }
 
+fn percent_value_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut i = start;
+    if matches!(input.get(i), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    let int_start = i;
+    while input.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    let has_int = i > int_start;
+    let mut has_frac = false;
+    if input.get(i) == Some(&b'.') {
+        i += 1;
+        let frac_start = i;
+        while input.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        has_frac = i > frac_start;
+        if !has_frac {
+            return None;
+        }
+    }
+    if !has_int && !has_frac {
+        return None;
+    }
+    if input.get(i) != Some(&b'%') {
+        return None;
+    }
+    i += 1;
+    matches!(
+        input.get(i),
+        None | Some(b' ' | b'\t' | b',' | b';' | b'}' | b']' | b')' | b'\r' | b'\n')
+    )
+    .then_some(i)
+}
+
 fn path_char_len(input: &[u8], i: usize) -> Option<usize> {
     let &b = input.get(i)?;
     if b < 0x80 {
@@ -1747,6 +1784,14 @@ fn parse_json_value(
         if let Some(end) = path_value_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = percent_value_end(input, *i) {
+            out.push(b'"');
+            out.extend_from_slice(&input[*i..end]);
             out.push(b'"');
             repairs.unquoted_values += 1;
             *i = end;
@@ -3136,6 +3181,40 @@ mod tests {
             (7, 5, 0, 2)
         );
         assert_eq!(r2.fixes.unquoted_value, 0);
+    }
+
+    #[test]
+    fn unquoted_percentages_become_strings() {
+        let input = concat!(
+            "{\"cpu\": 50%, \"change\": -3.5%}\n",
+            "[12%, .5%, +2%]\n",
+            "{\"quoted\": \"50%\", \"n\": 10}\n",
+            "{rate: 25%}\n",
+            "{\"space\": 50 %, \"word\": 50%bad, \"plain\": 50}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cpu\": \"50%\", \"change\": \"-3.5%\"}\n",
+                "[\"12%\", \".5%\", \"+2%\"]\n",
+                "{\"quoted\": \"50%\", \"n\": 10}\n",
+                "{\"rate\": \"25%\"}\n",
+                "{\"space\": 50 %, \"word\": 50%bad, \"plain\": 50}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 1, 3, 1));
+        assert_eq!(r.fixes.unquoted_value, 6);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 6"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]

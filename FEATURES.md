@@ -1115,9 +1115,9 @@ keyboard shortcuts.
   between letters, dots, `@` and `+`, and
   unquoted dates and times, including a date and time split by a space and slash-separated
   dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
-  paths, with backslashes escaped) and IPv4, MAC or IPv6 network addresses) inside objects or
-  arrays, including runs of words separated by spaces or tabs in an object value written as
-  one quoted string with tabs escaped
+  paths, with backslashes escaped), percentages (`50%`, `-3.5%`) and IPv4, MAC or IPv6 network
+  addresses) inside objects or arrays, including runs of words separated by spaces or tabs in
+  an object value written as one quoted string with tabs escaped
   when the rest of the line is
   plain JSON,
   Python `True`/`False`/`None` and tuple literals (`()` and `(1, 2)` as arrays, `(1,)` as a
