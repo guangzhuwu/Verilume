@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Leading zeros in JSON number integer parts are dropped**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now strip leading zeros from integer parts, so `007` and `02134`
+  become `7` and `2134`, and `[00, -007, 00.5]` becomes `[0, -7, 0.5]`, while zeros in
+  strings, fractions and exponents stay untouched. The repair is counted under
+  `number_syntax`, and USAGE.md, FEATURES.md, the READMEs, the module doc and the embedded help
+  describe the rule. Red: the new unit test failed with leading-zero numbers left unchanged.
+  Reverse mutation: disabling the stripping loop failed the unit test; restored and green.
+  Green: full gates pass: lib 1277, bins 368, self-test 494 passed and 49 skipped.
 - **Full-width quotation marks in JSON Lines become string delimiters**: `verilume-cli
   jsonl-fix` and **Save fixed copy…** now treat `＂` and `＇` outside strings like the curly
   quotes, so `{＂name＂: ＂Alice＂, ＂n＂: 1}` and `{＇a＇: ＇b＇}` become valid JSON while

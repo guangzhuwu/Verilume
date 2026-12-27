@@ -12,7 +12,8 @@
 //! non-finite
 //! numbers (`NaN`, `+NaN`, `-NaN`, `Infinity`, `-Infinity`, `+Infinity`, lowercase `nan`,
 //! `inf`, `-inf`, `+inf`), loose numbers (`+1`,
-//! `.5`, `1.` and `1.e2`, normalized to plain JSON), radix integers (`0x1F`, `0b101` and `0o17`,
+//! `.5`, `1.` and `1.e2`, normalized to plain JSON), integer parts with leading zeros (`007`,
+//! written as `7`), radix integers (`0x1F`, `0b101` and `0o17`,
 //! written as decimal when they fit in 128 bits), digit separators (`1_000`, `0xFF_FF`, written
 //! without underscores), single-quoted, Python string prefixes (`b`, `u`, `f`, `r`, `rb`/`br`
 //! and `fr`/`rf` dropped; raw strings keep backslashes literal), backtick-quoted template
@@ -968,8 +969,10 @@ fn parse_json_number(
             return None;
         }
     }
+    let leading_zero = int_digits.len() > 1 && int_digits[0] == 0;
     let changed = input[start] == b'+'
         || int_digits.is_empty()
+        || leading_zero
         || (has_dot && frac_digits.is_empty())
         || int_underscored
         || frac_underscored
@@ -983,7 +986,11 @@ fn parse_json_number(
     if int_digits.is_empty() {
         out.push(b'0');
     } else {
-        for digit in int_digits {
+        let mut digits = &int_digits[..];
+        while digits.len() > 1 && digits[0] == 0 {
+            digits = &digits[1..];
+        }
+        for &digit in digits {
             out.push(b'0' + digit);
         }
     }
@@ -2449,21 +2456,21 @@ mod tests {
                 "1\n",
                 "0.5\n",
                 "1.0\n",
-                "{\"a\": +01}\n",
+                "{\"a\": 1}\n",
                 "{\"a\": 1.2.3}\n",
                 "{\"a\": 1e+2}\n",
             )
         );
-        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 7, 2));
-        assert_eq!(r.fixes.number_syntax, 12);
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 1, 8, 1));
+        assert_eq!(r.fixes.number_syntax, 13);
         assert!(
-            r.fixes.detail().contains("number syntax 12"),
+            r.fixes.detail().contains("number syntax 13"),
             "{}",
             r.fixes.detail()
         );
         let (again, r2) = run(&out);
         assert_eq!(again, out);
-        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 2));
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 1));
         assert_eq!(r2.fixes.number_syntax, 0);
     }
 
@@ -2550,6 +2557,36 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 5));
+        assert_eq!(r2.fixes.number_syntax, 0);
+    }
+
+    #[test]
+    fn leading_zeros_in_integer_parts_are_dropped() {
+        let input = concat!(
+            "{\"id\": 007, \"zip\": 02134}\n",
+            "[00, 0, -007, 00.5, 0.5, 1e007]\n",
+            "{\"s\": \"007\", \"v\": \"02134\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"id\": 7, \"zip\": 2134}\n",
+                "[0, 0, -7, 0.5, 0.5, 1e007]\n",
+                "{\"s\": \"007\", \"v\": \"02134\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 1, 2, 0));
+        assert_eq!(r.fixes.number_syntax, 5);
+        assert!(
+            r.fixes.detail().contains("number syntax 5"),
+            "{}",
+            r.fixes.detail()
+        );
+        assert!(r.problems.is_empty());
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
         assert_eq!(r2.fixes.number_syntax, 0);
     }
 
