@@ -16,7 +16,8 @@
 //! (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
 //! `[ -f a ] && echo yes`), shell `case` statements
 //! (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
-//! (`find . -exec rm {} \;`), semicolon chains into test commands
+//! (`find . -exec rm {} \;`), brace groups and function bodies
+//! (`function foo { echo hi; }`, `{ echo a; echo b; }`), semicolon chains into test commands
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
@@ -2856,6 +2857,10 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                     k = shell_brace_end(input, k + 1)?;
                     continue;
                 }
+                if b == b'(' && k > start && input.get(k + 1) == Some(&b')') {
+                    k += 2;
+                    continue;
+                }
                 if b == b'{' && input.get(k + 1) == Some(&b'}') {
                     k += 2;
                     continue;
@@ -3112,7 +3117,11 @@ fn shell_subshell_end(input: &[u8], start: usize) -> Option<usize> {
 fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
     let group = input.get(start) == Some(&b'(');
     let bracket_start = input.get(start) == Some(&b'[');
-    if !group && !bracket_start && !shell_word_start(input, start) {
+    let brace_start = input.get(start) == Some(&b'{')
+        && input
+            .get(start + 1)
+            .is_some_and(|&b| matches!(b, b' ' | b'\t'));
+    if !group && !brace_start && !bracket_start && !shell_word_start(input, start) {
         return None;
     }
     let first_end = if group {
@@ -3132,8 +3141,9 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
     let first_case = first == b"case";
     let mut case_depth = usize::from(first_case);
     let mut case_pattern = false;
+    let mut brace_depth = usize::from(brace_start);
     let mut command_position = false;
-    let mut marker = group || first_case || shell_token_is_marker(first);
+    let mut marker = group || brace_start || first_case || shell_token_is_marker(first);
     let mut test_group = first == b"[" || first == b"[[";
     let mut test_flag = false;
     let mut i = first_end;
@@ -3166,15 +3176,17 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
             while input.get(next).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
                 next += 1;
             }
-            let next_ok = next < input.len()
-                && !matches!(
-                    input[next],
-                    b',' | b';' | b'}' | b']' | b')' | b'\r' | b'\n' | b':'
-                )
-                && (shell_word_start(input, next)
-                    || matches!(input[next], b'"' | b'\'')
-                    || (input[next] == b'(' && shell_subshell_end(input, next).is_some())
-                    || (input[next] == b'[' && shell_command_end(input, next).is_some()))
+            let closes_group = input.get(next) == Some(&b'}') && brace_depth > 0;
+            let next_ok = (closes_group
+                || (next < input.len()
+                    && !matches!(
+                        input[next],
+                        b',' | b';' | b'}' | b']' | b')' | b'\r' | b'\n' | b':'
+                    )
+                    && (shell_word_start(input, next)
+                        || matches!(input[next], b'"' | b'\'')
+                        || (input[next] == b'(' && shell_subshell_end(input, next).is_some())
+                        || (input[next] == b'[' && shell_command_end(input, next).is_some()))))
                 && !shell_key_ahead(input, next);
             if !next_ok {
                 break;
@@ -3228,6 +3240,15 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
             joined = false;
             continue;
         }
+        if b == b'}' && brace_depth > 0 {
+            tokens += 1;
+            end = i + 1;
+            i += 1;
+            brace_depth -= 1;
+            command_position = false;
+            joined = false;
+            continue;
+        }
         if matches!(b, b',' | b'}' | b']' | b')' | b'\r' | b'\n' | b':') {
             break;
         }
@@ -3252,8 +3273,11 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
             shell_token_end(input, i)?
         };
         let token = &input[i..token_end];
-        if group_token || shell_token_is_marker(token) {
+        if group_token || shell_token_is_marker(token) || token == b"{" {
             marker = true;
+        }
+        if token == b"{" {
+            brace_depth += 1;
         }
         if token == b"case" && command_position {
             case_depth += 1;
@@ -3279,6 +3303,7 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         joined = false;
     }
     (marker
+        && brace_depth == 0
         && (!bracket_start || test_flag)
         && (tokens >= 2 || (tokens == 1 && shell_assignment_word(first))))
     .then_some(end)
@@ -4132,6 +4157,11 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 i += 1;
             }
             b'{' => {
+                if let Some(end) = shell_command_end(line, i) {
+                    out.extend_from_slice(&line[i..end]);
+                    i = end;
+                    continue;
+                }
                 out.push(b);
                 stack.push(b'{');
                 expect_key = true;
@@ -5667,6 +5697,40 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_brace_groups_and_functions_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": function foo { echo hi; }}\n",
+            "{\"cmd\": function foo { echo 'hi'; }}\n",
+            "{\"cmd\": foo() { echo hi; }}\n",
+            "{\"cmd\": { echo a; echo b; }}\n",
+            "{\"cmd\": { echo 'a'; echo 'b'; } | cat}\n",
+            "{\"cmd\": if true; then { echo yes; }; fi}\n",
+            "{\"cmd\": function foo { echo \"hi there\"; }}\n",
+            "{\"cmd\": time { echo a; }}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"function foo { echo hi; }\"}\n",
+                "{\"cmd\": \"function foo { echo 'hi'; }\"}\n",
+                "{\"cmd\": \"foo() { echo hi; }\"}\n",
+                "{\"cmd\": \"{ echo a; echo b; }\"}\n",
+                "{\"cmd\": \"{ echo 'a'; echo 'b'; } | cat\"}\n",
+                "{\"cmd\": \"if true; then { echo yes; }; fi\"}\n",
+                "{\"cmd\": \"function foo { echo \\\"hi there\\\"; }\"}\n",
+                "{\"cmd\": \"time { echo a; }\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

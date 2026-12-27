@@ -10,6 +10,21 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell brace groups and function bodies stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote shell
+  brace groups and function definitions as one string
+  (`function foo { echo hi; }`, `foo() { echo hi; }`,
+  `{ echo a; echo b; } | cat`, `if true; then { echo yes; }; fi`,
+  `time { echo a; }`) while keeping inner semicolons, single quotes and
+  quoted arguments. The command scanner tracks brace depth, accepts
+  `name()` tokens and requires balanced braces; the raw pass copies a
+  recognized shell brace span untouched so its semicolons are not turned
+  into JSON separators. USAGE.md, FEATURES.md, module doc, embedded help
+  and the format spec fixture describe the rule. Red: the new unit test
+  failed because those lines stayed unquoted or were mangled. Reverse
+  mutation: removing the raw brace skip failed the test; restored and
+  green. Green: full gates pass: lib 1336, bins 368, self-test 494 passed
+  and 49 skipped, cargo test --test format_spec 14 passed.
 - **Shell brace placeholders stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote shell
   commands that use `{}` placeholders (`find . -name '*.log' -exec rm {} \;`,
