@@ -10,6 +10,14 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Ruby `nil` in JSON Lines becomes null**: `verilume-cli jsonl-fix` and **Save fixed copy…**
+  now write bare `nil` values as JSON `null` inside objects and arrays, while `nilly` and
+  `a-nil` are still treated as words and quoted, and `"nil"` strings stay untouched. The repair
+  has a new `ruby_literal` / `ruby literal N` count, and USAGE.md, FEATURES.md, the READMEs,
+  FORMATS.md, the module doc and the embedded help describe the rule. Red: the new unit test
+  failed because `nil` was quoted as a string instead of becoming null. Reverse mutation:
+  disabling the `nil` arm failed the unit test; restored and green. Green: full gates pass:
+  lib 1283, bins 368, self-test 494 passed and 49 skipped.
 - **Unquoted URLs in JSON Lines become strings**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now quote bare `scheme://` values inside objects and arrays before
   comment stripping, so `{"url": http://example.com/a?b=1#frag}` and

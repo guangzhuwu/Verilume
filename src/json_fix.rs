@@ -10,7 +10,7 @@
 //! objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
 //! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
-//! SQL's uppercase `TRUE` / `FALSE` / `NULL`,
+//! SQL's uppercase `TRUE` / `FALSE` / `NULL`, Ruby's `nil` (written as `null`),
 //! non-finite
 //! numbers (`NaN`, `+NaN`, `-NaN`, `Infinity`, `-Infinity`, `+Infinity`, lowercase `nan`,
 //! `inf`, `-inf`, `+inf`), loose numbers (`+1`,
@@ -65,6 +65,7 @@ pub struct FixCounts {
     pub python_literal: u64,
     pub js_literal: u64,
     pub sql_literal: u64,
+    pub ruby_literal: u64,
     pub non_finite: u64,
     pub number_syntax: u64,
     pub single_quote: u64,
@@ -95,6 +96,7 @@ impl FixCounts {
             + self.python_literal
             + self.js_literal
             + self.sql_literal
+            + self.ruby_literal
             + self.non_finite
             + self.number_syntax
             + self.single_quote
@@ -126,6 +128,7 @@ impl FixCounts {
             ("python literal", self.python_literal),
             ("JS literal", self.js_literal),
             ("SQL literal", self.sql_literal),
+            ("ruby literal", self.ruby_literal),
             ("non-finite", self.non_finite),
             ("number syntax", self.number_syntax),
             ("single-quoted string", self.single_quote),
@@ -163,6 +166,7 @@ impl FixCounts {
         self.python_literal += from.python_literal;
         self.js_literal += from.js_literal;
         self.sql_literal += from.sql_literal;
+        self.ruby_literal += from.ruby_literal;
         self.non_finite += from.non_finite;
         self.number_syntax += from.number_syntax;
         self.single_quote += from.single_quote;
@@ -1873,6 +1877,14 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 counts.python_literal += 1;
                 i += 4;
             }
+            b'n' if line[i..].starts_with(b"nil")
+                && (i == 0 || !is_bare_word_char(line[i - 1]))
+                && line.get(i + 3).is_none_or(|b| !is_bare_word_char(*b)) =>
+            {
+                out.extend_from_slice(b"null");
+                counts.ruby_literal += 1;
+                i += 3;
+            }
             b'u' if line[i..].starts_with(b"undefined")
                 && boundary_before(line, i)
                 && boundary_after(line, i + 9) =>
@@ -2141,6 +2153,7 @@ mod tests {
                 python_literal: 3,
                 js_literal: 0,
                 sql_literal: 0,
+                ruby_literal: 0,
                 non_finite: 3,
                 number_syntax: 0,
                 single_quote: 0,
@@ -3206,6 +3219,7 @@ mod tests {
                 python_literal: 2,
                 js_literal: 1,
                 sql_literal: 0,
+                ruby_literal: 0,
                 non_finite: 0,
                 number_syntax: 0,
                 single_quote: 9,
@@ -3840,6 +3854,44 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (4, 4, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn ruby_nil_becomes_null() {
+        let input = concat!(
+            "{\"a\": nil, \"b\": nil}\n",
+            "[nil, {\"c\": nil}]\n",
+            "{\"s\": \"nil\", \"n\": nilly, \"w\": a-nil}\n",
+            "{\"nil\": 1}\n",
+            "{\"a\": nil,}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": null, \"b\": null}\n",
+                "[null, {\"c\": null}]\n",
+                "{\"s\": \"nil\", \"n\": \"nilly\", \"w\": \"a-nil\"}\n",
+                "{\"nil\": 1}\n",
+                "{\"a\": null}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 1, 4, 0));
+        assert_eq!(r.fixes.ruby_literal, 5);
+        assert_eq!(r.fixes.unquoted_value, 2);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert!(
+            r.fixes.detail().contains("ruby literal 5"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (5, 5, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

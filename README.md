@@ -279,7 +279,8 @@ data, investigate logs, and give agents a bounded view. Markdown review and safe
   commas, semicolons, loose numbers, leading zeros in numbers, radix integers, digit separators,
   Python
   tuple literals, Python string prefixes, backtick template strings, uppercase SQL
-  `TRUE`/`FALSE`/`NULL`, full-width punctuation, quotes, digits and number signs, horizontal
+  `TRUE`/`FALSE`/`NULL`, Ruby `nil`, full-width punctuation, quotes, digits and number signs,
+  horizontal
   Unicode spaces, and bare
   word values (including non-ASCII identifiers, unquoted emails, dates, UUIDs, URLs and network
   addresses), and `--unwrap`
