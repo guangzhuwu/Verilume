@@ -1685,6 +1685,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &units, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
+    let statuses = put(
+        d.path(),
+        "statuses.jsonl",
+        "{\"status\": 200 OK}\n{\"code\": 404 Not Found}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &statuses, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 2, "{out}");
     let datetime = put(
         d.path(),
         "datetime.jsonl",

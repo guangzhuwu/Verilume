@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **HTTP status phrases are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted HTTP status phrases
+  such as `200 OK`, `404 Not Found` and `500 Internal Server Error` inside objects and
+  arrays, for three-digit codes from 100 to 599 followed by a reason phrase. A code outside
+  that range (`99 Bad`, `600 Weird`), a glued phrase (`200OK`) and trailing punctuation
+  (`200 OK!`) stay reported, and quoted phrases are untouched. Each phrase is counted once
+  under `unquoted_value`, and USAGE.md, FEATURES.md, the module doc, the embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed because status phrases
+  stayed unrepaired. Reverse mutation: stopping the phrase after one word failed the unit
+  test; restored and green. Green: full gates pass: lib 1304, bins 368, self-test 494 passed
+  and 49 skipped, cargo test --test format_spec 14 passed.
 - **Log durations and byte sizes are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted duration values
   (`12ms`, `1.5s`, `350µs`, `250ns`, `2h`, also signed) and byte sizes (`10KB`, `1.5MB`,

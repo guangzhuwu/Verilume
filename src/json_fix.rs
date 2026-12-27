@@ -15,8 +15,9 @@
 //! paths, with backslashes escaped), percentages such as `50%` and `-3.5%`, `host:port`
 //! endpoints such as `localhost:8080` and `api.example.com:443`, scheme-less endpoints
 //! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, durations
-//! (`12ms`, `1.5s`, `350µs`) and byte sizes (`10KB`, `1.5MB`, `2GiB`), and IPv4,
-//! MAC or IPv6 network addresses) inside
+//! (`12ms`, `1.5s`, `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`) and HTTP status
+//! phrases such as `200 OK` and `404 Not Found`, and IPv4, MAC or IPv6 network addresses)
+//! inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
@@ -1110,6 +1111,45 @@ fn unit_value_end(input: &[u8], start: usize) -> Option<usize> {
     value_boundary_after(input, unit_end).then_some(unit_end)
 }
 
+fn http_status_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut i = start;
+    let mut code = 0u16;
+    for _ in 0..3 {
+        let &b = input.get(i)?;
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        code = code * 10 + u16::from(b - b'0');
+        i += 1;
+    }
+    if !(100..=599).contains(&code) {
+        return None;
+    }
+    let space_start = i;
+    while input.get(i).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+        i += 1;
+    }
+    if i == space_start || !input.get(i).is_some_and(u8::is_ascii_alphabetic) {
+        return None;
+    }
+    let mut end = bare_word_end(input, i);
+    loop {
+        let mut k = end;
+        while input.get(k).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+            k += 1;
+        }
+        if k == end || !input.get(k).is_some_and(u8::is_ascii_alphabetic) {
+            break;
+        }
+        let token_end = bare_word_end(input, k);
+        if token_end == k {
+            break;
+        }
+        end = token_end;
+    }
+    value_boundary_after(input, end).then_some(end)
+}
+
 fn path_char_len(input: &[u8], i: usize) -> Option<usize> {
     let &b = input.get(i)?;
     if b < 0x80 {
@@ -1937,6 +1977,14 @@ fn parse_json_value(
             return Some(TokenKind::Other);
         }
         if let Some(end) = unit_value_end(input, *i) {
+            out.push(b'"');
+            out.extend_from_slice(&input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = http_status_end(input, *i) {
             out.push(b'"');
             out.extend_from_slice(&input[*i..end]);
             out.push(b'"');
@@ -3446,6 +3494,42 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unquoted_http_status_phrases_become_strings() {
+        let input = concat!(
+            "{\"status\": 200 OK, \"code\": 404 Not Found}\n",
+            "{\"code\": 500 Internal Server Error, \"created\": 201 Created}\n",
+            "[204 No Content, 301 Moved Permanently]\n",
+            "{status: 200 OK}\n",
+            "{\"quoted\": \"200 OK\", \"n\": 1}\n",
+            "{\"low\": 99 Bad, \"high\": 600 Weird, \"tight\": 200OK, \"punct\": 200 OK!}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"status\": \"200 OK\", \"code\": \"404 Not Found\"}\n",
+                "{\"code\": \"500 Internal Server Error\", \"created\": \"201 Created\"}\n",
+                "[\"204 No Content\", \"301 Moved Permanently\"]\n",
+                "{\"status\": \"200 OK\"}\n",
+                "{\"quoted\": \"200 OK\", \"n\": 1}\n",
+                "{\"low\": 99 Bad, \"high\": 600 Weird, \"tight\": 200OK, \"punct\": 200 OK!}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 4, 1));
+        assert_eq!(r.fixes.unquoted_value, 7);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 7"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 1));
         assert_eq!(r2.fixes.total(), 0);
     }
 

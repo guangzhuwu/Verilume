@@ -485,9 +485,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         (absolute, relative, home ~/ and Windows drive paths, with backslashes escaped),
         percentages (50%, -3.5%), host:port endpoints such as localhost:8080 and
         api.example.com:443, scheme-less endpoints with a path such as
-        api.example.com/v1/users and localhost:8080/health, durations (12ms, 1.5s, 350µs)
-        and byte sizes (10KB, 1.5MB, 2GiB, 512B), and IPv4, MAC or IPv6 network addresses)
-        inside objects
+        api.example.com/v1/users and localhost:8080/health, durations (12ms, 1.5s, 350µs),
+        byte sizes (10KB, 1.5MB, 2GiB, 512B) and HTTP status phrases such as 200 OK and
+        404 Not Found, and IPv4, MAC or IPv6 network addresses) inside objects
         and arrays, including runs of words separated by spaces or tabs in an object value
         written as one quoted string with tabs escaped, when the rest of the line is
         plain JSON, Python's True, False and None, Python tuple literals (() and
