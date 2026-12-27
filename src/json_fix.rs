@@ -6,7 +6,7 @@
 //! members or array elements, missing colons after object keys and `=` or `=>` written as `:`
 //! between a key and its value, bare word values
 //! (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and
-//! unquoted dates, times, UUIDs and IPv4, MAC or IPv6 network addresses) inside
+//! unquoted dates, times, UUIDs, URLs and IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
 //! written as arrays, `(1,)` as a one-element array, `(1)` unwrapped), JavaScript's `undefined`,
@@ -735,6 +735,34 @@ fn colon_address_end(input: &[u8], start: usize) -> Option<usize> {
     }
     let compressed = input[start..end].windows(2).any(|w| w == b"::");
     (hex > 0 && (compressed || colons >= 5)).then_some(end)
+}
+
+fn url_like_end(input: &[u8], start: usize) -> Option<usize> {
+    if !boundary_before(input, start) || !input.get(start).is_some_and(u8::is_ascii_alphabetic) {
+        return None;
+    }
+    let mut j = start + 1;
+    while input
+        .get(j)
+        .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+    {
+        j += 1;
+    }
+    if !input.get(j..).is_some_and(|rest| rest.starts_with(b"://")) {
+        return None;
+    }
+    j += 3;
+    let body = j;
+    while let Some(&c) = input.get(j) {
+        if c.is_ascii_graphic()
+            && !matches!(c, b'"' | b'\\' | b',' | b';' | b'}' | b']' | b'{' | b'[')
+        {
+            j += 1;
+        } else {
+            break;
+        }
+    }
+    (j > body).then_some(j)
 }
 
 fn unicode_space_len(input: &[u8], i: usize) -> Option<usize> {
@@ -1647,6 +1675,17 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             i += len;
             continue;
         }
+        if b.is_ascii_alphabetic() {
+            if let Some(end) = url_like_end(line, i) {
+                out.push(b'"');
+                out.extend_from_slice(&line[i..end]);
+                out.push(b'"');
+                counts.unquoted_value += 1;
+                expect_key = false;
+                i = end;
+                continue;
+            }
+        }
         match b {
             b'"' => {
                 out.push(b);
@@ -2339,6 +2378,40 @@ mod tests {
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (7, 5, 0, 2)
         );
+        assert_eq!(r2.fixes.unquoted_value, 0);
+    }
+
+    #[test]
+    fn unquoted_urls_become_strings_without_losing_their_body() {
+        let input = concat!(
+            "{\"url\": http://example.com/a?b=1#frag}\n",
+            "{\"s\": \"https://example.com/x\"}\n",
+            "{url: https://example.com/a, \"n\": 1}\n",
+            "[ftp://files.example.com/pub/file.txt]\n",
+            "{\"bad\": http://}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"url\": \"http://example.com/a?b=1#frag\"}\n",
+                "{\"s\": \"https://example.com/x\"}\n",
+                "{\"url\": \"https://example.com/a\", \"n\": 1}\n",
+                "[\"ftp://files.example.com/pub/file.txt\"]\n",
+                "{\"bad\": http://}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 1, 3, 1));
+        assert_eq!(r.fixes.unquoted_value, 3);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 3"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 1));
         assert_eq!(r2.fixes.unquoted_value, 0);
     }
 

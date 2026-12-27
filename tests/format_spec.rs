@@ -1623,6 +1623,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &addresses, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 3, "{out}");
+    let urls = put(
+        d.path(),
+        "urls.jsonl",
+        "{\"url\": https://example.com/a?b=1#f}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &urls, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 1, "{out}");
     let bare_keys = put(d.path(), "bare_keys.jsonl", "{a 1, b 2}\n");
     let (code, out, err) = run(&["jsonl-fix", &bare_keys, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

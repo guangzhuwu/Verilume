@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted URLs in JSON Lines become strings**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now quote bare `scheme://` values inside objects and arrays before
+  comment stripping, so `{"url": http://example.com/a?b=1#frag}` and
+  `[ftp://files.example.com/pub/file.txt]` become valid JSON while `#` and `//` inside quoted
+  strings stay untouched and `http://` without a body stays reported. The repair is counted
+  under `unquoted_value`, and USAGE.md, FEATURES.md, the READMEs, the module doc and the
+  embedded help describe the rule. Red: the new unit test failed with URL values left bare.
+  Reverse mutation: breaking the `://` scheme check failed the unit test; restored and green.
+  Green: full gates pass: lib 1282, bins 368, self-test 494 passed and 49 skipped.
 - **Unquoted network addresses in JSON Lines become strings**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now quote bare IPv4 addresses, colon-separated MAC addresses and IPv6
   addresses inside objects and arrays, so `192.168.1.1`, `aa:bb:cc:dd:ee:ff` and `fe80::1`
