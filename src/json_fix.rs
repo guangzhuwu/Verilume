@@ -18,7 +18,8 @@
 //! (`12ms`, `1.5s`, `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`) and HTTP status
 //! phrases such as `200 OK` and `404 Not Found`, bracketed IPv6 endpoints such as
 //! `[::1]:8080` (also with a path), query-like values containing `=` such as `a=b&c=d` and
-//! `page=2`, words ending in `!` or `?` (`done!`, `retry?`), and
+//! `page=2`, colon messages such as `ERROR: failed` and `note: check logs` (when a colon is
+//! followed by a space and a word), words ending in `!` or `?` (`done!`, `retry?`), and
 //! IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
@@ -1257,6 +1258,51 @@ fn equals_value_end(input: &[u8], start: usize) -> Option<usize> {
     (seen_equals && value_boundary_after(input, end)).then_some(end)
 }
 
+fn colon_message_end(input: &[u8], start: usize) -> Option<usize> {
+    let first = input.get(start).copied()?;
+    if !(is_ident_start(first) || first == b'@' || is_unicode_word_start(input, start)) {
+        return None;
+    }
+    let word_end = bare_word_end(input, start);
+    if input.get(word_end) != Some(&b':') {
+        return None;
+    }
+    let word = &input[start..word_end];
+    if word == b"true" || word == b"false" || word == b"null" {
+        return None;
+    }
+    let colon = word_end + 1;
+    if !matches!(input.get(colon), Some(b' ' | b'\t')) {
+        return None;
+    }
+    let mut end = colon;
+    let mut k = colon;
+    loop {
+        let before = k;
+        while input.get(k).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+            k += 1;
+        }
+        if k == before || path_char_len(input, k).is_none() {
+            break;
+        }
+        let mut token_end = k;
+        while let Some(len) = path_char_len(input, token_end) {
+            token_end += len;
+        }
+        let punctuation = terminal_punctuation_len(input, token_end);
+        if punctuation > 0 {
+            end = token_end + punctuation;
+            break;
+        }
+        end = token_end;
+        if !matches!(input.get(token_end), Some(b' ' | b'\t')) {
+            break;
+        }
+        k = token_end;
+    }
+    (end > colon && value_boundary_after(input, end)).then_some(end)
+}
+
 fn bracketed_ipv6_end(input: &[u8], start: usize) -> Option<usize> {
     if input.get(start) != Some(&b'[') {
         return None;
@@ -2056,6 +2102,14 @@ fn parse_json_value(
             return Some(TokenKind::Other);
         }
         if let Some(end) = equals_value_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = colon_message_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
@@ -3725,6 +3779,62 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (9, 0, 2));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unquoted_colon_messages_become_strings() {
+        let input = concat!(
+            "{\"msg\": ERROR: failed}\n",
+            "{\"msg\": WARN: retry later}\n",
+            "{\"msg\": ERROR:, \"n\": 1}\n",
+            "{\"text\": note: check logs}\n",
+            "{\"empty\": INFO:}\n",
+            "{\"zh\": 错误: 连接失败}\n",
+            "{\"quoted\": \"ERROR: failed\", \"n\": 1}\n",
+            "{msg: ERROR: failed}\n",
+            "{\"pair\": aa:bb}\n",
+            "{\"tight\": ERROR:failed}\n",
+            "{\"spaced\": key : value}\n",
+            "{\"colon\": : foo}\n",
+            "[ERROR: failed, WARN: retry later]\n",
+            "{\"punct\": ERROR: failed!}\n",
+            "{\"q\": ERROR: is it ready?}\n",
+            "{\"tab\": ERROR:\tfailed}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"msg\": \"ERROR: failed\"}\n",
+                "{\"msg\": \"WARN: retry later\"}\n",
+                "{\"msg\": ERROR:, \"n\": 1}\n",
+                "{\"text\": \"note: check logs\"}\n",
+                "{\"empty\": INFO:}\n",
+                "{\"zh\": \"错误: 连接失败\"}\n",
+                "{\"quoted\": \"ERROR: failed\", \"n\": 1}\n",
+                "{\"msg\": \"ERROR: failed\"}\n",
+                "{\"pair\": aa:bb}\n",
+                "{\"tight\": ERROR:failed}\n",
+                "{\"spaced\": key : value}\n",
+                "{\"colon\": : foo}\n",
+                "[\"ERROR: failed\", \"WARN: retry later\"]\n",
+                "{\"punct\": \"ERROR: failed!\"}\n",
+                "{\"q\": \"ERROR: is it ready?\"}\n",
+                "{\"tab\": \"ERROR:\\tfailed\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (16, 1, 9, 6));
+        assert_eq!(r.fixes.unquoted_value, 10);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 10"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 6));
         assert_eq!(r2.fixes.total(), 0);
     }
 

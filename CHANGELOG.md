@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Colon messages are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted colon messages inside
+  objects and arrays, such as `ERROR: failed`, `WARN: retry later` and label-like text
+  `note: check logs`, when a colon directly follows the first word, a space or tab follows
+  it, and at least one word comes after, including `!` and `?` endings. Tight pairs
+  (`aa:bb`, `ERROR:failed`), spaced colons (`key : value`) and a colon with no message
+  (`INFO:}`) stay reported, while URL and Ruby symbol rules are unchanged. Each message is
+  counted once under `unquoted_value`, and USAGE.md, FEATURES.md, the module doc, the
+  embedded help and the format spec fixture describe the rule. Red: the new unit test failed
+  because colon messages stayed unrepaired. Reverse mutation: returning no colon message
+  failed the unit test; restored and green. Green: full gates pass: lib 1308, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Query-like values with `=` are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted values containing `=`
   inside objects and arrays, such as query strings (`a=b&c=d`, `user_id=42&active=true`),
