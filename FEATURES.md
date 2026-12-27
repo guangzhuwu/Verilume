@@ -1116,8 +1116,9 @@ keyboard shortcuts.
   arguments (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
   `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
   (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
-  `[ -f a ] && echo yes`), semicolon chains into test commands (`echo a; [ -f b ]`),
-  chained literal commands (`true && echo ok`), pipes, redirects,
+  `[ -f a ] && echo yes`), shell `case` statements
+  (`case "$x" in a) echo a;; b) echo b;; esac`), semicolon chains into test commands
+  (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`), pipes, redirects,
   `;` / `&&` / `||` command chains, `--` separators,
   parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
   and `|`), command substitutions (`$(date)`), backtick command substitutions

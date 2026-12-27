@@ -14,7 +14,8 @@
 //! (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
 //! `cat file?.txt`, `ls [ab]*.log`), shell conditionals and test brackets
 //! (`if [ -f a ]; then echo yes; fi`, `while [ -f a ]; do rm a; done`,
-//! `[ -f a ] && echo yes`), semicolon chains into test commands
+//! `[ -f a ] && echo yes`), shell `case` statements
+//! (`case "$x" in a) echo a;; b) echo b;; esac`), semicolon chains into test commands
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
@@ -3123,7 +3124,11 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
     }
     let mut end = first_end;
     let mut tokens = if group { 2usize } else { 1usize };
-    let mut marker = group || shell_token_is_marker(first);
+    let first_case = first == b"case";
+    let mut case_depth = usize::from(first_case);
+    let mut case_pattern = false;
+    let mut command_position = false;
+    let mut marker = group || first_case || shell_token_is_marker(first);
     let mut test_group = first == b"[" || first == b"[[";
     let mut test_flag = false;
     let mut i = first_end;
@@ -3136,6 +3141,20 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         let Some(&b) = input.get(i) else {
             break;
         };
+        if b == b';' && case_depth > 0 && matches!(input.get(i + 1), Some(b';' | b'&')) {
+            let skip = if input.get(i + 1) == Some(&b';') && input.get(i + 2) == Some(&b'&') {
+                i + 3
+            } else {
+                i + 2
+            };
+            tokens += 1;
+            end = skip;
+            i = skip;
+            case_pattern = true;
+            command_position = false;
+            joined = false;
+            continue;
+        }
         if b == b';' {
             let after = i + 1;
             let mut next = after;
@@ -3158,6 +3177,8 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
             marker = true;
             end = after;
             i = after;
+            case_pattern = false;
+            command_position = true;
             joined = true;
             continue;
         }
@@ -3193,6 +3214,15 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
                 continue;
             }
         }
+        if b == b')' && case_depth > 0 {
+            tokens += 1;
+            end = i + 1;
+            i += 1;
+            case_pattern = false;
+            command_position = true;
+            joined = false;
+            continue;
+        }
         if matches!(b, b',' | b'}' | b']' | b')' | b'\r' | b'\n' | b':') {
             break;
         }
@@ -3201,6 +3231,14 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         }
         if shell_key_ahead(input, i) {
             break;
+        }
+        if b == b'(' && case_depth > 0 && case_pattern {
+            tokens += 1;
+            end = i + 1;
+            i += 1;
+            case_pattern = false;
+            joined = true;
+            continue;
         }
         let group_token = input.get(i) == Some(&b'(');
         let token_end = if group_token {
@@ -3212,6 +3250,15 @@ fn shell_command_end(input: &[u8], start: usize) -> Option<usize> {
         if group_token || shell_token_is_marker(token) {
             marker = true;
         }
+        if token == b"case" && command_position {
+            case_depth += 1;
+            marker = true;
+        }
+        if token == b"esac" && case_depth > 0 {
+            case_depth -= 1;
+        }
+        case_pattern = token == b"in" && case_depth > 0;
+        command_position = matches!(token, b";" | b"&&" | b"||" | b"|" | b"&");
         if token == b"[" || token == b"[[" {
             test_group = true;
         } else if test_group
@@ -5541,6 +5588,50 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_case_statements_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": case \"$x\" in a) echo a;; b) echo b;; esac}\n",
+            "{\"cmd\": case $x in a) echo a;; esac}\n",
+            "{\"cmd\": case \"$1\" in start) run;; stop) halt;; *) echo usage;; esac}\n",
+            "{\"cmd\": case $file in *.log) echo 'log';; *.txt) echo \"text\";; esac}\n",
+            "{\"cmd\": case $x in a|b) echo yes;; c) echo no;; esac}\n",
+            "{\"cmd\": case $x in (a|b) echo yes;; esac}\n",
+            "{\"cmd\": case $x in a) case $y in b) echo b;; esac;; esac}\n",
+            "{\"cmd\": case $x in *) echo `date`;; esac}\n",
+            "{\"cmd\": echo start && case $x in a) echo a;; esac}\n",
+            "{\"cmd\": echo start; case $x in a) echo a;; esac}\n",
+            "{\"cmd\": case $x in a) echo a; echo b;; esac}\n",
+            "{\"cmd\": case $x in a) echo a;; esac | cat}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"case \\\"$x\\\" in a) echo a;; b) echo b;; esac\"}\n",
+                "{\"cmd\": \"case $x in a) echo a;; esac\"}\n",
+                "{\"cmd\": \"case \\\"$1\\\" in start) run;; stop) halt;; ",
+                "*) echo usage;; esac\"}\n",
+                "{\"cmd\": \"case $file in *.log) echo 'log';; ",
+                "*.txt) echo \\\"text\\\";; esac\"}\n",
+                "{\"cmd\": \"case $x in a|b) echo yes;; c) echo no;; esac\"}\n",
+                "{\"cmd\": \"case $x in (a|b) echo yes;; esac\"}\n",
+                "{\"cmd\": \"case $x in a) case $y in b) echo b;; esac;; esac\"}\n",
+                "{\"cmd\": \"case $x in *) echo `date`;; esac\"}\n",
+                "{\"cmd\": \"echo start && case $x in a) echo a;; esac\"}\n",
+                "{\"cmd\": \"echo start; case $x in a) echo a;; esac\"}\n",
+                "{\"cmd\": \"case $x in a) echo a; echo b;; esac\"}\n",
+                "{\"cmd\": \"case $x in a) echo a;; esac | cat\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (12, 0, 12, 0));
+        assert_eq!(r.fixes.unquoted_value, 12);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (12, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

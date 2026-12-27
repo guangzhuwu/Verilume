@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell `case` statements stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote a
+  `case` statement as one string (`case "$x" in a) echo a;; b) echo b;; esac`,
+  `case $x in a|b) echo yes;; esac`, nested and chained case
+  statements), preserving raw single quotes and backticks inside it.
+  The command scanner tracks case depth, pattern openers and closers,
+  `;;` terminators and `esac`. USAGE.md, FEATURES.md, module doc,
+  embedded help and the format spec fixture describe the rule. Red:
+  the new unit test failed because those lines stayed unrepaired.
+  Reverse mutation: disabling `)` pattern handling failed the test;
+  restored and green. Green: full gates pass: lib 1334, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec
+  14 passed.
 - **Backslash-escaped shell tokens stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted
   shell commands whose arguments contain escaped characters
