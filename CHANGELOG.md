@@ -10,6 +10,20 @@ Current release notes and downloads live in
 
 ### Added
 
+- **C-style shell for loops stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep C-style
+  shell for loops (`for ((i=0; i<10; i++)); do echo $i; done`,
+  `for ((i=0; i<10; i++)) do echo $i; done`) as one string instead of
+  splitting the header at its semicolons into extra keys. The shell
+  command scanner treats arithmetic groups (`((...))`) as single tokens,
+  allows semicolons inside them, and steps back over the full arithmetic
+  group when finding the command start after `))`. USAGE.md, FEATURES.md,
+  module doc, embedded help and the format spec fixture describe the rule.
+  Red: the new unit test failed because the first and third lines split at
+  the header semicolons. Reverse mutation: removing the backward jump over
+  arithmetic groups failed the test; restored and green. Green: full gates
+  pass: lib 1346, bins 368, self-test 494 passed and 49 skipped, cargo test
+  --test format_spec 14 passed.
 - **Negated shell commands stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote commands
   that start with `!` (`! grep -q foo file`, `! test -f a`,

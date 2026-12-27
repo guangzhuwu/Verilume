@@ -29,7 +29,8 @@
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
-//! and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), command
+//! and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), C-style
+//! for loops (`for ((i=0; i<10; i++)); do echo $i; done`), command
 //! substitutions (`$(date)`), backtick command substitutions
 //! (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
 //! `FOO='a b'`), quoted shell assignment chains (`FOO="a b"; echo "$FOO"`,
@@ -3133,6 +3134,28 @@ fn shell_key_colon(line: &[u8], j: usize) -> bool {
     true
 }
 
+fn shell_paren_open_before(line: &[u8], end: usize) -> Option<usize> {
+    if line.get(end.checked_sub(1)?) != Some(&b')') {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut k = end;
+    while k > 0 {
+        k -= 1;
+        match line[k] {
+            b')' => depth += 1,
+            b'(' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(k);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn shell_value_start_before(line: &[u8], i: usize) -> Option<usize> {
     let mut k = i;
     loop {
@@ -3143,6 +3166,14 @@ fn shell_value_start_before(line: &[u8], i: usize) -> Option<usize> {
             return None;
         }
         let prev = line[k - 1];
+        if prev == b')' {
+            if let Some(open) = shell_paren_open_before(line, k) {
+                if shell_arithmetic_end(line, open) == Some(k) {
+                    k = open;
+                    continue;
+                }
+            }
+        }
         if matches!(prev, b'"' | b'\'') {
             k = shell_quote_open_before(line, k)?;
             continue;
@@ -3217,7 +3248,8 @@ fn shell_arithmetic_end(input: &[u8], start: usize) -> Option<usize> {
             | b']'
             | b'('
             | b')'
-            | b'.' => {}
+            | b'.'
+            | b';' => {}
             b'+' | b'-' | b'*' | b'/' | b'%' | b'=' | b'<' | b'>' | b'!' | b'&' | b'|' | b'^'
             | b'~' | b'?' | b':' => operator = true,
             _ => return None,
@@ -3413,9 +3445,12 @@ fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Opti
             continue;
         }
         let empty_parens = input.get(i) == Some(&b'(') && input.get(i + 1) == Some(&b')');
+        let arithmetic_end = shell_arithmetic_end(input, i);
         let group_token = input.get(i) == Some(&b'(') && !empty_parens;
         let token_end = if empty_parens {
             i + 2
+        } else if let Some(end) = arithmetic_end {
+            end
         } else if group_token {
             shell_subshell_end(input, i)?
         } else {
@@ -5723,6 +5758,31 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_c_style_for_loops_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": for ((i=0; i<10; i++)); do echo $i; done}\n",
+            "{\"cmd\": for ((i=0; i<10; i++)) do echo $i; done}\n",
+            "{\"cmd\": for ((n=0; n<3; n++)); do ((total += n)); done}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"for ((i=0; i<10; i++)); do echo $i; done\"}\n",
+                "{\"cmd\": \"for ((i=0; i<10; i++)) do echo $i; done\"}\n",
+                "{\"cmd\": \"for ((n=0; n<3; n++)); do ((total += n)); done\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (3, 0, 3, 0));
+        assert_eq!(r.fixes.unquoted_value, 3);
+        assert_eq!(r.fixes.semicolon_separator, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

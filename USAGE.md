@@ -200,7 +200,8 @@ semicolon chains into test commands
 (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`), pipes, redirects,
 `;` / `&&` / `||` command chains, `--` separators,
 parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
-and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), command
+and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), C-style
+for loops (`for ((i=0; i<10; i++)); do echo $i; done`), command
 substitutions (`$(date)`), backtick command substitutions
 (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
 `FOO='a b'`), quoted shell assignment chains (`FOO="a b"; echo "$FOO"`,
