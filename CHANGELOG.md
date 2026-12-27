@@ -10,6 +10,24 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Option and assignment colons keep later quotes single**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep later
+  single-quoted shell arguments single-quoted when an earlier option or
+  assignment contains a colon (`awk -F: -v OFS=, '{print $1}' file`,
+  `awk -F, -v OFS=: '{print $1}' file`, `cut -d: -f1 -f2 'a b'`)
+  instead of rewriting their quotes as double quotes or splitting the
+  line into false fields. Shell colon classification now treats an
+  option word or assignment word as part of the command regardless of
+  what follows its colon, and a bare key candidate containing `=` is
+  no longer read as a JSON key. USAGE.md, FEATURES.md, module doc,
+  embedded help and the format spec fixture describe the rule. Red: the
+  new unit test failed because all four lines rewrote the quotes or
+  split fields. Reverse mutation: disabling the option and assignment
+  colon rule failed the test; restoring it and disabling the `=` key
+  guard also failed it; both restored and green. Green: full gates pass:
+  lib 1362, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
+
 - **Spaced colon options keep quoted arguments whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep quoted
   arguments after an option's colon and a space (`cmd --opt: 'a b'`,

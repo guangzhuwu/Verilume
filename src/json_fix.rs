@@ -12,7 +12,9 @@
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 //! (single-quoted shell tokens kept single-quoted, including options after a colon such as
-//! `git log --pretty=format:'%h %s'` or with a space `cmd --opt: 'a b'`,
+//! `git log --pretty=format:'%h %s'` or with a space `cmd --opt: 'a b'`, and options or
+//! assignments whose own colon precedes another token such as `awk -F: -v x=1 '{print $1}'`
+//! or `awk -F, -v OFS=: '{print $1}'`,
 //! letter-prefixed options such as
 //! `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, escaped apostrophes
 //! such as `echo 'it'\''s'`, ANSI-C quoted words such as `echo $'it\'s'`
@@ -3167,7 +3169,7 @@ fn shell_key_ahead(input: &[u8], start: usize) -> bool {
                 }
                 end += 1;
             }
-            if end == start {
+            if end == start || input[start..end].contains(&b'=') {
                 return false;
             }
             end
@@ -3240,14 +3242,12 @@ fn shell_key_colon(line: &[u8], j: usize) -> bool {
     while word > 0 && is_shell_word_char(line[word - 1]) {
         word -= 1;
     }
-    if word < j && line[word] == b'-' {
-        let mut after = j + 1;
-        while line.get(after).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
-            after += 1;
-        }
-        if matches!(line.get(after), Some(b'"' | b'\''))
-            || (line.get(after) == Some(&b'$') && line.get(after + 1) == Some(&b'\''))
-        {
+    if word < j {
+        let option = line[word] == b'-'
+            && line
+                .get(word + 1)
+                .is_some_and(|&b| b.is_ascii_alphabetic() || b == b'-');
+        if option || shell_assignment_word(&line[word..j]) {
             return false;
         }
     }
@@ -6958,6 +6958,35 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_option_and_assignment_colons_keep_later_quotes_single() {
+        let input = concat!(
+            "{\"cmd\": awk -F: -v OFS=, '{print $1}' file}\n",
+            "{\"cmd\": awk -F, -v OFS=: '{print $1}' file}\n",
+            "{\"cmd\": awk -F: -v x=1 '{print $1}' file}\n",
+            "{\"cmd\": cut -d: -f1 -f2 'a b'}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"awk -F: -v OFS=, '{print $1}' file\"}\n",
+                "{\"cmd\": \"awk -F, -v OFS=: '{print $1}' file\"}\n",
+                "{\"cmd\": \"awk -F: -v x=1 '{print $1}' file\"}\n",
+                "{\"cmd\": \"cut -d: -f1 -f2 'a b'\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 0, 4, 0));
+        assert_eq!(r.fixes.unquoted_value, 4);
+        assert_eq!(r.fixes.single_quote, 0);
+        assert_eq!(r.fixes.unescaped_quote, 0);
+        assert_eq!(r.fixes.missing_colon, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (4, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

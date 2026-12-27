@@ -1795,11 +1795,15 @@ fn finding_commands_print_documented_json_and_exit_codes() {
             "{\"cmd\": git log --pretty=format: '%h %s' -1}\n",
             "{\"cmd\": cmd --opt: $'a b'}\n",
             "{\"cmd\": echo --sep: 'x y'}\n",
+            "{\"cmd\": awk -F: -v OFS=, '{print $1}' file}\n",
+            "{\"cmd\": awk -F, -v OFS=: '{print $1}' file}\n",
+            "{\"cmd\": awk -F: -v x=1 '{print $1}' file}\n",
+            "{\"cmd\": cut -d: -f1 -f2 'a b'}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 99, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 103, "{out}");
     let phrases = put(
         d.path(),
         "numeric_phrases.jsonl",
