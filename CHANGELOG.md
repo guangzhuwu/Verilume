@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Trailing commas after JSON Lines values are removed**: `verilume-cli jsonl-fix` and
+  **Save fixed copy…** now drop a comma left after a line's top-level value, so `{"a": 1},`
+  and `[1, 2],   ` become valid lines while commas before a closing bracket and between
+  values keep their existing handling, and prose after a value stays reported. The repair is
+  counted under `trailing_comma`, and USAGE.md, FEATURES.md, the READMEs, the module doc and
+  the embedded help describe the rule. Red: the new unit test failed with top-level commas
+  left in place. Reverse mutation: disabling the trailing comma branch failed the unit test;
+  restored and green. Green: full gates pass: lib 1280, bins 368, self-test 494 passed and
+  49 skipped.
 - **Java and Ruby key separators `=` and `=>` become colons**: `verilume-cli jsonl-fix` and
   **Save fixed copy…** now rewrite `{a=1, b=2}`, `{"a"=>1, "b"=>2}` and `{'a'=>1, 'b'=2}` as
   valid objects while `=` and `=>` inside strings stay untouched. The repair has a new

@@ -1624,6 +1624,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &semis, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["trailing_semicolon"], 1, "{out}");
+    let tcomma = put(d.path(), "trailingcomma.jsonl", "{\"a\": 1},\n");
+    let (code, out, err) = run(&["jsonl-fix", &tcomma, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["trailing_comma"], 1, "{out}");
     let numbers = put(d.path(), "numbers.jsonl", "{\"a\": +1}\n");
     let (code, out, err) = run(&["jsonl-fix", &numbers, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");

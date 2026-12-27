@@ -1,6 +1,7 @@
 //! Repairing the usual syntax dirt in JSON Lines, line by line: comments (`//` and `#` to the end
 //! of the line and `/* ... */`),
-//! trailing commas, repeated commas outside strings, runs of trailing semicolons after a line's
+//! trailing commas before a closing bracket or after a line's JSON value, repeated commas outside
+//! strings, runs of trailing semicolons after a line's
 //! JSON value, missing commas between object
 //! members or array elements, missing colons after object keys and `=` or `=>` written as `:`
 //! between a key and its value, bare word values
@@ -345,6 +346,7 @@ fn fix_lines_into(
                         }
                         Some(Err(after)) => {
                             if let Some(repairs) = plain_repair(&fixed, &mut comma_fixed) {
+                                counts.trailing_comma += repairs.trailing_commas;
                                 counts.trailing_semicolon += repairs.trailing_semicolons;
                                 counts.missing_comma += repairs.missing_commas;
                                 counts.missing_colon += repairs.missing_colons;
@@ -357,6 +359,7 @@ fn fix_lines_into(
                             } else if let Some(repairs) = plain_repair(line, &mut comma_fixed) {
                                 Outcome::Repaired(
                                     FixCounts {
+                                        trailing_comma: repairs.trailing_commas,
                                         trailing_semicolon: repairs.trailing_semicolons,
                                         missing_comma: repairs.missing_commas,
                                         missing_colon: repairs.missing_colons,
@@ -377,6 +380,7 @@ fn fix_lines_into(
                             if let Some(repairs) = plain_repair(line, &mut comma_fixed) {
                                 Outcome::Repaired(
                                     FixCounts {
+                                        trailing_comma: repairs.trailing_commas,
                                         trailing_semicolon: repairs.trailing_semicolons,
                                         missing_comma: repairs.missing_commas,
                                         missing_colon: repairs.missing_colons,
@@ -854,6 +858,7 @@ enum TokenKind {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct PlainRepairs {
+    trailing_commas: u64,
     trailing_semicolons: u64,
     missing_commas: u64,
     missing_colons: u64,
@@ -866,7 +871,8 @@ struct PlainRepairs {
 
 impl PlainRepairs {
     fn touched(self) -> u64 {
-        self.trailing_semicolons
+        self.trailing_commas
+            + self.trailing_semicolons
             + self.missing_commas
             + self.missing_colons
             + self.equals_separators
@@ -1362,9 +1368,15 @@ fn repair_plain_json(input: &[u8], out: &mut Vec<u8>) -> Option<PlainRepairs> {
     let ws_start = i;
     skip_json_ws(input, &mut i);
     out.extend_from_slice(&input[ws_start..i]);
-    while input.get(i) == Some(&b';') {
+    while let Some(&b) = input.get(i) {
+        if b == b';' {
+            repairs.trailing_semicolons += 1;
+        } else if b == b',' {
+            repairs.trailing_commas += 1;
+        } else {
+            break;
+        }
         i += 1;
-        repairs.trailing_semicolons += 1;
         let ws_start = i;
         skip_json_ws(input, &mut i);
         out.extend_from_slice(&input[ws_start..i]);
@@ -2747,6 +2759,45 @@ mod tests {
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
         assert_eq!(r2.fixes.number_syntax, 0);
+    }
+
+    #[test]
+    fn trailing_commas_after_json_values_are_removed() {
+        let input = concat!(
+            "{\"a\": 1},\n",
+            "{\"a\": 1},   \n",
+            "[1, 2],,\n",
+            "{\"a\": 1}, {\"b\": 2}\n",
+            "{\"a\": 1} ,\n",
+            "{\"a\": 1}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": 1}\n",
+                "{\"a\": 1}   \n",
+                "[1, 2]\n",
+                "{\"a\": 1}, {\"b\": 2}\n",
+                "{\"a\": 1} \n",
+                "{\"a\": 1}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (6, 1, 4, 1));
+        assert_eq!(r.fixes.trailing_comma, 4);
+        assert_eq!(r.fixes.duplicate_comma, 1);
+        assert!(
+            r.fixes.detail().contains("trailing comma 4"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (6, 5, 0, 1)
+        );
+        assert_eq!(r2.fixes.total(), 0);
     }
 
     #[test]
