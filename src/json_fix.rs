@@ -17,7 +17,8 @@
 //! with a path such as `api.example.com/v1/users` and `localhost:8080/health`, durations
 //! (`12ms`, `1.5s`, `350µs`), byte sizes (`10KB`, `1.5MB`, `2GiB`) and HTTP status
 //! phrases such as `200 OK` and `404 Not Found`, bracketed IPv6 endpoints such as
-//! `[::1]:8080` (also with a path), and IPv4, MAC or IPv6 network addresses) inside
+//! `[::1]:8080` (also with a path), words ending in `!` or `?` (`done!`, `retry?`), and
+//! IPv4, MAC or IPv6 network addresses) inside
 //! objects and arrays, including runs of words separated by spaces or tabs in an object value
 //! written as one quoted string with tabs escaped, when the rest of the line
 //! is plain JSON, Python's `True` / `False` / `None` and tuple literals (`()` and `(1, 2)`
@@ -991,6 +992,10 @@ fn value_boundary_after(input: &[u8], end: usize) -> bool {
     )
 }
 
+fn terminal_punctuation_len(input: &[u8], end: usize) -> usize {
+    usize::from(matches!(input.get(end), Some(b'!' | b'?')) && value_boundary_after(input, end + 1))
+}
+
 fn host_end(input: &[u8], start: usize) -> Option<usize> {
     if !input.get(start).is_some_and(|b| b.is_ascii_alphanumeric()) {
         return None;
@@ -1879,16 +1884,24 @@ fn parse_bare_word(
                     break;
                 }
                 let token_end = bare_word_end(input, k);
-                if token_end == k
-                    || input.get(token_end).is_some_and(|&b| {
-                        !matches!(b, b' ' | b'\t' | b',' | b'}' | b']' | b')' | b';')
-                    })
+                if token_end == k {
+                    break;
+                }
+                let punctuation = terminal_punctuation_len(input, token_end);
+                if punctuation > 0 {
+                    end = token_end + punctuation;
+                    break;
+                }
+                if input
+                    .get(token_end)
+                    .is_some_and(|&b| !matches!(b, b' ' | b'\t' | b',' | b'}' | b']' | b')' | b';'))
                 {
                     break;
                 }
                 end = token_end;
             }
         }
+        end += terminal_punctuation_len(input, end);
         out.push(b'"');
         push_quoted_span(out, &input[start..end]);
         out.push(b'"');
@@ -3604,6 +3617,44 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 2));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn unquoted_messages_with_terminal_punctuation_become_strings() {
+        let input = concat!(
+            "{\"msg\": done!, \"q\": retry?}\n",
+            "{\"msg\": hello world!, \"ask\": is it ready?}\n",
+            "{\"zh\": 完成了!, \"ok\": fine}\n",
+            "[done!, retry?, 完成了!]\n",
+            "{\"quoted\": \"done!\", \"n\": 1}\n",
+            "{msg: done!}\n",
+            "{\"double\": done!!, \"space\": done !}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"msg\": \"done!\", \"q\": \"retry?\"}\n",
+                "{\"msg\": \"hello world!\", \"ask\": \"is it ready?\"}\n",
+                "{\"zh\": \"完成了!\", \"ok\": \"fine\"}\n",
+                "[\"done!\", \"retry?\", \"完成了!\"]\n",
+                "{\"quoted\": \"done!\", \"n\": 1}\n",
+                "{\"msg\": \"done!\"}\n",
+                "{\"double\": done!!, \"space\": done !}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (7, 1, 5, 1));
+        assert_eq!(r.fixes.unquoted_value, 10);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 10"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (6, 0, 1));
         assert_eq!(r2.fixes.total(), 0);
     }
 

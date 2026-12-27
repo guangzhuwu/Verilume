@@ -10,6 +10,17 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Unquoted words ending in punctuation are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted words that end in
+  `!` or `?` inside objects and arrays, keeping the punctuation: `done!`, `retry?`,
+  `完成了!` and multi-word messages such as `hello world!` and `is it ready?`. Double
+  punctuation (`done!!`) and a spaced mark (`done !`) stay reported, and quoted strings are
+  untouched. Each value is counted once under `unquoted_value`, and USAGE.md, FEATURES.md,
+  the module doc, the embedded help and the format spec fixture describe the rule. Red: the
+  new unit test failed because punctuated values stayed unrepaired. Reverse mutation:
+  returning no punctuation length failed the unit test; restored and green. Green: full
+  gates pass: lib 1306, bins 368, self-test 494 passed and 49 skipped, cargo test --test
+  format_spec 14 passed.
 - **Bracketed IPv6 endpoints are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted bracketed IPv6
   values inside objects and arrays: `[::1]`, `[::1]:8080`, `[fe80::1]:443` and

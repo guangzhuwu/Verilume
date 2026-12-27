@@ -188,7 +188,8 @@ backslashes escaped), percentages (`50%`, `-3.5%`), `host:port` endpoints such a
 `api.example.com/v1/users` and `localhost:8080/health`, durations (`12ms`, `1.5s`, `350µs`),
 byte sizes (`10KB`, `1.5MB`, `2GiB`, `512B`) and HTTP status phrases such as `200 OK` and
 `404 Not Found`, bracketed IPv6 endpoints such as `[::1]`, `[::1]:8080` and
-`[::1]:8080/health`, and IPv4, MAC or IPv6 network addresses) inside objects and arrays,
+`[::1]:8080/health`, words ending in `!` or `?` such as `done!` and `retry?`, and IPv4,
+MAC or IPv6 network addresses) inside objects and arrays,
 including runs of words separated by spaces or tabs in an object value
 written as one quoted string with tabs escaped
 (both
