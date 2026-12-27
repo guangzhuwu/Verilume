@@ -486,7 +486,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         git log --pretty=format:'%h %s', letter-prefixed options such as
         awk -F',' '{print $1}' file and grep -F'foo bar' file, escaped
         apostrophes such as echo 'it'\\''s', ANSI-C quoted words such as
-        echo $'it\\'s', and attached quotes such as
+        echo $'it\\'s' (also inside expansions: echo $(printf $'it\\'s'),
+        echo ${A:-$'it\\'s'}), and attached quotes such as
         echo foo\"bar\" and echo foo'bar'), double-quoted
         shell arguments with command substitutions or parameter expansions
         (cd \"$(dirname \"$0\")\", echo \"${HOME:-\"fallback\"}\"), shell

@@ -10,6 +10,22 @@ Current release notes and downloads live in
 
 ### Added
 
+- **ANSI-C quotes inside shell expansions stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep ANSI-C
+  quoted words inside command substitutions, process substitutions,
+  parameter expansions and brace expansions (`echo $(printf $'it\'s')`,
+  `echo "$(printf $'it\'s')"`, `echo ${A:-$'it\'s'}`,
+  `echo {a,$'b\'c'}`, `diff <(printf $'a\tb') <(echo x)`) whole instead
+  of rewriting their quotes or leaving the line unrepaired. The shell
+  parenthesis and brace scanners now skip `$'...'` tokens through
+  backslash escapes. USAGE.md, FEATURES.md, module doc, embedded help
+  and the format spec fixture describe the rule. Red: the new unit test
+  failed because four lines rewrote quotes and one stayed unquoted.
+  Reverse mutation: disabling the parenthesis `$'` branch failed the
+  test; restored and green. Green: full gates pass: lib 1359, bins 368,
+  self-test 494 passed and 49 skipped, cargo test --test format_spec 14
+  passed.
+
 - **ANSI-C quoted shell words stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep ANSI-C quoted
   shell words (`echo $'it\'s'`, `echo $'can\'t stop'`,

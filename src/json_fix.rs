@@ -14,7 +14,8 @@
 //! (single-quoted shell tokens kept single-quoted, including options after a colon such as
 //! `git log --pretty=format:'%h %s'`, letter-prefixed options such as
 //! `awk -F',' '{print $1}' file` and `grep -F'foo bar' file`, escaped apostrophes
-//! such as `echo 'it'\''s'`, ANSI-C quoted words such as `echo $'it\'s'`, and
+//! such as `echo 'it'\''s'`, ANSI-C quoted words such as `echo $'it\'s'`
+//! (also inside expansions: `echo $(printf $'it\'s')`, `echo ${A:-$'it\'s'}`), and
 //! attached quotes such as `echo foo"bar"` and
 //! `echo foo'bar'`), double-quoted shell arguments with
 //! command substitutions or parameter expansions (`cd "$(dirname "$0")"`,
@@ -2821,6 +2822,9 @@ fn shell_paren_end(input: &[u8], open: usize) -> Option<usize> {
     while k < input.len() {
         match input[k] {
             b'\\' => k += 2,
+            b'$' if input.get(k + 1) == Some(&b'\'') => {
+                k = shell_ansi_c_quote_end(input, k)?;
+            }
             b'\'' => k = shell_single_quote_end(input, k)?,
             b'"' => k = shell_double_quote_end(input, k)?,
             b'(' => {
@@ -2846,6 +2850,9 @@ fn shell_brace_end(input: &[u8], open: usize) -> Option<usize> {
     while k < input.len() {
         match input[k] {
             b'\\' => k += 2,
+            b'$' if input.get(k + 1) == Some(&b'\'') => {
+                k = shell_ansi_c_quote_end(input, k)?;
+            }
             b'\'' => k = shell_single_quote_end(input, k)?,
             b'"' => k = shell_double_quote_end(input, k)?,
             b'{' => {
@@ -2879,6 +2886,9 @@ fn shell_brace_expansion_end(input: &[u8], start: usize) -> Option<usize> {
     while k < inner.len() {
         match inner[k] {
             b'\\' => k += 2,
+            b'$' if inner.get(k + 1) == Some(&b'\'') => {
+                k = shell_ansi_c_quote_end(inner, k)?;
+            }
             b'\'' => k = shell_single_quote_end(inner, k)?,
             b'"' => k = shell_double_quote_end(inner, k)?,
             b',' => {
@@ -6023,6 +6033,36 @@ mod tests {
                 "{\"cmd\": \"grep -F $'it\\\\'s' file\"}\n",
                 "{\"cmd\": \"printf '%s\\\\n' $'a\\\\tb'\"}\n",
                 "{\"cmd\": \"echo $'it\\\\'s'; echo x\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 5, 0));
+        assert_eq!(r.fixes.unquoted_value, 5);
+        assert_eq!(r.fixes.single_quote, 0);
+        assert_eq!(r.fixes.unescaped_quote, 0);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_ansi_c_quotes_inside_expansions_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo $(printf $'it\\'s')}\n",
+            "{\"cmd\": echo \"$(printf $'it\\'s')\"}\n",
+            "{\"cmd\": echo ${A:-$'it\\'s'}}\n",
+            "{\"cmd\": echo {a,$'b\\'c'}}\n",
+            "{\"cmd\": diff <(printf $'a\\tb') <(echo x)}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo $(printf $'it\\\\'s')\"}\n",
+                "{\"cmd\": \"echo \\\"$(printf $'it\\\\'s')\\\"\"}\n",
+                "{\"cmd\": \"echo ${A:-$'it\\\\'s'}\"}\n",
+                "{\"cmd\": \"echo {a,$'b\\\\'c'}\"}\n",
+                "{\"cmd\": \"diff <(printf $'a\\\\tb') <(echo x)\"}\n",
             )
         );
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 5, 0));
