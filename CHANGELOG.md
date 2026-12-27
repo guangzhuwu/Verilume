@@ -1619,6 +1619,18 @@ have, so that file stays removed, and the bullet above covers the menus our own 
 
 ### Fixed
 
+- **Double-dash separators stay inside shell commands**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep standalone
+  `--` separators in unquoted shell commands instead of truncating the
+  command as a SQL comment (`git checkout -- file.txt`,
+  `git diff -- README.md`, `git diff --stat -- src/main.rs`). URLs and prose
+  with one token before `--`, and trailing comments after a closing brace,
+  keep their comment repair. USAGE.md, FEATURES.md, the module doc,
+  embedded help and the format spec fixture describe the rule. Red: the new
+  unit test failed because commands were cut at `--`. Reverse mutation:
+  disabling the multi-token `--` fallback failed the test; restored and
+  green. Green: full gates pass: lib 1321, bins 368, self-test 494 passed
+  and 49 skipped, cargo test --test format_spec 14 passed.
 - **Percentages with a tab before `%` repair as valid JSON**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now escape a tab
   between the number and the sign (`50\t% off`, `-3.5\t%`) as `\t` inside

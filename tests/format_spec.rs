@@ -1699,13 +1699,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
         concat!(
             "{\"cmd\": kill -9 1234}\n{\"cmd\": git status --short}\n",
             "{\"cmd\": curl -s https://example.com}\n",
+            "{\"cmd\": git checkout -- file.txt}\n",
             "{\"cmd\": echo \"hi there\", \"ok\": true}\n",
             "{\"cmd\": FOO=bar npm test}\n",
         ),
     );
     let (code, out, err) = run(&["jsonl-fix", &shell, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 5, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 6, "{out}");
     let measurements = put(
         d.path(),
         "measurements.jsonl",

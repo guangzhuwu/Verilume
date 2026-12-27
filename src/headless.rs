@@ -481,9 +481,9 @@ COMMAND --help (or -h) prints only that command's part of this help;
         when the rest of the line is JSON, and
         bare word values (identifiers, including letters from other
         scripts, hyphens, apostrophes between letters, dots, @ and +, unquoted shell
-        commands with flags, paths, quoted arguments, pipes, redirects and && / || chains
-        (kill -9 1234, git status --short, curl -s https://example.com,
-        FOO=bar npm test), and unquoted dates and
+        commands with flags, paths, quoted arguments, pipes, redirects, && / || chains and
+        -- separators (kill -9 1234, git status --short, git checkout -- file.txt,
+        curl -s https://example.com, FOO=bar npm test), and unquoted dates and
         times (including a date and
         time split by a space and slash-separated dates), UUIDs, URLs, local file paths
         (absolute, relative, home ~/ and Windows drive paths, with backslashes escaped),

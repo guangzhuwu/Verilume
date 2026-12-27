@@ -11,8 +11,9 @@
 //! line when the rest reads as JSON, bare word values
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments, pipes,
-//! redirects and `&&` / `||` chains (`kill -9 1234`, `git status --short`,
-//! `curl -s https://example.com`, `FOO=bar npm test`), and
+//! redirects, `&&` / `||` chains and `--` separators (`kill -9 1234`,
+//! `git status --short`, `git checkout -- file.txt`, `curl -s https://example.com`,
+//! `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space and slash-separated
 //! dates, UUIDs, URLs, local file paths (absolute, relative, home `~/` and Windows drive
 //! paths, with backslashes escaped), percentages such as `50%`, `50 %`, `-3.5%`, `20% off`
@@ -2449,6 +2450,34 @@ fn is_shell_word_char(b: u8) -> bool {
     is_bare_word_char(b) || matches!(b, b'/' | b'~' | b'=' | b'%' | b'\\')
 }
 
+fn shell_quote_open_before(line: &[u8], k: usize) -> Option<usize> {
+    if k < 2 {
+        return None;
+    }
+    let quote = line[k - 1];
+    if !matches!(quote, b'"' | b'\'') {
+        return None;
+    }
+    let mut j = k - 2;
+    loop {
+        if line[j] == quote {
+            let mut backslashes = 0;
+            let mut b = j;
+            while b > 0 && line[b - 1] == b'\\' {
+                backslashes += 1;
+                b -= 1;
+            }
+            if quote == b'\'' || backslashes % 2 == 0 {
+                return Some(j);
+            }
+        }
+        if j == 0 {
+            return None;
+        }
+        j -= 1;
+    }
+}
+
 fn shell_context_before(line: &[u8], i: usize) -> bool {
     let mut k = i;
     loop {
@@ -2460,31 +2489,7 @@ fn shell_context_before(line: &[u8], i: usize) -> bool {
         }
         let prev = line[k - 1];
         if matches!(prev, b'"' | b'\'') {
-            let quote = prev;
-            if k < 2 {
-                return false;
-            }
-            let mut j = k - 2;
-            let mut open = None;
-            loop {
-                if line[j] == quote {
-                    let mut backslashes = 0;
-                    let mut b = j;
-                    while b > 0 && line[b - 1] == b'\\' {
-                        backslashes += 1;
-                        b -= 1;
-                    }
-                    if quote == b'\'' || backslashes % 2 == 0 {
-                        open = Some(j);
-                        break;
-                    }
-                }
-                if j == 0 {
-                    break;
-                }
-                j -= 1;
-            }
-            let Some(open) = open else {
+            let Some(open) = shell_quote_open_before(line, k) else {
                 return false;
             };
             k = open;
@@ -2494,17 +2499,59 @@ fn shell_context_before(line: &[u8], i: usize) -> bool {
     }
 }
 
+fn shell_tokens_before(line: &[u8], i: usize) -> usize {
+    let mut k = i;
+    let mut count = 0;
+    loop {
+        while k > 0 && matches!(line[k - 1], b' ' | b'\t') {
+            k -= 1;
+        }
+        if k == 0 {
+            break;
+        }
+        let prev = line[k - 1];
+        if matches!(prev, b'"' | b'\'') {
+            let Some(open) = shell_quote_open_before(line, k) else {
+                break;
+            };
+            count += 1;
+            k = open;
+            continue;
+        }
+        if matches!(
+            prev,
+            b':' | b',' | b'{' | b'[' | b'}' | b']' | b';' | b'\r' | b'\n'
+        ) {
+            break;
+        }
+        let mut j = k;
+        while j > 0 && is_shell_word_char(line[j - 1]) {
+            j -= 1;
+        }
+        if j == k {
+            break;
+        }
+        count += 1;
+        k = j;
+    }
+    count
+}
+
 fn shell_dash_option(line: &[u8], i: usize) -> bool {
     let after = i + 2;
     let attached = line
         .get(after)
         .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_');
+    let standalone = after >= line.len() || matches!(line[after], b' ' | b'\t' | b'\r' | b'\n');
     let mut next = after;
     while line.get(next).is_some_and(|&b| matches!(b, b' ' | b'\t')) {
         next += 1;
     }
     let before_flag = next > after && line.get(next) == Some(&b'-');
-    (attached || before_flag) && shell_context_before(line, i)
+    if !(attached || before_flag || standalone) || !shell_context_before(line, i) {
+        return false;
+    }
+    attached || before_flag || shell_tokens_before(line, i) >= 2
 }
 
 fn shell_word_start(input: &[u8], start: usize) -> bool {
@@ -4671,6 +4718,48 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (31, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_double_dash_separators_stay_in_commands() {
+        let input = concat!(
+            "{\"url\": https://example.com -- trailing note}\n",
+            "{\"note\": hello -- comment}\n",
+            "{\"cmd\": git checkout -- file.txt}\n",
+            "{\"cmd\": git diff -- README.md}\n",
+            "{\"cmd\": git diff --stat -- src/main.rs}\n",
+            "{\"cmd\": echo hello -- comment}\n",
+            "{\"cmd\": echo \"hello world\" -- comment}\n",
+            "{\"cmd\": ls -la -- /tmp}\n",
+            "{\"cmd\": tar -xvf archive.tar -- directory}\n",
+            "{\"cmd\": echo \"hi\" -- comment}\n",
+            "{\"a\": 1} -- trailing note\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"url\": \"https://example.com\"}\n",
+                "{\"note\": \"hello\"}\n",
+                "{\"cmd\": \"git checkout -- file.txt\"}\n",
+                "{\"cmd\": \"git diff -- README.md\"}\n",
+                "{\"cmd\": \"git diff --stat -- src/main.rs\"}\n",
+                "{\"cmd\": \"echo hello -- comment\"}\n",
+                "{\"cmd\": \"echo \\\"hello world\\\" -- comment\"}\n",
+                "{\"cmd\": \"ls -la -- /tmp\"}\n",
+                "{\"cmd\": \"tar -xvf archive.tar -- directory\"}\n",
+                "{\"cmd\": \"echo \\\"hi\\\" -- comment\"}\n",
+                "{\"a\": 1}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 0, 11, 0));
+        assert_eq!(r.fixes.unquoted_value, 10);
+        assert_eq!(r.fixes.comment, 3);
+        assert_eq!(r.fixes.missing_bracket, 2);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (11, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 
