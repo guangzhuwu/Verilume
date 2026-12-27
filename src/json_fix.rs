@@ -33,8 +33,9 @@
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects (`echo hi > out.txt`, `cat < in.txt`),
 //! `;` / `&&` / `||` command chains, `--` separators,
-//! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
-//! and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), C-style
+//! compact shell operators without spaces (`a&&b`, `foo||bar`, `echo a&&echo b`,
+//! `true||false`), parenthesized subshell commands (`(cd /tmp && ls)`, including after
+//! `&&`, `||`, `;` and `|`), arithmetic commands (`((i++))`, `((count++)) && echo ok`), C-style
 //! for loops (`for ((i=0; i<10; i++)); do echo $i; done`), dot and colon
 //! builtins (`. env.sh`, `while :; do sleep 1; done`, `: > out.txt`), command
 //! substitutions (`$(date)`), backtick command substitutions
@@ -2998,7 +2999,10 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                     }
                     break;
                 }
-                if matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b';' | b'}' | b']' | b')') {
+                if matches!(
+                    b,
+                    b' ' | b'\t' | b'\r' | b'\n' | b';' | b'&' | b'|' | b'}' | b']' | b')'
+                ) {
                     break;
                 }
                 k += 1;
@@ -3437,6 +3441,20 @@ fn shell_command_end_mode(input: &[u8], start: usize, allow_plain: bool) -> Opti
             end = after;
             i = after;
             case_pattern = false;
+            command_position = true;
+            joined = true;
+            continue;
+        }
+        if matches!(b, b'&' | b'|') {
+            let after = if input.get(i + 1) == Some(&b) {
+                i + 2
+            } else {
+                i + 1
+            };
+            tokens += 1;
+            marker = true;
+            end = after;
+            i = after;
             command_position = true;
             joined = true;
             continue;
@@ -5857,6 +5875,56 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (3, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_operators_without_spaces_stay_whole() {
+        let input = concat!(
+            r#"{"cmd": a&&b}"#,
+            "\n",
+            r#"{"cmd": foo||bar}"#,
+            "\n",
+            r#"{"cmd": a&&b&&c}"#,
+            "\n",
+            r#"{"cmd": echo a&&echo b}"#,
+            "\n",
+            r#"{"cmd": true||false}"#,
+            "\n",
+            r#"{"cmd": echo a&& echo b}"#,
+            "\n",
+            r#"{"cmd": echo a|grep b}"#,
+            "\n",
+            r#"{"cmd": a;b}"#,
+            "\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                r#"{"cmd": "a&&b"}"#,
+                "\n",
+                r#"{"cmd": "foo||bar"}"#,
+                "\n",
+                r#"{"cmd": "a&&b&&c"}"#,
+                "\n",
+                r#"{"cmd": "echo a&&echo b"}"#,
+                "\n",
+                r#"{"cmd": "true||false"}"#,
+                "\n",
+                r#"{"cmd": "echo a&& echo b"}"#,
+                "\n",
+                r#"{"cmd": "echo a|grep b"}"#,
+                "\n",
+                r#"{"cmd": "a;b"}"#,
+                "\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

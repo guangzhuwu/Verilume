@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Compact shell operators stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep shell
+  commands joined by operators without surrounding spaces whole
+  (`a&&b`, `foo||bar`, `a&&b&&c`, `echo a&&echo b`, `true||false`,
+  `echo a&& echo b`) instead of stopping at `&` or `|` and leaving the
+  value unquoted. The shell tokenizer now ends a word at `&` and `|`, and
+  the command scanner consumes `&&`, `||`, `&` and `|` as command
+  operators. USAGE.md, FEATURES.md, module doc, embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed
+  because all six compact operator lines stayed unquoted. Reverse
+  mutation: disabling the operator branch failed the test; restored and
+  green. Green: full gates pass: lib 1353, bins 368, self-test 494 passed
+  and 49 skipped, cargo test --test format_spec 14 passed.
 - **Letter-prefixed single-quoted options stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep single-quoted
   shell options attached to prefix letters whole
