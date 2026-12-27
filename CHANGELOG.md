@@ -10,6 +10,21 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Quoted shell assignment chains stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep
+  double-quoted assignment values and commands in chains
+  (`IFS=" " read -ra a b <<< "$line"`, `FOO="a b"; echo "$FOO"`,
+  `x="a b"; y="c d"; echo "$y"`, `export FOO="a b"; echo "$FOO"`,
+  `echo "a b"; echo "$label"`) as one string. The raw pass treats a
+  double-quoted span inside a recognized shell command as shell text
+  instead of a JSON string, so later commands are repaired by the
+  command scanner. USAGE.md, FEATURES.md, module doc, embedded help
+  and the format spec fixture describe the rule. Red: the new unit
+  test failed because all five lines escaped inner quotes and kept
+  literal backslashes. Reverse mutation: returning no shell span for
+  a double quote failed the test; restored and green. Green: full
+  gates pass: lib 1342, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
 - **Shell words with commas stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep commas
   inside shell words and assignment values (`IFS=, read -ra parts`,

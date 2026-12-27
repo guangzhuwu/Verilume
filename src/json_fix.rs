@@ -29,7 +29,8 @@
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
 //! and `|`), command substitutions (`$(date)`), backtick command substitutions
 //! (``echo `date` ``), shell assignments (`x=$(date)`, `PATH=$(pwd)/bin:$PATH`,
-//! `FOO='a b'`), backslash-escaped shell tokens (`echo a\;b`,
+//! `FOO='a b'`), quoted shell assignment chains (`FOO="a b"; echo "$FOO"`,
+//! `x="a b"; y="c d"; echo "$y"`), backslash-escaped shell tokens (`echo a\;b`,
 //! `echo C:\\temp\\file`), parameter expansions
 //! (`${HOME}/bin`) and process substitutions (`<(sort a)`), with examples
 //! (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
@@ -3421,6 +3422,10 @@ fn shell_command_backtick_end(line: &[u8], i: usize) -> Option<usize> {
     shell_command_span_end(line, i, shell_backtick_end(line, i)?)
 }
 
+fn shell_command_double_quote_end(line: &[u8], i: usize) -> Option<usize> {
+    shell_command_span_end(line, i, shell_double_quote_end(line, i)?)
+}
+
 fn shell_command_single_quote_end(line: &[u8], i: usize) -> Option<usize> {
     shell_command_span_end(line, i, shell_single_quote_end(line, i)?)
 }
@@ -4239,6 +4244,11 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
         }
         match b {
             b'"' => {
+                if let Some(end) = shell_command_double_quote_end(line, i) {
+                    out.extend_from_slice(&line[i..end]);
+                    i = end;
+                    continue;
+                }
                 out.push(b);
                 quote = Some(b'"');
                 raw = false;
@@ -6039,6 +6049,34 @@ mod tests {
                 "{\"cmd\": \"foo() ( echo hi )\"}\n",
                 "{\"cmd\": \"function foo () ( echo hi )\"}\n",
                 "{\"cmd\": \"foo () { echo hi; }; foo\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 5, 0));
+        assert_eq!(r.fixes.unquoted_value, 5);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (5, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_quoted_assignment_chains_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": IFS=\" \" read -ra a b <<< \"$line\"}\n",
+            "{\"cmd\": FOO=\"a b\"; echo \"$FOO\"}\n",
+            "{\"cmd\": x=\"a b\"; y=\"c d\"; echo \"$y\"}\n",
+            "{\"cmd\": export FOO=\"a b\"; echo \"$FOO\"}\n",
+            "{\"cmd\": echo \"a b\"; echo \"$label\"}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"IFS=\\\" \\\" read -ra a b <<< \\\"$line\\\"\"}\n",
+                "{\"cmd\": \"FOO=\\\"a b\\\"; echo \\\"$FOO\\\"\"}\n",
+                "{\"cmd\": \"x=\\\"a b\\\"; y=\\\"c d\\\"; echo \\\"$y\\\"\"}\n",
+                "{\"cmd\": \"export FOO=\\\"a b\\\"; echo \\\"$FOO\\\"\"}\n",
+                "{\"cmd\": \"echo \\\"a b\\\"; echo \\\"$label\\\"\"}\n",
             )
         );
         assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (5, 0, 5, 0));
