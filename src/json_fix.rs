@@ -18,7 +18,8 @@
 //! symbols (`:ok` or `:"in progress"`, written as strings),
 //! non-finite
 //! numbers (`NaN`, `+NaN`, `-NaN`, `Infinity`, `-Infinity`, `+Infinity`, lowercase `nan`,
-//! `inf`, `-inf`, `+inf`, also with spaces after a leading sign),
+//! `inf`, `-inf`, `+inf`, also with spaces after a leading sign and full-width `＋` or `－`
+//! signs),
 //! loose numbers (`+1`, `.5`, `1.` and `1.e2`, also with spaces after a leading sign,
 //! normalized to plain JSON), integer parts with leading zeros (`007`,
 //! written as `7`), radix integers (`0x1F`, `0b101` and `0o17`,
@@ -559,11 +560,7 @@ fn boundary_after(line: &[u8], end: usize) -> bool {
     end >= line.len() || !is_word(line[end])
 }
 
-fn signed_non_finite_end(line: &[u8], i: usize) -> Option<usize> {
-    if !matches!(line.get(i), Some(b'+' | b'-')) || !boundary_before(line, i) {
-        return None;
-    }
-    let mut k = i + 1;
+fn non_finite_end_after(line: &[u8], mut k: usize) -> Option<usize> {
     while line.get(k).is_some_and(|b| matches!(b, b' ' | b'\t')) {
         k += 1;
     }
@@ -574,6 +571,26 @@ fn signed_non_finite_end(line: &[u8], i: usize) -> Option<usize> {
         }
     }
     None
+}
+
+fn signed_non_finite_end(line: &[u8], i: usize) -> Option<usize> {
+    if !matches!(line.get(i), Some(b'+' | b'-')) || !boundary_before(line, i) {
+        return None;
+    }
+    non_finite_end_after(line, i + 1)
+}
+
+fn full_width_signed_non_finite_end(line: &[u8], i: usize) -> Option<usize> {
+    let sign = if line[i..].starts_with("＋".as_bytes()) || line[i..].starts_with("－".as_bytes())
+    {
+        3
+    } else {
+        return None;
+    };
+    if !boundary_before(line, i) {
+        return None;
+    }
+    non_finite_end_after(line, i + sign)
 }
 
 fn hex_val(b: u8) -> Option<u8> {
@@ -1852,6 +1869,13 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
             out.push(b' ');
             counts.unicode_space += 1;
             i += len;
+            continue;
+        }
+        if let Some(end) = full_width_signed_non_finite_end(line, i) {
+            out.extend_from_slice(b"null");
+            counts.non_finite += 1;
+            counts.full_width_number += 1;
+            i = end;
             continue;
         }
         if let Some((ascii, len)) = full_width_numeric(line, i) {
@@ -4020,6 +4044,42 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (5, 5, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn full_width_signs_before_non_finite_become_null() {
+        let input = concat!(
+            "{\"a\": ＋inf, \"b\": －NaN}\n",
+            "{\"a\": ＋ Infinity, \"b\": －  nan}\n",
+            "{\"a\": \"＋inf\", \"b\": \"－NaN\"}\n",
+            "{\"a\": ＋1, \"b\": － 2}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"a\": null, \"b\": null}\n",
+                "{\"a\": null, \"b\": null}\n",
+                "{\"a\": \"＋inf\", \"b\": \"－NaN\"}\n",
+                "{\"a\": 1, \"b\": -2}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (4, 1, 3, 0));
+        assert_eq!(r.fixes.non_finite, 4);
+        assert_eq!(r.fixes.full_width_number, 6);
+        assert_eq!(r.fixes.number_syntax, 2);
+        assert!(
+            r.fixes.detail().contains("non-finite 4"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (4, 4, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

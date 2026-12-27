@@ -489,7 +489,7 @@ COMMAND --help (or -h) prints only that command's part of this help;
         (:ok and :\"in progress\", written as strings), NaN (also +NaN and
         -NaN),
         Infinity, -Infinity, +Infinity, nan, inf, -inf and +inf (written as null, also with
-        spaces after a leading sign),
+        spaces after a leading sign or a full-width ＋/－ sign),
         loose numbers
         (+1, .5, 1. and 1.e2, also with spaces after a leading sign, normalized to plain JSON),
         integer parts with leading

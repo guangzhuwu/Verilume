@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Full-width signs before non-finite words become null**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now repair non-finite values written with a
+  full-width `＋` or `－` sign, with or without spaces after it, so `{"a": ＋inf}`, `{"b": －NaN}`
+  and `[＋ Infinity]` become `null`, while `"＋inf"` strings stay untouched. The repair is counted
+  under `non_finite` and `full_width_number`, and USAGE.md, FEATURES.md, the READMEs, the module
+  doc and the embedded help describe the rule. Red: the new unit test failed because full-width
+  signed non-finite values stayed unrepaired. Reverse mutation: disabling the full-width sign
+  check failed the unit test; restored and green. Green: full gates pass: lib 1291, bins 368,
+  self-test 494 passed and 49 skipped.
 - **Full-width equals signs in JSON Lines become separators**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now normalize a full-width `＝` outside
   strings like ASCII `=` and `=>`, so `{"a" ＝ 1}`, `{"a"＝>2}` and `{'a' ＝ 'b'}` become valid

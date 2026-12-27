@@ -191,7 +191,7 @@ JSON `true`, `false` and `null`), Ruby's `nil` (written as `null`), Ruby symbols
 `-NaN`), `Infinity`, `-Infinity` and
 `+Infinity`, lowercase `nan`, `inf`, `-inf` and `+inf` (written as `null`), loose numbers (`+1`,
 `.5`, `1.` and `1.e2`, normalized to `1`, `0.5`, `1.0` and `1.0e2`), both also with optional
-spaces after a leading sign, integer parts with
+spaces after a leading sign or a full-width `＋`/`－` sign, integer parts with
 leading zeros (`007`, `02134`, written as `7`, `2134`), radix integers (`0x1F`,
 `0b101` and `0o17`, written as decimal when they fit in 128 bits), digit separators (`1_000`,
 `0xFF_FF`, written without underscores), single-quoted strings, Python-prefixed strings
