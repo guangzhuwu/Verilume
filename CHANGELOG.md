@@ -10,6 +10,19 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Phone numbers are quoted**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted phone numbers inside
+  objects and arrays: international forms (`+1-555-123-4567`, `+44 20 7946 0958`,
+  `+86 138 0013 8000`, `+1 555-123-4567`, `+1 (555) 123-4567`), parenthesized forms
+  (`(555) 123-4567`, `(555)123-4567`), and local dash or dot forms (`555-123-4567`,
+  `555.123.4567`). Too few digits (`+1-555-123`, `555-12-3456`), trailing letters
+  (`555-123-4567x`) and plain numbers (`555`) stay as reported or numeric, and existing
+  date, tuple, number and other value rules keep their shape. Each quoted value is counted
+  once under `unquoted_value`, and USAGE.md, FEATURES.md, the module doc, the embedded help
+  and the format spec fixture describe the rule. Red: the new unit test failed because all
+  phone forms stayed unquoted. Reverse mutation: disabling the phone guard failed the unit
+  test; restored and green. Green: full gates pass: lib 1314, bins 368, self-test 494
+  passed and 49 skipped, cargo test --test format_spec 14 passed.
 - **Currency amounts are quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted currency amounts
   inside objects and arrays: symbol prefixes and suffixes (`€20`, `£5`, `¥100`, `$19.99`,

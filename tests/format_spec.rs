@@ -1701,6 +1701,14 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &currencies, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 3, "{out}");
+    let phones = put(
+        d.path(),
+        "phones.jsonl",
+        "{\"us\": +1-555-123-4567}\n{\"paren\": (555) 123-4567}\n{\"dash\": 555-123-4567}\n",
+    );
+    let (code, out, err) = run(&["jsonl-fix", &phones, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 3, "{out}");
     let statuses = put(
         d.path(),
         "statuses.jsonl",

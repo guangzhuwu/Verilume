@@ -21,7 +21,8 @@
 //! `10km`), speed (`60mph`), power and voltage (`100W`, `5V`), frequency (`60Hz`),
 //! pressure (`101kPa`) and data rates (`50Mbps`), dimensions such as `1920x1080` and
 //! `3840×2160`, currency amounts such as `€20`, `$19.99`, `-$5`, `$1,299.99`, `100USD`,
-//! `USD 100`, `99¢` and `25gbp`, and HTTP status
+//! `USD 100`, `99¢` and `25gbp`, phone numbers such as `+1-555-123-4567`, `(555) 123-4567`
+//! and `555-123-4567`, and HTTP status
 //! phrases such as `200 OK` and `404 Not Found`, bracketed IPv6 endpoints such as
 //! `[::1]:8080` (also with a path), query-like values containing `=` such as `a=b&c=d` and
 //! `page=2`, colon messages such as `ERROR: failed` and `note: check logs` (when a colon is
@@ -1258,6 +1259,105 @@ fn currency_value_end(input: &[u8], start: usize) -> Option<usize> {
     value_boundary_after(input, end).then_some(end)
 }
 
+fn phone_digits(input: &[u8], start: usize, min: usize, max: usize) -> Option<(usize, usize)> {
+    let mut i = start;
+    while input.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    let len = i - start;
+    (min..=max).contains(&len).then_some((i, len))
+}
+
+fn phone_local_end(input: &[u8], start: usize) -> Option<usize> {
+    if input.get(start) == Some(&b'(') {
+        let (area_end, _) = phone_digits(input, start + 1, 3, 3)?;
+        if input.get(area_end) != Some(&b')') {
+            return None;
+        }
+        let mut i = area_end + 1;
+        if input
+            .get(i)
+            .is_some_and(|&b| matches!(b, b' ' | b'\t' | b'-' | b'.'))
+        {
+            i += 1;
+        }
+        let (mid_end, _) = phone_digits(input, i, 3, 3)?;
+        let sep = *input.get(mid_end)?;
+        if !matches!(sep, b' ' | b'\t' | b'-' | b'.') {
+            return None;
+        }
+        let (last_end, _) = phone_digits(input, mid_end + 1, 4, 4)?;
+        return value_boundary_after(input, last_end).then_some(last_end);
+    }
+    let (area_end, _) = phone_digits(input, start, 3, 3)?;
+    let sep = *input.get(area_end)?;
+    if !matches!(sep, b'-' | b'.') {
+        return None;
+    }
+    let (mid_end, _) = phone_digits(input, area_end + 1, 3, 3)?;
+    if input.get(mid_end) != Some(&sep) {
+        return None;
+    }
+    let (last_end, _) = phone_digits(input, mid_end + 1, 4, 4)?;
+    value_boundary_after(input, last_end).then_some(last_end)
+}
+
+fn phone_value_end(input: &[u8], start: usize) -> Option<usize> {
+    if input.get(start) != Some(&b'+') {
+        return phone_local_end(input, start);
+    }
+    let country_start = start + 1;
+    if !input
+        .get(country_start)
+        .is_some_and(|b| b.is_ascii_digit() && *b != b'0')
+    {
+        return None;
+    }
+    let (country_end, _) = phone_digits(input, country_start, 1, 3)?;
+    let sep = *input.get(country_end)?;
+    if !matches!(sep, b' ' | b'\t' | b'-' | b'.' | b'(') {
+        return None;
+    }
+    if sep == b'(' {
+        return phone_local_end(input, country_end);
+    }
+    let mut i = country_end + 1;
+    if input.get(i) == Some(&b'(') {
+        return phone_local_end(input, i);
+    }
+    let mut groups = 0usize;
+    let mut digits = 0usize;
+    loop {
+        let (end, len) = phone_digits(input, i, 1, 4)?;
+        groups += 1;
+        digits += len;
+        i = end;
+        let next = match input.get(i) {
+            Some(&b) => b,
+            None => break,
+        };
+        if matches!(next, b' ' | b'\t') {
+            if input.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                i += 1;
+                continue;
+            }
+            break;
+        }
+        if matches!(next, b'-' | b'.') {
+            if !input.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                return None;
+            }
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    if groups < 2 || !(7..=12).contains(&digits) {
+        return None;
+    }
+    value_boundary_after(input, i).then_some(i)
+}
+
 fn unit_suffix_end(input: &[u8], start: usize) -> Option<usize> {
     let rest = input.get(start..)?;
     if rest.starts_with(b"ns") || rest.starts_with(b"us") || rest.starts_with(b"ms") {
@@ -2329,6 +2429,14 @@ fn parse_json_value(
 ) -> Option<TokenKind> {
     if bare.allowed() {
         if let Some(end) = path_value_end(input, *i) {
+            out.push(b'"');
+            push_quoted_span(out, &input[*i..end]);
+            out.push(b'"');
+            repairs.unquoted_values += 1;
+            *i = end;
+            return Some(TokenKind::Other);
+        }
+        if let Some(end) = phone_value_end(input, *i) {
             out.push(b'"');
             push_quoted_span(out, &input[*i..end]);
             out.push(b'"');
@@ -4031,6 +4139,49 @@ mod tests {
         assert_eq!(r.fixes.unquoted_key, 1);
         assert!(
             r.fixes.detail().contains("unquoted value 19"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn phone_numbers_become_strings() {
+        let input = concat!(
+            "{\"us\": +1-555-123-4567, \"paren\": (555) 123-4567}\n",
+            "{\"tight\": (555)123-4567, \"dash\": 555-123-4567}\n",
+            "{\"dot\": 555.123.4567, \"mixed\": +1 555-123-4567}\n",
+            "{\"intl\": +44 20 7946 0958, \"cn\": +86 138 0013 8000}\n",
+            "{\"combined\": +1 (555) 123-4567, \"tel\": [555-123-4567, (555) 123-4567]}\n",
+            "{\"quoted\": \"555-123-4567\", \"n\": 12345}\n",
+            "{phone: (555) 123-4567}\n",
+            "{\"bad\": +1-555-123, \"short\": 555-12-3456, ",
+            "\"tail\": 555-123-4567x, \"plain\": 555}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"us\": \"+1-555-123-4567\", \"paren\": \"(555) 123-4567\"}\n",
+                "{\"tight\": \"(555)123-4567\", \"dash\": \"555-123-4567\"}\n",
+                "{\"dot\": \"555.123.4567\", \"mixed\": \"+1 555-123-4567\"}\n",
+                "{\"intl\": \"+44 20 7946 0958\", \"cn\": \"+86 138 0013 8000\"}\n",
+                "{\"combined\": \"+1 (555) 123-4567\", ",
+                "\"tel\": [\"555-123-4567\", \"(555) 123-4567\"]}\n",
+                "{\"quoted\": \"555-123-4567\", \"n\": 12345}\n",
+                "{\"phone\": \"(555) 123-4567\"}\n",
+                "{\"bad\": +1-555-123, \"short\": 555-12-3456, ",
+                "\"tail\": 555-123-4567x, \"plain\": 555}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 1, 6, 1));
+        assert_eq!(r.fixes.unquoted_value, 12);
+        assert_eq!(r.fixes.unquoted_key, 1);
+        assert!(
+            r.fixes.detail().contains("unquoted value 12"),
             "{}",
             r.fixes.detail()
         );
