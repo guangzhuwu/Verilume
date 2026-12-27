@@ -181,9 +181,10 @@ a missing colon or `=` / `=>` separator between an object key and its value, mis
 braces, brackets or parentheses at the end of a line when the rest reads as JSON, bare word values
 (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
-(single-quoted shell tokens kept single-quoted), pipes, redirects, `;` / `&&` / `||`
-command chains, `--` separators, parenthesized subshell commands (`(cd /tmp && ls)`),
-command substitutions (`$(date)`), backtick command substitutions (``echo `date` ``),
+(single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
+`cat file?.txt`), pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
+parenthesized subshell commands (`(cd /tmp && ls)`), command substitutions (`$(date)`),
+backtick command substitutions (``echo `date` ``),
 parameter expansions (`${HOME}/bin`) and process substitutions (`<(sort a)`)
 (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
 `git checkout -- file.txt`,

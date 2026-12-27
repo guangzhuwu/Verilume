@@ -11,9 +11,10 @@
 //! line when the rest reads as JSON, bare word values
 //! (identifiers, including letters from other scripts, hyphens, apostrophes between letters,
 //! dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
-//! (single-quoted shell tokens kept single-quoted), pipes, redirects, `;` / `&&` / `||`
-//! command chains, `--` separators, parenthesized subshell commands (`(cd /tmp && ls)`),
-//! command substitutions (`$(date)`), backtick command substitutions (``echo `date` ``),
+//! (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
+//! `cat file?.txt`), pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
+//! parenthesized subshell commands (`(cd /tmp && ls)`), command substitutions (`$(date)`),
+//! backtick command substitutions (``echo `date` ``),
 //! parameter expansions
 //! (`${HOME}/bin`) and process substitutions (`<(sort a)`), with examples
 //! (`kill -9 1234`, `echo a; echo b`, `find . -name '*.log'`, `git status --short`,
@@ -2863,10 +2864,32 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
     }
 }
 
+fn shell_token_is_glob(token: &[u8]) -> bool {
+    if token.len() < 2 {
+        return false;
+    }
+    let question = token
+        .iter()
+        .enumerate()
+        .any(|(i, &b)| b == b'?' && i + 1 < token.len());
+    if question {
+        return true;
+    }
+    token.contains(&b'*')
+        && (matches!(token.first(), Some(b'*'))
+            || matches!(token.last(), Some(b'*'))
+            || token
+                .iter()
+                .any(|&b| matches!(b, b'.' | b'/' | b'-' | b'_')))
+}
+
 fn shell_token_is_marker(token: &[u8]) -> bool {
     let Some(&first) = token.first() else {
         return false;
     };
+    if shell_token_is_glob(token) {
+        return true;
+    }
     if token.len() > 1
         && matches!(
             first,
@@ -5359,6 +5382,40 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (10, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_glob_commands_become_strings() {
+        let input = concat!(
+            "{\"cmd\": ls *.log}\n",
+            "{\"cmd\": ls *.log *.txt}\n",
+            "{\"cmd\": cp *.txt backup/}\n",
+            "{\"cmd\": cat file?.txt}\n",
+            "{\"cmd\": rm -f *.tmp}\n",
+            "{\"cmd\": git add *.rs}\n",
+            "{\"cmd\": echo *.txt}\n",
+            "{\"cmd\": python *.py --check}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"ls *.log\"}\n",
+                "{\"cmd\": \"ls *.log *.txt\"}\n",
+                "{\"cmd\": \"cp *.txt backup/\"}\n",
+                "{\"cmd\": \"cat file?.txt\"}\n",
+                "{\"cmd\": \"rm -f *.tmp\"}\n",
+                "{\"cmd\": \"git add *.rs\"}\n",
+                "{\"cmd\": \"echo *.txt\"}\n",
+                "{\"cmd\": \"python *.py --check\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

@@ -1113,8 +1113,8 @@ keyboard shortcuts.
   closing braces, brackets or parentheses at the end of a line when the rest reads as JSON,
   and bare identifier values (including letters from other scripts, hyphens, apostrophes
   between letters, dots, `@` and `+`, unquoted shell commands with flags, paths, quoted
-  arguments (single-quoted shell tokens kept single-quoted), pipes, redirects,
-  `;` / `&&` / `||` command chains, `--` separators,
+  arguments (single-quoted shell tokens kept single-quoted), shell globs (`ls *.log`,
+  `cat file?.txt`), pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
   parenthesized subshell commands (`(cd /tmp && ls)`), command substitutions
   (`$(date)`), backtick command substitutions (``echo `date` ``),
   parameter expansions (`${HOME}/bin`) and process substitutions (`<(sort a)`)

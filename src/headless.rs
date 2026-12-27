@@ -482,11 +482,12 @@ COMMAND --help (or -h) prints only that command's part of this help;
         bare word values (identifiers, including letters from other
         scripts, hyphens, apostrophes between letters, dots, @ and +, unquoted shell
         commands with flags, paths, quoted arguments (single-quoted shell tokens kept
-        single-quoted), pipes, redirects, ; / && / || command chains, -- separators,
-        parenthesized subshell commands ((cd /tmp && ls)), command substitutions
-        ($(date)), backtick substitutions (echo `date`), parameter expansions
-        (${HOME}/bin) and process substitutions (<(sort a)) (kill -9 1234,
-        echo a; echo b, find . -name '*.log', git status --short,
+        single-quoted), shell globs (ls *.log, cat file?.txt), pipes, redirects,
+        ; / && / || command chains, -- separators, parenthesized subshell commands
+        ((cd /tmp && ls)), command substitutions ($(date)), backtick substitutions
+        (echo `date`), parameter expansions (${HOME}/bin) and process substitutions
+        (<(sort a)) (kill -9 1234, echo a; echo b, find . -name '*.log',
+        git status --short,
         git checkout -- file.txt, FOO=bar npm test), and unquoted dates and
         times (including a date and
         time split by a space and slash-separated dates), UUIDs, URLs, local file paths

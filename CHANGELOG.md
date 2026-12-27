@@ -10,6 +10,18 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell glob commands are quoted whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote unquoted
+  shell commands whose arguments are filename globs (`ls *.log`,
+  `ls *.log *.txt`, `cat file?.txt`, `git add *.rs`) instead of
+  leaving the line unrepaired. Glob-shaped tokens (`*` at an edge or
+  with path punctuation, and `?` before the end) count as shell
+  markers. USAGE.md, FEATURES.md, the module doc, embedded help and
+  the format spec fixture describe the rule. Red: the new unit test
+  failed because glob commands stayed unrepaired. Reverse mutation:
+  disabling the glob marker failed the test; restored and green.
+  Green: full gates pass: lib 1328, bins 368, self-test 494 passed
+  and 49 skipped, cargo test --test format_spec 14 passed.
 - **Shell single-quoted tokens stay single-quoted**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep
   single-quoted shell tokens verbatim inside unquoted commands
