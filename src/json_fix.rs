@@ -3,7 +3,8 @@
 //! trailing commas before a closing bracket or after a line's JSON value, repeated commas outside
 //! strings, runs of trailing semicolons after a line's
 //! JSON value, semicolons inside objects and arrays written as commas or dropped before a
-//! closing bracket, missing commas between object
+//! closing bracket, leading commas or semicolons at the start of an object or array dropped,
+//! missing commas between object
 //! members or array elements, missing colons after object keys and `=` or `=>` written as `:`
 //! between a key and its value, missing closing braces, brackets or parentheses at the end of a
 //! line when the rest reads as JSON, bare word values
@@ -64,6 +65,7 @@ pub struct FixCounts {
     pub duplicate_comma: u64,
     pub trailing_semicolon: u64,
     pub semicolon_separator: u64,
+    pub leading_separator: u64,
     pub missing_comma: u64,
     pub missing_colon: u64,
     pub missing_bracket: u64,
@@ -98,6 +100,7 @@ impl FixCounts {
             + self.duplicate_comma
             + self.trailing_semicolon
             + self.semicolon_separator
+            + self.leading_separator
             + self.missing_comma
             + self.missing_colon
             + self.missing_bracket
@@ -133,6 +136,7 @@ impl FixCounts {
             ("duplicate comma", self.duplicate_comma),
             ("trailing semicolon", self.trailing_semicolon),
             ("semicolon separator", self.semicolon_separator),
+            ("leading separator", self.leading_separator),
             ("missing comma", self.missing_comma),
             ("missing colon", self.missing_colon),
             ("missing bracket", self.missing_bracket),
@@ -174,6 +178,7 @@ impl FixCounts {
         self.duplicate_comma += from.duplicate_comma;
         self.trailing_semicolon += from.trailing_semicolon;
         self.semicolon_separator += from.semicolon_separator;
+        self.leading_separator += from.leading_separator;
         self.missing_comma += from.missing_comma;
         self.missing_colon += from.missing_colon;
         self.missing_bracket += from.missing_bracket;
@@ -944,6 +949,15 @@ fn drop_output_comma(out: &mut Vec<u8>) -> bool {
     }
 }
 
+fn at_container_start(out: &[u8], stack: &[u8]) -> bool {
+    !stack.is_empty()
+        && out
+            .iter()
+            .rev()
+            .find(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+            .is_some_and(|b| matches!(b, b'{' | b'[' | b'('))
+}
+
 fn push_comma(
     line: &[u8],
     after: usize,
@@ -964,6 +978,8 @@ fn push_comma(
         counts.trailing_comma += 1;
     } else if ends_with_comma(out) {
         counts.duplicate_comma += 1;
+    } else if at_container_start(out, stack) {
+        counts.leading_separator += 1;
     } else {
         out.push(b',');
     }
@@ -987,6 +1003,8 @@ fn push_semicolon(
         counts.trailing_semicolon += 1;
     } else if ends_with_comma(out) {
         counts.duplicate_comma += 1;
+    } else if at_container_start(out, stack) {
+        counts.leading_separator += 1;
     } else {
         out.push(b',');
         counts.semicolon_separator += 1;
@@ -2347,6 +2365,7 @@ mod tests {
                 duplicate_comma: 0,
                 trailing_semicolon: 0,
                 semicolon_separator: 0,
+                leading_separator: 0,
                 missing_comma: 0,
                 missing_colon: 0,
                 missing_bracket: 0,
@@ -3416,6 +3435,7 @@ mod tests {
                 duplicate_comma: 0,
                 trailing_semicolon: 0,
                 semicolon_separator: 0,
+                leading_separator: 0,
                 missing_comma: 0,
                 missing_colon: 0,
                 missing_bracket: 0,
@@ -4228,6 +4248,54 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (6, 6, 0, 0)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn leading_separators_inside_containers_are_dropped() {
+        let input = concat!(
+            "{, \"a\": 1}\n",
+            "{; \"a\": 1}\n",
+            "[, 1, 2]\n",
+            "[; 1]\n",
+            "{ , \"a\": [ , 1]}\n",
+            "{\u{ff0c} \"a\": 1}\n",
+            "{\u{ff1b} \"a\": 1}\n",
+            "{,}\n",
+            "{\"a\": \", 1\"}\n",
+            "{\"a\": 1}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{ \"a\": 1}\n",
+                "{ \"a\": 1}\n",
+                "[ 1, 2]\n",
+                "[ 1]\n",
+                "{  \"a\": [  1]}\n",
+                "{ \"a\": 1}\n",
+                "{ \"a\": 1}\n",
+                "{}\n",
+                "{\"a\": \", 1\"}\n",
+                "{\"a\": 1}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (10, 2, 8, 0));
+        assert_eq!(r.fixes.leading_separator, 8);
+        assert_eq!(r.fixes.trailing_comma, 1);
+        assert_eq!(r.fixes.full_width, 2);
+        assert!(
+            r.fixes.detail().contains("leading separator 8"),
+            "{}",
+            r.fixes.detail()
+        );
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (10, 10, 0, 0)
         );
         assert_eq!(r2.fixes.total(), 0);
     }

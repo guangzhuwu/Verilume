@@ -472,7 +472,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         outside strings, a run of
         trailing semicolons after the
         line's JSON value, semicolons inside objects and arrays written as commas or dropped
-        before a closing bracket, a missing comma between object
+        before a closing bracket, a leading comma or semicolon at the start of an object or array
+        dropped, a missing comma between object
         members or array elements, a missing colon or an = or => separator between an object key
         and its value, a missing closing brace, bracket or parenthesis at the end of a line
         when the rest of the line is JSON, and
@@ -16115,6 +16116,7 @@ mod tests {
             "duplicate_comma": 0,
             "trailing_semicolon": 0,
             "semicolon_separator": 0,
+            "leading_separator": 0,
             "missing_comma": 0,
             "missing_colon": 0,
             "missing_bracket": 0,
@@ -16451,6 +16453,7 @@ mod tests {
             "duplicate_comma": 0,
             "trailing_semicolon": 0,
             "semicolon_separator": 0,
+            "leading_separator": 0,
             "missing_comma": 0,
             "missing_colon": 0,
             "missing_bracket": 0,

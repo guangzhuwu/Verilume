@@ -10,6 +10,15 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Leading commas and semicolons in JSON containers are dropped**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now drop a stray `,` or `;` at the start of an
+  object or array, including full-width `，` and `；`, so `{, "a": 1}`, `[; 1]` and
+  `{； "a": 1}` become valid while `", 1"` strings and repeated commas keep their existing
+  handling. The repair has a new `leading_separator` / `leading separator N` count, and USAGE.md,
+  FEATURES.md, the READMEs, FORMATS.md, the module doc and the embedded help describe the rule.
+  Red: the new unit test failed because leading separators stayed bare. Reverse mutation:
+  disabling the start-of-container guard failed the unit test; restored and green. Green: full
+  gates pass: lib 1288, bins 368, self-test 494 passed and 49 skipped.
 - **Missing closing brackets in JSON Lines are added at the end of a line**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now close an object, array or tuple left open
   at the end of a line when the rest reads as JSON, so `{"a": 1`, `{"a": [1, 2`, `[1, 2` and

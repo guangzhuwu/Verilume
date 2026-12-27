@@ -1566,6 +1566,7 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let fixes = json!({
         "trailing_comma": 1, "duplicate_comma": 0, "trailing_semicolon": 0,
         "semicolon_separator": 0,
+        "leading_separator": 0,
         "missing_comma": 0,
         "missing_colon": 0, "missing_bracket": 0, "equals_separator": 0,
         "python_literal": 0, "js_literal": 0, "sql_literal": 0, "ruby_literal": 0,
@@ -1679,6 +1680,10 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let (code, out, err) = run(&["jsonl-fix", &missing_brackets, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_json(&out)["fixes"]["missing_bracket"], 3, "{out}");
+    let leading_seps = put(d.path(), "leading_seps.jsonl", "{, \"a\": 1}\n[; 2]\n");
+    let (code, out, err) = run(&["jsonl-fix", &leading_seps, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_json(&out)["fixes"]["leading_separator"], 2, "{out}");
     let tcomma = put(d.path(), "trailingcomma.jsonl", "{\"a\": 1},\n");
     let (code, out, err) = run(&["jsonl-fix", &tcomma, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
@@ -2230,6 +2235,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`duplicate_comma`",
         "`trailing_semicolon`",
         "`semicolon_separator`",
+        "`leading_separator`",
         "`missing_comma`",
         "`missing_colon`",
         "`missing_bracket`",

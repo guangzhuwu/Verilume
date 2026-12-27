@@ -174,7 +174,8 @@ comments (`//` and `#` to the end of the line and `/* ... */` on the same line),
 trailing comma before a closing bracket or after a line's JSON value, repeated commas outside
 strings, a run of trailing
 semicolons after a line's JSON value, semicolons inside objects and arrays written as commas or
-dropped before a closing bracket, a missing comma between object members or array elements,
+dropped before a closing bracket, a leading comma or semicolon at the start of an object or array
+dropped, a missing comma between object members or array elements,
 a missing colon or `=` / `=>` separator between an object key and its value, missing closing
 braces, brackets or parentheses at the end of a line when the rest reads as JSON, bare word values
 (identifiers, including letters from other scripts, hyphens, dots, `@` and `+`, and unquoted

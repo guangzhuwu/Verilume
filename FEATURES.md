@@ -1106,7 +1106,8 @@ keyboard shortcuts.
   line by line: comments (`//`, `#` and `/* ... */`), trailing commas (before a closing bracket
   or after a value), repeated commas outside
   strings, runs of trailing semicolons after a value, semicolons inside objects and arrays
-  written as commas or dropped before a closing bracket, missing commas
+  written as commas or dropped before a closing bracket, a leading comma or semicolon at the
+  start of an object or array dropped, missing commas
   between members or elements, missing colons or `=` / `=>` separators after keys, missing
   closing braces, brackets or parentheses at the end of a line when the rest reads as JSON,
   and bare identifier values (including letters from other scripts, hyphens, dots, `@` and `+`, and

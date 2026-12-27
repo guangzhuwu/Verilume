@@ -210,6 +210,7 @@ fn fix_counts(f: &FixCounts) -> Value {
         "duplicate_comma": f.duplicate_comma,
         "trailing_semicolon": f.trailing_semicolon,
         "semicolon_separator": f.semicolon_separator,
+        "leading_separator": f.leading_separator,
         "missing_comma": f.missing_comma,
         "missing_colon": f.missing_colon,
         "missing_bracket": f.missing_bracket,
