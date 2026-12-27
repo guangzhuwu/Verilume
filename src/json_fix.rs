@@ -18,7 +18,9 @@
 //! (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
 //! (`find . -exec rm {} \;`), brace groups and function bodies
 //! (`function foo { echo hi; }`, `{ echo a; echo b; }`), array assignments
-//! (`array=(a b c)`, `arr+=(more)`), semicolon chains into test commands
+//! (`array=(a b c)`, `arr+=(more)`), brace expansions
+//! (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`, `echo {1..5}`),
+//! semicolon chains into test commands
 //! (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`),
 //! pipes, redirects, `;` / `&&` / `||` command chains, `--` separators,
 //! parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
@@ -2813,6 +2815,48 @@ fn shell_brace_end(input: &[u8], open: usize) -> Option<usize> {
     None
 }
 
+fn shell_brace_expansion_end(input: &[u8], start: usize) -> Option<usize> {
+    if input.get(start) != Some(&b'{') {
+        return None;
+    }
+    let end = shell_brace_end(input, start)?;
+    let inner = &input[start + 1..end - 1];
+    let mut comma = false;
+    let mut range = false;
+    let mut colon = false;
+    let mut equals = false;
+    let mut k = 0;
+    while k < inner.len() {
+        match inner[k] {
+            b'\\' => k += 2,
+            b'\'' => k = shell_single_quote_end(inner, k)?,
+            b'"' => k = shell_double_quote_end(inner, k)?,
+            b',' => {
+                comma = true;
+                k += 1;
+            }
+            b':' => {
+                colon = true;
+                k += 1;
+            }
+            b'=' => {
+                equals = true;
+                k += 1;
+            }
+            b'.' if inner.get(k + 1) == Some(&b'.') => {
+                range = true;
+                k += 2;
+            }
+            _ => k += 1,
+        }
+    }
+    let full_width = inner
+        .windows(3)
+        .any(|w| w == "：".as_bytes() || w == "＝".as_bytes());
+    let has_item = inner.iter().any(|&b| !matches!(b, b',' | b' ' | b'\t'));
+    ((comma || range) && !colon && !equals && !full_width && has_item).then_some(end)
+}
+
 fn shell_backtick_end(input: &[u8], open: usize) -> Option<usize> {
     let mut k = open + 1;
     while k < input.len() {
@@ -2869,6 +2913,12 @@ fn shell_token_end(input: &[u8], start: usize) -> Option<usize> {
                 if b == b'{' && input.get(k + 1) == Some(&b'}') {
                     k += 2;
                     continue;
+                }
+                if b == b'{' {
+                    if let Some(end) = shell_brace_expansion_end(input, k) {
+                        k = end;
+                        continue;
+                    }
                 }
                 if b == b'`' {
                     k = shell_backtick_end(input, k)?;
@@ -2958,6 +3008,13 @@ fn shell_token_is_marker(token: &[u8]) -> bool {
             first,
             b'-' | b'+' | b'/' | b'~' | b'"' | b'\'' | b'$' | b'`'
         )
+    {
+        return true;
+    }
+    if token
+        .iter()
+        .position(|&b| b == b'{')
+        .is_some_and(|open| shell_brace_expansion_end(token, open).is_some())
     {
         return true;
     }
@@ -4162,6 +4219,11 @@ fn repair_line(line: &[u8], out: &mut Vec<u8>) -> FixCounts {
                 i += 1;
             }
             b'{' => {
+                if let Some(end) = shell_brace_expansion_end(line, i) {
+                    out.extend_from_slice(&line[i..end]);
+                    i = end;
+                    continue;
+                }
                 if let Some(end) = shell_command_end(line, i) {
                     out.extend_from_slice(&line[i..end]);
                     i = end;
@@ -5768,6 +5830,40 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 0));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn shell_brace_expansions_stay_whole() {
+        let input = concat!(
+            "{\"cmd\": echo {a,b,c}}\n",
+            "{\"cmd\": mkdir -p /data/{raw,processed}}\n",
+            "{\"cmd\": cp file.{txt,bak} dest/}\n",
+            "{\"cmd\": echo {1..5}}\n",
+            "{\"cmd\": echo file{01..03}.log}\n",
+            "{\"cmd\": echo {a,{b,c}}}\n",
+            "{\"cmd\": echo {\"a\",\"b\"}}\n",
+            "{\"cmd\": tar -czf out.tar.gz --exclude={tmp,log} src/}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"cmd\": \"echo {a,b,c}\"}\n",
+                "{\"cmd\": \"mkdir -p /data/{raw,processed}\"}\n",
+                "{\"cmd\": \"cp file.{txt,bak} dest/\"}\n",
+                "{\"cmd\": \"echo {1..5}\"}\n",
+                "{\"cmd\": \"echo file{01..03}.log\"}\n",
+                "{\"cmd\": \"echo {a,{b,c}}\"}\n",
+                "{\"cmd\": \"echo {\\\"a\\\",\\\"b\\\"}\"}\n",
+                "{\"cmd\": \"tar -czf out.tar.gz --exclude={tmp,log} src/\"}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (8, 0, 8, 0));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (8, 0, 0));
         assert_eq!(r2.fixes.total(), 0);
     }
 

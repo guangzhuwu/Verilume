@@ -10,6 +10,22 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Shell brace expansions stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now quote shell
+  brace expansions (`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`,
+  `cp file.{txt,bak} dest/`, `echo {1..5}`, `echo file{01..03}.log`,
+  `echo {a,{b,c}}`, `echo {"a","b"}`, `--exclude={tmp,log}`) as one
+  string. The token scanner consumes nested brace expansions with quoted
+  items, and the raw pass copies a recognized expansion untouched. Guard
+  checks reject JSON-shaped braces that carry `:`, `=`, full-width
+  separators or only commas. USAGE.md, FEATURES.md, module doc, embedded
+  help and the format spec fixture describe the rule. Red: the full
+  library suite failed 43 JSON repair tests when the brace match was too
+  broad, and rejecting `:`, `=`, full-width separators and comma-only
+  bodies restored them. Reverse mutation: dropping the range check failed
+  the new unit test; restored and green. Green: full gates pass: lib
+  1338, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
 - **Shell array assignments stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now quote shell array
   assignments (`array=(a b c)`, `arr=("one" "two")`, `empty=()`,

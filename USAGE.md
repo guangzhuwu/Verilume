@@ -188,7 +188,9 @@ dots, `@` and `+`, unquoted shell commands with flags, paths, quoted arguments
 (`case "$x" in a) echo a;; b) echo b;; esac`), brace placeholders
 (`find . -exec rm {} \;`), brace groups and function bodies
 (`function foo { echo hi; }`, `{ echo a; echo b; }`), array assignments
-(`array=(a b c)`, `arr+=(more)`), semicolon chains into test commands
+(`array=(a b c)`, `arr+=(more)`), brace expansions
+(`echo {a,b,c}`, `mkdir -p /data/{raw,processed}`, `echo {1..5}`),
+semicolon chains into test commands
 (`echo a; [ -f b ]`), chained literal commands (`true && echo ok`), pipes, redirects,
 `;` / `&&` / `||` command chains, `--` separators,
 parenthesized subshell commands (`(cd /tmp && ls)`, including after `&&`, `||`, `;`
