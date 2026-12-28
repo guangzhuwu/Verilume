@@ -544,7 +544,8 @@ COMMAND --help (or -h) prints only that command's part of this help;
         git checkout -- file.txt, FOO=bar npm test), and unquoted dates and
         times (including a date and
         time split by a space such as 2024-01-01 12:30 or 01/02/2024 12:30,
-        slash-separated dates, month-name dates such as 2 Jan 2024, Jan 2, 2024 or
+        slash- or dot-separated dates such as 01/02/2024, 02.01.2024 or
+        2024.01.02, month-name dates such as 2 Jan 2024, Jan 2, 2024 or
         2 Jan 2024 12:30, times with a spaced AM/PM marker such as 12:30 PM
         or 9:00 a.m. with an optional zone, and a spaced upper-case zone such
         as 12:30 UTC), UUIDs, URLs (including

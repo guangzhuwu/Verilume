@@ -10,6 +10,22 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Dotted dates stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep dotted dates
+  (`02.01.2024`, `2024.01.02`, `1.2.2024`, a trailing time such as
+  `02.01.2024 12:30` or `2024.01.02 12:30 PM`, in objects, arrays and
+  top-level scalars) as one string value while versions and decimals
+  (`1.2.3`, `12.34`, `2024.01.02.1`, `2024.123.4`) stay unchanged.
+  USAGE.md, FEATURES.md, module doc, embedded help and the format spec
+  fixture describe the rule. Red: the new unit test failed because
+  dotted dates stayed unrepaired. Reverse mutations: restricting the
+  numeric date helper to slashes, dropping the year-first branch,
+  dropping the group-width guard or bypassing the date-value call each
+  failed the dotted-date test; the trailing-dot guard was not
+  observable on these fixtures; all restored and green. Green: full
+  gates pass: lib 1373, bins 368, self-test 494 passed and 49 skipped,
+  cargo test --test format_spec 14 passed.
+
 - **Month-name dates stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep spaced
   month-name dates (`2 Jan 2024`, `02 January 2024`, `Jan 2, 2024`,

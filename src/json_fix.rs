@@ -65,8 +65,9 @@
 //! `git show HEAD:file.txt`, `cp //server/share/file /tmp/`, `echo key: value`,
 //! `echo note: check logs`, `ls --`, `tar -- directory`, `FOO=bar npm test`), and
 //! unquoted dates and times, including a date and time split by a space (`2024-01-01 12:30`,
-//! `01/02/2024 12:30`), slash-separated dates, month-name dates (`2 Jan 2024`, `Jan 2, 2024`,
-//! `2 Jan 2024 12:30`), times with a spaced AM/PM marker (`12:30 PM`,
+//! `01/02/2024 12:30`), slash- or dot-separated dates (`02.01.2024`, `2024.01.02`),
+//! month-name dates (`2 Jan 2024`, `Jan 2, 2024`, `2 Jan 2024 12:30`), times with a
+//! spaced AM/PM marker (`12:30 PM`,
 //! `9:00 a.m.`, `12:30 PM EST`) and a spaced upper-case zone (`12:30 UTC`), UUIDs, URLs
 //! (including protocol-relative `//cdn.example.com/app.js`),
 //! local file
@@ -910,6 +911,48 @@ fn slash_date_end(input: &[u8], start: usize) -> Option<usize> {
     (parts[0] == 4 || parts[2] == 4).then_some(end)
 }
 
+fn dot_date_end(input: &[u8], start: usize) -> Option<usize> {
+    let mut end = start;
+    let mut parts = [0usize; 3];
+    for (index, part) in parts.iter_mut().enumerate() {
+        if index > 0 {
+            if input.get(end) != Some(&b'.') {
+                return None;
+            }
+            end += 1;
+        }
+        let begin = end;
+        while input.get(end).is_some_and(u8::is_ascii_digit) {
+            end += 1;
+        }
+        *part = end - begin;
+        if *part == 0 || *part > 4 {
+            return None;
+        }
+    }
+    let (year, other) = if parts[0] == 4 {
+        (parts[1], parts[2])
+    } else if parts[2] == 4 {
+        (parts[1], parts[0])
+    } else {
+        return None;
+    };
+    if year > 2 || other > 2 {
+        return None;
+    }
+    if input
+        .get(end)
+        .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'.')
+    {
+        return None;
+    }
+    Some(end)
+}
+
+fn numeric_date_end(input: &[u8], start: usize) -> Option<usize> {
+    slash_date_end(input, start).or_else(|| dot_date_end(input, start))
+}
+
 fn count_digits(input: &[u8], i: &mut usize) -> usize {
     let begin = *i;
     while input.get(*i).is_some_and(u8::is_ascii_digit) {
@@ -1018,7 +1061,7 @@ fn time_suffix_end(input: &[u8], end: usize) -> Option<usize> {
 fn date_value_end(input: &[u8], start: usize) -> Option<usize> {
     let (end, has_date) = match date_like_end(input, start) {
         Some(end) => (end, input[start..end].contains(&b'-')),
-        None => (slash_date_end(input, start)?, true),
+        None => (numeric_date_end(input, start)?, true),
     };
     if !has_date {
         if time_like(&input[start..end]) {
@@ -1046,7 +1089,7 @@ fn date_value_end(input: &[u8], start: usize) -> Option<usize> {
 fn date_time_value_end(input: &[u8], start: usize) -> Option<usize> {
     let (end, has_date) = match date_like_end(input, start) {
         Some(end) => (end, input[start..end].contains(&b'-')),
-        None => (slash_date_end(input, start)?, true),
+        None => (numeric_date_end(input, start)?, true),
     };
     if !has_date {
         if time_like(&input[start..end]) {
@@ -10440,6 +10483,49 @@ mod tests {
         assert_eq!(
             (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
             (11, 9, 0, 2)
+        );
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn dotted_dates_become_strings() {
+        let input = concat!(
+            "{\"d\": 02.01.2024}\n",
+            "{\"d\": 2024.01.02}\n",
+            "{\"d\": 1.2.2024}\n",
+            "{\"d\": 02.01.2024 12:30}\n",
+            "{\"d\": 2024.01.02 12:30 PM}\n",
+            "[02.01.2024, 2024.01.02]\n",
+            "02.01.2024\n",
+            "{\"v\": 1.2.3}\n",
+            "{\"v\": 12.34}\n",
+            "{\"v\": 2024.01.02.1}\n",
+            "{\"v\": 2024.123.4}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"d\": \"02.01.2024\"}\n",
+                "{\"d\": \"2024.01.02\"}\n",
+                "{\"d\": \"1.2.2024\"}\n",
+                "{\"d\": \"02.01.2024 12:30\"}\n",
+                "{\"d\": \"2024.01.02 12:30 PM\"}\n",
+                "[\"02.01.2024\", \"2024.01.02\"]\n",
+                "\"02.01.2024\"\n",
+                "{\"v\": 1.2.3}\n",
+                "{\"v\": 12.34}\n",
+                "{\"v\": 2024.01.02.1}\n",
+                "{\"v\": 2024.123.4}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (11, 1, 7, 3));
+        assert_eq!(r.fixes.unquoted_value, 8);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!(
+            (r2.lines, r2.valid, r2.repaired, r2.unrepaired),
+            (11, 8, 0, 3)
         );
         assert_eq!(r2.fixes.total(), 0);
     }
