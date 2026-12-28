@@ -143,6 +143,7 @@ verilume-cli csv FILE cut|drop COLS | sort --by COL | where COND... | stats COL 
 verilume-cli values FIELD FILE [-o OUT]                         a JSON Lines / logfmt field's values
 verilume-cli ledger LEDGER... [-r DIR --names '*.jsonl' [--except 'drafts']] [--merge -o OUT] [--force] [--files] [--quiet] [--all-findings] [--patch-dir DIR] [--merge-patch]
                                                                 a repair's undo records, read or folded into one
+verilume-cli proposal list [ROOT] [--json]                      the patch inbox read-only, as the app lists it
 verilume-cli gaps FILE [--min 30s] [--top N] [--bursts]         silences and storms, by line number
                                                                 --bursts: the storms of ten stamps
                                                                 inside one second of each other
@@ -430,6 +431,12 @@ sidecar was named;
 on `eval-check` one record for each matching pair and then the totals (with `--keep` or
 `--keep-train`, the totals carry a `clean` or `clean_train` object naming the output and its
 kept lines and dropped records), and for a batch a closing batch total after the per-file totals;
+on `proposal list` one record holding the `proposals`, the `problems` and the `counts`: each
+proposal carries its metadata with `state` (`pending`, `applied` or `dismissed`) and, once applied,
+an `applied` object of `{at, ledger, undone}` with the ledger path relative to the root when it lies
+inside it; malformed or escaping entries are listed in `problems` beside the valid proposals, and
+the command creates, changes and deletes nothing, exiting 1 when problems were found and 2 when the
+root is missing, not a folder or unreadable;
 `workspace index` prints one summary record, `workspace search` one `{file, line, offset, text}` record per
 match, and `workspace stats` one summary record with the extension breakdown. `workspace refresh` and
 `workspace diff` each print one record with the counts and a `rows` array of `{path, status, from, to}`, where
@@ -590,8 +597,9 @@ help, so a command added to Verilume is callable here without a second list to u
 one command's whole entry. What a tool returns is what the command printed, with the secrets in it
 hidden as **AI → AI settings** say and at most `--limit` bytes of it (16K by default). The commands
 that would change a file (`replace`, `print`, `rename`, `repair`, `ledger`, `case`, `split` and
-`sqldump`) are not offered, nor `ask`, which would spend the provider's credits, nor `mcp`, which
-would only start another server; naming one says why. `-o` and
+`sqldump`) are not offered, nor `ask`, which would spend the provider's credits, nor `proposal`,
+which only lists the proposal inbox for a person, nor `mcp`, which would only start another server;
+naming one says why. `-o` and
 its like write nothing unless `--allow-write` was given, and then only to a name that is not there
 yet and is not a link. With `--allow-write`, `verilume_propose` files a correction proposal as a
 pair of new files under the `.verilume/proposals` folder of the root that holds the target: the
@@ -604,7 +612,28 @@ the caller may read
 path reaching outside every root — or a link that leads out of one — is refused rather than run,
 including a file named in `args`, which is held to the same rule as one named in a parameter.
 `--settings FILE` takes the privacy of another settings file, and `--no-redact` passes the text
-through as it is. `--print-config` starts no server: it prints the setup a client needs as JSON —
+through as it is. The boundary is fixed rather than advisory: path parameters, `args` tokens that
+name an existing file, and output paths all stay inside the roots — traversal segments, absolute
+paths outside every root, links that resolve outside a root, and malformed or percent-encoded
+spellings do not reach a file beyond them, with an encoded spelling either refused or read as the
+literal name inside the root. Each answer's structured fields state `bytes`, `truncated` and how
+many places redaction `hidden`; `--no-redact` disables hiding only and never raises the byte cap.
+Rewriting switches (`--in-place`, `--apply`, `--force`, `--bak`, `--revert`, `--replay`, `--merge`,
+`--merge-patch`, `--all-files` and `--relocate`) are refused in every mode, including
+`--allow-write`; other output switches are refused unless `--allow-write`, and then create only a
+new file that is not a link and never overwrite one that is there. `verilume_propose` refuses
+before touching the workspace unless `--allow-write` was given, refuses unknown parameters, targets
+outside the roots, escaping links, malformed patch JSON and missing key fields, and with
+`--allow-write` creates only a new `.proposal.json` and patch pair under the target's workspace
+root without changing any records file or overwriting an existing proposal. Malformed JSON or
+non-UTF-8 lines, non-object and batch requests, unknown methods, invalid parameter shapes and
+unsupported protocol versions answer one JSON-RPC error (codes -32700, -32600, -32601, -32602 and
+-32022 respectively) with the caller's id when one was given, and the server keeps serving;
+notifications, including `notifications/cancelled`, are accepted without a reply and a later result
+truthfully states whether the work had already completed; closing standard input ends the server
+with status 0 after its responses are flushed. `tests/mcp_boundary.rs` holds this contract against
+the real program over standard input and output with temporary folders and no network or provider.
+`--print-config` starts no server: it prints the setup a client needs as JSON —
 `mcpServers` with the program to run and the switches that reproduce this server's roots,
 read-only state and privacy, beside a `verilume` key that says the same in words — so connecting
 Verilume to an agent is a paste rather than a read of this manual. The whole thing, from the folder
@@ -1469,12 +1498,22 @@ cancels gives the window back with the list it can stand behind rather than part
 
 File → Audit & Repair → Patch proposals… lists the corrections an agent filed under the
 workspace root's `.verilume/proposals` folder. Each row names the records file, the key fields,
-the patch row count, the creation time and the reason; **Choose folder…** picks another root
-(including the proposals folder itself) and **Refresh** reads it again. **Preview** opens that
-patch in Repair records under the proposal's own key, composite keys included, so what is
-previewed is what the agent meant and nothing is written until the repair is applied and its
-ledger recorded. **Dismiss** renames the metadata and patch to `.dismissed` instead of deleting
-them. The records file is never changed by listing, previewing or dismissing.
+the patch row count, the creation time and the reason, beside its lifecycle state — **Pending**,
+**Applied** or **Dismissed** — the applied time and ledger path relative to the root, and an
+undone marker when the records file no longer satisfies an applied patch; the header counts
+pending, applied, dismissed and undone, and dismissed pairs stay in the history with no actions.
+**Choose folder…** picks another root (including the proposals folder itself), and **Refresh**
+reads it again. **Preview** opens that patch in Repair records under the proposal's own key,
+composite keys included, so what is previewed is what the agent meant and nothing is written until
+the repair is applied and its ledger recorded; an apply writes a small `<id>.applied.json` record
+beside the proposal without touching its metadata, storing the ledger relative to the root or
+omitting it when it lies outside, never an absolute user path, and previews, failures and
+zero-change runs write no record. Restoring or reverting the records file leaves the pair
+**Pending** marked undone with its applied time and ledger kept, and reapplying it shows
+**Applied** again. **Dismiss** renames the metadata and patch to `.dismissed` instead of deleting
+them. The records file is never changed by listing, previewing or dismissing, and
+`verilume-cli proposal list [ROOT] [--json]` reads the same model from a script without creating,
+changing, renaming or deleting anything.
 
 File → Print… (Ctrl+Alt+Shift+P) is the `print` command's sheet inside a window: the paper with its
 direction, the margins in millimetres and the type size in points, the line numbers and wrapping,

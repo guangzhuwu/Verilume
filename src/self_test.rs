@@ -30713,14 +30713,26 @@ r-2
                 }
                 if c.mark == 0 {
                     app.open_proposals_at(root.clone());
-                    let listed = app.proposals.listing.proposals.len();
+                    let listing = &app.proposals.listing;
+                    let listed = listing.proposals.len();
+                    let first = listing.proposals.first();
+                    let is_pending = first.is_some_and(|p| {
+                        p.state == verilume::proposal::State::Pending && p.applied.is_none()
+                    });
+                    let counts = listing.counts;
                     let clean = app.proposals.open
                         && listed == 1
-                        && app.proposals.listing.problems.is_empty();
+                        && is_pending
+                        && counts.pending == 1
+                        && counts.applied == 0
+                        && counts.dismissed == 0
+                        && counts.undone == 0
+                        && listing.problems.is_empty();
                     if !clean {
                         return Step::Fail(format!(
-                            "the inbox listed {listed} with {} problems: {}",
-                            app.proposals.listing.problems.len(),
+                            "the inbox listed {listed} as pending={} with {} problems: {}",
+                            is_pending,
+                            listing.problems.len(),
                             app.proposals.note
                         ));
                     }
@@ -30753,8 +30765,23 @@ r-2
                 }
                 let id = app.proposals.listing.proposals[0].id.clone();
                 app.dismiss_proposal(&id);
-                if !app.proposals.listing.proposals.is_empty() {
-                    return Step::Fail("the dismissed proposal stayed listed".into());
+                let listing = &app.proposals.listing;
+                let shown_dismissed = listing.proposals.len() == 1
+                    && listing.proposals[0].state == verilume::proposal::State::Dismissed
+                    && listing.proposals[0].applied.is_none();
+                let counts = listing.counts;
+                let counts_ok = counts.pending == 0
+                    && counts.applied == 0
+                    && counts.dismissed == 1
+                    && counts.undone == 0;
+                if !shown_dismissed || !counts_ok || !listing.problems.is_empty() {
+                    return Step::Fail(format!(
+                        "dismiss left {} entries as dismissed={shown_dismissed} counts {:?} \
+                         problems {}",
+                        listing.proposals.len(),
+                        counts,
+                        listing.problems.len()
+                    ));
                 }
                 let dir = root.join(".verilume").join("proposals");
                 let names: Vec<String> = std::fs::read_dir(&dir)

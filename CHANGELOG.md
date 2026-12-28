@@ -10,6 +10,46 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Proposal inbox keeps its history and a script can read it**:
+  Each row in **File → Audit & Repair → Patch proposals…** now shows its
+  lifecycle state — **Pending**, **Applied** or **Dismissed** — with the
+  applied time and relative ledger, an undone marker when the records file
+  no longer satisfies the patch, and counts of pending, applied, dismissed
+  and undone; dismissed pairs stay in the history with no actions. Applying
+  from the inbox writes `<id>.applied.json` beside the proposal without
+  touching its metadata, naming the ledger relative to the workspace root
+  or omitting it when the ledger lies outside, and never an absolute user
+  path; previews, failures and zero-change runs write nothing. Restoring a
+  records file marks an applied proposal undone while keeping its time and
+  ledger, and reapplying it shows **Applied** again.
+  `verilume-cli proposal list [ROOT] [--json]` reads the same model without
+  creating, changing, renaming or deleting anything, exiting 1 on problems
+  and 2 when the root is missing, not a folder or unreadable, and the MCP
+  server withholds it in favor of `verilume_propose`. The MCP boundary is
+  now stated in USAGE.md and server instructions and held by
+  `tests/mcp_boundary.rs`, which drives the real binary over stdio with
+  temporary folders and no network: traversal, outside absolute paths,
+  links leading out and malformed or encoded spellings stay inside the
+  roots, in parameters, `args` tokens and output paths; secrets are hidden
+  by default with `bytes`, `truncated` and `hidden` reported, and
+  `--no-redact` never raises the cap; rewriting switches are refused in
+  every mode including `--allow-write`; outputs only create a new file that
+  is not a link and never overwrite; `verilume_propose` is refused without
+  `--allow-write` and validates every parameter; malformed JSON, batches,
+  unknown methods, invalid parameters and unsupported versions return
+  JSON-RPC errors while the server keeps serving, cancellations get no
+  reply, and closing stdin exits 0. FORMATS.md, FEATURES.md, USAGE.md and
+  the `proposal-application` fixture describe the contracts. Red: the
+  proposal lifecycle tests failed before the state and application model
+  was added. Reverse mutations: disabling the rewriting-switch refusal let
+  `jsonl-fix --in-place` repair a file; disabling the root link check let a
+  link to an outside file be read; disabling the proposal `--allow-write`
+  check filed a proposal in read-only mode; all restored and green.
+  Green: full gates pass: lib 1391, bins 370, self-test 495 passed and
+  49 skipped, `cargo test --test format_spec` 16 passed, the selective
+  proposal inbox self-test passed 2 with 0 failed, and
+  `python3 scripts/check_public_materials.py` reports 100 files clean.
+
 - **Agent proposals wait for a person**:
   `verilume-cli mcp --allow-write` adds `verilume_propose`, which files a
   correction as `<id>.proposal.json` plus `<id>.patch.jsonl` under the

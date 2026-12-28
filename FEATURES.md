@@ -1650,10 +1650,25 @@ keyboard shortcuts.
   cannot be counted.
 - **File → Audit & Repair → Patch proposals…** is the inbox for corrections an agent files without
   touching a records file: each pair under the root's `.verilume/proposals` folder names its target,
-  key fields, reason, creation time and patch row count. **Preview** opens the patch in Repair
-  records under the proposal's own key, composite keys included, so the preview is what the agent
-  meant and applying it keeps the ordinary ledger undo; **Dismiss** renames both files to
-  `.dismissed` rather than deleting them. Listing, previewing and dismissing never change records.
+  key fields, reason, creation time and patch row count. Every row carries its lifecycle
+  state — **Pending**, **Applied** or **Dismissed** — with the applied time and relative ledger
+  when it was applied, and the header counts pending, applied, dismissed and undone; a dismissed
+  pair stays in the history list with no actions rather than disappearing. Applying from the inbox
+  writes a small
+  `<id>.applied.json` record beside the proposal without touching its metadata, naming the ledger
+  relative to the workspace root (omitted when the ledger lies outside it, never an absolute user
+  path); previews, failures and zero-change runs write no record. When the records file is restored,
+  reverted or overwritten so it no longer satisfies the patch, the pair returns to **Pending**
+  marked undone while keeping its applied time and ledger, and reapplying it shows **Applied**
+  again. **Preview** opens the patch in Repair records under the proposal's own key, composite keys
+  included; **Dismiss** renames both files to `.dismissed` rather than deleting them. Listing,
+  previewing and dismissing never change records.
+- **`verilume-cli proposal list [ROOT] [--json]`** prints the same inbox model from a script without
+  creating, changing or deleting anything: lifecycle state, application time, relative ledger and
+  undone marker per proposal, problems beside valid entries, and counts. `--json` is one record
+  with `proposals`, `problems` and `counts`; exit code 1 means problems were found and 2 means the
+  root could not be read. The command lists only, so the MCP server withholds it in favor of the
+  typed `verilume_propose` tool.
 - **JSON fields…** (View): every key path of JSON records with types, counts, how many records hold
   it, nulls, number ranges and examples; a line saying how many fields the records do not agree on
   with **Show only those** to list just them, plus the same shape check as `verilume-cli schema`
@@ -1970,11 +1985,19 @@ keyboard shortcuts.
   settings** say, at most 16K bytes of it by default, and only from the folders `--root` named: a
   path reaching outside one, or a link leading out of it, is refused rather than run — including a
   file named in the free-form argument list, which is held to the same folders as one named in a
-  parameter. Writing needs
-  `--allow-write` and a name that is not there yet and is not a link. With `--allow-write`,
-  `verilume_propose` files a patch proposal pair under the `.verilume/proposals` folder of the
-  root that holds the target, without changing any records file, ready for the app's proposal
-  inbox. `verilume-cli mcp
+  parameter; parent traversal, absolute paths outside the roots, links leading out and malformed or
+  encoded path candidates are refused before anything runs. Answers carry `truncated` and `bytes`
+  when capped, and `--no-redact` turns only redaction off, not the cap. Nothing is written by
+  default; rewriting switches (`--in-place`, `--apply`, `--replay`, `--revert` and the rest) are
+  always refused. Writing needs `--allow-write` and a name that is not there yet and is not a link.
+  With `--allow-write`, `verilume_propose` files a patch proposal pair under the
+  `.verilume/proposals` folder of the root that holds the target, without changing any records
+  file, refusing an existing pair, a target outside the root or invalid parameters, ready for the
+  app's proposal inbox. Malformed JSON, batches, unknown methods, invalid parameters and
+  unsupported revisions receive JSON-RPC errors while the server keeps serving, cancellation
+  notifications are answered truthfully, and closing standard input ends the process with exit
+  code 0; `tests/mcp_boundary.rs` drives the real binary over standard input and output with no
+  network or provider access. `verilume-cli mcp
   --print-config` prints the setup a client asks for — the program to run, the folders it may read,
   and what it is allowed to do — so connecting Verilume to an agent is a paste rather than a search
   through the manual. **AI → AI settings** says the same in words inside the window — which folders,

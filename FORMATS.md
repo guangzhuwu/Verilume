@@ -853,6 +853,57 @@ hiding valid proposals.
 The proposal's patch uses the composite-key shape shown in `patch-composite.jsonl`, stored beside
 the metadata under the `patch` filename.
 
+### Proposal application record
+
+When a person applies a proposal from the inbox and at least one record changes with a ledger
+written, the app adds `<id>.applied.json` beside the proposal pair. The proposal metadata is never
+modified; preview, failed and zero-change runs write no record. The record is UTF-8 JSON with a
+trailing newline, written through a temporary sibling and rename:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `kind` | string | Always `verilume.proposal-application`. |
+| `version` | integer | Currently `1`. Unknown versions are refused. |
+| `id` | string | Must match the proposal metadata's `id`. |
+| `target` | string | Must match the proposal metadata's `target`. |
+| `rows` | integer | Must match the proposal metadata's `rows`. |
+| `at` | string | UTC time of the apply, RFC 3339 with a `Z` suffix. |
+| `ledger` | string, optional | Repair ledger path relative to the workspace root using `/`; omitted when the ledger is outside the root, never an absolute path. |
+
+`tests/formats/proposal-application.json`:
+
+```json
+{
+  "kind": "verilume.proposal-application",
+  "version": 1,
+  "id": "p-20261208T090000Z",
+  "target": "data/records.jsonl",
+  "rows": 1,
+  "at": "2026-12-08T09:05:00Z",
+  "ledger": "ledgers/2026-12-08-repair.jsonl"
+}
+```
+
+A malformed or mismatched application record is reported as a problem without hiding the
+proposal. A pair renamed to `.proposal.dismissed` and `.patch.dismissed` stays listed as
+`dismissed` history rather than disappearing.
+
+### Proposal listing and CLI contract
+
+`verilume-cli proposal list [ROOT] [--json]` prints the proposal listing without creating,
+changing, renaming or deleting any file, and never creates `.verilume`. The text form prints one
+line per proposal with its state, id, target, rows and any application time and relative ledger,
+then the counts; problems go to stderr. Exit codes are 0 for a clean listing, 1 when `problems`
+is non-empty, and 2 when `ROOT` is missing, unreadable or not a folder.
+
+With `--json` the command prints one JSON object with `proposals`, `problems` and `counts`.
+Each entry holds the metadata fields `id`, `target`, `key`, `reason`, `created`, `patch` and `rows`
+alongside `state` (`pending`, `applied` or `dismissed`) and, when an application record exists, an
+`applied` object with `at`, `ledger` (null when absent) and `undone`. An entry is `applied` while
+its records target still satisfies the patch, and returns to `pending` with `undone` true when the
+target no longer does. `counts` holds `pending`, `applied`, `dismissed` and `undone`; the first
+three always sum to the number of proposals and `undone` is at most `pending`.
+
 ## Session and configuration compatibility
 
 Settings and sessions are line-oriented `key=value` text. Both readers tolerate a UTF-8 BOM on
@@ -926,6 +977,7 @@ turning off line-ending conversion so the files stay as shown:
 | `report.md` | The same report in Markdown. |
 | `mcp-handshake.jsonl` | Modern MCP discover, tools/list, help and hidden-tool refusal. |
 | `proposal.json` | Patch proposal metadata with a relative target and composite key. |
+| `proposal-application.json` | Proposal application sidecar with a relative ledger path. |
 
 The compatibility fixtures under `tests/compat/` cover older settings, sessions, recovery and
 state files. Run the format guard with:

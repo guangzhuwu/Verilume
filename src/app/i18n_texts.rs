@@ -3144,4 +3144,11 @@ pub static TEXTS: &[[&str; 3]] = &[
     ["Read-only on disk; saving over it is refused until its read-only mark is cleared. Click to allow editing in memory.", "Только для чтения на диске; перезапись запрещена, пока не снят его признак только для чтения. Щёлкните, чтобы разрешить правку в памяти.", "Diskda faqat o'qish uchun; faqat o'qish belgisi olib tashlanguncha ustiga yozish rad etiladi. Xotirada tahrirlashga ruxsat berish uchun bosing."],
     ["Only the first {n} lines are shown; the change is not limited to them.", "Показаны только первые {n} строк; изменение ими не ограничивается.", "Faqat birinchi {n} satr ko'rsatilgan; o'zgarish ular bilan cheklanmaydi."],
     ["Lines longer than {n} characters are cut in this preview; the change keeps them whole.", "Строки длиннее {n} символов обрезаны в предпросмотре; изменение сохраняет их целиком.", "{n} belgidan uzun satrlar bu oldindan ko'rishda qisqartirilgan; o'zgarish ularni to'liq saqlaydi."],
+    ["Pending", "Ожидает", "Kutilmoqda"],
+    ["Applied", "Применено", "Qo'llandi"],
+    ["Dismissed", "Отклонено", "Rad etildi"],
+    ["Dismissed proposals", "Отклонённые предложения", "Rad etilgan takliflar"],
+    ["Proposals: {pending} pending, {applied} applied, {dismissed} dismissed, {undone} undone", "Предложения: {pending} ожидают, {applied} применено, {dismissed} отклонено, {undone} отменено", "Takliflar: {pending} kutilmoqda, {applied} qo'llandi, {dismissed} rad etildi, {undone} bekor qilindi"],
+    ["Applied at {time}", "Применено {time}", "Qo'llangan vaqt: {time}"],
+    ["Undone: the records file no longer says what this proposal asked.", "Отменено: файл записей больше не содержит того, что требовало это предложение.", "Bekor qilindi: yozuvlar fayli endi bu taklif talab qilgan narsani saqlamaydi."],
 ];

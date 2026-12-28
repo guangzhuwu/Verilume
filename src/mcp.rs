@@ -61,7 +61,7 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 
 /// The commands not offered, and what each would have done to the files it was pointed at. Read
 /// aloud in `instructions`, so a caller that looks for one learns why it is not there.
-const HIDDEN: [(&str, &str); 10] = [
+const HIDDEN: [(&str, &str); 11] = [
     ("replace", "it rewrites the file it is given (--in-place)"),
     (
         "print",
@@ -70,6 +70,7 @@ const HIDDEN: [(&str, &str); 10] = [
     ("rename", "--apply renames the files"),
     ("repair", "it applies a patch set to the files"),
     ("ledger", "--patch-dir writes a folder of patches"),
+    ("proposal", "it only lists the proposal inbox for a person"),
     ("case", "add and check --relocate save the case file"),
     (
         "split",
@@ -474,12 +475,21 @@ fn instructions() -> String {
     let mut s = format!(
         "Verilume reads files of any size; its tools are its command line. Each returns the \
          command's own output as text, capped at {} bytes, with secrets in it hidden as the \
-         user's AI settings say. Nothing here writes unless the server was started with \
-         --allow-write, and paths given as parameters are taken from the folder (or folders) \
-         the server was started with; the args list is taken from the working directory. \
-         A command with no matches answers exit 1, which is a result and not an error. \
-         Use verilume_help with no argument to see every command, and with one to read that \
-         command's whole help.",
+         user's AI settings say; --no-redact turns hiding off but never raises the cap, and \
+         each answer reports bytes, truncated and hidden. Nothing here writes unless the server \
+         was started with --allow-write: rewriting switches are refused in every mode, and an \
+         output path may only create a new file, never overwriting one or writing through a \
+         link. Paths stay inside the folders the server was started with; traversal, absolute \
+         paths outside them, links leading out and malformed or encoded spellings are refused \
+         or read as literal names inside a root, and file tokens in args are held to the same \
+         roots. Without --allow-write verilume_propose is refused before touching the \
+         workspace; with it, only a new proposal pair is filed under .verilume/proposals and \
+         no records file changes. A command with no matches answers exit 1, which is a result \
+         and not an error. Malformed JSON, non-object or batch requests, messages missing their \
+         method or JSON-RPC 2.0, unknown methods, invalid params and unsupported versions \
+         answer JSON-RPC errors while the server keeps serving; cancellation notifications are \
+         accepted without a reply and closing input exits 0. Use verilume_help with no argument \
+         to see every command, and with one to read that command's whole help.",
         Privacy::default().limit
     );
     let held: Vec<String> = HIDDEN
@@ -487,11 +497,11 @@ fn instructions() -> String {
         .map(|(c, why)| format!("{c} ({why})"))
         .collect();
     s.push_str(&format!(
-        "\nThese are not offered, because they would change the user's files: {}.",
+        "\nThese are not offered, with the reason: {}.",
         held.join(", ")
     ));
     s.push_str(
-        "\nWith --allow-write, verilume_propose files a patch proposal under the root's \
+        "\nWith --allow-write, verilume_propose files a new patch proposal under the root's \
          .verilume/proposals folder without changing any records file; the user previews and \
          applies it in the app, where the ledger makes the change reversible.",
     );

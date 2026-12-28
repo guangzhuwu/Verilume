@@ -2749,4 +2749,11 @@ pub static ZH: &[(&str, &str)] = &[
     ("Read-only on disk; saving over it is refused until its read-only mark is cleared. Click to allow editing in memory.", "磁盘上为只读；清除其只读标记前拒绝覆盖保存。单击以允许在内存中编辑。"),
     ("Only the first {n} lines are shown; the change is not limited to them.", "仅显示前 {n} 行；更改不限于这些行。"),
     ("Lines longer than {n} characters are cut in this preview; the change keeps them whole.", "超过 {n} 个字符的行在此预览中被截断；更改会保持其完整。"),
+    ("Pending", "待处理"),
+    ("Applied", "已应用"),
+    ("Dismissed", "已忽略"),
+    ("Dismissed proposals", "已忽略的提案"),
+    ("Proposals: {pending} pending, {applied} applied, {dismissed} dismissed, {undone} undone", "提案：{pending} 个待处理，{applied} 个已应用，{dismissed} 个已忽略，{undone} 个已撤销"),
+    ("Applied at {time}", "应用时间：{time}"),
+    ("Undone: the records file no longer says what this proposal asked.", "已撤销：记录文件已不再包含此提案要求的内容。"),
 ];

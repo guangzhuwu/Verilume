@@ -2762,4 +2762,11 @@ pub static TR: &[(&str, &str)] = &[
     ("Read-only on disk; saving over it is refused until its read-only mark is cleared. Click to allow editing in memory.", "Diskte salt okunur; salt okunur işareti kaldırılana kadar üzerine kaydetme reddedilir. Bellekte düzenlemeye izin vermek için tıklayın."),
     ("Only the first {n} lines are shown; the change is not limited to them.", "Yalnızca ilk {n} satır gösteriliyor; değişiklik bunlarla sınırlı değildir."),
     ("Lines longer than {n} characters are cut in this preview; the change keeps them whole.", "{n} karakterden uzun satırlar bu önizlemede kesilir; değişiklik onları olduğu gibi korur."),
+    ("Pending", "Beklemede"),
+    ("Applied", "Uygulandı"),
+    ("Dismissed", "Reddedildi"),
+    ("Dismissed proposals", "Reddedilen öneriler"),
+    ("Proposals: {pending} pending, {applied} applied, {dismissed} dismissed, {undone} undone", "Öneriler: {pending} beklemede, {applied} uygulandı, {dismissed} reddedildi, {undone} geri alındı"),
+    ("Applied at {time}", "Uygulanma zamanı: {time}"),
+    ("Undone: the records file no longer says what this proposal asked.", "Geri alındı: Kayıt dosyası artık bu önerinin istediğini içermiyor."),
 ];

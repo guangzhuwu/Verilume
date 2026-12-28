@@ -1053,6 +1053,17 @@ COMMAND --help (or -h) prints only that command's part of this help;
         lost is still beyond a patch. --merge-patch without --patch-dir is
         refused: a walk that writes no patch has nothing for a null to say.
 
+  proposal list [ROOT] [--json]
+        Lists the patch proposals filed under ROOT, the current folder unless named, as
+        the app's inbox sees them: whether each is pending, applied or dismissed, when
+        and against which relative ledger it was applied, and whether its records file
+        has since stopped matching so the apply is marked undone. Nothing is created,
+        changed, renamed or deleted, so a folder without `.verilume` stays untouched.
+        Malformed or escaping entries are listed as problems beside every valid
+        proposal. --json prints one record holding the proposals, the problems and the
+        counts; exit code 1 means problems were found, and 2 means ROOT could not be
+        read or is not a folder.
+
   ask FILE QUESTION... [--plan] [--json] [--provider ID] [--model M]
           [--url URL] [--workspace ID] [--steps N] [--settings FILE]
         Asks the AI provider set up in the app (AI -> AI settings) about the
@@ -1104,7 +1115,7 @@ Exit codes: 0 done, 1 nothing found or the files disagree (for the diff
 family and validate: they disagree, or there are problems), 2 error.
 ";
 
-const COMMANDS: [&str; 58] = [
+const COMMANDS: [&str; 59] = [
     "filter",
     "levels",
     "count",
@@ -1133,6 +1144,7 @@ const COMMANDS: [&str; 58] = [
     "shapediff",
     "repair",
     "ledger",
+    "proposal",
     "join",
     "pivot",
     "derive",
@@ -3817,6 +3829,65 @@ fn with_saved(rest: &[String]) -> Res<Vec<String>> {
     out.push(s.query.pattern.clone());
     out.extend(others);
     Ok(out)
+}
+
+/// Lists the proposal inbox of a workspace without touching it, in the same model the app's inbox
+/// reads. The command is read-only on purpose: a script that asks what an agent proposed should be
+/// unable to create, rename, apply or dismiss anything by asking.
+fn cmd_proposal(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> Res<i32> {
+    let a = Args::parse(args, &[], &[])?;
+    let Some(sub) = a.rest.first() else {
+        return fail("needs `list [ROOT]`");
+    };
+    if sub != "list" {
+        return fail(format!(
+            "unknown action {sub}: only `list [ROOT]` is supported"
+        ));
+    }
+    if a.rest.len() > 2 {
+        return fail("proposal list takes at most one root folder");
+    }
+    let root = a
+        .rest
+        .get(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let listing = crate::proposal::list(&root).map_err(|e| Fail(format!("proposal list: {e}")))?;
+    if json() {
+        let line = serde_json::to_string(&listing).map_err(|e| Fail(e.to_string()))?;
+        writeln!(out, "{line}")?;
+    } else {
+        for e in &listing.proposals {
+            let state = match e.state {
+                crate::proposal::State::Pending => "pending",
+                crate::proposal::State::Applied => "applied",
+                crate::proposal::State::Dismissed => "dismissed",
+            };
+            write!(out, "{state}\t{}\t{}\t{} rows", e.id, e.target, e.rows)?;
+            if let Some(applied) = &e.applied {
+                write!(
+                    out,
+                    "\t{}",
+                    if applied.undone { "undone" } else { "applied" }
+                )?;
+                if let Some(ledger) = &applied.ledger {
+                    write!(out, "\tledger {ledger}")?;
+                }
+                write!(out, "\tat {}", applied.at)?;
+            }
+            writeln!(out)?;
+        }
+        let c = listing.counts;
+        writeln!(
+            out,
+            "{} pending, {} applied, {} dismissed, {} undone",
+            c.pending, c.applied, c.dismissed, c.undone
+        )?;
+        for p in &listing.problems {
+            writeln!(err, "problem: {p}")?;
+        }
+    }
+    Ok(if listing.problems.is_empty() { 0 } else { 1 })
 }
 
 fn cmd_saved(args: &[String], out: &mut dyn Write) -> Res<i32> {
@@ -12571,6 +12642,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
             | "replace"
             | "repair"
             | "ledger"
+            | "proposal"
             | "saved"
             | "csv"
             | "workspace"
@@ -12629,6 +12701,7 @@ fn run_command(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32
         "shapediff" => cmd_shapediff(rest, out, err),
         "repair" => cmd_repair(rest, out, err),
         "ledger" => cmd_ledger(rest, out, err),
+        "proposal" => cmd_proposal(rest, out, err),
         "join" => cmd_join(rest, out),
         "pivot" => cmd_pivot(rest, out),
         "derive" => cmd_derive(rest, out),
@@ -23596,6 +23669,97 @@ mod tests {
         assert!(err.contains("verilume repair:"), "{err}");
         // The file it could reach went back all the same, which is the half a refusal must not undo.
         assert_eq!(read("f.jsonl"), "{\"id\":1,\"q\":\"second\"}\n");
+    }
+
+    /// The proposal list is the inbox an agent's suggestions are read through, and asking what is
+    /// there must never create, change or delete anything. The JSON record is the same lifecycle
+    /// view the window reads: a filed proposal is pending, a dismissed pair stays visible as
+    /// history, and a malformed entry is a problem beside the valid ones.
+    #[test]
+    fn proposal_list_is_read_only_and_reports_lifecycle_in_json() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let root_text = root.display().to_string();
+        let (code, out, err) = run_args(&["proposal", "list", &root_text, "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let empty: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(empty["proposals"], serde_json::json!([]));
+        assert_eq!(empty["problems"], serde_json::json!([]));
+        assert_eq!(
+            empty["counts"],
+            serde_json::json!({"pending": 0, "applied": 0, "dismissed": 0, "undone": 0})
+        );
+        assert!(
+            !root.join(".verilume").exists(),
+            "listing an empty folder created its inbox"
+        );
+        let (code, said, _) = run_args(&["proposal", "list", &root_text]);
+        assert_eq!(code, 0);
+        assert!(
+            said.contains("0 pending, 0 applied, 0 dismissed, 0 undone"),
+            "{said}"
+        );
+
+        let rec = file(&d, "records.jsonl", b"{\"id\":1,\"q\":\"old\"}\n");
+        let made = crate::proposal::create(
+            root,
+            "records.jsonl",
+            &["id".to_string()],
+            "{\"id\":1,\"q\":\"new\"}\n",
+            "fix q",
+        )
+        .unwrap();
+        let (code, out, err) = run_args(&["proposal", "list", &root_text, "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let one: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(one["counts"]["pending"], 1);
+        let entry = &one["proposals"][0];
+        assert_eq!(entry["id"], made.id);
+        assert_eq!(entry["target"], "records.jsonl");
+        assert_eq!(entry["key"], serde_json::json!(["id"]));
+        assert_eq!(entry["rows"], 1);
+        assert_eq!(entry["state"], "pending");
+        assert!(entry.get("applied").is_none(), "{one}");
+        assert_eq!(one["problems"], serde_json::json!([]));
+
+        crate::proposal::dismiss(root, &made.id).unwrap();
+        let (code, out, err) = run_args(&["proposal", "list", &root_text, "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let gone: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(gone["proposals"].as_array().unwrap().len(), 1);
+        assert_eq!(gone["proposals"][0]["state"], "dismissed");
+        assert_eq!(
+            gone["counts"],
+            serde_json::json!({"pending": 0, "applied": 0, "dismissed": 1, "undone": 0})
+        );
+        assert!(
+            std::fs::read_to_string(&rec).unwrap() == "{\"id\":1,\"q\":\"old\"}\n",
+            "listing changed the records file"
+        );
+
+        let bad = root
+            .join(".verilume")
+            .join("proposals")
+            .join("bad.proposal.json");
+        std::fs::write(&bad, b"{}").unwrap();
+        let (code, out, err) = run_args(&["proposal", "list", &root_text, "--json"]);
+        assert_eq!(code, 1, "{out}{err}");
+        let mixed: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(mixed["proposals"].as_array().unwrap().len(), 1);
+        assert_eq!(mixed["proposals"][0]["state"], "dismissed");
+        assert_eq!(mixed["problems"].as_array().unwrap().len(), 1, "{out}");
+        let (code, said, problems) = run_args(&["proposal", "list", &root_text]);
+        assert_eq!(code, 1, "{said}{problems}");
+        assert!(said.contains("1 dismissed"), "{said}");
+        assert!(problems.contains("bad.proposal.json"), "{problems}");
+
+        let missing = root.join("missing").display().to_string();
+        let (code, _, err) = run_args(&["proposal", "list", &missing]);
+        assert_eq!(code, 2, "{err}");
+        let (code, _, err) = run_args(&["proposal", "list", &rec]);
+        assert_eq!((code, err.contains("not a folder")), (2, true), "{err}");
+        let (code, _, err) = run_args(&["proposal"]);
+        assert_eq!((code, err.contains("list")), (2, true), "{err}");
     }
 
     /// A campaign is a folder full of files, which is how they get named: a pattern or `-r DIR

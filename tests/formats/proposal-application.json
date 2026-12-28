@@ -1,0 +1,9 @@
+{
+  "kind": "verilume.proposal-application",
+  "version": 1,
+  "id": "p-20261208T090000Z",
+  "target": "data/records.jsonl",
+  "rows": 1,
+  "at": "2026-12-08T09:05:00Z",
+  "ledger": "ledgers/2026-12-08-repair.jsonl"
+}

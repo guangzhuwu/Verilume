@@ -2763,4 +2763,11 @@ pub static DE: &[(&str, &str)] = &[
     ("Read-only on disk; saving over it is refused until its read-only mark is cleared. Click to allow editing in memory.", "Auf dem Datenträger schreibgeschützt; Überschreiben wird abgelehnt, bis die Schreibschutzmarkierung entfernt ist. Klicken Sie, um Bearbeitung im Speicher zu erlauben."),
     ("Only the first {n} lines are shown; the change is not limited to them.", "Nur die ersten {n} Zeilen werden angezeigt; die Änderung ist nicht auf sie beschränkt."),
     ("Lines longer than {n} characters are cut in this preview; the change keeps them whole.", "Zeilen mit mehr als {n} Zeichen werden in dieser Vorschau gekürzt; die Änderung behält sie vollständig."),
+    ("Pending", "Ausstehend"),
+    ("Applied", "Angewendet"),
+    ("Dismissed", "Verworfen"),
+    ("Dismissed proposals", "Verworfene Vorschläge"),
+    ("Proposals: {pending} pending, {applied} applied, {dismissed} dismissed, {undone} undone", "Vorschläge: {pending} ausstehend, {applied} angewendet, {dismissed} verworfen, {undone} zurückgenommen"),
+    ("Applied at {time}", "Angewendet am {time}"),
+    ("Undone: the records file no longer says what this proposal asked.", "Zurückgenommen: Die Datendatei enthält nicht mehr, was dieser Vorschlag verlangte."),
 ];

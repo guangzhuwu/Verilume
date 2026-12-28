@@ -34,6 +34,7 @@ const CASE_REPORT_JSON: &str = include_str!("formats/case-report.json");
 const CASE_REPORT_MD: &str = include_str!("formats/case-report.md");
 const MCP_HANDSHAKE: &str = include_str!("formats/mcp-handshake.jsonl");
 const PROPOSAL: &str = include_str!("formats/proposal.json");
+const PROPOSAL_APPLICATION: &str = include_str!("formats/proposal-application.json");
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1199,9 +1200,15 @@ fn proposal_fixture_lists_under_its_id_with_a_relative_target_and_composite_key(
     let listing = proposal::list(d.path()).unwrap();
     assert!(listing.problems.is_empty(), "{:?}", listing.problems);
     assert_eq!(listing.proposals.len(), 1);
+    assert_eq!(listing.counts.pending, 1);
+    assert_eq!(listing.counts.applied, 0);
+    assert_eq!(listing.counts.dismissed, 0);
+    assert_eq!(listing.counts.undone, 0);
     let p = &listing.proposals[0];
     assert_eq!(p.kind, "verilume.proposal");
     assert_eq!(p.version, 1);
+    assert_eq!(p.state, proposal::State::Pending);
+    assert!(p.applied.is_none());
     assert_eq!(p.id, "p-20261208T090000Z");
     assert_eq!(p.target, "data/records.jsonl");
     assert!(!Path::new(&p.target).is_absolute());
@@ -1217,6 +1224,93 @@ fn proposal_fixture_lists_under_its_id_with_a_relative_target_and_composite_key(
         d.path().join("data").join("records.jsonl")
     );
     assert_eq!(p.patch_path(d.path()), dir.join(patch));
+}
+
+#[test]
+fn proposal_application_and_listing_cli_follow_the_lifecycle_contract() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join(".verilume").join("proposals");
+    fs::create_dir_all(&dir).unwrap();
+    let meta: Value = serde_json::from_str(PROPOSAL).unwrap();
+    let id = meta["id"].as_str().unwrap();
+    let patch = meta["patch"].as_str().unwrap();
+    fs::write(dir.join(format!("{id}.proposal.json")), PROPOSAL).unwrap();
+    fs::write(dir.join(patch), PATCH_COMPOSITE).unwrap();
+    let target = d.path().join("data").join("records.jsonl");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::write(&target, PATCH_COMPOSITE).unwrap();
+    fs::write(dir.join(format!("{id}.applied.json")), PROPOSAL_APPLICATION).unwrap();
+
+    let root_text = d.path().display().to_string();
+    let (code, out, err) = run(&["proposal", "list", &root_text, "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let listed = one_json(&out);
+    assert_eq!(listed["problems"], json!([]));
+    assert_eq!(
+        listed["counts"],
+        json!({"pending": 0, "applied": 1, "dismissed": 0, "undone": 0})
+    );
+    let entry = &listed["proposals"][0];
+    for field in [
+        "id", "target", "key", "reason", "created", "patch", "rows", "state", "applied",
+    ] {
+        assert!(entry.get(field).is_some(), "{field} missing in {entry}");
+    }
+    assert_eq!(entry["state"], "applied");
+    assert_eq!(
+        entry["applied"],
+        json!({
+            "at": "2026-12-08T09:05:00Z",
+            "ledger": "ledgers/2026-12-08-repair.jsonl",
+            "undone": false,
+        })
+    );
+    assert!(
+        !entry["applied"]["ledger"]
+            .as_str()
+            .unwrap()
+            .starts_with('/'),
+        "the ledger path must stay relative"
+    );
+
+    fs::write(&target, "{\"src\":\"alpha\",\"id\":7,\"note\":\"old\"}\n").unwrap();
+    let (code, out, err) = run(&["proposal", "list", &root_text, "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let undone = one_json(&out);
+    assert_eq!(undone["proposals"][0]["state"], "pending");
+    assert_eq!(undone["proposals"][0]["applied"]["undone"], true);
+    assert_eq!(
+        undone["proposals"][0]["applied"]["ledger"],
+        "ledgers/2026-12-08-repair.jsonl"
+    );
+    assert_eq!(
+        undone["counts"],
+        json!({"pending": 1, "applied": 0, "dismissed": 0, "undone": 1})
+    );
+
+    proposal::dismiss(d.path(), id).unwrap();
+    fs::write(dir.join("bad.proposal.json"), b"{}").unwrap();
+    let (code, out, err) = run(&["proposal", "list", &root_text, "--json"]);
+    assert_eq!(code, 1, "{out}{err}");
+    let mixed = one_json(&out);
+    assert_eq!(mixed["proposals"][0]["state"], "dismissed");
+    assert_eq!(mixed["problems"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        mixed["counts"],
+        json!({"pending": 0, "applied": 0, "dismissed": 1, "undone": 0})
+    );
+    let (code, said, problems) = run(&["proposal", "list", &root_text]);
+    assert_eq!(code, 1, "{said}{problems}");
+    assert!(said.contains("1 dismissed"), "{said}");
+    assert!(problems.contains("bad.proposal.json"), "{problems}");
+
+    let missing = d.path().join("missing").display().to_string();
+    let (code, out, err) = run(&["proposal", "list", &missing, "--json"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(one_json(&out).get("error").is_some(), "{out}");
+    let target_text = target.display().to_string();
+    let (code, _, _) = run(&["proposal", "list", &target_text]);
+    assert_eq!(code, 2, "a file is not a root folder");
 }
 
 #[test]
@@ -2547,6 +2641,7 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "case-report.md",
         "mcp-handshake.jsonl",
         "proposal.json",
+        "proposal-application.json",
     ] {
         assert!(
             FORMATS.contains(fixture),
@@ -2606,7 +2701,17 @@ fn formats_document_names_every_fixture_and_the_contract_fields() {
         "`verilume_help`",
         "`--allow-write`",
         "`verilume.proposal`",
+        "`verilume.proposal-application`",
         "`proposal.json`",
+        "`proposal-application.json`",
+        "`proposals`",
+        "`problems`",
+        "`counts`",
+        "`state`",
+        "`applied`",
+        "`undone`",
+        "`ledger`",
+        "proposal list",
         "`# Verilume session state`",
         "`# Verilume session`",
         "`# BigText session state`",

@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 pub const KIND: &str = "verilume.proposal";
 pub const VERSION: u32 = 1;
+pub const APPLICATION_KIND: &str = "verilume.proposal-application";
+pub const APPLICATION_VERSION: u32 = 1;
 pub const DIR: &str = ".verilume/proposals";
 pub const DEFAULT_KEY: &str = "id";
 pub const MAX_PATCH_BYTES: usize = 1024 * 1024;
@@ -33,10 +35,65 @@ pub struct Proposal {
     pub rows: usize,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Pending,
+    Applied,
+    Dismissed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Applied {
+    pub at: String,
+    pub ledger: Option<String>,
+    pub undone: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    #[serde(flatten)]
+    pub proposal: Proposal,
+    pub state: State,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<Applied>,
+}
+
+impl std::ops::Deref for Entry {
+    type Target = Proposal;
+
+    fn deref(&self) -> &Proposal {
+        &self.proposal
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Counts {
+    pub pending: usize,
+    pub applied: usize,
+    pub dismissed: usize,
+    pub undone: usize,
+}
+
+#[derive(Debug, Default, Serialize)]
 pub struct Listing {
-    pub proposals: Vec<Proposal>,
+    pub proposals: Vec<Entry>,
     pub problems: Vec<String>,
+    pub counts: Counts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApplicationRecord {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub version: u32,
+    pub id: String,
+    pub target: String,
+    pub rows: usize,
+    pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ledger: Option<String>,
 }
 
 pub fn create(
@@ -82,7 +139,12 @@ pub fn create_at(
         let patch_name = format!("{id}.patch.jsonl");
         let meta = dir.join(format!("{id}.proposal.json"));
         let patch_path = dir.join(&patch_name);
-        if meta.exists() || patch_path.exists() {
+        if meta.exists()
+            || patch_path.exists()
+            || dir.join(format!("{id}.proposal.dismissed")).exists()
+            || dir.join(format!("{id}.patch.dismissed")).exists()
+            || dir.join(format!("{id}.applied.json")).exists()
+        {
             n += 1;
             continue;
         }
@@ -157,13 +219,14 @@ pub fn list(root: &Path) -> Result<Listing, String> {
     let read = fs::read_dir(&dir).map_err(|e| format!("“{}”: {e}", dir.display()))?;
     for e in read.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.ends_with(".proposal.json") {
+        if name.ends_with(".proposal.json") || name.ends_with(".proposal.dismissed") {
             names.push(name);
         }
     }
     names.sort();
     let mut out = Listing::default();
     for name in names {
+        let dismissed = name.ends_with(".proposal.dismissed");
         let path = dir.join(&name);
         let meta = match fs::symlink_metadata(&path) {
             Ok(m) if m.file_type().is_file() => m,
@@ -195,14 +258,242 @@ pub fn list(root: &Path) -> Result<Listing, String> {
                 continue;
             }
         };
-        if let Err(e) = valid_listed(&root_real, &dir, &name, &p) {
+        if let Err(e) = valid_meta(&root_real, &dir, &name, &p, dismissed) {
             out.problems.push(format!("{name}: {e}"));
             continue;
         }
-        out.proposals.push(p);
+        let patch = if dismissed {
+            dir.join(format!("{}.patch.dismissed", p.id))
+        } else {
+            dir.join(&p.patch)
+        };
+        let applied = read_application(&dir, &p, &mut out.problems).map(|record| {
+            let undone = !target_satisfies(&root_real, &p, &patch);
+            Applied {
+                at: record.at,
+                ledger: record.ledger,
+                undone,
+            }
+        });
+        let state = if dismissed {
+            State::Dismissed
+        } else if applied.as_ref().is_some_and(|a| !a.undone) {
+            State::Applied
+        } else {
+            State::Pending
+        };
+        out.proposals.push(Entry {
+            proposal: p,
+            state,
+            applied,
+        });
     }
     out.proposals.sort_by(|a, b| b.id.cmp(&a.id));
+    for entry in &out.proposals {
+        match entry.state {
+            State::Pending => {
+                out.counts.pending += 1;
+                if entry.applied.as_ref().is_some_and(|a| a.undone) {
+                    out.counts.undone += 1;
+                }
+            }
+            State::Applied => out.counts.applied += 1,
+            State::Dismissed => out.counts.dismissed += 1,
+        }
+    }
     Ok(out)
+}
+
+pub fn mark_applied(
+    root: &Path,
+    id: &str,
+    target: &Path,
+    ledger: &Path,
+) -> Result<PathBuf, String> {
+    mark_applied_at(root, id, target, ledger, SystemTime::now())
+}
+
+pub fn mark_applied_at(
+    root: &Path,
+    id: &str,
+    target: &Path,
+    ledger: &Path,
+    now: SystemTime,
+) -> Result<PathBuf, String> {
+    if !valid_id(id) {
+        return Err(format!("no proposal {id}"));
+    }
+    let root_real = canonical_root(root)?;
+    let Some(dir) = existing_dir(&root_real)? else {
+        return Err(format!("no proposal {id}"));
+    };
+    let meta = dir.join(format!("{id}.proposal.json"));
+    match fs::symlink_metadata(&meta) {
+        Ok(m) if m.file_type().is_file() => {}
+        _ => return Err(format!("no proposal {id}")),
+    }
+    let text = fs::read_to_string(&meta).map_err(|e| format!("{id}: {e}"))?;
+    let p: Proposal = serde_json::from_str(&text).map_err(|e| format!("{id}: {e}"))?;
+    if let Err(e) = valid_listed(&root_real, &dir, &format!("{id}.proposal.json"), &p) {
+        return Err(format!("{id}: {e}"));
+    }
+    let want = fs::canonicalize(p.target_path(&root_real))
+        .map_err(|e| format!("the target “{}” cannot be resolved: {e}", p.target))?;
+    let got = fs::canonicalize(target)
+        .map_err(|e| format!("the target “{}” cannot be resolved: {e}", target.display()))?;
+    if want != got {
+        return Err(format!(
+            "the target “{}” is not the proposal's target",
+            target.display()
+        ));
+    }
+    let record = ApplicationRecord {
+        kind: APPLICATION_KIND.to_string(),
+        version: APPLICATION_VERSION,
+        id: p.id.clone(),
+        target: p.target.clone(),
+        rows: p.rows,
+        at: crate::case::utc_text(now),
+        ledger: relative_ledger(&root_real, ledger),
+    };
+    let mut body = serde_json::to_string_pretty(&record)
+        .map_err(|e| format!("the application record could not be written: {e}"))?;
+    body.push('\n');
+    let out = dir.join(format!("{}.applied.json", p.id));
+    match fs::symlink_metadata(&out) {
+        Ok(m) if m.file_type().is_file() => {}
+        Ok(_) => {
+            return Err(format!(
+                "“{}” is not a regular file",
+                out.file_name().unwrap_or_default().to_string_lossy()
+            ))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("“{}”: {e}", out.display())),
+    }
+    write_atomic(&out, body.as_bytes())
+        .map_err(|e| format!("“{}” could not be written: {e}", out.display()))?;
+    Ok(out)
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let r = (|| {
+        let mut f = crate::decompress::create_new_guarded(&tmp, 16 << 10)?;
+        f.write_all(bytes)?;
+        f.flush()?;
+        f.inner().get_ref().sync_all()?;
+        drop(f);
+        fs::rename(&tmp, path)
+    })();
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    r
+}
+
+fn relative_ledger(root: &Path, ledger: &Path) -> Option<String> {
+    if ledger.as_os_str().is_empty() {
+        return None;
+    }
+    let real = fs::canonicalize(ledger).ok()?;
+    let rel = real.strip_prefix(root).ok()?;
+    let mut parts = Vec::new();
+    for c in rel.components() {
+        match c {
+            std::path::Component::Normal(s) => parts.push(s.to_str()?.to_string()),
+            _ => return None,
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+fn read_application(
+    dir: &Path,
+    p: &Proposal,
+    problems: &mut Vec<String>,
+) -> Option<ApplicationRecord> {
+    let name = format!("{}.applied.json", p.id);
+    let path = dir.join(&name);
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(m) if m.file_type().is_file() => m,
+        Ok(_) => {
+            problems.push(format!("{name}: not a regular file"));
+            return None;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            problems.push(format!("{name}: {e}"));
+            return None;
+        }
+    };
+    if meta.len() > 64 * 1024 {
+        problems.push(format!(
+            "{name}: the application record is larger than 64 KiB"
+        ));
+        return None;
+    }
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) => {
+            problems.push(format!("{name}: {e}"));
+            return None;
+        }
+    };
+    let record: ApplicationRecord = match serde_json::from_str(&text) {
+        Ok(r) => r,
+        Err(e) => {
+            problems.push(format!("{name}: {e}"));
+            return None;
+        }
+    };
+    if let Err(e) = valid_application(p, &record) {
+        problems.push(format!("{name}: {e}"));
+        return None;
+    }
+    Some(record)
+}
+
+fn valid_application(p: &Proposal, r: &ApplicationRecord) -> Result<(), String> {
+    if r.kind != APPLICATION_KIND {
+        return Err("not a proposal application record".into());
+    }
+    if r.version != APPLICATION_VERSION {
+        return Err(format!("version {} is not supported", r.version));
+    }
+    if r.id != p.id {
+        return Err("the id does not match the proposal".into());
+    }
+    if r.target != p.target {
+        return Err("the target does not match the proposal".into());
+    }
+    if r.rows != p.rows {
+        return Err("the rows do not match the proposal".into());
+    }
+    if r.at.trim().is_empty() {
+        return Err("the applied time is empty".into());
+    }
+    if let Some(ledger) = &r.ledger {
+        if !relative_ok(ledger) || ledger.contains('\\') {
+            return Err(format!("the ledger “{ledger}” is not a relative path"));
+        }
+    }
+    Ok(())
+}
+
+fn target_satisfies(root: &Path, p: &Proposal, patch: &Path) -> bool {
+    let Ok(fixes) = crate::repair::load(patch, &p.key) else {
+        return false;
+    };
+    let target = p.target_path(root);
+    match crate::repair::verify(&target, &fixes, &p.key, crate::repair::Rule::default()) {
+        Ok(check) => check.is_ok(),
+        Err(_) => false,
+    }
 }
 
 pub fn dismiss(root: &Path, id: &str) -> Result<(), String> {
@@ -425,13 +716,28 @@ fn valid_id(id: &str) -> bool {
 }
 
 fn valid_listed(root: &Path, dir: &Path, name: &str, p: &Proposal) -> Result<(), String> {
+    valid_meta(root, dir, name, p, false)
+}
+
+fn valid_meta(
+    root: &Path,
+    dir: &Path,
+    name: &str,
+    p: &Proposal,
+    dismissed: bool,
+) -> Result<(), String> {
     if p.kind != KIND {
         return Err("not a verilume proposal".into());
     }
     if p.version != VERSION {
         return Err(format!("version {} is not supported", p.version));
     }
-    if !valid_id(&p.id) || name != format!("{}.proposal.json", p.id) {
+    let want_name = if dismissed {
+        format!("{}.proposal.dismissed", p.id)
+    } else {
+        format!("{}.proposal.json", p.id)
+    };
+    if !valid_id(&p.id) || name != want_name {
         return Err("the id does not match the file name".into());
     }
     if !relative_ok(&p.target) {
@@ -461,11 +767,16 @@ fn valid_listed(root: &Path, dir: &Path, name: &str, p: &Proposal) -> Result<(),
             p.patch
         ));
     }
-    let patch = dir.join(&p.patch);
+    let (label, patch) = if dismissed {
+        let label = format!("{}.patch.dismissed", p.id);
+        (label.clone(), dir.join(label))
+    } else {
+        (p.patch.clone(), dir.join(&p.patch))
+    };
     match fs::symlink_metadata(&patch) {
         Ok(m) if m.file_type().is_file() => {}
-        Ok(_) => return Err(format!("the patch “{}” is not a regular file", p.patch)),
-        Err(_) => return Err(format!("the patch “{}” is missing", p.patch)),
+        Ok(_) => return Err(format!("the patch “{label}” is not a regular file")),
+        Err(_) => return Err(format!("the patch “{label}” is missing")),
     }
     Ok(())
 }
@@ -513,7 +824,18 @@ mod tests {
         assert_eq!(fs::read_to_string(&patch).unwrap().lines().count(), 2);
         let got = list(root).unwrap();
         assert!(got.problems.is_empty(), "{:?}", got.problems);
-        assert_eq!(got.proposals, vec![p.clone()]);
+        assert_eq!(got.proposals.len(), 1);
+        assert_eq!(&got.proposals[0].proposal, &p);
+        assert_eq!(got.proposals[0].state, State::Pending);
+        assert_eq!(
+            got.counts,
+            Counts {
+                pending: 1,
+                applied: 0,
+                dismissed: 0,
+                undone: 0
+            }
+        );
         assert_eq!(p.target_path(root), root.join("data/records.jsonl"));
         let raw = fs::read_to_string(&meta).unwrap();
         assert!(!raw.contains(&root.display().to_string()), "{raw}");
@@ -695,7 +1017,7 @@ mod tests {
     }
 
     #[test]
-    fn dismiss_renames_the_pair_and_hides_it_from_the_list() {
+    fn dismiss_renames_the_pair_and_keeps_it_as_dismissed_history() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path();
         write(&root.join("records.jsonl"), "{\"id\":1}\n");
@@ -709,7 +1031,13 @@ mod tests {
         )
         .unwrap();
         dismiss(root, &p.id).unwrap();
-        assert!(list(root).unwrap().proposals.is_empty());
+        let got = list(root).unwrap();
+        assert_eq!(got.proposals.len(), 1);
+        assert_eq!(got.proposals[0].id, p.id);
+        assert_eq!(got.proposals[0].state, State::Dismissed);
+        assert!(got.proposals[0].applied.is_none());
+        assert_eq!(got.counts.dismissed, 1);
+        assert_eq!(got.counts.pending, 0);
         let meta = root.join(DIR).join(format!("{}.proposal.json", p.id));
         let patch = p.patch_path(root);
         assert!(!meta.exists() && !patch.exists());
@@ -746,7 +1074,8 @@ mod tests {
             ),
         );
         let got = list(root).unwrap();
-        assert_eq!(got.proposals, vec![good]);
+        assert_eq!(got.proposals.len(), 1);
+        assert_eq!(&got.proposals[0].proposal, &good);
         assert!(got.problems.len() >= 2, "{:?}", got.problems);
     }
 
@@ -808,5 +1137,208 @@ mod tests {
             "{:?}",
             got.problems
         );
+    }
+
+    #[test]
+    fn an_active_proposal_without_a_record_is_pending_and_counts_once() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        write(&root.join("records.jsonl"), "{\"id\":1,\"answer\":\"A\"}\n");
+        let p = create_at(
+            root,
+            "records.jsonl",
+            &["id".into()],
+            "{\"id\":1,\"answer\":\"B\"}",
+            "",
+            at(1_700_000_100),
+        )
+        .unwrap();
+        let got = list(root).unwrap();
+        assert_eq!(got.proposals.len(), 1);
+        assert_eq!(got.proposals[0].id, p.id);
+        assert_eq!(got.proposals[0].target, "records.jsonl");
+        assert_eq!(got.proposals[0].state, State::Pending);
+        assert!(got.proposals[0].applied.is_none());
+        assert_eq!(
+            got.counts,
+            Counts {
+                pending: 1,
+                applied: 0,
+                dismissed: 0,
+                undone: 0
+            }
+        );
+    }
+
+    #[test]
+    fn an_applied_proposal_stays_applied_until_the_target_changes_and_undo_is_visible() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let records = root.join("data/records.jsonl");
+        write(&records, "{\"id\":1,\"answer\":\"A\"}\n");
+        let p = create_at(
+            root,
+            "data/records.jsonl",
+            &["id".into()],
+            "{\"id\":1,\"answer\":\"B\"}",
+            "",
+            at(1_700_000_110),
+        )
+        .unwrap();
+        let meta = root.join(DIR).join(format!("{}.proposal.json", p.id));
+        let meta_before = fs::read(&meta).unwrap();
+        write(&records, "{\"id\":1,\"answer\":\"B\"}\n");
+        let ledger = root.join("data/records.verilume-ledger.jsonl");
+        write(&ledger, "{\"at\":1}\n");
+        mark_applied_at(root, &p.id, &records, &ledger, at(1_700_000_120)).unwrap();
+        assert_eq!(fs::read(&meta).unwrap(), meta_before);
+        let sidecar = root.join(DIR).join(format!("{}.applied.json", p.id));
+        let raw = fs::read_to_string(&sidecar).unwrap();
+        assert!(!raw.contains(&root.display().to_string()), "{raw}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&raw).unwrap()["rows"],
+            1
+        );
+
+        let got = list(root).unwrap();
+        assert_eq!(got.proposals[0].state, State::Applied);
+        let applied = got.proposals[0].applied.as_ref().unwrap();
+        assert_eq!(applied.at, crate::case::utc_text(at(1_700_000_120)));
+        assert_eq!(
+            applied.ledger.as_deref(),
+            Some("data/records.verilume-ledger.jsonl")
+        );
+        assert!(!applied.undone);
+        assert_eq!(got.counts.applied, 1);
+        assert_eq!(got.counts.pending, 0);
+        assert_eq!(got.counts.undone, 0);
+
+        write(&records, "{\"id\":1,\"answer\":\"A\"}\n");
+        let got = list(root).unwrap();
+        assert_eq!(got.proposals[0].state, State::Pending);
+        let applied = got.proposals[0].applied.as_ref().unwrap();
+        assert_eq!(applied.at, crate::case::utc_text(at(1_700_000_120)));
+        assert_eq!(
+            applied.ledger.as_deref(),
+            Some("data/records.verilume-ledger.jsonl")
+        );
+        assert!(applied.undone);
+        assert_eq!(got.counts.pending, 1);
+        assert_eq!(got.counts.applied, 0);
+        assert_eq!(got.counts.undone, 1);
+
+        write(&records, "{\"id\":1,\"answer\":\"B\"}\n");
+        let got = list(root).unwrap();
+        assert_eq!(got.proposals[0].state, State::Applied);
+        assert!(!got.proposals[0].applied.as_ref().unwrap().undone);
+        assert_eq!(got.counts.applied, 1);
+        assert_eq!(got.counts.undone, 0);
+    }
+
+    #[test]
+    fn a_missing_target_and_a_ledger_outside_the_root_do_not_embed_paths() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let records = root.join("records.jsonl");
+        write(&records, "{\"id\":1,\"answer\":\"A\"}\n");
+        let p = create_at(
+            root,
+            "records.jsonl",
+            &["id".into()],
+            "{\"id\":1,\"answer\":\"B\"}",
+            "",
+            at(1_700_000_130),
+        )
+        .unwrap();
+        write(&records, "{\"id\":1,\"answer\":\"B\"}\n");
+        let outside = tempfile::tempdir().unwrap();
+        let ledger = outside.path().join("outside.verilume-ledger.jsonl");
+        write(&ledger, "{\"at\":1}\n");
+        mark_applied_at(root, &p.id, &records, &ledger, at(1_700_000_131)).unwrap();
+        let sidecar = root.join(DIR).join(format!("{}.applied.json", p.id));
+        let raw = fs::read_to_string(&sidecar).unwrap();
+        assert!(
+            !raw.contains(&outside.path().display().to_string()),
+            "{raw}"
+        );
+        assert!(!raw.contains(&root.display().to_string()), "{raw}");
+        let got = list(root).unwrap();
+        let applied = got.proposals[0].applied.as_ref().unwrap();
+        assert!(applied.ledger.is_none(), "{applied:?}");
+        assert_eq!(got.proposals[0].state, State::Applied);
+        let json = serde_json::to_value(&got.proposals[0]).unwrap();
+        assert!(json["applied"]["ledger"].is_null());
+        assert_eq!(json["state"], "applied");
+
+        fs::remove_file(&records).unwrap();
+        let got = list(root).unwrap();
+        assert_eq!(got.proposals[0].state, State::Pending);
+        assert!(got.proposals[0].applied.as_ref().unwrap().undone);
+        assert_eq!(got.counts.undone, 1);
+    }
+
+    #[test]
+    fn malformed_application_records_are_problems_and_do_not_hide_the_proposal() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        write(&root.join("records.jsonl"), "{\"id\":1,\"answer\":\"A\"}\n");
+        let p = create_at(
+            root,
+            "records.jsonl",
+            &["id".into()],
+            "{\"id\":1,\"answer\":\"B\"}",
+            "",
+            at(1_700_000_140),
+        )
+        .unwrap();
+        let dir = root.join(DIR);
+        let sidecar = dir.join(format!("{}.applied.json", p.id));
+        write(&sidecar, "{not json");
+        let got = list(root).unwrap();
+        assert_eq!(got.proposals.len(), 1);
+        assert_eq!(got.proposals[0].state, State::Pending);
+        assert!(got.proposals[0].applied.is_none());
+        assert!(
+            got.problems.iter().any(|s| s.contains("applied.json")),
+            "{:?}",
+            got.problems
+        );
+
+        write(
+            &sidecar,
+            "{\"kind\":\"verilume.proposal-application\",\"version\":1,\"id\":\"other\",\
+             \"target\":\"records.jsonl\",\"rows\":1,\"at\":\"2026-01-01T00:00:00Z\"}",
+        );
+        let got = list(root).unwrap();
+        assert_eq!(got.proposals.len(), 1);
+        assert_eq!(got.proposals[0].state, State::Pending);
+        assert!(
+            got.problems.iter().any(|s| s.contains("id")),
+            "{:?}",
+            got.problems
+        );
+    }
+
+    #[test]
+    fn mark_applied_refuses_another_target_and_writes_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        write(&root.join("records.jsonl"), "{\"id\":1,\"answer\":\"A\"}\n");
+        write(&root.join("other.jsonl"), "{\"id\":1,\"answer\":\"A\"}\n");
+        let p = create_at(
+            root,
+            "records.jsonl",
+            &["id".into()],
+            "{\"id\":1,\"answer\":\"B\"}",
+            "",
+            at(1_700_000_150),
+        )
+        .unwrap();
+        let ledger = root.join("records.verilume-ledger.jsonl");
+        write(&ledger, "{\"at\":1}\n");
+        let err = mark_applied(root, &p.id, &root.join("other.jsonl"), &ledger).unwrap_err();
+        assert!(err.contains("target") || err.contains("records"), "{err}");
+        let sidecar = root.join(DIR).join(format!("{}.applied.json", p.id));
+        assert!(!sidecar.exists());
     }
 }

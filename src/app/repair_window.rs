@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use verilume::file::display_path;
 use verilume::jobs::{CancelToken, Progress};
+use verilume::proposal;
 use verilume::repair::{self, Outcome};
 use verilume::report::{self, Report, Row as ReportRow, Status};
 use verilume::witness::Witness;
@@ -112,6 +113,9 @@ pub struct RepairUi {
     pub write_only: String,
     /// Where the undo record goes.
     pub ledger: PathBuf,
+    /// The workspace root and proposal id when the window was opened from the proposals inbox, so a
+    /// successful apply can be linked back to that proposal without touching its metadata.
+    pub proposal_source: Option<(PathBuf, String)>,
     /// A run in flight: the buttons wait, and the window says what it is waiting for. The task that
     /// owns it frees the window when the run is cancelled instead of answering with a result.
     pub busy: Option<Kind>,
@@ -167,6 +171,7 @@ impl RepairUi {
         self.protect = String::new();
         self.write_only = String::new();
         self.ledger = ledger;
+        self.proposal_source = None;
         self.preview = None;
         self.preview_files.clear();
         self.landed = None;
@@ -205,6 +210,25 @@ impl RepairUi {
     fn written_fields(&self) -> Vec<String> {
         field_names(&self.write_only)
     }
+}
+
+/// Links a successful proposal apply back to the proposal it came from. Only a real apply that
+/// changed records and wrote a ledger gets a record; previews, failures and no-change runs write
+/// nothing.
+fn record_proposal_apply(
+    source: &Option<(PathBuf, String)>,
+    kind: Kind,
+    changed: usize,
+    target: &Path,
+    ledger: Option<&Path>,
+) -> Result<(), String> {
+    if kind != Kind::Applied || changed == 0 {
+        return Ok(());
+    }
+    let (Some((root, id)), Some(ledger)) = (source, ledger) else {
+        return Ok(());
+    };
+    proposal::mark_applied(root, id, target, ledger).map(|_| ())
 }
 
 /// One finished repair run as the shared report: one row for every records file it reached.
@@ -495,9 +519,17 @@ impl VerilumeApp {
 
     /// Opens the window on a proposal's patch under the key the proposal named. The patch is one
     /// file and the records are its target; the run previews before anything is written.
-    pub(crate) fn open_repair_proposal(&mut self, target: PathBuf, patch: PathBuf, key: &[String]) {
+    pub(crate) fn open_repair_proposal(
+        &mut self,
+        root: PathBuf,
+        id: String,
+        target: PathBuf,
+        patch: PathBuf,
+        key: &[String],
+    ) {
         let ledger = ledger_beside(&target);
         self.repair.begin(target, Vec::new(), vec![patch], ledger);
+        self.repair.proposal_source = Some((root, id));
         self.repair.key = key.join(",");
         self.repair_run(Kind::Preview);
     }
@@ -929,6 +961,13 @@ impl VerilumeApp {
             }
         }
         let ledger = run.files.iter().find_map(|f| f.ledger.clone());
+        let proposal_record = record_proposal_apply(
+            &self.repair.proposal_source,
+            kind,
+            changed,
+            &self.repair.target,
+            ledger.as_deref(),
+        );
         if let Some((first, shown)) = failure {
             self.repair.note = first;
             self.error = Some(shown);
@@ -955,6 +994,9 @@ impl VerilumeApp {
                     tr("Nothing needed changing.").into()
                 };
                 self.notify(self.repair.note.clone(), None);
+            }
+            if self.proposals.open {
+                self.proposals_scan();
             }
             return;
         }
@@ -1019,6 +1061,17 @@ impl VerilumeApp {
                 }
             }
         };
+        if let Err(e) = proposal_record {
+            if self.repair.note.is_empty() {
+                self.repair.note = e.clone();
+            } else {
+                self.repair.note.push(' ');
+                self.repair.note.push_str(&e);
+            }
+            if self.error.is_none() {
+                self.error = Some(e);
+            }
+        }
         if run.cancelled {
             let stop = tr(
                 "Stopped before every chosen file was reached; what was written keeps its undo \
@@ -1044,6 +1097,9 @@ impl VerilumeApp {
             }
         }
         self.notify(self.repair.note.clone(), ledger.clone());
+        if self.proposals.open {
+            self.proposals_scan();
+        }
         if self.repair.open && errors.is_empty() && !run.cancelled {
             self.repair_run(Kind::Preview);
         }
@@ -1592,6 +1648,47 @@ mod tests {
             }],
             cancelled: false,
         }
+    }
+
+    #[test]
+    fn only_a_real_proposal_apply_with_changes_links_the_ledger() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().to_path_buf();
+        let records = root.join("records.jsonl");
+        std::fs::write(&records, "{\"id\":1,\"answer\":\"A\"}\n").unwrap();
+        let p = proposal::create_at(
+            &root,
+            "records.jsonl",
+            &["id".into()],
+            "{\"id\":1,\"answer\":\"B\"}",
+            "",
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+        )
+        .unwrap();
+        let ledger = root.join("records.verilume-ledger.jsonl");
+        std::fs::write(&ledger, "{\"at\":1}\n").unwrap();
+        std::fs::write(&records, "{\"id\":1,\"answer\":\"B\"}\n").unwrap();
+        let source = Some((root.clone(), p.id.clone()));
+        let sidecar = root
+            .join(proposal::DIR)
+            .join(format!("{}.applied.json", p.id));
+        assert!(record_proposal_apply(&source, Kind::Preview, 1, &records, Some(&ledger)).is_ok());
+        assert!(!sidecar.exists());
+        assert!(record_proposal_apply(&source, Kind::Applied, 0, &records, Some(&ledger)).is_ok());
+        assert!(!sidecar.exists());
+        assert!(record_proposal_apply(&None, Kind::Applied, 1, &records, Some(&ledger)).is_ok());
+        assert!(!sidecar.exists());
+        assert!(record_proposal_apply(&source, Kind::Applied, 1, &records, None).is_ok());
+        assert!(!sidecar.exists());
+        assert!(record_proposal_apply(&source, Kind::Applied, 1, &records, Some(&ledger)).is_ok());
+        assert!(sidecar.is_file());
+        assert_eq!(
+            proposal::list(&root).unwrap().proposals[0].state,
+            proposal::State::Applied
+        );
+        let before = std::fs::read(&sidecar).unwrap();
+        assert!(record_proposal_apply(&source, Kind::Restored, 1, &records, Some(&ledger)).is_ok());
+        assert_eq!(std::fs::read(&sidecar).unwrap(), before);
     }
 
     #[test]
