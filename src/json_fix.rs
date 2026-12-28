@@ -77,8 +77,8 @@
 //! (`12ms`, `1.5s`, `350µs`), spaced durations (`5 minutes`, `2 days ago`), numeric-led prose
 //! phrases (`10 out of 10`, `2 slices of bread`, `3 retries remaining`, `1 in 10`, `3 times
 //! faster`, `5 more items`), byte sizes
-//! (`10KB`, `1.5MB`, `2GiB`), spaced units (`30 °C`, `60 mph`, `10 KB`, `50 Mbps`),
-//! measurement units
+//! (`10KB`, `1.5MB`, `2GiB`), spaced units (`30 °C`, `60 mph`, `10 KB`, `50 Mbps`,
+//! `60 km/h`, `5 m/s`, `10 MB/s`), measurement units
 //! such as degrees (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`), mass and length (`10kg`, `5cm`,
 //! `10km`), speed (`60mph`), power and voltage (`100W`, `5V`), frequency (`60Hz`),
 //! pressure (`101kPa`) and data rates (`50Mbps`), dimensions such as `1920x1080` and
@@ -1301,7 +1301,9 @@ fn measurement_unit_end(input: &[u8], start: usize) -> Option<usize> {
         b"V", b"mA", b"kA", b"Ah", b"mAh", b"A", b"Hz", b"kHz", b"MHz", b"GHz", b"THz", b"Pa",
         b"kPa", b"MPa", b"bar", b"psi", b"atm", b"deg", b"rad", b"rpm", b"dB", b"px", b"pt", b"em",
         b"rem", b"fps", b"dpi", b"ppi", b"bps", b"kbps", b"Mbps", b"Gbps", b"Bps", b"KBps",
-        b"MBps", b"J", b"kJ", b"cal", b"kcal", b"min", b"sec", b"hr", b"mol", b"cd",
+        b"MBps", b"km/h", b"km/hr", b"km/s", b"m/s", b"cm/s", b"mm/s", b"mi/h", b"mi/s", b"ft/s",
+        b"ft/min", b"in/s", b"kB/s", b"KB/s", b"MB/s", b"GB/s", b"TB/s", b"KiB/s", b"MiB/s",
+        b"GiB/s", b"kcal/h", b"J", b"kJ", b"cal", b"kcal", b"min", b"sec", b"hr", b"mol", b"cd",
     ];
     let rest = input.get(start..)?;
     UNITS
@@ -7709,6 +7711,50 @@ mod tests {
         let (again, r2) = run(&out);
         assert_eq!(again, out);
         assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (7, 0, 1));
+        assert_eq!(r2.fixes.total(), 0);
+    }
+
+    #[test]
+    fn rate_units_become_strings() {
+        let input = concat!(
+            "{\"speed\": 60 km/h}\n",
+            "{\"speed\": 5 m/s}\n",
+            "{\"speed\": 100 km/h, \"ok\": true}\n",
+            "{\"net\": 10 MB/s}\n",
+            "{\"flow\": 500 KB/s}\n",
+            "{\"copy\": 12 MiB/s}\n",
+            "{\"accel\": 9.8 m/s}\n",
+            "{\"attached\": 60km/h}\n",
+            "{\"fast\": 5m/s}\n",
+            "{\"pace\": 12 km/hr}\n",
+            "{\"flow\": 3 ft/min}\n",
+            "[60 km/h, 5 m/s]\n",
+            "{\"bad\": 60 foo/bar}\n",
+        );
+        let (out, r) = run(input.as_bytes());
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            concat!(
+                "{\"speed\": \"60 km/h\"}\n",
+                "{\"speed\": \"5 m/s\"}\n",
+                "{\"speed\": \"100 km/h\", \"ok\": true}\n",
+                "{\"net\": \"10 MB/s\"}\n",
+                "{\"flow\": \"500 KB/s\"}\n",
+                "{\"copy\": \"12 MiB/s\"}\n",
+                "{\"accel\": \"9.8 m/s\"}\n",
+                "{\"attached\": \"60km/h\"}\n",
+                "{\"fast\": \"5m/s\"}\n",
+                "{\"pace\": \"12 km/hr\"}\n",
+                "{\"flow\": \"3 ft/min\"}\n",
+                "[\"60 km/h\", \"5 m/s\"]\n",
+                "{\"bad\": 60 foo/bar}\n",
+            )
+        );
+        assert_eq!((r.lines, r.valid, r.repaired, r.unrepaired), (13, 0, 12, 1));
+        assert_eq!(r.fixes.unquoted_value, 13);
+        let (again, r2) = run(&out);
+        assert_eq!(again, out);
+        assert_eq!((r2.valid, r2.repaired, r2.unrepaired), (12, 0, 1));
         assert_eq!(r2.fixes.total(), 0);
     }
 

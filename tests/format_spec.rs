@@ -1854,11 +1854,12 @@ fn finding_commands_print_documented_json_and_exit_codes() {
     let measurements = put(
         d.path(),
         "measurements.jsonl",
-        "{\"temp\": 30°C}\n{\"mass\": 10kg}\n{\"speed\": 60mph}\n{\"res\": 1920x1080}\n",
+        "{\"temp\": 30°C}\n{\"mass\": 10kg}\n{\"speed\": 60mph}\n{\"res\": 1920x1080}\n\
+         {\"rate\": 60 km/h}\n{\"flow\": 5 m/s}\n{\"net\": 10 MB/s}\n",
     );
     let (code, out, err) = run(&["jsonl-fix", &measurements, "--dry-run", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 4, "{out}");
+    assert_eq!(one_json(&out)["fixes"]["unquoted_value"], 7, "{out}");
     let currencies = put(
         d.path(),
         "currencies.jsonl",

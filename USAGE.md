@@ -250,7 +250,8 @@ escaped), percentages (`50%`, `50 %`, `-3.5%`, `20% off` and `10% per year`),
 spaced durations (`5 minutes`, `2 days ago`), numeric-led prose phrases (`10 out of 10`,
 `2 slices of bread`, `3 retries remaining`, `1 in 10`, `3 times faster`, `5 more items`),
 byte sizes (`10KB`, `1.5MB`, `2GiB`, `512B`),
-spaced units (`30 °C`, `60 mph`, `10 KB`, `50 Mbps`), measurement units such as temperatures
+spaced units (`30 °C`, `60 mph`, `10 KB`, `50 Mbps`, `60 km/h`, `5 m/s`, `10 MB/s`),
+measurement units such as temperatures
 (`30°C`, `-5°C`, `98.6°F`, `90°`, `30℃`, `98.6℉`), mass and length (`10kg`, `5cm`, `10km`),
 speed (`60mph`), power and voltage (`100W`, `5V`), frequency (`60Hz`), pressure (`101kPa`) and
 data rates (`50Mbps`), dimensions such as `1920x1080` and `3840×2160`, currency amounts

@@ -10,6 +10,21 @@ Current release notes and downloads live in
 
 ### Added
 
+- **Slash rate units stay whole**:
+  `verilume-cli jsonl-fix` and **Save fixed copy…** now keep spaced
+  slash rate units (`60 km/h`, `5 m/s`, `10 MB/s`, `500 KB/s`,
+  `12 MiB/s`, `9.8 m/s`, `12 km/hr`, `3 ft/min`) as one string value
+  instead of leaving the value unrepaired or splitting the array
+  `[60 km/h, 5 m/s]` into false fields; attached forms such as
+  `60km/h` keep working and an unknown unit like `60 foo/bar` stays
+  unchanged. USAGE.md, FEATURES.md, module doc, embedded help and the
+  format spec fixture describe the rule. Red: the new unit test failed
+  because spaced slash units stayed unchanged and the array split.
+  Reverse mutations: removing `km/h`, `m/s`, `MiB/s`, `km/hr` or
+  `ft/min` from the unit table each failed the rate test; all restored
+  and green. Green: full gates pass: lib 1371, bins 368, self-test 494
+  passed and 49 skipped, cargo test --test format_spec 14 passed.
+
 - **Slash-date times and spaced zones stay whole**:
   `verilume-cli jsonl-fix` and **Save fixed copy…** now keep a slash-date
   time (`01/02/2024 12:30`, `01/02/2024 12:30:45`), a time with a spaced
